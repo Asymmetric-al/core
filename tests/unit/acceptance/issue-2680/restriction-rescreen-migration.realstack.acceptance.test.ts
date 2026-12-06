@@ -38,10 +38,34 @@ async function heads(db: pg.Client) {
   ).rows;
 }
 
-async function afterRestriction(db: pg.Client, world: ReleaseWorld) {
+async function afterRestriction(
+  db: pg.Client,
+  world: ReleaseWorld,
+  mode: "restricted" | "do_not_publish" | "without_structural" = "restricted",
+) {
   await db.query("BEGIN");
   try {
-    await restrictWorker(db, world);
+    if (mode === "without_structural") {
+      // Establish the Party state before the profile-triggered (non-structural) call.
+      await db.query(
+        "alter table public.parties disable trigger parties_withdraw_site_releases",
+      );
+      await restrictWorker(db, world);
+      await db.query(
+        "alter table public.parties enable trigger parties_withdraw_site_releases",
+      );
+      await db.query(
+        "select private.withdraw_site_releases_for_parties($1, array[$2::uuid], false)",
+        [world.tenant, world.restrictParty],
+      );
+    } else if (mode === "do_not_publish") {
+      await db.query(
+        "update public.parties set do_not_publish=true where tenant_id=$1 and id=$2",
+        [world.tenant, world.restrictParty],
+      );
+    } else {
+      await restrictWorker(db, world);
+    }
     return await heads(db);
   } finally {
     await db.query("ROLLBACK");
@@ -103,8 +127,56 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       await add("/worker-restricted-archive", { title: "Worker Restricted" });
       await withdrawPath(db, world, "/worker-restricted-archive");
       const descendant = await add("/index/team", { title: "Team" });
+      const { id: worker, legal_entity_id: entity } = (
+        await db.query(
+          "select id, legal_entity_id from public.missionaries where tenant_id=$1 and party_id=$2",
+          [world.tenant, world.restrictParty],
+        )
+      ).rows[0];
+      const fund = (
+        await db.query(
+          "insert into public.funds (tenant_id,legal_entity_id,name,fund_kind,is_active,public_visibility,missionary_id) values ($1,$2,'Field team','missionary',true,'direct_link_only',$3) returning id",
+          [world.tenant, entity, worker],
+        )
+      ).rows[0].id;
+      const directFund = await add(
+        "/the-fund",
+        {},
+        { subject: { kind: "project", fund } },
+      );
+      const designation = await add("/give-today", {
+        blocks: [{ buttonHref: `/checkout?fund_id=${fund}` }],
+      });
+      const href = `/workers/${worker}`;
+      const rich = await add("/letter", {
+        blocks: [
+          {
+            blockType: "rich-text",
+            body: {
+              root: {
+                type: "root",
+                children: [
+                  { type: "link", fields: { url: href } },
+                  { type: "link", fields: { url: href } },
+                ],
+              },
+            },
+          },
+        ],
+      });
       const before = await heads(db);
       const old = await afterRestriction(db, world);
+      const nonstructural = await afterRestriction(
+        db,
+        world,
+        "without_structural",
+      );
+      const dnp = await afterRestriction(db, world, "do_not_publish");
+      const sharedHead = before.find((h) => h.release_id === indirect)!.id;
+      expect(nonstructural.find((h) => h.id === sharedHead)?.status).toBe(
+        "live",
+      );
+      expect(dnp.find((h) => h.id === sharedHead)?.status).toBe("withdrawn");
       const expected = (
         release: string,
         status: string,
@@ -118,7 +190,15 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
           withdrawal_cause: cause,
         });
       };
-      for (const id of [world.releases.restrict, text, indirect, menu])
+      for (const id of [
+        world.releases.restrict,
+        text,
+        indirect,
+        menu,
+        directFund,
+        designation,
+        rich,
+      ])
         expected(id, "withdrawn", "worker_restriction");
       expected(unreadable, "withdrawn", "manual");
       expected(world.releases.home, "live", null);
@@ -150,6 +230,16 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       );
       const result = await afterRestriction(db, world);
       expect(result.filter((head) => head.id !== legacyHead.id)).toEqual(old);
+      for (const [mode, prior] of [
+        ["without_structural", nonstructural],
+        ["do_not_publish", dnp],
+      ] as const) {
+        expect(
+          (await afterRestriction(db, world, mode)).filter(
+            (h) => h.id !== legacyHead.id,
+          ),
+        ).toEqual(prior);
+      }
       console.info(
         `Compared ${old.length} release heads against the predecessor.`,
       );
@@ -228,14 +318,12 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
           (h) => h.id === before.find((b) => b.release_id === release)!.id,
         );
       for (const id of [unsafe, menu]) {
-        expect
-          .soft(lookup(upgraded, id))
-          .toMatchObject({
-            status: "withdrawn",
-            release_id: null,
-            path: null,
-            withdrawal_cause: "worker_restriction",
-          });
+        expect.soft(lookup(upgraded, id)).toMatchObject({
+          status: "withdrawn",
+          release_id: null,
+          path: null,
+          withdrawal_cause: "worker_restriction",
+        });
       }
       for (const id of [home, allowed, ordinary, encoded, other]) {
         expect(lookup(upgraded, id)).toEqual(lookup(before, id));
