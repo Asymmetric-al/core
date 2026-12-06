@@ -34,7 +34,11 @@
 --    organization FOR SHARE (55000 organization_inactive), and rechecks that
 --    the anchor is an active, non-hidden fund that is not the reserved
 --    fee-cover fund, or a worker, of the tenant (22023 target_not_found).
---    Step guest_way then answers the organization's website for the guest
+--    A fund of the tenant that has closed or been hidden passes only for
+--    limit, check, begin and checked_begin, and only when the login's own
+--    key (below) already began a gift there, so its exact replay gets the
+--    stored gift; anything else on it answers as an absent designation,
+--    before any assignment is read. Step guest_way then answers the organization's website for the guest
 --    link: the given source Site when it is an active Site of the tenant
 --    with an active name serving website, else its default such Site, else
 --    null. Every other step needs a verified actor (22023 actor_required),
@@ -788,6 +792,7 @@ DECLARE
   v_user UUID;
   v_confirmed BOOLEAN;
   v_key TEXT;
+  v_live BOOLEAN;
   v_first JSONB;
   v_fee BIGINT;
   v_anonymous BOOLEAN;
@@ -814,25 +819,43 @@ BEGIN
             DETAIL = 'The organization is not active.';
   END IF;
 
+  v_user := CASE WHEN (p_request #>> '{actor,user_id}') ~* v_uuid THEN (p_request #>> '{actor,user_id}')::UUID END;
+  v_confirmed := CASE WHEN pg_catalog.jsonb_typeof(p_request #> '{actor,email_confirmed}') = 'boolean'
+                      THEN (p_request #>> '{actor,email_confirmed}')::BOOLEAN END;
+  v_key := CASE WHEN v_user IS NOT NULL
+                     AND pg_catalog.char_length(p_request ->> 'key') BETWEEN 1 AND 200
+                     AND (p_request ->> 'key') !~ '[[:cntrl:]]'
+                THEN 'login:' || v_user::TEXT || ':'
+                     || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_request ->> 'key', 'UTF8')), 'hex')
+           END;
+
   v_fund := CASE WHEN (p_anchor ->> 'fund_id') ~* v_uuid THEN (p_anchor ->> 'fund_id')::UUID END;
   v_worker := CASE WHEN (p_anchor ->> 'missionary_id') ~* v_uuid THEN (p_anchor ->> 'missionary_id')::UUID END;
+  v_live := NULL;
   IF v_fund IS NOT NULL AND v_worker IS NULL THEN
-    PERFORM 1
-       FROM public.funds AS f
-      WHERE f.tenant_id = p_tenant_id
-        AND f.id = v_fund
-        AND f.is_active IS TRUE
-        AND f.public_visibility <> 'hidden'
-        AND NOT f.is_reserved_fee_cover;
+    SELECT (f.is_active IS TRUE AND f.public_visibility <> 'hidden')
+      INTO v_live
+      FROM public.funds AS f
+     WHERE f.tenant_id = p_tenant_id
+       AND f.id = v_fund
+       AND NOT f.is_reserved_fee_cover;
   ELSIF v_worker IS NOT NULL AND v_fund IS NULL THEN
-    PERFORM 1
-       FROM public.missionaries AS m
-      WHERE m.tenant_id = p_tenant_id
-        AND m.id = v_worker;
-  ELSE
-    PERFORM 1 WHERE false;
+    SELECT true
+      INTO v_live
+      FROM public.missionaries AS m
+     WHERE m.tenant_id = p_tenant_id
+       AND m.id = v_worker;
   END IF;
-  IF NOT FOUND THEN
+  IF v_live IS NOT TRUE
+     AND (v_live IS NULL
+          OR (p_step IN ('limit', 'check', 'begin', 'checked_begin')) IS NOT TRUE
+          OR v_key IS NULL
+          OR NOT EXISTS (
+               SELECT 1
+                 FROM public.donation_intake_requests AS r
+                WHERE r.tenant_id = p_tenant_id
+                  AND r.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_key, 'UTF8')), 'hex')
+             )) THEN
     RAISE EXCEPTION 'target_not_found'
       USING ERRCODE = '22023',
             DETAIL = 'The designation is not an active fund or worker of an organization.';
@@ -858,20 +881,11 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('way_back_host', v_way);
   END IF;
 
-  v_user := CASE WHEN (p_request #>> '{actor,user_id}') ~* v_uuid THEN (p_request #>> '{actor,user_id}')::UUID END;
-  v_confirmed := CASE WHEN pg_catalog.jsonb_typeof(p_request #> '{actor,email_confirmed}') = 'boolean'
-                      THEN (p_request #>> '{actor,email_confirmed}')::BOOLEAN END;
   IF (v_user IS NOT NULL AND v_confirmed IS NOT NULL) IS NOT TRUE THEN
     RAISE EXCEPTION 'actor_required'
       USING ERRCODE = '22023',
             DETAIL = 'A signed-in gift names the verified signed-in giver.';
   END IF;
-
-  v_key := CASE WHEN pg_catalog.char_length(p_request ->> 'key') BETWEEN 1 AND 200
-                     AND (p_request ->> 'key') !~ '[[:cntrl:]]'
-                THEN 'login:' || v_user::TEXT || ':'
-                     || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_request ->> 'key', 'UTF8')), 'hex')
-           END;
 
   IF private.lock_donor_assignment(p_tenant_id, v_user) IS NOT TRUE
      OR private.own_giving_record(p_tenant_id, v_user, p_request -> 'actor') IS NOT TRUE THEN
