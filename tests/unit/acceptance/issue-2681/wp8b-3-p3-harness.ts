@@ -13,7 +13,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "isNotNull" | "in";
   col: string;
   val: unknown;
 };
@@ -37,6 +37,7 @@ function param(value: unknown) {
 
 function whereOf(filters: Filter[], values: unknown[]) {
   const where = filters.map((f) => {
+    if (f.op === "isNotNull") return `${ident(f.col)} IS NOT NULL`;
     if (f.op === "is") return `${ident(f.col)} IS NULL`;
     values.push(f.val);
     if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
@@ -97,7 +98,7 @@ export function serviceClient(url: string) {
     const filters: Filter[] = [];
     let cols = "*";
     let limit: number | null = null;
-    let order: { col: string; ascending: boolean } | null = null;
+    const orders: { col: string; ascending: boolean }[] = [];
     let write: Write | null = null;
     type ReadMode = "many" | "single" | "maybeSingle";
     const selectResult = (rows: Row[], mode: ReadMode) => {
@@ -160,8 +161,11 @@ export function serviceClient(url: string) {
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
             whereOf(filters, values),
-            order
-              ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
+            orders.length
+              ? "ORDER BY " +
+                orders
+                  .map((o) => ident(o.col) + (o.ascending ? " ASC" : " DESC"))
+                  .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
           ].join(" ");
@@ -214,6 +218,12 @@ export function serviceClient(url: string) {
         filters.push({ op: "ilike", col, val });
         return chain;
       },
+      not(col: string, op: "is", val: null) {
+        if (op !== "is" || val !== null)
+          throw new Error("Unsupported negation");
+        filters.push({ op: "isNotNull", col, val });
+        return chain;
+      },
       is(col: string, val: null) {
         filters.push({ op: "is", col, val });
         return chain;
@@ -223,7 +233,7 @@ export function serviceClient(url: string) {
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
-        order = { col, ascending: options?.ascending ?? true };
+        orders.push({ col, ascending: options?.ascending ?? true });
         return chain;
       },
       limit(n: number) {

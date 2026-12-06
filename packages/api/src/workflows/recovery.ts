@@ -9,6 +9,10 @@ import {
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "./ledger";
+import {
+  dispatchInboundMessage,
+  findInboundMessagesWithoutDispatch,
+} from "../email/inbound-delivery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -143,5 +147,22 @@ export async function runDispatchRecoveryScan(
     }
   }
 
+  const missing = await findInboundMessagesWithoutDispatch(deps.client);
+  summary.scanned += missing.length;
+  for (const row of missing) {
+    try {
+      const result = await dispatchInboundMessage(
+        deps.client,
+        row.tenant_id,
+        row.id,
+        row.resend_email_id,
+        dispatcher,
+      );
+      if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+    }
+  }
   return summary;
 }
