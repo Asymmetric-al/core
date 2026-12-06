@@ -218,6 +218,7 @@ describe("Members screen", () => {
       json: async () => ({
         invitation: {
           invitation_id: "inv-late-1",
+          tenant_id: "tenant-1",
           expires_at: "2026-11-30T00:00:00.000Z",
           role: "staff",
           staff_role: "development",
@@ -269,6 +270,7 @@ describe("Members screen", () => {
             json: async () => ({
               invitation: {
                 invitation_id: "inv-miss-on-1",
+                tenant_id: "tenant-1",
                 expires_at: "2026-11-30T00:00:00.000Z",
                 role: "missionary",
                 staff_role: null,
@@ -342,6 +344,7 @@ describe("Members screen", () => {
             json: async () => ({
               invitation: {
                 invitation_id: "inv-announce-1",
+                tenant_id: "tenant-1",
                 expires_at: "2026-12-30T00:00:00.000Z",
                 role: "missionary",
                 staff_role: null,
@@ -436,6 +439,7 @@ describe("Members screen", () => {
             json: async () => ({
               invitation: {
                 invitation_id: "inv-reason-1",
+                tenant_id: "tenant-1",
                 expires_at: "2026-12-30T00:00:00.000Z",
                 role: "staff",
                 staff_role: "development",
@@ -472,6 +476,97 @@ describe("Members screen", () => {
       expect(dialog.querySelector('[role="status"]')!.textContent).toBe("");
     },
   );
+
+  describe("reads the route's answer with the route's own schema (review of pull request 2993)", () => {
+    function answering(post: { ok: boolean; body: unknown }) {
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (
+          String(url) === "/api/admin/members/invitations" &&
+          init?.method === "POST"
+        )
+          return { ok: post.ok, json: async () => post.body };
+        if (String(url).startsWith("/api/admin/members/invitations"))
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        return { ok: true, json: async () => ({ users: [] }) };
+      });
+    }
+
+    async function invite() {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      vi.stubEnv("CORE_APP_BASE_PATH", "");
+      const view = show();
+      await view.findByText("No members found");
+      fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+      fireEvent.change(view.getByLabelText("Email address"), {
+        target: { value: "skewed@example.org" },
+      });
+      fireEvent.change(view.getByLabelText("Reason"), {
+        target: { value: "Reason read" },
+      });
+      fireEvent.click(view.getByRole("button", { name: /create invitation/i }));
+      return view;
+    }
+
+    const created = {
+      invitation_id: "inv-skew-1",
+      tenant_id: "tenant-1",
+      expires_at: "2026-12-30T00:00:00.000Z",
+      role: "staff",
+      staff_role: "development",
+      is_tenant_admin: false,
+    };
+
+    it("gives a reason this page does not know a truthful general sentence, never an empty alert", async () => {
+      answering({
+        ok: true,
+        body: {
+          invitation: created,
+          delivery: "not-mailed",
+          reason: "bounced_elsewhere",
+        },
+      });
+      const view = await invite();
+      expect(await view.findByText("Invitation created")).toBeTruthy();
+      expect((await view.findByRole("alert")).textContent).toBe(
+        "The invitation was created, but its email wasn’t confirmed sent. Revoke it before you invite this person again.",
+      );
+      expect(view.getByRole("dialog").textContent).toContain(
+        "We couldn’t confirm its email was sent.",
+      );
+    });
+
+    it("never says the invitation was not created when the route created it but its answer cannot be read", async () => {
+      answering({ ok: true, body: { invitation: created, delivery: "maybe" } });
+      const view = await invite();
+      expect(
+        await view.findByText(
+          "The invitation may have been created, but its answer couldn’t be read. Reload this page and check Pending invitations before you invite again.",
+        ),
+      ).toBeTruthy();
+      expect(view.queryByText("Could not create invitation.")).toBeNull();
+    });
+
+    it("shows the route's own refusal only when it is text, and its fixed words otherwise", async () => {
+      answering({ ok: false, body: { error: { message: "not text" } } });
+      const view = await invite();
+      expect(
+        await view.findByText("Could not create invitation."),
+      ).toBeTruthy();
+    });
+
+    it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
+      fetchMock.mockImplementation(async (url: string) => {
+        if (String(url).startsWith("/api/admin/members/invitations"))
+          return {
+            ok: true,
+            json: async () => ({ invitations: [{ id: "inv-bad", email: 7 }] }),
+          };
+        return { ok: true, json: async () => ({ users: [] }) };
+      });
+      const view = show();
+      expect(await view.findByText("Could not load invitations")).toBeTruthy();
+    });
+  });
 
   it.each([
     ["on", "1"],

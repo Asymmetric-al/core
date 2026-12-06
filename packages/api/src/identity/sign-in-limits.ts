@@ -14,8 +14,8 @@ export class SignInLimitsUnavailableError extends Error {
 
 async function callLimits(
   name:
-    | "take_sign_in_attempt"
-    | "release_sign_in_attempt"
+    | "reserve_sign_in_attempt"
+    | "settle_sign_in_attempt"
     | "clear_sign_in_account"
     | "trim_sign_in_windows",
   args: Record<string, string | boolean>,
@@ -38,7 +38,7 @@ export interface SignInReservation extends SignInLimitKey {
 export async function takeSignInAttempt(
   key: SignInLimitKey,
 ): Promise<SignInReservation | null> {
-  const window = await callLimits("take_sign_in_attempt", {
+  const window = await callLimits("reserve_sign_in_attempt", {
     p_account: key.account,
     p_address: key.address,
   });
@@ -48,15 +48,17 @@ export async function takeSignInAttempt(
   return { account: key.account, address: key.address, window };
 }
 
-export async function releaseSignInAttempt(
+export type SignInOutcome = "accepted" | "refused" | "provider_failed";
+
+export async function settleSignInAttempt(
   reservation: SignInReservation,
-  outcome: { cleared: boolean },
+  outcome: SignInOutcome,
 ): Promise<void> {
-  await callLimits("release_sign_in_attempt", {
+  await callLimits("settle_sign_in_attempt", {
     p_account: reservation.account,
     p_address: reservation.address,
     p_window: reservation.window,
-    p_cleared: outcome.cleared,
+    p_outcome: outcome,
   });
 }
 

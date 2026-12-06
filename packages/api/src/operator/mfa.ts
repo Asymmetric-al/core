@@ -30,8 +30,9 @@ import {
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
 import {
-  releaseSignInAttempt,
+  settleSignInAttempt,
   takeSignInAttempt,
+  type SignInOutcome,
   type SignInReservation,
 } from "../identity/sign-in-limits";
 
@@ -118,12 +119,12 @@ async function readFactorBody(
   }
 }
 
-async function giveBack(
+async function settle(
   reservation: SignInReservation,
-  outcome: { cleared: boolean },
+  outcome: SignInOutcome,
 ): Promise<void> {
   try {
-    await releaseSignInAttempt(reservation, outcome);
+    await settleSignInAttempt(reservation, outcome);
   } catch {
     console.error("[operator] mfa_release_failed");
   }
@@ -337,16 +338,17 @@ export async function verifyPOST(request: Request) {
       operator.client,
     );
     if (outcome.ok) {
-      await giveBack(reservation, { cleared: true });
+      await settle(reservation, "accepted");
       if (wasPending) await dropPendingBesides(operator.client, body.factorId);
       return noStoreJson(outcome);
     }
     if (judged) {
+      await settle(reservation, "refused");
       await recordRefusedCode(operator.user.id, address).catch(() => {
         console.error("[operator] mfa_ledger_write_failed");
       });
     } else {
-      await giveBack(reservation, { cleared: false });
+      await settle(reservation, "provider_failed");
     }
     return noStoreJson(outcome);
   });

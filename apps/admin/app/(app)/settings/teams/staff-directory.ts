@@ -1,3 +1,7 @@
+import {
+  membershipInvitationListSchema,
+  type MembershipInvitationSummary,
+} from "@asym/api/admin/members/invitation-answer";
 import { ownApiFetch } from "@asym/database/own-api";
 
 export type StaffSubroleValue =
@@ -18,18 +22,11 @@ export interface StaffAccount {
   updated_at?: string;
 }
 
-export interface PendingInvitation {
-  id: string;
-  tenant_id: string;
-  email: string;
-  role: "staff" | "missionary";
-  staff_role: string | null;
-  is_tenant_admin: boolean;
-  purpose: string;
-  delivery_mode: string;
-  status: "issued" | "accepted" | "expired" | "revoked";
-  expires_at: string;
-  created_at: string;
+export type PendingInvitation = MembershipInvitationSummary;
+
+export function routeErrorText(payload: unknown): string | null {
+  const error = (payload as { error?: unknown } | null)?.error;
+  return typeof error === "string" && error.trim() ? error : null;
 }
 
 export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{
@@ -141,11 +138,9 @@ export async function loadPendingInvitations(
     headers: { Accept: "application/json" },
   });
   if (!response.ok) throw new Error("Could not load invitations.");
-  const payload = (await response.json()) as {
-    invitations?: PendingInvitation[];
-  };
-  if (!Array.isArray(payload.invitations)) {
-    throw new Error("Could not load invitations.");
-  }
-  return payload.invitations;
+  const parsed = membershipInvitationListSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+  if (!parsed.success) throw new Error("Could not load invitations.");
+  return parsed.data.invitations;
 }
