@@ -580,13 +580,21 @@ function isAnchorStatement(statement, variable, scope) {
   )
     return false;
   if (scope.namedParams.has("p_expected_tenant_id")) {
-    const required = new RegExp(
-      `^\\s*${escapeRegExp(qualifier)}\\s*\\.\\s*tenant_id\\s*=\\s*p_expected_tenant_id\\s+AND\\b`,
+    const row = escapeRegExp(qualifier);
+    const keyPredicate = new RegExp(
+      `^\\s*${row}\\s*\\.\\s*tenant_id\\s*=\\s*p_expected_tenant_id\\s+AND\\s+` +
+        `${row}\\s*\\.\\s*(${IDENT})\\s*=\\s*(${IDENT})(?=\\s*(?:AND\\b|$))`,
       "i",
-    );
+    ).exec(predicate);
+    const keyColumn = keyPredicate?.[1].toLowerCase();
+    const input = keyPredicate?.[2].toLowerCase();
     if (
       column !== "tenant_id" ||
-      !required.test(predicate) ||
+      !input ||
+      keyColumn === "tenant_id" ||
+      keyColumn === input ||
+      input === variable ||
+      !(scope.namedParams.has(input) || scope.locals.has(input)) ||
       /\bOR\b/i.test(predicate)
     )
       return false;
