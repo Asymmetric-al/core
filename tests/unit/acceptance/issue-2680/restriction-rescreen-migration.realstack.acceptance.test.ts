@@ -301,7 +301,17 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       const otherSite = { tenant: giving.tenants.B, site: giving.sites.siteB };
       await add("/", {}, otherSite);
       const other = await add("/listed", { href: "/index" }, otherSite);
-      const releases = [home, unsafe, menu, allowed, ordinary, encoded, other];
+      const legacySelf = await add("/index", { href: "/index" });
+      const releases = [
+        home,
+        unsafe,
+        menu,
+        allowed,
+        ordinary,
+        encoded,
+        other,
+        legacySelf,
+      ];
       const before = await heads(db);
       const history = () =>
         db.query(
@@ -316,6 +326,14 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         rows.find(
           (h) => h.id === before.find((b) => b.release_id === release)!.id,
         );
+      expect
+        .soft(lookup(upgraded, legacySelf))
+        .toMatchObject({
+          status: "withdrawn",
+          withdrawal_cause: "manual",
+          release_id: null,
+          path: null,
+        });
       for (const id of [unsafe, menu]) {
         expect.soft(lookup(upgraded, id)).toMatchObject({
           status: "withdrawn",
