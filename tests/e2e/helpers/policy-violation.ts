@@ -30,6 +30,29 @@ export function describeViolation(violation: PolicyViolation): string {
   return `${violation.seenBy}: ${violation.directive} blocked ${redactAddress(violation.blocked) || "(none)"} on ${redactAddress(violation.at) || "(unknown)"}`;
 }
 
+function redactViolation(violation: PolicyViolation): PolicyViolation {
+  return {
+    ...violation,
+    blocked: redactAddress(violation.blocked),
+    at: redactAddress(violation.at),
+  };
+}
+
+export function violationLog() {
+  const held: PolicyViolation[] = [];
+  return {
+    add(...seen: PolicyViolation[]) {
+      held.push(...seen.map(redactViolation));
+    },
+    take() {
+      return held.splice(0);
+    },
+    describe() {
+      return held.map(describeViolation);
+    },
+  };
+}
+
 export function sortViolations(
   seen: readonly PolicyViolation[],
   directive: string,

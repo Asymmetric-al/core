@@ -261,7 +261,7 @@ function entries(mode: "off" | "on"): Entry[] {
 function report(
   headers: Record<string, string>,
   method = "POST",
-  body: string = LEGACY.body,
+  body: Init["body"] = LEGACY.body,
 ): Init {
   return {
     method,
@@ -280,6 +280,17 @@ async function expectEmptyRefusal(
   expect(response.headers.get("cache-control"), label).toBe("no-store");
   expect(await response.text(), label).toBe("");
   expect(state.sessionReads, `${label}: a session was read`).toBe(0);
+}
+
+function forwardedHeaders(response: Response): Headers {
+  const headers = new Headers();
+  for (const name of (
+    response.headers.get("x-middleware-override-headers") ?? ""
+  ).split(",")) {
+    const value = forwarded(response, name);
+    if (name && value !== null) headers.set(name, value);
+  }
+  return headers;
 }
 
 function failingBody() {
@@ -406,27 +417,25 @@ describe.each(["off", "on"] as const)(
       }
     });
 
-    it("answers a report over the limit, or one whose body cannot be read, with no body once the proxy has passed it on", async () => {
+    it("answers a report over the limit, or one whose body cannot be read, with no body: the proxy passes it on and the route gets what the proxy forwards", async () => {
       for (const entry of entries(mode)) {
         for (const [status, body] of [
           [413, () => "x".repeat(POLICY_REPORT_MAX_BYTES + 1)],
           [400, failingBody],
         ] as const) {
           const label = `${mode} ${entry.label} ${status}`;
-          const headers = {
-            origin: entry.own,
-            cookie: COOKIES,
-            "content-type": LEGACY.type,
-          };
           const passed = await entry.send(
             POLICY_REPORT_PATH,
-            report(headers, "POST", "x".repeat(POLICY_REPORT_MAX_BYTES + 1)),
+            report({ origin: entry.own, cookie: COOKIES }, "POST", body()),
           );
-          expect(passed.headers.get("x-middleware-next"), label).toBe("1");
+          expectPassedOnAnonymously(passed, label);
+          const handed = forwardedHeaders(passed);
+          expect(handed.get("content-type"), label).toBe(LEGACY.type);
+          expect(handed.get("cookie"), label).toBe("consent=yes");
           const answered = await routes[entry.app].POST(
             new Request(`${entry.own}${POLICY_REPORT_PATH}`, {
               method: "POST",
-              headers,
+              headers: handed,
               body: body(),
               duplex: "half",
             } as RequestInit),
