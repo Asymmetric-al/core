@@ -497,6 +497,40 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.all([blocker, ...workers].map((c) => c.end()));
       }
     });
+    it("an implicit follow-up cannot attach a prior delivery for a different donor", async () => {
+      const original = await open(a);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.email_send_logs SET status='failed' WHERE id=$1 RETURNING id",
+            [original.id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const {
+        rows: [donor],
+      } = await db.query(
+        "WITH p AS (INSERT INTO public.parties(tenant_id,display_name) VALUES($1,'New recipient') RETURNING id) INSERT INTO public.donors(tenant_id,party_id,name,email) SELECT $1,p.id,'New recipient','new@example.test' FROM p RETURNING id",
+        [a.tenant],
+      );
+      for (const [table, id] of [
+        ["donations", a.donation],
+        ["staged_gifts", a.gift],
+      ]) {
+        const result = await db.query(
+          "UPDATE public." +
+            table +
+            " SET donor_id=$2 WHERE id=$1 RETURNING id",
+          [id, donor.id],
+        );
+        expect(result.rowCount).toBe(1);
+      }
+      const before = await ledger();
+      await expect(
+        open(a, { recipient_id: donor.id, follow_up: true }),
+      ).rejects.toMatchObject(denied);
+      expect(await ledger()).toEqual(before);
+    });
     it("the private source check uses the organization already entered by its worker", async () => {
       await open(a);
       await db.query("SET LOCAL ROLE tenant_guard");
