@@ -221,15 +221,6 @@ const nextConfig: NextConfig & {
       underPaths.env,
     );
   },
-  async redirects() {
-    return [
-      {
-        source: "/home",
-        destination: "/",
-        permanent: true,
-      },
-    ];
-  },
   ...(underPathsRewrites
     ? {
         async rewrites() {

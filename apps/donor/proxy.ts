@@ -35,11 +35,14 @@ import {
 } from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
+  answerHomeAlias,
+  homeRedirect,
   isPublicReleaseAdmissionOn,
 } from "./lib/release-admission";
 import {
   carriesNameGeneration,
   DONOR_NOT_FOUND_ROUTE,
+  HOME_ALIAS_PATH,
   isCatchAllOnlyPath,
   isCodeOwnedPath,
   isGuestGivingOpen,
@@ -118,6 +121,11 @@ async function organizationName(request: NextRequest) {
   const resolved = resolvePublicSitePath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
+  if (resolved.pathname === HOME_ALIAS_PATH) {
+    if (resolved.transport !== "none") return frontNotFound();
+    const host = publicRequestHost(request.headers);
+    return host ? answerHomeAlias(request, host) : organizationNameRefusal();
+  }
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
@@ -196,6 +204,9 @@ export async function proxy(request: NextRequest) {
   }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
   if (resolved === null) return frontNotFound();
+  if (resolved.pathname === HOME_ALIAS_PATH && resolved.transport === "none") {
+    return homeRedirect(request);
+  }
   if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
     resolved.pathname === SITE_NOT_FOUND_ROUTE ||

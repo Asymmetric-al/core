@@ -9,7 +9,10 @@ import {
   PAGE_SCOPE_HEADERS,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
-import { verifiedNameUnavailable } from "@asym/auth/verified-name";
+import {
+  lookUpVerifiedName,
+  verifiedNameUnavailable,
+} from "@asym/auth/verified-name";
 import { NextResponse } from "next/server";
 
 import { isCodeOwnedPath, SITE_NOT_FOUND_ROUTE } from "./route-policy";
@@ -18,6 +21,31 @@ import type { ResolvedDonorPath } from "./route-policy";
 import type { NextRequest } from "next/server";
 
 export { isPublicReleaseAdmissionOn };
+
+export function homeRedirect(request: NextRequest): NextResponse {
+  const home = request.nextUrl.clone();
+  home.pathname = "/";
+  return NextResponse.redirect(home, {
+    status: 308,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export async function answerHomeAlias(
+  request: NextRequest,
+  host: string,
+): Promise<NextResponse> {
+  if (isPublicReleaseAdmissionOn()) {
+    const admission = await admitPublicRequest(host, "/");
+    if (admission.kind === "unavailable") return verifiedNameUnavailable();
+    if (admission.kind === "refused") return frontNotFound();
+  } else {
+    const name = await lookUpVerifiedName(host, "website");
+    if (name.kind === "unavailable") return verifiedNameUnavailable();
+    if (name.kind !== "admitted") return frontNotFound();
+  }
+  return homeRedirect(request);
+}
 
 async function siteNotFound(
   request: NextRequest,
