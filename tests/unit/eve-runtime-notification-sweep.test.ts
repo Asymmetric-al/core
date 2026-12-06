@@ -9,6 +9,7 @@ import type {
 } from "@asym/api/eve/notifications";
 
 const mocks = vi.hoisted(() => ({
+  DeferralUnrecorded: class extends Error {},
   Unrecorded: class extends Error {},
   claimDueRecords: vi.fn(),
   claimSessionOwnership: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@asym/api/eve/governance", () => ({
 }));
 
 vi.mock("@asym/api/eve/notifications", () => ({
+  EveNotificationDeferralUnrecorded: mocks.DeferralUnrecorded,
   EveNotificationDeliveredUnrecorded: mocks.Unrecorded,
   claimDueEveNotificationRecords: mocks.claimDueRecords,
   completeEveNotificationAttempt: mocks.completeAttempt,
@@ -395,4 +397,27 @@ describe("Eve notification runtime sweep", () => {
       });
     },
   );
+
+  it("AL-2681 carry 10: a deferral that threw before committing does not consume a delivery attempt via runtime_error completion", async () => {
+    const record = notificationRecord("22222222-2222-4222-8222-222222222222");
+    mocks.claimDueRecords.mockResolvedValueOnce({
+      records: [record],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.deliverRecord.mockRejectedValueOnce(new mocks.DeferralUnrecorded());
+    mocks.resolveAttemptState.mockReturnValueOnce({
+      retryDelaySeconds: 60,
+      retryable: true,
+      status: "retryable_failed",
+    });
+    mocks.completeAttempt.mockClear();
+
+    await expect(runEveNotificationSweep()).resolves.toEqual({
+      claimed: 1,
+      completed: 0,
+      failed: 1,
+    });
+    expect(mocks.completeAttempt).not.toHaveBeenCalled();
+  });
 });

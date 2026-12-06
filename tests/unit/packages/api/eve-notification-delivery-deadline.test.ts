@@ -408,4 +408,102 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).not.toHaveBeenCalled();
   });
+
+  it("AL-2681 carry 10: a deferral write error before commit throws EveNotificationDeferralUnrecorded instead of consuming an attempt", async () => {
+    const mod = (await import("@asym/api/eve/notifications")) as Record<
+      string,
+      unknown
+    >;
+    const DeferralUnrecorded = mod.EveNotificationDeferralUnrecorded;
+    expect(typeof DeferralUnrecorded).toBe("function");
+
+    const budget = discordDelivery({
+      secondsLeft: 3_600,
+      measuredFromMs: performance.now(),
+    });
+    budget.consultPolicy.mockResolvedValue({
+      actionId: "engineering.notification.deliver",
+      decision: "pause",
+      reason: "budget_exhausted",
+      retryAfterSeconds: 120,
+      trustZone: "engineering",
+      writeClass: "operational",
+    });
+    budget.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: "connection reset" },
+    } as never);
+    const budgetError = await budget.deliver().catch((error: unknown) => error);
+    expect(budgetError).toBeInstanceOf(DeferralUnrecorded as ErrorConstructor);
+    expect(budget.rpc).toHaveBeenCalledTimes(1);
+    expect(budget.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
+
+    let clock = 12_000;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const deadline = discordDelivery({
+        secondsLeft: 1.5,
+        measuredFromMs: 10_000,
+        answeredAtMs: 11_900,
+      });
+      deadline.rpc.mockResolvedValueOnce({
+        data: null,
+        error: { message: "connection reset" },
+      } as never);
+      const deadlineError = await deadline
+        .deliver()
+        .catch((error: unknown) => error);
+      expect(deadlineError).toBeInstanceOf(
+        DeferralUnrecorded as ErrorConstructor,
+      );
+      expect(deadline.rpc).toHaveBeenCalledTimes(1);
+      expect(deadline.rpc.mock.calls[0]![0]).toBe(
+        "defer_eve_notification_attempt",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("AL-2681 carry 14: synchronous deadline deferral and expiry sample the clock once so crossing the boundary cannot cancel while the window may still be open", async () => {
+    let phase: "gate" | "pre-send" = "gate";
+    let preSendCalls = 0;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => {
+      if (phase === "gate") return 11_950;
+      preSendCalls += 1;
+      return preSendCalls === 1 ? 12_499.5 : 12_500.5;
+    });
+    const run = discordDelivery({
+      secondsLeft: 2.5,
+      measuredFromMs: 10_000,
+      answeredAtMs: 11_900,
+    });
+    run.consultPolicy.mockImplementation(async () => {
+      phase = "pre-send";
+      return {
+        actionId: "engineering.notification.deliver",
+        decision: "allow",
+        reason: "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      };
+    });
+    run.fetchDiscord.mockResolvedValue(
+      new Response(JSON.stringify({ id: "provider-message" }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+      p_status: "delivered",
+    });
+  });
 });

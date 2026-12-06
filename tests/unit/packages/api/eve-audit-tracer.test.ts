@@ -174,6 +174,18 @@ describe("Eve audit tracer", () => {
     expect(redacted.match(/\[redacted-phone\]/g)).toHaveLength(3);
   });
 
+  it("AL-2681 carry 9: an invalid UUID-shaped token does not split a preceding phone number while valid UUIDs stay exempt", () => {
+    const validUuid = "42b80fab-1a22-4096-9962-f76546e2dce9";
+    const splitInput =
+      "+49 30123456-abcd-0abc-0abc-abcdefabcdef and " + validUuid;
+    const redacted = String(redactEveAuditValue(splitInput));
+
+    expect(redacted).not.toContain("+49");
+    expect(redacted).not.toContain("30123456");
+    expect(redacted).toContain("[redacted-phone]");
+    expect(redacted).toContain(validUuid);
+  });
+
   it("bounds deeply nested and oversized replay metadata", () => {
     const redacted = redactEveAuditValue({
       huge: "x".repeat(3_000),

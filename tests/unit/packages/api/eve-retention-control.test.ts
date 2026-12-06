@@ -1712,4 +1712,56 @@ describe("Eve retention controls", () => {
     }
     expect(rpc).not.toHaveBeenCalled();
   });
+
+  it("AL-2681 carry 11: retries a busy first-attempt release with the same deletion_started_at within the step budget and stops cleanly when budget expires", async () => {
+    const remove = vi.fn(async () => ({ data: null, error: STORAGE_REFUSED }));
+
+    let busyLeft = 2;
+    const releaseStarts: unknown[] = [];
+    const rpcWithin = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+      claim_eve_replay_artifact_expiry: claimedArtifact,
+      release_eve_replay_artifact_deletion: ({
+        p_artifact_id: id,
+        p_deletion_started_at: startedAt,
+      }) => {
+        releaseStarts.push(startedAt);
+        if (busyLeft > 0) {
+          busyLeft -= 1;
+          return { tenant_id: T, artifact_id: id, released: false, busy: true };
+        }
+        return { tenant_id: T, artifact_id: id, released: true };
+      },
+    });
+    const released = await runWith(rpcWithin, remove);
+    expect(released.releasedArtifacts).toBe(1);
+    expect(releaseStarts).toEqual([STARTED, STARTED, STARTED]);
+
+    let now = 1_000;
+    const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const budgetStarts: unknown[] = [];
+    const rpcExpired = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+      claim_eve_replay_artifact_expiry: claimedArtifact,
+      release_eve_replay_artifact_deletion: ({
+        p_artifact_id: id,
+        p_deletion_started_at: startedAt,
+      }) => {
+        budgetStarts.push(startedAt);
+        now += 15_000;
+        return { tenant_id: T, artifact_id: id, released: false, busy: true };
+      },
+    });
+    try {
+      const leftPending = await runWith(rpcExpired, remove);
+      expect(leftPending.releasedArtifacts).toBe(0);
+      expect(leftPending.artifacts?.remaining).toBe(true);
+      expect(budgetStarts.length).toBeGreaterThanOrEqual(2);
+      expect(budgetStarts.every((s) => s === STARTED)).toBe(true);
+    } finally {
+      perfSpy.mockRestore();
+    }
+  });
 });
