@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -98,4 +102,93 @@ test.describe("Mission Control contributions live query", () => {
       timeout: 90_000,
     });
   });
+});
+
+test("retains a refused retry and submits the reviewed generation on confirmation", async ({
+  page,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "core-parked-work-"));
+  try {
+    execFileSync(
+      "bun",
+      [
+        "--no-env-file",
+        "tests/e2e/fixtures/build-react-cleanup.ts",
+        dir,
+        "tests/e2e/fixtures/parked-provider-work.tsx",
+      ],
+      { stdio: "pipe" },
+    );
+    const id = "00000000-0000-4000-8000-000000000321";
+    const decisions: unknown[] = [];
+    await page.route("**/*", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/parked-work-fixture")
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<main id="root"></main>',
+        });
+      if (path === "/api/admin/contribution-operations/parked") {
+        if (route.request().method() === "POST") {
+          decisions.push(route.request().postDataJSON());
+          return route.fulfill(
+            decisions.length === 1
+              ? { status: 409, json: { error: "Review the current evidence." } }
+              : { json: { outcome: "retried" } },
+          );
+        }
+        return route.fulfill({
+          json: {
+            items:
+              decisions.length === 2
+                ? []
+                : [
+                    {
+                      id,
+                      kind: "operation",
+                      state: "dead_letter",
+                      requestKind: "create_payment",
+                      createdAt: "2027-01-01T01:00:00Z",
+                      generation: 3,
+                      amount: 3200,
+                      currency: "usd",
+                    },
+                  ],
+            next: null,
+          },
+        });
+      }
+      return route.abort();
+    });
+    await page.goto("http://localhost:48329/parked-work-fixture");
+    await page.addScriptTag({
+      content: readFileSync(join(dir, "parked-provider-work.js"), "utf8"),
+    });
+    await page.getByRole("button", { name: "Review parked payments" }).click();
+    await page.getByRole("button", { name: "Retry operation" }).click();
+    const submit = page.getByRole("button", { name: "Save decision" });
+    await expect(submit).toBeDisabled();
+    await page
+      .getByLabel("Decision reason")
+      .fill("Reviewed the failed attempt");
+    await page.getByLabel("Confirm this decision").check();
+    await submit.click();
+    await expect(page.getByRole("alert")).toHaveText(
+      "Review the current evidence.",
+    );
+    await submit.click();
+    await expect(page.getByText("No parked payments.")).toBeVisible();
+    expect(decisions).toEqual(
+      Array(2).fill({
+        kind: "operation",
+        id,
+        generation: 3,
+        action: "retry",
+        reason: "Reviewed the failed attempt",
+        confirmed: true,
+      }),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
