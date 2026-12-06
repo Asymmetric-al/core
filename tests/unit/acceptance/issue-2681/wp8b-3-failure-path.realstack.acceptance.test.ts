@@ -257,6 +257,71 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each([
+      "refunded",
+      "voided",
+      "failed",
+      "partial",
+      "donation_refunded",
+      "claimed",
+      "pending",
+      "requires_action",
+      "succeeded",
+    ])(
+      "rechecks the committed %s state before recording a posting failure",
+      (state) =>
+        scenario(4801, async ({ fx, id, donation, w, s }) => {
+          if (["voided", "pending", "succeeded"].includes(state))
+            for (let i = 0; i < 2; i++) {
+              await prepare(w, id, "40001", false);
+              await finish(w, launch(w, AUTO_POST, [id]));
+            }
+          const before = await failuresOf(id);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.donations WHERE id=$1 FOR NO KEY UPDATE",
+            [donation],
+          );
+          await s.query(
+            "SELECT id FROM public.staged_gifts WHERE id=$1 FOR UPDATE",
+            [id],
+          );
+          if (["refunded", "voided", "failed"].includes(state))
+            await replica(
+              s,
+              "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
+              [id, state],
+            );
+          else if (state === "partial" || state === "donation_refunded")
+            await replica(
+              s,
+              state === "partial"
+                ? "UPDATE public.donations SET refund_amount=1 WHERE id=$1"
+                : "UPDATE public.donations SET status='refunded' WHERE id=$1",
+              [donation],
+            );
+          else
+            await replica(
+              s,
+              "INSERT INTO public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,finalized_at) VALUES($1,$2,$3,1,CASE WHEN $3='claimed' THEN 'claimed' ELSE 'finalized' END,CASE WHEN $3='claimed' THEN NULL ELSE jsonb_build_object('status',$3::text) END,CASE WHEN $3='claimed' THEN NULL ELSE now() END)",
+              [fx.A.tenant, donation, state],
+            );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          const expected = ["claimed", "pending", "requires_action"].includes(
+            state,
+          )
+            ? { outcome: "waiting", waiting_on: "refund_reserved" }
+            : { outcome: "refused", refusal: "staged_gift_refunded_or_closed" };
+          expect(await finish(w, run)).toMatchObject(expected);
+          expect(await failuresOf(id)).toEqual(before);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await heldAuditOf(id)).toEqual([]);
+          expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
+            expected,
+          );
+        }),
+    );
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const { worker, run } = await pausedRun(w, id);
