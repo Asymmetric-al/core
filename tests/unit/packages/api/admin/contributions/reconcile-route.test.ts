@@ -56,6 +56,25 @@ describe("staff reconciliation POST", () => {
     }
   });
 
+  it("asks the caller to sign in again when the session expires before the database check", async () => {
+    rpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        hint: "SESSION_EXPIRED",
+        message: "private database detail",
+      },
+    });
+
+    const response = await run();
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      code: "SESSION_EXPIRED",
+      error: "Sign in again.",
+    });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+  });
+
   it.each([
     ["22P02", 400, "Invalid reconciliation cursor."],
     ["P0002", 404, "Reconciliation cursor not found."],
@@ -78,7 +97,7 @@ describe("staff reconciliation POST", () => {
         error: {
           code,
           message: "private database detail",
-          hint: "SESSION_EXPIRED",
+          hint: code === "42501" ? null : "SESSION_EXPIRED",
         },
       });
       const response = await run("?after=bad");
