@@ -16,6 +16,7 @@ SET LOCAL statement_timeout = '60s';
 CREATE UNIQUE INDEX memberships_mail_request_tenant_id ON authz.memberships(tenant_id,id);
 CREATE TABLE private.mail_test_requests (
   id uuid PRIMARY KEY,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.now(),
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
   membership_id uuid NOT NULL,
   FOREIGN KEY (tenant_id,membership_id) REFERENCES authz.memberships(tenant_id,id) ON DELETE CASCADE
@@ -30,8 +31,9 @@ CREATE POLICY tenant_guard_isolation ON private.mail_test_requests FOR ALL TO te
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
--- Only non-secret routing identifiers are visible to the worker wrapper. In
--- particular a service connection cannot read the private change or link rows.
+-- Service-role workers may list link, invitation, address-change and membership IDs
+-- with their organization, kind and purpose. The view contains no verifier,
+-- selector, address or sealed credential.
 CREATE VIEW tenant_guard.mail_gateway_anchors (tenant_id, id, kind, purpose) AS
   SELECT g.tenant_id, g.id, 'staged_gift'::text, 'receipt'::text FROM public.staged_gifts AS g
   UNION ALL SELECT s.tenant_id,s.id,'receipt_snapshot','updated_receipt' FROM public.contribution_receipt_snapshots AS s
@@ -47,8 +49,8 @@ CREATE VIEW tenant_guard.mail_gateway_anchors (tenant_id, id, kind, purpose) AS
     CROSS JOIN (VALUES ('auth_address_change_current'),('auth_address_change_new')) AS side(purpose);
 REVOKE ALL ON tenant_guard.mail_gateway_anchors FROM PUBLIC, anon, authenticated, tenant_guard, service_role;
 GRANT SELECT ON tenant_guard.mail_gateway_anchors TO service_role;
--- Resolve only an issuer's known selector. Neither underlying table gains
--- another readable column for the service role.
+-- An issuer with a known selector can resolve the corresponding ID without a
+-- new column grant on the underlying link or invitation table.
 CREATE FUNCTION public.mail_link_source_id(p_kind text,p_selector text)
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT i.id FROM public.membership_invitations i WHERE p_kind='invitation' AND i.selector=p_selector
