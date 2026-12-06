@@ -1,6 +1,6 @@
 "use client";
 
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -84,7 +84,7 @@ export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => loadNotifications(backgroundApiFetch),
+    queryFn: () => loadNotifications(),
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,
