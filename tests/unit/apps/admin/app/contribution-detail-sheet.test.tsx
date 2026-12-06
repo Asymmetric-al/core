@@ -1,8 +1,9 @@
+import { QueryProvider } from "@asym/database/providers";
 import * as localeFormat from "@asym/lib/hooks/use-locale-format";
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   waitFor,
   within,
 } from "@testing-library/react";
@@ -30,6 +31,10 @@ type ContributionsDataModule =
 
 let ContributionDetailSheet: ContributionDetailSheetComponent;
 let boneyardContributionsFixture: ContributionsDataModule["boneyardContributionsFixture"];
+
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, { wrapper: QueryProvider });
+}
 let testDom: ContributionTestDom | undefined;
 
 beforeAll(async () => {

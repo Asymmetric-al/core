@@ -170,27 +170,29 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
     };
 
     const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        onApproveStagedGift={onApprove}
-        actionAvailability={[
-          {
-            actionType: "approve_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-          {
-            actionType: "retry_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-        ]}
-      />,
+      <QueryProvider>
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          onApproveStagedGift={onApprove}
+          actionAvailability={[
+            {
+              actionType: "approve_staged_gift",
+              available: true,
+              blockedReason: null,
+              nextStep: null,
+              riskLevel: "low",
+            },
+            {
+              actionType: "retry_staged_gift",
+              available: true,
+              blockedReason: null,
+              nextStep: null,
+              riskLevel: "low",
+            },
+          ]}
+        />
+      </QueryProvider>,
     );
 
     const approveButton = view.getByRole("button", { name: /approve/i });
