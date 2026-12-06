@@ -30,6 +30,8 @@ import type {
   SupportConversationStatus,
 } from "../../types/conversation";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+
 interface SupportBoardViewProps {
   conversations: SupportConversation[];
   selectedConversationId: string | null;
@@ -144,8 +146,9 @@ export function SupportBoardView({
       if (snoozedUntil) snoozedMove.current = settled;
       setSettledMove(settled);
       setSnoozeId(null);
-    } catch {
-      toast.error("Couldn’t move the conversation. Try again.");
+    } catch (error) {
+      if (isUnknownOutcome(error)) toast.warning(error.message);
+      else toast.error("Couldn’t move the conversation. Try again.");
       // A failed snooze keeps its dialog open, and focus, for another try.
       if (!snoozedUntil)
         setSettledMove({ conversationId, status, failed: true });

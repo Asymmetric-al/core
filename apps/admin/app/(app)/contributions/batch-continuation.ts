@@ -5,12 +5,25 @@ import type {
   ContributionBatchSummary,
 } from "@asym/api/admin/contribution-batches";
 
+import {
+  readRefusalError,
+  UnknownOutcomeError,
+} from "@/features/mission-control/route-answer";
+
 export type {
   ContributionBatchApiResponse as ContributionBatchResponse,
   ContributionBatchNextAction,
 };
 
 export const MAX_CONTRIBUTION_BATCH_PROCESS_REQUESTS = 50;
+
+export const BULK_RECEIPT_CREATE_UNKNOWN =
+  "The receipt batch may have been made, and some receipts may have been sent, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
+
+export const BULK_RECEIPT_PROCESS_UNKNOWN =
+  "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
+
+const BATCH_REFUSED = "The contribution batch request was refused.";
 
 const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
   running: true,
@@ -22,6 +35,7 @@ const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
 
 interface BatchResponseLike {
   ok: boolean;
+  status?: number;
   json: () => Promise<unknown>;
 }
 
@@ -104,26 +118,44 @@ function parseContributionBatchResponse(
   return value as unknown as ContributionBatchApiResponse;
 }
 
+function outcomeUnknown(status: number | undefined, body: unknown): boolean {
+  return (
+    body === null || status === 408 || (status !== undefined && status >= 500)
+  );
+}
+
 export async function readContributionBatchResponse(
   response: BatchResponseLike,
-  fallbackMessage: string,
+  unknownMessage: string,
 ): Promise<ContributionBatchApiResponse> {
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const errorMessage =
-      isRecord(body) && typeof body.error === "string"
-        ? body.error
-        : fallbackMessage;
-    throw new Error(errorMessage);
+    if (outcomeUnknown(response.status, body)) {
+      throw new UnknownOutcomeError(unknownMessage);
+    }
+    throw new Error(readRefusalError(body) ?? BATCH_REFUSED);
   }
 
   const parsed = parseContributionBatchResponse(body);
   if (!parsed) {
-    throw new Error(fallbackMessage);
+    throw new UnknownOutcomeError(unknownMessage);
   }
 
   return parsed;
+}
+
+export async function sendContributionBatchRequest(
+  send: () => Promise<BatchResponseLike>,
+  unknownMessage: string,
+): Promise<ContributionBatchApiResponse> {
+  let response: BatchResponseLike;
+  try {
+    response = await send();
+  } catch {
+    throw new UnknownOutcomeError(unknownMessage);
+  }
+  return readContributionBatchResponse(response, unknownMessage);
 }
 
 export async function continueContributionBatch(input: {
@@ -161,12 +193,10 @@ export async function continueContributionBatch(input: {
     requestCount += 1
   ) {
     input.onContinuationAction?.(continuationAction);
-    const response = await input.fetcher(continuationAction.href, {
-      method: continuationAction.method,
-    });
-    currentResponse = await readContributionBatchResponse(
-      response,
-      "Could not continue the contribution batch.",
+    const action = continuationAction;
+    currentResponse = await sendContributionBatchRequest(
+      () => input.fetcher(action.href, { method: action.method }),
+      BULK_RECEIPT_PROCESS_UNKNOWN,
     );
     input.onProgress?.(currentResponse.batch);
 

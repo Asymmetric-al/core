@@ -79,8 +79,9 @@ import {
 import { toast } from "sonner";
 
 import {
+  BULK_RECEIPT_CREATE_UNKNOWN,
   continueContributionBatch,
-  readContributionBatchResponse,
+  sendContributionBatchRequest,
   type ContributionBatchNextAction,
   type ContributionBatchResponse,
 } from "./batch-continuation";
@@ -130,6 +131,8 @@ import {
 import type { Contribution } from "./types";
 import type { MissionControlNeedsAttentionGroup } from "@asym/database/hooks";
 import type { Dispatch, MouseEvent, RefObject, SetStateAction } from "react";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 /** Where the gifts search box is wide enough for its scoped placeholder. */
 const XL_MEDIA_QUERY = "(min-width: 1280px)";
@@ -396,17 +399,22 @@ function describeResendChoice({
   alreadySentCount,
   includeResends,
   resendLocked,
+  batchMayBeSaved,
 }: {
   alreadySentCount: number;
   includeResends: boolean;
   resendLocked: boolean;
+  batchMayBeSaved: boolean;
 }): string {
   const donors = alreadySentCount === 1 ? "this donor" : "these donors";
   const getsCopy = `${donors} will get a second copy.`;
   if (resendLocked) {
+    const saved = batchMayBeSaved
+      ? "This batch may already be saved with this choice"
+      : "This batch is saved with this choice";
     return includeResends
-      ? `This batch is saved with this choice, so ${getsCopy}`
-      : `This batch is saved with this choice, so ${donors} ${alreadySentCount === 1 ? "is" : "are"} not sent another copy.`;
+      ? `${saved}, so ${getsCopy}`
+      : `${saved}, so ${donors} ${alreadySentCount === 1 ? "is" : "are"} not sent another copy.`;
   }
   return includeResends
     ? `${getsCopy.charAt(0).toUpperCase()}${getsCopy.slice(1)}`
@@ -470,7 +478,9 @@ function describeBulkReceiptOutcome(
 }
 
 function BulkReceiptConfirmDialog({
+  batchMayBeSaved,
   excludedCount,
+  heldMessage,
   includeResends,
   onConfirm,
   onIncludeResendsChange,
@@ -481,8 +491,10 @@ function BulkReceiptConfirmDialog({
   rows,
   submitting,
 }: {
+  batchMayBeSaved: boolean;
   /** Selected gifts the current filters hide; never sent. */
   excludedCount: number;
+  heldMessage: string | null;
   /** Whether gifts that already have a receipt get another copy. */
   includeResends: boolean;
   onConfirm: () => void;
@@ -607,6 +619,7 @@ function BulkReceiptConfirmDialog({
                   alreadySentCount,
                   includeResends,
                   resendLocked,
+                  batchMayBeSaved,
                 })}
               </FieldDescription>
             </FieldContent>
@@ -636,6 +649,9 @@ function BulkReceiptConfirmDialog({
               ))}
             </ul>
           </div>
+        ) : null}
+        {heldMessage ? (
+          <p className="text-sm font-medium text-foreground">{heldMessage}</p>
         ) : null}
         <p className="text-sm text-muted-foreground">
           Skipped gifts are not sent. You&apos;ll see how many sent and failed
@@ -801,6 +817,17 @@ function ContributionSummarySection({
   );
 }
 
+interface HeldBulkReceipt {
+  token: string;
+  rows: Contribution[];
+  excludedCount: number;
+  includeResends: boolean;
+  continuation: ContributionBatchResponse | null;
+  message: string;
+}
+
+let heldBulkReceipt: HeldBulkReceipt | null = null;
+
 export function ContributionsMainBody({
   data,
   isLoading,
@@ -867,7 +894,12 @@ export function ContributionsMainBody({
     useState(false);
   // Set once the batch is saved: its records, and so the resend choice,
   // are fixed for any retry.
-  const [isBulkReceiptBatchSaved, setIsBulkReceiptBatchSaved] = useState(false);
+  const [bulkReceiptBatchLock, setBulkReceiptBatchLock] = useState<
+    "saved" | "held" | null
+  >(null);
+  const [bulkReceiptHeldMessage, setBulkReceiptHeldMessage] = useState<
+    string | null
+  >(null);
   const isBulkReceiptSubmittingRef = useRef(false);
   // One token per selection, kept across retries: the server uses it as the
   // batch's id, so a retry after a lost response gets the batch it already
@@ -884,10 +916,22 @@ export function ContributionsMainBody({
       if (rows.length === 0) {
         return;
       }
-      bulkReceiptContinuationRef.current = null;
+      const held = heldBulkReceipt;
       setBulkReceiptProcessedCount(null);
+      if (held) {
+        bulkReceiptBatchTokenRef.current = held.token;
+        bulkReceiptContinuationRef.current = held.continuation;
+        setIncludeBulkReceiptResends(held.includeResends);
+        setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
+        setBulkReceiptHeldMessage(held.message);
+        setPendingExcludedCount(held.excludedCount);
+        setPendingBulkReceiptRows(held.rows);
+        return;
+      }
+      bulkReceiptContinuationRef.current = null;
       setIncludeBulkReceiptResends(false);
-      setIsBulkReceiptBatchSaved(false);
+      setBulkReceiptBatchLock(null);
+      setBulkReceiptHeldMessage(null);
       setPendingExcludedCount(excludedCount);
       setPendingBulkReceiptRows(rows);
     },
@@ -945,7 +989,8 @@ export function ContributionsMainBody({
         bulkReceiptBatchTokenRef.current = null;
         setBulkReceiptProcessedCount(null);
         setIncludeBulkReceiptResends(false);
-        setIsBulkReceiptBatchSaved(false);
+        setBulkReceiptBatchLock(null);
+        setBulkReceiptHeldMessage(null);
         setPendingBulkReceiptRows([]);
       }
     },
@@ -974,29 +1019,30 @@ export function ContributionsMainBody({
     try {
       let batchResponse = bulkReceiptContinuationRef.current;
       if (!batchResponse) {
-        bulkReceiptBatchTokenRef.current ??= crypto.randomUUID();
-        const response = await ownApiFetch("/api/admin/contribution-batches", {
-          body: JSON.stringify({
-            actionType: "resend_receipt",
-            confirmationToken: bulkReceiptBatchTokenRef.current,
-            reason: "Bulk receipt resend requested from Contribution Hub.",
-            records: rows.map((row) => ({
-              id: row.id,
-              receiptStatus: row.receiptStatus,
-              stagedGiftId: row.stagedGiftId,
-            })),
-          }),
-          headers: {
-            "content-type": "application/json",
-          },
-          method: "POST",
-        });
-        batchResponse = await readContributionBatchResponse(
-          response,
-          "Bulk receipt send failed.",
+        const confirmationToken = (bulkReceiptBatchTokenRef.current ??=
+          crypto.randomUUID());
+        batchResponse = await sendContributionBatchRequest(
+          () =>
+            ownApiFetch("/api/admin/contribution-batches", {
+              body: JSON.stringify({
+                actionType: "resend_receipt",
+                confirmationToken,
+                reason: "Bulk receipt resend requested from Contribution Hub.",
+                records: rows.map((row) => ({
+                  id: row.id,
+                  receiptStatus: row.receiptStatus,
+                  stagedGiftId: row.stagedGiftId,
+                })),
+              }),
+              headers: {
+                "content-type": "application/json",
+              },
+              method: "POST",
+            }),
+          BULK_RECEIPT_CREATE_UNKNOWN,
         );
         bulkReceiptContinuationRef.current = batchResponse;
-        setIsBulkReceiptBatchSaved(true);
+        setBulkReceiptBatchLock("saved");
       }
 
       const rememberContinuationAction = (
@@ -1025,6 +1071,8 @@ export function ContributionsMainBody({
       const batchStatus = body.batch.status;
       bulkReceiptContinuationRef.current = null;
       bulkReceiptBatchTokenRef.current = null;
+      heldBulkReceipt = null;
+      setBulkReceiptHeldMessage(null);
 
       const outcome = describeBulkReceiptOutcome(
         batchStatus,
@@ -1038,7 +1086,7 @@ export function ContributionsMainBody({
         toast.success(outcome);
       }
       setBulkReceiptProcessedCount(null);
-      setIsBulkReceiptBatchSaved(false);
+      setBulkReceiptBatchLock(null);
       setPendingBulkReceiptRows([]);
       setRowSelection({});
       onBulkReceiptSuccess?.();
@@ -1047,16 +1095,37 @@ export function ContributionsMainBody({
       // failure so the operator can retry the saved process action instead of
       // creating a second persisted batch.
       setPendingBulkReceiptRows(selectedRows);
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not send receipts in bulk.",
-      );
+      const confirmationToken = bulkReceiptBatchTokenRef.current;
+      if (isUnknownOutcome(error) && confirmationToken) {
+        const continuation = bulkReceiptContinuationRef.current;
+        heldBulkReceipt = {
+          token: confirmationToken,
+          rows: selectedRows,
+          excludedCount: pendingExcludedCount,
+          includeResends: includeBulkReceiptResends,
+          continuation,
+          message: error.message,
+        };
+        setBulkReceiptBatchLock(continuation ? "saved" : "held");
+        setBulkReceiptHeldMessage(error.message);
+        toast.warning(error.message);
+      } else {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not send receipts in bulk.",
+        );
+      }
     } finally {
       isBulkReceiptSubmittingRef.current = false;
       setIsBulkReceiptSubmitting(false);
     }
-  }, [pendingBulkReceiptRows, includeBulkReceiptResends, onBulkReceiptSuccess]);
+  }, [
+    pendingBulkReceiptRows,
+    pendingExcludedCount,
+    includeBulkReceiptResends,
+    onBulkReceiptSuccess,
+  ]);
 
   return (
     <div className="relative flex flex-col gap-4 sm:gap-6">
@@ -1087,14 +1156,16 @@ export function ContributionsMainBody({
         </ButtonLink>
       ) : null}
       <BulkReceiptConfirmDialog
+        batchMayBeSaved={bulkReceiptBatchLock === "held"}
         excludedCount={pendingExcludedCount}
+        heldMessage={bulkReceiptHeldMessage}
         includeResends={includeBulkReceiptResends}
         onConfirm={submitBulkReceipt}
         onIncludeResendsChange={setIncludeBulkReceiptResends}
         onOpenChange={handleBulkReceiptDialogOpenChange}
         open={pendingBulkReceiptRows.length > 0}
         processedCount={bulkReceiptProcessedCount}
-        resendLocked={isBulkReceiptBatchSaved}
+        resendLocked={bulkReceiptBatchLock !== null}
         rows={pendingBulkReceiptRows}
         submitting={isBulkReceiptSubmitting}
       />

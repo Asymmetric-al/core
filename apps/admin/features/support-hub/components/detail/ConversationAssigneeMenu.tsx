@@ -29,6 +29,8 @@ import { useCurrentSupportAgentId } from "../../lib/current-agent";
 
 import type { SupportConversation } from "../../types";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+
 interface ConversationAssigneeMenuProps {
   conversation: SupportConversation;
 }
@@ -47,8 +49,9 @@ export function ConversationAssigneeMenu({
         authorAgentId: currentAgentId ?? undefined,
       });
       if (!next) toast.info("No other agent is available.");
-    } catch {
-      toast.error("Couldn’t assign the conversation. Try again.");
+    } catch (error) {
+      if (isUnknownOutcome(error)) toast.warning(error.message);
+      else toast.error("Couldn’t assign the conversation. Try again.");
     }
   };
 

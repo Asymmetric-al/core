@@ -49,6 +49,8 @@ import type {
   SupportSavedView,
 } from "../../types";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
@@ -181,8 +183,9 @@ export function SupportCommandPalette({
         authorAgentId: currentAgentId ?? undefined,
       });
       if (!next) toast.info("No other agent is available.");
-    } catch {
-      toast.error("Couldn’t assign the conversation. Try again.");
+    } catch (error) {
+      if (isUnknownOutcome(error)) toast.warning(error.message);
+      else toast.error("Couldn’t assign the conversation. Try again.");
     }
   };
 

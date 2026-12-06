@@ -1,5 +1,6 @@
 "use client";
 
+import { supportMessagesAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -7,10 +8,6 @@ import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportMessage } from "@asym/database/hooks";
-
-interface MessagesResponse {
-  messages: SupportMessage[];
-}
 
 interface UseSupportMessagesOptions {
   /** When true, drops private rows (`isPrivate`, such as internal notes). */
@@ -39,8 +36,9 @@ export function useSupportMessages(
       : [...supportHubQueryKeys.messagesAll, "empty"],
     queryFn: async () =>
       (
-        await supportApiGet<MessagesResponse>(
+        await supportApiGet(
           `/api/admin/support/conversations/${conversationId}/messages`,
+          supportMessagesAnswer,
         )
       ).messages,
     enabled: Boolean(conversationId),

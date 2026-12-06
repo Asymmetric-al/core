@@ -18,6 +18,8 @@ import { useDeleteSupportSavedView } from "../../hooks/use-support-mutations";
 
 import type { SupportSavedView } from "../../types";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+
 interface DeleteSavedViewConfirmProps {
   view: SupportSavedView | null;
   onClose: () => void;
@@ -45,8 +47,12 @@ export function DeleteSavedViewConfirm({
       await deleteSavedView.mutateAsync({ id: view.id });
       toast.success("View deleted.");
       onClose();
-    } catch {
-      setError("Could not delete the view. Try again.");
+    } catch (error) {
+      setError(
+        isUnknownOutcome(error)
+          ? error.message
+          : "Could not delete the view. Try again.",
+      );
     } finally {
       busyRef.current = false;
       setBusy(false);

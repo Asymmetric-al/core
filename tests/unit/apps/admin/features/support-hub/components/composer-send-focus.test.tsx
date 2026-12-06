@@ -92,8 +92,6 @@ function dropFocusLikeABrowser() {
 
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
-const HELD_CHANGE =
-  "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
 const MESSAGES_PATH =
   "/api/admin/support/conversations/conversation-1/messages";
 
@@ -269,9 +267,10 @@ describe("Support composer focus through a send", () => {
     });
 
     fireEvent.click(retry);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(HELD_CHANGE));
+    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(3));
     const paths = () => requests.fetchMock.mock.calls.map(([path]) => path);
-    expect(paths().filter((path) => path !== MESSAGES_PATH)).toHaveLength(1);
+    expect(paths().slice(1)).toEqual([MESSAGES_PATH, MESSAGES_PATH]);
+    expect(screen.getByRole("status").textContent).toContain(UNKNOWN_CHANGE);
 
     await requests.respond(200, { messages: [] });
     await requests.respond(200, { messages: [] });

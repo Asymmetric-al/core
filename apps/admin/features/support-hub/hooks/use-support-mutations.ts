@@ -1,6 +1,35 @@
 "use client";
 
 import {
+  supportAutomationRulesAnswer,
+  supportAutomationRuleWriteAnswer,
+  supportBusinessHoursListAnswer,
+  supportBusinessHoursWriteAnswer,
+  supportCannedResponsesAnswer,
+  supportCannedResponseWriteAnswer,
+  supportConversationsAnswer,
+  supportConversationWriteAnswer,
+  supportInboxSettingsListAnswer,
+  supportInboxSettingsWriteAnswer,
+  supportLabelsAnswer,
+  supportLabelWriteAnswer,
+  supportMacroRunAnswer,
+  supportMacrosAnswer,
+  supportMacroWriteAnswer,
+  supportMessagesAnswer,
+  supportMessageWriteAnswer,
+  supportNotificationPreferencesListAnswer,
+  supportNotificationPreferencesWriteAnswer,
+  supportSavedViewsAnswer,
+  supportSavedViewWriteAnswer,
+  supportSignaturesAnswer,
+  supportSignatureWriteAnswer,
+  supportSlaPoliciesAnswer,
+  supportSlaPolicyWriteAnswer,
+  supportTeamsAnswer,
+  supportTeamWriteAnswer,
+} from "@asym/api/admin/support-hub/answers";
+import {
   useMutation,
   useQueryClient,
   type QueryClient,
@@ -10,7 +39,11 @@ import { useSupportAgents } from "./use-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
 import { useSupportConversations } from "./use-support-conversations";
 import { useSupportMacros } from "./use-support-macros";
-import { supportApiJson } from "../lib/api-client";
+import {
+  supportApiGet,
+  supportApiWrite,
+  supportApiWriteNoContent,
+} from "../lib/api-client";
 import {
   applyMergeVariables,
   buildMergeVariableContext,
@@ -55,91 +88,58 @@ import type {
 } from "../stores/support-store";
 import type {
   SupportAssignee,
-  SupportAutomationRule,
-  SupportBusinessHours,
   SupportCannedResponse,
   SupportConversation,
-  SupportInboxSettings,
-  SupportLabel,
   SupportMacro,
-  SupportMessage,
-  SupportNotificationPreferences,
-  SupportSavedView,
-  SupportSignature,
-  SupportSlaPolicy,
-  SupportTeam,
 } from "@asym/database/hooks";
+import type { z } from "zod";
 
-interface ConversationResponse {
-  conversation: SupportConversation;
-}
-
-interface MessageResponse {
-  message: SupportMessage;
-}
-
-interface LabelResponse {
-  label: SupportLabel;
-}
-
-interface MacroResponse {
-  macro: SupportMacro;
-}
-
-interface CannedResponseResponse {
-  cannedResponse: SupportCannedResponse;
-}
-
-interface SavedViewResponse {
-  savedView: SupportSavedView;
-}
-
-interface InboxSettingsResponse {
-  settings: SupportInboxSettings;
-}
-
-interface BusinessHoursResponse {
-  businessHours: SupportBusinessHours;
-}
-
-interface SlaPolicyResponse {
-  slaPolicy: SupportSlaPolicy;
-}
-
-interface TeamResponse {
-  team: SupportTeam;
-}
-
-interface SignatureResponse {
-  signature: SupportSignature;
-}
-
-interface AutomationRuleResponse {
-  automationRule: SupportAutomationRule;
-}
-
-interface NotificationPreferencesResponse {
-  preferences: SupportNotificationPreferences;
-}
-
-interface MacroRunResult {
-  macroId: string;
-  conversationId: string;
-  outcomes: Array<{
-    index: number;
-    action: SupportMacro["actions"][number];
-    status: "ok" | "skipped" | "failed";
-    message: string;
-  }>;
-  ok: boolean;
-}
-
-interface RunMacroResponse {
-  result: MacroRunResult;
-}
+import {
+  isUnknownOutcome,
+  UnknownOutcomeError,
+} from "@/features/mission-control/route-answer";
+import {
+  forgetUnconfirmedWrites,
+  useRereadAfterUnknown,
+  type ReadResult,
+} from "@/features/mission-control/use-reread-after-unknown";
 
 interface RunMacroInputWithSlot extends RunMacroInput {
   onCannedResponseInsert?: (input: { text: string; html: string }) => void;
+}
+
+interface SupportRead {
+  path: string;
+  schema: z.ZodType;
+}
+
+interface SupportTarget {
+  thing: string;
+  read: SupportRead;
+}
+
+const collectionReads = {
+  labels: supportLabelsAnswer,
+  macros: supportMacrosAnswer,
+  "canned-responses": supportCannedResponsesAnswer,
+  "saved-views": supportSavedViewsAnswer,
+  "business-hours": supportBusinessHoursListAnswer,
+  "sla-policies": supportSlaPoliciesAnswer,
+  teams: supportTeamsAnswer,
+  signatures: supportSignaturesAnswer,
+  "automation-rules": supportAutomationRulesAnswer,
+} as const;
+
+type SupportCollection = keyof typeof collectionReads;
+
+export const SUPPORT_WRITE_HELD =
+  "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
+
+const heldReads = new Map<string, SupportRead>();
+
+export function forgetSupportWrites() {
+  heldReads.clear();
+  forgetUnconfirmedWrites();
 }
 
 function invalidateSupportHubCaches(queryClient: QueryClient): Promise<void> {
@@ -158,576 +158,573 @@ function savePath(collectionPath: string, id?: string): string {
     : `/api/admin/support/${collectionPath}`;
 }
 
-function mutationWithInvalidation<TData, TVariables>(
-  queryClient: QueryClient,
-  mutationFn: (variables: TVariables) => Promise<TData>,
-) {
+function conversationTarget(conversationId: string): SupportTarget {
   return {
-    mutationFn,
-    onSuccess: () => invalidateSupportHubCaches(queryClient),
+    thing: `conversation:${conversationId}`,
+    read: {
+      path: "/api/admin/support/conversations",
+      schema: supportConversationsAnswer,
+    },
   };
 }
 
-export function useAssignSupportConversation() {
+function messagesTarget(conversationId: string): SupportTarget {
+  return {
+    thing: `messages:${conversationId}`,
+    read: {
+      path: conversationPath(conversationId, "messages"),
+      schema: supportMessagesAnswer,
+    },
+  };
+}
+
+function collectionTarget(
+  collection: SupportCollection,
+  id: string | undefined,
+): SupportTarget {
+  return {
+    thing: `${collection}:${id ?? "new"}`,
+    read: { path: savePath(collection), schema: collectionReads[collection] },
+  };
+}
+
+function sameRow(answered: string, sent: string | undefined): boolean {
+  return sent === undefined || answered === sent;
+}
+
+async function readHeld(
+  queryClient: QueryClient,
+): Promise<ReadResult<ReadonlySet<string>>> {
+  const reads = new Map<string, { read: SupportRead; things: string[] }>();
+  for (const [thing, read] of heldReads) {
+    const entry = reads.get(read.path) ?? { read, things: [] };
+    entry.things.push(thing);
+    reads.set(read.path, entry);
+  }
+  const answered = new Set<string>();
+  await Promise.all(
+    Array.from(reads.values(), async ({ read, things }) => {
+      try {
+        await supportApiGet(read.path, read.schema);
+      } catch {
+        return;
+      }
+      for (const thing of things) answered.add(thing);
+    }),
+  );
+  void invalidateSupportHubCaches(queryClient);
+  return { isSuccess: answered.size > 0, data: answered };
+}
+
+function releaseHeld(things: string[]) {
+  for (const thing of things) heldReads.delete(thing);
+}
+
+function useSupportWrite<Input, Output>(
+  target: (input: Input) => SupportTarget,
+  send: (input: Input) => Promise<Output>,
+) {
   const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: AssignConversationInput) => {
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(input.conversationId, "assign"),
-          "PATCH",
-          input,
-        );
-        return response.conversation;
-      },
+  const holds = useRereadAfterUnknown<ReadonlySet<string>>(
+    supportHubQueryKeys.root,
+    { refetch: () => readHeld(queryClient) },
+    releaseHeld,
+  );
+  return useMutation({
+    mutationFn: (input: Input) =>
+      heldReads.has(target(input).thing)
+        ? Promise.reject(new UnknownOutcomeError(SUPPORT_WRITE_HELD))
+        : send(input),
+    onSuccess: () => invalidateSupportHubCaches(queryClient),
+    onError: (error, input) => {
+      if (!isUnknownOutcome(error)) return;
+      const { thing, read } = target(input);
+      heldReads.set(thing, read);
+      holds.afterWriteError(error, thing, (answered) =>
+        Boolean(answered?.has(thing)),
+      );
+    },
+  });
+}
+
+async function writeConversation(
+  conversationId: string,
+  action: string,
+  method: "PATCH" | "DELETE",
+  body: unknown,
+): Promise<SupportConversation> {
+  const answer = await supportApiWrite(
+    conversationPath(conversationId, action),
+    method,
+    body,
+    supportConversationWriteAnswer.refine(
+      ({ conversation }) => conversation.id === conversationId,
     ),
+  );
+  return answer.conversation;
+}
+
+async function writeMessage(
+  conversationId: string,
+  action: "notes" | "replies",
+  body: unknown,
+) {
+  const answer = await supportApiWrite(
+    conversationPath(conversationId, action),
+    "POST",
+    body,
+    supportMessageWriteAnswer.refine(({ message }) =>
+      sameRow(conversationId, message.conversationId),
+    ),
+  );
+  return answer.message;
+}
+
+function saveRow<Schema extends z.ZodType>(
+  collection: SupportCollection,
+  input: { id?: string },
+  schema: Schema,
+): Promise<z.output<Schema>> {
+  return supportApiWrite(
+    savePath(collection, input.id),
+    input.id ? "PATCH" : "POST",
+    input,
+    schema,
+  );
+}
+
+function useDeleteRow<Input extends { id: string }>(
+  collection: SupportCollection,
+) {
+  return useSupportWrite(
+    (input: Input) => collectionTarget(collection, input.id),
+    async (input: Input) => {
+      await supportApiWriteNoContent(savePath(collection, input.id), "DELETE");
+      return input.id;
+    },
+  );
+}
+
+function useSetDefaultRow<Input extends { id: string }>(
+  collection: "sla-policies" | "signatures",
+) {
+  return useSupportWrite(
+    (input: Input) => collectionTarget(collection, input.id),
+    async (input: Input) => {
+      await supportApiWriteNoContent(
+        `/api/admin/support/${collection}/${input.id}?default=true`,
+        "PATCH",
+      );
+      return input.id;
+    },
+  );
+}
+
+export function useAssignSupportConversation() {
+  return useSupportWrite(
+    (input: AssignConversationInput) =>
+      conversationTarget(input.conversationId),
+    (input: AssignConversationInput) =>
+      writeConversation(input.conversationId, "assign", "PATCH", input),
   );
 }
 
 export function useSetSupportConversationStatus() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SetConversationStatusInput) => {
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(input.conversationId, "status"),
-          "PATCH",
-          input,
-        );
-        return response.conversation;
-      },
-    ),
+  return useSupportWrite(
+    (input: SetConversationStatusInput) =>
+      conversationTarget(input.conversationId),
+    (input: SetConversationStatusInput) =>
+      writeConversation(input.conversationId, "status", "PATCH", input),
   );
 }
 
 export function useSnoozeSupportConversation() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SnoozeConversationInput) => {
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(input.conversationId, "snooze"),
-          "PATCH",
-          input,
-        );
-        return response.conversation;
-      },
-    ),
+  return useSupportWrite(
+    (input: SnoozeConversationInput) =>
+      conversationTarget(input.conversationId),
+    (input: SnoozeConversationInput) =>
+      writeConversation(input.conversationId, "snooze", "PATCH", input),
   );
 }
 
 export function useUnsnoozeSupportConversation() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: UnsnoozeConversationInput) => {
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(input.conversationId, "snooze"),
-          "DELETE",
-        );
-        return response.conversation;
-      },
-    ),
+  return useSupportWrite(
+    (input: UnsnoozeConversationInput) =>
+      conversationTarget(input.conversationId),
+    (input: UnsnoozeConversationInput) =>
+      writeConversation(input.conversationId, "snooze", "DELETE", undefined),
   );
 }
 
 export function useSetSupportConversationPriority() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SetConversationPriorityInput) => {
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(input.conversationId, "priority"),
-          "PATCH",
-          input,
-        );
-        return response.conversation;
-      },
-    ),
+  return useSupportWrite(
+    (input: SetConversationPriorityInput) =>
+      conversationTarget(input.conversationId),
+    (input: SetConversationPriorityInput) =>
+      writeConversation(input.conversationId, "priority", "PATCH", input),
   );
 }
 
 export function useToggleSupportLabel() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: ToggleConversationLabelInput) => {
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(input.conversationId, "labels"),
-          "PATCH",
-          input,
-        );
-        return response.conversation;
-      },
-    ),
+  return useSupportWrite(
+    (input: ToggleConversationLabelInput) =>
+      conversationTarget(input.conversationId),
+    (input: ToggleConversationLabelInput) =>
+      writeConversation(input.conversationId, "labels", "PATCH", input),
   );
 }
 
 export function useAddSupportPrivateNote() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: AddPrivateNoteInput) => {
-        const response = await supportApiJson<MessageResponse>(
-          conversationPath(input.conversationId, "notes"),
-          "POST",
-          input,
-        );
-        return response.message;
-      },
-    ),
+  return useSupportWrite(
+    (input: AddPrivateNoteInput) => messagesTarget(input.conversationId),
+    (input: AddPrivateNoteInput) =>
+      writeMessage(input.conversationId, "notes", input),
   );
 }
 
 export function useSendSupportReply() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SendReplyInput) => {
-      const response = await supportApiJson<MessageResponse>(
-        conversationPath(input.conversationId, "replies"),
-        "POST",
-        input,
-      );
-      return response.message;
-    }),
+  return useSupportWrite(
+    (input: SendReplyInput) => messagesTarget(input.conversationId),
+    (input: SendReplyInput) =>
+      writeMessage(input.conversationId, "replies", input),
   );
 }
 
 export function useSaveSupportMacro() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SaveMacroInput) => {
-      const response = await supportApiJson<MacroResponse>(
-        savePath("macros", input.id),
-        input.id ? "PATCH" : "POST",
-        input,
-      );
-      return response.macro;
-    }),
+  return useSupportWrite(
+    (input: SaveMacroInput) => collectionTarget("macros", input.id),
+    async (input: SaveMacroInput) =>
+      (
+        await saveRow(
+          "macros",
+          input,
+          supportMacroWriteAnswer.refine(({ macro }) =>
+            sameRow(macro.id, input.id),
+          ),
+        )
+      ).macro,
   );
 }
 
 export function useSaveSupportCannedResponse() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SaveCannedResponseInput) => {
-        const response = await supportApiJson<CannedResponseResponse>(
-          savePath("canned-responses", input.id),
-          input.id ? "PATCH" : "POST",
+  return useSupportWrite(
+    (input: SaveCannedResponseInput) =>
+      collectionTarget("canned-responses", input.id),
+    async (input: SaveCannedResponseInput) =>
+      (
+        await saveRow(
+          "canned-responses",
           input,
-        );
-        return response.cannedResponse;
-      },
-    ),
+          supportCannedResponseWriteAnswer.refine(({ cannedResponse }) =>
+            sameRow(cannedResponse.id, input.id),
+          ),
+        )
+      ).cannedResponse,
   );
 }
 
 export function useSaveSupportSavedView() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SaveSavedViewInput) => {
-      const response = await supportApiJson<SavedViewResponse>(
-        savePath("saved-views", input.id),
-        input.id ? "PATCH" : "POST",
-        input,
-      );
-      return response.savedView;
-    }),
+  return useSupportWrite(
+    (input: SaveSavedViewInput) => collectionTarget("saved-views", input.id),
+    async (input: SaveSavedViewInput) =>
+      (
+        await saveRow(
+          "saved-views",
+          input,
+          supportSavedViewWriteAnswer.refine(({ savedView }) =>
+            sameRow(savedView.id, input.id),
+          ),
+        )
+      ).savedView,
   );
 }
 
 export function useSaveSupportLabel() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SaveLabelInput) => {
-      const response = await supportApiJson<LabelResponse>(
-        savePath("labels", input.id),
-        input.id ? "PATCH" : "POST",
-        input,
-      );
-      return response.label;
-    }),
+  return useSupportWrite(
+    (input: SaveLabelInput) => collectionTarget("labels", input.id),
+    async (input: SaveLabelInput) =>
+      (
+        await saveRow(
+          "labels",
+          input,
+          supportLabelWriteAnswer.refine(({ label }) =>
+            sameRow(label.id, input.id),
+          ),
+        )
+      ).label,
   );
 }
 
 export function useDeleteSupportLabel() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: DeleteLabelInput) => {
-      await supportApiJson<void>(savePath("labels", input.id), "DELETE");
-      return input.id;
-    }),
-  );
+  return useDeleteRow<DeleteLabelInput>("labels");
 }
 
 export function useDeleteSupportSavedView() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: DeleteSavedViewInput) => {
-        await supportApiJson<void>(savePath("saved-views", input.id), "DELETE");
-        return input.id;
-      },
-    ),
-  );
+  return useDeleteRow<DeleteSavedViewInput>("saved-views");
 }
 
 export function useDeleteSupportMacro() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: DeleteMacroInput) => {
-      await supportApiJson<void>(savePath("macros", input.id), "DELETE");
-      return input.id;
-    }),
-  );
+  return useDeleteRow<DeleteMacroInput>("macros");
 }
 
 export function useDeleteSupportCannedResponse() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: DeleteCannedResponseInput) => {
-        await supportApiJson<void>(
-          savePath("canned-responses", input.id),
-          "DELETE",
-        );
-        return input.id;
-      },
-    ),
-  );
+  return useDeleteRow<DeleteCannedResponseInput>("canned-responses");
 }
 
 export function useRunSupportMacro() {
-  const queryClient = useQueryClient();
   const conversations = useSupportConversations();
   const macros = useSupportMacros();
   const cannedResponses = useSupportCannedResponses();
   const agents = useSupportAgents();
 
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: RunMacroInputWithSlot): Promise<MacroRunResult> => {
-        const conversation = conversations.data.find(
-          (row) => row.id === input.conversationId,
+  return useSupportWrite(
+    (input: RunMacroInputWithSlot) => conversationTarget(input.conversationId),
+    async (input: RunMacroInputWithSlot) => {
+      const conversation = conversations.data.find(
+        (row) => row.id === input.conversationId,
+      );
+      if (!conversation) {
+        throw new Error(
+          `Unknown support conversation: ${input.conversationId}`,
         );
-        if (!conversation) {
-          throw new Error(
-            `Unknown support conversation: ${input.conversationId}`,
-          );
-        }
+      }
 
-        const macro = macros.data.find((row) => row.id === input.macroId);
-        if (!macro) throw new Error(`Unknown support macro: ${input.macroId}`);
+      const macro = macros.data.find((row) => row.id === input.macroId);
+      if (!macro) throw new Error(`Unknown support macro: ${input.macroId}`);
 
-        insertCannedResponses({
-          macro,
-          conversation,
-          actorAgent:
-            agents.data.find((agent) => agent.id === input.authorAgentId) ??
-            null,
-          cannedResponses: cannedResponses.data,
-          onCannedResponseInsert: input.onCannedResponseInsert,
-        });
+      insertCannedResponses({
+        macro,
+        conversation,
+        actorAgent:
+          agents.data.find((agent) => agent.id === input.authorAgentId) ?? null,
+        cannedResponses: cannedResponses.data,
+        onCannedResponseInsert: input.onCannedResponseInsert,
+      });
 
-        const response = await supportApiJson<RunMacroResponse>(
-          conversationPath(input.conversationId, "run-macro"),
-          "POST",
-          {
-            conversationId: input.conversationId,
-            macroId: input.macroId,
-          },
-        );
-
-        return response.result;
-      },
-    ),
+      const answer = await supportApiWrite(
+        conversationPath(input.conversationId, "run-macro"),
+        "POST",
+        { conversationId: input.conversationId, macroId: input.macroId },
+        supportMacroRunAnswer.refine(
+          ({ result }) =>
+            result.conversationId === input.conversationId &&
+            result.macroId === input.macroId,
+        ),
+      );
+      return answer.result;
+    },
   );
 }
 
 export function useApplyRoundRobinAssignment() {
-  const queryClient = useQueryClient();
   const conversations = useSupportConversations();
   const agents = useSupportAgents();
 
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: ApplyRoundRobinAssignmentInput): Promise<string | null> => {
-        const conversation = conversations.data.find(
-          (row) => row.id === input.conversationId,
+  return useSupportWrite(
+    (input: ApplyRoundRobinAssignmentInput) =>
+      conversationTarget(input.conversationId),
+    async (input: ApplyRoundRobinAssignmentInput): Promise<string | null> => {
+      const conversation = conversations.data.find(
+        (row) => row.id === input.conversationId,
+      );
+      if (!conversation) {
+        throw new Error(
+          `Unknown support conversation: ${input.conversationId}`,
         );
-        if (!conversation) {
-          throw new Error(
-            `Unknown support conversation: ${input.conversationId}`,
-          );
-        }
+      }
 
-        const exclude = new Set(input.excludeAgentIds ?? []);
-        if (conversation.assignee?.id) exclude.add(conversation.assignee.id);
-        const next = selectNextRoundRobinAgent({
-          conversations: conversations.data,
-          agents: agents.data,
-          inboxId: conversation.inboxId,
-          excludeAgentIds: Array.from(exclude),
-        });
+      const exclude = new Set(input.excludeAgentIds ?? []);
+      if (conversation.assignee?.id) exclude.add(conversation.assignee.id);
+      const next = selectNextRoundRobinAgent({
+        conversations: conversations.data,
+        agents: agents.data,
+        inboxId: conversation.inboxId,
+        excludeAgentIds: Array.from(exclude),
+      });
 
-        if (!next) return null;
+      if (!next) return null;
 
-        const response = await supportApiJson<ConversationResponse>(
-          conversationPath(conversation.id, "assign"),
-          "PATCH",
-          {
-            conversationId: conversation.id,
-            assigneeAgentId: next.id,
-            reason: "round_robin",
-          },
-        );
-        void response.conversation;
-        return next.id;
-      },
-    ),
+      await writeConversation(conversation.id, "assign", "PATCH", {
+        conversationId: conversation.id,
+        assigneeAgentId: next.id,
+        reason: "round_robin",
+      });
+      return next.id;
+    },
   );
 }
 
 export function useSaveSupportInboxSettings() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SaveInboxSettingsInput) => {
-        const response = await supportApiJson<InboxSettingsResponse>(
+  return useSupportWrite(
+    (input: SaveInboxSettingsInput) => ({
+      thing: `inbox-settings:${input.inboxId}`,
+      read: {
+        path: "/api/admin/support/inbox-settings?list=true",
+        schema: supportInboxSettingsListAnswer,
+      },
+    }),
+    async (input: SaveInboxSettingsInput) =>
+      (
+        await supportApiWrite(
           "/api/admin/support/inbox-settings",
           "PATCH",
           input,
-        );
-        return response.settings;
-      },
-    ),
+          supportInboxSettingsWriteAnswer.refine(
+            ({ settings }) => settings.inboxId === input.inboxId,
+          ),
+        )
+      ).settings,
   );
 }
 
 export function useSaveSupportBusinessHours() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SaveBusinessHoursInput) => {
-        const response = await supportApiJson<BusinessHoursResponse>(
-          savePath("business-hours", input.id),
-          input.id ? "PATCH" : "POST",
+  return useSupportWrite(
+    (input: SaveBusinessHoursInput) =>
+      collectionTarget("business-hours", input.id),
+    async (input: SaveBusinessHoursInput) =>
+      (
+        await saveRow(
+          "business-hours",
           input,
-        );
-        return response.businessHours.id;
-      },
-    ),
+          supportBusinessHoursWriteAnswer.refine(({ businessHours }) =>
+            sameRow(businessHours.id, input.id),
+          ),
+        )
+      ).businessHours.id,
   );
 }
 
 export function useDeleteSupportBusinessHours() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: DeleteBusinessHoursInput) => {
-        await supportApiJson<void>(
-          savePath("business-hours", input.id),
-          "DELETE",
-        );
-        return input.id;
-      },
-    ),
-  );
+  return useDeleteRow<DeleteBusinessHoursInput>("business-hours");
 }
 
 export function useSaveSupportSlaPolicy() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SaveSlaPolicyInput) => {
-      const response = await supportApiJson<SlaPolicyResponse>(
-        savePath("sla-policies", input.id),
-        input.id ? "PATCH" : "POST",
-        input,
-      );
-      return response.slaPolicy;
-    }),
+  return useSupportWrite(
+    (input: SaveSlaPolicyInput) => collectionTarget("sla-policies", input.id),
+    async (input: SaveSlaPolicyInput) =>
+      (
+        await saveRow(
+          "sla-policies",
+          input,
+          supportSlaPolicyWriteAnswer.refine(({ slaPolicy }) =>
+            sameRow(slaPolicy.id, input.id),
+          ),
+        )
+      ).slaPolicy,
   );
 }
 
 export function useDeleteSupportSlaPolicy() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: DeleteSlaPolicyInput) => {
-        await supportApiJson<void>(
-          savePath("sla-policies", input.id),
-          "DELETE",
-        );
-        return input.id;
-      },
-    ),
-  );
+  return useDeleteRow<DeleteSlaPolicyInput>("sla-policies");
 }
 
 export function useSetDefaultSupportSlaPolicy() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SetDefaultSlaPolicyInput) => {
-        await supportApiJson<void>(
-          `/api/admin/support/sla-policies/${input.id}?default=true`,
-          "PATCH",
-        );
-        return input.id;
-      },
-    ),
-  );
+  return useSetDefaultRow<SetDefaultSlaPolicyInput>("sla-policies");
 }
 
 export function useSaveSupportTeam() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SaveTeamInput) => {
-      const response = await supportApiJson<TeamResponse>(
-        savePath("teams", input.id),
-        input.id ? "PATCH" : "POST",
-        input,
-      );
-      return response.team;
-    }),
+  return useSupportWrite(
+    (input: SaveTeamInput) => collectionTarget("teams", input.id),
+    async (input: SaveTeamInput) =>
+      (
+        await saveRow(
+          "teams",
+          input,
+          supportTeamWriteAnswer.refine(({ team }) =>
+            sameRow(team.id, input.id),
+          ),
+        )
+      ).team,
   );
 }
 
 export function useDeleteSupportTeam() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: DeleteTeamInput) => {
-      await supportApiJson<void>(savePath("teams", input.id), "DELETE");
-      return input.id;
-    }),
-  );
+  return useDeleteRow<DeleteTeamInput>("teams");
 }
 
 export function useSaveSupportSignature() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(queryClient, async (input: SaveSignatureInput) => {
-      const response = await supportApiJson<SignatureResponse>(
-        savePath("signatures", input.id),
-        input.id ? "PATCH" : "POST",
-        input,
-      );
-      return response.signature;
-    }),
+  return useSupportWrite(
+    (input: SaveSignatureInput) => collectionTarget("signatures", input.id),
+    async (input: SaveSignatureInput) =>
+      (
+        await saveRow(
+          "signatures",
+          input,
+          supportSignatureWriteAnswer.refine(({ signature }) =>
+            sameRow(signature.id, input.id),
+          ),
+        )
+      ).signature,
   );
 }
 
 export function useDeleteSupportSignature() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: DeleteSignatureInput) => {
-        await supportApiJson<void>(savePath("signatures", input.id), "DELETE");
-        return input.id;
-      },
-    ),
-  );
+  return useDeleteRow<DeleteSignatureInput>("signatures");
 }
 
 export function useSetDefaultSupportSignature() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SetDefaultSignatureInput) => {
-        await supportApiJson<void>(
-          `/api/admin/support/signatures/${input.id}?default=true`,
-          "PATCH",
-        );
-        return input.id;
-      },
-    ),
-  );
+  return useSetDefaultRow<SetDefaultSignatureInput>("signatures");
 }
 
 export function useSaveSupportAutomationRule() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SaveAutomationRuleInput) => {
-        const response = await supportApiJson<AutomationRuleResponse>(
-          savePath("automation-rules", input.id),
-          input.id ? "PATCH" : "POST",
+  return useSupportWrite(
+    (input: SaveAutomationRuleInput) =>
+      collectionTarget("automation-rules", input.id),
+    async (input: SaveAutomationRuleInput) =>
+      (
+        await saveRow(
+          "automation-rules",
           input,
-        );
-        return response.automationRule;
-      },
-    ),
+          supportAutomationRuleWriteAnswer.refine(({ automationRule }) =>
+            sameRow(automationRule.id, input.id),
+          ),
+        )
+      ).automationRule,
   );
 }
 
 export function useDeleteSupportAutomationRule() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: DeleteAutomationRuleInput) => {
-        await supportApiJson<void>(
-          savePath("automation-rules", input.id),
-          "DELETE",
-        );
-        return input.id;
-      },
-    ),
-  );
+  return useDeleteRow<DeleteAutomationRuleInput>("automation-rules");
 }
 
 export function useToggleSupportAutomationRule() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: ToggleAutomationRuleInput) => {
-        const response = await supportApiJson<AutomationRuleResponse>(
+  return useSupportWrite(
+    (input: ToggleAutomationRuleInput) =>
+      collectionTarget("automation-rules", input.id),
+    async (input: ToggleAutomationRuleInput) =>
+      (
+        await supportApiWrite(
           `/api/admin/support/automation-rules/${input.id}?toggle=true`,
           "PATCH",
           input,
-        );
-        return response.automationRule;
-      },
-    ),
+          supportAutomationRuleWriteAnswer.refine(
+            ({ automationRule }) => automationRule.id === input.id,
+          ),
+        )
+      ).automationRule,
   );
 }
 
 export function useSaveSupportNotificationPreferences() {
-  const queryClient = useQueryClient();
-  return useMutation(
-    mutationWithInvalidation(
-      queryClient,
-      async (input: SaveNotificationPreferencesInput) => {
-        const response = await supportApiJson<NotificationPreferencesResponse>(
+  return useSupportWrite(
+    (input: SaveNotificationPreferencesInput) => ({
+      thing: `notification-preferences:${input.agentId}`,
+      read: {
+        path: "/api/admin/support/notification-preferences",
+        schema: supportNotificationPreferencesListAnswer,
+      },
+    }),
+    async (input: SaveNotificationPreferencesInput) =>
+      (
+        await supportApiWrite(
           "/api/admin/support/notification-preferences",
           "PATCH",
           input,
-        );
-        return response.preferences;
-      },
-    ),
+          supportNotificationPreferencesWriteAnswer.refine(
+            ({ preferences }) => preferences.agentId === input.agentId,
+          ),
+        )
+      ).preferences,
   );
 }
 
