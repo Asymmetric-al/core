@@ -598,7 +598,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser();
+    } = await supabase.auth
+      .getUser()
+      .catch((error: unknown) => ({ data: { user: null }, error }));
     await session.settle();
     if (!user && carriesSession && providerDidNotAnswer(userError))
       return sessionUnavailable();
