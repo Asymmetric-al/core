@@ -386,11 +386,11 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
           stripe_payment_intent_id: "pi_privateReference",
         }),
       ),
-      postedRefundsByIntake: new Map([["outside-page", 10000]]),
       postedGiftLines: [
         {
           ...posted,
           donation_id: "outside-page",
+          refundedAmountCents: 10000,
           posted_gift_id: "older-refund",
           effective_amount_cents: 0,
           recorded_outside_asym: false,
@@ -422,13 +422,11 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     const byId = Object.fromEntries(
       built.donations.map((gift) => [gift.id, gift]),
     );
-    expect
-      .soft(byId["older-refund"])
-      .toMatchObject({
-        status: "Refunded",
-        amountCents: 10000,
-        refundedAmountCents: 10000,
-      });
+    expect.soft(byId["older-refund"]).toMatchObject({
+      status: "Refunded",
+      amountCents: 10000,
+      refundedAmountCents: 10000,
+    });
     expect.soft(byId.import).toMatchObject({
       status: "Voided",
       amountCents: 0,

@@ -173,6 +173,10 @@ export type DonorPortalSnapshot = {
   };
 };
 
+type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
+  refundedAmountCents?: number;
+};
+
 export type DonorPortalDonation = {
   id: string;
   date: string;
@@ -465,8 +469,7 @@ export function buildDonorPortalSnapshot(input: {
   now?: Date;
   lifetime?: { givenCents: number; giftCount: number };
   donationsComplete?: boolean;
-  postedGiftLines?: PostedEffectiveLineForTenant[];
-  postedRefundsByIntake?: ReadonlyMap<string, number>;
+  postedGiftLines?: DonorPostedGiftLine[];
   postedDesignations?: {
     fundsById?: ReadonlyMap<string, string>;
     workersById?: ReadonlyMap<string, string>;
@@ -479,7 +482,7 @@ export function buildDonorPortalSnapshot(input: {
       .filter((donation) => donation.intake_format === "line_based")
       .map((donation) => donation.id),
   );
-  const postedByGiftId = new Map<string, PostedEffectiveLineForTenant[]>();
+  const postedByGiftId = new Map<string, DonorPostedGiftLine[]>();
   for (const line of input.postedGiftLines ?? []) {
     const existing = postedByGiftId.get(line.posted_gift_id) ?? [];
     existing.push(line);
@@ -506,9 +509,7 @@ export function buildDonorPortalSnapshot(input: {
       postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
       continue;
     }
-    const refundedCents = first.donation_id
-      ? (input.postedRefundsByIntake?.get(first.donation_id) ?? 0)
-      : 0;
+    const refundedCents = first.refundedAmountCents ?? 0;
     if (effectiveCents <= 0 && !first.recorded_outside_asym && !refundedCents)
       continue;
     const primaryLine =

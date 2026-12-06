@@ -364,7 +364,7 @@ export async function getDonorPortalSnapshot(input: {
       ? `donor_id.eq.${donor.id},and(donor_id.is.null,id.in.(${actorGifts.join(",")}))`
       : `donor_id.eq.${donor.id}`;
 
-  const [donationsResult, pledgesResult, preferencesResult, postedGiftLines] =
+  const [donationsResult, pledgesResult, preferencesResult, rawPostedLines] =
     await Promise.all([
       input.supabaseAdmin
         .from("donations")
@@ -410,7 +410,7 @@ export async function getDonorPortalSnapshot(input: {
     normalizeDonationRows(donationRows.slice(0, RECENT_GIFT_LIMIT)),
   );
   const knownDonationIds = new Set(donations.map((row) => row.id));
-  const extraPostedLines = postedGiftLines.filter(
+  const extraPostedLines = rawPostedLines.filter(
     (line) => !line.donation_id || !knownDonationIds.has(line.donation_id),
   );
   const extraIntakeIds = [
@@ -437,6 +437,12 @@ export async function getDonorPortalSnapshot(input: {
       );
     }
   }
+  const postedGiftLines = rawPostedLines.map((line) => ({
+    ...line,
+    refundedAmountCents: line.donation_id
+      ? postedRefundsByIntake.get(line.donation_id)
+      : undefined,
+  }));
   const extraFundIds = [
     ...new Set(
       extraPostedLines.flatMap((line) => (line.fund_id ? [line.fund_id] : [])),
@@ -505,7 +511,6 @@ export async function getDonorPortalSnapshot(input: {
       lifetime,
       donationsComplete,
       postedGiftLines,
-      postedRefundsByIntake,
       postedDesignations: { fundsById, workersById },
     }),
     donationsComplete,
