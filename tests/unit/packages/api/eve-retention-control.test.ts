@@ -528,6 +528,194 @@ describe("Eve retention controls", () => {
     });
   });
 
+  it("N3: audit events and run summaries take turns within one time budget, so a backlog of audit events does not starve the run summaries", async () => {
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const rpc = runRpc({
+        ...quiet,
+        expired_eve_retention_records: () => [
+          { kind: "audit_event", id: "e1", tenant_id: T },
+          { kind: "audit_event", id: "e2", tenant_id: T },
+          { kind: "audit_event", id: "e3", tenant_id: T },
+          { kind: "run_summary", id: "s1", tenant_id: T },
+          { kind: "run_summary", id: "s2", tenant_id: T },
+        ],
+        expire_eve_audit_event: ({ p_audit_event_id: id }) => {
+          clock += 15_000;
+          return { tenant_id: T, audit_event_id: id, expired: true };
+        },
+        expire_eve_run_summary: ({ p_run_summary_id: id }) => {
+          clock += 15_000;
+          return { tenant_id: T, run_summary_id: id, expired: true };
+        },
+      });
+
+      const result = await runWith(rpc, undefined, 3);
+
+      expect(
+        rpc.mock.calls
+          .filter(
+            ([name]) =>
+              name === "expire_eve_audit_event" ||
+              name === "expire_eve_run_summary",
+          )
+          .map(([, args]) => args?.p_audit_event_id ?? args?.p_run_summary_id),
+      ).toEqual(["e1", "s1"]);
+      expect(result.records).toMatchObject({
+        listed: 5,
+        expired: 2,
+        failed: 0,
+        remaining: true,
+      });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  const claimedArtifact: Answer = ({ p_artifact_id: id }) => ({
+    tenant_id: T,
+    artifact_id: id,
+    claimed: true,
+    storage_bucket: "eve-replay-artifacts",
+    storage_path: `${String(id)}.json`,
+  });
+
+  it("N5: an artifact report answered for another artifact ends the artifact step with that cause, asks no further artifact, and the run goes on", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [
+        { id: "a", tenant_id: T },
+        { id: "b", tenant_id: T },
+      ],
+      claim_eve_replay_artifact_expiry: claimedArtifact,
+      finalize_eve_replay_artifact_expiry: () => ({
+        tenant_id: T,
+        artifact_id: "another",
+        expired: true,
+      }),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result.artifacts).toBeNull();
+    expect(result.failedSteps).toEqual(["artifacts"]);
+    expect(result.stepErrors.artifacts).toContain("another organization");
+    expect(rpc).not.toHaveBeenCalledWith("claim_eve_replay_artifact_expiry", {
+      p_artifact_id: "b",
+    });
+    expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
+      p_limit: 100,
+    });
+  });
+
+  const leftBehind: Array<{
+    label: string;
+    removeFails: boolean;
+    answers: Record<string, Answer>;
+  }> = [
+    {
+      label: "its finalize was answered busy",
+      removeFails: false,
+      answers: {
+        finalize_eve_replay_artifact_expiry: ({ p_artifact_id: id }) => ({
+          tenant_id: T,
+          artifact_id: id,
+          expired: false,
+          busy: true,
+        }),
+      },
+    },
+    {
+      label: "its release did not release it",
+      removeFails: true,
+      answers: {
+        release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
+          tenant_id: T,
+          artifact_id: id,
+          released: false,
+        }),
+      },
+    },
+  ];
+
+  it.each(leftBehind)(
+    "N5: an artifact left behind because $label is said to remain",
+    async ({ removeFails, answers }) => {
+      const remove = vi.fn(async (paths: string[]) =>
+        removeFails && paths[0] === "a.json"
+          ? { data: null, error: { message: "transient" } }
+          : { data: [], error: null },
+      );
+      const rpc = runRpc({
+        ...quiet,
+        expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+        claim_eve_replay_artifact_expiry: claimedArtifact,
+        ...answers,
+      });
+
+      const result = await runWith(rpc, remove);
+
+      expect(result.artifacts).toMatchObject({
+        listed: 1,
+        failed: 0,
+        remaining: true,
+      });
+      expect(result.failedSteps).toEqual([]);
+    },
+  );
+
+  it("A1: a record or artifact that fails keeps its cause: the step names each failed row by its id with why it failed, and nothing of the row's content", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [
+        { id: "a1", tenant_id: T },
+        { id: "a2", tenant_id: T },
+      ],
+      claim_eve_replay_artifact_expiry: (args) =>
+        args.p_artifact_id === "a1"
+          ? new Error("connection reset")
+          : claimedArtifact(args),
+      finalize_eve_replay_artifact_expiry: () => ({
+        unexpected: "the body of the artifact",
+      }),
+      expired_eve_retention_records: () => [
+        { kind: "audit_event", id: "e1", tenant_id: T },
+        { kind: "run_summary", id: "s1", tenant_id: T },
+      ],
+      expire_eve_audit_event: () => new Error("statement timeout"),
+      expire_eve_run_summary: () => ({ summary: "the text of the run" }),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result.failedSteps).toEqual(["artifacts", "records"]);
+    expect(result.artifacts).toMatchObject({
+      failed: 2,
+      failures: [
+        { artifactId: "a1", reason: "connection reset" },
+        {
+          artifactId: "a2",
+          reason: "Retention artifact report answer was not readable.",
+        },
+      ],
+    });
+    expect(result.records).toMatchObject({
+      failed: 2,
+      failures: [
+        { kind: "audit_event", id: "e1", reason: "statement timeout" },
+        {
+          kind: "run_summary",
+          id: "s1",
+          reason: "Retention record answer was not readable.",
+        },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toMatch(
+      /the body of the artifact|the text of the run/u,
+    );
+  });
+
   it.each([
     {
       label: "its list fails",
