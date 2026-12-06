@@ -3576,6 +3576,12 @@ BEGIN
  FOR NO KEY UPDATE OF o,v;
  IF NOT FOUND THEN
    IF metadata?'asym_operation' THEN RETURN 'needs_review'; END IF;
+   -- Embedded charge refunds may omit metadata. Do not spend a different
+   -- allocation or infer identity from an amount while a matching send is outstanding.
+   IF EXISTS(SELECT 1 FROM private.posted_refund_reservations v JOIN public.donation_saga_outbox o ON o.tenant_id=v.tenant_id AND o.id=v.operation_id
+     WHERE v.tenant_id=p_tenant AND v.donation_id=p_donation AND v.state='held' AND v.refund_id IS NULL
+       AND o.first_sent_at IS NOT NULL AND o.request_params->>'payment_intent'=p_pi AND o.currency=p_object->>'currency'
+       AND to_jsonb(v.amount)=p_object->'amount') THEN RETURN 'waiting_for_payment'; END IF;
    RETURN private.apply_refund_evidence(p_tenant,p_event,p_object,p_donation,p_pi,NULL);
  END IF;
  IF r.first_sent_at IS NULL OR r.request_params->>'payment_intent' IS DISTINCT FROM p_pi OR r.currency IS DISTINCT FROM p_object->>'currency'
