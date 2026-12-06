@@ -30,7 +30,10 @@ import {
   TABLE_RULES,
   TENANT_ID,
 } from "./contribution-receipt-stub";
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import {
+  applyContributionCorrection,
+  deliverCurrentLegacyReceipt,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 
 import type { Row, State } from "./contribution-receipt-stub";
@@ -186,6 +189,60 @@ beforeEach(() => {
 });
 
 describe("current corrected receipt availability", () => {
+  it("offers email and PDF from the current legacy facts when a replacement failed and payment completed again", async () => {
+    const state = freshState(false);
+    await failedFirstSend(state, "earlier-failed");
+    for (const [id, paymentStatus, day] of [
+      ["processing", "processing", 2],
+      ["completed", "completed", 3],
+    ]) {
+      state.adjustments.push({
+        ...state.adjustments[0],
+        id,
+        adjustment_type: "payment_state_correction",
+        effective_values: { paymentStatus },
+        receipt_decision: "not_due",
+        created_at: "2027-01-0" + day + "T00:00:00Z",
+      });
+    }
+    const count = state.adjustments.length;
+    const request = {
+      supabaseAdmin: stub(state),
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      stagedGiftId: "staged-1",
+      adjustmentId: "completed",
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    await expect(
+      deliverCurrentLegacyReceipt({
+        ...request,
+        choice: "pdf",
+        adjustmentId: "processing",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const pdf = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "pdf",
+    });
+    expect(pdf.status).toBe("pdf_generated");
+    expect(
+      state.snapshots.find((row) => row.id === pdf.snapshotId)?.adjustment_id,
+    ).toBe("completed");
+    sendEmailMock.mockResolvedValueOnce(delivered);
+    const result = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "email",
+      resendOf: String(state.emailSendLogs[0]!.id),
+    });
+    expect(result.status).toBe("emailed");
+    expect(sendEmailMock.mock.calls.at(-1)?.[1].text).toContain("$200.00");
+    expect(
+      state.snapshots.find((row) => row.id === result.snapshotId)
+        ?.adjustment_id,
+    ).toBe("completed");
+    expect(state.adjustments).toHaveLength(count);
+  });
   it("keeps the applied correction when no verified sender is configured", async () => {
     const state = freshState(true);
     readTenantEmailSettingsMock.mockResolvedValue(null);
