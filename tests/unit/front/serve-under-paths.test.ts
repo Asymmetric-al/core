@@ -583,7 +583,7 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
-  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which require a file extension and exclude /api and /auth: N3 rest PR 1, F2; and the protected-action doorway's path on all three, AL-2671 N4 2a)", async () => {
+  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which require a file extension and exclude /api and /auth: N3 rest PR 1, F2; and the protected-action doorway's path on all three, AL-2671 N4 2a; and the donor's give, donate and missionaries redirects, gone so a Page can take give and donate, AL-2680 4e part 2)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
@@ -643,9 +643,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     ]);
     expect((await donorCfg.redirects?.())?.map((r) => r.source)).toEqual([
       "/home",
-      "/missionaries",
-      "/donate",
-      "/give",
     ]);
     expect(donorCfg.images?.formats).toEqual(["image/avif", "image/webp"]);
     expect(donorCfg.rewrites).toBeUndefined();

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { TRANSIENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -23,12 +22,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const ORDINARY = ["about-us", "where-we-work"];
+const FREED = ["donate", "give"];
 const PROBED = [
-  ...new Set([
-    ...NON_PAGE_FIRST_SEGMENTS,
-    ...TRANSIENT_PUBLIC_PAGE_SEGMENTS,
-    ...ORDINARY,
-  ]),
+  ...new Set([...NON_PAGE_FIRST_SEGMENTS, ...FREED, ...ORDINARY]),
 ].sort();
 
 describe.skipIf(!ADMIN_URL)(
@@ -123,6 +119,22 @@ describe.skipIf(!ADMIN_URL)(
         await refusedAtTheSlug(slug);
       },
     );
+
+    it("give and donate, Page names since AL-2680 4e part 2, are read as Page paths by the database parser, which TypeScript's list never names, and a Page takes either slug", async () => {
+      expect(databaseRefuses.filter((name) => FREED.includes(name))).toEqual(
+        [],
+      );
+      expect(FREED.filter((name) => NON_PAGE_FIRST_SEGMENTS.has(name))).toEqual(
+        [],
+      );
+      for (const slug of FREED) {
+        const site = await s.site(A);
+        expect(
+          await s.settle(s.page(A, site.id, { slug })),
+          `create ${slug}`,
+        ).toMatchObject({ ok: true });
+      }
+    });
 
     it("every name the database parser refuses is refused on create, update and historical version restore at the slug field", async () => {
       for (const slug of databaseRefuses) await refusedAtTheSlug(slug);

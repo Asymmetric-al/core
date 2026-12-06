@@ -1,10 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import {
-  PERMANENT_PUBLIC_PAGE_SEGMENTS,
-  TRANSIENT_PUBLIC_PAGE_SEGMENTS,
-} from "@asym/lib/cms/public-page";
+import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -26,12 +23,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const TYPESCRIPT_RESERVED = [
-  ...new Set([
-    ...PERMANENT_PUBLIC_PAGE_SEGMENTS,
-    ...TRANSIENT_PUBLIC_PAGE_SEGMENTS,
-  ]),
-];
+const TYPESCRIPT_RESERVED = [...new Set(PERMANENT_PUBLIC_PAGE_SEGMENTS)];
+
+const FREED_LATER = ["donate", "give"];
 
 const RESERVED_HEAD_PATHS = [
   "/workers",
@@ -228,7 +222,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the applied normaliser reserves no first segment TypeScript does not", async () => {
+    it("the applied normaliser reserves no first segment TypeScript does not, but donate and give (D-18, AL-2680 4e part 2: 20261225020000 frees donate and give as one segment, so the normaliser as this migration applies it reserves exactly those two beyond TypeScript's names; site-reads.realstack holds the current normaliser to TypeScript's names exactly)", async () => {
       const { rows } = await db.query<{ definition: string }>(
         "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
       );
@@ -237,7 +231,9 @@ describe.skipIf(!ADMIN_URL)(
       )?.[1];
       expect(list).toBeTruthy();
       const applied = Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!);
-      expect([...applied].sort()).toEqual([...TYPESCRIPT_RESERVED].sort());
+      expect([...applied].sort()).toEqual(
+        [...TYPESCRIPT_RESERVED, ...FREED_LATER].sort(),
+      );
     });
 
     it.each(RESERVED_HEAD_PATHS.map((path) => path.slice(1)))(
