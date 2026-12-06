@@ -683,6 +683,49 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     );
   });
 
+  it("while a security change is not confirmed, the header's alias and the dialogs say so instead of stating the stored values as current (AL-2674 note 13)", async () => {
+    current = worker({ publicAlias: "Kite" });
+    let readsFail = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ path: String(url), body: JSON.parse(String(init.body)) });
+        readsFail = true;
+        return respond({
+          status: 500,
+          body: { error: "Lost", code: "OUTCOME_UNKNOWN", requestId: "r" },
+        });
+      }
+      return respond(
+        readsFail
+          ? { status: 500, body: { error: "Unavailable" } }
+          : { status: 200, body: { worker: current } },
+      );
+    });
+    show();
+    expect(await screen.findByText("Public alias: Kite")).toBeTruthy();
+    const restrict = await openDialog(/Restrict Worker Kestrel/);
+    expect(
+      within(restrict).getByText("Leave empty to keep Kite."),
+    ).toBeTruthy();
+    fillReason(restrict);
+    fireEvent.click(
+      within(restrict).getByRole("checkbox", { name: "Do not publish" }),
+    );
+    fireEvent.click(within(restrict).getByRole("button", { name: "Restrict" }));
+    expect(await within(restrict).findByText(READ_FAILED_TOO)).toBeTruthy();
+
+    expect(screen.queryByText("Public alias: Kite")).toBeNull();
+    expect(screen.getByText(`Public alias: ${NOT_CONFIRMED}`)).toBeTruthy();
+    expect(within(restrict).queryByText(/keep Kite/)).toBeNull();
+
+    fireEvent.click(within(restrict).getByRole("button", { name: "Cancel" }));
+    const confirm = await openDialog(/Confirm level for Worker Kestrel/);
+    expect(within(confirm).queryByText(/The level stays/)).toBeNull();
+    expect(
+      within(confirm).getByText(/The current level is not confirmed/),
+    ).toBeTruthy();
+  });
+
   it("validates on submit: Confirm, Restrict, Lift and Reveal keep their button enabled, and a submit without a reason marks Reason invalid with its text, moves focus to it and sends nothing (WP5 rest 2b, issue 2835 item 1; red: the button is disabled and nothing says why)", async () => {
     show();
     for (const [trigger, submitName] of [

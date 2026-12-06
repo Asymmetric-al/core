@@ -2,14 +2,23 @@
 
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
-import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+} from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
@@ -259,6 +268,72 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     expect(await view.findByText(UNKNOWN)).toBeTruthy();
     heldRead.open();
     await waitFor(() => expect(view.queryByText(UNKNOWN)).toBeNull());
+  }, 15_000);
+
+  it("while a refund is not confirmed, the form's refunded and remaining figures say so, until a read releases it (note 2)", async () => {
+    const routes = stubRoutes(async () =>
+      Response.json(
+        { error: "Internal error", requestId: "req-5xx" },
+        { status: 500 },
+      ),
+    );
+    const view = await submitRefund();
+    await view.findByText(UNKNOWN);
+    const figure = (label: string) =>
+      view.getByText(label).nextElementSibling?.textContent;
+
+    expect(figure("Refunded so far")).toBe(NOT_CONFIRMED);
+    expect(figure("Remaining refundable")).toBe(NOT_CONFIRMED);
+
+    routes.reread.open();
+    await waitFor(() =>
+      expect(figure("Refunded so far")).not.toBe(NOT_CONFIRMED),
+    );
+    expect(figure("Remaining refundable")).not.toBe(NOT_CONFIRMED);
+  }, 15_000);
+
+  it("when a background read of the gift fails, its cached figures are not called current and nothing is submitted on them until a fresh read (note 3)", async () => {
+    let readsFail = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/actions")) {
+          return Response.json(
+            { error: "Internal error", requestId: "req-5xx" },
+            { status: 500 },
+          );
+        }
+        return Response.json(
+          readsFail ? { unexpected: true } : refundableDetailAnswer(),
+        );
+      }),
+    );
+    const view = render(shell(true));
+    await view.findByText("Current amount");
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Donor requested a refund" },
+    });
+
+    readsFail = true;
+    await act(async () => {
+      await getQueryClient().invalidateQueries({
+        queryKey: ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
+      });
+    });
+
+    await waitFor(() => expect(view.queryByText("Current amount")).toBeNull());
+    expect(view.queryByRole("button", { name: "Refund gift" })).toBeNull();
+
+    readsFail = false;
+    fireEvent.click(view.getByRole("button", { name: "Reload latest gift" }));
+
+    expect(
+      await view.findByRole("button", { name: "Refund gift" }),
+    ).toBeTruthy();
+    expect(view.getByText("Current amount")).toBeTruthy();
+    expect((view.getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
+      "Donor requested a refund",
+    );
   }, 15_000);
 
   it("reports a refund the route refused because no account is connected, and leaves Retry available", async () => {
