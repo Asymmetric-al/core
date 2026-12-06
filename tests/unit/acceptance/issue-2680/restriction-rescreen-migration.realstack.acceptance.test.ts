@@ -301,6 +301,43 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       const otherSite = { tenant: giving.tenants.B, site: giving.sites.siteB };
       await add("/", {}, otherSite);
       const other = await add("/listed", { href: "/index" }, otherSite);
+      const organizationFundLink = async (
+        name: string,
+        active: boolean,
+        visibility: "listed" | "hidden",
+      ) => {
+        const site = (
+          await db.query<{ id: string }>(
+            "insert into public.sites (tenant_id, name) values ($1,$2) returning id",
+            [world.tenant, name],
+          )
+        ).rows[0]!.id;
+        const fund = (
+          await db.query<{ id: string }>(
+            `insert into public.funds (tenant_id, legal_entity_id, name, fund_kind, is_active, public_visibility)
+           select tenant_id, legal_entity_id, $2, 'organization', $3, $4
+           from public.funds where id = $1 returning id`,
+            [giving.funds.A1, name, active, visibility],
+          )
+        ).rows[0]!.id;
+        await add("/", {}, { site, subject: { kind: "project", fund } });
+        return add("/listed", { href: "/index" }, { site, reach: "listed" });
+      };
+      const closedFundLink = await organizationFundLink(
+        "Closed fund",
+        false,
+        "listed",
+      );
+      const hiddenFundLink = await organizationFundLink(
+        "Hidden fund",
+        true,
+        "hidden",
+      );
+      const openFundLink = await organizationFundLink(
+        "Open fund",
+        true,
+        "listed",
+      );
       const legacySelf = await add("/index", { href: "/index" });
       const releases = [
         home,
@@ -311,6 +348,9 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         encoded,
         other,
         legacySelf,
+        closedFundLink,
+        hiddenFundLink,
+        openFundLink,
       ];
       const before = await heads(db);
       const history = () =>
@@ -332,7 +372,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         release_id: null,
         path: null,
       });
-      for (const id of [unsafe, menu]) {
+      for (const id of [unsafe, menu, closedFundLink, hiddenFundLink]) {
         expect.soft(lookup(upgraded, id)).toMatchObject({
           status: "withdrawn",
           release_id: null,
@@ -340,7 +380,14 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
           withdrawal_cause: "worker_restriction",
         });
       }
-      for (const id of [home, allowed, ordinary, encoded, other]) {
+      for (const id of [
+        home,
+        allowed,
+        ordinary,
+        encoded,
+        other,
+        openFundLink,
+      ]) {
         expect(lookup(upgraded, id)).toEqual(lookup(before, id));
       }
       await db.query(
