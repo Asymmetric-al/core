@@ -215,18 +215,28 @@ export function StaffIdleLimit({
   );
 
   useEffect(() => {
+    let held = false;
     const onInput = (event: Event) => {
+      if (event.type === "keydown") held = (event as KeyboardEvent).repeat;
       if (
         !event.isTrusted ||
         (event as KeyboardEvent).repeat ||
+        (event.type === "click" && held) ||
         warningOpen.current ||
         document.visibilityState !== "visible"
       )
         return;
       void signal(false);
     };
+    const onRelease = () => {
+      held = false;
+    };
     for (const name of PERSON_INPUTS)
       window.addEventListener(name, onInput, { capture: true, passive: true });
+    window.addEventListener("keyup", onRelease, {
+      capture: true,
+      passive: true,
+    });
     const onStorage = (event: StorageEvent) => {
       if (event.key === STAFF_ACTIVITY_SENT_KEY) void ask("GET");
     };
@@ -234,6 +244,7 @@ export function StaffIdleLimit({
     return () => {
       for (const name of PERSON_INPUTS)
         window.removeEventListener(name, onInput, { capture: true });
+      window.removeEventListener("keyup", onRelease, { capture: true });
       window.removeEventListener("storage", onStorage);
     };
   }, [ask, signal]);
