@@ -49,6 +49,10 @@ vi.mock("@asym/auth/tenant-server", () => ({
     throw new Error(`redirect:${to}`);
   },
 }));
+vi.mock("@asym/auth/tenant-navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/auth/tenant-navigation")>()),
+  useRoutePathname: () => "/tasks",
+}));
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
 }));
@@ -206,7 +210,12 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         RootLayout({ children: page }),
         MissionaryLayoutShell,
       );
-      return resolveAsyncElement(shell?.props.workspace as ReactNode);
+      return resolveAsyncElement(
+        shell &&
+          MissionaryLayoutShell(
+            shell.props as Parameters<typeof MissionaryLayoutShell>[0],
+          ),
+      );
     },
   ],
   [
