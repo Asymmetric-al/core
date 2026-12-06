@@ -1110,6 +1110,52 @@ describe.skipIf(!ADMIN_URL)(
       expect(changed.rowCount).toBe(1);
     }
 
+    it("uses the ordinary claim decision when the digest still matches but the donor has changed", async () => {
+      const { id } = await open(a);
+      await reassignGiftDonor(a);
+      await db.query("SAVEPOINT original_decision");
+      const legacy = await call("mail_delivery_claim", [
+        a.tenant,
+        id,
+        request(a).request_digest,
+        null,
+        null,
+        null,
+        false,
+      ]);
+      expect(legacy).toMatchObject({
+        claimed: false,
+        status: "not_sent",
+        error_code: "receipt_recipient_changed",
+      });
+      const expected = await ledger();
+      await db.query("ROLLBACK TO SAVEPOINT original_decision");
+      expect(await claim(id, a.gift)).toEqual(legacy);
+      expect(await ledger()).toEqual(expected);
+    });
+
+    it("records a late accepted message without an owning claim stamp as the earlier settle does", async () => {
+      const { id } = await open(a);
+      expect((await claim(id, a.gift)).claimed).toBe(true);
+      const report = ["sent", "late-message", null, null, null];
+      await db.query("SAVEPOINT original_answer");
+      const legacy = await call("mail_delivery_settle", [
+        a.tenant,
+        id,
+        ...report,
+      ]);
+      expect(legacy).toMatchObject({
+        status: "sent",
+        message_id: "late-message",
+        current_claim: false,
+      });
+      const expected = await ledger();
+      await db.query("ROLLBACK TO SAVEPOINT original_answer");
+      expect(
+        await call("mail_delivery_settle_anchored", [id, a.gift, ...report]),
+      ).toEqual(legacy);
+      expect(await ledger()).toEqual(expected);
+    });
     it("preserves the no-send recovery answer after the stored gift changes donors", async () => {
       const { id } = await open(a);
       await reassignGiftDonor(a);
