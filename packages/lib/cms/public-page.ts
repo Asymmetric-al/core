@@ -65,15 +65,10 @@ export type PublicCmsReadCachePolicy = {
   tags: string[];
 };
 
-export const TRANSIENT_PUBLIC_PAGE_SEGMENTS = [
-  "donate",
-  "give",
-  "missionaries",
-] as const;
-
 const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
   "care",
   "funds",
+  "missionaries",
   "projects",
   "workers",
 ] as const;
@@ -103,10 +98,9 @@ export const PERMANENT_PUBLIC_PAGE_SEGMENTS = [
   ...SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES,
 ] as const;
 
-const reservedPublicPageSegments = new Set<string>([
-  ...PERMANENT_PUBLIC_PAGE_SEGMENTS,
-  ...TRANSIENT_PUBLIC_PAGE_SEGMENTS,
-]);
+const reservedPublicPageSegments = new Set<string>(
+  PERMANENT_PUBLIC_PAGE_SEGMENTS,
+);
 
 function readPublicPageSlug(slug: string) {
   const [first = "", ...rest] = normalizePublicCmsPageSlug(
