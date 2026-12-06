@@ -214,7 +214,11 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
   function destination(response: Response) {
     const location = response.headers.get("location")!;
     const url = new URL(location, `https://${CORE}`);
-    return { path: url.pathname, terms: [...url.searchParams] };
+    return {
+      origin: url.origin,
+      path: url.pathname,
+      terms: [...url.searchParams],
+    };
   }
 
   it("sends a fund gift to /checkout with every term, the bound Site as source and the public return, and binds the Site", async () => {
@@ -233,6 +237,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
     expect([303, 307]).toContain(response.status);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(destination(response)).toEqual({
+      origin: `https://${CORE}`,
       path: "/checkout",
       terms: [
         ["fund_id", FUND],
@@ -260,6 +265,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
       get(CORE, giftPath({ missionary_id: WORKER })),
     );
     expect(destination(response)).toEqual({
+      origin: `https://${CORE}`,
       path: "/checkout",
       terms: [
         ["missionary_id", WORKER],
@@ -290,6 +296,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
         ),
       );
       expect(destination(response)).toEqual({
+        origin: `https://${CORE}`,
         path: "/checkout",
         terms: [
           ["fund_id", FUND],
@@ -315,6 +322,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
       ),
     );
     expect(destination(response)).toEqual({
+      origin: `https://${CORE}`,
       path: "/checkout",
       terms: [
         ["coverFees", "0"],
