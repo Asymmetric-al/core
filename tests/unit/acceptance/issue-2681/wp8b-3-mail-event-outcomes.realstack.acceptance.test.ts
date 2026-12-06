@@ -419,7 +419,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       if (path === "open") await send(s, transport);
       else
         await db.query(
-          "SELECT public.mail_delivery_repair($1,'receipt','staged_gift',$2)",
+          "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
           [s.tenant, s.gift],
         );
       expect(transport.calls).toHaveLength(0);

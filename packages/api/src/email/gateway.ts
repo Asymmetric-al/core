@@ -319,7 +319,7 @@ function outcomeOf(
   };
 }
 
-function unaddressable(): MailOutcome {
+export function unaddressableMail(): MailOutcome {
   return {
     recordId: "",
     status: "not_sent",
@@ -394,12 +394,13 @@ export async function refuseMail(
   refusal: MailRefusal,
   deps: MailDependencies,
 ): Promise<MailOutcome | null> {
-  if (!isBareMailbox(refusal.recipient.email)) return unaddressable();
+  if (!isBareMailbox(refusal.recipient.email)) return unaddressableMail();
   const now = deps.now?.() ?? new Date();
   const consent = await deps.evaluateConsent(consentInput(refusal));
   if (consent.allowed) return null;
-  const opened = await call(client, "mail_delivery_open", {
-    p_tenant_id: refusal.tenantId,
+  const opened = await call(client, "mail_delivery_open_anchored", {
+    p_expected_tenant_id: refusal.tenantId,
+    p_source_id: refusal.source.id,
     p_request: {
       purpose: refusal.purpose,
       submission_key: refusal.submissionKey,
@@ -434,7 +435,7 @@ export async function deliverMail(
   submission: MailSubmission,
   deps: MailDependencies,
 ): Promise<MailOutcome> {
-  if (!isBareMailbox(submission.recipient.email)) return unaddressable();
+  if (!isBareMailbox(submission.recipient.email)) return unaddressableMail();
   const requestTime =
     submission.requestedAt ?? (deps.now?.() ?? new Date()).toISOString();
   const now = new Date(requestTime);
@@ -459,8 +460,9 @@ export async function deliverMail(
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
   const first = submission.content(now, requestTime);
   const digest = requestDigest(submission, sender, first);
-  const opened = await call(client, "mail_delivery_open", {
-    p_tenant_id: submission.tenantId,
+  const opened = await call(client, "mail_delivery_open_anchored", {
+    p_expected_tenant_id: submission.tenantId,
+    p_source_id: submission.source.id,
     p_request: {
       purpose: submission.purpose,
       submission_key: submission.submissionKey,
@@ -502,12 +504,14 @@ export async function deliverMail(
   const claimDigest = created
     ? digest
     : requestDigest(submission, sender, content);
-  const claim = await call(client, "mail_delivery_claim", {
-    p_tenant_id: submission.tenantId,
+  const claim = await call(client, "mail_delivery_claim_anchored", {
+    p_expected_tenant_id: submission.tenantId,
+    p_source_id: submission.source.id,
     p_id: opened.id,
     p_request_digest: claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
+    p_withhold: null,
     p_take_up: submission.takeUp === true,
   });
   if (claim.refused === true) {
@@ -556,8 +560,9 @@ export async function deliverMail(
   const error = result.errors?.[0];
   const sent = verdict.outcome === "sent";
   const errorMessage = sent ? null : withoutAddress(error?.message);
-  const settled = await call(client, "mail_delivery_settle", {
-    p_tenant_id: submission.tenantId,
+  const settled = await call(client, "mail_delivery_settle_anchored", {
+    p_expected_tenant_id: submission.tenantId,
+    p_source_id: submission.source.id,
     p_id: opened.id,
     p_outcome: verdict.outcome,
     p_message_id: result.messageId ?? null,
@@ -573,12 +578,17 @@ export async function deliverMail(
 
 export async function abandonMail(
   client: MailRpcClient,
-  input: { tenantId: string; id: string },
+  input: { tenantId: string; id: string; sourceId: string },
 ) {
-  const row = await call(client, "mail_delivery_claim", {
-    p_tenant_id: input.tenantId,
+  const row = await call(client, "mail_delivery_claim_anchored", {
+    p_expected_tenant_id: input.tenantId,
+    p_source_id: input.sourceId,
+    p_consent: null,
+    p_take_up: false,
+    p_refusal_message: null,
     p_id: input.id,
     p_request_digest: "",
+    p_withhold: null,
   });
   return {
     claimed: row.claimed === true,
@@ -588,10 +598,14 @@ export async function abandonMail(
 
 export async function withholdMail(
   client: MailRpcClient,
-  input: { tenantId: string; id: string; code: string },
+  input: { tenantId: string; id: string; sourceId: string; code: string },
 ) {
-  const row = await call(client, "mail_delivery_claim", {
-    p_tenant_id: input.tenantId,
+  const row = await call(client, "mail_delivery_claim_anchored", {
+    p_expected_tenant_id: input.tenantId,
+    p_source_id: input.sourceId,
+    p_consent: null,
+    p_take_up: false,
+    p_refusal_message: null,
     p_id: input.id,
     p_request_digest: "",
     p_withhold: input.code,
@@ -607,14 +621,15 @@ export async function repairMailGift(
   input: {
     tenantId: string;
     purpose: MailPurpose;
-    source: { kind: MailSourceKind; id: string };
+    stagedGiftId: string;
+    sourceId: string;
   },
 ) {
-  const row = await call(client, "mail_delivery_repair", {
-    p_tenant_id: input.tenantId,
+  const row = await call(client, "mail_delivery_repair_anchored", {
+    p_expected_tenant_id: input.tenantId,
+    p_gift_id: input.stagedGiftId,
     p_purpose: input.purpose,
-    p_source_kind: input.source.kind,
-    p_source_id: input.source.id,
+    p_source_id: input.sourceId,
   });
   return { repaired: row.repaired === true, recordId: asString(row.id) };
 }

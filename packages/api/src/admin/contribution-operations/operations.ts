@@ -1425,11 +1425,12 @@ async function deliverClaimedEmailReceipt(input: {
       claim.lastSendStatus === "complained"
         ? "bounced"
         : (claim.lastSendStatus ?? "sent");
-    if (status === "sent" || status === "bounced") {
+    if (input.stagedGiftId && (status === "sent" || status === "bounced")) {
       await repairMailGift(mailClient(input.supabaseAdmin), {
         tenantId: input.tenantId,
         purpose: "updated_receipt",
-        source: { kind: "receipt_snapshot", id: claim.snapshot.id },
+        stagedGiftId: input.stagedGiftId,
+        sourceId: claim.snapshot.id,
       });
     }
     return emailReceiptOutcome(base, status, claim.snapshot.id);

@@ -74,7 +74,7 @@ function sentGift(row: Row): Row {
 }
 
 async function open(world: MailWorld, args: Row): Promise<Answer> {
-  const tenant = args.p_tenant_id;
+  const tenant = args.p_expected_tenant_id;
   const r = (args.p_request ?? {}) as Row;
   const consent = r.consent as Row | undefined;
   if (
@@ -90,6 +90,8 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
     typeof consent.allowed !== "boolean"
   )
     return refuse("22023", "mail_request_invalid");
+  if (r.source_id !== args.p_source_id)
+    return refuse("42501", "mail_anchor_not_found");
   if (r.staged_gift_id && !world.gift(tenant, r.staged_gift_id))
     return refuse("42501", "mail_gift_not_found");
   const same = (l: Row) =>
@@ -210,7 +212,11 @@ async function repairAnswer(world: MailWorld, row: Row): Promise<Answer> {
 
 function recordOf(world: MailWorld, args: Row) {
   return world.logs.find(
-    (l) => l.tenant_id === args.p_tenant_id && l.id === args.p_id && l.purpose,
+    (l) =>
+      l.tenant_id === args.p_expected_tenant_id &&
+      l.id === args.p_id &&
+      l.source_id === args.p_source_id &&
+      l.purpose,
   );
 }
 
@@ -376,9 +382,9 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
 async function repair(world: MailWorld, args: Row): Promise<Answer> {
   const sent = world.logs.filter(
     (l) =>
-      l.tenant_id === args.p_tenant_id &&
+      l.tenant_id === args.p_expected_tenant_id &&
       l.purpose === args.p_purpose &&
-      l.source_kind === args.p_source_kind &&
+      l.staged_gift_id === args.p_gift_id &&
       l.source_id === args.p_source_id &&
       WENT.has(String(l.status)),
   );
@@ -396,15 +402,41 @@ export async function mailRpc(
   args: Row,
 ): Promise<Answer | null> {
   switch (name) {
+    case "tenant_member_profiles":
+      return {
+        data:
+          args.p_tenant_id === "tenant_1" &&
+          args.p_tenant_admin === true &&
+          args.p_role === "staff" &&
+          Array.isArray(args.p_profile_ids) &&
+          args.p_profile_ids.includes("profile_1") &&
+          !args.p_after_membership_id
+            ? [
+                {
+                  membership_id: "admin-membership",
+                  profile_id: "profile_1",
+                  role: "staff",
+                  is_tenant_admin: true,
+                  is_live: true,
+                },
+              ]
+            : [],
+        error: null,
+      };
+    case "mail_prepare_test_request":
+      return args.p_expected_tenant_id === "tenant_1" &&
+        args.p_membership_id === "admin-membership"
+        ? { data: { id: args.p_request_id }, error: null }
+        : refuse("42501", "mail_anchor_not_found");
     case "mail_receipt_clock":
       return { data: (world.now?.() ?? new Date()).toISOString(), error: null };
-    case "mail_delivery_open":
+    case "mail_delivery_open_anchored":
       return open(world, args);
-    case "mail_delivery_claim":
+    case "mail_delivery_claim_anchored":
       return claim(world, args);
-    case "mail_delivery_settle":
+    case "mail_delivery_settle_anchored":
       return settle(world, args);
-    case "mail_delivery_repair":
+    case "mail_delivery_repair_anchored":
       return repair(world, args);
     case "mail_suppression_key":
     case "normalize_email":
