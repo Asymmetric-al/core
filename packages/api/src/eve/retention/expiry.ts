@@ -56,6 +56,7 @@ const claimAnswerSchema = z.union([
     claimed: z.literal(true),
     storage_bucket: z.string(),
     storage_path: z.string(),
+    deletion_started_at: z.string(),
   }),
   z.object({
     tenant_id: z.string(),
@@ -277,6 +278,7 @@ export async function expireEveReplayArtifacts(input: {
       continue;
     }
     step.claimed += 1;
+    const start = claimed.data.deletion_started_at;
     const removed = await removeObject(
       input.supabaseAdmin,
       claimed.data.storage_bucket,
@@ -285,13 +287,14 @@ export async function expireEveReplayArtifacts(input: {
     if (!removed) fail(anchor.id, STORAGE_FAILURE);
     const report = await askOnceMore(
       () =>
-        call(
-          input.supabaseAdmin,
-          removed
-            ? "finalize_eve_replay_artifact_expiry"
-            : "release_eve_replay_artifact_deletion",
-          { p_artifact_id: anchor.id },
-        ),
+        removed
+          ? call(input.supabaseAdmin, "finalize_eve_replay_artifact_expiry", {
+              p_artifact_id: anchor.id,
+            })
+          : call(input.supabaseAdmin, "release_eve_replay_artifact_deletion", {
+              p_artifact_id: anchor.id,
+              p_deletion_started_at: start,
+            }),
       withinBudget(startedAt),
     );
     refusal = runRefusal(report);

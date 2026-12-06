@@ -257,10 +257,12 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const command of ["claim", "release", "finalize"] as const) {
         const fn = GUARD[command].split("(")[0];
+        const start =
+          command === "release" ? [beforeStarted?.deletion_started_at] : [];
         await sameRefusal(
-          `SELECT ${fn}($1, $2) AS res`,
-          [a.tenant, command === "claim" ? artifactB : startedB],
-          [a.tenant, randomUUID()],
+          `SELECT ${fn}($1, $2${start.length ? ", $3::timestamptz" : ""}) AS res`,
+          [a.tenant, command === "claim" ? artifactB : startedB, ...start],
+          [a.tenant, randomUUID(), ...start],
         );
         const unknown = randomUUID();
         const viaWrapper = await service(
