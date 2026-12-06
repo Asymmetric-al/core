@@ -292,6 +292,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/cms/media/delete`                                        | Node.js (no `runtime` segment export) | Staff media asset tombstone command                                     |
 | admin      | `/api/cms/media/finalize`                                      | Node.js (no `runtime` segment export) | Staff media sanitization and custody finalize                           |
 | admin      | `/api/cms/media/start`                                         | Node.js (no `runtime` segment export) | Staff media upload-start and signed upload token                        |
+| admin      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | admin      | `/api/email/connect`                                           | Node.js (no `runtime` segment export) | Resend admin integration                                                |
 | admin      | `/api/email/assets/upload`                                     | Node.js (no `runtime` segment export) | Email Studio asset upload                                               |
 | admin      | `/api/email/test-send`                                         | Node.js (no `runtime` segment export) | Resend admin integration                                                |
@@ -345,6 +346,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
+| donor      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | donor      | `/api/donate`                                                  | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |
 | donor      | `/api/donations`                                               | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/donor/billing-portal`                                    | Node.js (no `runtime` segment export) | Stripe Billing Portal, admin client                                     |
@@ -375,6 +377,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | missionary | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | missionary | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
+| missionary | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | missionary | `/api/follower-requests`                                       | Node.js (no `runtime` segment export) | Selected missionary RPC, service-role client                            |
 | missionary | `/api/follower-requests/[requestId]`                           | Node.js (no `runtime` segment export) | Selected missionary RPC, service-role client                            |
 | missionary | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                             |

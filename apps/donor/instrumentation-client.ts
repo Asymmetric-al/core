@@ -1,3 +1,4 @@
+import "@asym/env/zod-jitless";
 import {
   captureAndStripInviteFragment,
   clearPendingInviteFragment,
