@@ -162,6 +162,7 @@ on:
       - apps/admin/src/cms/**
       - apps/admin/src/cms-ui/**
       - tests/e2e/cms-local-happy-path.spec.ts
+      - tests/e2e/helpers/cms-local-login.ts
       - scripts/cms/seed-fixtures.mjs
       - scripts/cms/lib/cms-fixtures.mjs
       - playwright.auth-mail.config.ts
