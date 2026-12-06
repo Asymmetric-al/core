@@ -3907,7 +3907,7 @@ describe.skipIf(!ADMIN_URL)(
     const LATER_APPROVE_FILE =
       "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores those three original bodies and preserves all other definitions, owners and grants.";
+      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores the three original bodies and the receipt claim checker’s grants from before the mail worker existed.";
     const receiptBody = (file: string, name: string) => {
       const source = readFileSync(resolve(process.cwd(), file), "utf8");
       const declaration = source.match(
@@ -4184,6 +4184,16 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await snapshot();
         const expectedAfterUp = structuredClone(before);
+        const claimCheckAt = addedFns.indexOf(
+          "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
+        );
+        expect(claimCheckAt).toBeGreaterThanOrEqual(0);
+        const claimCheck = expectedAfterUp.added[claimCheckAt];
+        const laterMailWorkerGrant = "tenant_guard:EXECUTE:false:postgres";
+        expect(claimCheck.acl).toContain(laterMailWorkerGrant);
+        claimCheck.acl = claimCheck.acl.filter(
+          (grant: string) => grant !== laterMailWorkerGrant,
+        );
         for (const name of [
           "claim_correction_receipt_snapshot",
           "apply_contribution_adjustment_locked",

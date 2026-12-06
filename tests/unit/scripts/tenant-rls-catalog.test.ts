@@ -2387,6 +2387,9 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     for (const predicate of [
       "e.id = p_event_id",
       "e.id = p_expected_tenant_id AND e.id = p_event_id",
+      "e.tenant_id = p_expected_tenant_id AND true",
+      "e.tenant_id = p_expected_tenant_id AND e.id = e.id",
+      "e.tenant_id = p_expected_tenant_id AND e.tenant_id = p_event_id",
       expected + " OR e.id = p_event_id",
     ]) {
       expect(codes(evaluate(predicate))).toContain(
@@ -2397,6 +2400,65 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
     );
   });
+  it.each<[string, (body: string) => string]>([
+    [
+      "a positional argument",
+      (body) => body.replace("v_t,p_event_id,", "v_t,$1,"),
+    ],
+    [
+      "an expectation inside COALESCE",
+      (body) =>
+        body.replace(
+          "= p_expected_tenant_id",
+          "= COALESCE(p_expected_tenant_id,p_event_id)",
+        ),
+    ],
+    [
+      "a local copy of the expectation",
+      (body) =>
+        body
+          .replace(
+            "v_t uuid;",
+            "v_t uuid; v_copy uuid := p_expected_tenant_id;",
+          )
+          .replace("= p_expected_tenant_id AND", "= v_copy AND"),
+    ],
+    [
+      "an alias for the event key",
+      (body) =>
+        body.replace("v_key uuid := p_event_id", "v_key ALIAS FOR p_event_id"),
+    ],
+    [
+      "the expectation forwarded again",
+      (body) => body.replace("v_t,p_event_id,", "v_t,p_expected_tenant_id,"),
+    ],
+    [
+      "a selected column other than tenant_id",
+      (body) => body.replace("SELECT e.tenant_id", "SELECT e.id"),
+    ],
+    [
+      "a lookup function in place of the stored row",
+      (body) =>
+        body.replace(
+          "public.stripe_connect_events AS e",
+          "public.resolve_verified_host(p_host) AS e",
+        ),
+    ],
+  ])("refuses a worker expectation with %s", (_label, change) => {
+    const fn =
+      "public.check_event(p_expected_tenant_id uuid, p_event_id uuid, p_attempt integer, p_host text)";
+    const body = `DECLARE v_key uuid := p_event_id; v_t uuid; BEGIN
+      SELECT e.tenant_id INTO v_t FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = p_expected_tenant_id AND e.id = v_key;
+      RETURN tenant_guard.apply_account_event(v_t,p_event_id,p_attempt); END;`;
+    const evaluate = (sql: string) =>
+      judge([wrapper(fn, sql, { service_role: true, language: "plpgsql" })]);
+    expect(evaluate(body).failures).toEqual([]);
+    expect(codes(evaluate(change(body)))).toContain(
+      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+    );
+  });
+
   it("allows only the listed P1 workflow claim wrappers to pass a tenant argument", () => {
     const result = judge([
       wrapper(

@@ -141,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
     }
     it.each(["prepare", "open", "claim", "settle", "repair"] as const)(
-      "in a fresh transaction %s refuses an intact foreign source as an absent one",
+      "%s refuses a foreign source and refuses a valid request for a different bound organization",
       async (command) => {
         const member = membershipB;
         const {
@@ -185,13 +185,13 @@ describe.skipIf(!ADMIN_URL)(
         }
         const nonce = randomUUID();
         const absent = randomUUID();
-        const invoke = (missing: boolean) => {
+        const invoke = (missing: boolean, expected: string) => {
           switch (command) {
             case "prepare":
               return call(
                 "mail_prepare_test_request",
                 [missing ? absent : member, setting.id, nonce],
-                a.tenant,
+                expected,
               );
             case "open":
               return call(
@@ -200,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
                   missing ? absent : b.gift,
                   { ...request(b), submission_key: "new/" + b.gift },
                 ],
-                a.tenant,
+                expected,
               );
             case "claim":
               return call(
@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
                   null,
                   false,
                 ],
-                a.tenant,
+                expected,
               );
             case "settle":
               return call(
@@ -228,13 +228,13 @@ describe.skipIf(!ADMIN_URL)(
                   null,
                   lease.claimed_at,
                 ],
-                a.tenant,
+                expected,
               );
             case "repair":
               return call(
                 "mail_delivery_repair_anchored",
                 [missing ? absent : b.gift, "receipt", b.gift],
-                a.tenant,
+                expected,
               );
           }
         };
@@ -249,37 +249,58 @@ describe.skipIf(!ADMIN_URL)(
               [[a.tenant, b.tenant]],
             )
           ).rows[0];
-        const assertRefusals = async (bound: string | null) => {
+        const assertRefusals = async (
+          bound: string | null,
+          expected: string,
+        ) => {
           const before = await state();
           expect(before.bound).toBe(bound);
-          await expect(invoke(true)).rejects.toMatchObject(denied);
-          await expect(invoke(false)).rejects.toMatchObject(denied);
+          await expect(invoke(true, expected)).rejects.toMatchObject(denied);
+          await expect(invoke(false, expected)).rejects.toMatchObject(denied);
           expect(await state()).toEqual(before);
         };
-        await assertRefusals(null);
+        await assertRefusals(null, a.tenant);
+        await db.query("SAVEPOINT unbound_owner");
+        const accepted = {
+          prepare: { id: nonce },
+          open: { created: true },
+          claim: { claimed: true },
+          settle: { status: "sent" },
+          repair: { repaired: true },
+        };
+        expect(await invoke(false, b.tenant)).toMatchObject(accepted[command]);
+        await db.query("ROLLBACK TO SAVEPOINT unbound_owner");
+        await db.query("RELEASE SAVEPOINT unbound_owner");
         expect((await open(a)).created).toBe(true);
-        await assertRefusals(a.tenant);
+        await assertRefusals(a.tenant, a.tenant);
+        await assertRefusals(a.tenant, b.tenant);
       },
     );
-    it("allows an administrator to test a sender before saving any mail settings", async () => {
-      const settings = () =>
-        db.query(
-          "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
-          [a.tenant],
-        );
-      expect((await settings()).rows).toEqual([]);
+    const senderSettings = () =>
+      db.query(
+        "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
+        [a.tenant],
+      );
+    const preparedRequests = () =>
+      db.query(
+        "SELECT id FROM private.mail_test_requests WHERE tenant_id=ANY($1::uuid[]) ORDER BY id",
+        [[a.tenant, b.tenant]],
+      );
+    const testRequest = (id: string) => ({
+      purpose: "test_send",
+      source_kind: "test_request",
+      source_id: id,
+      recipient_kind: "typed",
+      recipient_id: sharedLogin,
+      submission_key: `test-send/${a.tenant}/${id}`,
+      sender_ready: true,
+      consent: { allowed: true },
+      request_digest: "a".repeat(64),
+    });
 
-      const testRequest = (id: string) => ({
-        purpose: "test_send",
-        source_kind: "test_request",
-        source_id: id,
-        recipient_kind: "typed",
-        recipient_id: sharedLogin,
-        submission_key: `test-send/${a.tenant}/${id}`,
-        sender_ready: true,
-        consent: { allowed: true },
-        request_digest: "a".repeat(64),
-      });
+    it("allows an administrator to test a sender before saving any mail settings", async () => {
+      expect((await senderSettings()).rows).toEqual([]);
+
       const nonce = randomUUID();
       const legacy = await call("mail_delivery_open", [
         a.tenant,
@@ -310,7 +331,45 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect(anchored).toMatchObject({ created: true, status: "pending" });
       expect((await claim(anchored.id, next)).claimed).toBe(true);
-      expect((await settings()).rows).toEqual([]);
+      expect((await senderSettings()).rows).toEqual([]);
+    });
+
+    it("refuses preparation without settings for active staff who are not an organization administrator", async () => {
+      expect((await senderSettings()).rows).toEqual([]);
+      const staff = await db.query(
+        "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1 RETURNING is_active,is_tenant_admin",
+        [membershipA],
+      );
+      expect(staff.rows).toEqual([{ is_active: true, is_tenant_admin: false }]);
+      const id = randomUUID();
+      await expect(
+        call("mail_prepare_test_request", [membershipA, null, id]),
+      ).rejects.toMatchObject(denied);
+      expect((await preparedRequests()).rows).toEqual([]);
+      expect(await ledger()).toEqual([]);
+    });
+
+    it("refuses to open a prepared test after its administrator is revoked", async () => {
+      expect((await senderSettings()).rows).toEqual([]);
+      const id = randomUUID();
+      expect(
+        await call("mail_prepare_test_request", [membershipA, null, id]),
+      ).toEqual({ id });
+      const revoked = await db.query(
+        "UPDATE authz.memberships SET revoked_at=now() WHERE id=$1 RETURNING id,is_active,revoked_at IS NOT NULL AS revoked",
+        [membershipA],
+      );
+      expect(revoked.rows).toEqual([
+        { id: membershipA, is_active: false, revoked: true },
+      ]);
+      await expect(
+        call("mail_prepare_test_request", [membershipA, null, randomUUID()]),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        call("mail_delivery_open_anchored", [id, testRequest(id)]),
+      ).rejects.toMatchObject(denied);
+      expect((await preparedRequests()).rows).toEqual([{ id }]);
+      expect(await ledger()).toEqual([]);
     });
 
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
@@ -362,13 +421,17 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       const setting = await settings(a.tenant);
       const nonce = randomUUID();
-      await expect(
-        call("mail_prepare_test_request", [
-          membership,
-          await settings(b.tenant),
-          nonce,
-        ]),
-      ).rejects.toMatchObject(denied);
+      for (const invalidSetting of [await settings(b.tenant), randomUUID()]) {
+        await expect(
+          call("mail_prepare_test_request", [
+            membership,
+            invalidSetting,
+            nonce,
+          ]),
+        ).rejects.toMatchObject(denied);
+        expect((await preparedRequests()).rows).toEqual([]);
+        expect(await ledger()).toEqual([]);
+      }
       const test = (
         await call("mail_prepare_test_request", [membership, setting, nonce])
       ).id;
@@ -613,7 +676,7 @@ describe.skipIf(!ADMIN_URL)(
         Array(examples.length + 2).fill(a.tenant),
       );
       const testDelivery = await db.query(
-        "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND purpose='test_send' AND source_id=$2",
+        "SELECT id,idempotency_key FROM public.email_send_logs WHERE tenant_id=$1 AND purpose='test_send' AND source_id=$2",
         [a.tenant, test],
       );
       expect(testDelivery.rowCount).toBe(1);
@@ -629,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
             staged_gift_id: null,
             recipient_kind: "typed",
             recipient_id: user,
-            submission_key: "test_send/" + test,
+            submission_key: testDelivery.rows[0].idempotency_key,
           },
         ]);
       await db.query("SAVEPOINT sender_setting");
@@ -641,7 +704,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await expect(reopenTest()).rejects.toMatchObject(denied);
+      expect(await reopenTest()).toMatchObject({
+        id: testDelivery.rows[0].id,
+        created: false,
+      });
+      expect(await ledger()).toEqual(before);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       expect(
         (
@@ -753,7 +820,7 @@ describe.skipIf(!ADMIN_URL)(
         "mail_prepare_test_request",
       ];
       const { rows } = await db.query(
-        `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,
+        `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,p.proconfig AS settings,
         ARRAY(SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END
           FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.privilege_type='EXECUTE' ORDER BY 1) AS grantees
         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','tenant_guard') AND p.proname=ANY($1::text[]) ORDER BY 1,2`,
@@ -766,6 +833,7 @@ describe.skipIf(!ADMIN_URL)(
             name,
             owner: schema === "public" ? "postgres" : "tenant_guard",
             definer: schema === "tenant_guard",
+            settings: ['search_path=""'],
             grantees:
               schema === "public"
                 ? ["postgres", "service_role"]
@@ -825,15 +893,36 @@ describe.skipIf(!ADMIN_URL)(
       expect(await invite(issuer)).toMatchObject({ created: true });
     });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
-      const result = await open(a);
-      expect(result.created).toBe(true);
-      expect(
+      const scope = async () =>
         (
           await db.query(
-            "SELECT current_setting('app.mail_receipt_gift',true) AS scope",
+            "SELECT nullif(current_setting('app.mail_receipt_gift',true),'') AS gift",
           )
-        ).rows[0].scope ?? "",
-      ).toBe("");
+        ).rows[0].gift;
+      const result = await open(a);
+      expect(result.created).toBe(true);
+      expect(await scope()).toBeNull();
+      const lease = await claim(result.id, a.gift);
+      expect(lease.claimed).toBe(true);
+      expect(await scope()).toBeNull();
+      expect(await settle(result.id, a.gift, lease.claimed_at)).toMatchObject({
+        status: "sent",
+      });
+      expect(await scope()).toBeNull();
+      await repair(a.gift, a.gift);
+      expect(await scope()).toBeNull();
+
+      await db.query("SET LOCAL ROLE service_role");
+      await db.query(
+        `DO $test$ BEGIN
+          PERFORM public.mail_delivery_repair_anchored('${a.tenant}', '${a.gift}', 'unsupported', '${a.gift}');
+          RAISE EXCEPTION 'expected the worker to refuse after setting the gift';
+        EXCEPTION WHEN insufficient_privilege THEN
+          IF SQLERRM <> 'mail_anchor_not_found' THEN RAISE; END IF;
+        END $test$`,
+      );
+      expect(await scope()).toBeNull();
+      await db.query("RESET ROLE");
       await db.query("SET LOCAL ROLE tenant_guard");
       expect(
         (
