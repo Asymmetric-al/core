@@ -41,6 +41,7 @@ import {
   doorwayWithoutEndedSession,
   isProtectedActionDoorwayPath,
 } from "./protected-action-doorway";
+import { providerDidNotAnswer } from "./provider-answer";
 import {
   ADDRESS_PREFIX_HEADER,
   API_SCOPE_CLAIM_HEADERS,
@@ -63,7 +64,6 @@ import {
   isActivitySignal,
   isCoreSessionHost,
   isStaffExpiryRedirect,
-  providerDidNotAnswer,
   sessionUnavailable,
   staffSessionRefusal,
 } from "./staff-session";
