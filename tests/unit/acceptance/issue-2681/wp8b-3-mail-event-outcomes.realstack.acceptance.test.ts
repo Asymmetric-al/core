@@ -321,6 +321,37 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       last_error_message: "quota",
     });
   });
+  it("keeps a historical failure reason on exact replay and clears it for a later failure with no usable reason", async () => {
+    const { s, message } = await receipt();
+    const previous = event("email.failed", message, 1, {
+      failure_reason: "quota",
+    });
+    await apply(previous);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_events SET failure_reason=NULL WHERE resend_event_id=$1 RETURNING id",
+          [previous.event_id],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const read = async () =>
+      (
+        await db.query(
+          "SELECT l.error_message,g.last_error_message,l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
+          [message],
+        )
+      ).rows;
+    const before = await read();
+    expect(before[0].error_message).toBe("quota");
+    await apply(previous);
+    expect(await read()).toEqual(before);
+    await apply(
+      event("email.failed", message, 2, { failure_reason: "not a token" }),
+    );
+    expect((await recordsOf(db, s.tenant))[0]?.error_message).toBeNull();
+    expect((await giftReceipt(db, s.gift)).last_error_message).toBeNull();
+  });
   it.each(["old-first", "new-first"])(
     "selects the latest provider failure reason in %s order",
     async (order) => {
