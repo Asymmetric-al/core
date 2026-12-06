@@ -357,4 +357,58 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       expect(read.filters.tenant_id, read.table).toBe("t-1");
     }
   });
+
+  it("(item 3) asks for the file states of the gifts the snapshot shows, and of no other", async () => {
+    const line = (
+      postedGiftId: string,
+      input: { donationId?: string; date: string; cents?: number },
+    ) => ({
+      tenant_id: "t-1",
+      donor_id: "d-1",
+      donation_id: input.donationId ?? null,
+      posted_gift_id: postedGiftId,
+      legal_entity_id: "entity-1",
+      fund_id: null,
+      missionary_id: null,
+      gift_date: input.date,
+      currency: "usd",
+      effective_amount_cents: input.cents ?? 1000,
+      recorded_outside_asym: false,
+      is_anonymous: false,
+      posted_at: `${input.date}T00:00:00Z`,
+    });
+    const donations = Array.from({ length: 251 }, (_, index) => ({
+      id: `g-${index + 1}`,
+      amount: 1000,
+      currency: "usd",
+      status: "completed",
+      gift_date: "2026-06-01",
+      created_at: "2026-06-01T00:00:00.000Z",
+    }));
+    const { client, reads } = fakeAdmin({
+      donations,
+      postedLines: [
+        line("pg-shown", { donationId: "g-1", date: "2026-06-01" }),
+        line("pg-newer", { date: "2026-07-01" }),
+        line("pg-older", { date: "2026-01-01" }),
+        line("pg-nothing", { date: "2026-07-02", cents: 0 }),
+      ],
+      tables: { gift_receipt_facts: [], gift_receipt_files: [] },
+    });
+
+    const snapshot = await getDonorPortalSnapshot({
+      supabaseAdmin: client,
+      profileId: "p-1",
+      tenantId: "t-1",
+    });
+
+    const shown = snapshot.donations.map((donation) => donation.id);
+    expect(shown).toContain("pg-newer");
+    expect(shown).not.toContain("pg-older");
+    expect(shown).not.toContain("pg-nothing");
+    const asked = reads
+      .filter((entry) => entry.table === "gift_receipt_facts")
+      .flatMap((entry) => entry.lists.posted_gift_id ?? []);
+    expect([...new Set(asked)].sort()).toEqual(["pg-newer", "pg-shown"]);
+  });
 });

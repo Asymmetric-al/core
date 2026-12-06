@@ -326,6 +326,25 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
     }
   });
 
+  it("(item 3) asks one group of 100 gifts after another, never all at once", async () => {
+    const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
+    const { files, client } = await load(
+      {
+        gift_receipt_facts: ids.map((_, index) => facts(index + 1)),
+        gift_receipt_files: ids.map((_, index) =>
+          file(index + 1, { status: "ready" }),
+        ),
+      },
+      ids,
+      true,
+    );
+    expect(files.size).toBe(250);
+    expect(
+      client.reads.filter((read) => read.table === "gift_receipt_facts").length,
+    ).toBeGreaterThanOrEqual(3);
+    expect(client.flight.most).toBe(1);
+  });
+
   it("reads only the facts and file tables, in lists of at most 100 ids, with no function", async () => {
     const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
     const { files, client } = await load(
