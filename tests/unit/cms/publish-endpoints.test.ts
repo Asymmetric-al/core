@@ -89,6 +89,7 @@ function makeReq(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.rpc.mockReset();
   mocks.openCoreSession.mockResolvedValue({
     tenantId: TENANT,
     client: {
@@ -436,9 +437,14 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it("heads endpoint returns live head, org default reach, canPublish flag and same-site navigations", async () => {
+  it("heads endpoint returns live head, org default reach, canPublish flag, the Site's live name and same-site navigations", async () => {
     const headId = randomUUID();
     const selects: Record<string, string> = {};
+    mocks.rpc.mockImplementationOnce(async (name: string) =>
+      name === "web_studio_site_live_host"
+        ? { data: [{ host: "site-a.example.org" }], error: null }
+        : { data: null, error: null },
+    );
     mocks.from.mockImplementation((table: string) => {
       const chain = {
         select: (cols: string) => {
@@ -520,10 +526,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     expect(selects.site_releases).toBe(
       "id, reach, doc_version_id, doc_updated_at, published_at",
     );
+    expect(mocks.rpc).toHaveBeenCalledWith("web_studio_site_live_host", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+    });
     expect(await res.json()).toEqual({
       canPublish: false,
       orgDefaultReach: "link_only",
       latestVersionId: PAGE_VER,
+      siteHost: "site-a.example.org",
       head: {
         id: headId,
         status: "live",
@@ -545,6 +556,32 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       ],
     });
+  });
+
+  it("heads endpoint answers no live name for a Site with none, and 503 when the name cannot be read", async () => {
+    mocks.from.mockImplementation(() => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return chain;
+    });
+    const heads = () =>
+      webStudioHeadsEndpoint.handler(
+        makeReq(
+          `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
+          "GET",
+          undefined,
+          makeUser("finance"),
+        ) as never,
+      );
+    mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
+    const none = await heads();
+    expect(none.status).toBe(200);
+    expect(((await none.json()) as { siteHost: unknown }).siteHost).toBeNull();
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "down" } });
+    expect((await heads()).status).toBe(503);
   });
 
   it("heads endpoint returns 503 when reading the live site_releases row fails", async () => {

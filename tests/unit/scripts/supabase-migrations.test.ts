@@ -219,6 +219,18 @@ function runVerifier(
         anon_execute: true,
         authenticated_execute: true,
       },
+      {
+        function:
+          "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+        authenticated_execute: true,
+      },
       ...AUTHENTICATED_DEFINERS.map((fn) => ({
         function: fn,
         schema: fn.slice(0, fn.indexOf(".")),
@@ -348,17 +360,19 @@ function runVerifier(
   };
   const psql = path.join(temporary, "psql.cjs");
   const calls = path.join(temporary, "calls.jsonl");
+  const snapshot = path.join(temporary, "catalog.json");
+  writeFileSync(snapshot, JSON.stringify({ catalog, gate }));
   writeFileSync(
     psql,
-    `#!/usr/bin/env node
+    `#!/usr/bin/env -S bun --no-env-file
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 const stdinSql = args.includes("-f") || args.includes("-c") ? null : fs.readFileSync(0, "utf8");
 const pg = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("PG")));
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\n");
-const data = ${JSON.stringify({ catalog, gate })};
-const mode = ${JSON.stringify(mode)};
 if (!args.includes("-c")) process.exit(0);
+const mode = ${JSON.stringify(mode)};
+const data = JSON.parse(fs.readFileSync(${JSON.stringify(snapshot)}, "utf8"));
 const sql = args[args.indexOf("-c") + 1];
 if (mode === "query-failure") {
   console.error("Injected census query failure"); process.exit(9);

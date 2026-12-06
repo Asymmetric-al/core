@@ -292,8 +292,8 @@ describe.each(["off", "on"] as const)(
     it("public pages, media, guest checkout and intake on an active name read no session and set no session cookie", async () => {
       for (const [path, init] of [
         ["/privacy", {}],
-        ["/about-us", {}],
-        ["/about-us", { headers: { rsc: "1" } }],
+        ["/terms", {}],
+        ["/terms", { headers: { rsc: "1" } }],
         ["/api/media/00000000-0000-4000-8000-000000000001", {}],
         ["/checkout?fund_id=00000000-0000-4000-8000-000000000002", {}],
         ["/api/checkout/config", {}],
