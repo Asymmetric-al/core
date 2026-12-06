@@ -80,4 +80,33 @@ describe("safe rich HTML boundary", () => {
       dom.window.close();
     }
   });
+
+  it("strips data: image URIs, author target/rel opener attributes, and arbitrary CSS class attributes", () => {
+    const markup = renderToStaticMarkup(
+      <SafeHtml
+        html={
+          '<p class="fixed inset-0 z-50"><a href="https://example.test/x" target="staff" rel="opener" class="fixed inset-0 z-50">Click</a><a href="https://example.test/y" target="_blank">Blank</a><img src="data:image/svg+xml,<svg onload=alert(1)>" alt="svg"><img src="data:image/png;base64,iVBORw0KGgo=" alt="png"></p>'
+        }
+      />,
+    );
+    const dom = new JSDOM(markup);
+    try {
+      const document = dom.window.document;
+      const images = [...document.querySelectorAll("img")];
+      expect(images).toHaveLength(2);
+      for (const img of images) {
+        expect(img.hasAttribute("src")).toBe(false);
+      }
+      const links = [...document.querySelectorAll("a")];
+      expect(links).toHaveLength(2);
+      for (const link of links) {
+        expect(link.hasAttribute("target")).toBe(false);
+        expect(link.hasAttribute("rel")).toBe(false);
+        expect(link.hasAttribute("class")).toBe(false);
+      }
+      expect(document.querySelector("[class]")).toBeNull();
+    } finally {
+      dom.window.close();
+    }
+  });
 });

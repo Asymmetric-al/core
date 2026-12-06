@@ -57,4 +57,27 @@ describe("safe rich HTML in a client DOM", () => {
     expect(container.querySelector("[onerror]")).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("strips data: image URIs, author target/rel opener attributes, and arbitrary CSS class attributes", () => {
+    const { container } = render(
+      <SafeHtml
+        className="prose"
+        html={
+          '<p class="fixed inset-0 z-50"><a href="https://example.test/x" target="staff" rel="opener" class="fixed inset-0 z-50">Click</a><a href="https://example.test/y" target="_blank">Blank</a><img src="data:image/svg+xml,<svg onload=alert(1)>" alt="svg"><img src="data:image/png;base64,iVBORw0KGgo=" alt="png"></p>'
+        }
+      />,
+    );
+    const root = container.firstElementChild!;
+    expect(root.className).toBe("prose");
+    for (const img of root.querySelectorAll("img")) {
+      expect(img.hasAttribute("src")).toBe(false);
+    }
+    for (const link of root.querySelectorAll("a")) {
+      expect(link.hasAttribute("target")).toBe(false);
+      expect(link.hasAttribute("rel")).toBe(false);
+      expect(link.hasAttribute("class")).toBe(false);
+    }
+    expect(root.querySelector("[class]")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
