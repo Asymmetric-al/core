@@ -640,6 +640,50 @@ describe.skipIf(!ADMIN_URL)(
       expect(recorder.calls).toHaveLength(1);
       expect(await ledger()).toHaveLength(1);
     });
+    async function reassignGiftDonor(side: MailSide) {
+      const changed = await db.query(
+        `WITH party AS (
+           INSERT INTO public.parties(tenant_id,display_name) VALUES ($1,'Reassigned') RETURNING id
+         ), donor AS (
+           INSERT INTO public.donors(tenant_id,party_id,name,email)
+           SELECT $1,id,'Reassigned',$3 FROM party RETURNING id
+         )
+         UPDATE public.staged_gifts SET donor_id=donor.id FROM donor
+          WHERE staged_gifts.tenant_id=$1 AND staged_gifts.id=$2 RETURNING staged_gifts.id`,
+        [side.tenant, side.gift, "reassigned@example.test"],
+      );
+      expect(changed.rowCount).toBe(1);
+    }
+
+    it("preserves the no-send recovery answer after the stored gift changes donors", async () => {
+      const { id } = await open(a);
+      await reassignGiftDonor(a);
+      await db.query("SAVEPOINT before_recovery");
+      const legacy = await call("mail_delivery_claim", [
+        a.tenant,
+        id,
+        "",
+        null,
+        null,
+        null,
+        false,
+      ]);
+      expect(legacy).toMatchObject({ claimed: false, status: "unknown" });
+      const expected = await ledger();
+      await db.query("ROLLBACK TO SAVEPOINT before_recovery");
+      expect(
+        await call("mail_delivery_claim_anchored", [
+          id,
+          a.gift,
+          "",
+          null,
+          null,
+          null,
+          false,
+        ]),
+      ).toMatchObject({ claimed: false, status: "unknown" });
+      expect(await ledger()).toEqual(expected);
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },
