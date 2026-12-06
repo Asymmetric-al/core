@@ -2,6 +2,7 @@ import { listReceivedEmails } from "@asym/email";
 
 import {
   dispatchInboundMessage,
+  isInboundTenantActive,
   storeInboundMessage,
 } from "./inbound-delivery";
 import { isRecord } from "../shared/json-coerce";
@@ -17,6 +18,7 @@ export async function recoverInboundReplies(
   verifiedAt: string,
   apiKey: string,
 ) {
+  if (!(await isInboundTenantActive(client, tenantId))) return;
   const messages = await listReceivedEmails(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
   let incomplete = false;

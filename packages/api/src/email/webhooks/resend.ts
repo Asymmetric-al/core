@@ -588,7 +588,8 @@ async function receiveInboundEvent(
       inboundRowId,
       emailId,
     );
-    dispatchOutcome = dispatch.outcome;
+    dispatchOutcome =
+      dispatch.outcome === "held" ? "pending" : dispatch.outcome;
   } catch {
     return NextResponse.json(
       {

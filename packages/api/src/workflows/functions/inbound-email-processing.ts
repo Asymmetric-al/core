@@ -5,6 +5,7 @@ import { NonRetriableError } from "inngest";
 import { decryptResendApiKey } from "../../email/crypto";
 import { readTenantEmailSettings } from "../../email/settings-store";
 import {
+  holdInboundForInactiveTenant,
   listInboundAttachments,
   loadInboundEmailForWorkflow,
   markInboundBodyRetrievalFailed,
@@ -98,26 +99,35 @@ export const inboundEmailProcessing = inngest.createFunction(
 
     const body = await step.run("retrieve-inbound-body", async () => {
       const client = getWorkflowAdminClient();
+      if (await holdInboundForInactiveTenant(client, target))
+        return { held: true as const };
       return await retrieveInboundBody(
         client,
         getProviderClient(placeholder.receivedViaConnection),
         target,
       );
     });
+    if ("held" in body) return { held: true };
 
     const attachments = await step.run("list-inbound-attachments", async () => {
       const client = getWorkflowAdminClient();
+      if (await holdInboundForInactiveTenant(client, target))
+        return { held: true as const };
       return await listInboundAttachments(
         client,
         getProviderClient(placeholder.receivedViaConnection),
         target,
       );
     });
+    if ("held" in attachments) return { held: true };
 
     const routing = await step.run("route-to-support-hub", async () => {
       const client = getWorkflowAdminClient();
+      if (await holdInboundForInactiveTenant(client, target))
+        return { held: true as const };
       return await routeReadyInboundEmail(client, target);
     });
+    if ("held" in routing) return { held: true };
 
     return {
       alreadyRouted: Boolean(placeholder.supportMessageId),

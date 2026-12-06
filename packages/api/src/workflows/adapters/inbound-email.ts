@@ -2,6 +2,7 @@ import {
   routeInboundToSupportHub,
   type InboundRouterResult,
 } from "../../admin/support-hub/inbound-router";
+import { isInboundTenantActive } from "../../email/inbound-delivery";
 import { getHeaderValue } from "../../email/webhooks/resend";
 import { acquireWorkClaim, releaseWorkClaim } from "../claims";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
@@ -52,6 +53,20 @@ export interface InboundEmailRow {
 
 const INBOUND_COLUMNS =
   "id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, conversation_id, support_message_id";
+
+export async function holdInboundForInactiveTenant(
+  client: InboundWorkflowClient,
+  input: { tenantId: string; inboundEmailRowId: string },
+): Promise<boolean> {
+  if (await isInboundTenantActive(client, input.tenantId)) return false;
+  const { error } = await client
+    .from(INBOUND_TABLE)
+    .update({ initial_dispatch_request_id: null })
+    .eq("id", input.inboundEmailRowId)
+    .eq("tenant_id", input.tenantId);
+  if (error) throw new Error(`inbound_email_hold_failed: ${error.message}`);
+  return true;
+}
 
 export async function loadInboundEmailForWorkflow(
   client: InboundWorkflowClient,
