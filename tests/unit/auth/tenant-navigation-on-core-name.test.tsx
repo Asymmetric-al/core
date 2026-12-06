@@ -277,11 +277,17 @@ describe("each branch of the document's address prefix, a link's segment and a c
       </mod.TenantSegmentBoundary>,
     );
     fireEvent.click(screen.getByRole("button", { name: "go" }));
-    const loads = loadDocument.mock.calls.length;
-    const soft = nav.push.mock.calls.length;
-    if (loads === 1 && soft === 0) return "load";
-    if (loads === 0 && soft === 1) return "soft";
-    return `loads ${loads}, soft ${soft}`;
+    const loads = loadDocument.mock.calls as Array<
+      [string, { replace?: boolean }?]
+    >;
+    const soft = nav.push.mock.calls as Array<[string, ...unknown[]]>;
+    if (loads.length === 1 && soft.length === 0) {
+      const [address, options] = loads[0]!;
+      return `load ${address}${options?.replace ? " replacing" : ""}`;
+    }
+    if (loads.length === 0 && soft.length === 1)
+      return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+    return `loads ${loads.length}, soft ${soft.length}`;
   }
 
   it.each([
@@ -290,73 +296,73 @@ describe("each branch of the document's address prefix, a link's segment and a c
       true,
       `/${TA}~finance/x`,
       "/web-studio",
-      "load",
+      "load /admin/web-studio",
     ],
     [
       "Web Studio within Web Studio",
       true,
       "/web-studio",
       "/web-studio",
-      "soft",
+      "soft /web-studio",
     ],
     [
       "an ID address of the same scope",
       false,
       `/${TA}~finance/x`,
       `/${TA}~finance/y`,
-      "soft",
+      `soft /${TA}~finance/y`,
     ],
     [
       "an ID address of another organization",
       false,
       `/${TA}~finance/x`,
       `/${TB}~finance/y`,
-      "load",
+      `load /${TB}~finance/y`,
     ],
     [
       "a sub-role address of the same sub-role, paths on",
       true,
       "/~finance/x",
       "/~finance/y",
-      "soft",
+      "soft /~finance/y",
     ],
     [
       "a sub-role address of another sub-role, paths on",
       true,
       "/~finance/x",
       "/~development/y",
-      "load",
+      "load /admin/~development/y",
     ],
     [
       "a plain address beside a plain address, paths on",
       true,
       "/donors",
       "/care",
-      "soft",
+      "soft /care",
     ],
     [
       "a plain address beside a plain address, paths off",
       false,
       "/donors",
       "/care",
-      "load",
+      "load /care",
     ],
     [
       "a page outside the organization from another, paths off",
       false,
       "/login",
       "/forgot-password",
-      "soft",
+      "soft /forgot-password",
     ],
     [
       "an organization page from outside it, paths off",
       false,
       "/login",
       "/donors",
-      "load",
+      "load /donors",
     ],
   ])(
-    "a push to %s is a %s",
+    "a push to %s goes as: %s",
     async (_label, paths, loaded, target, expected) => {
       expect(await pushFrom(paths, loaded, target)).toBe(expected);
     },
