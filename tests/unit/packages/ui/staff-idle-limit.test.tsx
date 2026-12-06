@@ -369,9 +369,12 @@ describe("a renewal", () => {
     expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBeNull();
     renew(answer(at(70)));
     await advance(0);
-    expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBe(
-      String(START + 10 * MINUTE),
-    );
+    expect(
+      JSON.parse(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)!),
+    ).toEqual({
+      at: START + 10 * MINUTE,
+      deadlines: { idleEndsAt: at(70), endsAt: at(600), checkedAt: at(10) },
+    });
   });
 
   it("that failed is told to no other tab", async () => {

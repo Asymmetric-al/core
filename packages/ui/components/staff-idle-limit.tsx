@@ -54,20 +54,40 @@ function timeOf(value: string | null | undefined): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-export function lastSentAt(now: number, own: number): number {
-  let last = own <= now ? own : 0;
+const STAFF_ACTIVITY_SENDING_KEY = "asym-staff-activity-sending";
+
+type Renewal = { at: number; deadlines: StaffDeadlines | null };
+
+function renewalOf(raw: string | null): Renewal | null {
   try {
-    const stored = Number(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY));
-    if (Number.isFinite(stored) && stored > last && stored <= now)
-      last = stored;
+    const value: unknown = JSON.parse(raw ?? "null");
+    if (typeof value === "number") return { at: value, deadlines: null };
+    if (value && typeof value === "object" && "at" in value) {
+      const told = "deadlines" in value ? value.deadlines : null;
+      if (typeof value.at === "number")
+        return { at: value.at, deadlines: staffDeadlinesOf(told) };
+    }
   } catch {}
-  return last;
+  return null;
 }
 
-function recordSentAt(at: number) {
+function stored(key: string, value?: string | null): string | null {
   try {
-    window.localStorage.setItem(STAFF_ACTIVITY_SENT_KEY, String(at));
+    if (value === undefined) return window.localStorage.getItem(key);
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
   } catch {}
+  return null;
+}
+
+export function lastSentAt(now: number, own: number): number {
+  let last = own <= now ? own : 0;
+  for (const key of [STAFF_ACTIVITY_SENT_KEY, STAFF_ACTIVITY_SENDING_KEY]) {
+    const at = renewalOf(stored(key))?.at;
+    if (at !== undefined && Number.isFinite(at) && at > last && at <= now)
+      last = at;
+  }
+  return last;
 }
 
 function clockTime(at: number): string {
@@ -191,28 +211,37 @@ export function StaffIdleLimit({
     [accept],
   );
 
+  const pageNow = useCallback(
+    () => clockBase.wall + performance.now() - clockBase.elapsed,
+    [clockBase],
+  );
+
   const signal = useCallback(
     (force: boolean) => {
       if (inFlight.current) return inFlight.current;
-      const at = clockBase.wall + performance.now() - clockBase.elapsed;
+      const at = pageNow();
       if (
         !force &&
         at - lastSentAt(at, sentAt.current) < STAFF_ACTIVITY_EVERY_MS
       )
         return Promise.resolve();
+      const claim = String(at);
+      stored(STAFF_ACTIVITY_SENDING_KEY, claim);
       const sending = ask("POST")
-        .then((renewed) => {
-          if (!renewed) return;
+        .then((deadlines) => {
+          if (!deadlines) return;
           sentAt.current = at;
-          recordSentAt(at);
+          stored(STAFF_ACTIVITY_SENT_KEY, JSON.stringify({ at, deadlines }));
         })
         .finally(() => {
           inFlight.current = null;
+          if (stored(STAFF_ACTIVITY_SENDING_KEY) === claim)
+            stored(STAFF_ACTIVITY_SENDING_KEY, null);
         });
       inFlight.current = sending;
       return sending;
     },
-    [ask, clockBase],
+    [ask, pageNow],
   );
 
   useEffect(() => {
@@ -239,7 +268,17 @@ export function StaffIdleLimit({
       passive: true,
     });
     const onStorage = (event: StorageEvent) => {
-      if (event.key === STAFF_ACTIVITY_SENT_KEY) void ask("GET");
+      if (event.key !== STAFF_ACTIVITY_SENT_KEY) return;
+      const told = renewalOf(event.newValue);
+      if (!told?.deadlines) {
+        void ask("GET");
+        return;
+      }
+      const ago = Math.max(0, pageNow() - told.at);
+      accept(told.deadlines, {
+        wall: Date.now() - ago,
+        elapsed: performance.now() - ago,
+      });
     };
     window.addEventListener("storage", onStorage);
     return () => {
@@ -248,7 +287,7 @@ export function StaffIdleLimit({
       window.removeEventListener("keyup", onRelease, { capture: true });
       window.removeEventListener("storage", onStorage);
     };
-  }, [ask, signal]);
+  }, [accept, ask, pageNow, signal]);
 
   useEffect(() => {
     const idleEndsAt = timeOf(current.idleEndsAt)!;
