@@ -651,6 +651,28 @@ describe.skipIf(!ADMIN_URL)(
       expect(out.status).toBe("sent");
       expect(p.calls[0]?.options.text).toContain("$16.99");
     });
+
+    it("an overtaken replacement choice without a snapshot no longer blocks an ordinary receipt", async () => {
+      const s = await side("Overtaken");
+      const c = await serviceSession();
+      try {
+        await correctIn(c, s, 1700, "email");
+        await c.query("COMMIT");
+      } finally {
+        await c.end();
+      }
+      for (const state of ["processing", "completed"])
+        await db.query(
+          "SELECT public.apply_contribution_adjustment_locked($1,$2,'payment_state_correction',$3,'State changed',NULL,'api','rev')",
+          [s.tenant, s.donation, { paymentStatus: state }],
+        );
+      const p = provider();
+      expect((await staffSend(s, mailDeps(ADMIN_URL, p.send))).status).toBe(
+        "sent",
+      );
+      expect(p.calls).toHaveLength(1);
+      expect(p.calls[0]?.options.text).toContain("$17.00");
+    });
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
