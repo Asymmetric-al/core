@@ -632,4 +632,123 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ),
       ).rejects.toThrow("23514");
     }));
+  it.each(["pending", "fresh"])(
+    "withholds a %s initial receipt after a signed partial dispute loss",
+    async (variant) => {
+      const f = await committed(() => gift());
+      const client = serviceClient(ADMIN_URL),
+        fake = provider([accepted()]);
+      const opened = Promise.withResolvers<void>(),
+        resume = Promise.withResolvers<void>();
+      const lose = () =>
+        committed(async () =>
+          drain(db, (await defer(f.A, f.pi, disputeId(), "lost", 3500)).id),
+        );
+      if (variant === "fresh") await lose();
+      const sending = sendStagedGiftReceipt({
+        supabaseAdmin: {
+          ...client,
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            if (name === "mail_delivery_claim" && variant === "pending") {
+              opened.resolve();
+              await resume.promise;
+            }
+            return client.rpc(name, args);
+          },
+        } as never,
+        tenantId: f.A.tenant,
+        stagedGiftId: f.stage,
+        mail: mailDeps(ADMIN_URL, fake.send),
+      }).then(
+        () => null,
+        (error: Error) => error.message,
+      );
+      try {
+        if (variant === "pending") {
+          await Promise.race([
+            opened.promise,
+            sending.then(() => {
+              throw Error("Receipt did not reach claim");
+            }),
+          ]);
+          expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
+          await lose();
+          expect
+            .soft((await recordsOf(db, f.A.tenant))[0])
+            .toMatchObject({
+              status: "not_sent",
+              error_code: "receipt_superseded",
+            });
+        }
+      } finally {
+        resume.resolve();
+      }
+      expect.soft(await sending).toMatch(/corrected receipt/i);
+      expect(fake.calls).toHaveLength(0);
+    },
+  );
+
+  it("parks disputed exposure that needs finance review without a timer reclaim or a repeated direct attempt", () =>
+    inTx(db, async () => {
+      const f = await gift(),
+        e = await defer(f.A, f.pi, disputeId(), "under_review", 11000);
+      expect(await drain(db, e.id)).toMatchObject({ outcome: "needs_review" });
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=now()-interval '1 hour' where id=$1",
+        [e.id],
+      );
+      expect
+        .soft(
+          (
+            await db.query(
+              "select id from public.money_due_work(25) where id=$1",
+              [e.id],
+            )
+          ).rows,
+        )
+        .toEqual([]);
+      expect(
+        await command(db, "select public.claim_deferred_dispute($1) r", [e.id]),
+      ).toMatchObject({ claimed: false });
+    }));
+
+  it("books a reviewed pre-post loss once and restores the same allocation after a win", () =>
+    inTx(db, async () => {
+      const f = await gift(false),
+        id = disputeId();
+      await drain(db, (await defer(f.A, f.pi, id, "lost", 3500)).id);
+      const hold = (
+        await db.query(
+          "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='dispute_review' and resolved_at is null",
+          [f.stage],
+        )
+      ).rows[0];
+      outcomeOf(
+        await asCaller(
+          db,
+          f.finance,
+          "select public.resolve_gift_hold($1,$2,$3) r",
+          [f.A.tenant, hold.id, "Reviewed signed dispute"],
+        ),
+      );
+      const rev = (
+        await db.query(
+          "select updated_at::text rev from public.staged_gifts where id=$1",
+          [f.stage],
+        )
+      ).rows[0].rev;
+      const result = await asCaller(
+        db,
+        f.finance,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+        [f.A.tenant, f.stage, rev, randomUUID(), "Post the reviewed gift"],
+      );
+      expect(result.ok, result.message).toBe(true);
+      await drain(db, (await defer(f.A, f.pi, id, "won", 3500)).id);
+      const facts = await db.query(
+        "select total_amount_cents::int cents from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+        [f.A.tenant],
+      );
+      expect(facts.rows.map((r) => r.cents)).toEqual([10000, 6500, 10000]);
+    }));
 });
