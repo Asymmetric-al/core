@@ -189,6 +189,10 @@ function consentTables() {
     ...fields,
   });
   return strictTableClient({
+    tenant_email_settings: [
+      { id: "saved-settings", tenant_id: "tenant_1" },
+      { id: "other-settings", tenant_id: "tenant_2" },
+    ],
     donors: [
       row({
         id: "donor_elsewhere",
@@ -250,7 +254,9 @@ describe("api/email/templates/test-send", () => {
     getAdminClientMock.mockReturnValue({
       client: {
         from: (table: string) =>
-          table === "donors" || table === "account_links"
+          table === "donors" ||
+          table === "account_links" ||
+          table === "tenant_email_settings"
             ? consentTables().from(table)
             : fromMock(table),
         rpc: async (name: string, args: Record<string, unknown>) =>

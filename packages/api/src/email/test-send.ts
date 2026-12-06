@@ -119,6 +119,7 @@ export async function POST(request: NextRequest) {
       supabaseAdmin,
       tenantId: ctx.tenantId,
       askerId: ctx.profileId,
+      settingsId: storedSettings?.id ?? null,
       toEmail: body.toEmail,
       sender: {
         apiKey: resolvedApiKey,

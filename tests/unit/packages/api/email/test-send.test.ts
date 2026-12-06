@@ -275,7 +275,9 @@ describe("api/email/test-send", () => {
         from: { email: "session-from@example.com", name: "Session Sender" },
       }),
     );
-    const open = rpc.mock.calls.find(([name]) => name === "mail_delivery_open");
+    const open = rpc.mock.calls.find(
+      ([name]) => name === "mail_delivery_open_anchored",
+    );
     const request = open?.[1]?.p_request as Record<string, unknown>;
     expect(JSON.stringify(request.metadata)).not.toContain("@");
     expect(JSON.stringify(request.consent)).not.toContain("@");
@@ -353,7 +355,7 @@ describe("api/email/test-send", () => {
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
       async (name: string, args: Record<string, unknown>) =>
-        name === "mail_delivery_open"
+        name === "mail_delivery_open_anchored"
           ? {
               data: null,
               error: { code: "57014", message: "statement timeout" },
@@ -412,7 +414,7 @@ describe("api/email/test-send", () => {
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
       async (name: string, args: Record<string, unknown>) =>
-        name === "mail_delivery_settle"
+        name === "mail_delivery_settle_anchored"
           ? { data: null, error: { code: "08006", message: "connection lost" } }
           : await mailRpc(world, name, args),
     );
