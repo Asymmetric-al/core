@@ -151,6 +151,22 @@ describe("on: Next.js App Router transport paths", () => {
     );
     expect(normalizeDonorPath(`/login${rscSuffix}`)).toBe("/login");
     expect(normalizeDonorPath(`/index${rscSuffix}`)).toBe("/");
+    expect(normalizeDonorPath("/index/about-us.rsc")).toBe("/index/about-us");
+    expect(normalizeDonorPath(segPath("/index/about-us"))).toBe(
+      "/index/about-us",
+    );
+    for (const path of [
+      "/about-us%2ersc",
+      "/privacy%2Ersc",
+      "/%69ndex.rsc",
+      "/%49ndex",
+      "/%49ndex.rsc",
+      "/%69ndex.segments/_tree.segment.rsc",
+      "/about-us%2esegments/_tree.segment.rsc",
+      "/about-us.segments/_tree%2esegment.rsc",
+      "/about-us.segments/_tree.segment%2ersc",
+    ])
+      expect(normalizeDonorPath(path), path).toBeNull();
   });
 
   it("refuses account segment prefetch paths on site-a, second-a and home-a with 404, zero lookups and zero session reads", async () => {
@@ -185,7 +201,7 @@ describe("on: Next.js App Router transport paths", () => {
     }
   });
 
-  it("on bare-b refuses root and /about-us segment prefetch paths after the lookup and /login segment prefetch before it", async () => {
+  it("on bare-b refuses root and /about-us segment prefetch paths with no lookup while releases are off, /privacy's after the lookup and /login's before it", async () => {
     state.userId = USER_D;
     state.rows = [D_A, D_B];
     for (const p of [
@@ -200,8 +216,15 @@ describe("on: Next.js App Router transport paths", () => {
         `bare-b ${p}`,
       );
       expect(state.sessionReads, p).toBe(0);
-      expect(state.lookups, p).toEqual([BARE_B]);
+      expect(state.lookups, p).toEqual([]);
     }
+
+    state.lookups = [];
+    await expectRefused(
+      await donorModule.proxy(donorRequest(BARE_B, segPath("/privacy"))),
+      "bare-b /privacy segment",
+    );
+    expect(state.lookups).toEqual([BARE_B]);
 
     state.userId = null;
     state.lookups = [];
@@ -312,17 +335,17 @@ describe("on: Next.js App Router transport paths", () => {
     state.lookups = [];
     state.sessionReads = 0;
     await expectRefused(
-      await donorModule.proxy(donorRequest(BARE_B, `/index${rscSuffix}`)),
-      `bare-b /index${rscSuffix}`,
+      await donorModule.proxy(donorRequest(BARE_B, `/privacy${rscSuffix}`)),
+      `bare-b /privacy${rscSuffix}`,
     );
     expect(state.sessionReads).toBe(0);
     expect(state.lookups).toEqual([BARE_B]);
 
-    const siteIndexRsc = await donorModule.proxy(
-      donorRequest(SITE_A, `/index${rscSuffix}`),
+    const sitePrivacyRsc = await donorModule.proxy(
+      donorRequest(SITE_A, `/privacy${rscSuffix}`),
     );
-    expect(siteIndexRsc.headers.get("x-middleware-next")).toBe("1");
-    expect(forwarded(siteIndexRsc, NAME)).toBe(TA);
+    expect(sitePrivacyRsc.headers.get("x-middleware-next")).toBe("1");
+    expect(forwarded(sitePrivacyRsc, NAME)).toBe(TA);
 
     for (const bad of [
       `/admin${rscSuffix}`,

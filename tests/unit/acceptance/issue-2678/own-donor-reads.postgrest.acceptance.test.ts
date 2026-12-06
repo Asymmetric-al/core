@@ -22,7 +22,6 @@ import {
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
-import { loadOwnDonorId } from "../../../../packages/lib/hooks/use-donor-record";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type { AuthContext } from "../../../../packages/auth/context";
@@ -67,7 +66,7 @@ const PEOPLE = [
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences, GraphQL myDonations, the browser hook and their shared resolver), on real tokens and a real stack",
+  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences, GraphQL myDonations and their shared resolver), on real tokens and a real stack",
   () => {
     const TA = randomUUID();
     const TB = randomUUID();
@@ -157,17 +156,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           authorization: `Bearer ${token[who]}`,
           "x-asym-tenant": tenant,
           "x-asym-assignment": membership[`${who}:${tenant}`]!,
-        },
-      });
-    const asUser = (who: Person, tenant = TA) =>
-      createClient(url!, anon!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: {
-          headers: {
-            Authorization: `Bearer ${token[who]}`,
-            "x-asym-tenant": tenant,
-            "x-asym-assignment": membership[`${who}:${tenant}`]!,
-          },
         },
       });
 
@@ -405,10 +393,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       out.graphql = graphBody.errors?.length
         ? graphBody.errors.map((e) => e.message)
         : (graphBody.data?.myDonations ?? []).map((g) => g.id).sort();
-      out.hook = await loadOwnDonorId(asUser(who, tenant), {
-        userId: user[who],
-        tenantId: tenant,
-      });
       return out;
     }
 
@@ -421,7 +405,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         donations: [k.gC],
         feed: "stored",
         graphql: [k.gC],
-        hook: k.dC,
       });
     });
 
@@ -432,14 +415,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         portal: 200,
         donations: [k.gLA],
         graphql: [k.gLA],
-        hook: k.dLA,
       });
       expect(await readAll("linked", TB)).toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         donations: [k.gLB],
         graphql: [k.gLB],
-        hook: k.dLB,
       });
     });
 
@@ -448,12 +429,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         resolver: { status: "none" },
         feed: "default",
         graphql: [],
-        hook: null,
       });
       expect(await readAll("staffOwn")).toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
         graphql: [k.gS],
-        hook: k.dS,
       });
     });
 
@@ -468,7 +447,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             donations: [],
             feed: "default",
             graphql: [],
-            hook: null,
           },
         ]);
     });
@@ -481,7 +459,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         donations: 409,
         feed: 409,
         graphql: ["Multiple donor records for this account"],
-        hook: null,
       });
     });
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {

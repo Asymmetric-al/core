@@ -12,6 +12,8 @@ import { createSupportTicket, listSupportTickets } from "./service";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
 
+import type { SupportTicketCreatedAnswer } from "./ticket-answers";
+
 const createSupportTicketSchema = z.object({
   contactId: z.string().uuid().optional(),
   contactEmail: z.string().email().optional().or(z.literal("")),
@@ -74,7 +76,9 @@ export const POST = withPlatformOperation(
       },
     );
 
-    return NextResponse.json(ticket, { status: 201 });
+    return NextResponse.json(ticket satisfies SupportTicketCreatedAnswer, {
+      status: 201,
+    });
   },
   { capability: "admin.dashboard.access" },
 );

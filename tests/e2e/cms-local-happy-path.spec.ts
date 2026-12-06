@@ -7,6 +7,7 @@ import {
 import sharp from "sharp";
 
 import { adminBaseURL, donorBaseURL } from "./base-urls";
+import { localLogin } from "./helpers/cms-local-login";
 import { siteOf, writeHeaders } from "./helpers/web-studio";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
@@ -49,13 +50,13 @@ async function expectNoPayloadFailure(page: Page) {
 // with the seeded login rather than the Demo Access button. On a production
 // build of the local stack the login page offered no Demo Access button (the
 // run of 21 November 2026 timed out waiting for it); the form works on every
-// build. `bun run test:e2e:cms:local` supplies the seeded login from
-// scripts/cms/lib/local-data.mjs when the environment holds none.
-async function signInAsLocalDemoAdmin(page: Page, next = "/web-studio") {
-  const email = process.env.DEMO_ADMIN_EMAIL;
-  const password = process.env.DEMO_PASSWORD;
-  if (!email || !password)
-    throw new Error("Missing local CMS seed credentials");
+// build. Both the local run and the three-app CI job use the published seed
+// in scripts/cms/lib/local-data.mjs unless the environment supplies a login.
+async function signInToStudio(
+  page: Page,
+  next = "/web-studio",
+  { email, password } = localLogin(),
+) {
   await page.goto(`${adminBaseURL}/login?next=${encodeURIComponent(next)}`);
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -142,8 +143,11 @@ async function findPayloadDoc<T extends DocWithId>(
   return body.docs![0];
 }
 
+test.use({ trace: "off" });
+
 test.describe("@cms-local strict local CMS happy path", () => {
   test("bodyless browser deletes remove a reaction, its post and a Studio draft (D-18: WP6 part 2b pages carry a Site and a family)", async ({
+    browser,
     page,
   }) => {
     // Fix check G6: fail, not skip, without the missionary app; the strict
@@ -153,7 +157,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       missionary,
       "PLAYWRIGHT_MISSIONARY_BASE_URL: the missionary app on the same seeded local stack",
     ).toBeTruthy();
-    await signInAsLocalDemoAdmin(page);
+    await signInToStudio(page);
     const headers = await writeHeaders(
       page,
       `${new URL(adminBaseURL).origin}/`,
@@ -195,14 +199,35 @@ test.describe("@cms-local strict local CMS happy path", () => {
           visibility: "public",
         }),
       });
+      const { post } = await response.json();
       return {
         status: response.status,
-        id: (await response.json()).post?.id as string | undefined,
+        id: post?.id as string,
+        reviewState: post?.review_state as string,
       };
     });
     expect(post.status).toBe(201);
     expect(post.id).toBeTruthy();
     try {
+      if (post.reviewState === "submitted") {
+        const reviewer = await browser.newPage();
+        try {
+          await signInToStudio(reviewer, "/web-studio", localLogin("reviewer"));
+          const approved = await reviewer.request.post(
+            `${adminBaseURL}/api/admin/posts/${post.id}/review`,
+            {
+              headers: await writeHeaders(reviewer, adminBaseURL),
+              data: { decision: "approve", version: 1 },
+            },
+          );
+          expect(
+            approved.status(),
+            "a second staff member approves the submitted update",
+          ).toBe(200);
+        } finally {
+          await reviewer.close();
+        }
+      }
       await page.goto(`${donorBaseURL}/api/playwright-ready`);
       for (const method of ["POST", "DELETE"]) {
         const reaction = await page.evaluate(
@@ -231,7 +256,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
   test("picker lookups load media options on a seeded page (D-18: WP6 part 2b replaces the template relationship with starters in code)", async ({
     page,
   }) => {
-    await signInAsLocalDemoAdmin(page, "/web-studio/collections/pages");
+    await signInToStudio(page, "/web-studio/collections/pages");
     const doc = await findPayloadDoc<DocWithId>(
       page.request,
       "pages",
@@ -271,16 +296,29 @@ test.describe("@cms-local strict local CMS happy path", () => {
   test("the signed-in Reports screen downloads its same-origin CSV", async ({
     page,
   }) => {
-    await signInAsLocalDemoAdmin(page);
+    await signInToStudio(page);
     await page.goto(`${adminBaseURL}/reports`);
+    await page.getByRole("button", { name: "Export CSV" }).click();
+    const proof = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "Confirm your identity" }),
+    });
+    await proof.getByLabel("Current password").fill(localLogin().password);
+    await proof.getByRole("button", { name: "Confirm identity" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Done" })
+      .click();
     const [response, download] = await Promise.all([
       page.waitForResponse(
         (result) =>
-          new URL(result.url()).pathname === "/api/admin/crm/reports/export",
+          new URL(result.url()).pathname.endsWith(
+            "/api/admin/crm/reports/export",
+          ) && result.status() === 200,
       ),
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export CSV" }).click(),
     ]);
+    expect(new URL(response.url()).origin).toBe(new URL(adminBaseURL).origin);
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toContain("text/csv");
     expect(await download.failure()).toBeNull();
@@ -296,19 +334,22 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await expect(page).toHaveURL(/next=%2Fweb-studio/);
   });
 
-  test("returns 404 on retired public CMS routes signed out and signed in and renders donor not-found page after WP6 part 2a", async ({
+  test("returns 404 on retired public CMS routes signed out and signed in, and the application's not-found page on Core's donor name for a page only the public catch-all would answer", async ({
     page,
     request,
   }) => {
     await expectRetiredPublicCms404(request, "signed-out");
 
-    await signInAsLocalDemoAdmin(page);
+    await signInToStudio(page);
     await expectRetiredPublicCms404(page.request, "signed-in");
 
-    await page.goto(`${donorBaseURL}/local-cms-home`);
-    await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+    const missing = await page.goto(`${donorBaseURL}/local-cms-home`);
+    expect(missing?.status()).toBe(404);
+    expect(missing?.headers()["cache-control"]).toBe("no-store");
     await expect(
-      page.getByRole("heading", { name: "This page could not be found." }),
+      page
+        .getByRole("main")
+        .getByRole("heading", { level: 1, name: "Page not found" }),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Local CMS Home" }),
@@ -321,7 +362,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
   test("loads seeded Web Studio collections, preview, media, and starter creation (D-18: WP6 part 2b seeds pages, a menu and a media record per organization, and creates from starters in code)", async ({
     page,
   }) => {
-    await signInAsLocalDemoAdmin(page, "/web-studio/collections/pages");
+    await signInToStudio(page, "/web-studio/collections/pages");
 
     const seededPage = await findPayloadDoc<{ id: string | number }>(
       page.request,
@@ -355,7 +396,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       },
       {
         href: `/web-studio/collections/pages/${seededPage.id}`,
-        text: "Local CMS Home",
+        textbox: { name: /^Title/, value: "Local CMS Home" },
       },
       {
         href: "/web-studio/collections/navigation",
@@ -384,7 +425,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
         page.getByTestId("web-studio-native-shell").filter({ visible: true }),
       ).toBeVisible();
       if (route.text) {
-        await expect(page.getByText(route.text).first()).toBeVisible();
+        await expect(
+          page
+            .getByText(route.text, { exact: true })
+            .filter({ visible: true })
+            .first(),
+        ).toBeVisible();
       } else {
         await expect(
           page.getByRole("textbox", { name: route.textbox.name }),
@@ -443,14 +489,16 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await page.goto(
         `${adminBaseURL}/web-studio/collections/pages/${created.id}`,
       );
-      await expect(page.getByText(title).first()).toBeVisible();
+      await expect(page.getByRole("textbox", { name: /^Title/ })).toHaveValue(
+        title,
+      );
     }
   });
   test("an editor uploads an image to the media library, sees its thumbnail from /api/media, previews it in a draft, edits its alt text and deletes it; signed out, its address is refused (WP6 rest, pull request 2)", async ({
     page,
     browser,
   }) => {
-    await signInAsLocalDemoAdmin(page, "/web-studio/collections/media");
+    await signInToStudio(page, "/web-studio/collections/media");
     const stamp = `Uploaded ${Date.now()}`;
     const jpeg = await sharp({
       create: { width: 640, height: 480, channels: 3, background: "#2c70b8" },

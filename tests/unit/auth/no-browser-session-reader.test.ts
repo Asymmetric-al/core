@@ -31,33 +31,15 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the PKCE screens and the modules pull request 3 and WP7 retire import the browser's data client", () => {
-    const importers = sources.filter((file) =>
-      /from\s+["'](?:@asym\/database\/supabase|@asym\/database\/supabase\/client|\.\.\/supabase\/client|\.\/supabase\/client)["']/.test(
-        read(file),
-      ),
-    );
-    expect(importers.sort()).toEqual(
-      [
-        "packages/database/collections/supabase-collection.ts",
-        "packages/lib/assets.ts",
-        "packages/lib/hooks/use-donor-record.ts",
-        "packages/ui/components/shadcn/data-table/hooks/use-data-table-mutation.ts",
-        "packages/ui/components/shadcn/data-table/hooks/use-supabase-realtime.ts",
-      ].sort(),
-    );
-  });
-
-  it("the admin app's token-attaching fetch is gone, and the data-boundary check admits no app file to the browser client", () => {
+  it("the admin app's token-attaching fetch is gone, and the data-boundary check keeps no browser-client allowlist (AL-2671 N6 part 3a)", () => {
     expect(
       existsSync(path.join(ROOT, "apps/admin/lib/authenticated-fetch.ts")),
     ).toBe(false);
     const check = read("scripts/verify/data-boundary-check.mjs");
-    const allowlist =
-      /appBrowserSupabaseImportAllowlist = new Set\(\[([\s\S]*?)\]\)/.exec(
-        check,
-      );
-    expect(allowlist?.[1]?.trim()).toBe("");
+    expect(check).toMatch(
+      /export function collectBrowserClientViolationsFromSource/,
+    );
+    expect(check).not.toMatch(/Browser\w*Allowlist/);
   });
 
   it("fix round 1, R7(d): no module a client module reaches by relative or @/ import, static or dynamic, calls the provider for a session or sends a bearer, and a directive after leading comments counts, untracked files included (addendum 1, A8(d): the apps' @/ aliases are followed)", () => {

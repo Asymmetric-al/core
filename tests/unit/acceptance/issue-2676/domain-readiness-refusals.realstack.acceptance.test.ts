@@ -457,5 +457,34 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       expect(await codeOf(w.activate(org))).toBe("23514");
     });
+
+    it("a record that waits on a row another session holds gives up after its own lock bound of 5 seconds, under the service's record bound, refused 55P03 with nothing written (AL-2671 N5 part 2 PR 2 fix round, note N8)", async () => {
+      const org = await w.seedClaimedAndAttached("lock-bound");
+      await recordThroughHttps(org);
+      const at = await w.clock();
+      await w.record(s1, org, [PASS_REFUSALS], at, true);
+      const started = Date.now();
+      const pending = codeOf(w.record(s2, org, [FAIL_REFUSALS], at));
+      const first = await Promise.race([
+        pending,
+        new Promise<string>((resolve) =>
+          setTimeout(() => resolve("still waiting"), 9_000),
+        ),
+      ]);
+      const waited = Date.now() - started;
+      await s1.query("rollback");
+      await pending;
+      expect(first).toBe("55P03");
+      expect(waited).toBeGreaterThanOrEqual(4_500);
+      expect(waited).toBeLessThan(RECORD_DEADLINE_MS);
+      expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
+      expect(
+        (
+          await observer.query(
+            "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
+          )
+        ).rows[0]!.config,
+      ).toBe('search_path="",lock_timeout=5s');
+    }, 30_000);
   },
 );

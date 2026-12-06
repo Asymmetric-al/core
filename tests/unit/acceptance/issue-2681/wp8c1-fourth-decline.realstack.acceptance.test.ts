@@ -646,7 +646,9 @@ describe.skipIf(!ADMIN_URL)(
       return (
         await client.query(
           `SELECT (SELECT count(*)::int FROM public.donation_intake_requests
-                    WHERE key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($1, 'UTF8')), 'hex')) AS keyed,
+                    WHERE key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+                            'guest:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to($1, 'UTF8')), 'hex'),
+                            'UTF8')), 'hex')) AS keyed,
                   (SELECT count(*)::int FROM public.donation_saga_outbox
                     WHERE donation_id = $2 AND request_kind = 'create_payment') AS creates`,
           [request.key, donationId],

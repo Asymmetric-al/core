@@ -17,25 +17,38 @@ import {
   isOrganizationNameRequest,
   organizationNameRefusal,
 } from "@asym/auth/organization-name";
+import {
+  PAGE_SCOPE_HEADERS,
+  ROLE_CLASS_HEADER,
+} from "@asym/auth/request-headers";
 import { resolveUserRoleFromDatabase } from "@asym/auth/resolve-user-role";
 import {
   lookUpVerifiedName,
   verifiedNameUnavailable,
 } from "@asym/auth/verified-name";
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
+import { NextResponse } from "next/server";
 
+import {
+  publicRequestHost,
+  resolvePublicSitePath,
+} from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
   isPublicReleaseAdmissionOn,
 } from "./lib/release-admission";
 import {
   carriesNameGeneration,
+  DONOR_NOT_FOUND_ROUTE,
+  isCatchAllOnlyPath,
+  isCodeOwnedPath,
   isGuestGivingOpen,
   isReservedPathInAnotherCase,
   isUnroutedReservedPath,
   resolveDonorPath,
 } from "./lib/route-policy";
 
+import type { ResolvedDonorPath } from "./lib/route-policy";
 import type { AuthMiddlewareOptions } from "@asym/auth/middleware";
 import type { NextRequest } from "next/server";
 
@@ -101,7 +114,7 @@ async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
-  const resolved = resolveDonorPath(request.nextUrl.pathname);
+  const resolved = resolvePublicSitePath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
   const onPaths = isServeUnderPathsEnabled();
@@ -113,12 +126,20 @@ async function organizationName(request: NextRequest) {
   ) {
     return organizationNameRefusal();
   }
-  if (isUnroutedReservedPath(resolved.pathname)) return frontNotFound();
-  const host = request.headers.get("host")?.trim();
+  if (
+    resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
+    isUnroutedReservedPath(resolved.pathname) ||
+    (isCodeOwnedPath(resolved.pathname) &&
+      isCatchAllOnlyPath(resolved.pathname))
+  ) {
+    return frontNotFound();
+  }
+  const host = publicRequestHost(request.headers);
   if (!host) return organizationNameRefusal();
   if (isPublicReleaseAdmissionOn()) {
     return admitOnOrganizationName(cleaned, host, resolved.pathname, onPaths);
   }
+  if (isCatchAllOnlyPath(resolved.pathname)) return frontNotFound();
   const name = await lookUpVerifiedName(host, "website");
   if (name.kind === "unavailable") return verifiedNameUnavailable();
   if (name.kind !== "admitted") return frontNotFound();
@@ -137,6 +158,28 @@ async function organizationName(request: NextRequest) {
   );
 }
 
+function applicationNotFound(
+  request: NextRequest,
+  resolved: ResolvedDonorPath,
+  onPaths: boolean,
+) {
+  if (
+    resolved.transport !== "none" ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return frontNotFound();
+  }
+  const headers = new Headers(
+    withoutFrontHeaders(request, { stripForwardedHost: onPaths }).headers,
+  );
+  headers.delete(ROLE_CLASS_HEADER);
+  for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+  return NextResponse.rewrite(new URL(DONOR_NOT_FOUND_ROUTE, request.url), {
+    headers: { "cache-control": "no-store" },
+    request: { headers },
+  });
+}
+
 export async function proxy(request: NextRequest) {
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
@@ -150,12 +193,13 @@ export async function proxy(request: NextRequest) {
     return answerProbe(request);
   }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
-  if (resolved === null) {
-    if (onPaths || isUnroutedReservedPath(request.nextUrl.pathname)) {
-      return frontNotFound();
-    }
-  } else if (isUnroutedReservedPath(resolved.pathname)) {
-    return frontNotFound();
+  if (resolved === null) return frontNotFound();
+  if (
+    resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
+    isUnroutedReservedPath(resolved.pathname) ||
+    (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
+  ) {
+    return applicationNotFound(request, resolved, onPaths);
   }
   return authProxy(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
@@ -172,14 +216,13 @@ export const config = {
     // without it (council round 2, AR7):
     // - `/_next/*`; `/{admin,missionary}/_next/*` with no empty, . or .. part;
     // - `/maplibre/*`: the files of `public/maplibre`; any other path there
-    //   is answered by the public CMS pages' catch-all,
-    //   `(public)/(solid)/[...cmsSlug]`;
-    // - one file name at the root with a static extension: the app icon
-    //   (`/icon.svg`), `public/og-image.png`, and the same catch-all for any
-    //   other (`/favicon.ico`, `/robots.txt`, `/x.json`).
-    // There the headers are the client's, and nothing reads them: the
-    // catch-all reads only the host (`lib/cms/client.ts`), and nothing under
-    // `(public)` reads a header the proxy sets.
-    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    //   is answered by the public pages' catch-all,
+    //   `(public)/(solid)/[[...cmsSlug]]`;
+    // - the files at the root, and no other root file name: the app icon
+    //   (`/icon.svg`) and `public/og-image.png` (`DONOR_ROOT_STATIC_FILES`,
+    //   tied to the files by a test).
+    // There the headers are the client's: the catch-all refuses every such
+    // path before it reads one (`isProxySkippedPath`, the same paths).
+    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
   ],
 };

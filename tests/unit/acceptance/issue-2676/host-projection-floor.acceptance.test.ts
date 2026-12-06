@@ -4,7 +4,7 @@ import manifest from "../../../../docs/security/field-policies/manifest.json";
 import * as census from "../../../../scripts/verify/field-policy-census.mjs";
 
 describe("anonymous host projection", () => {
-  it("pins the five same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor; AL-2680: the WP7 4c ruling on the release ID to anon adds site_releases.id and site_release_heads.release_id, public over the internal floors of id and release_id)", () => {
+  it("pins the seven same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor; AL-2680: the WP7 4c ruling on the release ID to anon adds site_releases.id and site_release_heads.release_id, public over the internal floors of id and release_id; AL-2680: the WP7 4e go adds missionaries.id and funds.id, public over the internal floor of id, because a public page's Give link carries the one checkout already accepts, and missionaries.id keeps the census's semantic class, internal)", () => {
     expect(census.HOST_PROJECTION_FLOORS).toEqual({
       "site_domains.tenant_id": { category: "public", floor: "internal" },
       "donor_portal_hosts.primary_domain": {
@@ -17,6 +17,29 @@ describe("anonymous host projection", () => {
         category: "public",
         floor: "internal",
       },
+      "missionaries.id": { category: "public", floor: "internal" },
+      "funds.id": { category: "public", floor: "internal" },
+    });
+    expect(manifest.record_types.missionaries.id).toEqual({
+      type: "uuid",
+      nullable: false,
+      category: "public",
+      semantic_category: "internal",
+      mission_control: "ve-",
+      donor: "---",
+      missionary: "---",
+      public: "v--",
+      export: "---",
+    });
+    expect(manifest.record_types.funds.id).toEqual({
+      type: "uuid",
+      nullable: false,
+      category: "public",
+      mission_control: "v--",
+      donor: "---",
+      missionary: "---",
+      public: "v--",
+      export: "---",
     });
     const admissionColumn = {
       category: "public",
@@ -33,6 +56,9 @@ describe("anonymous host projection", () => {
       admissionColumn,
     );
     expect(manifest.record_types.site_releases.reach).toMatchObject(
+      admissionColumn,
+    );
+    expect(manifest.record_types.site_releases.body).toMatchObject(
       admissionColumn,
     );
     expect(manifest.record_types.currency_metadata.code).toEqual({
@@ -88,6 +114,8 @@ describe("anonymous host projection", () => {
   it.each([
     ["site_releases", "id"],
     ["site_release_heads", "release_id"],
+    ["missionaries", "id"],
+    ["funds", "id"],
   ] as const)("rejects an obsolete %s.%s exception", (record, column) => {
     const copy = structuredClone(manifest) as {
       record_types: Record<string, Record<string, { category: string }>>;
@@ -103,6 +131,11 @@ describe("anonymous host projection", () => {
     expect(census.manifestProblems(copy).join("\n")).toMatch(
       /FLOOR .*site_release_heads\.release_id.*stale/,
     );
+  });
+  it("rejects any other public ID: only the reviewed IDs pass the floor", () => {
+    const copy = structuredClone(manifest);
+    copy.record_types.parties.id.category = "public";
+    expect(census.manifestProblems(copy).join("\n")).toMatch(/FLOOR \w+\.id /);
   });
   it("rejects an obsolete exception", () => {
     const copy = structuredClone(manifest);

@@ -26,6 +26,7 @@ const RESERVED_PUBLISH_SLUGS = new Set([
   "funds",
   "give",
   "help",
+  "index",
   "invite",
   "lang",
   "login",
@@ -369,6 +370,9 @@ function sanitizeLexicalNode(
   }
   if (type === "listitem" && typeof raw.value === "number") {
     base.value = raw.value;
+  }
+  if (type === "listitem" && typeof raw.checked === "boolean") {
+    base.checked = raw.checked;
   }
   if (typeof raw.format === "string" || typeof raw.format === "number") {
     base.format = raw.format;

@@ -20,6 +20,8 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 
+import { refuseUnlessCoreName } from "./core-name-only";
+
 type PendingCookie = {
   name: string;
   value: string;
@@ -233,6 +235,8 @@ function clearSessionCookies(request: Request, response: NextResponse) {
  * Signs the user out server-side so Supabase auth cookies are cleared.
  */
 export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   if (!isAllowedSignoutRequest(request)) {
     return noStoreJson(
       { ok: false, error: "Invalid sign-out request origin." },

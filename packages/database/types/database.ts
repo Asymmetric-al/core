@@ -171,6 +171,24 @@ export interface SiteFunctions {
       listed: boolean | null;
     }[];
   };
+  read_public_release: {
+    Args: { p_host: string; p_path: string; p_release_id: string };
+    Returns: { body: unknown }[];
+  };
+  read_public_worker_frame: {
+    Args: { p_host: string; p_path: string; p_release_id: string };
+    Returns: {
+      worker_id: string;
+      name: string | null;
+      tagline: string | null;
+      story: string | null;
+      updates: unknown;
+    }[];
+  };
+  read_public_project_frame: {
+    Args: { p_host: string; p_path: string; p_release_id: string };
+    Returns: { fund_id: string; name: string; public_note: string | null }[];
+  };
   tenant_site_settings: {
     Args: { p_tenant_id: string };
     Returns: {

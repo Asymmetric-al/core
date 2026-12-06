@@ -5,6 +5,7 @@ import {
 } from "@asym/auth/session-profile";
 import { createClient } from "@asym/database/supabase/server";
 
+import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson, providerUnavailable } from "./sign-in-answers";
 
 import type { User } from "@supabase/supabase-js";
@@ -30,6 +31,8 @@ async function readProfile(
 }
 
 export async function GET(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   const withProfile = new URL(request.url).searchParams.get("profile") === "1";
   try {
     const supabase = await createClient(null);

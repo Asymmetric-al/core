@@ -699,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680)", () => {
+    it("the catalog gate passes it: the gate reads no default privileges, the relations of public only, and CREATE on the schemas the release fingerprint covers, failing only on the super-admin branches, bare staff reads and field_policies_read pin that 20261127040000, later in the chain than this replay, closes (D-18, AL-2675: the gate holds WP2c rest B's rules since then), and on the allowlisted checkout config read, which a later file creates (D-18, AL-2681 PR 2a: 20261127050200 is after this replay's last file; D-18, AL-2681 PR 2b: named in its four-argument form, which 20261128080100 creates), and on the claim redemption's review, which 20261127060000, later in the chain than this replay, moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and on the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and on the review's gate data, which 20261127070000 and 20261127070100, later in the chain, satisfy (AL-2680), and on the staff session leaf, which 20261205010000 creates (AL-2671)", () => {
       const gate = runTenantRlsCatalogGate({ databaseUrl: replay.url });
       const wp2cFile = readdirSync("supabase/migrations").find((f) =>
         /^\d{14}_wp2c_rest_no_super_admin\.sql$/.test(f),
@@ -745,6 +745,14 @@ describe.skipIf(!ADMIN_URL)(
         f.code === "SESSION_CLAIM_READER_STALE" &&
         f.function === "private.staff_request_session_id()";
       expect(gate.failures.filter(sessionReaderAddedLater)).toHaveLength(1);
+      const staffSessionLeafAddedLater = (f: {
+        code: string;
+        function?: string;
+      }) =>
+        f.code === "STAFF_SESSION_LEAF_MISSING" &&
+        f.function ===
+          "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+      expect(gate.failures.filter(staffSessionLeafAddedLater)).toHaveLength(1);
       const later = (f: {
         code: string;
         table?: string;
@@ -752,6 +760,7 @@ describe.skipIf(!ADMIN_URL)(
         function?: string;
       }) =>
         sessionReaderAddedLater(f) ||
+        staffSessionLeafAddedLater(f) ||
         redeemReviewedLater(f) ||
         acceptReviewedLater(f) ||
         reviewLater(f) ||
@@ -765,7 +774,13 @@ describe.skipIf(!ADMIN_URL)(
             f.function ===
               "public.check_website_hand_off(p_site_id uuid, p_host text)" ||
             f.function ===
-              "public.admit_public_request(p_host text, p_path text)")) ||
+              "public.admit_public_request(p_host text, p_path text)" ||
+            f.function ===
+              "public.read_public_release(p_host text, p_path text, p_release_id uuid)" ||
+            f.function ===
+              "public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)" ||
+            f.function ===
+              "public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)")) ||
         ((f.code === "POLICY_SUPER_ADMIN_BRANCH" ||
           f.code === "TENANT_CONDITION_MISSING" ||
           f.code === "STAFF_READ_ON_BARE_STAFF_CHECK") &&

@@ -35,6 +35,7 @@ export const decideEvePolicyApprovalSchema = z
 export const createEveBudgetOverrideSchema = z
   .object({
     action: z.literal("override_budget"),
+    overrideId: z.string().uuid(),
     scopeType: z.enum(EVE_BUDGET_SCOPE_TYPES),
     scopeId: z
       .string()

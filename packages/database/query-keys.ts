@@ -1,8 +1,8 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 
 /**
- * Canonical TanStack Query keys for Supabase tables mirrored by query-db collections.
- * Keep in sync with `queryKey` in client-db collections and any `invalidateQueries` / realtime hooks.
+ * Canonical TanStack Query keys for Supabase table reads. A query whose key
+ * starts with one of these is refreshed by `invalidateSupabaseTableQuery`.
  */
 export const supabaseTableQueryKeys = {
   profiles: ["profiles"] as const,

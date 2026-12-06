@@ -17,6 +17,7 @@ import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/c
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { fullContributionDetail } from "./contribution-detail-fixture";
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000901";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";
@@ -32,6 +33,7 @@ function makeDetailPayload(
   } = {},
 ) {
   return {
+    ...fullContributionDetail(DONATION_ID),
     id: DONATION_ID,
     tenantId: "tenant-1",
     revision: overrides.revision ?? "rev-page-1",
@@ -100,12 +102,6 @@ function makeDetailPayload(
         refundIds: [],
         replayContext: null,
       },
-    },
-    designations: {
-      basis: "staged_allocations",
-      lines: [],
-      totalCents: 10_000,
-      reconciles: true,
     },
     receipt: { status: "pending", statementStatus: null },
     refund: { status: "none", amount: 0, refundedAt: null },
@@ -194,6 +190,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           ok: true,
           status: 200,
           json: async () => ({
+            requestId: "req-recovery",
             contribution:
               detailReads === 1
                 ? makeDetailPayload({ donorName: "Alice Donor" })
@@ -321,13 +318,17 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
                 auditEventId: "audit-1",
                 taskIds: [],
               },
+              requestId: "req-recovery",
             }),
           };
         }
         return {
           ok: true,
           status: 200,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({
+            contribution: detail,
+            requestId: "req-recovery",
+          }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {

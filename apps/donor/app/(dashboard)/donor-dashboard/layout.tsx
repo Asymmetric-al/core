@@ -4,6 +4,7 @@ import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site-client";
+import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -95,8 +96,8 @@ function DonorPortalFooter() {
  *
  * Until WP3 resolves the portal's host, the scope is the person's one live
  * donor membership (plan 12, WP2, "Interim rules until WP3"; AL-2675): the
- * own-API wrapper, the browser client and the query cache read it as they
- * read a tenant address's scope elsewhere. A person with donor memberships in
+ * own-API wrapper and the query cache read it as they read a tenant
+ * address's scope elsewhere. A person with donor memberships in
  * two tenants resolves no assignment and is refused.
  */
 async function DonorPortalDocument({
@@ -123,5 +124,10 @@ async function DonorPortalDocument({
     redirect("/no-access");
   }
 
-  return <PortalDocument scope={scope}>{children}</PortalDocument>;
+  return (
+    <PortalDocument scope={scope}>
+      <StaffIdleLimitFromRequest appName={siteConfig.name} />
+      {children}
+    </PortalDocument>
+  );
 }

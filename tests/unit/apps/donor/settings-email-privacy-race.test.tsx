@@ -72,9 +72,6 @@ vi.mock("@asym/database/hooks", () => ({
       }),
   }),
 }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth: {} }),
-}));
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import {
   acquireWorkClaim,
@@ -144,7 +145,12 @@ function createScanClientMock(options: ScanClientOptions) {
     in: batchIn,
   });
 
-  const from = vi.fn().mockReturnValue({ select, update });
+  const inbox = strictTableClient({ email_inbound_messages: [] });
+  const from = vi.fn((table: string) =>
+    table === "workflow_dispatch_requests"
+      ? { select, update }
+      : inbox.from(table),
+  );
 
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).
@@ -202,6 +208,44 @@ describe("dispatch recovery scan (#289)", () => {
       "release_workflow_work_claim",
       expect.objectContaining({ p_tenant_id: TENANT_A, p_claim_id: CLAIM_ID }),
     );
+  });
+
+  it("counts a throwing due request and continues to later requests and the inbox", async () => {
+    const first = recoverableRow();
+    const second = recoverableRow({
+      id: TENANT_B,
+      tenant_id: TENANT_B,
+      subject_id: "outbox-2",
+    });
+    const mock = createScanClientMock({
+      rows: [first, second],
+      acquireResults: [],
+    });
+    mock.rpc.mockRejectedValueOnce(new Error("claim unavailable"));
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const summary = await runDispatchRecoveryScan({
+        client: mock.client,
+        dispatcher,
+      });
+      expect(summary).toMatchObject({ scanned: 2, dispatched: 1, failed: 1 });
+      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          envelope: expect.objectContaining({ dispatchRequestId: second.id }),
+        }),
+      );
+      expect(mock.from).toHaveBeenCalledWith("email_inbound_messages");
+      expect(log).toHaveBeenCalledWith("[workflows] recovery_request_failed", {
+        requestId: first.id,
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("skips work items that already hold an active claim", async () => {

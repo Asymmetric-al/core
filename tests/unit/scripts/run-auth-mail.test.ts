@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { resolveCmsMigrationDatabaseUrl } from "../../../scripts/cms/lib/migration-connection.mjs";
 
 import {
+  authMailCmsEnv,
   authMailDeliveryEnv,
   authMailEnvFromStatus,
   statusArguments,
@@ -159,4 +161,31 @@ describe("AL-2671: the organization's mail in the auth email journeys", () => {
       AUTH_MAIL_MAIL_PORT: "34199",
     });
   });
+});
+
+it("keeps migrations and browser requests on the stack selected for the CMS journey", () => {
+  const inherited = {
+    E2E_AUTH_MAIL_DB_URL: "postgresql://localhost:39900/selected",
+    PAYLOAD_MIGRATION_DATABASE_URI: "postgresql://localhost:39800/other",
+    PLAYWRIGHT_ADMIN_URL: "http://localhost:39901",
+    PLAYWRIGHT_DONOR_URL: "http://localhost:39902",
+    AUTH_MAIL_ADMIN_PORT: "39911",
+    AUTH_MAIL_DONOR_PORT: "39912",
+  };
+  const env = { ...inherited, ...authMailCmsEnv(inherited) };
+  expect(resolveCmsMigrationDatabaseUrl(env).markerUrl).toBe(
+    inherited.E2E_AUTH_MAIL_DB_URL,
+  );
+  expect(env.PLAYWRIGHT_ADMIN_URL).toBe("http://localhost:39911");
+  expect(env.PLAYWRIGHT_DONOR_URL).toBe("http://localhost:39912");
+});
+
+it("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
+  const seeded = authMailCmsEnv({});
+  expect(Boolean(seeded.DEMO_ADMIN_EMAIL && seeded.DEMO_PASSWORD)).toBe(true);
+  const explicit = {
+    DEMO_ADMIN_EMAIL: "staff@example.test",
+    DEMO_PASSWORD: "fixture-only",
+  };
+  expect(authMailCmsEnv(explicit)).toMatchObject(explicit);
 });

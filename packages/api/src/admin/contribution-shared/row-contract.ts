@@ -43,8 +43,8 @@ export interface SharedContributionDonationInput {
   gift_date: string | null;
   refund_amount: number;
   refunded_at: string | null;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
   /** Recurrence signals for the shared recurring link state (ADR-CD-007). */
   is_recurring?: boolean | null;
   recurring_interval?: string | null;
@@ -269,7 +269,7 @@ export function normalizeSharedCurrencyCode(
 export function deriveSharedGiftDate(
   donation: Pick<SharedContributionDonationInput, "gift_date" | "created_at">,
 ): string {
-  return donation.gift_date || donation.created_at;
+  return donation.gift_date || donation.created_at || "";
 }
 
 export function deriveSharedRefundState(

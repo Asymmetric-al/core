@@ -111,6 +111,7 @@ export const mutateEveModelPolicySchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("override_budget"),
+      overrideId: z.string().uuid(),
       additionalInputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalOutputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalRequests: z.number().int().nonnegative().max(1_000),
