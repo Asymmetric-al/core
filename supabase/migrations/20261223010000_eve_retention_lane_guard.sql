@@ -25,7 +25,11 @@
 --    2000 of each kind, lists [{kind, id, tenant_id}]: audit events and run
 --    summaries of an organization whose retention ended and that no active
 --    hold of that organization covers (the record, or its category), each
---    organization's oldest first, then each one's second, and so on. Each is
+--    organization's oldest first, then each one's second, and so on. An
+--    audit event that a launch manifest, review or record still cites
+--    (audit_id, activation_audit_id, close_audit_id; ON DELETE RESTRICT) is
+--    not listed, so such events never fill a page ahead of the
+--    organization's other due records. Each is
 --    served by one guard command anchored on the record itself:
 --      tenant_guard.expire_eve_audit_event(tenant, audit event) and
 --      tenant_guard.expire_eve_run_summary(tenant, run summary)
@@ -834,6 +838,17 @@ AS $fn$
             AND h.status = 'active'
             AND ((h.scope_type = 'audit_event' AND h.target_id = e.id::TEXT)
               OR (h.scope_type = 'category' AND h.target_id = e.retention_category))
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.eve_launch_manifests AS m WHERE m.audit_id = e.id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM public.eve_launch_reviews AS v WHERE v.audit_id = e.id
+       )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM public.eve_launch_records AS l
+          WHERE l.activation_audit_id = e.id OR l.close_audit_id = e.id
        )
      ORDER BY turn, e.expires_at, e.id
      LIMIT LEAST(GREATEST(COALESCE(p_limit, 1), 1), 2000)
