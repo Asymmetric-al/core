@@ -218,16 +218,11 @@ WITH unsafe_homes AS MATERIALIZED (
   SELECT home.tenant_id, home.site_id, home.locale, reach.value AS reach
     FROM public.site_release_heads AS home
     JOIN public.site_releases AS r ON r.tenant_id = home.tenant_id AND r.id = home.release_id
-    LEFT JOIN public.funds AS f ON f.tenant_id = r.tenant_id AND f.id = r.fund_id
-                               AND f.system_purpose IS NULL
    CROSS JOIN (VALUES ('listed'), ('link_only')) AS reach(value)
    WHERE home.doc_kind = 'page' AND home.status = 'live' AND home.path = '/'
      AND (r.fund_id IS NOT NULL OR r.ministry_assignment_id IS NOT NULL)
-     -- Publication checks the fund's existence and its worker. Public giving
-     -- visibility is a separate admission rule, so pass only the worker here.
-     AND ((r.fund_id IS NOT NULL AND f.id IS NULL) OR NOT private.site_release_servable(
-       home.tenant_id, ARRAY[COALESCE(r.ministry_assignment_id, f.missionary_id)],
-       '{}'::uuid[], reach.value))
+     AND NOT private.site_release_servable(
+       home.tenant_id, ARRAY[r.ministry_assignment_id], ARRAY[r.fund_id], reach.value)
 )
 SELECT DISTINCT h.tenant_id, h.id AS head_id, h.release_id, link.value AS href
   FROM unsafe_homes AS home
