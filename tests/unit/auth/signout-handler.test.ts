@@ -31,7 +31,31 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     expect(signOut).toHaveBeenCalledWith({ scope: "local" });
   }, 30_000);
 
-  it("allows requests without origin context", async () => {
+  it("refuses requests without origin, referer, or same-origin sec-fetch-site (403, no-store)", async () => {
+    const { POST } = await import("../../../packages/api/src/auth/signout");
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy;
+
+    for (const headers of [
+      {} as Record<string, string>,
+      { "sec-fetch-site": "cross-site" },
+      { "sec-fetch-site": "none" },
+    ]) {
+      const request = new Request("http://localhost/api/auth/signout", {
+        method: "POST",
+        headers,
+      });
+
+      const response = await POST(request);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe(
+        "private, no-cache, no-store, must-revalidate, max-age=0",
+      );
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("allows same-origin sec-fetch-site when origin and referer are absent", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -43,6 +67,7 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
 
     const request = new Request("http://localhost/api/auth/signout", {
       method: "POST",
+      headers: { "sec-fetch-site": "same-origin" },
     });
 
     const response = await POST(request);

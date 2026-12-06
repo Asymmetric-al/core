@@ -125,10 +125,9 @@ const STILL_RUN = [
   "/administration/_next/a",
 ];
 
-const ADMIN_MATCHER =
-  "/((?!_next/|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
-const MISSIONARY_MATCHER =
-  "/((?!_next/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
+const NEXT_SAFE = `_next/(?:(?:${SEGMENT})(?:/|$))*$`;
+const ADMIN_MATCHER = `/((?!${NEXT_SAFE}|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)`;
+const MISSIONARY_MATCHER = `/((?!${NEXT_SAFE}|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)`;
 
 describe("the donor proxy's matcher and the dashboards' static files", () => {
   it.each(DASHBOARD_STATIC_FILES)(
@@ -340,14 +339,14 @@ const DATA_TUNNEL = `/_next/data/build-1${TUNNEL}`;
 const BEFORE_THE_TUNNEL: Record<"admin" | "donor" | "missionary", string[]> = {
   admin: [
     "/",
-    "/((?!_next/|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    `/((?!${NEXT_SAFE}|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)`,
   ],
   missionary: [
     "/",
-    "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    `/((?!${NEXT_SAFE}|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)`,
   ],
   donor: [
-    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    `/((?!${NEXT_SAFE}|admin/_next/(?:(?:${SEGMENT})(?:/|$))*$|missionary/_next/(?:(?:${SEGMENT})(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)`,
   ],
 };
 
@@ -581,3 +580,71 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
     }
   });
 });
+
+const SAFE_OWN_NEXT_ASSETS = [
+  "/_next/",
+  "/_next/static/chunks/a.js",
+  "/_next/static/a..b.js",
+  "/_next/static/.a.js",
+  "/_next/static/..a.js",
+  "/_next/static/.../a.js",
+  "/_next/image",
+];
+
+const OWN_NEXT_DOT_SEGMENTS = [
+  "/_next/.",
+  "/_next/..",
+  "/_next/../api/health",
+  "/_next/static/../api/monitoring",
+  "/_next/static/./a.js",
+  "/_next/static/..",
+  "/_next/image/..",
+  "/_next//static/a.js",
+  "/_next/static//a.js",
+];
+
+describe.each(["admin", "donor", "missionary"] as const)(
+  "the %s proxy refuses dot and empty segments under /_next/ (AL-2671 N6 part 3e)",
+  (app) => {
+    it.each(SAFE_OWN_NEXT_ASSETS)("still skips safe asset %s", (pathname) => {
+      expect(runsOn(MATCHERS_NOW[app], pathname)).toBe(false);
+    });
+
+    it.each(OWN_NEXT_DOT_SEGMENTS)(
+      "does not skip %s under the compiled matcher",
+      (pathname) => {
+        expect(runsOn(MATCHERS_NOW[app], pathname)).toBe(true);
+      },
+    );
+
+    if (app !== "donor") {
+      it.each(OWN_NEXT_DOT_SEGMENTS)(
+        `does not skip /${app}%s under basePath`,
+        (pathname) => {
+          expect(
+            runsOn(MATCHERS_NOW[app], `/${app}${pathname}`, `/${app}`),
+          ).toBe(true);
+        },
+      );
+    }
+
+    it("proxy refuses raw dot-segment /_next/ traversal with 403 or 404 and no-store", async () => {
+      const mod =
+        app === "admin"
+          ? adminModule
+          : app === "donor"
+            ? donorModule
+            : missionaryModule;
+      const request = new NextRequest(
+        "https://app.asymmetric.al/_next/static/x",
+      );
+      Object.defineProperty(request.nextUrl, "pathname", {
+        value: "/_next/static/../api/health",
+        configurable: true,
+      });
+      const response = await mod.proxy(request);
+      expect([403, 404]).toContain(response.status);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+    });
+  },
+);

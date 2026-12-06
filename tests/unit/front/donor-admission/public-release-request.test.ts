@@ -142,6 +142,8 @@ describe("the one predicate for a path the proxy never sees", () => {
     "/admin/_next/./a.js",
     "/admin/_next//a.js",
     "/missionary/_next/static/a.css",
+    "/_next/x/../y",
+    "/_next/..",
     "/missionary/_next/x/../y",
     "/about-us.rsc",
     "/about-us.segments/_tree.segment.rsc",
