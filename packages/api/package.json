@@ -117,6 +117,7 @@
     "./admin/contributions/posting-commands": "./src/admin/contributions/posting-commands.ts",
     "./admin/contributions/summary": "./src/admin/contributions/summary.ts",
     "./admin/contributions/types": "./src/admin/contributions/types.ts",
+    "./admin/contributions/answers": "./src/admin/contributions/answers.ts",
     "./admin/contributions/offline-entry": "./src/admin/contributions/offline-entry.ts",
     "./admin/contributions/offline-logic": "./src/admin/contributions/offline-logic.ts",
     "./admin/contributions/offline-dependencies": "./src/admin/contributions/offline-dependencies.ts",
