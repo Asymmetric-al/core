@@ -188,6 +188,20 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
     closedMarkerSql:
       "to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null",
   }),
+  ...[
+    "eve_notification_attempts",
+    "eve_notification_channel_configs",
+    "eve_notification_records",
+    "eve_retention_holds",
+    "eve_retention_lifecycle_events",
+  ].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20261218020150_notification_lane_guard.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
+    }),
+  ),
 ]);
 export const POSTED_IMMUTABILITY_FUNCTION =
   "private.refuse_posted_fact_mutation()";
