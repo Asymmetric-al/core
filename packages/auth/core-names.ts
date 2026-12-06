@@ -3,6 +3,8 @@ import { parseOperationsNames } from "@asym/env/operations-names";
 export const CORE_SUFFIXES = ["asymmetric.al", "asymmetrical.org"] as const;
 
 const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
+const HOST_NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
+const IPV6_TEXT = /^[0-9a-f:.]*:[0-9a-f:.]*$/;
 
 function trimSpaceAndTab(value: string): string {
   return value.replace(/^[ \t]+|[ \t]+$/g, "");
@@ -18,24 +20,22 @@ export function coreHostText(raw: string): string {
     return "";
   }
   const lower = asciiLower(trimmed);
-  let host: string;
   if (lower.startsWith("[")) {
     const end = lower.indexOf("]");
     if (end <= 1) return "";
     const rest = lower.slice(end + 1);
     if (rest.length > 0 && !/^:\d{1,5}$/.test(rest)) return "";
-    host = lower.slice(1, end);
-  } else {
-    const first = lower.indexOf(":");
-    if (first !== -1 && first === lower.lastIndexOf(":")) {
-      if (!/:\d{1,5}$/.test(lower)) return "";
-      host = lower.slice(0, first);
-    } else {
-      host = lower;
-    }
+    const address = lower.slice(1, end);
+    return IPV6_TEXT.test(address) ? address : "";
+  }
+  let host = lower;
+  const first = lower.indexOf(":");
+  if (first !== -1 && first === lower.lastIndexOf(":")) {
+    if (!/:\d{1,5}$/.test(lower)) return "";
+    host = lower.slice(0, first);
   }
   if (host.endsWith(".")) host = host.slice(0, -1);
-  return host;
+  return HOST_NAME.test(host) || IPV6_TEXT.test(host) ? host : "";
 }
 
 function ipv4Octets(host: string): number[] | null {

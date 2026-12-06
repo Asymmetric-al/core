@@ -302,54 +302,79 @@ export async function updateEveNotificationChannel(input: {
   if (error) throw new Error(error.message);
 }
 
-export async function createEveNotificationRecord(input: {
+const findingAnchorSchema = z.object({
+  outcome: z.literal("unknown_anchor"),
+  finding_id: z.string().min(1),
+});
+
+const ensureAnswerSchema = z.union([
+  findingAnchorSchema,
+  z.object({ tenant_id: z.string(), finding_id: z.string() }),
+]);
+
+const enqueueAnswerSchema = z.union([
+  findingAnchorSchema,
+  z.object({
+    tenant_id: z.string(),
+    finding_id: z.string(),
+    notification_id: z.string(),
+    created: z.boolean(),
+  }),
+]);
+
+export async function ensureEveNotificationChannelsForFinding(input: {
+  findingId: string;
+  supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
+}): Promise<void> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "ensure_eve_notification_channels",
+    { p_finding_id: input.findingId },
+  );
+  if (error) throw new Error(error.message);
+  const answer = ensureAnswerSchema.parse(data);
+  if ("outcome" in answer) throw new Error("Notification finding is gone.");
+  if (
+    answer.tenant_id !== input.tenantId ||
+    answer.finding_id !== input.findingId
+  )
+    throw new Error("Notification channels answered for another organization.");
+}
+
+export async function enqueueEveNotificationRecord(input: {
   channel: EveNotificationChannelConfig["channel"];
   dedupeKey: string;
+  deliverySeconds: number;
   destinationClass: string;
   envelope: EveNotificationEnvelope;
+  findingId: string;
   idempotencyKey: string;
   recipientProfileId?: string;
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
-}): Promise<{ created: boolean; record: EveNotificationRecord }> {
-  const id = crypto.randomUUID();
-  const { data, error } = await input.supabaseAdmin
-    .from("eve_notification_records")
-    .upsert(
-      {
-        id,
-        tenant_id: input.tenantId,
-        channel: input.channel,
-        destination_class: input.destinationClass,
-        recipient_profile_id: input.recipientProfileId ?? null,
-        safe_envelope: input.envelope,
-        dedupe_key: input.dedupeKey,
-        idempotency_key: input.idempotencyKey,
-        status: "pending",
-        attempt_count: 0,
-        next_attempt_at: new Date().toISOString(),
-        delivery_expires_at: input.envelope.expiresAt,
-        retention_category: "notification_record",
-        retention_expires_at: new Date(
-          Date.now() + 180 * 86_400_000,
-        ).toISOString(),
-      },
-      { ignoreDuplicates: true, onConflict: "tenant_id,dedupe_key" },
-    )
-    .select("*")
-    .maybeSingle();
+}): Promise<{ created: boolean; notificationId: string }> {
+  const { data, error } = await input.supabaseAdmin.rpc(
+    "enqueue_eve_notification_record",
+    {
+      p_finding_id: input.findingId,
+      p_channel: input.channel,
+      p_destination_class: input.destinationClass,
+      p_recipient_profile_id: input.recipientProfileId ?? null,
+      p_envelope: input.envelope,
+      p_dedupe_key: input.dedupeKey,
+      p_idempotency_key: input.idempotencyKey,
+      p_delivery_seconds: input.deliverySeconds,
+    },
+  );
   if (error) throw new Error(error.message);
-  if (data) return { created: true, record: toRecord(data) };
-  const { data: existing, error: existingError } = await input.supabaseAdmin
-    .from("eve_notification_records")
-    .select("*")
-    .eq("tenant_id", input.tenantId)
-    .eq("dedupe_key", input.dedupeKey)
-    .single();
-  if (existingError || !existing) {
-    throw new Error(existingError?.message ?? "Notification dedupe failed.");
-  }
-  return { created: false, record: toRecord(existing) };
+  const answer = enqueueAnswerSchema.parse(data);
+  if ("outcome" in answer) throw new Error("Notification finding is gone.");
+  if (
+    answer.tenant_id !== input.tenantId ||
+    answer.finding_id !== input.findingId
+  )
+    throw new Error("Notification enqueue answered for another organization.");
+  return { created: answer.created, notificationId: answer.notification_id };
 }
 
 const anchorListSchema = z.array(
@@ -368,7 +393,10 @@ const echoSchema = z.object({
 
 const claimAnswerSchema = z.union([
   unknownAnchorSchema,
-  echoSchema.extend({ claimed: z.literal(false) }),
+  echoSchema.extend({
+    claimed: z.literal(false),
+    busy: z.boolean().optional(),
+  }),
   echoSchema.extend({
     claimed: z.literal(true),
     delivery_seconds_left: z.number().optional(),
@@ -387,11 +415,29 @@ export const EVE_NOTIFICATION_EXPIRY_BUDGET_MS = 20_000;
 
 const EVE_NOTIFICATION_EXPIRY_PAGE_MAX = 1_999;
 
-type RpcAnswer = { data: unknown; error: { message: string } | null };
+type RpcAnswer = {
+  data: unknown;
+  error: { message: string; code?: string } | null;
+};
 
-async function askOnceMore(ask: () => PromiseLike<RpcAnswer>) {
+export function refusesEveRun(error: { message: string; code?: string }) {
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    (error.code === "42501" && /permission denied/iu.test(error.message))
+  );
+}
+
+class EveOrganizationMismatch extends Error {}
+
+async function askOnceMore(
+  ask: () => PromiseLike<RpcAnswer>,
+  mayRepeat: () => boolean = () => true,
+) {
   const first = await ask();
-  return first.error ? ask() : first;
+  return first.error && !refusesEveRun(first.error) && mayRepeat()
+    ? ask()
+    : first;
 }
 
 function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
@@ -403,29 +449,34 @@ function askClaim(supabaseAdmin: AdminSupabaseClient, notificationId: string) {
 
 type ClaimReading =
   | { kind: "claimed"; record: EveNotificationRecord }
+  | { kind: "busy" }
   | { kind: "gone" }
   | { kind: "not_due" };
 
 function readClaim(
   data: unknown,
   notificationId: string,
+  askedAtMs: number,
   anchorTenantId?: string,
 ): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
   if ("outcome" in answer) return { kind: "gone" };
-  if (!answer.claimed) return { kind: "not_due" };
-  const record = toRecord(answer.record);
+  const mismatch = new EveOrganizationMismatch(
+    "Notification claim answered for another organization.",
+  );
   if (
-    answer.tenant_id !== record.tenantId ||
-    (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId) ||
     answer.notification_id !== notificationId ||
-    record.id !== notificationId
+    (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId)
   )
-    throw new Error("Notification claim answered for another organization.");
+    throw mismatch;
+  if (!answer.claimed) return { kind: answer.busy ? "busy" : "not_due" };
+  const record = toRecord(answer.record);
+  if (answer.tenant_id !== record.tenantId || record.id !== notificationId)
+    throw mismatch;
   if (answer.delivery_seconds_left !== undefined) {
     record.deliveryWindow = {
       secondsLeft: answer.delivery_seconds_left,
-      measuredFromMs: performance.now(),
+      measuredFromMs: askedAtMs,
     };
   }
   return { kind: "claimed", record };
@@ -435,12 +486,13 @@ export async function claimEveNotificationRecord(input: {
   notificationId: string;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveNotificationRecord | null> {
+  const askedAt = performance.now();
   const { data, error } = await askClaim(
     input.supabaseAdmin,
     input.notificationId,
   );
   if (error) throw new Error(error.message);
-  const reading = readClaim(data, input.notificationId);
+  const reading = readClaim(data, input.notificationId, askedAt);
   return reading.kind === "claimed" ? reading.record : null;
 }
 
@@ -453,6 +505,7 @@ export type EveNotificationClaimRun = {
   failed: EveNotificationClaimFailure[];
   records: EveNotificationRecord[];
   skipped: number;
+  refusal?: string;
 };
 
 export async function claimDueEveNotificationRecords(input: {
@@ -466,10 +519,16 @@ export async function claimDueEveNotificationRecords(input: {
   if (error) throw new Error(error.message);
   const run: EveNotificationClaimRun = { failed: [], records: [], skipped: 0 };
   for (const anchor of anchorListSchema.parse(data ?? [])) {
-    const answer = await askOnceMore(() =>
-      askClaim(input.supabaseAdmin, anchor.id),
-    );
+    let askedAt = performance.now();
+    const answer = await askOnceMore(() => {
+      askedAt = performance.now();
+      return askClaim(input.supabaseAdmin, anchor.id);
+    });
     if (answer.error) {
+      if (refusesEveRun(answer.error)) {
+        run.refusal = answer.error.message;
+        break;
+      }
       run.failed.push({
         notificationId: anchor.id,
         reason: answer.error.message,
@@ -477,10 +536,20 @@ export async function claimDueEveNotificationRecords(input: {
       continue;
     }
     try {
-      const reading = readClaim(answer.data, anchor.id, anchor.tenant_id);
+      const reading = readClaim(
+        answer.data,
+        anchor.id,
+        askedAt,
+        anchor.tenant_id,
+      );
       if (reading.kind === "claimed") run.records.push(reading.record);
-      else if (reading.kind === "gone") run.skipped += 1;
+      else if (reading.kind === "gone" || reading.kind === "busy")
+        run.skipped += 1;
     } catch (readError) {
+      if (readError instanceof EveOrganizationMismatch) {
+        run.refusal = readError.message;
+        break;
+      }
       run.failed.push({
         notificationId: anchor.id,
         reason:
@@ -491,6 +560,22 @@ export async function claimDueEveNotificationRecords(input: {
     }
   }
   return run;
+}
+
+async function requireStoredOrganization(
+  supabaseAdmin: AdminSupabaseClient,
+  record: EveNotificationRecord,
+) {
+  const { data, error } = await supabaseAdmin
+    .from("eve_notification_records")
+    .select("tenant_id")
+    .eq("id", record.id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data && data.tenant_id !== record.tenantId)
+    throw new Error(
+      "Notification report names another organization than its record.",
+    );
 }
 
 function requireReportEcho(data: unknown, record: EveNotificationRecord) {
@@ -526,6 +611,11 @@ export async function expireEveNotificationRecords(input: {
   let attempted = 0;
   let busy = 0;
   const run = { expired: 0, failed: 0, skipped: 0 };
+  const failures: EveNotificationClaimFailure[] = [];
+  const fail = (notificationId: string, reason: string) => {
+    run.failed += 1;
+    failures.push({ notificationId, reason });
+  };
   for (const anchor of anchors) {
     if (now() - startedAt >= budgetMs) break;
     const answer = await askOnceMore(
@@ -533,15 +623,17 @@ export async function expireEveNotificationRecords(input: {
         input.supabaseAdmin.rpc("expire_eve_notification_record", {
           p_notification_id: anchor.id,
         }) as PromiseLike<RpcAnswer>,
+      () => now() - startedAt < budgetMs,
     );
     attempted += 1;
     if (answer.error) {
-      run.failed += 1;
+      if (refusesEveRun(answer.error)) throw new Error(answer.error.message);
+      fail(anchor.id, answer.error.message);
       continue;
     }
     const outcome = expireAnswerSchema.safeParse(answer.data);
     if (!outcome.success) {
-      run.failed += 1;
+      fail(anchor.id, "Notification expiry answer was not readable.");
       continue;
     }
     if ("outcome" in outcome.data) {
@@ -551,10 +643,8 @@ export async function expireEveNotificationRecords(input: {
     if (
       outcome.data.tenant_id !== anchor.tenant_id ||
       outcome.data.notification_id !== anchor.id
-    ) {
-      run.failed += 1;
-      continue;
-    }
+    )
+      throw new Error("Notification expiry answered for another organization.");
     if (outcome.data.busy) {
       busy += 1;
       run.skipped += 1;
@@ -565,6 +655,7 @@ export async function expireEveNotificationRecords(input: {
   return {
     listed: anchors.length,
     ...run,
+    failures,
     remaining:
       listed.length > page ||
       attempted < anchors.length ||
@@ -576,6 +667,7 @@ export async function expireEveNotificationRecords(input: {
 export type EveNotificationExpiryRun = {
   expired: number;
   failed: number;
+  failures: EveNotificationClaimFailure[];
   listed: number;
   remaining: boolean;
   skipped: number;
@@ -599,6 +691,7 @@ export async function completeEveNotificationAttempt(input: {
 }): Promise<void> {
   if (!input.record.leaseToken)
     throw new Error("Notification lease is missing.");
+  await requireStoredOrganization(input.supabaseAdmin, input.record);
   const { data, error } = await input.supabaseAdmin.rpc(
     "complete_eve_notification_attempt",
     {
@@ -623,6 +716,7 @@ export async function deferEveNotificationAttempt(input: {
 }): Promise<void> {
   if (!input.record.leaseToken)
     throw new Error("Notification lease is missing.");
+  await requireStoredOrganization(input.supabaseAdmin, input.record);
   const { data, error } = await input.supabaseAdmin.rpc(
     "defer_eve_notification_attempt",
     {

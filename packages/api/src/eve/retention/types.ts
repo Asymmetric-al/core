@@ -62,4 +62,5 @@ export interface EveRetentionAdminView {
   artifacts: EveReplayArtifact[];
   holds: EveRetentionHold[];
   lifecycle: EveRetentionLifecycleEvent[];
+  expiredRecords: { count: number; newestAt: string | null };
 }

@@ -903,6 +903,7 @@ export const LEVEL_2_CASES = [
   "C17",
   "C24 a declined card",
   "C24 a card that asks for a check",
+  "C30",
   "C31",
 ] as const;
 
@@ -1004,7 +1005,7 @@ export function caseResults(report: PlaywrightReport | null): {
   for (const spec of specs)
     if (!LEVEL_2_CASES.some((name) => namedBy(spec.title, name)))
       problems.push(
-        `${spec.title} ran and is not one of the seven Level 2 cases`,
+        `${spec.title} ran and is not one of the eight Level 2 cases`,
       );
   return { cases, problems };
 }

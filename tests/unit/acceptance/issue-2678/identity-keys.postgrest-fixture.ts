@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect } from "vitest";
 
 export const url = process.env.WP5_IDENTITY_IT_URL;
 export const database = process.env.WP5_IDENTITY_IT_DATABASE_URL;
+export const publishable = process.env.WP5_IDENTITY_IT_PUBLISHABLE_KEY;
 export const anon = process.env.WP5_IDENTITY_IT_ANON_KEY;
 export const service = process.env.WP5_IDENTITY_IT_SERVICE_KEY;
 export const required = process.env.GITHUB_JOB === "local-supabase";
