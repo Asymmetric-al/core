@@ -461,17 +461,18 @@ function readClaim(
 ): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
   if ("outcome" in answer) return { kind: "gone" };
+  const mismatch = new EveOrganizationMismatch(
+    "Notification claim answered for another organization.",
+  );
+  if (
+    answer.notification_id !== notificationId ||
+    (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId)
+  )
+    throw mismatch;
   if (!answer.claimed) return { kind: answer.busy ? "busy" : "not_due" };
   const record = toRecord(answer.record);
-  if (
-    answer.tenant_id !== record.tenantId ||
-    (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId) ||
-    answer.notification_id !== notificationId ||
-    record.id !== notificationId
-  )
-    throw new EveOrganizationMismatch(
-      "Notification claim answered for another organization.",
-    );
+  if (answer.tenant_id !== record.tenantId || record.id !== notificationId)
+    throw mismatch;
   if (answer.delivery_seconds_left !== undefined) {
     record.deliveryWindow = {
       secondsLeft: answer.delivery_seconds_left,
