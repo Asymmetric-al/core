@@ -56,6 +56,7 @@ import {
 
 export interface GiftWriteHold {
   unavailable: boolean;
+  held: (thing: string) => boolean;
   write: HeldWrite | undefined;
   readFailed: boolean;
   readAgain: () => void;

@@ -78,7 +78,10 @@ import {
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
-import { heldWriteTitle } from "./unknown-outcome-title";
+import {
+  correctionDecisionThing,
+  heldWriteTitle,
+} from "./unknown-outcome-title";
 
 import type { ContributionReceiptDeliveryContext } from "./receipt-delivery-choice";
 import type { Contribution } from "./types";
@@ -95,7 +98,10 @@ import type {
 } from "@asym/database/types";
 import type { ReactNode } from "react";
 
-import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
 
 /* ------------------------------------------------------------------ */
 /*  CRM post state helpers (ADR-CD-012)                                 */
@@ -642,6 +648,18 @@ export function ContributionDetailSheet({
     }
   };
 
+  const unconfirmed: UnconfirmedFigures = {
+    status: writeHold?.unavailable ?? false,
+    refunded: writeHold?.held("refund") ?? false,
+    amount:
+      (writeHold?.held(correctionDecisionThing("approve")) ?? false) &&
+      (correctionRequests ?? []).some(
+        (request) =>
+          request.actionType === "amount_correction" &&
+          request.status === "pending",
+      ),
+  };
+
   return (
     <ContributionDetailSheetFrame
       donorDisplayName={resolvedDonorDisplayName}
@@ -664,6 +682,7 @@ export function ContributionDetailSheet({
           isAnonymous={isAnonymous}
           donorEmail={donorEmail}
           contribution={contribution}
+          unconfirmed={unconfirmed}
         />
 
         <ContributionActionsSection
@@ -750,18 +769,26 @@ export function ContributionDetailSheet({
   );
 }
 
+interface UnconfirmedFigures {
+  status: boolean;
+  refunded: boolean;
+  amount: boolean;
+}
+
 function ContributionDonorSummary({
   donorAvatar,
   resolvedDonorDisplayName,
   isAnonymous,
   donorEmail,
   contribution,
+  unconfirmed,
 }: {
   donorAvatar: Contribution["donorAvatar"];
   resolvedDonorDisplayName: string;
   isAnonymous: Contribution["isAnonymous"];
   donorEmail: Contribution["donorEmail"];
   contribution: Contribution;
+  unconfirmed: UnconfirmedFigures;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -791,19 +818,29 @@ function ContributionDonorSummary({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <ContributionStatusBadge
-              status={effectiveContributionStatus(contribution)}
-            />
+            {unconfirmed.status ? (
+              <Badge variant="outline">{NOT_CONFIRMED}</Badge>
+            ) : (
+              <ContributionStatusBadge
+                status={effectiveContributionStatus(contribution)}
+              />
+            )}
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
         </div>
         <p className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
-          {formatSharedContributionAmount(
-            contribution.shared.amountCents,
-            contribution.shared.currencyCode,
-          )}
+          {unconfirmed.amount
+            ? NOT_CONFIRMED
+            : formatSharedContributionAmount(
+                contribution.shared.amountCents,
+                contribution.shared.currencyCode,
+              )}
         </p>
-        {contribution.shared.refundedAmountCents > 0 ? (
+        {unconfirmed.refunded ? (
+          <p className="text-sm text-muted-foreground">
+            Refunded: {NOT_CONFIRMED}
+          </p>
+        ) : contribution.shared.refundedAmountCents > 0 ? (
           <p className="text-sm text-muted-foreground tabular-nums">
             Refunded{" "}
             {formatSharedContributionAmount(

@@ -21,13 +21,18 @@ import {
   MEMBERS_CAPABILITY,
   NOT_PERMITTED_TEXT,
   SAFETY_CAPABILITY,
+  SECURITY_CHANGE,
   WorkerRequestError,
   isUnreviewed,
   useWorker,
+  workerQueryKey,
   type Worker,
 } from "./workers-api";
-
-import type { ReadSource } from "../use-reread-after-unknown";
+import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type ReadSource,
+} from "../use-reread-after-unknown";
 
 function BackToWorkers() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
@@ -92,15 +97,26 @@ function WorkerDetails({
   canInvite: boolean;
   read: ReadSource;
 }) {
+  const securityHeld = useRereadAfterUnknown(
+    workerQueryKey(worker.assignmentId),
+    read,
+  ).held(SECURITY_CHANGE);
+  const unlessHeld = (value: string) => (securityHeld ? NOT_CONFIRMED : value);
   return (
     <div className="flex flex-col gap-6">
-      <WorkerBadges worker={worker} />
+      <WorkerBadges worker={worker} unconfirmed={securityHeld} />
       <dl className="flex flex-col gap-3">
-        <Row label="Level" value={LEVEL_LABELS[worker.securityLevel]} />
-        <Row label="Public alias" value={worker.publicAlias ?? "None"} />
+        <Row
+          label="Level"
+          value={unlessHeld(LEVEL_LABELS[worker.securityLevel])}
+        />
+        <Row
+          label="Public alias"
+          value={unlessHeld(worker.publicAlias ?? "None")}
+        />
         <Row
           label="Do not publish"
-          value={worker.doNotPublish ? "Yes" : "No"}
+          value={unlessHeld(worker.doNotPublish ? "Yes" : "No")}
         />
         <Row label="Login" value={worker.hasLogin ? "Linked" : "None"} />
         {canChange && worker.hasLegalIdentity !== null ? (

@@ -55,6 +55,8 @@ export function workerQueryKey(assignmentId: string) {
   return [...WORKERS_QUERY_KEY, assignmentId] as const;
 }
 
+export const SECURITY_CHANGE = "security";
+
 export class WorkerRequestError extends Error {
   readonly status: number;
   readonly code: string | null;

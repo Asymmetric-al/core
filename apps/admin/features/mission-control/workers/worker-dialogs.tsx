@@ -49,6 +49,7 @@ import {
 } from "./worker-display";
 import {
   LEVEL_LABELS,
+  SECURITY_CHANGE,
   SECURITY_LEVELS,
   WORKERS_QUERY_KEY,
   WorkerRequestError,
@@ -365,7 +366,6 @@ function ActionDialog({
 }
 
 const CHANGE_UNKNOWN_TITLE = "Change may have been saved";
-const SECURITY_CHANGE = "security";
 
 function useCommandDialog(worker: Worker, read: ReadSource) {
   const [open, setOpen] = useState(false);
