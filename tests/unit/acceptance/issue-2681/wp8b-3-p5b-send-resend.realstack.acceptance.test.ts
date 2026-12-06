@@ -220,7 +220,16 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           )
         ).rowCount,
       ).toBe(1);
-      files.objects.delete("gift-files/" + gift.key);
+      const recovering = {
+        ...store,
+        storage: {
+          from: () => {
+            throw new Error(
+              "An attachment-free attempt must not depend on file storage.",
+            );
+          },
+        },
+      };
       const retry = provider([accepted()]);
       const mail = { ...deps, sendEmail: record(retry.send) };
       if (path === "staff") {
@@ -228,14 +237,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           (
             await sendStagedGiftReceipt({
               ...gift,
-              supabaseAdmin: store as never,
+              supabaseAdmin: recovering as never,
               mail,
             })
           ).status,
         ).toBe("sent");
       } else {
         expect(
-          await runMailPart({ supabaseAdmin: store, deps: mail }),
+          await runMailPart({ supabaseAdmin: recovering, deps: mail }),
         ).toMatchObject({ sent: 1, failures: 0 });
       }
       expect(retry.calls.map((call) => call.options)).toEqual(
@@ -243,7 +252,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       );
       const replayed = await sendStagedGiftReceipt({
         ...gift,
-        supabaseAdmin: store as never,
+        supabaseAdmin: recovering as never,
         mail,
       });
       expect(replayed.status).toBe("already_sent");

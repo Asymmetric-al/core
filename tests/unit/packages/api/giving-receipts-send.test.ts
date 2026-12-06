@@ -151,6 +151,7 @@ function buildAdmin(options?: {
 
   return {
     client: { from, rpc, storage } as never,
+    storage,
     logs,
     gift: giftRow,
   };
@@ -255,6 +256,31 @@ describe("sendStagedGiftReceipt consent gate", () => {
       }),
     );
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
+  });
+
+  it("replays a confirmed delivery without depending on the PDF store", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "recorded",
+      correlationId: "recorded",
+      recipientCount: 1,
+    });
+    const admin = buildAdmin();
+    const send = () =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+    expect((await send()).status).toBe("sent");
+    const storage = vi.spyOn(admin.storage, "from").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    expect((await send()).status).toBe("already_sent");
+    expect(storage).not.toHaveBeenCalled();
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 
   it("proceeds with a normal send when consent allows it", async () => {
