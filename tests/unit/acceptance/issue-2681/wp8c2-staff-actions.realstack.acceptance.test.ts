@@ -259,10 +259,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     const job = await machine(`select public.claim_deferred_${kind}($1) r`, [
       e.id,
     ]);
-    return machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
-      e.id,
-      job.attempt,
-    ]);
+    const result = await machine(
+      `select public.reduce_deferred_${kind}($1,$2) r`,
+      [e.id, job.attempt],
+    );
+    return { ...result, eventId: e.id };
   }
   it("keeps a linked refund reserved until signed settlement even if the webhook beats the worker report", () =>
     inTx(db, async () => {
@@ -303,6 +304,54 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).toBe(-7000);
       await signed(f, "refund", id, "failed", 7000, op);
       expect((await refund(f.other, f.gift, 10000)).ok).toBe(true);
+    }));
+  it("defers an abbreviated signed refund until its worker report identifies the reserved allocation", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const op = (
+        await refund(f.admin, f.gift, 4000, randomUUID(), { [f.ids[1]!]: 4000 })
+      ).rows[0].r.id;
+      const lease = await claim(db, op, 900),
+        id = "re_" + randomUUID().replaceAll("-", "");
+      const result = await signed(f, "refund", id, "succeeded", 4000);
+      expect(result.outcome).toBe("waiting_for_evidence");
+      expect(
+        (
+          await db.query(
+            "select id from public.posted_gift_entries where posted_gift_id=$1",
+            [f.gift],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect(
+        await report(db, op, Number(lease.attempt), {
+          result: "succeeded",
+          provider_object_id: id,
+        }),
+      ).toMatchObject({ outcome: "linked" });
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=clock_timestamp() where id=$1",
+        [result.eventId],
+      );
+      const again = await machine("select public.claim_deferred_refund($1) r", [
+        result.eventId,
+      ]);
+      expect(
+        await machine("select public.reduce_deferred_refund($1,$2) r", [
+          result.eventId,
+          again.attempt,
+        ]),
+      ).toMatchObject({ outcome: "applied" });
+      expect(
+        (
+          await db.query(
+            "select posted_gift_line_id,amount_delta_cents::int cents from public.posted_gift_entries where posted_gift_id=$1",
+            [f.gift],
+          )
+        ).rows,
+      ).toEqual([{ posted_gift_line_id: f.ids[1], cents: -4000 }]);
     }));
   it("keeps corrected effective, receipt and refundable line cents equal after a refund", () =>
     inTx(db, async () => {
