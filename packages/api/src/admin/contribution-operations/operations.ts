@@ -1405,6 +1405,13 @@ async function deliverClaimedEmailReceipt(input: {
   blockedReason: string | null;
 }): Promise<ReceiptDeliveryOutcome> {
   const { claim, base } = input;
+  if (
+    claim.outcome === "existing_not_sent" &&
+    claim.lastSendStatus === "withheld" &&
+    claim.snapshot
+  ) {
+    return emailReceiptOutcome(base, "withheld", claim.snapshot.id);
+  }
   if (claim.outcome === "superseded") {
     return {
       ...base,

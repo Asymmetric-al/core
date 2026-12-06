@@ -440,6 +440,8 @@ export async function sendStagedGiftReceipt(input: {
   stagedGiftId: string;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
+  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+  const requestedAt = deps.now?.() ?? new Date();
   const gift = await loadReceiptGift(input);
   if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
@@ -447,7 +449,7 @@ export async function sendStagedGiftReceipt(input: {
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     receiptSubmission(gift, await receiptRecipient(input.supabaseAdmin, gift)),
-    input.mail ?? defaultMailDependencies(input.supabaseAdmin),
+    { ...deps, now: () => requestedAt },
   );
   return receiptAnswer(outcome, "attempt");
 }
