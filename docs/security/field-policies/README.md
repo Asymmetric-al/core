@@ -297,10 +297,16 @@ profile's display name, never the Party's display name or the legal name.
 `public_worker_frames.updates` is `public`: at most three approved, published,
 public posts that are not withheld, each its title, text and date created; the
 page renders the text as plain paragraphs, never a link, image or embed.
-`public_project_frames.name` is `contact`: the fund's name, or for a restricted
-or high-risk worker's fund that worker's alias or `Project`. The other fields
-are physical columns already classified: `missionaries.id`, `funds.id`,
-`ministry_profile_revisions.tagline` and `.story`, and `funds.public_note`.
+`public_project_frames.name` is `contact`: an organization fund's own name;
+for every fund that belongs to a worker, of any kind, the worker, as checkout
+names a worker's fund and as `public_worker_frames.name` names the worker (the
+alias, else the approved profile's display name, which only a standard or
+sensitive worker has), else `Project`. The fund's staff-written name is never
+returned, so a person's name a staff member wrote into it never reaches a
+page. The other fields are physical columns already classified:
+`missionaries.id`, `funds.id`, `ministry_profile_revisions.tagline` and
+`.story`, and `funds.public_note`, which the project frame returns for an
+organization fund only.
 
 ## Derived CRM report groups
 

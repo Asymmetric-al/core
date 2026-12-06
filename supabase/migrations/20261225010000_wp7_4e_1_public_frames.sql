@@ -6,7 +6,8 @@
 --    when it is exactly p_release_id and its subject is a worker, that
 --    worker's ID, name, approved tagline and story, and at most three of the
 --    worker's newest posts in that organization that are approved,
---    published, public and not withheld (title, text and date created). Any
+--    published, public and not withheld (title, text and date created; a
+--    post with no date comes after every dated one). Any
 --    other name, Site, path or release, a withdrawn or superseded release,
 --    an unservable subject, an inactive Site or a suspended organization
 --    reads nothing: the rule is admission's, called, not restated.
@@ -19,10 +20,16 @@
 --    for a standard or sensitive worker, whatever a post's withheld mark
 --    says. A do-not-publish worker reads nothing.
 -- 2. public.read_public_project_frame(p_host, p_path, p_release_id): the
---    same, for a project subject: the fund's ID, name and public note. For a
---    restricted or high-risk worker's fund the name is that worker's
---    published name, else 'Project', and no note (the Web Studio preview's
---    rule, 20261203020000). A fund's description and money are never read.
+--    same, for a project subject: the fund's ID, name and public note. The
+--    organization's own fund keeps its name and note. A fund that belongs
+--    to a worker, of any kind, is named as checkout names it (by its
+--    worker, never by the fund, 20261203010100) under step 1's rule: the
+--    alias, else the approved profile's display name, else 'Project'. The
+--    approved profile is read only for a standard or sensitive worker, so
+--    any other kind, a kind this read does not know included, gets the
+--    alias or 'Project'. Its staff-written name is never read out, and
+--    neither is its note: no anonymous read shows a worker fund's note. A
+--    fund's description and money are never read.
 --    Both are read by the donor app's public page with the anonymous key, so
 --    they are on docs/security/anon-definer-allowlist.json; anon holds no
 --    grant on the tables beneath them (step 5).
@@ -102,7 +109,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                       'content', u.content,
                       'created_at', u.created_at
                     )
-                    ORDER BY u.created_at DESC, u.id DESC
+                    ORDER BY u.created_at DESC NULLS LAST, u.id DESC
                   )
              FROM (
                SELECT post.id, post.title, post.content, post.created_at
@@ -114,7 +121,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                   AND post.visibility = 'public'
                   AND post.worker_withheld IS FALSE
                   AND p.security_level IN ('standard', 'sensitive')
-                ORDER BY post.created_at DESC, post.id DESC
+                ORDER BY post.created_at DESC NULLS LAST, post.id DESC
                 LIMIT 3
              ) AS u
          ), '[]'::jsonb)
@@ -143,14 +150,16 @@ CREATE FUNCTION public.read_public_project_frame(p_host text, p_path text, p_rel
 RETURNS TABLE (fund_id uuid, name text, public_note text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT f.id,
-         CASE WHEN p.security_level IN ('restricted', 'high_risk')
-              THEN COALESCE(private.worker_published_name(f.tenant_id, f.missionary_id), 'Project')
-              ELSE f.name
+         CASE WHEN f.missionary_id IS NULL
+              THEN f.name
+              ELSE COALESCE(
+                     private.normalize_safety_text(
+                       public.worker_public_display_name(p.public_alias, prof.display_name, NULL)
+                     ),
+                     'Project'
+                   )
          END,
-         CASE WHEN p.security_level IN ('restricted', 'high_risk')
-              THEN NULL
-              ELSE f.public_note
-         END
+         CASE WHEN f.missionary_id IS NULL THEN f.public_note END
     FROM public.admit_public_request(p_host, p_path) AS a
     JOIN public.site_releases AS r
       ON r.tenant_id = a.tenant_id
@@ -164,6 +173,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     LEFT JOIN public.parties AS p
       ON p.tenant_id = m.tenant_id
      AND p.id = m.party_id
+    LEFT JOIN LATERAL private.approved_worker_profile(m.tenant_id, m.id) AS prof ON true
    WHERE a.release_id = p_release_id
      AND r.subject_kind = 'project'
      AND f.system_purpose IS NULL
