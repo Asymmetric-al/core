@@ -33,7 +33,9 @@ function run(query = "") {
 }
 
 describe("staff reconciliation POST", () => {
-  beforeEach(() => rpc.mockReset());
+  beforeEach(() => {
+    rpc.mockReset();
+  });
 
   it("requires gift management and passes only the continuation cursor to the session RPC", async () => {
     expect(gate).toEqual([{ capability: "admin.gifts.manage" }]);

@@ -367,8 +367,6 @@ describe.skipIf(!ADMIN_URL)(
             );
             expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
           }
-          // The current write guard prevents this historical inconsistency. Seed only
-          // the stage in this rolled-back fixture and restore triggers before reading.
           await db.query("SET LOCAL session_replication_role = replica");
           const changed = await db.query(
             "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
