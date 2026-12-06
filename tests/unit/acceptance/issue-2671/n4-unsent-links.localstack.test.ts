@@ -247,7 +247,7 @@ describe.skipIf(!READY)(
       }
     }
 
-    async function invitationFor(email: string) {
+    async function invitationFor(email: string, invitedBy: string) {
       const selector = randomBytes(24).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
       const digest = createHash("sha256")
@@ -256,11 +256,11 @@ describe.skipIf(!READY)(
       const { rows } = await f.admin.query(
         `insert into public.membership_invitations
            (tenant_id, email, role, staff_role, is_tenant_admin, purpose, delivery_mode,
-            selector, verifier_digest, reason, expires_at)
+            selector, verifier_digest, reason, expires_at, invited_by)
          values ($1, $2, 'staff', 'development', false, 'member_invite', 'email', $3, $4,
-                 'n4 unsent links', now() + interval '3 days')
+                 'n4 unsent links', now() + interval '3 days', $5)
          returning expires_at`,
-        [f.tenantA, email, selector, digest],
+        [f.tenantA, email, selector, digest, invitedBy],
       );
       return {
         selector,
@@ -272,12 +272,22 @@ describe.skipIf(!READY)(
     const asks: Record<Kind, (email: string) => Promise<unknown>> = {
       async invitation(email) {
         f.trackLeaseAccount(email);
+        const inviter = await f.staff();
+        await f.admin.query(
+          "insert into public.profiles(id,email) values ($1,$2) on conflict (id) do nothing",
+          [inviter.user, inviter.email],
+        );
+        const profile = await f.admin.query(
+          "select id from public.profiles where user_id=$1",
+          [inviter.user],
+        );
+        expect(profile.rowCount).toBe(1);
         const outcome = await mailInvitation({
           tenantId: f.tenantA,
-          inviterId: randomUUID(),
+          inviterId: profile.rows[0].id,
           email,
           role: "staff",
-          invitation: await invitationFor(email),
+          invitation: await invitationFor(email, inviter.user),
           visitor: null,
           sender: SENDER,
         });
