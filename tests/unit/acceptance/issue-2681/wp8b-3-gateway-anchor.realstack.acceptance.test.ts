@@ -261,6 +261,58 @@ describe.skipIf(!ADMIN_URL)(
         await assertRefusals(a.tenant);
       },
     );
+    it("allows an administrator to test a sender before saving any mail settings", async () => {
+      const settings = () =>
+        db.query(
+          "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
+          [a.tenant],
+        );
+      expect((await settings()).rows).toEqual([]);
+
+      const testRequest = (id: string) => ({
+        purpose: "test_send",
+        source_kind: "test_request",
+        source_id: id,
+        recipient_kind: "typed",
+        recipient_id: sharedLogin,
+        submission_key: `test-send/${a.tenant}/${id}`,
+        sender_ready: true,
+        consent: { allowed: true },
+        request_digest: "a".repeat(64),
+      });
+      const nonce = randomUUID();
+      const legacy = await call("mail_delivery_open", [
+        a.tenant,
+        testRequest(nonce),
+      ]);
+      expect(legacy).toMatchObject({ created: true, status: "pending" });
+      const legacyClaim = await call("mail_delivery_claim", [
+        a.tenant,
+        legacy.id,
+        testRequest(nonce).request_digest,
+        { allowed: true },
+        null,
+        null,
+        false,
+      ]);
+      expect(legacyClaim.claimed).toBe(true);
+
+      const next = randomUUID();
+      const prepared = await call("mail_prepare_test_request", [
+        membershipA,
+        null,
+        next,
+      ]);
+      expect(prepared).toEqual({ id: next });
+      const anchored = await call("mail_delivery_open_anchored", [
+        next,
+        testRequest(next),
+      ]);
+      expect(anchored).toMatchObject({ created: true, status: "pending" });
+      expect((await claim(anchored.id, next)).claimed).toBe(true);
+      expect((await settings()).rows).toEqual([]);
+    });
+
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
       const nonce = randomUUID(),
         staff = membershipA;
