@@ -18,6 +18,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { EmailStudioEditor } from "@asym/ui/components/studio/EmailStudioEditor";
 import { EmailStudioPreviewDialog } from "@asym/ui/components/studio/EmailStudioPreview";
 import { cn } from "@asym/ui/lib/utils";
@@ -60,7 +61,10 @@ import type {
 import { useStudioFullscreen } from "@/components/studio/shell-navigation-guard";
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
-import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import {
+  useRereadAfterUnknown,
+  type ReadSource,
+} from "@/features/mission-control/use-reread-after-unknown";
 
 const DEFAULT_METADATA: EmailMetadata = {
   id: null,
@@ -70,6 +74,25 @@ const DEFAULT_METADATA: EmailMetadata = {
 };
 
 const UNKNOWN_SAVE_TITLE = "Template may have been saved";
+
+const TEST_SEND_KEY = ["admin", "email", "test-send"] as const;
+const TEST_SENDS_ARE_NEVER_READ: ReadSource = {
+  refetch: async () => ({ isSuccess: false }),
+};
+
+const newDraft = () => `draft:${crypto.randomUUID()}`;
+
+function storedAsSent(
+  template: EmailTemplateListEntry,
+  sent: EmailMetadata,
+): boolean {
+  return (
+    template.builder === "react_email" &&
+    template.name === sent.name.trim() &&
+    (template.default_subject ?? "") === sent.subject &&
+    (template.default_preheader ?? "") === sent.preheader
+  );
+}
 
 function coercePreviewText(value: string | null | undefined): string {
   return value ?? "";
@@ -128,7 +151,18 @@ export default function EmailStudio() {
   const [testToEmail, setTestToEmail] = useState("");
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [testSendError, setTestSendError] = useState<string | null>(null);
-  const [testSendHeld, setTestSendHeld] = useState(false);
+  const testSend = useRereadAfterUnknown(
+    TEST_SEND_KEY,
+    TEST_SENDS_ARE_NEVER_READ,
+  );
+  const testSendHeld = testSend.unavailable;
+  const [draft, setDraft] = useState(newDraft);
+  const saveTarget = metadata.id ? `template:${metadata.id}` : draft;
+  const sentDrafts = useRef(new Map<string, EmailMetadata>());
+  const [draftFound, setDraftFound] = useState<{
+    draft: string;
+    template: EmailTemplateListEntry | null;
+  } | null>(null);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   const discardGuard = useStudioDiscardGuard(ui.hasUnsavedChanges);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -144,10 +178,23 @@ export default function EmailStudio() {
     queryFn: fetchEmailTemplates,
     enabled: showTemplatePicker,
   });
-  const templatesReread = useRereadAfterUnknown(
+  const templatesReread = useRereadAfterUnknown<EmailTemplateListEntry[]>(
     getAdminSurfaceQueryKey("emailTemplates"),
     templatesQuery,
+    (things, templates) => {
+      for (const thing of things) {
+        const sent = sentDrafts.current.get(thing);
+        if (!sent) continue;
+        sentDrafts.current.delete(thing);
+        setDraftFound({
+          draft: thing,
+          template:
+            templates?.find((template) => storedAsSent(template, sent)) ?? null,
+        });
+      }
+    },
   );
+  const saveHeld = templatesReread.held(saveTarget);
   const unconfirmedSave = templatesReread.write ? (
     <UnconfirmedWriteAlert
       title={UNKNOWN_SAVE_TITLE}
@@ -189,9 +236,50 @@ export default function EmailStudio() {
     setShowTestSendDialog,
     setLegacyPreviewResult,
     setShowTemplatePicker,
-    saveHeld: templatesReread.unavailable,
-    afterSaveError: templatesReread.afterWriteError,
+    saveHeld,
+    afterSaveError: (error, sent) => {
+      if (!sent.id) sentDrafts.current.set(saveTarget, sent);
+      templatesReread.afterWriteError(error, saveTarget);
+    },
+    startDraft: () => setDraft(newDraft()),
   });
+
+  const found =
+    draftFound && draftFound.draft === saveTarget ? draftFound : null;
+  const foundNotice = found ? (
+    <Alert role="status">
+      <AlertTitle>Saved templates read again</AlertTitle>
+      <AlertDescription>
+        <p>
+          {found.template
+            ? `A stored template matches this draft: “${found.template.name}”.`
+            : "No stored template matches this draft."}
+        </p>
+        {found.template ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const stored = found.template;
+              if (!stored) return;
+              dispatch({ type: "set_show_save_dialog", open: false });
+              discardGuard.requestAction(() => handleSelectTemplate(stored));
+            }}
+          >
+            Open it
+          </Button>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  ) : null;
+  const saveNotices =
+    unconfirmedSave || foundNotice ? (
+      <div className="flex flex-col gap-3">
+        {unconfirmedSave}
+        {foundNotice}
+      </div>
+    ) : null;
 
   const { handleConfirmTestSend } = useEmailStudioTestDelivery({
     testSendInFlightRef,
@@ -203,7 +291,7 @@ export default function EmailStudio() {
     setIsSendingTest,
     setTestSendError,
     testSendHeld,
-    setTestSendHeld,
+    afterTestSendError: testSend.afterWriteError,
     metadata,
     ui,
     testToEmail,
@@ -251,7 +339,7 @@ export default function EmailStudio() {
         canRedo={history.canRedo}
         canPreview={canPreview}
         isSaving={ui.isSaving}
-        isSaveHeld={templatesReread.unavailable}
+        isSaveHeld={saveHeld}
         isSendingTest={isSendingTest}
         hasUnsavedChanges={ui.hasUnsavedChanges}
         isFullscreen={ui.isFullscreen}
@@ -287,8 +375,8 @@ export default function EmailStudio() {
         onToggleFullscreen={() => dispatch({ type: "toggle_fullscreen" })}
       />
 
-      {unconfirmedSave ? (
-        <div className="shrink-0 border-b px-4 py-3">{unconfirmedSave}</div>
+      {saveNotices ? (
+        <div className="shrink-0 border-b px-4 py-3">{saveNotices}</div>
       ) : null}
 
       <div className="relative flex min-h-0 flex-1">
@@ -344,8 +432,9 @@ export default function EmailStudio() {
         }}
         metadata={metadata}
         isSaving={ui.isSaving}
-        isSaveHeld={templatesReread.unavailable}
-        unconfirmed={unconfirmedSave}
+        isSaveHeld={saveHeld}
+        unconfirmed={saveNotices}
+        saveAnother={Boolean(found?.template)}
         onConfirmSave={(next) => {
           void handleConfirmSave(next);
         }}
@@ -367,10 +456,10 @@ export default function EmailStudio() {
 
       <EmailStudioTestSendDialog
         open={showTestSendDialog}
-        error={testSendError}
+        error={testSendError ?? testSend.write?.message ?? null}
         outcomeUnknown={testSendHeld}
         onSendAnother={() => {
-          setTestSendHeld(false);
+          testSend.releaseByChoice();
           setTestSendError(null);
         }}
         onOpenChange={(open) => {
@@ -433,6 +522,7 @@ function useEmailStudioAuthoringActions({
   setShowTemplatePicker,
   saveHeld,
   afterSaveError,
+  startDraft,
 }: {
   syncHistory: () => void;
   ui: EmailStudioUiState;
@@ -457,7 +547,8 @@ function useEmailStudioAuthoringActions({
   >;
   setShowTemplatePicker: React.Dispatch<React.SetStateAction<boolean>>;
   saveHeld: boolean;
-  afterSaveError: (error: Error) => void;
+  afterSaveError: (error: Error, sent: EmailMetadata) => void;
+  startDraft: () => void;
 }) {
   const canPreview = ui.isEditorReady || isLegacyReadOnly;
   const minifyHtml = ui.studioConfig?.export.minifyHtml;
@@ -631,7 +722,7 @@ function useEmailStudioAuthoringActions({
                 : "Could not save template.",
           },
         );
-        if (error instanceof Error) afterSaveError(error);
+        if (error instanceof Error) afterSaveError(error, next);
       } finally {
         saveInFlightRef.current = false;
         dispatch({ type: "set_saving", saving: false });
@@ -657,6 +748,7 @@ function useEmailStudioAuthoringActions({
     setShowTestSendDialog(false);
     dispatch({ type: "set_show_save_dialog", open: false });
     const remountEditor = metadata.id !== null || isLegacyReadOnly;
+    startDraft();
     setMetadata(DEFAULT_METADATA);
     setPreviewResult(null);
     setLegacyPreviewResult(null);
@@ -680,6 +772,7 @@ function useEmailStudioAuthoringActions({
     setMetadata,
     setPreviewResult,
     setShowTestSendDialog,
+    startDraft,
     testSendInFlightRef,
   ]);
 
@@ -766,7 +859,7 @@ function useEmailStudioTestDelivery({
   setIsSendingTest,
   setTestSendError,
   testSendHeld,
-  setTestSendHeld,
+  afterTestSendError,
   metadata,
   ui,
   testToEmail,
@@ -782,7 +875,7 @@ function useEmailStudioTestDelivery({
   setIsSendingTest: React.Dispatch<React.SetStateAction<boolean>>;
   setTestSendError: React.Dispatch<React.SetStateAction<string | null>>;
   testSendHeld: boolean;
-  setTestSendHeld: React.Dispatch<React.SetStateAction<boolean>>;
+  afterTestSendError: (error: Error) => void;
   metadata: EmailMetadata;
   ui: EmailStudioUiState;
   testToEmail: string;
@@ -829,7 +922,7 @@ function useEmailStudioTestDelivery({
           ? error.message
           : "Could not queue the test email.",
       );
-      if (isUnknownOutcome(error)) setTestSendHeld(true);
+      if (error instanceof Error) afterTestSendError(error);
     } finally {
       testSendInFlightRef.current = false;
       setIsSendingTest(false);
@@ -843,7 +936,7 @@ function useEmailStudioTestDelivery({
     saveInFlightRef,
     setIsSendingTest,
     setTestSendError,
-    setTestSendHeld,
+    afterTestSendError,
     setShowTestSendDialog,
     setTestToEmail,
     testSendHeld,

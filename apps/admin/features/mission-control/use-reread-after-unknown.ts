@@ -101,6 +101,19 @@ function holdUntilRead(
   });
 }
 
+function releaseByChoice(key: string, thing: string) {
+  const state = stateOf(key);
+  if (!Object.hasOwn(state.holds, thing)) return;
+  accounts.delete(accountsKey(key, thing));
+  const holds = Object.fromEntries(
+    Object.entries(state.holds).filter(([held]) => held !== thing),
+  );
+  change(key, {
+    failed: state.failed && Object.keys(holds).length > 0,
+    holds,
+  });
+}
+
 function finishRead(key: string, ticket: number, read: ReadResult) {
   const state = stateOf(key);
   const answered = Object.keys(state.holds).filter(
@@ -201,5 +214,6 @@ export function useRereadAfterUnknown<T = unknown>(
     readApplied,
     afterWriteError,
     settledError,
+    releaseByChoice: (thing: string = WHOLE) => releaseByChoice(key, thing),
   };
 }

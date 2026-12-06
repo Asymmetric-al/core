@@ -28,6 +28,7 @@ export interface EmailStudioSaveDialogProps {
   isSaving: boolean;
   isSaveHeld?: boolean;
   unconfirmed?: ReactNode;
+  saveAnother?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   metadata: EmailMetadata;
@@ -38,6 +39,7 @@ export function EmailStudioSaveDialog({
   isSaving,
   isSaveHeld = false,
   unconfirmed,
+  saveAnother = false,
   open,
   onOpenChange,
   metadata,
@@ -50,6 +52,7 @@ export function EmailStudioSaveDialog({
           isSaving={isSaving}
           isSaveHeld={isSaveHeld}
           unconfirmed={unconfirmed}
+          saveAnother={saveAnother}
           metadata={metadata}
           onOpenChange={onOpenChange}
           onConfirmSave={onConfirmSave}
@@ -63,6 +66,7 @@ function EmailStudioSaveDialogFields({
   isSaving,
   isSaveHeld = false,
   unconfirmed,
+  saveAnother = false,
   metadata,
   onOpenChange,
   onConfirmSave,
@@ -169,7 +173,7 @@ function EmailStudioSaveDialogFields({
             ) : (
               <Save aria-hidden="true" data-icon="inline-start" />
             )}
-            Save template
+            {saveAnother ? "Save another anyway" : "Save template"}
           </Button>
         </DialogFooter>
       </form>

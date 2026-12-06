@@ -22,7 +22,11 @@ import {
   useShortcut,
   useShortcutHint,
 } from "@asym/ui/components/primitives/shortcut";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -735,6 +739,7 @@ export function PDFSaveDialogSection({
   metadata,
   setMetadata,
   isSaving,
+  saveAnother = false,
   onConfirmSave,
 }: {
   open: boolean;
@@ -742,6 +747,7 @@ export function PDFSaveDialogSection({
   metadata: PDFMetadata;
   setMetadata: React.Dispatch<React.SetStateAction<PDFMetadata>>;
   isSaving: boolean;
+  saveAnother?: boolean;
   onConfirmSave: () => void;
 }) {
   const fieldId = useId();
@@ -912,7 +918,11 @@ export function PDFSaveDialogSection({
               ) : (
                 <>
                   <Save className="size-4 mr-2" />
-                  {metadata.id ? "Update template" : "Save template"}
+                  {metadata.id
+                    ? "Update template"
+                    : saveAnother
+                      ? "Save another anyway"
+                      : "Save template"}
                 </>
               )}
             </Button>
@@ -1178,6 +1188,16 @@ export function PDFTemplatePickerDialog({
 }
 
 const TEMPLATES_KEY = ["admin", "pdf-templates"] as const;
+const newPdfDraft = () => `draft:${crypto.randomUUID()}`;
+const archiveThing = (templateId: string) => `archive:${templateId}`;
+
+function storedAsSent(template: PDFTemplateListEntry, sent: PDFMetadata) {
+  return (
+    template.engine === sent.engine &&
+    template.category === sent.category &&
+    template.name.trim() === sent.name.trim()
+  );
+}
 const UNKNOWN_WRITE_TITLES = {
   save: "Template may have been saved",
   archive: "Template may have been archived",
@@ -1379,24 +1399,57 @@ export function usePDFStudioController() {
     setIsLoadingTemplates(true);
     setTemplateLoadFailed(false);
     try {
-      setTemplates(await fetchPdfTemplates());
-      return true;
+      const read = await fetchPdfTemplates();
+      setTemplates(read);
+      return read;
     } catch {
       setTemplateLoadFailed(true);
-      return false;
+      return null;
     } finally {
       setIsLoadingTemplates(false);
     }
   }, []);
+  const [draft, setDraft] = useState(newPdfDraft);
+  const saveTarget = metadata.id ? `template:${metadata.id}` : draft;
+  const sentDrafts = useRef(new Map<string, PDFMetadata>());
+  const [draftFound, setDraftFound] = useState<{
+    draft: string;
+    template: PDFTemplateListEntry | null;
+  } | null>(null);
   const {
-    unavailable: isWriteHeld,
+    held,
     write: heldWrite,
     readFailed: heldReadFailed,
     afterWriteError,
     readAgain,
-  } = useRereadAfterUnknown(TEMPLATES_KEY, {
-    refetch: async () => ({ isSuccess: await loadTemplates() }),
-  });
+  } = useRereadAfterUnknown<PDFTemplateListEntry[]>(
+    TEMPLATES_KEY,
+    {
+      refetch: async () => {
+        const read = await loadTemplates();
+        return read ? { isSuccess: true, data: read } : { isSuccess: false };
+      },
+    },
+    (things, read) => {
+      for (const thing of things) {
+        const sent = sentDrafts.current.get(thing);
+        if (!sent) continue;
+        sentDrafts.current.delete(thing);
+        setDraftFound({
+          draft: thing,
+          template:
+            read?.find((template) => storedAsSent(template, sent)) ?? null,
+        });
+      }
+    },
+  );
+  const isWriteHeld =
+    held(saveTarget) ||
+    (metadata.id !== null && held(archiveThing(metadata.id)));
+  const draftMatch =
+    draftFound && draftFound.draft === saveTarget
+      ? { template: draftFound.template }
+      : null;
 
   useEffect(
     () => () => {
@@ -1657,8 +1710,10 @@ export function usePDFStudioController() {
       );
     }
     dispatchUi({ type: "set_saving", value: false });
-    if (!result.ok) afterWriteError(result.error, "save");
-  }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText]);
+    if (result.ok) return;
+    if (!metadata.id) sentDrafts.current.set(saveTarget, metadata);
+    afterWriteError(result.error, saveTarget);
+  }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText, saveTarget]);
 
   const handleDelete = useCallback(async () => {
     if (!metadata.id || isWriteHeld) return;
@@ -1676,10 +1731,12 @@ export function usePDFStudioController() {
           description: error instanceof Error ? error.message : ARCHIVE_REFUSED,
         },
       );
-      if (error instanceof Error) afterWriteError(error, "archive");
+      if (error instanceof Error)
+        afterWriteError(error, archiveThing(metadata.id));
       return;
     }
     toast.success("Template archived");
+    setDraft(newPdfDraft());
     setMetadata(DEFAULT_PDF_METADATA);
     currentDesignRef.current = null;
     setNativeTemplateText(
@@ -1786,6 +1843,7 @@ export function usePDFStudioController() {
   );
 
   const replaceWithNewTemplate = useCallback(() => {
+    setDraft(newPdfDraft());
     setMetadata(DEFAULT_PDF_METADATA);
     currentDesignRef.current = null;
     setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
@@ -1802,6 +1860,7 @@ export function usePDFStudioController() {
     };
     const template = createNativeTemplateFromMetadata(nextMetadata);
 
+    setDraft(newPdfDraft());
     setMetadata(metadataFromNativeTemplate(template, null));
     setNativeTemplateText(stringifyNativeTemplate(template));
     setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
@@ -1811,9 +1870,9 @@ export function usePDFStudioController() {
 
   const handleOpenTemplatePicker = useCallback(async () => {
     setShowTemplatePicker(true);
-    if (isWriteHeld) readAgain();
+    if (heldWrite) readAgain();
     else await loadTemplates();
-  }, [isWriteHeld, loadTemplates, readAgain]);
+  }, [heldWrite, loadTemplates, readAgain]);
 
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
     const cannotOpen = (description: string) =>
@@ -1887,6 +1946,7 @@ export function usePDFStudioController() {
     heldWrite,
     heldReadFailed,
     readAgain,
+    draftMatch,
     discardGuard,
     exportedHtml,
     studioConfig,
@@ -1949,6 +2009,7 @@ export default function PDFStudio() {
     heldWrite,
     heldReadFailed,
     readAgain,
+    draftMatch,
     discardGuard,
     exportedHtml,
     studioConfig,
@@ -1975,6 +2036,7 @@ export default function PDFStudio() {
     handleOpenTemplatePicker,
     handleSelectTemplate,
   } = usePDFStudioController();
+  const storedDraft = draftMatch?.template ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
   useStudioFullscreen(isFullscreen, rootRef);
   const isNativeBuilder = metadata.engine === "asym_pdf_document_builder";
@@ -2027,7 +2089,7 @@ export default function PDFStudio() {
         <div className="shrink-0 border-b px-4 py-3">
           <UnconfirmedWriteAlert
             title={
-              heldWrite.thing === "archive"
+              heldWrite.thing.startsWith("archive:")
                 ? UNKNOWN_WRITE_TITLES.archive
                 : UNKNOWN_WRITE_TITLES.save
             }
@@ -2035,6 +2097,31 @@ export default function PDFStudio() {
             readFailed={heldReadFailed}
             onReadAgain={readAgain}
           />
+        </div>
+      ) : null}
+
+      {draftMatch ? (
+        <div className="shrink-0 border-b px-4 py-3">
+          <Alert role="status">
+            <AlertTitle>Saved templates read again</AlertTitle>
+            <AlertDescription>
+              <p>
+                {storedDraft
+                  ? `A stored template matches this draft: “${storedDraft.name}”.`
+                  : "No stored template matches this draft."}
+              </p>
+              {storedDraft ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSelectTemplate(storedDraft)}
+                >
+                  Open it
+                </Button>
+              ) : null}
+            </AlertDescription>
+          </Alert>
         </div>
       ) : null}
 
@@ -2089,6 +2176,7 @@ export default function PDFStudio() {
         metadata={metadata}
         setMetadata={setMetadata}
         isSaving={isSaving}
+        saveAnother={storedDraft !== null}
         onConfirmSave={handleConfirmSave}
       />
 
