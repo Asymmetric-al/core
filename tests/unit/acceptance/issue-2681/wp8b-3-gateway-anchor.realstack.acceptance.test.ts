@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
+
 import pg from "pg";
-import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import {
   afterAll,
   afterEach,
@@ -11,6 +11,7 @@ import {
   it,
   vi,
 } from "vitest";
+
 import {
   SENDER,
   ADMIN_URL,
@@ -20,6 +21,7 @@ import {
   removeMailSides,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { deliverMail } from "../../../../packages/api/src/email/gateway";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -31,18 +33,45 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let a: MailSide, b: MailSide;
+    let sharedLogin: string, membershipA: string, membershipB: string;
     beforeAll(() => db.connect());
     afterAll(() => db.end());
     beforeEach(async () => {
       await db.query("BEGIN");
       a = await mailSide(db, "AnchorA");
       b = await mailSide(db, "AnchorB");
+      sharedLogin = randomUUID();
+      await db.query("INSERT INTO auth.users(id,email) VALUES ($1,$2)", [
+        sharedLogin,
+        a.email,
+      ]);
+      await db.query(
+        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
+        [sharedLogin, a.email],
+      );
+      const membership = async (org: string) =>
+        String(
+          (
+            await db.query(
+              "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+              [sharedLogin, org],
+            )
+          ).rows[0].id,
+        );
+      membershipA = await membership(a.tenant);
+      membershipB = await membership(b.tenant);
     });
     afterEach(async () => {
       await db.query("ROLLBACK");
     });
 
-    async function call(fn: string, args: unknown[]) {
+    async function call(
+      fn: string,
+      args: unknown[],
+      expectedOrganization = a.tenant,
+    ) {
+      if (fn.endsWith("_anchored") || fn === "mail_prepare_test_request")
+        args = [expectedOrganization, ...args];
       await db.query("SAVEPOINT rpc");
       try {
         await db.query("SET LOCAL ROLE service_role");
@@ -76,10 +105,11 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
     const open = (s: MailSide, patch: Record<string, unknown> = {}) =>
-      call("mail_delivery_open_anchored", [
-        s.gift,
-        { ...request(s), ...patch },
-      ]);
+      call(
+        "mail_delivery_open_anchored",
+        [s.gift, { ...request(s), ...patch }],
+        s.tenant,
+      );
     const claim = (id: string, source: string) =>
       call("mail_delivery_claim_anchored", [
         id,
@@ -110,23 +140,170 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows;
     }
+    it.each(["prepare", "open", "claim", "settle", "repair"] as const)(
+      "in a fresh transaction %s refuses an intact foreign source as an absent one",
+      async (command) => {
+        const member = membershipB;
+        const {
+          rows: [setting],
+        } = await db.query(
+          "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
+          [b.tenant],
+        );
+        const valid = await call("mail_delivery_open", [b.tenant, request(b)]);
+        const digest = request(b).request_digest;
+        const lease =
+          command === "settle" || command === "repair"
+            ? await call("mail_delivery_claim", [
+                b.tenant,
+                valid.id,
+                digest,
+                null,
+                null,
+                null,
+                false,
+              ])
+            : null;
+        if (command === "repair") {
+          await call("mail_delivery_settle", [
+            b.tenant,
+            valid.id,
+            "sent",
+            "test-message",
+            null,
+            null,
+            lease.claimed_at,
+          ]);
+          expect(
+            (
+              await db.query(
+                "UPDATE public.staged_gifts SET receipt_status='pending',receipt_send_log_id=NULL WHERE id=$1 RETURNING id",
+                [b.gift],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+        const nonce = randomUUID();
+        const absent = randomUUID();
+        const invoke = (missing: boolean) => {
+          switch (command) {
+            case "prepare":
+              return call(
+                "mail_prepare_test_request",
+                [missing ? absent : member, setting.id, nonce],
+                a.tenant,
+              );
+            case "open":
+              return call(
+                "mail_delivery_open_anchored",
+                [
+                  missing ? absent : b.gift,
+                  { ...request(b), submission_key: "new/" + b.gift },
+                ],
+                a.tenant,
+              );
+            case "claim":
+              return call(
+                "mail_delivery_claim_anchored",
+                [
+                  missing ? absent : valid.id,
+                  b.gift,
+                  digest,
+                  null,
+                  null,
+                  null,
+                  false,
+                ],
+                a.tenant,
+              );
+            case "settle":
+              return call(
+                "mail_delivery_settle_anchored",
+                [
+                  missing ? absent : valid.id,
+                  b.gift,
+                  "sent",
+                  "new-message",
+                  null,
+                  null,
+                  lease.claimed_at,
+                ],
+                a.tenant,
+              );
+            case "repair":
+              return call(
+                "mail_delivery_repair_anchored",
+                [missing ? absent : b.gift, "receipt", b.gift],
+                a.tenant,
+              );
+          }
+        };
+        const state = async () =>
+          (
+            await db.query(
+              `SELECT
+          nullif(current_setting('app.current_tenant_id',true),'') AS bound,
+          (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM public.email_send_logs l WHERE tenant_id=ANY($1::uuid[])) AS ledger,
+          (SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM private.mail_test_requests r WHERE tenant_id=ANY($1::uuid[])) AS requests,
+          (SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM public.staged_gifts g WHERE tenant_id=ANY($1::uuid[])) AS gifts`,
+              [[a.tenant, b.tenant]],
+            )
+          ).rows[0];
+        const assertRefusals = async (bound: string | null) => {
+          const before = await state();
+          expect(before.bound).toBe(bound);
+          await expect(invoke(true)).rejects.toMatchObject(denied);
+          await expect(invoke(false)).rejects.toMatchObject(denied);
+          expect(await state()).toEqual(before);
+        };
+        await assertRefusals(null);
+        expect((await open(a)).created).toBe(true);
+        await assertRefusals(a.tenant);
+      },
+    );
+    it("timestamps a test request at creation and preserves its creation time on retry", async () => {
+      const nonce = randomUUID(),
+        staff = membershipA;
+      const {
+        rows: [setting],
+      } = await db.query(
+        "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
+        [a.tenant],
+      );
+      const prepare = () =>
+        call("mail_prepare_test_request", [staff, setting.id, nonce]);
+      expect(await prepare()).toEqual({ id: nonce });
+      const created = () =>
+        db.query(
+          "SELECT created_at::text AS stamp,created_at=now() AS uses_database_time FROM private.mail_test_requests WHERE id=$1",
+          [nonce],
+        );
+      const first = await created();
+      expect(first.rows).toEqual([
+        { stamp: expect.any(String), uses_database_time: true },
+      ]);
+      const aged = await db.query(
+        "UPDATE private.mail_test_requests SET created_at=created_at-interval '1 day' WHERE id=$1 RETURNING created_at::text AS stamp",
+        [nonce],
+      );
+      expect(aged.rowCount).toBe(1);
+      expect(await prepare()).toEqual({ id: nonce });
+      expect((await created()).rows).toEqual([
+        { stamp: aged.rows[0].stamp, uses_database_time: false },
+      ]);
+      const {
+        rows: [column],
+      } = await db.query(
+        "SELECT attnotnull,atttypid='timestamptz'::regtype AS correct_type FROM pg_attribute WHERE attrelid='private.mail_test_requests'::regclass AND attname='created_at'",
+      );
+      expect(column).toEqual({ attnotnull: true, correct_type: true });
+    });
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
         return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
       }
-      const user = randomUUID();
-      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
-        user,
-        a.email,
-      ]);
-      await db.query(
-        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, a.email],
-      );
-      const membership = await id(
-        "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
-        [user, a.tenant],
-      );
+      const user = sharedLogin,
+        membership = membershipA;
       const settings = (tenant: string) =>
         id("INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1)", [
           tenant,
@@ -210,7 +387,63 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO private.login_address_changes(tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,current_recorded_at,new_recorded_at,recorded_at,finished_at,status) VALUES($1,$2,$3,'new@example.test',0,$4,$5,now(),now(),now(),now(),'applied')",
         [a.tenant, user, a.email, current, fresh],
       );
+      const stableKeys: Partial<Record<string, string>> = {
+        receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
+        updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}`,
+        correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
+        approval_notice: `approval-notification/${a.tenant}/approval`,
+        operator_notification: "notice",
+        auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
+      };
+      await db.query("SET LOCAL ROLE service_role");
+      const routing = await db.query(
+        "SELECT id,tenant_id,kind,purpose FROM tenant_guard.mail_gateway_anchors WHERE id=ANY($1::uuid[]) ORDER BY kind,purpose",
+        [[invitation, recovery, changed, membership]],
+      );
+      const columns = await db.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema='tenant_guard' AND table_name='mail_gateway_anchors' ORDER BY ordinal_position",
+      );
+      await db.query("RESET ROLE");
+      expect(columns.rows.map((r) => r.column_name)).toEqual([
+        "tenant_id",
+        "id",
+        "kind",
+        "purpose",
+      ]);
+      expect(routing.rows).toEqual([
+        {
+          id: changed,
+          tenant_id: a.tenant,
+          kind: "address_change",
+          purpose: "auth_address_changed",
+        },
+        {
+          id: invitation,
+          tenant_id: a.tenant,
+          kind: "auth_request",
+          purpose: "auth_invitation",
+        },
+        {
+          id: recovery,
+          tenant_id: a.tenant,
+          kind: "auth_request",
+          purpose: "auth_recovery",
+        },
+        {
+          id: membership,
+          tenant_id: a.tenant,
+          kind: "membership",
+          purpose: "auth_address_change_current",
+        },
+        {
+          id: membership,
+          tenant_id: a.tenant,
+          kind: "membership",
+          purpose: "auth_address_change_new",
+        },
+      ]);
       const examples = [
+        ["receipt", "staged_gift", a.gift, "donor", a.donor],
         ["updated_receipt", "receipt_snapshot", snapshot, "donor", a.donor],
         ["approval_notice", "correction_request", approval, "profile", user],
         ["correction_notice", "operation_audit_event", audit, "donor", a.donor],
@@ -243,8 +476,16 @@ describe.skipIf(!ADMIN_URL)(
           source_id: source,
           recipient_kind: recipientKind,
           recipient_id: who,
-          staged_gift_id: purpose === "updated_receipt" ? a.gift : null,
-          submission_key: purpose + "/" + source,
+          staged_gift_id:
+            purpose === "updated_receipt" || purpose === "receipt"
+              ? a.gift
+              : null,
+          submission_key: stableKeys[purpose] ?? purpose + "/" + randomUUID(),
+          follow_up: [
+            "receipt",
+            "updated_receipt",
+            "auth_address_changed",
+          ].includes(purpose),
         };
         await expect(
           call("mail_delivery_open_anchored", [
@@ -252,9 +493,44 @@ describe.skipIf(!ADMIN_URL)(
             { ...req, recipient_id: b.donor },
           ]),
         ).rejects.toMatchObject(denied);
-        expect(
-          await call("mail_delivery_open_anchored", [source, req]),
-        ).toMatchObject({ created: true, status: "pending" });
+        if (stableKeys[purpose]) {
+          const prior = await call("mail_delivery_open", [a.tenant, req]);
+          expect(prior).toMatchObject({
+            created: true,
+            status: "pending",
+            submission_key: req.submission_key,
+          });
+          const replay = await call("mail_delivery_open_anchored", [
+            source,
+            req,
+          ]);
+          expect(replay).toMatchObject({
+            id: prior.id,
+            created: false,
+            status: "pending",
+            submission_key: prior.submission_key,
+          });
+          if (purpose === "receipt") {
+            const recovered = await call("mail_delivery_open_anchored", [
+              source,
+              {
+                ...req,
+                submission_key: prior.submission_key,
+                follow_up: false,
+                resend_of: null,
+              },
+            ]);
+            expect(recovered).toMatchObject({
+              id: prior.id,
+              created: false,
+              submission_key: prior.submission_key,
+            });
+          }
+        } else {
+          expect(
+            await call("mail_delivery_open_anchored", [source, req]),
+          ).toMatchObject({ created: true, status: "pending" });
+        }
       }
       for (const [purpose, recipientKind] of [
         ["auth_address_change_current", "login"],
@@ -290,6 +566,20 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(testDelivery.rowCount).toBe(1);
       const before = await ledger();
+      const reopenTest = () =>
+        call("mail_delivery_open_anchored", [
+          test,
+          {
+            ...request(a),
+            purpose: "test_send",
+            source_kind: "test_request",
+            source_id: test,
+            staged_gift_id: null,
+            recipient_kind: "typed",
+            recipient_id: user,
+            submission_key: "test_send/" + test,
+          },
+        ]);
       await db.query("SAVEPOINT sender_setting");
       expect(
         (
@@ -299,9 +589,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await expect(claim(testDelivery.rows[0].id, test)).rejects.toMatchObject(
-        denied,
-      );
+      await expect(reopenTest()).rejects.toMatchObject(denied);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       expect(
         (
@@ -311,10 +599,28 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await expect(claim(testDelivery.rows[0].id, test)).rejects.toMatchObject(
-        denied,
-      );
+      await expect(reopenTest()).rejects.toMatchObject(denied);
       expect(await ledger()).toEqual(before);
+      await db.query("ROLLBACK TO SAVEPOINT sender_setting");
+      const lease = await claim(testDelivery.rows[0].id, test);
+      expect(lease.claimed).toBe(true);
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.tenant_email_settings WHERE id=$1 RETURNING id",
+            [setting],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        await settle(testDelivery.rows[0].id, test, lease.claimed_at),
+      ).toMatchObject({ status: "sent", message_id: "provider-message" });
+      expect(
+        (await ledger()).find((row) => row.id === testDelivery.rows[0].id),
+      ).toMatchObject({
+        status: "sent",
+        resend_message_id: "provider-message",
+      });
     });
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
       const {
@@ -386,6 +692,86 @@ describe.skipIf(!ADMIN_URL)(
         status: "pending",
       });
     });
+    it("pins the owners, execution modes and exact grants of both halves of every worker entry", async () => {
+      const names = [
+        "mail_delivery_claim_anchored",
+        "mail_delivery_open_anchored",
+        "mail_delivery_repair_anchored",
+        "mail_delivery_settle_anchored",
+        "mail_prepare_test_request",
+      ];
+      const { rows } = await db.query(
+        `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,
+        ARRAY(SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END
+          FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.privilege_type='EXECUTE' ORDER BY 1) AS grantees
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','tenant_guard') AND p.proname=ANY($1::text[]) ORDER BY 1,2`,
+        [names],
+      );
+      expect(rows).toEqual(
+        ["public", "tenant_guard"].flatMap((schema) =>
+          names.map((name) => ({
+            schema,
+            name,
+            owner: schema === "public" ? "postgres" : "tenant_guard",
+            definer: schema === "tenant_guard",
+            grantees:
+              schema === "public"
+                ? ["postgres", "service_role"]
+                : ["service_role", "tenant_guard"],
+          })),
+        ),
+      );
+    });
+    it("the database binds a profile to its own login and only the issuer's profile can anchor an invitation", async () => {
+      const issuer = randomUUID(),
+        other = randomUUID();
+      for (const user of [issuer, other])
+        await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
+      await db.query("SAVEPOINT unequal_profile");
+      await expect(
+        db.query("INSERT INTO public.profiles(id,user_id) VALUES($1,$2)", [
+          issuer,
+          other,
+        ]),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint: "profiles_user_id_matches_id",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT unequal_profile");
+      for (const user of [issuer, other]) {
+        await db.query(
+          "INSERT INTO public.profiles(id,user_id) VALUES($1,$1) ON CONFLICT(id) DO NOTHING",
+          [user],
+        );
+        for (const org of [a, b])
+          await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
+            [user, org.tenant],
+          );
+      }
+      const {
+        rows: [i],
+      } = await db.query(
+        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
+        [a.tenant, a.email, issuer],
+      );
+      const invite = (profile: string) =>
+        call("mail_delivery_open_anchored", [
+          i.id,
+          {
+            ...request(a),
+            purpose: "auth_invitation",
+            source_kind: "auth_request",
+            source_id: i.id,
+            staged_gift_id: null,
+            recipient_kind: "typed",
+            recipient_id: profile,
+          },
+        ]);
+      await expect(invite(other)).rejects.toMatchObject(denied);
+      expect(await ledger()).toEqual([]);
+      expect(await invite(issuer)).toMatchObject({ created: true });
+    });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const result = await open(a);
       expect(result.created).toBe(true);
@@ -405,13 +791,102 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([]);
       await db.query("RESET ROLE");
-      expect(
-        (
-          await db.query(
-            "SELECT EXISTS(SELECT FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE n.nspname='private' AND f.proname LIKE 'mail_delivery_%_anchored' AND pg_get_userbyid(f.proowner)<>'postgres') AS additional_owner",
+    });
+    it("a correction notice waits for its donation before taking the gift or correction lock", async () => {
+      const posting = new pg.Client({ connectionString: ADMIN_URL });
+      const notice = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([posting.connect(), notice.connect()]);
+      let side: MailSide | undefined;
+      let opened: Promise<unknown> | undefined;
+      try {
+        side = await mailSide(posting, "NoticeOrder");
+        const {
+          rows: [c],
+        } = await posting.query(
+          "INSERT INTO public.contribution_corrections(tenant_id,donation_id,staged_gift_id,correction_type,reason,source_surface) VALUES($1,$2,$3,'amount_correction','fixture','api') RETURNING id",
+          [side.tenant, side.donation, side.gift],
+        );
+        const {
+          rows: [event],
+        } = await posting.query(
+          "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,correction_id,operation,source_surface) VALUES($1,$2,$3,$4,$5,'amount_correction','api') RETURNING id",
+          [side.tenant, side.donation, side.donor, side.gift, c.id],
+        );
+        const req = {
+          ...request(side),
+          purpose: "correction_notice",
+          source_kind: "operation_audit_event",
+          source_id: event.id,
+          staged_gift_id: null,
+        };
+        await posting.query("BEGIN");
+        await posting.query(
+          "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
+          [side.donation],
+        );
+        const {
+          rows: [pid],
+        } = await notice.query("SELECT pg_backend_pid() AS worker");
+        await notice.query("BEGIN");
+        await notice.query("SET LOCAL ROLE service_role");
+        await notice.query("SET LOCAL statement_timeout='15s'");
+        opened = notice
+          .query(
+            "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS result",
+            [side.tenant, event.id, req],
           )
-        ).rows[0].additional_owner,
-      ).toBe(false);
+          .then(
+            (r) => r.rows[0].result,
+            (error: Error) => error,
+          );
+        await vi.waitFor(
+          async () => {
+            const { rows } = await posting.query(
+              "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting",
+              [pid.worker],
+            );
+            expect(rows[0].waiting).toBe(true);
+          },
+          { timeout: 8000 },
+        );
+        expect(
+          (
+            await posting.query(
+              "SELECT id FROM public.staged_gifts WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+              [side.gift],
+            )
+          ).rows,
+        ).toHaveLength(1);
+        expect(
+          (
+            await posting.query(
+              "SELECT id FROM public.contribution_corrections WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+              [c.id],
+            )
+          ).rows,
+        ).toHaveLength(1);
+        await posting.query("COMMIT");
+        expect(await opened).toMatchObject({
+          created: true,
+          status: "pending",
+        });
+      } finally {
+        await posting.query("ROLLBACK");
+        await opened;
+        await notice.query("ROLLBACK");
+        if (side) {
+          await posting.query(
+            "DELETE FROM public.contribution_operation_audit_events WHERE tenant_id=$1",
+            [side.tenant],
+          );
+          await posting.query(
+            "DELETE FROM public.contribution_corrections WHERE tenant_id=$1",
+            [side.tenant],
+          );
+          await removeMailSides(posting, [side]);
+        }
+        await Promise.all([posting.end(), notice.end()]);
+      }
     });
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
       const blocker = new pg.Client({ connectionString: ADMIN_URL });
@@ -434,6 +909,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email') RETURNING id",
           [side.tenant, side.donation],
         );
+        const receiptTenant = side.tenant;
         const req = {
           ...request(side),
           consent: { allowed: false, reason: "suppressed" },
@@ -458,8 +934,8 @@ describe.skipIf(!ADMIN_URL)(
               await c.query("SET LOCAL statement_timeout='12s'");
               await c.query("SET LOCAL ROLE service_role");
               const { rows } = await c.query(
-                "SELECT public.mail_delivery_open_anchored($1,$2) AS record",
-                [r.source_id, r],
+                "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS record",
+                [receiptTenant, r.source_id, r],
               );
               await c.query("COMMIT");
               return rows[0].record;
@@ -655,6 +1131,52 @@ describe.skipIf(!ADMIN_URL)(
       expect(changed.rowCount).toBe(1);
     }
 
+    it("uses the ordinary claim decision when the digest still matches but the donor has changed", async () => {
+      const { id } = await open(a);
+      await reassignGiftDonor(a);
+      await db.query("SAVEPOINT original_decision");
+      const legacy = await call("mail_delivery_claim", [
+        a.tenant,
+        id,
+        request(a).request_digest,
+        null,
+        null,
+        null,
+        false,
+      ]);
+      expect(legacy).toMatchObject({
+        claimed: false,
+        status: "not_sent",
+        error_code: "receipt_recipient_changed",
+      });
+      const expected = await ledger();
+      await db.query("ROLLBACK TO SAVEPOINT original_decision");
+      expect(await claim(id, a.gift)).toEqual(legacy);
+      expect(await ledger()).toEqual(expected);
+    });
+
+    it("records a late accepted message without an owning claim stamp as the earlier settle does", async () => {
+      const { id } = await open(a);
+      expect((await claim(id, a.gift)).claimed).toBe(true);
+      const report = ["sent", "late-message", null, null, null];
+      await db.query("SAVEPOINT original_answer");
+      const legacy = await call("mail_delivery_settle", [
+        a.tenant,
+        id,
+        ...report,
+      ]);
+      expect(legacy).toMatchObject({
+        status: "sent",
+        message_id: "late-message",
+        current_claim: false,
+      });
+      const expected = await ledger();
+      await db.query("ROLLBACK TO SAVEPOINT original_answer");
+      expect(
+        await call("mail_delivery_settle_anchored", [id, a.gift, ...report]),
+      ).toEqual(legacy);
+      expect(await ledger()).toEqual(expected);
+    });
     it("preserves the no-send recovery answer after the stored gift changes donors", async () => {
       const { id } = await open(a);
       await reassignGiftDonor(a);
@@ -719,100 +1241,83 @@ describe.skipIf(!ADMIN_URL)(
       expect(await ledger()).toEqual(expected);
       expect(recorder.calls).toHaveLength(1);
     });
-    it("replays an older build's accepted invitation with its stored invitation and original provider key", async () => {
-      const user = randomUUID();
-      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
-        user,
-        a.email,
-      ]);
-      await db.query(
-        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, a.email],
-      );
-      for (const organization of [a.tenant, b.tenant]) {
-        await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
-          [user, organization],
-        );
-      }
+    it("keeps an old invitation delivery and sends two later calls for the same invitation under separate keys", async () => {
+      const login = sharedLogin;
       const {
-        rows: [invitation],
+        rows: [invite],
       } = await db.query(
         "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
-        [a.tenant, a.email, user],
+        [a.tenant, a.email, login],
       );
-      const nonce = randomUUID();
-      const authKey = (source: string) =>
-        "auth/" + a.tenant + "/" + source + "/auth_invitation";
-      const req = {
-        ...request(a),
-        purpose: "auth_invitation",
-        source_kind: "auth_request",
-        source_id: nonce,
-        staged_gift_id: null,
-        recipient_kind: "typed",
-        recipient_id: user,
-        submission_key: authKey(nonce),
-        metadata: { source: "auth_mail", address_format: 2 },
-      };
-      const first = await call("mail_delivery_open", [a.tenant, req]);
-      const lease = await call("mail_delivery_claim", [
-        a.tenant,
-        first.id,
-        req.request_digest,
-        null,
-        null,
-        null,
-        false,
-      ]);
-      expect(lease).toMatchObject({
-        claimed: true,
-        submission_key: req.submission_key,
-      });
       const recorder = provider();
-      const sent = await recorder.send("fixture", {
-        from: { email: "sender@example.test" },
-        to: { email: a.email },
-        subject: "Invitation",
-        html: "Invitation",
-        text: "Invitation",
-        idempotencyKey: lease.submission_key,
-      });
-      expect(sent.success).toBe(true);
-      await call("mail_delivery_settle", [
-        a.tenant,
-        first.id,
-        "sent",
-        sent.messageId,
-        null,
-        null,
-        lease.claimed_at,
-      ]);
-      const anchored = { ...req, source_id: invitation.id };
-      const replay = (key: string) =>
-        call("mail_delivery_open_anchored", [
-          invitation.id,
-          { ...anchored, submission_key: key },
-        ]);
-      await db.query("SAVEPOINT key_choice");
-      const withStoredId = await replay(authKey(invitation.id));
-      await db.query("ROLLBACK TO SAVEPOINT key_choice");
-      const withOldKey = await replay(req.submission_key).catch(
-        (e: { code: string; message: string }) => ({
-          code: e.code,
-          message: e.message,
-        }),
+      const expected = [];
+      const history = async () =>
+        (
+          await db.query(
+            "SELECT id,source_id,idempotency_key,status,resend_message_id FROM public.email_send_logs WHERE tenant_id=$1 ORDER BY requested_at,id",
+            [a.tenant],
+          )
+        ).rows;
+      for (const legacy of [true, false, false]) {
+        const nonce = randomUUID(),
+          source = legacy ? nonce : invite.id;
+        const key = `auth/${a.tenant}/${nonce}/auth_invitation`;
+        const req = {
+          ...request(a),
+          purpose: "auth_invitation",
+          source_kind: "auth_request",
+          source_id: source,
+          staged_gift_id: null,
+          recipient_kind: "typed",
+          recipient_id: login,
+          submission_key: key,
+        };
+        const opened = legacy
+          ? await call("mail_delivery_open", [a.tenant, req])
+          : await call("mail_delivery_open_anchored", [source, req]);
+        expect(opened.created).toBe(true);
+        const lease = legacy
+          ? await call("mail_delivery_claim", [
+              a.tenant,
+              opened.id,
+              req.request_digest,
+              null,
+              null,
+              null,
+              false,
+            ])
+          : await claim(opened.id, source);
+        expect(lease).toMatchObject({ claimed: true, submission_key: key });
+        const sent = await recorder.send("fixture", {
+          from: { email: "sender@example.test" },
+          to: { email: a.email },
+          subject: "Invitation",
+          html: "Invitation",
+          text: "Invitation",
+          idempotencyKey: lease.submission_key,
+        });
+        expect(sent.success).toBe(true);
+        const report = ["sent", sent.messageId, null, null, lease.claimed_at];
+        if (legacy)
+          await call("mail_delivery_settle", [a.tenant, opened.id, ...report]);
+        else
+          await call("mail_delivery_settle_anchored", [
+            opened.id,
+            source,
+            ...report,
+          ]);
+        expected.push({
+          id: opened.id,
+          source_id: source,
+          idempotency_key: key,
+          status: "sent",
+          resend_message_id: sent.messageId,
+        });
+        expect(await history()).toEqual(expected);
+      }
+      expect(recorder.calls.map((c) => c.options.idempotencyKey)).toEqual(
+        expected.map((r) => r.idempotency_key),
       );
-      expect(
-        withOldKey,
-        `Using the invitation ID in a fresh key returned status=${withStoredId.status}, created=${withStoredId.created}`,
-      ).toMatchObject({
-        id: first.id,
-        status: "sent",
-        created: false,
-        submission_key: req.submission_key,
-      });
-      expect(recorder.calls).toHaveLength(1);
     });
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
