@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isPolicyReportMediaType, POLICY_REPORT_PATH } from "./policy-report";
 import {
   mutationMediaType,
   STUDIO_ORIGIN_REFUSAL,
@@ -55,6 +56,12 @@ export async function admitApiMutation(
   const contentType = mutationMediaType(request);
   if (contentType === undefined && isEmptyWrite(request)) return null;
   if (contentType === "application/json") return null;
+  if (
+    path === POLICY_REPORT_PATH &&
+    request.method === "POST" &&
+    isPolicyReportMediaType(contentType)
+  )
+    return null;
   if (
     studio &&
     request.method === "POST" &&

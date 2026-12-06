@@ -30,6 +30,7 @@ import {
   isOrganizationNameRequest,
 } from "./organization-name";
 import { hasAnyRole, type RoleSnapshot } from "./permissions";
+import { POLICY_REPORT_PATH } from "./policy-report";
 import { readActiveAssignments } from "./principal/assignment";
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
 import {
@@ -428,6 +429,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   ) {
     const { nameTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
+    if (addressPathname === POLICY_REPORT_PATH) {
+      return anonymousPassThrough(request, addressPathname, roleClass, name);
+    }
     const refusal = await admitApiMutation(request, addressPathname, roleClass);
     if (refusal) return refusal;
 
