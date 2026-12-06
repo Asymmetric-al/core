@@ -21,6 +21,7 @@ import {
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
@@ -387,9 +388,20 @@ const mocks = vi.hoisted(() => ({
   buildAdminCrmExportGroups: vi.fn(),
   resolveDonorPortalContext: vi.fn(),
   getOwnedDonation: vi.fn(),
-  getOwnedStatementDonations: vi.fn(),
+  getAuthContext: vi.fn(),
+  createRequestSessionClient: vi.fn(),
 }));
 
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
+  getAuthContext: mocks.getAuthContext,
+}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({
+    createRequestSessionClient: mocks.createRequestSessionClient,
+  }),
+);
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => ({ insert: vi.fn() }) }),
@@ -446,7 +458,6 @@ vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: mocks.resolveDonorPortalContext,
   getOwnedDonation: mocks.getOwnedDonation,
-  getOwnedStatementDonations: mocks.getOwnedStatementDonations,
 }));
 
 function expectInertDownloadHeaders(response: Response) {
@@ -497,7 +508,6 @@ beforeEach(() => {
     funds: { id: "fund-1", name: "General Fund" },
   };
   mocks.getOwnedDonation.mockResolvedValue(donationRow);
-  mocks.getOwnedStatementDonations.mockResolvedValue([donationRow]);
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
@@ -560,6 +570,46 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
   });
 
   it("sets nosniff, private no-store, and attachment on donor statement download", async () => {
+    const tenantId = "tenant-1";
+    mocks.getAuthContext.mockResolvedValueOnce({
+      isAuthenticated: true,
+      userId: "user-1",
+      profileId: "profile-1",
+      tenantId,
+      memberships: membershipsForRole("donor", tenantId),
+      assignment: {
+        tenantId,
+        assignmentId: "assignment-1",
+        membershipRole: "donor",
+      },
+    });
+    mocks.createRequestSessionClient.mockResolvedValueOnce({
+      rpc: () => ({
+        order: async () => ({
+          count: 1,
+          error: null,
+          data: [
+            {
+              page_number: 1,
+              gift_count: 1,
+              donor_name: "Ada Donor",
+              donor_email: "ada@example.invalid",
+              gifts: [
+                {
+                  id: "don-1",
+                  date: "2026-03-10",
+                  designation: "General Fund",
+                  currency: "USD",
+                  gross: 2500,
+                  refunded: 0,
+                  source: "posted",
+                },
+              ],
+            },
+          ],
+        }),
+      }),
+    });
     const response = await donorStatementGET(
       new NextRequest("http://localhost/api/donor/statements/2026"),
       { params: Promise.resolve({ year: "2026" }) },
