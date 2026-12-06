@@ -2068,6 +2068,28 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("reserves inbound message creation and deletion to the owner while the service can store and process mail", async () => {
+      const { rows } = await db.query(`SELECT role,
+        has_table_privilege(role,'public.email_inbound_messages','INSERT') OR
+          has_any_column_privilege(role,'public.email_inbound_messages','INSERT') AS direct_insert,
+        has_table_privilege(role,'public.email_inbound_messages','DELETE') AS direct_delete,
+        has_table_privilege(role,'public.email_inbound_messages','TRUNCATE') AS truncate,
+        has_table_privilege(role,'public.email_inbound_messages','SELECT') AS read,
+        has_column_privilege(role,'public.email_inbound_messages','body_retrieval_status','UPDATE') AS process,
+        has_function_privilege(role,'public.mail_inbound_store(jsonb)','EXECUTE') AS store
+        FROM unnest(ARRAY['service_role','anon','authenticated']) AS role`);
+      expect(rows).toEqual(
+        ["service_role", "anon", "authenticated"].map((role) => ({
+          role,
+          direct_insert: false,
+          direct_delete: false,
+          truncate: false,
+          read: role === "service_role",
+          process: role === "service_role",
+          store: role === "service_role",
+        })),
+      );
+    });
     it("AL-2681 P3b-2b fix 5: the database refuses to move a stored inbound message to another organization for every role but the owner", async () => {
       const domain = domainOf();
       const owner = await side("InboundOwner");
