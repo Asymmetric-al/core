@@ -29,6 +29,8 @@ type PageProps = {
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const SUPPORT_ANCHOR = "support-our-ministry";
+
 const releaseSurface: PublicBlockSurface = {
   renderMedia: () => null,
   renderAction: ({ label, href, emphasis, openInNewTab }) => (
@@ -126,9 +128,11 @@ export default async function PublicReleasePageView({ params }: PageProps) {
         ) : null}
       </article>
       {path === "/" ? (
-        <Suspense fallback={null}>
-          <SupportOurMinistry host={host} />
-        </Suspense>
+        <div id={SUPPORT_ANCHOR} className="scroll-mt-20">
+          <Suspense fallback={null}>
+            <SupportOurMinistry host={host} />
+          </Suspense>
+        </div>
       ) : null}
     </>
   );

@@ -223,15 +223,25 @@ admission; the cure would make every page wait for its read.
 A worker's page and a project's page (a release whose `subject_kind` is
 `missionary` or `project`) also draw that release's frame
 (`[[...cmsSlug]]/release-frames.tsx`), and `/` draws the organization's own
-funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own.
-They read on every request and are never cached: `read_public_worker_frame` and
+funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own
+with no placeholder and drawn last on its page, so what arrives late moves
+nothing a visitor is reading. The list's `#support-our-ministry` anchor stands
+outside its boundary, so a link to it lands before the list arrives. They read
+on every request and are never cached: `read_public_worker_frame` and
 `read_public_project_frame` (`packages/api/src/cms/public/frames.ts`) run
 admission again and answer only for the admitted release, so a restriction, a
 withdrawal or an inactive Site shows on the next request. A frame carries no
-goal or amount, and an update's text is drawn as plain paragraphs. Give links
-to `/checkout` by the worker's or fund's ID, and only where checkout's own read
-(`acceptedGivingTargets`, `packages/api/src/donate/guest/giving-accepted.ts`,
-the config route's rule) would take the gift now.
+goal or amount, a worker's fund is named as checkout names the worker (the
+alias, else the approved profile's name, else "Project") and never by its
+staff-written name or note, and an update's text is drawn as plain paragraphs.
+Give links to `/checkout` by the worker's or fund's ID, and only where
+checkout's own read (`acceptedGivingTargets`,
+`packages/api/src/donate/guest/giving-accepted.ts`, the config route's rule)
+would take the gift now. Every read and every question to checkout ends at the
+public read deadline. The home page's list reads nothing while guest giving is
+closed and asks about the first twelve listed funds at most (`MOST_ASKED`), so
+`/` makes at most fourteen round trips: the list, one question for all of them,
+and one per fund when that question is refused.
 
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
