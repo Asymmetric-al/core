@@ -174,7 +174,7 @@ export default function ResendSettingsPage() {
   const appliedRead = useRef(0);
 
   const applyRead = (seq: number, read: ConnectionRead) => {
-    if (seq < appliedRead.current) return;
+    if (seq < appliedRead.current) return false;
     appliedRead.current = seq;
     if (!read.ok) {
       setConnection((prev) => ({
@@ -182,17 +182,17 @@ export default function ResendSettingsPage() {
         status: "unread",
         error: read.error,
       }));
-      return;
+      return false;
     }
     setConnection(connectionFromRead(read.data));
+    return true;
   };
 
   const reread = useRereadAfterUnknown(CONNECTION_KEY, {
     refetch: async () => {
       const seq = ++readSeq.current;
       const read = await readConnection();
-      applyRead(seq, read);
-      return { isSuccess: read.ok };
+      return { isSuccess: applyRead(seq, read) };
     },
   });
   const disconnectHeld = reread.held("disconnect");

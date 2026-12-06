@@ -192,7 +192,7 @@ export default function PaymentAccountsPage() {
   const readAccounts = async () => {
     const seq = ++readSeq.current;
     const result = await fetchPaymentAccounts();
-    return { applied: applyAccountsResult(seq, result), ok: result.ok };
+    return { applied: applyAccountsResult(seq, result) };
   };
 
   const dropDrafts = (entityIds: string[]) => {
@@ -202,7 +202,10 @@ export default function PaymentAccountsPage() {
 
   const reread = useRereadAfterUnknown(
     ACCOUNTS_KEY,
-    { refetch: () => readAccounts().then(({ ok }) => ({ isSuccess: ok })) },
+    {
+      refetch: () =>
+        readAccounts().then(({ applied }) => ({ isSuccess: applied })),
+    },
     (things) =>
       dropDrafts(
         things

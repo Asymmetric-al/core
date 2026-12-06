@@ -674,7 +674,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     });
 
     expect(screen.getByText(UNKNOWN_DISCONNECT)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Connect Resend" })).toBeNull();
+    expect(screen.getByText("Still unavailable")).toBeTruthy();
   });
 });
 
