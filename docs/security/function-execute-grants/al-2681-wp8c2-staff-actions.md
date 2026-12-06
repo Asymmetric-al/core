@@ -41,4 +41,4 @@
 | `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)`  | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.run_local_giving_reconciliation(uuid,uuid)`                                         | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 
-The selected staff assignment owns each command. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
+Migration `20270109010000_wp8c2_staff_actions.sql` authorizes each command against the selected staff assignment. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
