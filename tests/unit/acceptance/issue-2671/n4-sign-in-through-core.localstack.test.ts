@@ -3,6 +3,8 @@ import { randomInt, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import type * as ServerClient from "../../../../packages/database/supabase/server";
+
 const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
@@ -46,15 +48,7 @@ describe.skipIf(!READY)(
     let signIn: Handler;
     let changePassword: Handler;
     let signInAccountKey: (email: string) => string;
-    let createClient: (scope: null) => Promise<{
-      auth: {
-        resetPasswordForEmail(
-          email: string,
-          options: { redirectTo: string },
-        ): Promise<{ error: unknown }>;
-        exchangeCodeForSession(code: string): Promise<{ error: unknown }>;
-      };
-    }>;
+    let createClient: typeof ServerClient.createClient;
     let db: pg.Client;
     const created: string[] = [];
 
@@ -71,9 +65,7 @@ describe.skipIf(!READY)(
       ({ signInAccountKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ createClient } =
-        (await import("../../../../packages/database/supabase/server")) as unknown as {
-          createClient: typeof createClient;
-        });
+        await import("../../../../packages/database/supabase/server"));
       db = new pg.Client({ connectionString: DB_URL });
       await db.connect();
     });
@@ -368,7 +360,7 @@ describe.skipIf(!READY)(
       expect(grants).toBeLessThanOrEqual(10);
     });
 
-    it("refuses each of the limiter's four functions to a signed-out and to a signed-in caller of the Data API (N4 closing round, J6)", async () => {
+    it("refuses each of the limiter's six functions to a signed-out and to a signed-in caller of the Data API (N4 closing round, J6; reserve and settle since the review of pull request 2875)", async () => {
       const email = `n4-rpc-${nonce()}@example.test`;
       await adminCreate(email);
       const grant = await fetch(`${API}/auth/v1/token?grant_type=password`, {
@@ -392,6 +384,19 @@ describe.skipIf(!READY)(
             p_address: "198.18.0.1",
             p_window: new Date().toISOString(),
             p_cleared: true,
+          },
+        ],
+        [
+          "reserve_sign_in_attempt",
+          { p_account: "a@example.test", p_address: "198.18.0.1" },
+        ],
+        [
+          "settle_sign_in_attempt",
+          {
+            p_account: "a@example.test",
+            p_address: "198.18.0.1",
+            p_window: new Date().toISOString(),
+            p_outcome: "accepted",
           },
         ],
         ["clear_sign_in_account", { p_account: "a@example.test" }],
