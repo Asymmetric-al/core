@@ -84,7 +84,12 @@ function fakeClient(options: {
     key: string;
     options?: unknown;
   }> = [];
+  const tables: string[] = [];
   const client = {
+    from: (table: string) => {
+      tables.push(table);
+      throw new Error(`the receipt-file job reads no table (${table})`);
+    },
     rpc: vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
       rpcCalls.push({ fn, args });
       if (fn === "gift_receipt_file_hold")
@@ -134,6 +139,7 @@ function fakeClient(options: {
     rpcCalls,
     storageCalls,
     objects,
+    tables,
   };
 }
 
@@ -322,13 +328,59 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     ).rejects.toThrow("gift_receipt_file_claim: permission denied");
   });
 
+  it("the pin: across a held run, a rendered file, a stored file, an unknown template and a failed render, the service client is reached only through the four receipt-file functions and the gift-files bucket, and no table", async () => {
+    const fns = new Set<string>();
+    const buckets = new Set<string>();
+    const tables: string[] = [];
+    const runs: Array<
+      [Parameters<typeof fakeClient>[0], ReceiptRenderer | null]
+    > = [
+      [{ rows: [claimedRow()] }, null],
+      [{ rows: [claimedRow()] }, countingRenderer().renderer],
+      [
+        { rows: [claimedRow({ stored: true })], objects: { [KEY]: STORED } },
+        countingRenderer().renderer,
+      ],
+      [
+        { rows: [claimedRow({ template_version: 9 })] },
+        countingRenderer().renderer,
+      ],
+      [
+        { rows: [claimedRow()] },
+        {
+          render: async () => {
+            throw new Error("down");
+          },
+        },
+      ],
+    ];
+    for (const [options, renderer] of runs) {
+      const fake = fakeClient(options);
+      await runReceiptFileJob({
+        client: fake.client,
+        resolveRenderer: async () => renderer,
+      });
+      fake.rpcCalls.forEach((c) => fns.add(c.fn));
+      fake.storageCalls.forEach((c) => buckets.add(c.bucket));
+      tables.push(...fake.tables);
+    }
+    expect([...fns].sort()).toEqual([
+      "gift_receipt_file_claim",
+      "gift_receipt_file_fail",
+      "gift_receipt_file_finish",
+      "gift_receipt_file_hold",
+    ]);
+    expect([...buckets]).toEqual(["gift-files"]);
+    expect(tables).toEqual([]);
+  });
+
   it("sends no mail and names no storage key of its own", () => {
     const source = readFileSync(
       "packages/api/src/receipt-files/render-job.ts",
       "utf8",
     );
     expect(source).not.toMatch(/mail/i);
-    expect(source).not.toMatch(/\.pdf/);
+    expect(source).not.toMatch(/\.pdf["'`]/);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });

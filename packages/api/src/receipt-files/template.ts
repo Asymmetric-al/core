@@ -1,0 +1,201 @@
+import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
+
+export type ReceiptFileLineKind = "worker" | "organization" | "fee";
+
+export interface ReceiptFileLine {
+  line_number: number;
+  amount_cents: number;
+  kind: ReceiptFileLineKind;
+  name: string | null;
+  restriction_class: string | null;
+}
+
+export interface ReceiptFileFacts {
+  receipt_number: number;
+  facts_version: number;
+  fact_reason: string;
+  donor_legal_name: string;
+  donor_address: Record<string, unknown> | null;
+  issuer_legal_name: string;
+  issuer_country_code: string;
+  issuer_tax_id: string;
+  currency: string;
+  gift_date: string;
+  total_amount_cents: number;
+  tax_deductible_amount_cents: number;
+  issued_at: string;
+}
+
+export interface ReceiptFileInput {
+  facts: ReceiptFileFacts;
+  lines: ReceiptFileLine[];
+}
+
+export interface ReceiptFileHtml {
+  html: string;
+  title: string;
+}
+
+export type ReceiptFileTemplate = (input: ReceiptFileInput) => ReceiptFileHtml;
+
+export const RESTRICTION_PHRASES: Readonly<Record<string, string>> = {
+  unrestricted: "For the organization's general work",
+  purpose_restricted: "Restricted to this purpose",
+};
+
+const REASON_HEADINGS: Readonly<Record<string, string>> = {
+  correction: "Corrected receipt",
+  refund: "Receipt after a refund",
+  dispute: "Receipt after a dispute",
+  void: "Voided receipt",
+};
+
+const ADDRESS_KEYS = [
+  ["line1", "address_line1", "street", "street1"],
+  ["line2", "address_line2", "street2"],
+  ["city", "locality"],
+  ["state", "region", "province"],
+  ["postal_code", "postalCode", "zip"],
+  ["country", "country_code"],
+] as const;
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatMoney(cents: number, currency: string) {
+  return new Intl.NumberFormat("en-US", {
+    currency: currency.toUpperCase(),
+    style: "currency",
+  }).format(cents / 100);
+}
+
+function formatDate(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  }).format(parsed);
+}
+
+function addressText(address: Record<string, unknown> | null): string[] {
+  if (!address) return [];
+  const pick = (keys: ReadonlyArray<string>) => {
+    for (const key of keys) {
+      const value = address[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+    return null;
+  };
+  const [line1, line2, city, state, postal, country] = ADDRESS_KEYS.map(pick);
+  const locality = [city, [state, postal].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(", ");
+  return [line1, line2, locality, country].filter(
+    (part): part is string => typeof part === "string" && part.length > 0,
+  );
+}
+
+export function receiptFileLineName(line: ReceiptFileLine): string {
+  const name = line.name?.trim() ? line.name.trim() : null;
+  if (line.kind === "worker") return name ?? HIDDEN_WORKER_FUND_NAME;
+  if (line.kind === "fee") return name ?? "Processing costs";
+  return name ?? "General fund";
+}
+
+function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
+  const { facts } = input;
+  const heading = REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt";
+  const title = `${heading} ${facts.receipt_number}`;
+  const money = (cents: number) => formatMoney(cents, facts.currency);
+  const replaces =
+    facts.facts_version > 1
+      ? `<p class="subtitle">Version ${facts.facts_version}. This receipt replaces any earlier receipt for this gift.</p>`
+      : "";
+  const address = addressText(facts.donor_address)
+    .map((part) => `<br />${escapeHtml(part)}`)
+    .join("");
+  const rows = [...input.lines]
+    .sort((a, b) => a.line_number - b.line_number)
+    .map((line) => {
+      const phrase =
+        line.kind === "organization" && line.restriction_class
+          ? RESTRICTION_PHRASES[line.restriction_class]
+          : undefined;
+      const note = phrase
+        ? `<div class="phrase">${escapeHtml(phrase)}</div>`
+        : "";
+      return `<tr><td>${escapeHtml(receiptFileLineName(line))}${note}</td><td class="amount">${escapeHtml(money(line.amount_cents))}</td></tr>`;
+    })
+    .join("\n        ");
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(title)}</title>
+    <style>
+      @page { size: letter; margin: 1in; }
+      body { font-family: Helvetica, Arial, sans-serif; color: #111111; font-size: 12pt; }
+      h1 { font-size: 20pt; margin: 0 0 4pt; }
+      .subtitle { color: #444444; margin: 0 0 16pt; }
+      dl { margin: 0 0 16pt; }
+      dt { font-weight: bold; }
+      dd { margin: 0 0 8pt; }
+      table { width: 100%; border-collapse: collapse; margin: 0 0 16pt; }
+      th, td { border: 1pt solid #cccccc; padding: 6pt 8pt; text-align: left; vertical-align: top; }
+      th { background: #f3f3f3; }
+      td.amount, th.amount { text-align: right; }
+      .phrase { color: #444444; font-size: 10pt; }
+    </style>
+  </head>
+  <body>
+    <h1>${escapeHtml(heading)}</h1>
+    ${replaces}
+    <dl>
+      <dt>Issued by</dt>
+      <dd>${escapeHtml(facts.issuer_legal_name)}<br />Tax ID ${escapeHtml(facts.issuer_tax_id)}</dd>
+      <dt>Receipt number</dt>
+      <dd>${escapeHtml(String(facts.receipt_number))}</dd>
+      <dt>Donor</dt>
+      <dd>${escapeHtml(facts.donor_legal_name)}${address}</dd>
+      <dt>Gift date</dt>
+      <dd>${escapeHtml(formatDate(facts.gift_date))}</dd>
+      <dt>Issued</dt>
+      <dd>${escapeHtml(formatDate(facts.issued_at))}</dd>
+    </dl>
+    <table>
+      <thead>
+        <tr><th>Designation</th><th class="amount">Amount</th></tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+    <dl>
+      <dt>Gift amount</dt>
+      <dd>${escapeHtml(money(facts.total_amount_cents))}</dd>
+      <dt>Tax-deductible amount</dt>
+      <dd>${escapeHtml(money(facts.tax_deductible_amount_cents))}</dd>
+    </dl>
+  </body>
+</html>`;
+
+  return { html, title };
+}
+
+const TEMPLATES: Readonly<Record<number, ReceiptFileTemplate>> = {
+  1: buildReceiptFileV1,
+};
+
+export function receiptFileTemplate(
+  version: number,
+): ReceiptFileTemplate | null {
+  return Object.hasOwn(TEMPLATES, version) ? TEMPLATES[version]! : null;
+}
