@@ -839,12 +839,17 @@ async function runClaimCorrectionReceiptSnapshotStub(
         (log) =>
           log.tenant_id === tenantId &&
           (log.metadata as Record<string, unknown> | undefined)
-            ?.receiptSnapshotId === snap!.id,
+            ?.receiptSnapshotId === snap!.id &&
+          !state.emailSendLogs.some(
+            (other) =>
+              other.tenant_id === log.tenant_id && other.resend_of === log.id,
+          ),
       )
-      .sort((a, b) =>
-        String(b.requested_at ?? "").localeCompare(
-          String(a.requested_at ?? ""),
-        ),
+      .sort(
+        (a, b) =>
+          String(b.requested_at ?? "").localeCompare(
+            String(a.requested_at ?? ""),
+          ) || String(b.id).localeCompare(String(a.id)),
       );
     const latestLog = matchingLogs[0];
     const lastStatus =

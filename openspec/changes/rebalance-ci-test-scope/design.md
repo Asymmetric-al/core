@@ -271,6 +271,32 @@ set runs the guards. The checkout gains `fetch-depth: 0` so the diff can be
 computed. Production pull requests, production pushes and manual dispatches
 always run the guards, and `e2e-gate` still needs the job on production.
 
+**A second decision for the staff idle limit spec (AL-2671).** The same job
+builds Mission Control in production mode against the Supabase stub and runs
+`tests/e2e/staff-idle-limit.spec.ts`; only a production build proves the
+idle limit. A browser spec for a protection may not be skipped by the pull
+requests most likely to break it, so the script writes a second output,
+`idle=`, from its own inputs: `apps/admin/**`, every app's `proxy.ts`, and
+every input above except `apps/donor/**` (`packages/**` holds the idle
+reporter and its request reader, `packages/database/session-activity.ts`,
+`packages/auth` and `packages/api/src/auth`). The donor build, server and
+guards keep `steps.scope.outputs.run`, the spec's step uses
+`steps.scope.outputs.idle`, and the shared setup runs unless both are exactly
+`false`; the fail-safe rules above apply to each output. No other job builds
+Mission Control for production on a develop pull request: the browser jobs
+start it with `next dev`, and `build` compiles only what `compilation-plan`
+requests for build inputs. So the spec could not ride another job. The
+minutes, on a pull request that changes only a Mission Control screen:
+widening `run=` to Mission Control would run the setup, the donor build, the
+guards and the spec, that is the guards half (about 2.5 runner-minutes, see
+Risks) plus the spec; the second output runs the setup and the spec only. On
+a pull request that changes only a donor screen a widened `run=` would also
+run the spec; the second output runs only the guards. The spec's step took 104-131 s on a 20-core workstation; its time
+on a hosted runner is first measured by the pull request's own run. The
+workflow test evaluates every later step for each event and every pair of
+`true`, `false` and missing outputs; the CLI test runs a Mission Control
+change and a donor change through real git.
+
 The dead `continue-on-error` expression is removed: it is true exactly on
 develop pull requests and pushes, so once the job runs on develop pull
 requests it would turn a guard failure into a green job. The job is not added
@@ -383,7 +409,10 @@ is gone and the check exits 0.
 - `test-e2e-smoke` runs even when `migrate` fails, spending free runner time
   for the same red gate.
 - `instant-nav` adds about 2.5 runner-minutes to qualifying develop pull
-  requests, off the required path.
+  requests, off the required path. Its staff idle limit half (AL-2671, §7)
+  adds the setup and the spec's step to pull requests that can affect the
+  spec, also off the required path; the step took 104-131 s on a 20-core
+  workstation and its hosted-runner time is not yet measured.
 - The local preflight stops running acceptance tests until the pre-push
   workstream adds its own stage.
 
