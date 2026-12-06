@@ -1,4 +1,3 @@
-import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { z } from "zod";
 
 import { fillEveNotificationChannelDefaults } from "./registry";
@@ -11,7 +10,7 @@ import {
   type EveNotificationRecipient,
   type EveNotificationRecord,
 } from "./types";
-import { isStaffRefusal } from "../../identity/staff-refusal";
+import { staffRefusalError } from "../../identity/staff-refusal";
 import { commandClient, type CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import { readAllPages } from "../../shared/read-all-pages";
@@ -205,26 +204,9 @@ export async function listEveNotificationRecipients(input: {
     });
 }
 
-function staffRefusal(error: CommandRefusal): ApiHttpError | null {
-  if (error.code !== "42501" || !isStaffRefusal(error.hint)) return null;
-  if (error.hint === "SESSION_EXPIRED")
-    return new ApiHttpError(
-      401,
-      "Sign in again.",
-      SESSION_CACHE_HEADERS,
-      error.hint,
-    );
-  return new ApiHttpError(
-    403,
-    "Confirm your identity to continue.",
-    { ...SESSION_CACHE_HEADERS, "x-asym-fresh-proof": "required" },
-    error.hint,
-  );
-}
-
 function settingRefusal(error: CommandRefusal | null): never {
   const message = error?.message ?? "eve_notification_setting_failed";
-  const refusal = error ? staffRefusal(error) : null;
+  const refusal = error ? staffRefusalError(error) : null;
   if (refusal) throw refusal;
   if (error?.code === "42501" || error?.code === "22004")
     throw new ApiHttpError(403, "You cannot manage Eve notifications here.");

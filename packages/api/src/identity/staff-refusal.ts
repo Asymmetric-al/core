@@ -1,10 +1,32 @@
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { NextResponse } from "next/server";
 
+import { ApiHttpError } from "../shared/api-http-error";
+
 type StaffRefusal = "SESSION_EXPIRED" | "FRESH_PROOF_REQUIRED";
 
 export function isStaffRefusal(code: unknown): code is StaffRefusal {
   return code === "SESSION_EXPIRED" || code === "FRESH_PROOF_REQUIRED";
+}
+
+export function staffRefusalError(error: {
+  code?: string;
+  hint?: string;
+}): ApiHttpError | null {
+  if (error.code !== "42501" || !isStaffRefusal(error.hint)) return null;
+  if (error.hint === "SESSION_EXPIRED")
+    return new ApiHttpError(
+      401,
+      "Sign in again.",
+      SESSION_CACHE_HEADERS,
+      error.hint,
+    );
+  return new ApiHttpError(
+    403,
+    "Confirm your identity to continue.",
+    { ...SESSION_CACHE_HEADERS, "x-asym-fresh-proof": "required" },
+    error.hint,
+  );
 }
 
 export function staffRefusalResponse(code: StaffRefusal) {
