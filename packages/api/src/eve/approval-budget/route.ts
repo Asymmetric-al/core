@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type EveApprovalBudgetAnswer } from "./answer";
 import {
   createEveBudgetEmergencyOverride,
   decideEvePolicyApproval,
@@ -20,7 +21,7 @@ export const GET = withPlatformOperation(
           supabaseAdmin,
         })),
         requestId,
-      });
+      } satisfies EveApprovalBudgetAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -70,7 +71,7 @@ export const POST = withPlatformOperation(
         })),
         mutation: { action: mutation.action, result },
         requestId,
-      });
+      } satisfies EveApprovalBudgetAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

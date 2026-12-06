@@ -126,7 +126,6 @@ on:
       - packages/api/src/donate/**
       - packages/api/src/feed-preferences/**
       - packages/api/src/reads/**
-      - packages/lib/hooks/use-donor-record.ts
       - apps/admin/app/api/admin/workers/**
       - apps/admin/app/(app)/workers/**
       - apps/admin/features/mission-control/workers/**
@@ -185,6 +184,7 @@ on:
       # The public pages from their live releases, with the switch on (AL-2680).
       - playwright.public-release.config.ts
       - tests/e2e/public-release.spec.ts
+      - tests/e2e/public-site-frames.spec.ts
       - tests/e2e/helpers/public-release.ts
       - scripts/e2e/run-public-release.mjs
       - apps/donor/app/(public)/**
@@ -215,7 +215,6 @@ on:
       - packages/database/session-cookie.ts
       - packages/database/document-session.ts
       - packages/database/supabase/server.ts
-      - packages/database/supabase/client.ts
       - packages/api/src/operator/**
       - apps/admin/app/api/operator/**
       - apps/*/app/api/auth/**
@@ -228,7 +227,6 @@ on:
       - packages/database/document-scope.tsx
       - packages/database/own-api.ts
       - packages/database/request-scope-headers.ts
-      - packages/database/supabase/client.ts
       - packages/database/supabase/server.ts
       - packages/api/src/shared/request-session-client.ts
       - packages/api/src/field-policies/**

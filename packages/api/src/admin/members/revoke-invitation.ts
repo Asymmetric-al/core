@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { type InvitationRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -24,7 +25,7 @@ interface RevokeInvitationRpcClient {
       p_reason: string;
     },
   ): Promise<{
-    data: Record<string, unknown> | null;
+    data: InvitationRevokeAnswer["result"] | null;
     error: { code?: string; message?: string } | null;
   }>;
 }
@@ -97,7 +98,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
     }
 
     return NextResponse.json(
-      { result: data },
+      { result: data } satisfies InvitationRevokeAnswer,
       { status: 200, headers: NO_STORE_HEADERS },
     );
   },
