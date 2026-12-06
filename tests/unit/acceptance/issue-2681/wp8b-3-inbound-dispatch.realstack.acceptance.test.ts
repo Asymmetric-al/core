@@ -115,6 +115,27 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       stored: result.data.stored,
     };
   };
+  const webhook = (mail: Awaited<ReturnType<typeof store>>) => {
+    wire.verify.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.received",
+        created_at: new Date().toISOString(),
+        data: { email_id: mail.email, to: [mail.recipient] },
+      },
+    });
+    return POST(
+      new Request("http://localhost/api/email/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "svix-id": mail.event,
+          "svix-timestamp": "123",
+          "svix-signature": "fixture",
+        },
+        body: "{}",
+      }) as never,
+    );
+  };
   const scan = () => runDispatchRecoveryScan({ client: client as never });
   const sent = () =>
     wire.dispatch.mock.calls.map(([call]: [WorkflowDispatchInput]) => [
@@ -260,6 +281,64 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect((await one()).scanned).toBe(0);
     expect(await ledger()).toHaveLength(2);
   });
+  it.each(["webhook", "scan"] as const)(
+    "keeps the %s dispatch successful when releasing its claim fails",
+    async (path) => {
+      const mail = await store(owners[0]!);
+      const rpc = client.rpc;
+      const releaseFailure = vi
+        .spyOn(client, "rpc")
+        .mockImplementation(async (name, args) => {
+          if (name === "release_workflow_work_claim")
+            throw new Error("release unavailable");
+          return rpc(name, args);
+        });
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        if (path === "webhook") {
+          const response = await webhook(mail);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            accepted: true,
+            dispatch: "dispatched",
+          });
+        } else {
+          expect(await scan()).toMatchObject({
+            scanned: 1,
+            dispatched: 1,
+            failed: 0,
+          });
+        }
+        const requests = await db.query(
+          "SELECT id, status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE subject_id=$1",
+          [mail.id],
+        );
+        expect(requests.rows).toEqual([
+          expect.objectContaining({
+            status: "dispatched",
+            dispatch_attempts: 1,
+          }),
+        ]);
+        expect(warning).toHaveBeenCalledWith(
+          "[workflows] dispatch_claim_release_failed",
+          { requestId: requests.rows[0].id },
+        );
+        expect(
+          (
+            await db.query(
+              "SELECT expires_at - created_at = interval '5 minutes' AS bounded FROM public.workflow_work_claims WHERE subject_id=$1 AND status='active'",
+              [mail.id],
+            )
+          ).rows,
+        ).toEqual([{ bounded: true }]);
+        expect((await scan()).scanned).toBe(0);
+        expect(sent()).toEqual([[mail.tenant, mail.id]]);
+      } finally {
+        releaseFailure.mockRestore();
+        warning.mockRestore();
+      }
+    },
+  );
   it("keeps the ordinary due ledger batch and leaves excess inbox work for the next scan", async () => {
     const messages = [];
     for (let i = 0; i < 26; i++) messages.push(await store(owners[i % 2]!));
@@ -302,25 +381,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         ]);
         if (path === "scan") await scan();
         else {
-          wire.verify.mockReturnValueOnce({
-            success: true,
-            event: {
-              type: "email.received",
-              created_at: new Date().toISOString(),
-              data: { email_id: mail.email, to: [mail.recipient] },
-            },
-          });
-          const response = await POST(
-            new Request("http://localhost/api/email/webhooks/resend", {
-              method: "POST",
-              headers: {
-                "svix-id": mail.event,
-                "svix-timestamp": "123",
-                "svix-signature": "fixture",
-              },
-              body: "{}",
-            }) as never,
-          );
+          const response = await webhook(mail);
           expect(response.status).toBe(200);
           expect(await response.json()).toMatchObject({
             dispatch: "pending",
