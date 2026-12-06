@@ -16,6 +16,7 @@
 | `private.parked_operation_generation(uuid,uuid,integer)`                                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.stamp_dead_letter_generation()`                                                         | INVOKER  | `postgres` (owner)                      |
 | `private.check_observation_intake_object()`                                                      | INVOKER  | `postgres` (owner)                      |
+| `private.refuse_superseded_payment_reference()`                                                  | DEFINER  | `postgres` (owner)                      |
 | `private.transfer_parked_payment_reference(uuid,uuid,uuid,text)`                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270103010000_wp8c2_parked.sql` checks the selected staff assignment and provider-action capability at the database boundary. Only verified exceptional collections enter the held staff-allocation path. Down revokes authenticated execution on both entry points and both wrappers.
+Migration `20270103010000_wp8c2_parked.sql` checks the selected staff assignment and provider-action capability at the database boundary. Only verified exceptional collections enter the held staff-allocation path. The donation trigger checks superseded sources against sealed decisions. Only the trigger reads those decisions on behalf of a donation writer. The held intake starts with the default pending status. Down revokes authenticated execution on both entry points and both wrappers and keeps the reference guard active for existing decisions.

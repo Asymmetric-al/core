@@ -386,16 +386,33 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       });
       await enterAs(db, "tenant_guard", A.tenant);
       expect((await observe(late.id)).code).toBe("23503");
+      await role(db, null);
+      await db.query(
+        "grant update(stripe_payment_intent_id) on public.donations to service_role",
+      );
       expect(
         (
-          await attempt(
-            db,
-            "update public.donations set stripe_payment_intent_id=$2 where id=$1",
-            [op.gift.donationId, paymentIntent()],
+          await db.query(
+            "select has_any_column_privilege('service_role','public.parked_provider_resolutions','SELECT') as can_read",
           )
-        ).code,
-      ).toBe("23514");
-      await role(db, null);
+        ).rows[0].can_read,
+      ).toBe(false);
+      for (const writer of ["tenant_guard", "service_role", "postgres"]) {
+        if (writer === "tenant_guard") await enterAs(db, writer, A.tenant);
+        else await role(db, writer === "postgres" ? null : writer);
+        for (const reference of [pi, paymentIntent()]) {
+          expect(
+            await attempt(
+              db,
+              "update public.donations set stripe_payment_intent_id=$2 where id=$1",
+              [op.gift.donationId, reference],
+            ),
+          ).toMatchObject({
+            code: "23514",
+            message: "donation_payment_reference_fixed",
+          });
+        }
+      }
     }));
   it("reconciles the adopted object while reporting a distinct paid case on its original intake", () =>
     inTx(db, async () => {
@@ -1027,6 +1044,13 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
             lines: [{ fund_id: B.fund, amount: 4300 }],
           })
         ).ok,
+      ).toBe(false);
+      expect(
+        (
+          await db.query(
+            "select has_column_privilege('tenant_guard','public.donations','status','INSERT') as can_insert_status",
+          )
+        ).rows[0].can_insert_status,
       ).toBe(false);
       const saved = await resolve(db, f, id, "adopt", {
         kind: "event_case",

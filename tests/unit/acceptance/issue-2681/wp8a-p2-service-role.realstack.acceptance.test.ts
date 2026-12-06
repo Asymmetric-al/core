@@ -764,6 +764,7 @@ describe.skipIf(!ADMIN_URL)(
         redeemReviewedLater(f) ||
         acceptReviewedLater(f) ||
         reviewLater(f) ||
+        (f.code === "NO_POLICY_UNLISTED" && f.table === "email_send_logs") ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)" ||
@@ -774,7 +775,11 @@ describe.skipIf(!ADMIN_URL)(
             f.function ===
               "public.admit_public_request(p_host text, p_path text)" ||
             f.function ===
-              "public.read_public_release(p_host text, p_path text, p_release_id uuid)")) ||
+              "public.read_public_release(p_host text, p_path text, p_release_id uuid)" ||
+            f.function ===
+              "public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)" ||
+            f.function ===
+              "public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)")) ||
         ((f.code === "POLICY_SUPER_ADMIN_BRANCH" ||
           f.code === "TENANT_CONDITION_MISSING" ||
           f.code === "STAFF_READ_ON_BARE_STAFF_CHECK") &&
@@ -782,6 +787,14 @@ describe.skipIf(!ADMIN_URL)(
         (f.code === "POLICY_EXCEPTION_CHANGED" &&
           f.table === "field_policies" &&
           /^policy "field_policies_read"/.test(f.detail ?? ""));
+      expect(
+        gate.failures
+          .filter((f) => f.code === "NO_POLICY_UNLISTED")
+          .map((f) => f.table),
+      ).toEqual(["email_send_logs"]);
+      expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
+        false,
+      );
       expect(
         later({
           code: "TENANT_CONDITION_MISSING",

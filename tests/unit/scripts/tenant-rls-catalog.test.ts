@@ -3971,6 +3971,80 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     ]);
   });
 
+  it("A2 retention lane (AL-2681): excuses the four tables the retention lane gives the guard's policy only before the file that does it, by a guard function that file creates, and fails closed once it has run", () => {
+    const groups = [
+      {
+        file: "20261223010000_eve_retention_lane_guard.sql",
+        marker:
+          "to_regprocedure('tenant_guard.expire_eve_audit_event(uuid,uuid)') is not null",
+        tables: ["eve_audit_events", "eve_replay_artifacts"],
+      },
+      {
+        file: "20261223020000_eve_notification_enqueue_guard.sql",
+        marker:
+          "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
+        tables: [
+          "eve_engineering_findings",
+          "eve_notification_recipient_configs",
+        ],
+      },
+    ];
+    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+      table: string;
+      closedByMigration: string;
+      closedMarkerSql: string;
+    }>;
+    for (const group of groups) {
+      const entries = retired.filter((e) => group.tables.includes(e.table));
+      expect(entries.map((e) => e.table).sort()).toEqual(group.tables);
+      for (const entry of entries) {
+        expect(entry).toEqual({
+          table: entry.table,
+          closedByMigration: group.file,
+          closedMarkerSql: group.marker,
+        });
+        expect(TENANT_RLS_CATALOG_SQL).toContain(
+          `('${entry.table}', ${group.marker})`,
+        );
+      }
+    }
+
+    const lane = groups.flatMap((group) => group.tables);
+    const snap = (retiredOpen: string[], policies: number) => ({
+      tables: lane.map((name) => table(name, { policies })),
+      definers: [],
+      commands: [],
+      wrappers: [],
+      grants: [],
+      policies: [],
+      published: [],
+      retired_rls_exceptions_open: retiredOpen,
+      posted_tables: [],
+      posted_immutability_expected: [],
+      posted_triggers: [],
+      posted_mutation_grants: [],
+    });
+    const codes = (s: Record<string, unknown>) =>
+      evaluateTenantRlsCatalog(
+        s,
+        listed(),
+        allow(),
+        { entries: [] },
+        [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    expect(codes(snap(lane, 0))).toEqual([]);
+    expect(codes(snap([], 0)).sort()).toEqual(
+      [...lane].sort().map((name) => `NO_POLICY_UNLISTED ${name}`),
+    );
+    expect(codes(snap([], 1))).toEqual([]);
+  });
+
   it("T6: posted_triggers renders trigger function identity schema-qualified regardless of search_path", () => {
     expect(TENANT_RLS_CATALOG_SQL).not.toContain("tf.oid::regprocedure::text");
     expect(TENANT_RLS_CATALOG_SQL).toContain(

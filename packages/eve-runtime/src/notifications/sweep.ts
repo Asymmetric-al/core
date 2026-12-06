@@ -2,6 +2,7 @@ import { executeEveRuntimePolicyConsult } from "@asym/api/eve/approval-budget";
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import { loadEveGovernanceSnapshot } from "@asym/api/eve/governance";
 import {
+  EveNotificationDeliveredUnrecorded,
   claimDueEveNotificationRecords,
   completeEveNotificationAttempt,
   deliverEveNotificationRecord,
@@ -30,11 +31,21 @@ export async function runEveNotificationSweep() {
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
   if (!admin.client) throw new Error("Eve notification store is unavailable.");
-  const { failed: claimFailures, records } =
-    await claimDueEveNotificationRecords({
-      limit: 50,
-      supabaseAdmin: admin.client,
-    });
+  const {
+    failed: claimFailures,
+    records,
+    refusal,
+  } = await claimDueEveNotificationRecords({
+    limit: 50,
+    supabaseAdmin: admin.client,
+  });
+  if (claimFailures.length > 0) {
+    console.warn(
+      `[eve/notifications] ${claimFailures.length} notification claims failed: ${claimFailures
+        .map((failure) => failure.notificationId)
+        .join(", ")}`,
+    );
+  }
   let delivered = 0;
   let runtimeFailures = 0;
   for (const record of records) {
@@ -81,8 +92,9 @@ export async function runEveNotificationSweep() {
         supabaseAdmin: admin.client,
       });
       delivered += 1;
-    } catch {
+    } catch (error) {
       runtimeFailures += 1;
+      if (error instanceof EveNotificationDeliveredUnrecorded) continue;
       if (!config) {
         const channels = await loadEveNotificationChannels({
           supabaseAdmin: admin.client,
@@ -108,6 +120,7 @@ export async function runEveNotificationSweep() {
       }).catch(() => undefined);
     }
   }
+  if (refusal) throw new Error(`Eve notification sweep stopped: ${refusal}`);
   return {
     claimed: records.length,
     completed: delivered,

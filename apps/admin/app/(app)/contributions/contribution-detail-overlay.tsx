@@ -1,6 +1,10 @@
 "use client";
 
 import {
+  contributionActionAnswerSchema,
+  contributionOperatorRefusalSchema,
+} from "@asym/api/admin/contribution-operations/answers";
+import {
   isStaleContributionErrorMessage,
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
@@ -21,6 +25,7 @@ import {
   type ContributionDetailPendingAction,
 } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
+import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
 import type {
@@ -29,8 +34,17 @@ import type {
   CrmPostFailedScope,
 } from "@asym/api/admin/contribution-operations";
 
+import {
+  isUnknownOutcome,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+
+type OverlayActionType =
+  "approve_staged_gift" | "retry_staged_gift" | "resend_receipt";
+
 async function postContributionOperation(input: {
-  actionType: "approve_staged_gift" | "retry_staged_gift" | "resend_receipt";
+  actionType: OverlayActionType;
   contributionId: string;
   stagedGiftId: string;
   sourceSurface: ContributionSourceSurface;
@@ -44,33 +58,28 @@ async function postContributionOperation(input: {
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
 }) {
-  const response = await ownApiFetch(
-    "/api/admin/contribution-operations/actions",
-    {
-      body: JSON.stringify({
-        actionType: input.actionType,
-        contributionId: input.contributionId,
-        expectedRevision: input.expectedRevision ?? null,
-        expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt ?? null,
-        payload: input.payload ?? {},
-        sourceSurface: input.sourceSurface,
-        stagedGiftId: input.stagedGiftId,
+  return writeRouteWithRefusal(
+    () =>
+      ownApiFetch("/api/admin/contribution-operations/actions", {
+        body: JSON.stringify({
+          actionType: input.actionType,
+          contributionId: input.contributionId,
+          expectedRevision: input.expectedRevision ?? null,
+          expectedStagedGiftUpdatedAt:
+            input.expectedStagedGiftUpdatedAt ?? null,
+          payload: input.payload ?? {},
+          sourceSurface: input.sourceSurface,
+          stagedGiftId: input.stagedGiftId,
+        }),
+        headers: {
+          "content-type": "application/json",
+        },
+        method: "POST",
       }),
-      headers: {
-        "content-type": "application/json",
-      },
-      method: "POST",
-    },
+    contributionActionAnswerSchema,
+    contributionOperatorRefusalSchema,
+    { refused: "Staged gift action failed." },
   );
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Staged gift action failed.");
-  }
-
-  return response.json();
 }
 
 /**
@@ -216,12 +225,14 @@ function useContributionDetailOverlayActions({
   detailStagedGiftUpdatedAt,
   donationId,
   onActionSuccess,
+  afterWriteError,
 }: {
   sourceSurface: ContributionSourceSurface;
   detailRevision: string | null | undefined;
   detailStagedGiftUpdatedAt: string | null | undefined;
   donationId: string | null;
   onActionSuccess?: () => void;
+  afterWriteError: (error: Error, thing: string) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -242,6 +253,23 @@ function useContributionDetailOverlayActions({
     }
   };
 
+  const reportWriteError = (
+    error: Error,
+    actionType: OverlayActionType,
+    fallback: string,
+  ) => {
+    if (isUnknownOutcome(error)) {
+      toast.error(unknownOutcomeTitle(actionType), {
+        description: error.message,
+      });
+      afterWriteError(error, actionType);
+      void invalidateContributionOperationQueries(queryClient);
+      return;
+    }
+    toast.error(error.message || fallback);
+    recoverFromStaleSave(error);
+  };
+
   // Successful actions keep the sheet open: the shared invalidation refreshes
   // the gift in place, so the staffer sees the result beside the toast.
   const approveMutation = useMutation({
@@ -254,10 +282,7 @@ function useContributionDetailOverlayActions({
         sourceSurface,
       }),
     onError(error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not approve gift.",
-      );
-      recoverFromStaleSave(error);
+      reportWriteError(error, "approve_staged_gift", "Could not approve gift.");
     },
     async onSuccess() {
       toast.success("Gift approved and posted.");
@@ -280,8 +305,7 @@ function useContributionDetailOverlayActions({
         sourceSurface,
       }),
     onError(error) {
-      toast.error(error instanceof Error ? error.message : "Could not retry.");
-      recoverFromStaleSave(error);
+      reportWriteError(error, "retry_staged_gift", "Could not retry.");
     },
     async onSuccess() {
       toast.success("Gift retry queued.");
@@ -298,10 +322,7 @@ function useContributionDetailOverlayActions({
         sourceSurface,
       }),
     onError(error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not send receipt.",
-      );
-      recoverFromStaleSave(error);
+      reportWriteError(error, "resend_receipt", "Could not send receipt.");
     },
     async onSuccess() {
       toast.success("Receipt send recorded.");
@@ -337,6 +358,10 @@ export function ContributionDetailOverlay({
     ? donationId
     : null;
   const detailQuery = useContributionDetail(validDonationId);
+  const detailReread = useRereadAfterUnknown(
+    contributionDetailQueryKey(validDonationId ?? "none"),
+    detailQuery,
+  );
   const { approveMutation, receiptMutation, retryMutation } =
     useContributionDetailOverlayActions({
       sourceSurface,
@@ -344,6 +369,7 @@ export function ContributionDetailOverlay({
       detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
       donationId,
       onActionSuccess,
+      afterWriteError: detailReread.afterWriteError,
     });
 
   // Refund entry point (issue #265): the sheet's "Refund gift" action opens
@@ -386,11 +412,12 @@ export function ContributionDetailOverlay({
         detailRevision={detailQuery.data?.revision ?? null}
         stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
         receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
+        writeHold={detailReread}
         onDecided={onActionSuccess}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}
         onClose={onClose}
-        onRetry={validDonationId ? () => void detailQuery.refetch() : undefined}
+        onRetry={validDonationId ? detailReread.readAgain : undefined}
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }

@@ -6,6 +6,7 @@ import {
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
+import { type AdminContributionsListAnswer } from "./answers";
 import { parseAdminContributionsParams } from "./query";
 import { listAdminContributions } from "./service";
 import { toErrorResponse } from "../../shared/http-errors";
@@ -35,7 +36,7 @@ export async function GET(request: NextRequest) {
       params,
     );
 
-    return NextResponse.json(result);
+    return NextResponse.json(result satisfies AdminContributionsListAnswer);
   } catch (error) {
     return toErrorResponse(error, "Failed to load contributions.");
   }

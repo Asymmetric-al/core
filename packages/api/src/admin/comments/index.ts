@@ -9,6 +9,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { toErrorResponse } from "../../shared/http-errors";
 import { listTenantMembers } from "../../shared/tenant-members";
 
+import type { ModerationCommentsAnswer } from "../moderation-answers";
+
 export async function GET(request: NextRequest) {
   try {
     const { client: supabaseAdmin, error: adminError } = getAdminClient();
@@ -113,7 +115,7 @@ export async function GET(request: NextRequest) {
         author: authors.get(comment.user_id ?? "") ?? null,
       })),
       total: count ?? null,
-    });
+    } satisfies ModerationCommentsAnswer);
   } catch (e) {
     return toErrorResponse(e);
   }

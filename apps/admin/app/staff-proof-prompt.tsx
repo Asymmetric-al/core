@@ -1,5 +1,6 @@
 "use client";
 
+import { staffPasswordProofAnswerSchema } from "@asym/api/auth/staff-password-proof-answers";
 import { ownApiFetch, STAFF_PROOF_EVENT } from "@asym/database/own-api";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -12,6 +13,10 @@ import {
 } from "@asym/ui/components/shadcn/dialog";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { useEffect, useState, type FormEvent } from "react";
+
+import { readRoute } from "@/features/mission-control/route-answer";
+
+const PROOF_UNREAD = "Could not verify your password. Try again.";
 
 export function StaffProofPrompt() {
   const [open, setOpen] = useState(false);
@@ -36,18 +41,19 @@ export function StaffProofPrompt() {
     setBusy(true);
     setError("");
     try {
-      const response = await ownApiFetch("/api/admin/staff-session/password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      if (response.ok) setComplete(true);
-      else {
-        const answer: { error?: string } = await response.json();
-        setError(answer.error ?? "Identity verification failed.");
-      }
-    } catch {
-      setError("Could not verify your password. Try again.");
+      await readRoute(
+        () =>
+          ownApiFetch("/api/admin/staff-session/password", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password }),
+          }),
+        staffPasswordProofAnswerSchema,
+        { refused: "Identity verification failed.", unread: PROOF_UNREAD },
+      );
+      setComplete(true);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : PROOF_UNREAD);
     } finally {
       setBusy(false);
     }

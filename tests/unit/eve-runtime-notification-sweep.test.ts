@@ -9,6 +9,7 @@ import type {
 } from "@asym/api/eve/notifications";
 
 const mocks = vi.hoisted(() => ({
+  Unrecorded: class extends Error {},
   claimDueRecords: vi.fn(),
   claimSessionOwnership: vi.fn(),
   completeAttempt: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@asym/api/eve/governance", () => ({
 }));
 
 vi.mock("@asym/api/eve/notifications", () => ({
+  EveNotificationDeliveredUnrecorded: mocks.Unrecorded,
   claimDueEveNotificationRecords: mocks.claimDueRecords,
   completeEveNotificationAttempt: mocks.completeAttempt,
   deliverEveNotificationRecord: mocks.deliverRecord,
@@ -178,7 +180,7 @@ describe("Eve notification runtime sweep", () => {
     );
   });
 
-  it("serves each claimed record under the record's own organization; EVE_GITHUB_TENANT_ID only turns the sweep on", async () => {
+  it("serves each claimed record under the record's own organization, never the one EVE_GITHUB_TENANT_ID names", async () => {
     const other = "66666666-6666-4666-8666-666666666666";
     const record = notificationRecord("22222222-2222-4222-8222-222222222222", {
       tenantId: other,
@@ -237,6 +239,86 @@ describe("Eve notification runtime sweep", () => {
       failed: 1,
     });
     expect(mocks.deliverRecord).toHaveBeenCalledTimes(2);
+  });
+
+  it("late item 3: a sweep with failed claims leaves one warning an operator can find, with the count and the record ids and no reason; a sweep without failures stays quiet", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      mocks.claimDueRecords.mockResolvedValueOnce({
+        records: [],
+        failed: [
+          {
+            notificationId: "77777777-7777-4777-8777-777777777777",
+            reason: "permission denied for something private",
+          },
+          {
+            notificationId: "88888888-8888-4888-8888-888888888888",
+            reason: "connection reset",
+          },
+        ],
+        skipped: 0,
+      });
+
+      await runEveNotificationSweep();
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0]![0]);
+      expect(line).toContain("[eve/notifications]");
+      expect(line).toContain("2");
+      expect(line).toContain("77777777-7777-4777-8777-777777777777");
+      expect(line).toContain("88888888-8888-4888-8888-888888888888");
+      expect(line).not.toContain("permission denied");
+      expect(line).not.toContain("connection reset");
+
+      warn.mockClear();
+      mocks.claimDueRecords.mockResolvedValueOnce({
+        records: [],
+        failed: [],
+        skipped: 0,
+      });
+      await runEveNotificationSweep();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("late item 4: a claim refusal of the whole run ends the sweep with its cause, after the records already claimed are served", async () => {
+    mocks.claimDueRecords.mockResolvedValueOnce({
+      records: [notificationRecord("22222222-2222-4222-8222-222222222222")],
+      failed: [],
+      skipped: 0,
+      refusal: "permission denied for function claim_eve_notification_record",
+    });
+    mocks.deliverRecord.mockClear();
+
+    await expect(runEveNotificationSweep()).rejects.toThrow(
+      "permission denied for function claim_eve_notification_record",
+    );
+    expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("AL-2681 late finding 6: a send the provider accepted but the store could not record is never marked for a retry, so it is not sent again; it counts as a failure of the sweep", async () => {
+    const record = notificationRecord("22222222-2222-4222-8222-222222222222");
+    mocks.claimDueRecords.mockResolvedValueOnce({
+      records: [record],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.deliverRecord.mockRejectedValueOnce(new mocks.Unrecorded());
+    mocks.resolveAttemptState.mockReturnValueOnce({
+      retryDelaySeconds: 60,
+      retryable: true,
+      status: "retryable_failed",
+    });
+    mocks.completeAttempt.mockClear();
+
+    await expect(runEveNotificationSweep()).resolves.toEqual({
+      claimed: 1,
+      completed: 0,
+      failed: 1,
+    });
+    expect(mocks.completeAttempt).not.toHaveBeenCalled();
   });
 
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {

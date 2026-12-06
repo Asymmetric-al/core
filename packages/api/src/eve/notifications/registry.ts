@@ -27,3 +27,16 @@ export function createEveNotificationChannelDefaults(input: {
     policyVersion,
   }));
 }
+
+export function fillEveNotificationChannelDefaults(input: {
+  channels: EveNotificationChannelConfig[];
+  policyVersion: number;
+  tenantId: string;
+}): EveNotificationChannelConfig[] {
+  const stored = new Map(
+    input.channels.map((config) => [config.channel, config]),
+  );
+  return createEveNotificationChannelDefaults(input)
+    .map((fallback) => stored.get(fallback.channel) ?? fallback)
+    .sort((left, right) => left.channel.localeCompare(right.channel));
+}
