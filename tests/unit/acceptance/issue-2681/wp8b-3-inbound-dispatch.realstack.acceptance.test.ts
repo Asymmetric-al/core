@@ -95,9 +95,8 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       await replay?.close();
     }
   });
-  const store = async (owner: string) => {
-    const email = randomUUID(),
-      event = randomUUID(),
+  const store = async (owner: string, email: string = randomUUID()) => {
+    const event = randomUUID(),
       recipient = "reply@" + owner + ".example";
     const result = await client.rpc("mail_inbound_store", {
       p_message: {
@@ -183,6 +182,30 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         dispatch_attempts: 1,
       },
     ]);
+  });
+  it("dispatches stored provider IDs at and beyond the ledger key length limit", async () => {
+    const fits = await store(owners[0]!, "💌".repeat(242));
+    const longer = await store(owners[0]!, "a".repeat(243));
+    await scan();
+    await scan();
+    expect(sent()).toEqual([
+      [fits.tenant, fits.id],
+      [longer.tenant, longer.id],
+    ]);
+    const requests = await ledger();
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        subject_id: fits.id,
+        idempotency_key: "inbound-email/" + fits.email,
+      }),
+    );
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        subject_id: longer.id,
+        status: "dispatched",
+        dispatch_attempts: 1,
+      }),
+    );
   });
   it("takes each owner from its stored message and leaves a held envelope alone", async () => {
     const a = await store(owners[0]!),
