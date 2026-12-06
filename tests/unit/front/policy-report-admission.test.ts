@@ -7,7 +7,9 @@ import {
   resetOnMode,
   TA,
 } from "./donor-admission/fixtures";
+import { POLICY_REPORT_MAX_BYTES } from "../../../packages/api/src/security/policy-report";
 import { signFrontStamp } from "../../../packages/auth/front";
+import { POLICY_REPORT_PATH } from "../../../packages/auth/policy-report";
 
 import type { Answer, Init } from "./donor-admission/fixtures";
 
@@ -71,6 +73,11 @@ vi.mock("@supabase/supabase-js", () => ({
 const donor = await import("../../../apps/donor/proxy");
 const admin = await import("../../../apps/admin/proxy");
 const missionary = await import("../../../apps/missionary/proxy");
+const routes = {
+  donor: await import("../../../apps/donor/app/api/csp-report/route"),
+  admin: await import("../../../apps/admin/app/api/csp-report/route"),
+  missionary: await import("../../../apps/missionary/app/api/csp-report/route"),
+};
 
 const FRONT = "localhost:25160";
 const ADMIN = "localhost:25161";
@@ -164,6 +171,274 @@ async function stampedReport(
 afterEach(() => {
   vi.unstubAllEnvs();
 });
+
+const STAMP_KEY = "k".repeat(32);
+
+type Entry = {
+  label: string;
+  app: keyof typeof routes;
+  own: string;
+  send(path: string, init: Init): Promise<Response>;
+};
+
+async function stamped(
+  host: string,
+  prefix: "/admin" | "/missionary",
+  path: string,
+  init: Init,
+) {
+  const origin = `http://${FRONT}`;
+  const stamp = await signFrontStamp(origin, prefix, STAMP_KEY, Date.now(), "");
+  return donorRequest(host, path, {
+    ...init,
+    headers: {
+      ...init.headers,
+      "x-asym-front-origin": origin,
+      "x-asym-front-stamp": stamp,
+      "x-asym-front-visitor": "",
+    },
+  });
+}
+
+function entries(mode: "off" | "on"): Entry[] {
+  const shared: Entry[] = [
+    {
+      label: "donor",
+      app: "donor",
+      own: `http://${FRONT}`,
+      send: (path, init) => donor.proxy(donorRequest(FRONT, path, init)),
+    },
+    {
+      label: "an organization's name",
+      app: "donor",
+      own: `http://${ACTIVE}`,
+      send: (path, init) => donor.proxy(donorRequest(ACTIVE, path, init)),
+    },
+  ];
+  if (mode === "off") {
+    return [
+      ...shared,
+      {
+        label: "admin",
+        app: "admin",
+        own: `http://${ADMIN}`,
+        send: (path, init) => admin.proxy(donorRequest(ADMIN, path, init)),
+      },
+      {
+        label: "missionary",
+        app: "missionary",
+        own: `http://${MISSIONARY}`,
+        send: (path, init) =>
+          missionary.proxy(donorRequest(MISSIONARY, path, init)),
+      },
+    ];
+  }
+  return [
+    ...shared,
+    {
+      label: "admin behind the front",
+      app: "admin",
+      own: `http://${FRONT}`,
+      send: async (path, init) =>
+        admin.proxy(await stamped(ADMIN, "/admin", path, init)),
+    },
+    {
+      label: "missionary behind the front",
+      app: "missionary",
+      own: `http://${FRONT}`,
+      send: async (path, init) =>
+        missionary.proxy(await stamped(MISSIONARY, "/missionary", path, init)),
+    },
+    {
+      label: "the operations address",
+      app: "admin",
+      own: `http://${OPERATIONS}`,
+      send: (path, init) => admin.proxy(donorRequest(OPERATIONS, path, init)),
+    },
+  ];
+}
+
+function report(
+  headers: Record<string, string>,
+  method = "POST",
+  body: string = LEGACY.body,
+): Init {
+  return {
+    method,
+    headers: { "content-type": LEGACY.type, ...headers },
+    ...(method === "GET" || method === "HEAD" ? {} : { body }),
+  };
+}
+
+async function expectEmptyRefusal(
+  response: Response,
+  status: number,
+  label: string,
+) {
+  expect(response.status, label).toBe(status);
+  expect(response.headers.get("x-middleware-next"), label).toBeNull();
+  expect(response.headers.get("cache-control"), label).toBe("no-store");
+  expect(await response.text(), label).toBe("");
+  expect(state.sessionReads, `${label}: a session was read`).toBe(0);
+}
+
+function failingBody() {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("{"));
+    },
+    pull(controller) {
+      controller.error(new Error("connection reset"));
+    },
+  });
+}
+
+describe.each(["off", "on"] as const)(
+  "routing mode %s: the report route is admitted as exactly itself (AL-2671 N6 part 3b, fix round)",
+  (mode) => {
+    beforeEach(() => {
+      reset(mode);
+      if (mode === "off") return;
+      vi.stubEnv("FRONT_STAMP_KEY", STAMP_KEY);
+      vi.stubEnv("OPERATIONS_NAMES", OPERATIONS);
+    });
+
+    it("passes on what a browser's report carries: its own Origin, Origin null from a no-referrer page or none with Sec-Fetch-Site same-origin, or its own Referer", async () => {
+      for (const entry of entries(mode)) {
+        for (const headers of [
+          { origin: entry.own, cookie: COOKIES },
+          { origin: "null", "sec-fetch-site": "same-origin", cookie: COOKIES },
+          { "sec-fetch-site": "same-origin", cookie: COOKIES },
+          { referer: `${entry.own}/checkout`, cookie: COOKIES },
+        ]) {
+          state.sessionReads = 0;
+          const label = `${mode} ${entry.label} ${JSON.stringify(headers)}`;
+          const response = await entry.send(
+            POLICY_REPORT_PATH,
+            report(headers),
+          );
+          expect(response.headers.get("x-middleware-next"), label).toBe("1");
+          expect(forwarded(response, "cookie"), label).toBe("consent=yes");
+          expect(state.sessionReads, label).toBe(0);
+        }
+      }
+    });
+
+    it("refuses with no body a report with no positive evidence of its own origin: a bearer and no cookie, nothing, Origin null alone, a foreign or cross-site one", async () => {
+      for (const entry of entries(mode)) {
+        for (const headers of [
+          { authorization: "Bearer any-token" },
+          {},
+          { origin: "null" },
+          { origin: "null", "sec-fetch-site": "cross-site" },
+          { origin: "https://elsewhere.example.test", cookie: COOKIES },
+          { "sec-fetch-site": "same-site", cookie: COOKIES },
+          { referer: "https://elsewhere.example.test/x", cookie: COOKIES },
+        ]) {
+          state.sessionReads = 0;
+          await expectEmptyRefusal(
+            await entry.send(POLICY_REPORT_PATH, report(headers)),
+            403,
+            `${mode} ${entry.label} ${JSON.stringify(headers)}`,
+          );
+        }
+      }
+    });
+
+    it("takes a report by POST only, and refuses another method with no body", async () => {
+      for (const entry of entries(mode)) {
+        for (const method of ["GET", "HEAD", "PUT", "DELETE"]) {
+          state.sessionReads = 0;
+          const label = `${mode} ${entry.label} ${method}`;
+          const response = await entry.send(
+            POLICY_REPORT_PATH,
+            report({ origin: entry.own, cookie: COOKIES }, method),
+          );
+          await expectEmptyRefusal(response, 405, label);
+          expect(response.headers.get("allow"), label).toBe("POST");
+        }
+      }
+    });
+
+    it("refuses another media type with no body", async () => {
+      for (const entry of entries(mode)) {
+        for (const type of [
+          "text/plain",
+          "application/json",
+          "multipart/form-data; boundary=x",
+        ]) {
+          state.sessionReads = 0;
+          await expectEmptyRefusal(
+            await entry.send(
+              POLICY_REPORT_PATH,
+              report({
+                origin: entry.own,
+                cookie: COOKIES,
+                "content-type": type,
+              }),
+            ),
+            415,
+            `${mode} ${entry.label} ${type}`,
+          );
+        }
+      }
+    });
+
+    it("admits the report path only as itself, not by another spelling of it", async () => {
+      for (const host of [FRONT, ACTIVE]) {
+        for (const path of [
+          "/api/csp-report/",
+          "/api/csp%2Dreport",
+          "/api/%63sp-report",
+          "/api/CSP-report",
+        ]) {
+          const label = `${mode} ${host} ${path}`;
+          const response = await donor.proxy(
+            donorRequest(
+              host,
+              path,
+              report({ origin: `http://${host}`, cookie: COOKIES }),
+            ),
+          );
+          expect(response.headers.get("x-middleware-next"), label).toBeNull();
+          expect(response.status, label).toBeGreaterThanOrEqual(400);
+        }
+      }
+    });
+
+    it("answers a report over the limit, or one whose body cannot be read, with no body once the proxy has passed it on", async () => {
+      for (const entry of entries(mode)) {
+        for (const [status, body] of [
+          [413, () => "x".repeat(POLICY_REPORT_MAX_BYTES + 1)],
+          [400, failingBody],
+        ] as const) {
+          const label = `${mode} ${entry.label} ${status}`;
+          const headers = {
+            origin: entry.own,
+            cookie: COOKIES,
+            "content-type": LEGACY.type,
+          };
+          const passed = await entry.send(
+            POLICY_REPORT_PATH,
+            report(headers, "POST", "x".repeat(POLICY_REPORT_MAX_BYTES + 1)),
+          );
+          expect(passed.headers.get("x-middleware-next"), label).toBe("1");
+          const answered = await routes[entry.app].POST(
+            new Request(`${entry.own}${POLICY_REPORT_PATH}`, {
+              method: "POST",
+              headers,
+              body: body(),
+              duplex: "half",
+            } as RequestInit),
+          );
+          expect(answered.status, label).toBe(status);
+          expect(answered.headers.get("cache-control"), label).toBe("no-store");
+          expect(await answered.text(), label).toBe("");
+        }
+      }
+    });
+  },
+);
 
 describe.each(["off", "on"] as const)(
   "routing mode %s: a policy report needs no sign-in and reads no session",
