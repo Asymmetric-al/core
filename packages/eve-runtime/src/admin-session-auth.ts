@@ -12,7 +12,6 @@ import {
   trustedMutationSource,
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
-import { BACKGROUND_REQUEST_HEADER } from "@asym/database/session-activity";
 import {
   ForbiddenError,
   UnauthenticatedError,
@@ -33,11 +32,6 @@ function isCoreFrontOrigin(origin: string): boolean {
     return false;
   }
 }
-
-const ALLOWED_CLIENT_ASYM_HEADERS = new Set<string>([
-  ...API_SCOPE_CLAIM_HEADERS,
-  BACKGROUND_REQUEST_HEADER,
-]);
 
 function isLoopbackVerificationRequest(request: Request): boolean {
   if (process.argv[2] !== "eval") {
@@ -74,7 +68,7 @@ function sanitizeEveAuthRequest(request: Request): Request {
     const lower = name.toLowerCase();
     if (
       lower.startsWith("x-asym-") &&
-      !ALLOWED_CLIENT_ASYM_HEADERS.has(lower)
+      !API_SCOPE_CLAIM_HEADERS.includes(lower)
     ) {
       headers.delete(name);
     }
