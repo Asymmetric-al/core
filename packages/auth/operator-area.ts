@@ -20,9 +20,12 @@ import {
   frontNotFound,
   frontRefusal,
 } from "./front";
-import { admitApiMutation } from "./mutation-admission";
+import {
+  admitApiMutation,
+  admitPolicyReport,
+  isPolicyReportAddress,
+} from "./mutation-admission";
 import { anonymousRequest } from "./organization-name";
-import { POLICY_REPORT_PATH } from "./policy-report";
 import { PAGE_SCOPE_HEADERS } from "./request-headers";
 import {
   parseSubRoleAddress,
@@ -378,7 +381,7 @@ export async function admitOperationsSignIn(
             ? "core-sign-in"
             : pathname === CORE_SESSION_PATH && reads
               ? "session"
-              : pathname === POLICY_REPORT_PATH && request.method === "POST"
+              : isPolicyReportAddress(request)
                 ? "report"
                 : null;
   if (step === null) return null;
@@ -386,8 +389,12 @@ export async function admitOperationsSignIn(
     return null;
   }
   if (step === "sign-in") return signInPage(request);
-  if (step === "sign-out" || step === "core-sign-in" || step === "report") {
+  if (step === "sign-out" || step === "core-sign-in") {
     const refusal = await admitApiMutation(request, pathname);
+    if (refusal) return refusal;
+  }
+  if (step === "report") {
+    const refusal = admitPolicyReport(request);
     if (refusal) return refusal;
   }
   return NextResponse.next({

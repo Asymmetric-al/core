@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { isCoreName } from "./core-names";
-import { POLICY_REPORT_PATH } from "./policy-report";
 
 interface HostReader {
   headers: { get(name: string): string | null };
@@ -69,7 +68,6 @@ const ANONYMOUS_API_PATHS = [
   "/api/health",
   "/api/health/migrations",
   "/api/playwright-ready",
-  POLICY_REPORT_PATH,
 ] as const;
 const GIVING_API_PATHS = ["/api/checkout/config", "/api/donate"] as const;
 const ANONYMOUS_API_PREFIXES = ["/api/media/"] as const;

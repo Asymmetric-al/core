@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isPolicyReportMediaType, POLICY_REPORT_PATH } from "./policy-report";
 import {
   mutationMediaType,
+  sameOriginReport,
   STUDIO_ORIGIN_REFUSAL,
   trustedMutationSource,
   UNSUPPORTED_MUTATION_TYPE,
@@ -15,6 +16,26 @@ const signedRoutes = new Set([
   "/api/email/webhooks/resend",
   "/api/inngest",
 ]);
+
+export function isPolicyReportAddress(request: NextRequest): boolean {
+  return request.nextUrl.pathname === POLICY_REPORT_PATH;
+}
+
+function emptyRefusal(status: number, headers: Record<string, string> = {}) {
+  return new NextResponse(null, {
+    status,
+    headers: { "cache-control": "no-store", ...headers },
+  });
+}
+
+export function admitPolicyReport(request: NextRequest): NextResponse | null {
+  if (request.method !== "POST") return emptyRefusal(405, { allow: "POST" });
+  if (!sameOriginReport(request)) return emptyRefusal(403);
+  if (!isPolicyReportMediaType(mutationMediaType(request))) {
+    return emptyRefusal(415);
+  }
+  return null;
+}
 
 function isEmptyWrite(request: Request): boolean {
   if (request.headers.has("transfer-encoding")) return false;
@@ -56,12 +77,6 @@ export async function admitApiMutation(
   const contentType = mutationMediaType(request);
   if (contentType === undefined && isEmptyWrite(request)) return null;
   if (contentType === "application/json") return null;
-  if (
-    path === POLICY_REPORT_PATH &&
-    request.method === "POST" &&
-    isPolicyReportMediaType(contentType)
-  )
-    return null;
   if (
     studio &&
     request.method === "POST" &&

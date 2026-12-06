@@ -24,13 +24,16 @@ import {
   type E2EAuthSession,
 } from "./e2e-auth";
 import { frontNotFound } from "./front";
-import { admitApiMutation } from "./mutation-admission";
+import {
+  admitApiMutation,
+  admitPolicyReport,
+  isPolicyReportAddress,
+} from "./mutation-admission";
 import {
   anonymousRequest,
   isOrganizationNameRequest,
 } from "./organization-name";
 import { hasAnyRole, type RoleSnapshot } from "./permissions";
-import { POLICY_REPORT_PATH } from "./policy-report";
 import { readActiveAssignments } from "./principal/assignment";
 import { listE2EAuthAssignments } from "./principal/e2e-assignments";
 import {
@@ -197,7 +200,9 @@ export async function anonymousPassThrough(
   roleClass: RoleClass | null,
   name: VerifiedNameFacts = {},
 ): Promise<NextResponse> {
-  const refusal = await admitApiMutation(request, pathname, roleClass);
+  const refusal = isPolicyReportAddress(request)
+    ? admitPolicyReport(request)
+    : await admitApiMutation(request, pathname, roleClass);
   if (refusal) return refusal;
   return NextResponse.next({
     request: {
@@ -429,7 +434,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   ) {
     const { nameTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
-    if (addressPathname === POLICY_REPORT_PATH) {
+    if (isPolicyReportAddress(request)) {
       return anonymousPassThrough(request, addressPathname, roleClass, name);
     }
     const refusal = await admitApiMutation(request, addressPathname, roleClass);

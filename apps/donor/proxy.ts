@@ -12,6 +12,7 @@ import {
   anonymousPassThrough,
   createAuthMiddleware,
 } from "@asym/auth/middleware";
+import { isPolicyReportAddress } from "@asym/auth/mutation-admission";
 import {
   isAnonymousDonorPath,
   isOrganizationNameRequest,
@@ -117,7 +118,8 @@ async function organizationName(request: NextRequest) {
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
-    !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN) ||
+    (!isPolicyReportAddress(request) &&
+      !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN)) ||
     (resolved.transport !== "none" &&
       (resolved.pathname === "/api" || resolved.pathname.startsWith("/api/")))
   ) {

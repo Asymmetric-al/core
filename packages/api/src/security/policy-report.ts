@@ -160,7 +160,12 @@ export function createPolicyReportHandler(app: PolicyReportApp) {
   return async function POST(request: Request): Promise<Response> {
     const type = mutationMediaType(request);
     if (!isPolicyReportMediaType(type)) return answer(415);
-    const text = await readBounded(request);
+    let text: string | null;
+    try {
+      text = await readBounded(request);
+    } catch {
+      return answer(400);
+    }
     if (text === null) return answer(413);
     let parsed: unknown;
     try {
