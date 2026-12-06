@@ -380,6 +380,22 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(h.end).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])(
+    "ends the issued link on a mail exception only before provider submission (attempted: %s)",
+    async (attempted) => {
+      h.deliver.mockImplementationOnce(
+        async (_request, _mail, onProviderCall) => {
+          if (attempted) onProviderCall();
+          throw new Error("mail unavailable");
+        },
+      );
+      await ask();
+      await settle();
+      expect(h.end).toHaveBeenCalledTimes(attempted ? 0 : 1);
+      expect(h.release).toHaveBeenCalled();
+    },
+  );
+
   it("ends a link whose mail was not sent, and sends nothing when no link was issued", async () => {
     h.deliver.mockResolvedValueOnce({ status: "suppressed", called: false });
     await ask();

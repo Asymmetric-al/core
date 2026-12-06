@@ -1087,39 +1087,54 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].n as number;
 
-    it("while another transaction holds the donor's Party, a matched start answers received at once, opens no claim and records claim_already_open", () =>
-      withMatchedDonor(async ({ admin, tenant, user, party }) => {
-        const holder = new pg.Client({ connectionString: ADMIN_URL });
-        await holder.connect();
-        let pending: Promise<unknown> | undefined;
-        let answer: unknown;
-        try {
-          const holderPid = await backendPid(holder);
-          await holder.query("begin");
-          await holder.query(
-            "select 1 from public.parties where id = $1 for update",
-            [party],
-          );
-          const starter = await startCaller(user, tenant);
-          const call = starter.call();
-          pending = call;
-          answer = await settlesWithoutWaiting(
-            admin,
-            call,
-            starter.pid,
-            holderPid,
-          );
-        } finally {
-          await holder.query("rollback").catch(() => undefined);
-          await holder.end().catch(() => undefined);
-          await pending?.catch(() => undefined);
-        }
-        expect(answer).toEqual({ status: "received" });
-        expect(await openClaims(admin, tenant)).toBe(0);
-        expect(await outcomes(admin, tenant, user)).toEqual([
-          "claim_already_open",
-        ]);
-      }));
+    it.each(["party", "membership"])(
+      "while another transaction holds the %s row, a matched start answers received at once, opens no claim and records claim_already_open",
+      (lock) =>
+        withMatchedDonor(async ({ admin, tenant, user, party }) => {
+          if (lock === "membership")
+            await admin.query(
+              "insert into authz.memberships (tenant_id,user_id,role) values ($1,$2,'donor')",
+              [tenant, user],
+            );
+          const holder = new pg.Client({ connectionString: ADMIN_URL });
+          await holder.connect();
+          let pending: Promise<unknown> | undefined;
+          let answer: unknown;
+          try {
+            const holderPid = await backendPid(holder);
+            await holder.query("begin");
+            const locked =
+              lock === "membership"
+                ? await holder.query(
+                    "select 1 from authz.memberships where tenant_id = $1 and user_id = $2 for update",
+                    [tenant, user],
+                  )
+                : await holder.query(
+                    "select 1 from public.parties where id = $1 for update",
+                    [party],
+                  );
+            expect(locked.rowCount).toBe(1);
+            const starter = await startCaller(user, tenant);
+            const call = starter.call();
+            pending = call;
+            answer = await settlesWithoutWaiting(
+              admin,
+              call,
+              starter.pid,
+              holderPid,
+            );
+          } finally {
+            await holder.query("rollback").catch(() => undefined);
+            await holder.end().catch(() => undefined);
+            await pending?.catch(() => undefined);
+          }
+          expect(answer).toEqual({ status: "received" });
+          expect(await openClaims(admin, tenant)).toBe(0);
+          expect(await outcomes(admin, tenant, user)).toEqual([
+            "claim_already_open",
+          ]);
+        }),
+    );
 
     it("(Note 4) while the token step holds the login's open claim, a new start answers received at once, records claim_already_open and leaves that claim open (at the base the start waited on the claim's row)", () =>
       withMatchedDonor(async ({ admin, tenant, user }) => {

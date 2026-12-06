@@ -876,6 +876,85 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    it.each(["claim", "repeat decision"])(
+      "checks the %s deadline after an address writer releases its lock",
+      (kind) =>
+        committedRace(ready, async (s, writer, caller) => {
+          const tenant = s.w.A.tenant;
+          const key = randomUUID();
+          const writerPid = await pidOf(writer);
+          const callerPid = await pidOf(caller);
+          if (kind === "repeat decision") {
+            await db.query(
+              `insert into public.signed_in_repeat_checks
+               (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
+             values ($1,encode(sha256(convert_to($2,'UTF8')),'hex'),$3,repeat('0',64),'check_unavailable',clock_timestamp(),clock_timestamp()+interval '5 minutes')`,
+              [tenant, key, s.g.user],
+            );
+          }
+          await writer.query("begin");
+          await writer.query(
+            "select pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext($1))",
+            [tenant + ":" + s.g.email],
+          );
+          if (kind === "claim") await caller.query("begin");
+          // Neither fixture can grant access: the login differs or the terms differ.
+          const result =
+            kind === "claim"
+              ? redemption(caller, { ...s, claimant: s.g.user })
+              : stepIn(caller, { fund: s.w.A.fund }, "checked_begin", {
+                  giver: s.g,
+                  key,
+                  lines: lines(s.w),
+                  repeatCheck: "confirmed_unchecked",
+                });
+          try {
+            const state = await waitsOrSettles(
+              db,
+              result,
+              callerPid,
+              writerPid,
+            );
+            if (kind === "claim") {
+              expect(
+                (
+                  await writer.query(
+                    "update public.account_claim_requests set token_expires_at=clock_timestamp() where tenant_id=$1 and requested_by=$2 and status='pending'",
+                    [tenant, s.claimant],
+                  )
+                ).rowCount,
+              ).toBe(1);
+            } else if (state === "waiting") {
+              expect(
+                (
+                  await writer.query(
+                    "update public.signed_in_repeat_checks set expires_at=clock_timestamp() where tenant_id=$1 and actor_user_id=$2",
+                    [tenant, s.g.user],
+                  )
+                ).rowCount,
+              ).toBe(1);
+            }
+            await writer.query("commit");
+            expect(state).toBe("waiting");
+            if (kind === "claim") {
+              expect(await result).toEqual({ status: "refused" });
+              await caller.query("commit");
+              expect(
+                (await outcome({ ...s, claimant: s.g.user })).refused,
+              ).toEqual(["expired"]);
+            } else {
+              expect(await result).toMatchObject({
+                ok: false,
+                message: "repeat_check_expired",
+              });
+            }
+          } finally {
+            await writer.query("rollback");
+            await result.catch(() => undefined);
+          }
+        }),
+    );
+
     it("the claim first: it holds the address while it refuses, the gift's settlement waits for it, and the gift lands on the address's record, which no login holds", () =>
       committedRace(scene, async (s, s1, s2) => {
         await s2.query("begin");

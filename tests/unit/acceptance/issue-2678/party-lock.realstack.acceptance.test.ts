@@ -389,41 +389,49 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("(b, fix round F4 of 2859) a login already linked to another Party is refused as before, caller_already_linked, nothing linked, and the pair is offered to staff once: that Party's sole donor and the claimed donor (red: no candidate)", () =>
-      inWorld(async (w) => {
-        const { user, mail } = await w.login();
-        const linked = await w.party("Linked");
-        const own = await w.donor(linked);
-        await w.link(user, linked);
-        const claimed = await w.party("Claimable");
-        const donor = await w.donor(claimed, { email: mail });
-        const t = await w.claim(user, donor, mail);
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const claim = await session(user, w.tenant);
-          try {
-            expect(await redeem(claim, w.tenant, t)).toEqual({
-              status: "refused",
-            });
-            await claim.query("commit");
-          } finally {
-            await finish(claim);
+    it.each([false, true])(
+      "a claim by a login linked to another party is refused and preserves one candidate (reverse candidate already open: %s)",
+      (reverse) =>
+        inWorld(async (w) => {
+          const { user, mail } = await w.login();
+          const linked = await w.party("Linked");
+          const own = await w.donor(linked);
+          await w.link(user, linked);
+          const claimed = await w.party("Claimable");
+          const donor = await w.donor(claimed, { email: mail });
+          if (reverse)
+            await w.admin.query(
+              "insert into public.donor_merge_candidates (tenant_id,existing_donor_id,incoming_donor_id,confidence) values ($1,$2,$3,'possible')",
+              [w.tenant, donor, own],
+            );
+          const t = await w.claim(user, donor, mail);
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const claim = await session(user, w.tenant);
+            try {
+              expect(await redeem(claim, w.tenant, t)).toEqual({
+                status: "refused",
+              });
+              await claim.query("commit");
+            } finally {
+              await finish(claim);
+            }
           }
-        }
-        const after = await state(w, user);
-        expect(after.links).toEqual([{ party_id: linked }]);
-        expect(after.refusals).toEqual([
-          { reason: "caller_already_linked" },
-          { reason: "caller_already_linked" },
-        ]);
-        expect(after.candidates).toEqual([
-          {
-            existing_donor_id: own,
-            incoming_donor_id: donor,
-            confidence: "possible",
-            status: "open",
-          },
-        ]);
-      }));
+          const after = await state(w, user);
+          expect(after.links).toEqual([{ party_id: linked }]);
+          expect(after.refusals).toEqual([
+            { reason: "caller_already_linked" },
+            { reason: "caller_already_linked" },
+          ]);
+          expect(after.candidates).toEqual([
+            {
+              existing_donor_id: reverse ? donor : own,
+              incoming_donor_id: reverse ? own : donor,
+              confidence: "possible",
+              status: "open",
+            },
+          ]);
+        }),
+    );
 
     it("(b, fix round F4 of 2859) a login linked to the claimed donor's own Party is refused and offers nothing to staff (guard)", () =>
       inWorld(async (w) => {

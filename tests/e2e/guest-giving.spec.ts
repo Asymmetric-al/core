@@ -1584,7 +1584,25 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/account/claim",
       );
-      await page.getByRole("button", { name: "Email me a link" }).click();
+      const gate = Promise.withResolvers<void>();
+      await page.route(
+        "**/api/account/claim",
+        async (route) => {
+          await gate.promise;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      const submit = page.getByRole("button", { name: "Email me a link" });
+      await submit.click();
+      try {
+        await expect(
+          page.getByRole("status").filter({ hasText: "Sending your request" }),
+        ).toBeVisible();
+        await expect(submit).toBeDisabled();
+      } finally {
+        gate.resolve();
+      }
       expect((await asked).status()).toBe(200);
       await expect(
         page.getByRole("status").filter({ hasText: "Request received." }),
