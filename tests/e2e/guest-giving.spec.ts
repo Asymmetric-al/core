@@ -1263,7 +1263,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
               : {
                   repeatCheck: {
                     state: "paid",
-                    priorAmountCents: cents,
+                    priorAmountCents: 3150,
                     minutesAgo: 3,
                     amountCents: cents,
                   },
@@ -1287,7 +1287,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       await expect(panel).toBeVisible();
       await expect(panel).toBeFocused();
       await expect(panel).toContainText(
-        /We received a \$33(\.00)? gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
+        /We received a \$31\.50 gift to .+ about 3 minutes ago\. This page hasn't taken another payment\./,
       );
       await expect(give).toBeDisabled();
       await page.keyboard.press("Escape");
@@ -1301,7 +1301,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       await expect(panel).toBeVisible();
       await waitForChallenge(page);
       await panel
-        .getByRole("button", { name: /^Give \$[\d.,]+ again$/ })
+        .getByRole("button", { name: /^Give \$33(\.00)? again$/ })
         .click();
       await expect(page.getByText(WORDS.received)).toBeVisible();
       await expect.poll(() => posts.length).toBe(3);
