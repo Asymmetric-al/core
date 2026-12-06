@@ -123,6 +123,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function readyGovernance() {
+      const author = (
+        await db.query("SELECT id FROM public.profiles ORDER BY id LIMIT 1")
+      ).rows[0].id as string;
       await db.query(
         "UPDATE public.eve_model_policies SET status = 'retired' WHERE scope_type = 'platform' AND tenant_id IS NULL AND status = 'active'",
       );
@@ -131,13 +134,13 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `INSERT INTO public.eve_model_policies (
                scope_type, version, status, policy, policy_hash, eval_status,
-               eval_summary, evaluated_at, activated_at)
+               eval_summary, evaluated_at, activated_at, created_by_profile_id)
              VALUES ('platform',
                (SELECT COALESCE(max(version), 0) + 1 FROM public.eve_model_policies
                  WHERE scope_type = 'platform' AND tenant_id IS NULL),
-               'active', '{}', $1, 'passed', '{"status":"passed","checks":[]}', now(), now())
+               'active', '{}', $1, 'passed', '{"status":"passed","checks":[]}', now(), now(), $2)
              RETURNING version`,
-            [POLICY_HASH],
+            [POLICY_HASH, author],
           )
         ).rows[0].version,
       );
@@ -318,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
              debug_metadata, redaction_version)
-           VALUES ($1, $2::text, $2, 'super_admin', 'admin', 'authenticated_admin', $2::text,
+           VALUES ($1, $2::uuid::text, $2::uuid, 'super_admin', 'admin', 'authenticated_admin', $2::uuid::text,
              'eve-final-launch-v1', 'ready', 'launch.activated', 'launch_manifest:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture activation.', '{}', 'eve-audit-v1')
            RETURNING id`,
@@ -377,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
              debug_metadata, redaction_version)
-           VALUES ($1, $2::text, $2, 'admin', 'admin', 'authenticated_admin', $2::text,
+           VALUES ($1, $2::uuid::text, $2::uuid, 'admin', 'admin', 'authenticated_admin', $2::uuid::text,
              'eve-final-launch-v1', 'ready', 'launch.manifest_created', 'launch-target:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture manifest.', '{}', 'eve-audit-v1')
            RETURNING id`,
@@ -1217,6 +1220,7 @@ describe.skipIf(!ADMIN_URL)(
           "public.expire_eve_launch_manifests(integer)",
           "public.has_eve_launch_permission(uuid, uuid, text)",
           "public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)",
+          "public.create_eve_budget_emergency_override(text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)",
         ])
           expect(await present(gone), gone).toBe(false);
         for (const kept of [

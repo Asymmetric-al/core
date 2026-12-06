@@ -160,13 +160,15 @@ describe("Eve approval and budget controls", () => {
   it("fails a permissioned mutation closed when its dedicated grant is absent", async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: null,
-      error: { message: "eve_budget_override_permission_required" },
+      error: {
+        code: "42501",
+        message: "eve_budget_override_permission_required",
+      },
     });
     const { createEveBudgetEmergencyOverride } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
     await expect(
       createEveBudgetEmergencyOverride({
-        auth,
         overrideId: OVERRIDE_ID,
         scopeType: "expensive_feature",
         scopeId: "policy-tracer",
@@ -176,7 +178,7 @@ describe("Eve approval and budget controls", () => {
         additionalOutputTokens: 0,
         expiresAt: new Date(Date.now() + 3600000).toISOString(),
         reason: "Critical tracer proof",
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        sessionClient: { rpc } as unknown as RequestSessionClient,
       }),
     ).rejects.toMatchObject({ status: 403 });
   });

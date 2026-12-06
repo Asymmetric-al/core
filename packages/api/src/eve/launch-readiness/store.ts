@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import { evaluateEveLaunchReadiness } from "./evaluator";
+import { launchRefusal } from "./launch-error";
 import { eveLaunchManifestDocumentSchema } from "./schema";
+import { commandClient } from "../../posts/command-client";
 
 import type {
   EveActiveModelPolicyBinding,
@@ -14,6 +16,7 @@ import type {
   EveLaunchReview,
   EveLaunchTarget,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const reviewRowSchema = z.object({
@@ -180,36 +183,21 @@ export async function hasEveLaunchPermission(input: {
 }
 
 export async function createEveLaunchManifestRecord(input: {
-  actorId: string;
-  actorRole: string;
-  auditId: string;
   contentHash: string;
   document: EveLaunchManifestRecord["document"];
   evaluation: EveLaunchReadinessEvaluation;
-  initiatorId: string;
-  initiatorType: string;
-  profileId: string;
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
+  sessionClient: RequestSessionClient;
 }): Promise<EveLaunchManifestRecord> {
-  const id = crypto.randomUUID();
-  const { data, error } = await input.supabaseAdmin.rpc(
+  const { data, error } = await commandClient(input.sessionClient).rpc(
     "create_eve_launch_manifest",
     {
-      p_actor_id: input.actorId,
-      p_actor_profile_id: input.profileId,
-      p_actor_role: input.actorRole,
-      p_audit_id: input.auditId,
       p_content_hash: input.contentHash,
       p_document: input.document,
       p_evaluation: input.evaluation,
-      p_initiator_id: input.initiatorId,
-      p_initiator_type: input.initiatorType,
-      p_manifest_id: id,
-      p_tenant_id: input.tenantId,
+      p_manifest_id: crypto.randomUUID(),
     },
   );
-  if (error) throw new Error(error.message);
+  if (error) launchRefusal(error);
   return toManifest({ reviews: [], row: data });
 }
 
@@ -303,12 +291,43 @@ export async function loadEveLaunchAdminView(input: {
   };
 }
 
+const dueCanarySchema = z.array(
+  z.object({ id: z.string().uuid(), tenant_id: z.string().uuid() }),
+);
+
+const canaryExpirySchema = z.union([
+  z.object({
+    launch_id: z.string().uuid(),
+    outcome: z.literal("unknown_anchor"),
+  }),
+  z.object({
+    expired: z.boolean(),
+    launch_id: z.string().uuid(),
+    tenant_id: z.string().uuid(),
+  }),
+]);
+
 export async function expireEveLaunchCanaries(input: {
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<number> {
-  const { data, error } = await input.supabaseAdmin.rpc(
-    "expire_eve_launch_canaries",
-  );
-  if (error) throw new Error(error.message);
-  return typeof data === "number" ? data : 0;
+  const client = commandClient(input.supabaseAdmin);
+  const listed = await client.rpc("due_eve_launch_canaries", {
+    p_limit: 100,
+  });
+  if (listed.error) throw new Error(listed.error.message);
+  let expired = 0;
+  for (const launch of dueCanarySchema.parse(listed.data ?? [])) {
+    const { data, error } = await client.rpc("expire_eve_launch_canary", {
+      p_launch_id: launch.id,
+    });
+    if (error) throw new Error(error.message);
+    const answer = canaryExpirySchema.parse(data);
+    if ("outcome" in answer) continue;
+    if (answer.tenant_id !== launch.tenant_id || answer.launch_id !== launch.id)
+      throw new Error(
+        "The launch watchdog was answered for another organization than the launch it listed.",
+      );
+    if (answer.expired) expired += 1;
+  }
+  return expired;
 }

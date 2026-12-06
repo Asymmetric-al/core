@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-2681 Eve human commands C: the launch, release-stop and budget emergency commands read the global governance and policy state, the budget row and the policy grants, and stop release, through these postgres-owned definers, not the global tables."
+  ],
+  "entries": [
+    "private.eve_governance_policy_status() EXECUTE",
+    "private.eve_operational_budget_id(text,text) EXECUTE",
+    "private.eve_policy_permission_held(uuid,uuid,text) EXECUTE",
+    "private.eve_release_stop(uuid,text,bigint,text,text,uuid,text,uuid) EXECUTE"
+  ]
+}

@@ -18,3 +18,10 @@ an empty search path and qualified names. The migration revokes `PUBLIC`,
 `anon`, `authenticated` and `service_role` by name before granting EXECUTE to
 `service_role` alone, as the two functions they stand beside allow. No table
 grant changes.
+
+While emergency off is on, `public.apply_eve_model_budget_override` writes
+no grant and does not store the grant's identity: it records one audit row
+with the outcome `blocked` and answers `NULL`. A repeat of the same identity
+after emergency off is cleared is therefore a first call, not a replay.
+`20270101010000_eve_launch_commands.sql` (AL-2681) keeps this and adds a lock
+on the identity before the first lookup.
