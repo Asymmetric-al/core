@@ -466,6 +466,11 @@ describe.skipIf(!ADMIN_URL)(
               ? a.gift
               : null,
           submission_key: stableKeys[purpose] ?? purpose + "/" + randomUUID(),
+          follow_up: [
+            "receipt",
+            "updated_receipt",
+            "auth_address_changed",
+          ].includes(purpose),
         };
         await expect(
           call("mail_delivery_open_anchored", [
