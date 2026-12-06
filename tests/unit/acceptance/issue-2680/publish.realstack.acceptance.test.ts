@@ -3643,11 +3643,6 @@ describe.skipIf(!ADMIN_URL)(
       );
       const fnDef = fnDefRow!.def;
       expect(fnDef).not.toMatch(/with\s+recursive/i);
-      const refDefRow = await scalar<string>(
-        "select pg_get_functiondef('private.site_release_reference_workers(uuid,uuid)'::regprocedure) as def",
-      );
-      const refDef = refDefRow!.def;
-
       const trigDefRow = await scalar<string>(
         `select pg_get_triggerdef(oid) as def
            from pg_trigger
@@ -3847,8 +3842,8 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_workers");
         const fnNoWorkers = fnDef.replace(
-          "OR (p_include_structural AND l.refs && v_workers)",
-          "",
+          "p_include_structural AND w.worker_id = ANY(v_workers)",
+          "FALSE",
         );
         expect(fnNoWorkers).not.toBe(fnDef);
         await tx.query(fnNoWorkers);
@@ -3861,7 +3856,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await tx.query("savepoint m_body_screened");
         const fnNoScreened = fnDef.replace(
-          "private.screen_publish_withheld_names(p_tenant_id, l.page_path, l.body, NULL)",
+          "private.withheld_folded_names_for_parties(p_tenant_id, NULL)",
           "'{}'::TEXT[]",
         );
         expect(fnNoScreened).not.toBe(fnDef);
@@ -3873,19 +3868,19 @@ describe.skipIf(!ADMIN_URL)(
         expect(await headStatus(textDoc)).toBe("live");
         await tx.query("rollback to savepoint m_body_screened");
 
-        await tx.query("savepoint m_body_recursive");
-        const fnNoRecursive = refDef.replace(
-          "SELECT u.w FROM targets CROSS JOIN LATERAL pg_catalog.unnest(targets.worker_ids) AS u(w)",
-          "SELECT NULL::UUID",
+        await tx.query("savepoint m_link_target");
+        const fnNoTarget = fnDef.replace(
+          "SELECT head_id, ministry_assignment_id FROM targets WHERE ministry_assignment_id IS NOT NULL",
+          "SELECT head_id, ministry_assignment_id FROM targets WHERE FALSE",
         );
-        expect(fnNoRecursive).not.toBe(refDef);
-        await tx.query(fnNoRecursive);
+        expect(fnNoTarget).not.toBe(fnDef);
+        await tx.query(fnNoTarget);
         await tx.query(
           "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
           [id.TA, partyId],
         );
         expect(await headStatus(linkDoc)).toBe("live");
-        await tx.query("rollback to savepoint m_body_recursive");
+        await tx.query("rollback to savepoint m_link_target");
 
         expect(trigDef).toContain("parties_withdraw_site_releases");
         await tx.query("rollback");
