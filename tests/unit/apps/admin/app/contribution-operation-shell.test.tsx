@@ -12,6 +12,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fullContributionDetail } from "./contribution-detail-fixture";
+import {
+  contributionsListPage,
+  makeMobileContribution,
+} from "./contribution-mobile-fixture";
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
@@ -69,6 +74,7 @@ const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
 function makeDetail(overrides: Partial<Record<string, unknown>> = {}) {
   return {
+    ...fullContributionDetail(DONATION_ID),
     id: DONATION_ID,
     shared: {
       donationId: DONATION_ID,
@@ -160,7 +166,7 @@ function makeRefundableDetail(
       ...detail.shared,
       donationId,
       amountCents: overrides.effectiveAmountCents ?? detail.shared.amountCents,
-      refundState: "partially_refunded",
+      refundState: "partial_refund",
       refundedAmountCents: 5_000,
     },
     corrections: overrides.corrections ?? [],
@@ -220,6 +226,7 @@ function makeStalePostingDetail(input: {
       },
     ],
     crm: {
+      ...detail.crm,
       parent: {
         status: input.failedScopes.some((scope) => scope.scope === "parent")
           ? "failed"
@@ -317,7 +324,7 @@ function fetchMockForShell(
     }
     return {
       ok: true,
-      json: async () => ({ contribution: detail }),
+      json: async () => ({ contribution: detail, requestId: "req-shell" }),
     };
   });
 }
@@ -326,7 +333,7 @@ let fetchDescriptor: PropertyDescriptor | undefined;
 
 function HubAmountProbe() {
   const contributionsQuery = useAdminContributions();
-  const amountCents = contributionsQuery.data?.[0]?.amountCents;
+  const amountCents = contributionsQuery.data?.[0]?.shared.amountCents;
 
   return <p>Hub amount: {amountCents ?? "loading"}</p>;
 }
@@ -648,7 +655,7 @@ describe("ContributionOperationShell", () => {
         }
         return {
           ok: true,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({ contribution: detail, requestId: "req-shell" }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {
@@ -1214,7 +1221,13 @@ describe("ContributionOperationShell", () => {
           json: async () => ({ error: "The operation failed upstream." }),
         };
       }
-      return { ok: true, json: async () => ({ contribution: makeDetail() }) };
+      return {
+        ok: true,
+        json: async () => ({
+          contribution: makeDetail(),
+          requestId: "req-shell",
+        }),
+      };
     });
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
@@ -1303,6 +1316,7 @@ describe("ContributionOperationShell", () => {
           json: async () => ({
             contribution:
               detailFetchCount === 1 ? initialDetail : refreshedDetail,
+            requestId: "req-shell",
           }),
         };
       });
@@ -1415,7 +1429,7 @@ describe("ContributionOperationShell", () => {
         }
         return {
           ok: true,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({ contribution: detail, requestId: "req-shell" }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {
@@ -1484,16 +1498,14 @@ describe("ContributionOperationShell", () => {
           "/api/admin/contributions"
         ) {
           hubFetchCount += 1;
+          const amountCents = hubFetchCount === 1 ? 25_000 : 20_000;
+          const row = makeMobileContribution({ id: donationId });
           return {
             ok: true,
-            json: async () => ({
-              rows: [
-                {
-                  id: donationId,
-                  amountCents: hubFetchCount === 1 ? 25_000 : 20_000,
-                },
-              ],
-            }),
+            json: async () =>
+              contributionsListPage([
+                { ...row, shared: { ...row.shared, amountCents } },
+              ]),
           };
         }
         if (url.includes("/actions")) {
@@ -1512,7 +1524,7 @@ describe("ContributionOperationShell", () => {
         }
         return {
           ok: true,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({ contribution: detail, requestId: "req-shell" }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {
@@ -2084,7 +2096,10 @@ describe("ContributionOperationShell", () => {
       if (url.includes("/actions")) {
         return new Promise(() => {});
       }
-      return { ok: true, json: async () => ({ contribution: detail }) };
+      return {
+        ok: true,
+        json: async () => ({ contribution: detail, requestId: "req-shell" }),
+      };
     });
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
@@ -2945,7 +2960,13 @@ describe("ContributionOperationShell", () => {
               init,
             };
           }
-          return { ok: true, json: async () => ({ contribution: detail }) };
+          return {
+            ok: true,
+            json: async () => ({
+              contribution: detail,
+              requestId: "req-shell",
+            }),
+          };
         });
     }
 

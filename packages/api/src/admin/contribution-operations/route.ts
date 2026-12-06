@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
+import { type ContributionDetailAnswer } from "./answers";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import {
   correctionReplacesReceipt,
@@ -195,7 +196,10 @@ export const GET = withPlatformOperation(
         receiptDelivery,
       };
 
-      return NextResponse.json({ contribution, requestId });
+      return NextResponse.json({
+        contribution,
+        requestId,
+      } satisfies ContributionDetailAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

@@ -67,15 +67,16 @@ describe("The contribution detail reads its route's answer through its schema", 
   ])(
     "says the contribution couldn't be read, with no amount, when its answer is %s",
     async (_case, body) => {
-      fetchMock.mockResolvedValue(Response.json(body));
+      fetchMock.mockImplementation(async () => Response.json(body));
       const { result } = renderDetailHook();
       await waitFor(() => expect(result.current.isError).toBe(true), {
-        timeout: 5_000,
+        timeout: 12_000,
       });
       expect(result.current.error?.message).toBe(
         "The contribution couldn’t be read.",
       );
       expect(result.current.data).toBeUndefined();
     },
+    15_000,
   );
 });

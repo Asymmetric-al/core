@@ -321,6 +321,7 @@ function buildServerDetail(donationId: string) {
  */
 function contributionDetailPayloadFor(donationId: string) {
   return {
+    requestId: "req-crm",
     contribution: projectContributionDetailForViewer(
       buildServerDetail(donationId),
       VIEWER_CAPABILITIES,

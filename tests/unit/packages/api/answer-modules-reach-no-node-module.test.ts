@@ -186,6 +186,10 @@ describe("the answer modules the apps import reach no Node module", () => {
     expect(answers).toContain("@asym/api/admin/payment-accounts/answer");
     expect(answers).toContain("@asym/api/email/resend-answers");
     expect(answers).toContain("@asym/api/pdf-templates/answers");
+    expect(answers).toContain("@asym/api/admin/contributions/answers");
+    expect(answers).toContain(
+      "@asym/api/admin/contribution-operations/answers",
+    );
   });
 
   it.each(answers)(

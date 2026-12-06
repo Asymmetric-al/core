@@ -17,6 +17,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fullContributionDetail } from "./contribution-detail-fixture";
 import { filterSharedContributions } from "../../../../../packages/api/src/admin/contribution-shared";
 
 import type { Contribution } from "../../../../../apps/admin/app/(app)/contributions/types";
@@ -171,7 +172,9 @@ let invalidateContributionOperationQueries: InvalidateContributionOperationQueri
 
 function makeDetailPayload(donationId: string, donorName: string) {
   return {
+    requestId: "req-page",
     contribution: {
+      ...fullContributionDetail(donationId),
       id: donationId,
       revision: "2026-05-26T00:00:00.000Z#0",
       shared: {
@@ -276,8 +279,18 @@ function makeDetailPayload(donationId: string, donorName: string) {
 function makeReceiptActionablePayload(donationId: string, donorName: string) {
   const base = makeDetailPayload(donationId, donorName);
   return {
+    requestId: base.requestId,
     contribution: {
       ...base.contribution,
+      actionAvailability: [
+        {
+          actionType: "resend_receipt" as const,
+          available: true,
+          blockedReason: null,
+          nextStep: null,
+          riskLevel: "low" as const,
+        },
+      ],
       stagedGift: {
         id: "staged_1",
         status: "posted",
@@ -902,7 +915,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
+        requestId: "req-page",
         contribution: {
+          ...fullContributionDetail("00000000-0000-4000-8000-000000000123"),
           id: "00000000-0000-4000-8000-000000000123",
           shared: {
             donationId: "00000000-0000-4000-8000-000000000123",
@@ -916,6 +931,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
               fundName: "General Fund",
               missionaryId: null,
               missionaryName: null,
+              lineCount: 1,
             },
             paymentStatus: "completed",
             receiptStatus: "pending",
@@ -923,6 +939,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             refundState: "none",
             refundedAmountCents: 0,
             correctionState: "none",
+            recurringLinkState: "none",
           },
           donor: {
             id: "donor_1",
@@ -981,6 +998,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             isRecurring: false,
             interval: null,
             pledgeId: null,
+            agreement: null,
+            providerRecurrenceWithoutAgreement: false,
           },
           stagedGift: null,
           crm: {
@@ -1035,7 +1054,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
+        requestId: "req-page",
         contribution: {
+          ...fullContributionDetail("00000000-0000-4000-8000-000000000124"),
           id: "00000000-0000-4000-8000-000000000124",
           shared: {
             donationId: "00000000-0000-4000-8000-000000000124",
@@ -1049,6 +1070,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
               fundName: "General Fund",
               missionaryId: null,
               missionaryName: null,
+              lineCount: 1,
             },
             paymentStatus: "completed",
             receiptStatus: "pending",
@@ -1056,6 +1078,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             refundState: "none",
             refundedAmountCents: 0,
             correctionState: "none",
+            recurringLinkState: "none",
           },
           donor: {
             id: "donor_1",
@@ -1103,7 +1126,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           },
           receipt: { status: "pending", statementStatus: null },
           refund: { status: "none", amount: 0, refundedAt: null },
-          recurring: { isRecurring: false, interval: null, pledgeId: null },
+          recurring: {
+            isRecurring: false,
+            interval: null,
+            pledgeId: null,
+            agreement: null,
+            providerRecurrenceWithoutAgreement: false,
+          },
           stagedGift: null,
           crm: {
             postStatus: null,
@@ -1145,6 +1174,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     mockSearch = `gift=${donationId}`;
     const detailPayload = makeDetailPayload(donationId, "Refund Donor");
     const refundableDetail = {
+      requestId: "req-page",
       contribution: {
         ...detailPayload.contribution,
         revision: "2026-05-26T00:00:00.000Z#0",
@@ -1198,6 +1228,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
+        requestId: "req-page",
         contribution: {
           ...detailPayload.contribution,
           correctionRequests: [
@@ -1269,6 +1300,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     mockSearch = `gift=${donationId}`;
     const detailPayload = makeDetailPayload(donationId, "Blocked Refund Donor");
     const blockedDetail = {
+      requestId: "req-page",
       contribution: {
         ...detailPayload.contribution,
         revision: "2026-05-26T00:00:00.000Z#0",
@@ -1333,6 +1365,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     mockSearch = `gift=${donationId}`;
     const baseDetail = makeDetailPayload(donationId, "Scoped Retry Donor");
     const detailPayload = {
+      requestId: "req-page",
       contribution: {
         ...baseDetail.contribution,
         stagedGift: {
