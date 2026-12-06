@@ -57,10 +57,12 @@ const onboardingIntent = z.object({
 export const paymentOnboardingAnswerSchema = z.object({
   intent: onboardingIntent,
   providerAccountId: z.string(),
-  onboardingUrl: z.url({
-    protocol: /^https$/,
-    hostname: /^(?:accounts|connect)\.stripe\.com$/,
-  }),
+  onboardingUrl: z
+    .url({
+      protocol: /^https$/,
+      hostname: /^(?:accounts|connect)\.stripe\.com$/,
+    })
+    .refine((address) => URL.canParse(address) && new URL(address).port === ""),
   expiresAt: z.string(),
   requestId: z.string(),
 });

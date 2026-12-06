@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -641,6 +642,39 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       await screen.findByRole("button", { name: "Connect Resend" }),
     ).toBeTruthy();
     expect(calls.filter((call) => call === READ)).toHaveLength(3);
+  });
+
+  it("keeps a disconnect unconfirmed when a read that succeeds arrives after a newer one that failed, since the screen shows the newer", async () => {
+    const older = heldRead();
+    const calls = serve({
+      [READ]: [
+        async () => answerOf(connectedState),
+        async () => answerOf({ error: "Read unavailable" }, 500),
+        () => older.promise,
+        async () => answerOf({ error: "Still unavailable" }, 500),
+      ],
+      "DELETE /api/email/connect": [async () => cutOff('{"success":true,')],
+    });
+    render(<ResendSettingsPage />);
+    const dialog = await disconnect();
+    await waitFor(() =>
+      expect(calls.filter((call) => call === READ)).toHaveLength(2),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+    await waitFor(() =>
+      expect(calls.filter((call) => call === READ)).toHaveLength(3),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    expect(await screen.findByText("Still unavailable")).toBeTruthy();
+
+    await act(async () => {
+      older.answer(answerOf(disconnectedState));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(screen.getByText(UNKNOWN_DISCONNECT)).toBeTruthy();
+    expect(screen.getByText("Still unavailable")).toBeTruthy();
   });
 });
 

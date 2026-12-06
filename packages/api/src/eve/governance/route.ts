@@ -17,7 +17,7 @@ export const GET = withPlatformOperation(
       // (AL-2675 WP2c, review WC1). A read across tenants belongs to the
       // operator area or to support access, not to this route.
       const [governance, auditHistory] = await Promise.all([
-        loadEveGovernanceAdminView({ supabaseAdmin }),
+        loadEveGovernanceAdminView({ supabaseAdmin, tenantId: auth.tenantId }),
         loadRecentEveAuditEvents({
           auth,
           supabaseAdmin,
@@ -43,7 +43,10 @@ export const GET = withPlatformOperation(
 export const POST = withPlatformOperation(
   async ({ auth, supabaseAdmin, requestId }) => {
     try {
-      const governance = await loadEveGovernanceAdminView({ supabaseAdmin });
+      const governance = await loadEveGovernanceAdminView({
+        supabaseAdmin,
+        tenantId: auth.tenantId,
+      });
       const auditEvent = await traceEveControlDecision({
         supabaseAdmin,
         identity: createAdminEveAuditIdentity(auth),
@@ -97,7 +100,7 @@ export const PATCH = withPlatformOperation(
       // The switch is global; the history returned is the caller's own
       // tenant's, as on GET (review WC1).
       const [governance, auditHistory] = await Promise.all([
-        loadEveGovernanceAdminView({ supabaseAdmin }),
+        loadEveGovernanceAdminView({ supabaseAdmin, tenantId: auth.tenantId }),
         loadRecentEveAuditEvents({
           auth,
           supabaseAdmin,

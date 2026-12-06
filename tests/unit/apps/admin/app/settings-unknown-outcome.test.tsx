@@ -26,6 +26,30 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 
 import type { ComponentType } from "react";
 
+const documentScope = vi.hoisted(() => ({
+  current: {
+    addressPrefix: "/tenant-a",
+    assignmentId: "user-a-in-tenant-a",
+    tenantId: "tenant-a",
+    userId: "user-a",
+  },
+}));
+
+vi.mock("@asym/database/document-scope", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  getDocumentScope: () => documentScope.current,
+  useDocumentScope: () => documentScope.current,
+}));
+
+function signIn(userId: string, tenantId: string) {
+  documentScope.current = {
+    addressPrefix: `/${tenantId}`,
+    assignmentId: `${userId}-in-${tenantId}`,
+    tenantId,
+    userId,
+  };
+}
+
 const AT = "2026-12-05T00:00:00.000Z";
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
@@ -99,6 +123,7 @@ function unavailable(element: HTMLElement) {
 beforeEach(() => {
   getQueryClient().clear();
   window.localStorage.clear();
+  signIn("user-a", "tenant-a");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => ({
@@ -522,6 +547,35 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
     });
 
+    it.each([
+      ["another login in the same organization", "user-b", "tenant-a"],
+      ["the same login in another organization", "user-a", "tenant-b"],
+    ])(
+      "shows %s no earlier allowance, and its press sends its own contents under a new identity",
+      async (_case, userId, tenantId) => {
+        const sent = grantRoute(
+          path,
+          () => budgetView(0),
+          () => CUT_OFF,
+        );
+        const first = show(EveApprovalBudgetPanel);
+        await pressWhenOffered();
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+        first.unmount();
+
+        signIn(userId, tenantId);
+        show(EveApprovalBudgetPanel);
+        await screen.findByRole("button", { name: GRANT });
+        expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+        await pressWhenOffered();
+
+        await waitFor(() => expect(sent).toHaveLength(2));
+        expect(sent[1]?.overrideId).toMatch(IDENTITY);
+        expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+      },
+    );
+
     it("finds an identity another tab left unresolved, and a press here sends it", async () => {
       const sent = grantRoute(
         path,
@@ -591,6 +645,43 @@ describe("a grant asked for once is applied at most once: until a read shows it 
 
       await waitFor(() => expect(sent).toHaveLength(2));
       expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    it("does not ask for a reason it will not send when the earlier allowance is sent again", async () => {
+      const sent = grantRoute(
+        path,
+        () => policyView([]),
+        () => ({ raw: '{"activePolicy":' }),
+      );
+      const first = show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      first.unmount();
+
+      show(EveModelPolicyPanel);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe(
+        "",
+      );
+      await waitFor(() =>
+        expect(
+          unavailable(
+            screen.getByRole("button", { name: "Review emergency override" }),
+          ),
+        ).toBe(false),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review emergency override" }),
+      );
+
+      expect(screen.queryByText("Enter a reason.")).toBeNull();
+      expect(await screen.findByRole("alertdialog")).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm bounded override" }),
+      );
+      await waitFor(() => expect(sent).toHaveLength(2));
       expect(sent[1]).toEqual(sent[0]);
     });
 
@@ -1065,10 +1156,37 @@ describe("a retention run that ended with failed steps is said as that, with wha
     expect(screen.getByText(UNFINISHED)).toBeTruthy();
   });
 
+  it.each([
+    ["artifacts", "replay artifacts"],
+    ["records", "audit events and run summaries"],
+    ["unowned_records", "records of no organization"],
+    ["notification_records", "notification records"],
+    ["launch_manifests", "launch manifests"],
+  ])(
+    "says a run whose %s step failed did not finish, in that step's words",
+    async (step, words) => {
+      serving(RETENTION, {
+        GET: [{ body: retentionView("active") }],
+        POST: [{ status: 500, body: incompleteRun([step]) }],
+      });
+      show(EveRetentionPanel);
+      fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      expect(
+        screen.getByText(
+          `The retention run did not finish every step: ${words}.`,
+          { exact: false },
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    },
+  );
+
   it("reads a run that names a step the panel does not know as an answer it cannot read", async () => {
     serving(RETENTION, {
       GET: [{ body: retentionView("active") }],
-      POST: [{ status: 500, body: incompleteRun(["launch_manifests"]) }],
+      POST: [{ status: 500, body: incompleteRun(["mail_archive"]) }],
     });
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));

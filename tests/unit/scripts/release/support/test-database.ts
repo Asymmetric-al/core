@@ -2,8 +2,14 @@
 // RELEASE_IT_ADMIN_DATABASE_URL to a superuser connection of a disposable
 // Postgres (CI's service container, or the local shared test server); every
 // database these tests create starts with `wp13r_`.
-import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+
+import { keptAmbientLibpqEnv } from "../../../../../packages/env/src/database-url.mjs";
+import {
+  psqlConnection,
+  requirePsqlHonoursRequireAuth,
+} from "../../../../../scripts/lib/psql.mjs";
 
 export const adminDatabaseUrl =
   process.env.RELEASE_IT_ADMIN_DATABASE_URL?.trim() || "";
@@ -12,10 +18,13 @@ export const adminDatabaseUrl =
 export { IN_MIGRATE_JOB } from "../../../helpers/migrate-jobs";
 
 export function psql(databaseUrl: string, sql: string) {
+  const { connection, env } = psqlConnection(databaseUrl);
+  if (env.PGREQUIREAUTH)
+    requirePsqlHonoursRequireAuth({ env: keptAmbientLibpqEnv(env, []) });
   const result = spawnSync(
     "psql",
-    [databaseUrl, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-    { input: sql, encoding: "utf8", shell: false },
+    [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+    { input: sql, encoding: "utf8", env, shell: false },
   );
   if (result.status !== 0) {
     throw new Error(`psql failed: ${result.stderr}`);

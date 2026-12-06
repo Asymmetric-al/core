@@ -1,8 +1,15 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TeamsPage from "../../../../../apps/admin/app/(app)/settings/teams/page-client";
+import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import {
   QueryClient,
@@ -1123,6 +1130,67 @@ describe("a members write whose outcome is unknown is never offered again until 
       ).toBe(false),
     );
   });
+
+  async function revokeInvitation() {
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", {
+        name: "Revoke invitation for pending@example.org",
+      }),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Mistyped address" },
+    });
+    fireEvent.click(view.getByRole("button", { name: /^revoke invitation$/i }));
+    return view;
+  }
+
+  it.each([
+    {
+      write: "role change",
+      url: "/api/admin/members/role",
+      list: "users" as const,
+      start: changeRole,
+      action: /save role/i,
+    },
+    {
+      write: "invitation revoke",
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+      list: "invitations" as const,
+      start: revokeInvitation,
+      action: /^revoke invitation$/i,
+    },
+  ])(
+    "shows inside the open dialog that the read after an unconfirmed $write failed, and reads again from there",
+    async ({ url, list, start, action }) => {
+      const reads = { users: 0, invitations: 0 };
+      fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+        if (String(path) === url && init?.method === "POST") return cutOff();
+        const read = String(path).startsWith("/api/admin/members/invitations")
+          ? "invitations"
+          : "users";
+        reads[read] += 1;
+        if (read === list && reads[read] === 2) return { ok: false };
+        return read === "users"
+          ? { ok: true, json: async () => ({ users: [sam("finance")] }) }
+          : { ok: true, json: async () => ({ invitations: [pending] }) };
+      });
+      const view = await start();
+      const dialog = await view.findByRole("dialog");
+
+      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Read again" }),
+      );
+
+      await waitFor(() => expect(reads[list]).toBe(3));
+      await waitFor(() =>
+        expect(
+          unavailable(within(dialog).getByRole("button", { name: action })),
+        ).toBe(false),
+      );
+    },
+  );
 
   it("says a role change that threw after it was sent may have been made, never the exception's words or a plain retry", async () => {
     const reads = serving({ url: "/api/admin/members/role", answer: thrown });

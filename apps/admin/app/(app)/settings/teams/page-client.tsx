@@ -100,6 +100,7 @@ import {
 } from "@/features/mission-control/route-answer";
 import {
   NOT_CONFIRMED,
+  READ_FAILED_TOO,
   UnconfirmedWriteAlert,
 } from "@/features/mission-control/unconfirmed-write-alert";
 import {
@@ -112,7 +113,24 @@ const INVITATIONS_QUERY_KEY = ["admin", "member-invitations"] as const;
 
 interface AfterUnknownWrite {
   held: UnconfirmedWrite | undefined;
+  readFailed: boolean;
+  onReadAgain: () => void;
   onUnknown: (error: Error, thing?: string) => void;
+}
+
+function ReadAfterWriteFailed({
+  readFailed,
+  onReadAgain,
+}: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
+  if (!readFailed) return null;
+  return (
+    <>
+      <p>{READ_FAILED_TOO}</p>
+      <Button type="button" variant="outline" size="sm" onClick={onReadAgain}>
+        Read again
+      </Button>
+    </>
+  );
 }
 
 function writeFailure(caught: unknown, fallback: string): Error {
@@ -201,10 +219,14 @@ function MembersDirectory({
   );
   const afterMembersWrite: AfterUnknownWrite = {
     held: peopleReread.write,
+    readFailed: peopleReread.readFailed,
+    onReadAgain: peopleReread.readAgain,
     onUnknown: peopleReread.afterWriteError,
   };
   const afterInvitationsWrite: AfterUnknownWrite = {
     held: invitationsReread.write,
+    readFailed: invitationsReread.readFailed,
+    onReadAgain: invitationsReread.readAgain,
     onUnknown: invitationsReread.afterWriteError,
   };
   const memberHolds = peopleReread.holds;
@@ -695,6 +717,8 @@ function InviteMemberDialog({
   onOpenChange,
   onInvited,
   held,
+  readFailed,
+  onReadAgain,
   onUnknown,
 }: {
   open: boolean;
@@ -856,7 +880,15 @@ function InviteMemberDialog({
           >
             {error || held ? (
               <Alert variant="destructive" role="alert">
-                <AlertDescription>{error ?? held?.message}</AlertDescription>
+                <AlertDescription>
+                  <p>{error ?? held?.message}</p>
+                  {error ? null : (
+                    <ReadAfterWriteFailed
+                      readFailed={readFailed}
+                      onReadAgain={onReadAgain}
+                    />
+                  )}
+                </AlertDescription>
               </Alert>
             ) : null}
 
@@ -965,6 +997,8 @@ function ChangeRoleDialog({
   onClose,
   onChanged,
   held,
+  readFailed,
+  onReadAgain,
   onUnknown,
 }: {
   target: StaffAccount | null;
@@ -1082,6 +1116,12 @@ function ChangeRoleDialog({
             <Alert variant="destructive" role="alert">
               <AlertDescription>
                 <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
                 {staleConflict ? (
                   <Button
                     type="button"
@@ -1169,6 +1209,8 @@ function RevokeMembershipDialog({
   onClose,
   onRevoked,
   held,
+  readFailed,
+  onReadAgain,
   onUnknown,
 }: {
   target: StaffAccount | null;
@@ -1241,7 +1283,15 @@ function RevokeMembershipDialog({
         >
           {error || held ? (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>{error ?? held?.message}</AlertDescription>
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+              </AlertDescription>
             </Alert>
           ) : null}
           <div className="flex flex-col gap-1.5">
@@ -1277,6 +1327,8 @@ function RevokeInvitationDialog({
   onClose,
   onRevoked,
   held,
+  readFailed,
+  onReadAgain,
   onUnknown,
 }: {
   target: PendingInvitation | null;
@@ -1344,7 +1396,15 @@ function RevokeInvitationDialog({
         >
           {error || held ? (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>{error ?? held?.message}</AlertDescription>
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+              </AlertDescription>
             </Alert>
           ) : null}
           <div className="flex flex-col gap-1.5">

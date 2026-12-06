@@ -21,7 +21,8 @@
 -- 2. public.apply_eve_model_budget_override(identity, ...) does the same for
 --    create_eve_model_budget_override. Its grant table holds no
 --    organization, so a repeat is the same organization's only when the
---    first grant's audit record names that organization and person. A
+--    first grant's audit record names that organization (or none, as a
+--    platform operator's grant has none) and that person. A
 --    refused repeat raises eve_model_budget_override_identity_reused. A
 --    first call that the governance state blocks writes the blocked audit
 --    record and answers null, as the old function does.
@@ -31,13 +32,15 @@
 -- Both are SECURITY DEFINER, owned by postgres, with an empty search path
 -- and qualified names. Only service_role executes them, as it does the two
 -- functions they stand beside. Nothing is granted to anon or authenticated,
--- and no table grant changes.
+-- and no table grant changes. After COMMIT the Data API reloads its schema
+-- so that it can call the two new functions at once.
 --
 -- The build before this one calls the two old functions, which stay and are
 -- unchanged until that build is gone; this migration only adds. The build
 -- after it calls the two new ones.
 --
--- Locks: CREATE FUNCTION and the GRANTs write catalog rows only; no table is
+-- Locks: CREATE FUNCTION, ALTER FUNCTION and the GRANTs write catalog rows
+-- only; no table is
 -- locked or read. lock_timeout = '5s' stops a run rather than let it queue.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
@@ -159,6 +162,8 @@ BEGIN
     RETURN p_override_id;
 END;
 $$;
+
+ALTER FUNCTION public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
 
 CREATE FUNCTION public.apply_eve_model_budget_override(
     p_override_id UUID,
@@ -301,7 +306,7 @@ BEGIN
             SELECT 1 FROM public.eve_audit_events AS audit
             WHERE audit.action = 'model_policy.budget_override'
               AND audit.result = 'succeeded'
-              AND audit.tenant_id = p_tenant_id
+              AND audit.tenant_id IS NOT DISTINCT FROM p_tenant_id
               AND audit.actor_profile_id = p_actor_profile_id
               AND audit.target = p_scope_type || ':' || p_scope_id
               AND CASE
@@ -317,9 +322,13 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
+
 REVOKE ALL ON FUNCTION public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) TO service_role;
 
 COMMIT;
+
+SELECT pg_notify('pgrst', 'reload schema');

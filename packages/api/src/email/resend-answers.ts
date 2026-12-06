@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { ResendInboundProof } from "@asym/email/types";
+
 const senderIdentity = z.object({
   id: z.number(),
   nickname: z.string(),
@@ -39,7 +41,17 @@ const warning = z.object({
   helpUrl: z.string().optional(),
 });
 
+const inboundProof = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("unproved"), domain: z.string().nullable() }),
+  z.object({
+    status: z.literal("proved"),
+    domain: z.string(),
+    provedAt: z.string().nullable(),
+  }),
+]) satisfies z.ZodType<ResendInboundProof>;
+
 const validation = {
+  inboundProof: inboundProof.optional(),
   apiKeyHint: z.string().nullable().optional(),
   validatedAt: z.string().optional(),
   senderIdentities: z.array(senderIdentity).optional(),
