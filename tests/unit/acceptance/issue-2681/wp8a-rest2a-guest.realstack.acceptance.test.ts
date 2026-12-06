@@ -239,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
     });
 
-    it("R2: after a first signed-in gift on Core the claim finds the giver's donor, not linked; no link is written and no membership beyond the donor assignment it gave with", () =>
+    it("R2: after a first signed-in gift on Core the claim finds the giver's donor, not linked; no link is written and no membership beyond the donor assignment it gave with (D-18, AL-2678 WP5 claim A fix round: the claim's matcher also names the login whose own worker row does not count as linked)", () =>
       inTx(db, async () => {
         const w = await world();
         const giver = await person(db, w.A, { confirmed: true });
@@ -293,10 +293,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0] as { donor_id: string };
         expect(gift.donor_id).toEqual(expect.any(String));
         const claimRow = (
-          await db.query("SELECT * FROM private.account_claim_donor($1, $2)", [
-            w.A.tenant,
-            giver.email,
-          ])
+          await db.query(
+            "SELECT * FROM private.account_claim_donor($1, $2, $3)",
+            [w.A.tenant, giver.email, giver.user],
+          )
         ).rows;
         expect(claimRow).toHaveLength(1);
         expect(claimRow[0]).toMatchObject({
