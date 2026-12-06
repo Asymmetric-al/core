@@ -192,8 +192,9 @@ function isAllowedSignoutRequest(request: Request) {
     const originHeader = parseOrigin(rawOrigin);
     return (
       originHeader !== null &&
-      (originHeader === expectedOrigin ||
-        isEquivalentLoopbackOrigin(expectedOrigin, originHeader))
+      rawOrigin === originHeader &&
+      (rawOrigin === expectedOrigin ||
+        isEquivalentLoopbackOrigin(expectedOrigin, rawOrigin))
     );
   }
 

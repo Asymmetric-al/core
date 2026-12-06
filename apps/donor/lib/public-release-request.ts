@@ -1,7 +1,7 @@
 import { resolveDonorPath } from "./route-policy";
 
 const DASHBOARD_ASSET_PARTS =
-  "(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$";
+  "(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$";
 
 export const DONOR_ROOT_STATIC_FILES = ["icon.svg", "og-image.png"] as const;
 

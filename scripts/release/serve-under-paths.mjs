@@ -9,7 +9,8 @@ export const APP_BASE_PATHS = Object.freeze({
 
 const DASHBOARD_SKIP_PREFIX = "(?!admin(?:/|$)|missionary(?:/|$))";
 
-export const DASHBOARD_ASSET_SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
+export const DASHBOARD_ASSET_SEGMENT =
+  "[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+";
 
 const DASHBOARD_ORIGIN_ENV = Object.freeze({
   admin: "FRONT_ADMIN_ORIGIN",

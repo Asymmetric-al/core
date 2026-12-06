@@ -79,20 +79,51 @@ function refuseServiceWorker(request: NextRequest): NextResponse | null {
 }
 
 const SAFE_NEXT_PATH =
-  /^\/_next\/(?:(?:[^/.][^/]*|\.[^/.][^/]*|\.\.[^/]+)(?:\/|$))*$/;
+  /^\/(?:admin\/)?_next\/(?:(?:[^/.%][^/%]*|\.[^/.%][^/%]*|\.\.[^/%]+)(?:\/|$))*$/;
+
+const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
+
+function extractRawPathname(url: string | undefined): string | null {
+  if (typeof url !== "string" || !url) return null;
+  const withoutFragment = url.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+  if (withoutQuery.startsWith("/")) return withoutQuery;
+  const schemeEnd = withoutQuery.indexOf("://");
+  if (schemeEnd === -1) return null;
+  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
+}
+
+function rawCandidatePathnames(request: NextRequest): string[] {
+  const candidates = [request.nextUrl.pathname];
+  const fromUrl = extractRawPathname(request.url);
+  if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
+  const meta = Reflect.get(request, REQUEST_META_SYMBOL) as
+    { initURL?: unknown } | undefined;
+  if (typeof meta?.initURL === "string") {
+    const fromInit = extractRawPathname(meta.initURL);
+    if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
+  }
+  return candidates;
+}
 
 function refuseNextTraversal(request: NextRequest): NextResponse | null {
-  const { pathname } = request.nextUrl;
-  if (!pathname.startsWith("/_next/") || SAFE_NEXT_PATH.test(pathname)) {
-    return null;
+  for (const pathname of rawCandidatePathnames(request)) {
+    if (
+      (pathname.startsWith("/_next/") ||
+        pathname.startsWith("/admin/_next/")) &&
+      !SAFE_NEXT_PATH.test(pathname)
+    ) {
+      return new NextResponse(null, {
+        status: 404,
+        headers: {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
   }
-  return new NextResponse(null, {
-    status: 404,
-    headers: {
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
+  return null;
 }
 
 export async function proxy(request: NextRequest) {
@@ -159,7 +190,7 @@ export const config = {
     //   (`/favicon.ico`, `/robots.txt`, `/x.json`): no page route has a
     //   dynamic segment at the root.
     // None of them renders a layout or reads a header the proxy sets.
-    "/((?!_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
     {
       source: "/:path*",
       has: [{ type: "header", key: "service-worker" }],
