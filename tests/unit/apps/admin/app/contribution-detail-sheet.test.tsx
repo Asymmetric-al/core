@@ -858,6 +858,47 @@ describe("ContributionDetailSheet pending action focus", () => {
     },
   );
 
+  it("keeps current corrected email and PDF available on a re-completed legacy gift", async () => {
+    const send = vi.fn(),
+      pdf = vi.fn();
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged",
+      receiptSent: false,
+    };
+    const view = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={send}
+        onPrepareLegacyPdf={pdf}
+        receiptFileVisible
+        legacyReceipt={{
+          adjustmentId: "current",
+          snapshotId: null,
+          emailAllowed: true,
+        }}
+        receiptAttempt={{ id: "earlier", status: "failed" }}
+      />,
+    );
+    fireEvent.click(
+      view.getByRole("button", { name: "Download current receipt PDF" }),
+    );
+    expect(pdf).toHaveBeenCalledWith("staged", contribution.id, "current");
+    fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
+    fireEvent.click(
+      within(await view.findByRole("alertdialog")).getByRole("button", {
+        name: "Resend receipt",
+      }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      "staged",
+      contribution.id,
+      "earlier",
+      "current",
+    );
+  });
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
