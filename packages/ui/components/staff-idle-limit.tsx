@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { Alert, AlertDescription, AlertTitle } from "./shadcn/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -179,6 +180,7 @@ export function StaffIdleLimit({
     message: string;
   } | null>(null);
   const shown = warning ?? signOutFailed?.warning ?? null;
+  const [ended, setEnded] = useState(false);
 
   useEffect(() => {
     warningOpen.current = shown !== null;
@@ -315,6 +317,9 @@ export function StaffIdleLimit({
       const at = serverNow(anchor.current);
       setNow(at);
       if (at >= deadline) {
+        setWarning(null);
+        setSignOutFailed(null);
+        setEnded(true);
         reloadDocument();
         return;
       }
@@ -396,49 +401,64 @@ export function StaffIdleLimit({
   const left = warning ? minutesLeft(warning.endsAt, now) : 0;
   const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
   return (
-    <AlertDialog
-      open={shown !== null}
-      onOpenChange={(open) => {
-        if (!open) keep();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {shown?.kind === "absolute"
-              ? "Your session ends soon"
-              : "Are you still there?"}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {warning
-              ? warning.kind === "absolute"
-                ? `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
-                : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`
-              : null}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {warning ? (
-          <p
-            className="text-sm font-medium text-foreground"
-            data-testid="staff-idle-limit-countdown"
-          >
-            {left === 1 ? "1 minute left" : `${left} minutes left`}
-          </p>
-        ) : null}
-        {signOutFailed ? (
-          <p className="text-sm text-destructive" role="alert">
-            {signOutFailed.message}
-          </p>
-        ) : null}
-        <AlertDialogFooter>
-          <Button variant="outline" onClick={() => void signOut()}>
-            Sign out
-          </Button>
-          <AlertDialogAction>
-            {shown?.kind === "absolute" ? "Continue" : "Stay signed in"}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      {ended ? (
+        <div className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md">
+          <Alert variant="destructive">
+            <AlertTitle>Your session has ended</AlertTitle>
+            <AlertDescription>
+              <p>Copy anything you want to keep, then sign in again.</p>
+              <Button size="sm" onClick={() => reloadDocument()}>
+                Sign in again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
+      <AlertDialog
+        open={shown !== null}
+        onOpenChange={(open) => {
+          if (!open) keep();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {shown?.kind === "absolute"
+                ? "Your session ends soon"
+                : "Are you still there?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {warning
+                ? warning.kind === "absolute"
+                  ? `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
+                  : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {warning ? (
+            <p
+              className="text-sm font-medium text-foreground"
+              data-testid="staff-idle-limit-countdown"
+            >
+              {left === 1 ? "1 minute left" : `${left} minutes left`}
+            </p>
+          ) : null}
+          {signOutFailed ? (
+            <p className="text-sm text-destructive" role="alert">
+              {signOutFailed.message}
+            </p>
+          ) : null}
+          <AlertDialogFooter>
+            <Button variant="outline" onClick={() => void signOut()}>
+              Sign out
+            </Button>
+            <AlertDialogAction>
+              {shown?.kind === "absolute" ? "Continue" : "Stay signed in"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
