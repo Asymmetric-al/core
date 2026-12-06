@@ -156,13 +156,55 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         A.account,
       );
       await db.query("set local enable_seqscan=off");
-      const plan = (
-        await db.query(
-          "explain (format json) select id from public.donation_saga_outbox where tenant_id=$1 and kind='provider_request' and status in ('parked','dead_letter') and (created_at,id)<(now(),$2::uuid) order by created_at desc,id desc limit 51",
-          [A.tenant, randomUUID()],
-        )
-      ).rows[0];
-      expect(JSON.stringify(plan)).toContain("parked_provider_operation_page");
+      const source = await db.query(
+        "select prosrc from pg_proc where oid='private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure",
+      );
+      const statement = String(source.rows[0].prosrc)
+        .replace(/\bp_tenant\b/g, "$1::uuid")
+        .replace(/\bp_before\b/g, "$2::timestamptz")
+        .replace(/\bp_id\b/g, "$3::uuid")
+        .replace(/\bp_limit\b/g, "$4::integer");
+      const explained = await db.query(
+        "explain (analyze,format json) " + statement,
+        [A.tenant, null, null, 1],
+      );
+      type Plan = {
+        "Node Type": string;
+        "Subplan Name"?: string;
+        "Index Name"?: string;
+        "Actual Rows": number;
+        Plans?: Plan[];
+      };
+      const nodes = (plan: Plan): Plan[] => [
+        plan,
+        ...(plan.Plans ?? []).flatMap(nodes),
+      ];
+      const tree = nodes(explained.rows[0]["QUERY PLAN"][0].Plan);
+      const candidates = tree.find(
+        (node) => node["Subplan Name"] === "CTE candidates",
+      );
+      expect(candidates).toMatchObject({
+        "Node Type": "Limit",
+        "Actual Rows": 2,
+      });
+      const candidateNodes = nodes(candidates!);
+      expect(candidateNodes.map((node) => node["Index Name"])).toEqual(
+        expect.arrayContaining([
+          "parked_provider_operation_page",
+          "parked_provider_case_page",
+          "parked_provider_event_page",
+        ]),
+      );
+      expect(
+        candidateNodes.some(
+          (node) =>
+            node["Node Type"].includes("Join") ||
+            node["Node Type"] === "Nested Loop",
+        ),
+      ).toBe(false);
+      expect(
+        tree.find((node) => node["Subplan Name"] === "CTE page"),
+      ).toMatchObject({ "Node Type": "Limit", "Actual Rows": 1 });
     }));
   it("raises the allowance on each new dead letter, never resets attempts, and refuses a partly fitting lease", () =>
     inTx(db, async () => {
