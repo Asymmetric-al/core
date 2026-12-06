@@ -19,6 +19,7 @@ done
 [[ ${#apps[@]} -gt 0 ]] || apps=(admin missionary donor)
 
 stub_port="${CONTENT_POLICY_STUB_PORT:-24599}"
+error_port="${CONTENT_POLICY_ERROR_PORT:-24598}"
 pids=()
 cleanup() {
   for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
@@ -38,10 +39,14 @@ SUPABASE_STUB_PORT="$stub_port"   SUPABASE_STUB_AVATAR_URL="http://127.0.0.1:${s
 pids+=("$!")
 wait_for "http://127.0.0.1:${stub_port}/" || exit 1
 
+CONTENT_POLICY_ERROR_PORT="$error_port" setsid node tests/e2e/fixtures/error-ingest-stub.mjs &
+pids+=("$!")
+wait_for "http://127.0.0.1:${error_port}/received" || exit 1
+
 export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:${stub_port}"
 export NEXT_PUBLIC_SUPABASE_ANON_KEY=stub-anon-key
 export E2E_SUPABASE_STUB_URL="http://127.0.0.1:${stub_port}"
-export NEXT_PUBLIC_SENTRY_DSN="${CONTENT_POLICY_ERROR_ADDRESS:-http://proof@127.0.0.1:24598/1}"
+export NEXT_PUBLIC_SENTRY_DSN="http://proof@127.0.0.1:${error_port}/1"
 unset VERCEL_ENV
 export EVE_BASE_URL=http://127.0.0.1:9 PLAYWRIGHT_REUSE_EXISTING_SERVER=1
 export PAYLOAD_SECRET="${PAYLOAD_SECRET:-content-policy-e2e-payload-secret}"
