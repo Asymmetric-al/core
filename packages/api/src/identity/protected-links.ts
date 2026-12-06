@@ -121,6 +121,17 @@ export async function issueInvitationLink(link: {
   return { host, expiresAt };
 }
 
+export async function endUnsentProtectedLink(
+  selector: string,
+  verifierDigest: Buffer,
+): Promise<boolean> {
+  const answer = await answerOf("end_unsent_protected_link", {
+    p_selector: selector,
+    p_verifier_digest: bytea(verifierDigest),
+  });
+  return answer.ended === true;
+}
+
 export type Redemption =
   | {
       status: "redeemed";
