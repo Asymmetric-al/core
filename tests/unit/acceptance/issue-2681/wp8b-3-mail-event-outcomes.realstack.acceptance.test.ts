@@ -502,6 +502,94 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+  it("stores inbound mail after the earlier hold of the same signed event commits", async () => {
+    const owner = await side(),
+      message = randomUUID(),
+      id = randomUUID(),
+      domain = owner.tenant + ".example.test";
+    await db.query(
+      "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
+      [owner.tenant, "help@" + domain, domain],
+    );
+    const a = new pg.Client({ connectionString: ADMIN_URL }),
+      b = new pg.Client({ connectionString: ADMIN_URL });
+    let storing: Promise<pg.QueryResult> | undefined;
+    try {
+      await a.connect();
+      await b.connect();
+      const pid = (await b.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+      const holder = (await a.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+      await a.query("BEGIN");
+      expect(
+        await apply(
+          event("email.received", message, 1, {
+            event_id: id,
+            hold_cause: "inbound_no_organization",
+          }),
+          a,
+        ),
+      ).toMatchObject({ held: true });
+      storing = b.query("SELECT public.mail_inbound_store($1) AS answer", [
+        JSON.stringify({
+          tenant_id: owner.tenant,
+          resend_email_id: message,
+          event_id: id,
+          to_recipients: ["help@" + domain],
+        }),
+      ]);
+      let blocked = false,
+        done = false;
+      void storing.then(
+        () => {
+          done = true;
+        },
+        () => {
+          done = true;
+        },
+      );
+      for (let i = 0; i < 100 && !done; i++) {
+        blocked = (
+          await db.query("SELECT $1=ANY(pg_blocking_pids($2)) AS blocked", [
+            holder,
+            pid,
+          ])
+        ).rows[0].blocked;
+        if (blocked) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await a.query("COMMIT");
+      expect((await storing).rows[0].answer).toMatchObject({
+        stored: true,
+        tenant_id: owner.tenant,
+      });
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM private.mail_event_holds WHERE provider_event_id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(blocked).toBe(true);
+    } finally {
+      await a.query("ROLLBACK").catch(() => undefined);
+      await storing?.catch(() => undefined);
+      await a.end();
+      await b.end();
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE provider_event_id=$1",
+        [id],
+      );
+      await db.query(
+        "DELETE FROM public.email_inbound_messages WHERE resend_email_id=$1",
+        [message],
+      );
+      await db.query(
+        "DELETE FROM public.tenant_email_settings WHERE tenant_id=$1",
+        [owner.tenant],
+      );
+    }
+  });
   it("attaches a redelivery after an uncommitted hold for the same event", async () => {
     const s = await side(),
       ack = accepted(),
