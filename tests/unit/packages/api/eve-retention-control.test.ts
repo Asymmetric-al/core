@@ -1325,6 +1325,17 @@ describe("Eve retention controls", () => {
           cleared_at: null,
         },
         {
+          id: uuid(13),
+          tenant_id: T,
+          hold_type: "legal",
+          scope_type: "artifact",
+          target_id: uuid(1),
+          reason: "Kept for review.",
+          status: "cleared",
+          created_at: at(3),
+          cleared_at: at(4),
+        },
+        {
           id: uuid(12),
           tenant_id: T2,
           hold_type: "legal",
@@ -1365,7 +1376,7 @@ describe("Eve retention controls", () => {
     const view = await loadView(viewTables().rows);
 
     expect(view.artifacts.map((row) => row.id)).toEqual([uuid(2), uuid(1)]);
-    expect(view.holds.map((row) => row.id)).toEqual([uuid(11)]);
+    expect(view.holds.map((row) => row.id)).toEqual([uuid(13), uuid(11)]);
     expect(view.lifecycle.map((row) => row.id)).toEqual([uuid(22), uuid(21)]);
     expect(view.expiredRecords).toEqual({ count: 2, newestAt: at(5) });
   });
