@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
   refreshSession: vi.fn(),
   rpc: vi.fn(),
   take: vi.fn(),
-  release: vi.fn(),
+  settle: vi.fn(),
   transport: vi.fn(),
   forwarded: vi.fn(),
 }));
@@ -60,7 +60,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
-  releaseSignInAttempt: h.release,
+  settleSignInAttempt: h.settle,
 }));
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
@@ -137,7 +137,7 @@ beforeEach(() => {
   h.take
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
-  h.release.mockReset().mockResolvedValue(undefined);
+  h.settle.mockReset().mockResolvedValue(undefined);
   h.transport.mockReset();
   h.forwarded.mockReset();
   logged = [];
@@ -237,9 +237,9 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     };
     await sent("https://example.supabase.co/auth/v1/user");
     expect(h.forwarded).toHaveBeenCalledWith(VISITOR);
-    expect(h.release).toHaveBeenCalledWith(
+    expect(h.settle).toHaveBeenCalledWith(
       expect.objectContaining({ address: `operator-totp:${VISITOR}` }),
-      { cleared: true },
+      "accepted",
     );
     neverLogged(CODE);
   });
@@ -254,7 +254,10 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
     const body = await response.json();
     expect(body).toMatchObject({ ok: false, mismatch: true });
     expect(JSON.stringify(body)).not.toContain("Invalid TOTP code");
-    expect(h.release).not.toHaveBeenCalled();
+    expect(h.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ address: `operator-totp:${VISITOR}` }),
+      "refused",
+    );
     neverLogged(CODE);
   });
 
