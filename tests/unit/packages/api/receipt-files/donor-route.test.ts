@@ -378,6 +378,35 @@ beforeEach(() => {
 });
 
 describe("AL-2681 P4b donor receipt-file route", () => {
+  it("holds a ready PDF for safe reissue if the worker on the old receipt is now private", async () => {
+    const tables = world();
+    const worker = "00000000-0000-4000-8000-000000000777";
+    const party = "00000000-0000-4000-8000-000000000779";
+    tables.gift_receipt_facts![0]!.lines_snapshot = [
+      {
+        line_number: 1,
+        missionary_id: worker,
+        label: "Historical private name",
+      },
+    ];
+    tables.missionaries = [
+      {
+        tenant_id: TENANT_A,
+        id: worker,
+        party_id: party,
+        worker_public_name: "Old alias",
+      },
+    ];
+    tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
+    const { response, client } = await download({
+      person: DONOR_A,
+      giftId: GIFT,
+      tables,
+    });
+    expect(response.status).toBe(409);
+    expect(client.downloads).toEqual([]);
+  });
+
   it("streams the donor's own current file with private headers, its hash as ETag and no signed address", async () => {
     const { response, client } = await download({
       person: DONOR_A,

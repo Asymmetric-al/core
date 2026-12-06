@@ -210,6 +210,41 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     );
   });
 
+  it("withholds an older worker-fund PDF when its rendered name cannot be proved safe", async () => {
+    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+    const worker = "00000000-0000-4000-8000-000000000777";
+    const fund = "00000000-0000-4000-8000-000000000778";
+    const party = "00000000-0000-4000-8000-000000000779";
+    const tables: Record<string, Row[]> = baseTables([
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    ]);
+    tables.gift_receipt_facts![0]!.lines_snapshot = [
+      { line_number: 1, fund_id: fund, label: "Historical private name" },
+    ];
+    tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
+    tables.missionaries = [
+      {
+        tenant_id: TENANT_A,
+        id: worker,
+        party_id: party,
+        worker_public_name: "Old alias",
+      },
+    ];
+    tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
+    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
+    expect(
+      await (
+        await call(GET_RECEIPT_FILE_STATE, { client, contributionId: DONATION })
+      ).json(),
+    ).toMatchObject({ state: "pending", reason: "awaiting_safe_reissue" });
+    expect(
+      (await call(GET_RECEIPT_FILE_PDF, { client, contributionId: DONATION }))
+        .status,
+    ).toBe(409);
+    expect(client.downloads).toEqual([]);
+  });
+
   it("states a ready file and streams the stored bytes with private headers", async () => {
     const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
     const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
