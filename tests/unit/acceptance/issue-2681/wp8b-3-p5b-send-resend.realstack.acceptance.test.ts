@@ -151,6 +151,15 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       code: "receipt_awaiting_safe_reissue",
     });
     files.projections.delete(gift.key);
+    const objectKey = "gift-files/" + gift.key;
+    const originalBytes = files.objects.get(objectKey)!;
+    const changedBytes = originalBytes.slice();
+    changedBytes[0] = changedBytes[0]! ^ 1;
+    files.objects.set(objectKey, changedBytes);
+    await expect(send(mail)).rejects.toMatchObject({
+      code: "receipt_file_not_ready",
+    });
+    files.objects.set(objectKey, originalBytes);
     await expect(
       send({ ...mail, readSender: async () => null }),
     ).rejects.toMatchObject({
@@ -169,6 +178,42 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sink.calls).toHaveLength(0);
   });
 
+  it("keeps an unanswered PDF attempt off the provider while the stored file is unavailable", async () => {
+    const gift = await posted(world.B);
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const send = () =>
+      sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: store as never,
+        mail: mailDeps(replay.url, sink.send),
+      });
+    const first = await send();
+    expect(first.status).toBe("in_progress");
+    expect(sink.calls[0]!.options.attachments).toHaveLength(1);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_send_logs SET claimed_at=now()-interval '11 minutes' WHERE id=$1 AND tenant_id=$2 RETURNING id",
+          [first.sendLogId, gift.tenantId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    files.objects.delete("gift-files/" + gift.key);
+    await expect(send()).rejects.toMatchObject({
+      status: 409,
+      code: "receipt_file_not_ready",
+    });
+    expect(sink.calls).toHaveLength(1);
+    expect(
+      (
+        await db.query(
+          "SELECT status FROM public.email_send_logs WHERE id=$1 AND tenant_id=$2",
+          [first.sendLogId, gift.tenantId],
+        )
+      ).rows,
+    ).toEqual([{ status: "submitting" }]);
+  });
   it.each(["staff", "schedule"])(
     "recovers an old unanswered receipt via %s without a PDF or a second acceptance",
     async (path) => {
