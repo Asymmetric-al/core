@@ -355,10 +355,17 @@ const created = (secret = SECRET, account = "acct_1"): Answer => ({
   },
 });
 
+const userIdOf = (email: string) => `id-${email}`;
+
 function props(
   over: Partial<React.ComponentProps<typeof CheckoutPageClient>> = {},
 ) {
+  const login =
+    over.signedInEmail && over.signedInUserId === undefined
+      ? { signedInUserId: userIdOf(over.signedInEmail) }
+      : {};
   return {
+    ...login,
     link: {
       target: { kind: "fund" as const, id: FUND },
       amountCents: 2500,
@@ -4488,5 +4495,74 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     release();
     expect(await screen.findByTestId("payment-element")).toBeTruthy();
     expect(screen.getByText("Giving as other@example.test")).toBeTruthy();
+  });
+
+  const NEW_ADDRESS = "dana.new@example.test";
+  const sameLoginNewAddress = () =>
+    core({ signedInEmail: NEW_ADDRESS, signedInUserId: userIdOf(DANA) });
+  const plantHeld = (owner: string) =>
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "earlier-key",
+        clientSecret: SECRET,
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: FUND },
+        owner,
+      }),
+    );
+  const heldOwner = () =>
+    (
+      JSON.parse(
+        window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE) ?? "{}",
+      ) as {
+        owner?: string;
+      }
+    ).owner;
+
+  it("PR 3 rule 8, T-7ARWeX: a giver whose confirmed address changed while a payment's result is unknown still finds it on the next load: it is read, not forgotten", async () => {
+    const first = await lostOnCore();
+    first.unmount();
+    newPage();
+    stripe.retrieved = [];
+    render(<CheckoutPageClient {...sameLoginNewAddress()} />);
+    await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+  });
+
+  it("PR 3 rule 8, T-7ARWeX: after an address change, this login's earlier payment that may exist still withholds every guest way", async () => {
+    const first = await lostOnCore();
+    first.unmount();
+    newPage();
+    window.sessionStorage.clear();
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...sameLoginNewAddress()} />);
+    expect(await screen.findByText(NO_ACCOUNT_UNCONFIRMED)).toBeTruthy();
+    expect(guestLinks()).toEqual([]);
+  });
+
+  it("PR 3 rule 8: a held payment stored in the old form under another address is kept unread, not dropped", async () => {
+    plantHeld("login:dana.old@example.test");
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(heldOwner()).toBe("login:dana.old@example.test");
+  });
+
+  it("PR 3 rule 8: a held payment stored in the old form under this login's address is read, and kept under the login itself", async () => {
+    plantHeld(`login:${DANA}`);
+    render(<CheckoutPageClient {...core()} />);
+    await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
+    expect(heldOwner()).toBe(`user:${userIdOf(DANA)}`);
+  });
+
+  it("PR 3 rule 8, control: a marker written in the old form for this login's address still withholds every guest way", async () => {
+    plantHandedOut(`login:${DANA}|fund:${FUND}`);
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...core()} />);
+    expect(await screen.findByText(NO_ACCOUNT_UNCONFIRMED)).toBeTruthy();
+    expect(guestLinks()).toEqual([]);
   });
 });

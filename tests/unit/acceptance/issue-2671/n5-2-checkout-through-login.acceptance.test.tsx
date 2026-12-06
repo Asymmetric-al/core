@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   host: "",
-  user: null as null | { email: string },
+  user: null as null | { id: string; email: string },
   userReads: 0,
   calls: [] as string[],
 }));
@@ -200,7 +200,7 @@ describe.each([
         expect(next).toBe(location);
         expect(safeNextParam(next)).toBe(next);
 
-        state.user = { email: "dana@example.test" };
+        state.user = { id: "user-dana", email: "dana@example.test" };
         const signedIn = await page(CORE, paramsOf(next));
         expect(signedIn.type).toBe(SessionDocument);
         const checkout = signedIn.props.children as ReactElement<Props>;
@@ -208,6 +208,7 @@ describe.each([
         expect(checkout.props).toMatchObject({
           surface: "donor_account",
           signedInEmail: "dana@example.test",
+          signedInUserId: "user-dana",
           link: carried,
         });
         expect(state.calls).not.toContain("resolve_verified_host");
