@@ -242,6 +242,9 @@ DECLARE
   v_withhold TEXT := p_withhold;
   v_donation UUID;
   v_gift_status TEXT;
+  v_receipt_status TEXT;
+  v_snapshot_adjustment UUID;
+  v_corrected_payment TEXT;
 BEGIN
   IF (p_consent IS NOT NULL AND (
     pg_catalog.jsonb_typeof(p_consent) IS DISTINCT FROM 'object'
@@ -264,8 +267,22 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  IF v_row.purpose = 'receipt' AND v_row.staged_gift_id IS NOT NULL THEN
-    SELECT g.donation_id, g.status INTO v_donation, v_gift_status
+  IF v_row.purpose = 'updated_receipt' THEN
+    SELECT g.donation_id, s.adjustment_id INTO v_donation, v_snapshot_adjustment
+      FROM public.staged_gifts AS g
+      JOIN public.contribution_receipt_snapshots AS s
+        ON s.tenant_id = g.tenant_id AND s.donation_id = g.donation_id
+       AND s.id = v_row.source_id AND s.kind = 'email'
+     WHERE g.tenant_id = p_tenant_id AND g.id = v_row.staged_gift_id
+       AND v_row.source_kind = 'receipt_snapshot';
+    IF NOT FOUND OR NOT public.check_correction_receipt_claim_current(
+         p_tenant_id, v_donation, v_snapshot_adjustment, v_row.source_id) THEN
+      v_withhold := 'receipt_superseded';
+    END IF;
+  END IF;
+
+  IF v_row.purpose IN ('receipt','updated_receipt') AND v_row.staged_gift_id IS NOT NULL THEN
+    SELECT g.donation_id, g.status, g.receipt_status INTO v_donation, v_gift_status, v_receipt_status
       FROM public.staged_gifts AS g
      WHERE g.tenant_id = p_tenant_id
        AND g.id = v_row.staged_gift_id
@@ -292,11 +309,19 @@ BEGIN
 
   v_repeat := v_row.status = 'submitting';
 
-  IF v_withhold IS NULL AND v_gift_status = 'refunded' THEN
+  IF v_donation IS NOT NULL THEN
+    SELECT a.effective_values->>'paymentStatus' INTO v_corrected_payment
+      FROM public.contribution_adjustments AS a
+     WHERE a.tenant_id = p_tenant_id AND a.donation_id = v_donation
+       AND a.status = 'applied' AND a.effective_values->>'paymentStatus' IS NOT NULL
+     ORDER BY a.created_at DESC, a.id DESC LIMIT 1;
+  END IF;
+  IF (v_gift_status = 'refunded' OR v_corrected_payment = 'refunded')
+     AND (v_row.purpose = 'receipt' OR v_receipt_status IS DISTINCT FROM 'sent') THEN
     v_withhold := 'gift_refunded';
   END IF;
 
-  IF v_withhold IS NULL AND v_donation IS NOT NULL AND EXISTS (
+  IF v_withhold IS NULL AND v_row.purpose = 'receipt' AND v_donation IS NOT NULL AND EXISTS (
     SELECT 1 FROM public.contribution_adjustments AS a
      WHERE a.tenant_id = p_tenant_id AND a.donation_id = v_donation
        AND a.status = 'applied' AND a.receipt_decision IN ('replace_first','follow_up')
@@ -305,7 +330,7 @@ BEGIN
     v_withhold := 'receipt_superseded';
   END IF;
 
-  IF v_withhold IS NULL AND v_donation IS NOT NULL AND EXISTS (
+  IF v_withhold IS NULL AND v_row.purpose = 'receipt' AND v_donation IS NOT NULL AND EXISTS (
     SELECT 1
       FROM public.contribution_receipt_snapshots AS s
       JOIN public.contribution_adjustments AS a
@@ -390,6 +415,436 @@ BEGIN
     'address_format', v_row.metadata->'address_format',
     'claimed_at', v_row.claimed_at
   );
+END;
+$$;
+
+CREATE FUNCTION public.receipt_attempt_can_project(p_candidate uuid, p_current uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT p_current IS NULL OR p_current = p_candidate OR EXISTS (
+    SELECT 1 FROM public.email_send_logs AS incoming
+    JOIN public.email_send_logs AS prior ON prior.tenant_id = incoming.tenant_id
+    LEFT JOIN public.contribution_receipt_snapshots AS ns
+      ON ns.tenant_id = incoming.tenant_id AND ns.id = incoming.source_id AND incoming.purpose = 'updated_receipt'
+    LEFT JOIN public.contribution_receipt_snapshots AS os
+      ON os.tenant_id = prior.tenant_id AND os.id = prior.source_id AND prior.purpose = 'updated_receipt'
+    LEFT JOIN public.contribution_adjustments AS na ON na.tenant_id = ns.tenant_id AND na.id = ns.adjustment_id
+    LEFT JOIN public.contribution_adjustments AS oa ON oa.tenant_id = os.tenant_id AND oa.id = os.adjustment_id
+    WHERE incoming.id = p_candidate AND prior.id = p_current
+      AND CASE
+        WHEN prior.purpose IS NULL THEN true
+        WHEN prior.staged_gift_id IS DISTINCT FROM incoming.staged_gift_id THEN false
+        WHEN incoming.source_id = prior.source_id AND incoming.source_kind = prior.source_kind THEN
+          EXISTS (
+            WITH RECURSIVE parents(id) AS (
+              SELECT incoming.resend_of
+              UNION
+              SELECT l.resend_of FROM public.email_send_logs AS l JOIN parents ON parents.id = l.id
+               WHERE l.tenant_id = incoming.tenant_id AND l.resend_of IS NOT NULL
+            )
+            SELECT 1 FROM parents WHERE id = prior.id
+          )
+        WHEN ns.id IS NOT NULL AND os.id IS NOT NULL THEN
+          (COALESCE(na.created_at,ns.created_at),COALESCE(na.id,ns.id)) >
+          (COALESCE(oa.created_at,os.created_at),COALESCE(oa.id,os.id))
+        ELSE ns.id IS NOT NULL AND prior.purpose = 'receipt'
+      END
+  );
+$$;
+REVOKE ALL ON FUNCTION public.receipt_attempt_can_project(uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.receipt_attempt_can_project(uuid,uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.mail_delivery_settle(
+  p_tenant_id UUID,
+  p_id UUID,
+  p_outcome TEXT,
+  p_message_id TEXT,
+  p_error_code TEXT,
+  p_error_message TEXT,
+  p_claimed_at TIMESTAMPTZ DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.email_send_logs%ROWTYPE;
+  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_current_claim BOOLEAN;
+  v_own BOOLEAN;
+BEGIN
+  IF p_outcome IS NULL OR p_outcome NOT IN ('sent', 'failed', 'uncertain', 'unknown') THEN
+    RAISE EXCEPTION 'mail_outcome_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT l.* INTO v_row
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.id = p_id
+     AND l.purpose IS NOT NULL
+     FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'mail_record_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_current_claim := p_claimed_at IS NOT NULL
+    AND v_row.claimed_at IS NOT DISTINCT FROM p_claimed_at;
+  v_own := v_row.status = 'submitting' AND v_current_claim;
+
+  IF p_outcome = 'sent' THEN
+    IF v_row.status IN ('submitting', 'unknown') THEN
+      UPDATE public.email_send_logs AS l
+         SET status = 'sent',
+             resend_message_id = COALESCE(p_message_id, l.resend_message_id),
+             sent_at = COALESCE(l.sent_at, v_now),
+             error_code = NULL,
+             error_message = NULL
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+      IF v_row.staged_gift_id IS NOT NULL THEN
+        UPDATE public.staged_gifts AS g
+           SET receipt_status = 'sent',
+               receipt_send_log_id = v_row.id,
+               last_error_code = NULL,
+               last_error_message = NULL,
+               updated_at = v_now
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = v_row.staged_gift_id
+           AND public.receipt_attempt_can_project(v_row.id,g.receipt_send_log_id);
+      END IF;
+    ELSIF v_row.resend_message_id IS NULL AND p_message_id IS NOT NULL
+          AND v_row.status IN ('sent', 'bounced', 'complained') THEN
+      UPDATE public.email_send_logs AS l
+         SET resend_message_id = p_message_id
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+    END IF;
+  ELSIF p_outcome = 'failed' THEN
+    IF v_own THEN
+      UPDATE public.email_send_logs AS l
+         SET status = 'failed',
+             error_code = p_error_code,
+             error_message = p_error_message
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+      IF v_row.staged_gift_id IS NOT NULL THEN
+        UPDATE public.staged_gifts AS g
+           SET receipt_status = 'failed',
+               receipt_send_log_id = v_row.id,
+               last_error_code = p_error_code,
+               last_error_message = p_error_message,
+               updated_at = v_now
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = v_row.staged_gift_id
+           AND public.receipt_attempt_can_project(v_row.id,g.receipt_send_log_id)
+           AND g.receipt_status IS DISTINCT FROM 'sent';
+      END IF;
+    END IF;
+  ELSIF p_outcome = 'unknown' THEN
+    IF v_own THEN
+      UPDATE public.email_send_logs AS l
+         SET status = 'unknown',
+             error_code = p_error_code,
+             error_message = p_error_message
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+    END IF;
+  ELSE
+    IF v_own THEN
+      UPDATE public.email_send_logs AS l
+         SET error_code = p_error_code,
+             error_message = p_error_message
+       WHERE l.id = v_row.id
+      RETURNING l.* INTO v_row;
+    END IF;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_row.id, 'status', v_row.status,
+    'error_code', v_row.error_code, 'message_id', v_row.resend_message_id,
+    'error_message', v_row.error_message, 'current_claim', v_current_claim
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mail_delivery_open(
+  p_tenant_id UUID,
+  p_request JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_purpose TEXT := p_request->>'purpose';
+  v_base TEXT := p_request->>'submission_key';
+  v_source_kind TEXT := p_request->>'source_kind';
+  v_source_id UUID := NULLIF(p_request->>'source_id', '')::UUID;
+  v_gift UUID := NULLIF(p_request->>'staged_gift_id', '')::UUID;
+  v_recipient_kind TEXT := p_request->>'recipient_kind';
+  v_recipient_id UUID := NULLIF(p_request->>'recipient_id', '')::UUID;
+  v_follow BOOLEAN := COALESCE((p_request->>'follow_up')::BOOLEAN, false);
+  v_resend_of UUID := NULLIF(p_request->>'resend_of', '')::UUID;
+  v_consent JSONB := p_request->'consent';
+  v_sender_ready BOOLEAN := COALESCE((p_request->>'sender_ready')::BOOLEAN, false);
+  v_requested_at TIMESTAMPTZ := COALESCE(
+    NULLIF(p_request->>'requested_at', '')::TIMESTAMPTZ,
+    pg_catalog.clock_timestamp()
+  );
+  v_key TEXT;
+  v_prior public.email_send_logs%ROWTYPE;
+  v_row public.email_send_logs%ROWTYPE;
+  v_status TEXT;
+  v_error TEXT;
+  v_created BOOLEAN := false;
+  v_repaired BOOLEAN := false;
+  v_answer_prior BOOLEAN := false;
+BEGIN
+  IF p_tenant_id IS NULL
+     OR v_purpose IS NULL
+     OR v_base IS NULL OR pg_catalog.length(v_base) = 0
+     OR v_source_kind IS NULL OR v_source_id IS NULL
+     OR v_recipient_kind IS NULL OR v_recipient_id IS NULL
+     OR pg_catalog.jsonb_typeof(v_consent) IS DISTINCT FROM 'object'
+     OR (v_consent->>'allowed') IS NULL THEN
+    RAISE EXCEPTION 'mail_request_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF v_gift IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.staged_gifts AS g
+     WHERE g.tenant_id = p_tenant_id AND g.id = v_gift
+  ) THEN
+    RAISE EXCEPTION 'mail_gift_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_source_kind = 'staged_gift' AND v_source_id IS DISTINCT FROM v_gift THEN
+    RAISE EXCEPTION 'mail_request_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF v_source_kind = 'receipt_snapshot' AND NOT EXISTS (
+    SELECT 1 FROM public.contribution_receipt_snapshots AS s
+     WHERE s.tenant_id = p_tenant_id AND s.id = v_source_id
+  ) THEN
+    RAISE EXCEPTION 'mail_source_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_recipient_kind = 'donor' AND NOT EXISTS (
+    SELECT 1 FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id AND d.id = v_recipient_id
+  ) THEN
+    RAISE EXCEPTION 'mail_recipient_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_resend_of IS NOT NULL THEN
+    SELECT l.* INTO v_prior
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.id = v_resend_of
+       AND l.purpose = v_purpose
+       AND l.source_kind = v_source_kind
+       AND l.source_id = v_source_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'mail_resend_of_not_found'
+        USING ERRCODE = '42501';
+    END IF;
+    IF v_prior.status IN ('pending', 'submitting') THEN
+      v_row := v_prior;
+      v_answer_prior := true;
+    ELSE
+      v_key := v_base || '/resend/' || v_prior.id::TEXT;
+    END IF;
+  ELSIF v_follow THEN
+    SELECT l.* INTO v_prior
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.purpose = v_purpose
+       AND l.source_kind = v_source_kind
+       AND l.source_id = v_source_id
+       AND NOT EXISTS (
+         SELECT 1 FROM public.email_send_logs AS n
+          WHERE n.tenant_id = l.tenant_id AND n.resend_of = l.id
+       )
+     ORDER BY l.requested_at DESC, l.id DESC
+     LIMIT 1;
+    IF NOT FOUND THEN
+      v_key := v_base;
+    ELSIF v_prior.status IN ('failed', 'not_sent', 'suppressed') THEN
+      v_key := v_base || '/after/' || v_prior.id::TEXT;
+      v_resend_of := v_prior.id;
+    ELSE
+      v_row := v_prior;
+      v_answer_prior := true;
+    END IF;
+  ELSE
+    v_key := v_base;
+  END IF;
+
+  IF NOT v_answer_prior THEN
+    IF pg_catalog.length(v_key) > 256 THEN
+      RAISE EXCEPTION 'mail_key_too_long'
+        USING ERRCODE = '22023';
+    END IF;
+
+    v_status := CASE
+      WHEN (v_consent->>'allowed')::BOOLEAN IS NOT TRUE THEN 'suppressed'
+      WHEN NOT v_sender_ready THEN 'not_sent'
+      ELSE 'pending'
+    END;
+    v_error := CASE v_status
+      WHEN 'suppressed' THEN COALESCE(v_consent->>'reason', 'consent_refused')
+      WHEN 'not_sent' THEN 'sender_missing'
+    END;
+
+    INSERT INTO public.email_send_logs (
+      tenant_id, idempotency_key, correlation_id, status, recipient_count,
+      message_type, template_id, template_version_id, requested_at,
+      error_code, error_message, retry_count, metadata, purpose, source_kind,
+      source_id, staged_gift_id, recipient_kind, recipient_id, artifact_id,
+      consent, resend_of, request_digest
+    )
+    VALUES (
+      p_tenant_id,
+      v_key,
+      pg_catalog.gen_random_uuid()::TEXT,
+      v_status,
+      1,
+      COALESCE(p_request->>'message_type', 'transactional'),
+      NULLIF(p_request->>'template_id', ''),
+      NULLIF(p_request->>'template_version_id', '')::UUID,
+      v_requested_at,
+      v_error,
+      CASE WHEN v_status = 'not_sent' THEN 'No sender is connected for this organization.' END,
+      0,
+      COALESCE(p_request->'metadata', '{}'::JSONB),
+      v_purpose,
+      v_source_kind,
+      v_source_id,
+      v_gift,
+      v_recipient_kind,
+      v_recipient_id,
+      NULLIF(p_request->>'artifact_id', '')::UUID,
+      v_consent,
+      v_resend_of,
+      p_request->>'request_digest'
+    )
+    ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+    RETURNING * INTO v_row;
+
+    IF FOUND THEN
+      v_created := true;
+      IF v_status = 'suppressed' AND v_gift IS NOT NULL THEN
+        UPDATE public.staged_gifts AS g
+           SET receipt_status = 'suppressed',
+               receipt_send_log_id = NULL,
+               last_error_code = v_error,
+               last_error_message = NULLIF(p_request->>'refusal_message', ''),
+               updated_at = pg_catalog.clock_timestamp()
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = v_gift
+           AND g.receipt_status IS DISTINCT FROM 'sent'
+           AND g.last_error_code IS DISTINCT FROM 'email.failed';
+      END IF;
+    ELSE
+      SELECT l.* INTO v_row
+        FROM public.email_send_logs AS l
+       WHERE l.tenant_id = p_tenant_id
+         AND l.idempotency_key = v_key;
+      IF v_row.purpose IS DISTINCT FROM v_purpose
+         OR v_row.source_kind IS DISTINCT FROM v_source_kind
+         OR v_row.source_id IS DISTINCT FROM v_source_id THEN
+        RAISE EXCEPTION 'mail_key_conflict'
+          USING ERRCODE = '23505';
+      END IF;
+    END IF;
+  END IF;
+
+  IF NOT v_created
+     AND v_row.status IN ('sent', 'bounced', 'complained')
+     AND v_row.staged_gift_id IS NOT NULL THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'sent',
+           receipt_send_log_id = v_row.id,
+           last_error_code = NULL,
+           last_error_message = NULL,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = v_row.staged_gift_id
+       AND g.receipt_status IS DISTINCT FROM 'sent'
+       AND public.receipt_attempt_can_project(v_row.id,g.receipt_send_log_id)
+       AND g.last_error_code IS DISTINCT FROM 'email.failed';
+    v_repaired := FOUND;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_row.id,
+    'status', v_row.status,
+    'created', v_created,
+    'repaired', v_repaired,
+    'submission_key', v_row.idempotency_key,
+    'resend_of', v_row.resend_of,
+    'request_digest', v_row.request_digest,
+    'error_code', v_row.error_code,
+    'message_id', v_row.resend_message_id,
+    'requested_at', v_row.requested_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mail_delivery_repair(
+  p_tenant_id UUID,
+  p_purpose TEXT,
+  p_source_kind TEXT,
+  p_source_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.email_send_logs%ROWTYPE;
+  v_repaired BOOLEAN := false;
+BEGIN
+  SELECT l.* INTO v_row
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.purpose = p_purpose
+     AND l.source_kind = p_source_kind
+     AND l.source_id = p_source_id
+     AND l.status IN ('sent', 'bounced', 'complained')
+   ORDER BY l.requested_at DESC, l.id DESC
+   LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('repaired', false, 'id', NULL);
+  END IF;
+
+  IF v_row.staged_gift_id IS NOT NULL THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'sent',
+           receipt_send_log_id = v_row.id,
+           last_error_code = NULL,
+           last_error_message = NULL,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = v_row.staged_gift_id
+       AND g.receipt_status IS DISTINCT FROM 'sent'
+       AND public.receipt_attempt_can_project(v_row.id,g.receipt_send_log_id)
+       AND g.last_error_code IS DISTINCT FROM 'email.failed';
+    v_repaired := FOUND;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object('repaired', v_repaired, 'id', v_row.id);
 END;
 $$;
 

@@ -518,6 +518,18 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
     },
     deps,
   );
-  if (outcome.withdrawn) return { sendLogId: null, status: "superseded" };
+  if (
+    outcome.withdrawn ||
+    (!outcome.called && outcome.errorCode === "receipt_superseded")
+  ) {
+    return { sendLogId: outcome.recordId || null, status: "superseded" };
+  }
+  if (
+    !outcome.called &&
+    outcome.errorCode === "gift_refunded" &&
+    outcome.status !== "unknown"
+  ) {
+    return { sendLogId: outcome.recordId || null, status: "withheld" };
+  }
   return receiptAnswer(outcome, "row");
 }
