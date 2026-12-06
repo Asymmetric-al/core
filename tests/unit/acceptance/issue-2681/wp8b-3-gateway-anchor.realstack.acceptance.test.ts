@@ -574,6 +574,102 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].additional_owner,
       ).toBe(false);
     });
+    it("a correction notice waits for its donation before taking the gift or correction lock", async () => {
+      const posting = new pg.Client({ connectionString: ADMIN_URL });
+      const notice = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([posting.connect(), notice.connect()]);
+      let side: MailSide | undefined;
+      let opened: Promise<unknown> | undefined;
+      try {
+        side = await mailSide(posting, "NoticeOrder");
+        const {
+          rows: [c],
+        } = await posting.query(
+          "INSERT INTO public.contribution_corrections(tenant_id,donation_id,staged_gift_id,correction_type,reason,source_surface) VALUES($1,$2,$3,'amount_correction','fixture','api') RETURNING id",
+          [side.tenant, side.donation, side.gift],
+        );
+        const {
+          rows: [event],
+        } = await posting.query(
+          "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,correction_id,operation,source_surface) VALUES($1,$2,$3,$4,$5,'amount_correction','api') RETURNING id",
+          [side.tenant, side.donation, side.donor, side.gift, c.id],
+        );
+        const req = {
+          ...request(side),
+          purpose: "correction_notice",
+          source_kind: "operation_audit_event",
+          source_id: event.id,
+          staged_gift_id: null,
+        };
+        await posting.query("BEGIN");
+        await posting.query(
+          "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
+          [side.donation],
+        );
+        const {
+          rows: [pid],
+        } = await notice.query("SELECT pg_backend_pid() AS worker");
+        await notice.query("BEGIN");
+        await notice.query("SET LOCAL ROLE service_role");
+        await notice.query("SET LOCAL statement_timeout='15s'");
+        opened = notice
+          .query("SELECT public.mail_delivery_open_anchored($1,$2) AS result", [
+            event.id,
+            req,
+          ])
+          .then(
+            (r) => r.rows[0].result,
+            (error: Error) => error,
+          );
+        await vi.waitFor(
+          async () => {
+            const { rows } = await posting.query(
+              "SELECT pg_backend_pid()=ANY(pg_blocking_pids($1)) AS waiting",
+              [pid.worker],
+            );
+            expect(rows[0].waiting).toBe(true);
+          },
+          { timeout: 8000 },
+        );
+        expect(
+          (
+            await posting.query(
+              "SELECT id FROM public.staged_gifts WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+              [side.gift],
+            )
+          ).rows,
+        ).toHaveLength(1);
+        expect(
+          (
+            await posting.query(
+              "SELECT id FROM public.contribution_corrections WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+              [c.id],
+            )
+          ).rows,
+        ).toHaveLength(1);
+        await posting.query("COMMIT");
+        expect(await opened).toMatchObject({
+          created: true,
+          status: "pending",
+        });
+      } finally {
+        await posting.query("ROLLBACK");
+        await opened;
+        await notice.query("ROLLBACK");
+        if (side) {
+          await posting.query(
+            "DELETE FROM public.contribution_operation_audit_events WHERE tenant_id=$1",
+            [side.tenant],
+          );
+          await posting.query(
+            "DELETE FROM public.contribution_corrections WHERE tenant_id=$1",
+            [side.tenant],
+          );
+          await removeMailSides(posting, [side]);
+        }
+        await Promise.all([posting.end(), notice.end()]);
+      }
+    });
     it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
       const blocker = new pg.Client({ connectionString: ADMIN_URL });
       const label = "w8t-receipt-" + randomUUID();
