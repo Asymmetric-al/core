@@ -26,6 +26,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
+assert_port_free() {
+  local port="$1"
+  node -e '
+    const net = require("node:net");
+    const port = Number(process.argv[1]);
+    const check = (host) => new Promise((resolve, reject) => {
+      const server = net.createServer();
+      server.unref();
+      server.once("error", (err) => {
+        if (err && (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT")) {
+          resolve();
+          return;
+        }
+        reject(err);
+      });
+      server.listen(port, host, () => server.close(() => resolve()));
+    });
+    Promise.all([check("127.0.0.1"), check("::1")]).catch((err) => {
+      console.error(`Port ${port} is already in use: ${err.message}`);
+      process.exit(1);
+    });
+  ' "$port"
+}
+
 wait_for() {
   local url="$1"
   local pid="${2:-}"
@@ -35,6 +59,10 @@ wait_for() {
       return 1
     fi
     if curl -s -o /dev/null --max-time 30 "$url"; then
+      if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+        echo "Process ${pid} exited after readiness probe at ${url}" >&2
+        return 1
+      fi
       return 0
     fi
     sleep 1
@@ -43,11 +71,13 @@ wait_for() {
   return 1
 }
 
+assert_port_free "$stub_port"
 SUPABASE_STUB_PORT="$stub_port"   SUPABASE_STUB_AVATAR_URL="http://127.0.0.1:${stub_port}/storage/v1/object/public/profiles/avatars/content-policy-proof.png"   setsid node tests/e2e/fixtures/supabase-stub.mjs &
 supabase_stub_pid="$!"
 pids+=("$supabase_stub_pid")
 wait_for "http://127.0.0.1:${stub_port}/" "$supabase_stub_pid"
 
+assert_port_free "$error_port"
 CONTENT_POLICY_ERROR_PORT="$error_port" setsid node tests/e2e/fixtures/error-ingest-stub.mjs &
 error_stub_pid="$!"
 pids+=("$error_stub_pid")
@@ -61,6 +91,8 @@ export NEXT_PUBLIC_SENTRY_DSN="http://proof@127.0.0.1:${error_port}/1"
 unset VERCEL_ENV
 export EVE_BASE_URL=http://127.0.0.1:9 PLAYWRIGHT_REUSE_EXISTING_SERVER=1
 export PAYLOAD_SECRET="${PAYLOAD_SECRET:-content-policy-e2e-payload-secret}"
+export PDF_STUDIO_NATIVE_BUILDER_ENABLED=true
+export NEXT_PUBLIC_PDF_STUDIO_NATIVE_BUILDER_ENABLED=true
 
 status=0
 for app in "${apps[@]}"; do
@@ -84,6 +116,10 @@ for app in "${apps[@]}"; do
   echo "==> ${app}: production build against the Supabase stub"
   rm -rf "apps/${app}/.next" packages/eve-runtime/.eve
   if ! node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" build; then
+    status=1
+    continue
+  fi
+  if ! assert_port_free "$port"; then
     status=1
     continue
   fi

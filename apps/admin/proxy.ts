@@ -9,7 +9,6 @@ import {
   rebaseLocation,
   STAFF_EXEMPT_PATHS,
   STAFF_READ_ONLY_EXEMPT_PREFIXES,
-  refuseServiceWorker,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
@@ -28,11 +27,10 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/document-reload";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { legacyRedirects } from "./lib/legacy-redirects";
 import { readWebStudioTenantCookie } from "./src/cms/web-studio-tenant-cookie";
-
-import type { NextRequest } from "next/server";
 
 const authProxy = createAuthMiddleware({
   // Each lies outside the tenant segment (OUTSIDE_TENANT_SEGMENT_ROOTS, the
@@ -68,6 +66,17 @@ const authProxy = createAuthMiddleware({
   // their session refreshed (plan 5.2, "One stated exception: Web Studio").
   webStudio: { readCookie: readWebStudioTenantCookie },
 });
+
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
 
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
@@ -132,5 +141,9 @@ export const config = {
     //   dynamic segment at the root.
     // None of them renders a layout or reads a header the proxy sets.
     "/((?!_next/|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };

@@ -6,7 +6,6 @@ import {
   frontRefusal,
   MISSIONARY_EXEMPT_PATHS,
   rebaseLocation,
-  refuseServiceWorker,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
@@ -21,12 +20,11 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/document-reload";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { MISSIONARY_ALLOWED_ROLES } from "./app/access";
 import { legacyRedirects } from "./lib/legacy-redirects";
 import { MISSIONARY_PUBLIC_ROUTES } from "./lib/route-policy";
-
-import type { NextRequest } from "next/server";
 
 const authProxy = createAuthMiddleware({
   // `/` is deliberately absent: it is the dashboard. `publicRoutes` is checked
@@ -49,6 +47,17 @@ const authProxy = createAuthMiddleware({
   // person's missionary row in the address's tenant before the page shell.
   tenantAddress: true,
 });
+
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
 
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
@@ -110,5 +119,9 @@ export const config = {
     // The workspace has no public folder. None of them renders a layout or
     // reads a header the proxy sets.
     "/((?!_next/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };

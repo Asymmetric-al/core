@@ -7,6 +7,7 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { serverEnv } from "@asym/env";
 import { generateCloudinarySignature } from "@asym/lib/cloudinary-server";
 import { type NextRequest, NextResponse } from "next/server";
+import sharp, { type Metadata } from "sharp";
 
 import {
   ApiHttpError,
@@ -23,12 +24,22 @@ import {
   type ProfileImageType,
 } from "../upload/image";
 
+sharp.cache(false);
+
 const ALLOWED_IMAGE_TYPES: readonly ProfileImageType[] = [
   "image/png",
   "image/jpeg",
   "image/webp",
   "image/gif",
 ];
+const FORMAT_TO_IMAGE_TYPE: Record<string, ProfileImageType> = {
+  png: "image/png",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+const EMAIL_ASSET_MAX_PIXELS = 25_000_000;
+const TEMPLATE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 const SUPABASE_EMAIL_ASSETS_BUCKET = "email-assets";
 
 async function requireAdminContext(
@@ -61,6 +72,76 @@ function explicitExtensionOf(filename: string): string | null {
   return raw === "jpeg" ? "jpg" : raw;
 }
 
+function parseTemplateId(value: FormDataEntryValue | null): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string") {
+    throw new ApiHttpError(400, "Invalid template identifier.");
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!TEMPLATE_ID_PATTERN.test(trimmed)) {
+    throw new ApiHttpError(400, "Invalid template identifier.");
+  }
+  return trimmed;
+}
+
+async function reencodeImage(
+  rawBytes: Buffer,
+  detectedType: ProfileImageType,
+): Promise<Buffer> {
+  const animated = detectedType === "image/gif";
+  const sharpOptions = {
+    limitInputPixels: EMAIL_ASSET_MAX_PIXELS,
+    failOn: "error" as const,
+    animated,
+  };
+
+  let probe: Metadata;
+  try {
+    probe = await sharp(rawBytes, sharpOptions).metadata();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/pixel limit/i.test(message)) {
+      throw new ApiHttpError(422, "Image exceeds pixel limit.");
+    }
+    throw new ApiHttpError(415, "Unsupported or corrupted image file.");
+  }
+
+  const decodedType = probe.format
+    ? FORMAT_TO_IMAGE_TYPE[probe.format]
+    : undefined;
+  if (!decodedType || decodedType !== detectedType) {
+    throw new ApiHttpError(415, "Image content does not match its type.");
+  }
+  if (
+    typeof probe.width !== "number" ||
+    typeof probe.height !== "number" ||
+    probe.width <= 0 ||
+    probe.height <= 0
+  ) {
+    throw new ApiHttpError(415, "Invalid image dimensions.");
+  }
+  if (probe.width * probe.height > EMAIL_ASSET_MAX_PIXELS) {
+    throw new ApiHttpError(422, "Image exceeds pixel limit.");
+  }
+
+  try {
+    const pipeline = sharp(rawBytes, sharpOptions);
+    switch (detectedType) {
+      case "image/png":
+        return await pipeline.rotate().png().toBuffer();
+      case "image/jpeg":
+        return await pipeline.rotate().jpeg({ quality: 88 }).toBuffer();
+      case "image/webp":
+        return await pipeline.rotate().webp({ quality: 88 }).toBuffer();
+      case "image/gif":
+        return await pipeline.gif().toBuffer();
+    }
+  } catch {
+    throw new ApiHttpError(415, "Image could not be decoded safely.");
+  }
+}
+
 async function validateImageFile(
   value: FormDataEntryValue | null,
 ): Promise<VerifiedImageFile> {
@@ -73,8 +154,8 @@ async function validateImageFile(
   if (value.size > MAX_PROFILE_IMAGE_BYTES) {
     throw new ApiHttpError(413, IMAGE_TOO_LARGE);
   }
-  const head = new Uint8Array(await value.slice(0, 12).arrayBuffer());
-  const detectedType = detectImageType(head);
+  const rawBytes = Buffer.from(await value.arrayBuffer());
+  const detectedType = detectImageType(rawBytes.subarray(0, 12));
   if (!detectedType || detectedType !== value.type) {
     throw new ApiHttpError(415, "Image content does not match its type.");
   }
@@ -86,8 +167,20 @@ async function validateImageFile(
       "Image filename extension does not match its content.",
     );
   }
+  const reencoded = await reencodeImage(rawBytes, detectedType);
+  if (reencoded.byteLength === 0) {
+    throw new ApiHttpError(415, "Image could not be decoded safely.");
+  }
+  if (reencoded.byteLength > MAX_PROFILE_IMAGE_BYTES) {
+    throw new ApiHttpError(413, IMAGE_TOO_LARGE);
+  }
+  const sanitizedFile = new File(
+    [new Uint8Array(reencoded)],
+    `asset.${extension}`,
+    { type: detectedType },
+  );
   return {
-    file: value,
+    file: sanitizedFile,
     contentType: detectedType,
     extension,
   };
@@ -206,12 +299,8 @@ export async function POST(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
     const formData = await readForm(request);
+    const templateId = parseTemplateId(formData.get("templateId"));
     const verified = await validateImageFile(formData.get("file"));
-    const templateIdValue = formData.get("templateId");
-    const templateId =
-      typeof templateIdValue === "string" && templateIdValue.trim()
-        ? templateIdValue.trim()
-        : null;
     const uploaded = isCloudinaryEnabled()
       ? await uploadToCloudinary({ ctx, templateId, file: verified.file })
       : await uploadToSupabaseStorage({ ctx, templateId, verified });

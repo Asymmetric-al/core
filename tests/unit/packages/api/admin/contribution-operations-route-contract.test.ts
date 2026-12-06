@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
@@ -9,6 +10,7 @@ import {
   actionRequestSchema,
   assertContributionRouteActionSupported,
   decisionRequestSchema,
+  GET_RECEIPT_SNAPSHOT_PDF,
   isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import {
@@ -16,6 +18,10 @@ import {
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
+import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
+import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
+import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
+import { policies } from "../projection/fixtures";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
@@ -374,8 +380,6 @@ describe("admin/contribution-operations GET payload projections", () => {
   });
 });
 
-import { NextRequest } from "next/server";
-
 const mocks = vi.hoisted(() => ({
   loadReceiptDeliveryContext: vi.fn(),
   renderContributionReceiptSnapshotPdf: vi.fn(),
@@ -444,12 +448,6 @@ vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   getOwnedDonation: mocks.getOwnedDonation,
   getOwnedStatementDonations: mocks.getOwnedStatementDonations,
 }));
-
-import { policies } from "../projection/fixtures";
-import { GET_RECEIPT_SNAPSHOT_PDF } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
-import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
-import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
 
 function expectInertDownloadHeaders(response: Response) {
   expect(response.status).toBe(200);

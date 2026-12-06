@@ -215,7 +215,10 @@ const nextConfig: NextConfig & {
         destination: "/workers",
         permanent: true,
       },
-    ];
+    ].map((rule) => ({
+      ...rule,
+      missing: [{ type: "header" as const, key: "service-worker" }],
+    }));
   },
   ...(underPathsRewrites
     ? {

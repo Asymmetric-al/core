@@ -308,22 +308,30 @@ takes its place. A replay segment over 2 MiB is lost.
 - **Narrow rich-text sanitization** (`packages/lib/html/sanitize.ts`, rendered
   through `SafeHtml`): uses an explicit allowlist of safe formatting tags and
   attributes instead of the broad HTML profile, stripping inline `style`,
-  `<form>`, form controls (`<input>`, `<button>`, `<textarea>`, `<select>`),
-  embeds (`<iframe>`, `<object>`, `<embed>`), event handlers, `data-*`
-  attributes, and unsafe URL schemes.
-- **Email image byte validation** (`packages/api/src/email/assets.ts`): checks
-  uploaded image bytes against the PNG, JPEG, GIF, and WebP file signatures,
-  refuses spoofed SVG/HTML or mismatched MIME types and extensions with `415`,
-  and derives the stored object extension and `contentType` from the verified
-  byte signature.
+  arbitrary `class` attributes, author-controlled `target` and `rel`
+  attributes, `<form>`, form controls (`<input>`, `<button>`, `<textarea>`,
+  `<select>`), embeds (`<iframe>`, `<object>`, `<embed>`), event handlers,
+  `data-*` attributes, and all `data:` or unsafe URL schemes on `href` and
+  `src`.
+- **Email image validation and re-encoding** (`packages/api/src/email/assets.ts`):
+  validates `templateId` strictly (`/^[a-zA-Z0-9_-]{1,64}$/`, returning `400`
+  before any storage call), checks file signatures and filename extensions,
+  decodes and re-encodes uploaded PNG, JPEG, GIF, and WebP images through
+  `sharp` under a 25-megapixel limit to strip EXIF and trailing polyglot
+  bytes, and uploads only the re-encoded bytes with derived extension and
+  `contentType`.
 - **Inert download headers:** receipt PDF, CRM export, donor receipt, and donor
   statement download routes all send `X-Content-Type-Options: nosniff`,
   `Cache-Control: private, no-store`, and `Content-Disposition: attachment`.
 - **Service-Worker refusal:** all three app proxies (`apps/admin/proxy.ts`,
-  `apps/donor/proxy.ts`, `apps/missionary/proxy.ts`) refuse any request
-  carrying a `Service-Worker` header with `403`, an empty body,
+  `apps/donor/proxy.ts`, `apps/missionary/proxy.ts`) include a
+  header-conditioned matcher (`has: [{ type: "header", key: "service-worker" }]`)
+  covering static assets (`/_next/**`, `/maplibre/**`, root files, error
+  tunnel), and configured `next.config.ts` redirects require
+  `missing: [{ type: "header", key: "service-worker" }]`, so every
+  `Service-Worker` request receives `403`, an empty body,
   `Cache-Control: no-store`, and `X-Content-Type-Options: nosniff` before
-  routing or authentication work.
+  routing, redirects, or authentication work.
 - **Closed preview iframes:** the email preview
   (`packages/ui/components/studio/EmailStudioPreview.tsx`) and native PDF
   authoring preview

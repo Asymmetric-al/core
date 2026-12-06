@@ -6,7 +6,6 @@ import {
 import {
   frontNotFound,
   routeToDashboard,
-  refuseServiceWorker,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import {
@@ -180,6 +179,17 @@ function applicationNotFound(
   });
 }
 
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
   if (serviceWorkerRefusal) return serviceWorkerRefusal;
@@ -226,5 +236,9 @@ export const config = {
     // There the headers are the client's: the catch-all refuses every such
     // path before it reads one (`isProxySkippedPath`, the same paths).
     "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };

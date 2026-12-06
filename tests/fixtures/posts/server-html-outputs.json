@@ -305,7 +305,7 @@
     "withheld": "<a href=\"https://example.org/\">t</a>",
     "normalized": "<a href=\"https://example.org/\">t</a>",
     "text": "t",
-    "sanitized": "<a href=\"https://example.org/\" title=\"t\" rel=\"noopener\">t</a>"
+    "sanitized": "<a href=\"https://example.org/\" title=\"t\">t</a>"
   },
   {
     "input": "<a href=\"//evil.example/x\">protocol relative</a>",
@@ -578,7 +578,7 @@
     "withheld": "<p>attrs</p>",
     "normalized": "<p>attrs</p>",
     "text": "attrs",
-    "sanitized": "<p class=\"y\">attrs</p>"
+    "sanitized": "<p>attrs</p>"
   },
   {
     "input": "<P>Upper</P><BR><STRONG>s</STRONG>",
@@ -795,7 +795,7 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<img src=\"data:image/svg+xml,<svg onload=alert(1)>\">"
+    "sanitized": "<img>"
   },
   {
     "input": "<video poster=\"https://evil.example/p.png\"></video>",
