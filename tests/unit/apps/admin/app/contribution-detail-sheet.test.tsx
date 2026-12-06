@@ -827,6 +827,63 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(onSendReceipt).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["bounced", "Bounced"],
+    ["complained", "Reported as spam"],
+    [
+      "unknown",
+      "Delivery unknown. Review the earlier attempt before sending another copy.",
+    ],
+  ])(
+    "shows the stored %s outcome and holds an unresolved resend",
+    (status, line) => {
+      const contribution = {
+        ...boneyardContributionsFixture[0]!,
+        stagedGiftId: "staged-sent",
+        receiptSent: true,
+      };
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          actionAvailability={[receiptEntry]}
+          onSendReceipt={vi.fn()}
+          receiptAttempt={{ id: "reviewed", status }}
+        />,
+      );
+      expect(view.getByText(line)).toBeTruthy();
+      expect(
+        view.getByRole("button", { name: "Resend receipt" }),
+      ).toHaveProperty("disabled", status === "unknown");
+    },
+  );
+
+  it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged-recompleted",
+      receiptSent: false,
+    };
+    const view = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={vi.fn()}
+        receiptFileVisible
+        correctedReceiptPending
+      />,
+    );
+    expect(
+      view.getByText("The corrected receipt is waiting for its verified PDF."),
+    ).toBeTruthy();
+    expect(view.getByRole("button", { name: "Send receipt" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+  });
+
   it("names a repeat send Resend receipt and confirms before resending", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -840,6 +897,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         onClose={vi.fn()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={onSendReceipt}
+        receiptAttempt={{ id: "reviewed", status: "sent" }}
       />,
     );
 
@@ -861,6 +919,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(onSendReceipt).toHaveBeenCalledExactlyOnceWith(
       "staged-sent",
       contribution.id,
+      "reviewed",
     );
   });
 
