@@ -804,6 +804,41 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     }
   }, 240_000);
 
+  it("indexes precisely the delivery diagnostics selected by the scrub", async () => {
+    const { s, id } = await receipt();
+    const {
+      rows: [index],
+    } = await db.query(
+      "SELECT pg_get_expr(indpred,indrelid) AS predicate FROM pg_index WHERE indexrelid='public.mail_scrub_event_errors'::regclass",
+    );
+    await db.query("BEGIN");
+    try {
+      for (const code of [
+        "email.bounced",
+        "email.complained",
+        "email.suppressed",
+        "emaibounced",
+        "other",
+      ])
+        for (const reason of ["550", "550 legacy detail"]) {
+          await db.query(
+            "UPDATE public.email_send_logs SET error_code=$2,error_message=$3 WHERE id=$1",
+            [id, code, reason],
+          );
+          const {
+            rows: [match],
+          } = await db.query(
+            `SELECT (${index.predicate}) AS indexed FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2`,
+            [s.tenant, id],
+          );
+          expect
+            .soft(match.indexed, [code, reason].join("/"))
+            .toBe(code.startsWith("email.") && reason !== "550");
+        }
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
   it("a slow clean event stage leaves time to clean a later delivery diagnostic", async () => {
     const { s, id, message } = await receipt();
     await db.query("BEGIN");
