@@ -33,8 +33,9 @@ The donor app no longer sends `X-XSS-Protection: 1; mode=block`: the header
 is deprecated, no current browser honours its block mode, and the content
 policy is what stands against injected script.
 
-A configured Storage or Sentry address whose host holds a wildcard is
-refused when the config is built, before any policy is written.
+A configured Storage address whose host holds a wildcard is refused when the
+config is built, before any policy is written. No policy names a Sentry host:
+each app sends its errors to its own address (below).
 
 Rules an app adds after the list win on their paths, because Next.js keeps the
 last value a path is given: the protected links (`/invite`, `/auth/link`) keep
@@ -55,11 +56,13 @@ The base policy of every app:
   nonce would make every page render per request. `next dev` adds
   `'unsafe-eval'` to `script-src`.
 - `img-src 'self' data: blob:` and the project's Storage public objects;
-  `connect-src 'self'`, the Sentry ingest origin and, in Mission Control and
-  the missionary app, the Storage signed upload address. Storage is admitted
-  by path on the project's own host only (`STORAGE_PATHS`), never a
-  wildcard, and never PostgREST, Auth or Realtime.
-- `worker-src blob:`, for the compression worker Sentry Replay builds.
+  `connect-src 'self'` and, in Mission Control and the missionary app, the
+  Storage signed upload address. Storage is admitted by path on the
+  project's own host only (`STORAGE_PATHS`), never a wildcard, and never
+  PostgREST, Auth or Realtime.
+- `worker-src blob:`, for the compression worker Sentry Replay builds in
+  Mission Control and the missionary app. The donor app has no Replay; it
+  keeps the directive because the base policy is one for all three apps.
 - `report-uri` to the app's own report route, and no `report-to`: with
   `report-to` named, Chromium leaves `report-uri` for the Reporting API,
   whose upload did not arrive within 80 seconds in a local headless run; with
@@ -115,7 +118,9 @@ in `tests/e2e/helpers/content-policy.ts`, which fails a test on any violation
 a page, a frame or a report shows, and prints an address in a failure without
 its query or fragment: the locations map (style, tiles and worker) and its
 "Find my location", with the location denied on another page; the PDF
-editor's script and frame; the email preview; a captured error; the person's
+editor's script and frame; the email preview; a captured error, which must
+reach the app's own `/api/monitoring` and from there a local ingest stub,
+with no browser request to the ingest or to `*.sentry.io`; the person's
 avatar from Storage in the missionary app's account menu; a Storage image in
 Mission Control, and in the donor app on sign-in, where the donor app's own
 host sends a signed-out visitor to its home page and to checkout (the case
@@ -128,7 +133,9 @@ and that blocked origin, its report reached the route and got `204` on the
 origin evidence the browser sent, and no other violation happened. Each app
 also sends the route, over HTTP, a report of another media type (`415`), from
 another origin and with a bearer and no origin (`403`), over the limit (`413`)
-and by another method (`405`). The handler's two `400`s are pinned in unit
+and by another method (`405`), and sends the error tunnel each of its
+refusals (`403`, `413`, `400`, `405`), each with no body. The report
+handler's two `400`s are pinned in unit
 tests only. No real request can draw the one for a body it cannot read: the
 read fails only when the client's connection breaks in the middle of the body,
 and then no answer reaches the client. The giving spec runs under the same
@@ -221,3 +228,38 @@ What bounds it:
 - A sender that forges `Origin` from outside a browser is bounded only by
   the platform's request limits; a rate rule for the path on the hosting
   firewall is the hosted bound if the logs show one.
+
+## The error tunnel
+
+The browser SDK of each app sends its errors, sessions and, in Mission
+Control and the missionary app, replays to `POST /api/monitoring` on the
+page's own origin (under `/admin` or `/missionary` with routing on), never
+to Sentry's host (`createErrorTunnel`, `@asym/api/security/error-tunnel`).
+The route admits its requests itself; each proxy's matcher leaves out that
+one exact path and nothing else, and
+`tests/unit/front/front-static-matcher.test.ts` pins that. The donor
+catch-all refuses the same path (`isProxySkippedPath`).
+
+- `POST` only; another method gets `405` with `Allow: POST`.
+- The page's own origin, by the same evidence as a policy report, or `403`;
+  no exception for a machine client. With routing on, a dashboard request
+  that carries a front stamp must hold a valid one for the front's origin.
+- At most 2 MiB, refused on its declared length or as soon as a stream passes
+  it (`413`); a body whose first line is not a JSON object gets `400`.
+- The envelope must name the configured key (`NEXT_PUBLIC_SENTRY_DSN`)
+  exactly, or `403`. The route then posts the body to that one project's
+  envelope address, with no header of the visitor's and redirects refused;
+  no address comes from the request. With no key configured it answers `404`.
+- Every answer has no body and `no-store`; Sentry's `retry-after` and
+  `x-sentry-rate-limits` are passed on, any other failure upstream is `502`.
+
+The server drops its own transactions for the route, so a tunnelled error
+does not trace itself. Replay pauses on sign-in screens (sign-in, register,
+password reset, invitation, auth links and the operator area): it records
+nothing there and starts again from a fresh snapshot after one. The donor
+app records no replay.
+
+A flood costs what a direct post to Sentry with the public key costs, plus
+one function run that reads at most 2 MiB and one upstream post. Sentry's
+own allowed-domains filter sees the server now, so the origin check here
+takes its place. A replay segment over 2 MiB is lost.

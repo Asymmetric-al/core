@@ -179,8 +179,10 @@ as Playwright sees them.
 builds of the three apps:
 `bun run test:e2e:content-policy:production [admin|missionary|donor] [-- <playwright args>]`
 (`scripts/e2e/content-policy-production.sh`). It builds each app against the
-Supabase stub, with an error address on the loopback that the spec answers
-itself and with the signed-in person's avatar on the stub's Storage
+Supabase stub, with its error key on a loopback ingest stub
+(`tests/e2e/fixtures/error-ingest-stub.mjs`, on `CONTENT_POLICY_ERROR_PORT`)
+that records what each app's error tunnel forwards, and with the signed-in
+person's avatar on the stub's Storage
 (`SUPABASE_STUB_AVATAR_URL`), and needs no database. CI does not run it yet: it needs three extra
 production builds in a job of its own.
 
