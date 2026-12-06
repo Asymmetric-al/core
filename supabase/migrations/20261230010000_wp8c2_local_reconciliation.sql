@@ -8,6 +8,7 @@
 -- timeout, DROP FUNCTION public.run_local_giving_reconciliation(uuid), then
 -- DROP FUNCTION tenant_guard.run_local_giving_reconciliation(uuid,uuid), then
 -- DROP INDEX public.donations_local_reconciliation_page_idx, public.payment_event_cases_paid_intake_idx.
+-- COMMIT, then SELECT pg_catalog.pg_notify('pgrst', 'reload schema');
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -118,3 +119,5 @@ REVOKE ALL ON FUNCTION public.run_local_giving_reconciliation(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.run_local_giving_reconciliation(uuid) TO authenticated;
 COMMIT;
+
+SELECT pg_catalog.pg_notify('pgrst', 'reload schema');
