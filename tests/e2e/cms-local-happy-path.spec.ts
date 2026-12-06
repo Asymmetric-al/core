@@ -6,8 +6,8 @@ import {
 } from "@playwright/test";
 import sharp from "sharp";
 
-import { DEMO_ADMIN_PASSWORD } from "../../scripts/cms/lib/local-data.mjs";
 import { adminBaseURL, donorBaseURL } from "./base-urls";
+import { localLogin } from "./helpers/cms-local-login";
 import { siteOf, writeHeaders } from "./helpers/web-studio";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
@@ -52,14 +52,6 @@ async function expectNoPayloadFailure(page: Page) {
 // run of 21 November 2026 timed out waiting for it); the form works on every
 // build. Both the local run and the three-app CI job use the published seed
 // in scripts/cms/lib/local-data.mjs unless the environment supplies a login.
-function localLogin() {
-  const email = process.env.DEMO_ADMIN_EMAIL;
-  const password = process.env.DEMO_PASSWORD;
-  if (!email || !password)
-    throw new Error("Missing local CMS seed credentials");
-  return { email, password };
-}
-
 async function signInToStudio(
   page: Page,
   next = "/web-studio",
@@ -220,10 +212,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       if (post.reviewState === "submitted") {
         const reviewer = await browser.newPage();
         try {
-          await signInToStudio(reviewer, "/web-studio", {
-            email: "member-care@givehope.test",
-            password: DEMO_ADMIN_PASSWORD,
-          });
+          await signInToStudio(reviewer, "/web-studio", localLogin("reviewer"));
           const approved = await reviewer.request.post(
             `${adminBaseURL}/api/admin/posts/${post.id}/review`,
             {
