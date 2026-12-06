@@ -469,8 +469,9 @@ describe.skipIf(!ADMIN_URL)(
         return { site, host };
       }
 
-      async function addDonorMembership(
+      async function addMembershipWithRole(
         side: Tenant,
+        membershipRole: "donor" | "missionary",
         existingUserId?: string,
       ): Promise<Staff> {
         await role(db, null);
@@ -482,33 +483,41 @@ describe.skipIf(!ADMIN_URL)(
              VALUES
                ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
                 $2, '', now(), '{}'::jsonb, '{}'::jsonb, now(), now())`,
-            [userId, `donor-${userId.slice(0, 8)}@guard.example.org`],
+            [
+              userId,
+              `${membershipRole}-${userId.slice(0, 8)}@guard.example.org`,
+            ],
           );
         }
         const assignment = (
           await db.query(
             `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
-             VALUES ($1, $2, 'donor', true)
+             VALUES ($1, $2, $3, true)
              RETURNING id`,
-            [userId, side.tenant],
+            [userId, side.tenant, membershipRole],
           )
         ).rows[0].id as string;
         return {
           user: userId,
           tenant: side.tenant,
           assignment,
-          email: `donor-${userId.slice(0, 8)}@guard.example.org`,
+          email: `${membershipRole}-${userId.slice(0, 8)}@guard.example.org`,
         };
       }
 
-      it("returns the active org's default Site live host to signed-in donors and staff, isolates org A from org B, and scopes dual-org users to their active org only", () =>
+      it("returns the active org's default Site live host to signed-in donors and staff, refuses missionary-only callers, isolates org A from org B, and scopes dual-org users to their active org only", () =>
         inTx(db, async () => {
           const w = await twoOrganizations();
           const a = await createDefaultSiteWithHost(w.A, "A");
           const b = await createDefaultSiteWithHost(w.B, "B");
-          const donorA = await addDonorMembership(w.A);
-          const dualInA = await addDonorMembership(w.A);
-          const dualInB = await addDonorMembership(w.B, dualInA.user);
+          const donorA = await addMembershipWithRole(w.A, "donor");
+          const missionaryA = await addMembershipWithRole(w.A, "missionary");
+          const dualInA = await addMembershipWithRole(w.A, "donor");
+          const dualInB = await addMembershipWithRole(
+            w.B,
+            "donor",
+            dualInA.user,
+          );
 
           const staffA = await read(w.callerA);
           expect(staffA.ok, refusal(staffA)).toBe(true);
@@ -521,6 +530,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(ownDonorA.rows, "donor positive control").toEqual([
             { host: a.host },
           ]);
+
+          const ownMissionaryA = await read(missionaryA);
+          expect(ownMissionaryA.ok, refusal(ownMissionaryA)).toBe(true);
+          expect(
+            ownMissionaryA.rows,
+            "missionary-only assignment must not read sites.primary_domain",
+          ).toEqual([]);
 
           const spoofed = await read(
             w.callerB,

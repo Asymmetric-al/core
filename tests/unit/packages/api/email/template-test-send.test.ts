@@ -476,4 +476,88 @@ describe("api/email/templates/test-send", () => {
     expect(offlineSent.text).not.toContain("givehope.org");
     expect(offlineSent.text).not.toContain("/donate");
   });
+
+  it("emits zero givehope.org values across all default merge tags in marketing and transactional test sends", async () => {
+    const samples = getMergeTagSamples();
+    for (const [key, value] of Object.entries(samples)) {
+      if (key.startsWith("correction_") || key === "finance_contact_email") {
+        continue;
+      }
+      expect(value, `sample for ${key}`).not.toContain("givehope.org");
+    }
+
+    const template = {
+      html: '<p>{{org_email}}</p><a href="{{org_website}}">Site</a><a href="{{donate_link}}">Give</a><a href="{{unsubscribe_link}}">Unsub</a><a href="{{view_in_browser}}">View</a><a href="{{profile_link}}">Profile</a><a href="{{preferences_link}}">Prefs</a>',
+      text: "{{org_email}} {{org_website}} {{donate_link}} {{unsubscribe_link}} {{view_in_browser}} {{profile_link}} {{preferences_link}}",
+    };
+
+    for (const host of ["harbor.example.org", null] as const) {
+      for (const messageType of ["marketing", "transactional"] as const) {
+        sendEmailMock.mockClear();
+        websiteHostState.host = host;
+        const response = await POST(
+          createRequest({
+            toEmail: "recipient@example.com",
+            subject: "All tags",
+            messageType,
+            ...template,
+          }),
+        );
+        expect(response.status).toBe(200);
+        const sent = sendEmailMock.mock.calls[0]?.[1] as {
+          html: string;
+          text: string;
+        };
+        expect(
+          sent.html,
+          `${host ?? "fallback"} ${messageType} html`,
+        ).not.toContain("givehope.org");
+        expect(
+          sent.text,
+          `${host ?? "fallback"} ${messageType} text`,
+        ).not.toContain("givehope.org");
+      }
+    }
+  });
+
+  it("keeps organization-controlled org_website and donate_link authoritative over caller sampleMergeTags while preserving other caller overrides", async () => {
+    for (const [host, expectedWebsite, expectedDonate] of [
+      [
+        "harbor.example.org",
+        "https://harbor.example.org",
+        "https://harbor.example.org/#support-our-ministry",
+      ],
+      [
+        null,
+        "https://example.org",
+        "https://example.org/#support-our-ministry",
+      ],
+    ] as const) {
+      sendEmailMock.mockClear();
+      websiteHostState.host = host;
+      const response = await POST(
+        createRequest({
+          toEmail: "recipient@example.com",
+          subject: "Hello",
+          html: '<p>Hi {{first_name}}</p><a href="{{org_website}}">Home</a><a href="{{donate_link}}">Give</a>',
+          text: "Hi {{first_name}} {{org_website}} {{donate_link}}",
+          sampleMergeTags: {
+            first_name: "Jordan",
+            org_website: "https://spoofed.example.com",
+            donate_link: "https://spoofed.example.com/donate",
+          },
+        }),
+      );
+      expect(response.status).toBe(200);
+      const sent = sendEmailMock.mock.calls[0]?.[1] as {
+        html: string;
+        text: string;
+      };
+      expect(sent.html).toContain("<p>Hi Jordan</p>");
+      expect(sent.html).toContain(`href="${expectedWebsite}"`);
+      expect(sent.html).toContain(`href="${expectedDonate}"`);
+      expect(sent.html).not.toContain("spoofed.example.com");
+      expect(sent.text).not.toContain("spoofed.example.com");
+    }
+  });
 });

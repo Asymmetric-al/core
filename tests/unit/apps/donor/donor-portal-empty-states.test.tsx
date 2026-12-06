@@ -71,6 +71,9 @@ vi.mock("@asym/lib/view-transitions", () => ({
 import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+import * as publicSiteModule from "../../../../packages/api/src/cms/public/site";
+
+import type { AuthenticatedContext } from "@asym/auth/context";
 
 afterEach(() => {
   cleanup();
@@ -130,5 +133,100 @@ describe("donor portal empty states use the live organization website host", () 
         /\/workers|givehope\.org/,
       );
     }
+  });
+});
+
+describe("readOrganizationGivingHost qualifies the donor portal giving destination", () => {
+  const LIVE_HOST = "harbor.example.org";
+  const request = new Request("https://core.example.org/api/donor/portal");
+  const auth = {
+    tenantId: "00000000-0000-4000-8000-000000000001",
+    userId: "00000000-0000-4000-8000-000000000002",
+    profileId: "00000000-0000-4000-8000-000000000003",
+    role: "donor",
+    email: "donor@example.org",
+    isAuthenticated: true,
+    memberships: [],
+  } as unknown as AuthenticatedContext;
+  const admittedHome = async () => ({
+    kind: "admitted" as const,
+    tenantId: auth.tenantId,
+    releaseId: "00000000-0000-4000-8000-000000000099",
+    listed: true,
+  });
+  const eligibleFund = [
+    {
+      id: "00000000-0000-4000-8000-000000000055",
+      name: "General Fund",
+      publicNote: null,
+    },
+  ];
+
+  const readGivingHost = () =>
+    (
+      publicSiteModule as unknown as {
+        readOrganizationGivingHost?: (
+          req: Request,
+          ctx: AuthenticatedContext,
+          deps: {
+            readHost: () => Promise<string | null>;
+            isPublicReleasesOn: () => boolean;
+            admitHome: (host: string) => Promise<unknown>;
+            readFunds: (host: string) => Promise<readonly unknown[]>;
+          },
+        ) => Promise<string | null>;
+      }
+    ).readOrganizationGivingHost;
+
+  it("returns the host only when public releases are enabled, home / admits a live release, and at least one eligible fund exists", async () => {
+    const fn = readGivingHost();
+    expect(fn).toBeTypeOf("function");
+    await expect(
+      fn!(request, auth, {
+        readHost: async () => LIVE_HOST,
+        isPublicReleasesOn: () => true,
+        admitHome: admittedHome,
+        readFunds: async () => eligibleFund,
+      }),
+    ).resolves.toBe(LIVE_HOST);
+  });
+
+  it("returns null when public release admission is disabled", async () => {
+    const fn = readGivingHost();
+    expect(fn).toBeTypeOf("function");
+    await expect(
+      fn!(request, auth, {
+        readHost: async () => LIVE_HOST,
+        isPublicReleasesOn: () => false,
+        admitHome: admittedHome,
+        readFunds: async () => eligibleFund,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("returns null when home / has no live admitted release", async () => {
+    const fn = readGivingHost();
+    expect(fn).toBeTypeOf("function");
+    await expect(
+      fn!(request, auth, {
+        readHost: async () => LIVE_HOST,
+        isPublicReleasesOn: () => true,
+        admitHome: async () => ({ kind: "refused" as const }),
+        readFunds: async () => eligibleFund,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("returns null when no eligible organization giving fund exists", async () => {
+    const fn = readGivingHost();
+    expect(fn).toBeTypeOf("function");
+    await expect(
+      fn!(request, auth, {
+        readHost: async () => LIVE_HOST,
+        isPublicReleasesOn: () => true,
+        admitHome: admittedHome,
+        readFunds: async () => [],
+      }),
+    ).resolves.toBeNull();
   });
 });
