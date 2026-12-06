@@ -670,6 +670,111 @@ describe("a retention write whose outcome is unknown is never offered again unti
   });
 });
 
+const RUN = "Run expiry";
+const UNFINISHED = "Retention run did not finish";
+
+const expiryRun = (failedSteps: string[]) => ({
+  claimedArtifacts: 2,
+  expiredArtifacts: 2,
+  records: { auditRecords: 0, runSummaries: 0 },
+  notificationRecords: null,
+  launchManifests: 0,
+  failedSteps,
+});
+
+const incompleteRun = (failedSteps: string[]) => ({
+  error: "The retention run did not finish every step: notification records.",
+  result: expiryRun(failedSteps),
+  requestId: "request-2",
+});
+
+describe("a retention run that ended with failed steps is said as that, with what failed, and is not offered again until what is stored has been read (rule A)", () => {
+  it("says the run did not finish and names the failed step, never as applied, refused or unread, reads again at once and keeps the acts unavailable until that read succeeds", async () => {
+    const reread = held();
+    const calls = serving(RETENTION, {
+      GET: [{ body: retentionView("active") }, reread.reply],
+      POST: [{ status: 500, body: incompleteRun(["notification_records"]) }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^The retention run did not finish every step: notification records\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    expect(screen.queryByText("Retention action not applied")).toBeNull();
+    expect(screen.queryByText("Retention action not confirmed")).toBeNull();
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+    );
+    expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(true);
+    expect(unavailable(screen.getByRole("button", { name: CLEAR }))).toBe(true);
+
+    reread.answer(retentionView("active"));
+
+    await waitFor(() =>
+      expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
+        false,
+      ),
+    );
+    expect(screen.getByText(UNFINISHED)).toBeTruthy();
+  });
+
+  it("reads a run that names a step the panel does not know as an answer it cannot read", async () => {
+    serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [{ status: 500, body: incompleteRun(["launch_manifests"]) }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(screen.queryByText(UNFINISHED)).toBeNull();
+  });
+
+  it("never reads a 2xx whose run names a failed step as a finished run", async () => {
+    serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [
+        {
+          body: {
+            result: expiryRun(["notification_records"]),
+            requestId: "request-2",
+          },
+        },
+      ],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+  });
+
+  it("reads a run with no failed step as finished, says nothing went wrong and reads again", async () => {
+    const calls = serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [{ body: { result: expiryRun([]), requestId: "request-2" } }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(UNFINISHED)).toBeNull();
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    await waitFor(() =>
+      expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
+        false,
+      ),
+    );
+  });
+});
+
 describe("a read whose request threw shows the panel's words, never the exception's (item 6)", () => {
   it.each([
     [
