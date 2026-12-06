@@ -592,15 +592,16 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     expect(missing).toEqual([]);
   });
 
-  it("only the shared browser factory makes a browser client", () => {
-    const makers = sources.filter((file) =>
-      /\bcreateBrowserClient\(/.test(
-        readFileSync(path.join(ROOT, file), "utf8").replace(
-          /createBrowserClient\(\)/g,
-          "",
-        ),
-      ),
-    );
-    expect(makers).toEqual(["packages/database/supabase/client.ts"]);
+  it("no product module makes a browser database client (AL-2671 N6 part 3a)", () => {
+    const makers = sources.filter((file) => {
+      const text = readFileSync(path.join(ROOT, file), "utf8");
+      return (
+        /\bcreateBrowserClient\b/.test(text) ||
+        /["']@asym\/database\/supabase(?:\/client)?["']/.test(text) ||
+        (/^\s*["']use client["']/.test(text) &&
+          /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["']@supabase\//m.test(text))
+      );
+    });
+    expect(makers).toEqual([]);
   });
 });
