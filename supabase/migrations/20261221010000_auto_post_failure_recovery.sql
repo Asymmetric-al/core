@@ -11,11 +11,8 @@ DECLARE
     EXTRACT(EPOCH FROM (p_deadline - pg_catalog.clock_timestamp())) * 1000
   );
 BEGIN
-  -- Zero would disable lock_timeout.
-  IF v_remaining_ms < 1 THEN
-    RAISE EXCEPTION 'automatic posting recovery lock deadline reached' USING ERRCODE = '55P03';
-  END IF;
-  PERFORM pg_catalog.set_config('lock_timeout', v_remaining_ms::TEXT, true);
+  -- Zero disables lock_timeout. An exhausted budget still permits uncontended work.
+  PERFORM pg_catalog.set_config('lock_timeout', GREATEST(1, v_remaining_ms)::TEXT, true);
 END;
 $$;
 
@@ -841,8 +838,6 @@ BEGIN
     END IF;
 
   END recover;
-
-  PERFORM private.limit_auto_post_lock_wait(v_deadline);
   PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, true);
   RETURN v_answer;
 END;
