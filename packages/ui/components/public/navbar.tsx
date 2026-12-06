@@ -3,24 +3,31 @@
 
 import { siteConfig } from "@asym/config/site-client";
 
-import { NavbarClient, type NavbarVariant } from "./navbar-client";
+import { siteInitials } from "./footer";
+import { NavbarClient, type NavLink } from "./navbar-client";
 
-/**
- * Public site navbar. `variant` is required by design.
- *
- * @param variant - `"hero"` for full-bleed routes (transparent until scroll),
- *   `"solid"` for everything else. It is a static prop rather than a
- *   `usePathname()` lookup so shared chrome stays out of request data and the
- *   public routes keep prerendering.
- */
-export function Navbar({ variant }: { variant: NavbarVariant }) {
+export interface ServedSiteChrome {
+  name: string | null;
+  menu: readonly NavLink[];
+}
+
+export function Navbar() {
+  return (
+    <NavbarClient siteName={siteConfig.name} shortName={siteConfig.shortName} />
+  );
+}
+
+export function SiteNavbar({ site }: { site: ServedSiteChrome | null }) {
+  if (site === null) return <NavbarClient />;
+  if (site.name === null) return <NavbarClient navLinks={site.menu} />;
   return (
     <NavbarClient
-      siteName={siteConfig.name}
-      shortName={siteConfig.shortName}
-      variant={variant}
+      siteName={site.name}
+      shortName={siteInitials(site.name)}
+      homeHref="/"
+      navLinks={site.menu}
     />
   );
 }
 
-export type { NavbarVariant } from "./navbar-client";
+export type { NavLink } from "./navbar-client";
