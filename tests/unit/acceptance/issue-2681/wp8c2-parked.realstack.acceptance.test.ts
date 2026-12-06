@@ -521,6 +521,55 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+  it("adopts an existing amount contradiction without replacing the original PaymentIntent or checkout lines", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        op = await operation(A, true),
+        pi = paymentIntent();
+      await recordReference(db, op.gift.donationId, pi);
+      const paid = await evidence(
+        A,
+        op.id,
+        pi,
+        "payment_intent.succeeded",
+        7800,
+        7800,
+      );
+      const lease = await claimEvent(db, paid.id);
+      expect(await apply(db, paid.id, Number(lease.attempt))).toMatchObject({
+        outcome: "contradiction",
+        reason: "amount_mismatch",
+      });
+      const saved = await resolve(db, f, op.id, "adopt", {
+        proof: paid.id,
+        lines: [{ fund_id: A.fund, amount: 7800 }],
+      });
+      expect(saved.ok, saved.message).toBe(true);
+      const facts = await db.query(
+        `select source.amount::int requested,source.stripe_payment_intent_id original,
+        r.evidence_event_id evidence,r.payment_object_id collected,s.amount::int actual,s.status,
+        a.amount::int allocated,a.is_fee_cover,h.reason
+        from public.parked_provider_resolutions r join public.donations source on source.tenant_id=r.tenant_id and source.id=r.source_donation_id
+        join public.staged_gifts s on s.tenant_id=r.tenant_id and s.donation_id=r.donation_id
+        join public.staged_gift_allocations a on a.staged_gift_id=s.id join public.staged_gift_holds h on h.staged_gift_id=s.id
+        where r.tenant_id=$1 and r.item_id=$2`,
+        [A.tenant, op.id],
+      );
+      expect(facts.rows).toEqual([
+        {
+          requested: 10300,
+          original: pi,
+          evidence: paid.id,
+          collected: pi,
+          actual: 7800,
+          status: "needs_review",
+          allocated: 7800,
+          is_fee_cover: false,
+          reason: "provider_adoption_review",
+        },
+      ]);
+    }));
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
     let f: Staff, id: string;

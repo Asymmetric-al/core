@@ -381,7 +381,7 @@ export interface ParkedProviderResolution {
   tenant_id: string;
   item_kind: "operation" | "event_case" | "event";
   item_id: string;
-  generation: number;
+  attempt_generation: number;
   outcome: "retried" | "abandoned" | "adopted";
   reason: string;
   actor_user_id: string;

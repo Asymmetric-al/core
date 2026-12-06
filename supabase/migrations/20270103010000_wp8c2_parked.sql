@@ -12,13 +12,13 @@ SET LOCAL lock_timeout='5s';
 CREATE TABLE IF NOT EXISTS public.parked_provider_resolutions (
  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
  item_kind text NOT NULL CHECK(item_kind IN ('operation','event_case','event')), item_id uuid NOT NULL,
- generation integer NOT NULL CHECK(generation>=0),
+ attempt_generation integer NOT NULL CHECK(attempt_generation>=0),
  outcome text NOT NULL CHECK(outcome IN ('retried','adopted','abandoned')),
  reason text NOT NULL CHECK(char_length(reason) BETWEEN 3 AND 500),
  actor_user_id uuid NOT NULL, assignment_id uuid NOT NULL, resolved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  source_donation_id uuid, donation_id uuid, evidence_event_id uuid,
  provider_account_ref text NOT NULL, livemode boolean NOT NULL, payment_object_id text,
- PRIMARY KEY(tenant_id,item_kind,item_id,generation),
+ PRIMARY KEY(tenant_id,item_kind,item_id,attempt_generation),
  FOREIGN KEY(tenant_id,source_donation_id) REFERENCES public.donations(tenant_id,id),
  FOREIGN KEY(tenant_id,donation_id) REFERENCES public.donations(tenant_id,id),
  FOREIGN KEY(tenant_id,evidence_event_id,provider_account_ref,livemode)
@@ -479,7 +479,7 @@ BEGIN
    IF NOT FOUND THEN RAISE EXCEPTION 'Event unavailable' USING ERRCODE='P0002'; END IF;
    IF p_action<>'retry' OR p_event IS NOT NULL OR p_lines IS NOT NULL THEN RAISE EXCEPTION 'Only a retry is available' USING ERRCODE='22023'; END IF;
    IF EXISTS(SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=p_tenant_id AND r.item_kind='event'
-      AND r.item_id=p_id AND r.generation=p_generation AND r.outcome='retried') THEN
+      AND r.item_id=p_id AND r.attempt_generation=p_generation AND r.outcome='retried') THEN
      RETURN jsonb_build_object('outcome','retried','replayed',true);
    END IF;
    IF inbound.processing_status<>'dead_letter' OR inbound.process_attempts<>p_generation OR inbound.processing_outcome->>'outcome'='operation_contradiction' THEN
@@ -488,7 +488,7 @@ BEGIN
    UPDATE public.stripe_connect_events e SET processing_status='failed',dead_letter_at=NULL,
       max_attempts=greatest(e.max_attempts,e.process_attempts+1),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
     WHERE e.id=p_id AND e.tenant_id=p_tenant_id;
-   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,generation,outcome,reason,actor_user_id,assignment_id,
+   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
      evidence_event_id,provider_account_ref,livemode)
    VALUES(p_tenant_id,p_kind,p_id,p_generation,'retried',reason,ctx.actor_id,ctx.assignment_id,p_id,inbound.provider_account_id,inbound.livemode);
    INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
@@ -524,7 +524,7 @@ BEGIN
    PERFORM c.id FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id FOR NO KEY UPDATE;
  END IF;
  SELECT r.outcome,r.donation_id,r.evidence_event_id INTO prior FROM public.parked_provider_resolutions r
-  WHERE r.tenant_id=p_tenant_id AND r.item_kind=p_kind AND r.item_id=p_id AND r.generation=p_generation;
+  WHERE r.tenant_id=p_tenant_id AND r.item_kind=p_kind AND r.item_id=p_id AND r.attempt_generation=p_generation;
  IF FOUND THEN
    IF prior.outcome<>v_decision OR prior.evidence_event_id IS DISTINCT FROM v_proof THEN RAISE EXCEPTION 'Item already decided' USING ERRCODE='55000'; END IF;
    RETURN jsonb_build_object('outcome',prior.outcome,'donationId',prior.donation_id,'replayed',true);
@@ -613,7 +613,7 @@ BEGIN
      END IF;
    END IF;
  END IF;
- INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,generation,outcome,reason,actor_user_id,assignment_id,
+ INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
   source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
  VALUES(p_tenant_id,p_kind,p_id,p_generation,v_decision,reason,ctx.actor_id,ctx.assignment_id,v_source,v_target,v_proof,v_account,v_mode,coalesce(pi,intake.stripe_payment_intent_id));
  IF v_prior_case IS NOT NULL THEN
@@ -884,11 +884,11 @@ FROM (VALUES
  ('tenant_id','internal',true),
  ('item_kind','internal',true),
  ('item_id','internal',true),
- ('generation','internal',true),
+ ('attempt_generation','internal',true),
  ('outcome','care',true),
  ('reason','care',true),
- ('actor_user_id','security',true),
- ('assignment_id','security',true),
+ ('actor_user_id','internal',true),
+ ('assignment_id','internal',true),
  ('resolved_at','security',true),
  ('source_donation_id','internal',true),
  ('donation_id','internal',true),

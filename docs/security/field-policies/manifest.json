@@ -7334,7 +7334,7 @@
         "public": "---",
         "export": "---"
       },
-      "generation": {
+      "attempt_generation": {
         "type": "integer",
         "nullable": false,
         "category": "internal",
@@ -7367,7 +7367,7 @@
       "actor_user_id": {
         "type": "uuid",
         "nullable": false,
-        "category": "security",
+        "category": "internal",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
@@ -7377,7 +7377,7 @@
       "assignment_id": {
         "type": "uuid",
         "nullable": false,
-        "category": "security",
+        "category": "internal",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
