@@ -179,6 +179,89 @@ describe("CorrectionApprovalPanel", () => {
     );
   });
 
+  it("keeps the decidable donation request beside the posted request", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          giftId: "gift",
+          currency: "usd",
+          imported: false,
+          funds: [],
+          canRequest: false,
+          canRefund: false,
+          requests: [
+            {
+              id: "posted",
+              action: "amount_correction",
+              proposal: { amountCents: 150 },
+              reason: "Posted request",
+              status: "pending",
+              canDecide: true,
+            },
+          ],
+        }),
+      ),
+    );
+    const view = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId="intake"
+          correctionRequests={[makeRequest()]}
+        />
+      </QueryProvider>,
+    );
+    expect(await view.findByText("Posted request")).toBeTruthy();
+    expect(view.getAllByText("Donor reported the wrong amount")).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the submitted draft and its error while the request is in flight", async () => {
+    const response = Promise.withResolvers<Response>();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          giftId: "gift",
+          currency: "usd",
+          imported: false,
+          funds: [],
+          canRequest: true,
+          canRefund: false,
+          requests: [],
+        }),
+      )
+      .mockImplementationOnce(() => response.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId="draft-intake"
+          correctionRequests={[]}
+        />
+      </QueryProvider>,
+    );
+    const amount = await view.findByLabelText("Amount in cents");
+    fireEvent.change(amount, { target: { value: "150" } });
+    fireEvent.change(view.getByLabelText("Request reason"), {
+      target: { value: "Check amount" },
+    });
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "Confirm this request" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Submit for approval" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect.soft(amount.matches(":disabled")).toBe(true);
+    response.resolve(
+      Response.json({ error: "Please try again" }, { status: 503 }),
+    );
+    expect((await view.findByRole("alert")).textContent).toContain(
+      "Please try again",
+    );
+    expect((amount as HTMLInputElement).value).toBe("150");
+  });
+
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [
