@@ -603,6 +603,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
       canPublish: canPublishWebStudio(actor),
       orgDefaultReach: headRead.value.orgDefaultReach,
       latestVersionId: latestPageVersion,
+      siteHost: headRead.value.siteHost,
       head: headRead.value.head,
       siteNavigations: navDocs.map((nav) => ({
         id: String(nav.id).toLowerCase(),

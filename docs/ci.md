@@ -563,7 +563,7 @@ All five jobs start independently. Each rejects forks, builds the same Postgres 
 
 - _What it does:_ Starts `apps/donor` on port 3005 with `SKIP_ENV_VALIDATION=1` and stub Supabase values, polls `http://127.0.0.1:3005/api/health` for up to 60 seconds, then asserts the response contains `"status":"ok"`.
 - _Why it matters:_ Verifies the app boots without a crash — catches missing imports, broken middleware, and startup-time errors that build alone cannot catch.
-- _Debug locally:_ Start donor the way the job does, with CI-equivalent stub values (`node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor dev -- --port 3005 --hostname 127.0.0.1`), then `curl http://127.0.0.1:3005/api/health`; or start it with real `.env.local` values (`bun run dev:donor`, port 3000), then `curl http://localhost:3000/api/health`. Expect `{"status":"ok","checks":{"supabase":"ok"},"observability":{"surface":"donor",...}}`; `observability.release` carries the commit/ref/environment metadata when the deployment provides it.
+- _Debug locally:_ Start donor the way the job does, with CI-equivalent stub values (`bash scripts/github/e2e-dev-server.sh donor start 3005`, which binds the loopback name resolved IPv4 first: on a loopback IP literal Next sends the proxy's not-found rewrite out of the server and the request answers 500, record D-19), then `curl http://127.0.0.1:3005/api/health`; or start it with real `.env.local` values (`bun run dev:donor`, port 3000), then `curl http://localhost:3000/api/health`. Expect `{"status":"ok","checks":{"supabase":"ok"},"observability":{"surface":"donor",...}}`; `observability.release` carries the commit/ref/environment metadata when the deployment provides it.
 
 ### `test-e2e-smoke` (no `needs`; starts beside `migrate`)
 

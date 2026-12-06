@@ -115,6 +115,37 @@ describe("Eve audit tracer", () => {
     expect(record.redactionVersion).toBe("eve-audit-v1");
   });
 
+  it("keeps a record's id whole in the target and the summaries, however many digits it runs, while a phone number, a card number and a labelled token beside it are still redacted", () => {
+    const id = "42b80fab-1a22-4096-9962-f76546e2dce9";
+    const record = buildEveAuditEvent(
+      {
+        identity: createAdminEveAuditIdentity(ADMIN_AUTH),
+        policy: {
+          id: "eve-email-discord-notifications-v1",
+          status: "started",
+        },
+        action: "notification.delivery_started",
+        target: `notification:${id}`,
+        result: "started",
+        evidence: { note: `record ${id}, call +1 555 010 0000` },
+        change: { notificationRecord: id },
+        decision: {
+          rationale: `card 4242 4242 4242 4242 for ${id}`,
+          risk: `token=${id}`,
+        },
+      },
+      new Date("2026-07-17T00:00:00.000Z"),
+    );
+
+    expect(record.target).toBe(`notification:${id}`);
+    expect(record.changeSummary).toContain(id);
+    expect(record.evidenceSummary).toContain(`record ${id}`);
+    expect(record.evidenceSummary).not.toContain("+1 555 010 0000");
+    expect(record.decisionSummary).toContain(`for ${id}`);
+    expect(record.decisionSummary).not.toContain("4242 4242");
+    expect(record.decisionSummary).not.toContain(`token=${id}`);
+  });
+
   it("bounds deeply nested and oversized replay metadata", () => {
     const redacted = redactEveAuditValue({
       huge: "x".repeat(3_000),

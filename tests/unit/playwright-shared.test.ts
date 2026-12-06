@@ -235,6 +235,13 @@ describe("defineBoneyardConfig", () => {
     }
   });
 
+  it("starts the donor surface's own dev server bound to localhost too, since its proxy rewrites a mistyped address to the not-found page (record D-19)", () => {
+    const webServer = singleWebServer(defineBoneyardConfig(DONOR_SURFACE, {}));
+    expect(webServer?.command).toContain("--port 3000");
+    expect(webServer?.command).toContain("--hostname localhost");
+    expect(webServer?.url).toBe("http://localhost:3000");
+  });
+
   it("names the surface whose E2E cookie the dev server honours, whatever its port", () => {
     for (const surface of [ADMIN_SURFACE, DONOR_SURFACE, MISSIONARY_SURFACE]) {
       const config = defineBoneyardConfig(surface, {});

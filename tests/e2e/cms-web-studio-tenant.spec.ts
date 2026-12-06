@@ -2215,7 +2215,7 @@ async function clipboardOf(page: Page) {
   await page.waitForLoadState("load");
   return page
     .evaluate((key) => localStorage.getItem(key), CLIPBOARD)
-    .catch(() => "a document still loading");
+    .catch(() => undefined);
 }
 
 async function draftPreviewPage(page: Page) {
@@ -2533,7 +2533,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     );
     await openLayoutClipboard(page);
     await page.getByRole("menuitem", { name: "Copy Field" }).click();
-    await expect.poll(() => clipboardOf(page)).not.toBeNull();
+    await expect.poll(() => clipboardOf(page)).toEqual(expect.any(String));
 
     await page.goto(`${base}/web-studio/collections/pages/${pasteTarget}`);
     await openLayoutClipboard(page);
@@ -2543,6 +2543,9 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
     await page.keyboard.press("Escape");
 
     await switchOrganization(page, base, DEMO);
+    await expect
+      .poll(async () => (await webStudioScope(page)).tenant)
+      .toBe(DEMO);
     await expect.poll(() => clipboardOf(page)).toBeNull();
     await page.goto(
       `${base}/web-studio/collections/pages/${await draftPreviewPage(page)}`,
@@ -2552,7 +2555,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
       page.getByRole("menuitem", { name: "Paste Field" }),
     ).toBeDisabled();
     await page.getByRole("menuitem", { name: "Copy Field" }).click();
-    await expect.poll(() => clipboardOf(page)).not.toBeNull();
+    await expect.poll(() => clipboardOf(page)).toEqual(expect.any(String));
 
     await page.getByRole("button", { name: /account menu/ }).click();
     await page.getByRole("menuitem", { name: "Log out" }).click();
@@ -2609,7 +2612,7 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
     );
     await openLayoutClipboard(page);
     await page.getByRole("menuitem", { name: "Copy Field" }).click();
-    await expect.poll(() => clipboardOf(page)).not.toBeNull();
+    await expect.poll(() => clipboardOf(page)).toEqual(expect.any(String));
   };
 
   await copyInDemo();
@@ -2720,11 +2723,14 @@ test("@cms what was copied after the organization chooser opened is gone once an
 
   const stale = await page.context().newPage();
   await copyLayoutIn(stale);
-  await expect.poll(() => clipboardOf(page)).not.toBeNull();
+  await expect.poll(() => clipboardOf(page)).toEqual(expect.any(String));
   await closeLoaded(stale, "stale");
 
   await chooseOrganization(page, SECOND);
   await page.waitForURL((url) => url.pathname === "/web-studio");
+  await expect
+    .poll(async () => (await webStudioScope(page)).tenant)
+    .toBe(SECOND);
   await expect.poll(() => clipboardOf(page)).toBeNull();
   await page.goto(
     `${base}/web-studio/collections/pages/${await draftPreviewPage(page)}`,
@@ -2794,13 +2800,18 @@ test("@cms what was copied in another tab while the organization choice was on i
     },
   );
   try {
-    const choosing = chooseOrganization(page, SECOND);
-    await choicePosted;
-    await stale.getByRole("menuitem", { name: "Copy Field" }).click();
-    await expect.poll(() => clipboardOf(page)).not.toBeNull();
-    release();
-    await choosing;
+    await chooseOrganization(page, SECOND, {
+      whileChoosing: async () => {
+        await choicePosted;
+        await stale.getByRole("menuitem", { name: "Copy Field" }).click();
+        await expect.poll(() => clipboardOf(page)).toEqual(expect.any(String));
+        release();
+      },
+    });
     await page.waitForURL((url) => url.pathname === "/web-studio");
+    await expect
+      .poll(async () => (await webStudioScope(page)).tenant)
+      .toBe(SECOND);
   } finally {
     release();
     await page.unrouteAll({ behavior: "ignoreErrors" });

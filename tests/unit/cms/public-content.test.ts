@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => ({
 
 type DonorCmsClientModule = typeof import("../../../apps/donor/lib/cms/client");
 type CmsPublicPageModule =
-  typeof import("../../../apps/donor/app/(public)/(solid)/[...cmsSlug]/page");
+  typeof import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page");
 
 let client: DonorCmsClientModule;
 let cmsPublicPage: CmsPublicPageModule;
@@ -39,7 +39,7 @@ const RETIRED_RESULT = {
 beforeAll(async () => {
   [client, cmsPublicPage] = await Promise.all([
     import("../../../apps/donor/lib/cms/client"),
-    import("../../../apps/donor/app/(public)/(solid)/[...cmsSlug]/page"),
+    import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page"),
   ]);
 });
 
@@ -139,7 +139,7 @@ describe("donor CMS empty reader after WP6 part 2a retires prototype public CMS 
     });
   });
 
-  it("drives the donor catch-all route to notFound and page-not-found metadata without fetch", async () => {
+  it("drives the donor catch-all route to notFound and page-not-found metadata without fetch or headers while the switch is off", async () => {
     await expect(
       cmsPublicPage.generateMetadata({
         params: Promise.resolve({ cmsSlug: ["local-cms-home"] }),
