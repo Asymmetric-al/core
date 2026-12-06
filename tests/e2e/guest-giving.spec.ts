@@ -1213,10 +1213,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         const posts = donatePosts(page);
         await page.goto(url);
         await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+        await waitForChallenge(page);
         await expect(
           page.getByRole("link", { name: "Give as a guest instead" }),
-        ).toBeVisible();
-        await waitForChallenge(page);
+          "the closed tab's payment may exist, so the ready form offers no guest way",
+        ).toHaveCount(0);
         await page.getByRole("button", { name: /^Give \$/ }).click();
         await expect(page.getByText(WORDS.signInUnconfirmed)).toBeVisible();
         await expect(
