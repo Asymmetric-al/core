@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1240,5 +1241,342 @@ describe("while a write's outcome is unknown the screen never shows the old stat
       ),
     );
     expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+  });
+});
+
+const MEMORY = "/api/admin/eve/admin-memory";
+const BUDGET = "/api/admin/eve/approval-budget";
+const MODEL = "/api/admin/eve/model-policy";
+
+const storedMemory = {
+  ...memoryView(true),
+  settings: [{ autoSaveEnabled: false, category: "preference", updatedAt: AT }],
+};
+const memoryEntry = storedMemory.entries[0]!;
+const memoryAnswering = (mutation: unknown) => ({ ...storedMemory, mutation });
+
+const pendingApproval = {
+  actionId: "engineering.review_artifact.write",
+  approvalLevel: "zone",
+  createdAt: AT,
+  expiresAt: AT,
+  id: "approval-1",
+  status: "pending",
+  targetKey: "review:tracer",
+  trustZone: "engineering",
+};
+const approvalsView = { ...budgetView(0), approvals: [pendingApproval] };
+const tracerRun = {
+  actionId: "engineering.review_artifact.write",
+  decision: "allow",
+  reason: "allowed",
+  trustZone: "engineering",
+  writeClass: "non_business",
+};
+
+const draftRecord = {
+  ...policyRecord,
+  id: "policy-2",
+  evalStatus: "not_evaluated",
+  status: "draft",
+  version: 2,
+};
+const policiesView = {
+  ...policyView([]),
+  policies: [policyRecord, draftRecord],
+};
+
+async function addStoredMemory() {
+  const title = await screen.findByRole("textbox", { name: "Title" });
+  fireEvent.change(title, { target: { value: "Release notes" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Advisory context" }), {
+    target: { value: "Keep them short." },
+  });
+  fireEvent.submit(title);
+}
+
+const otherReceipts: Array<{
+  name: string;
+  Screen: ComponentType;
+  path: string;
+  method: string;
+  view: unknown;
+  answer: { status: number; body: unknown };
+  act: () => Promise<void>;
+  claims: string[];
+}> = [
+  {
+    name: "a memory added, answered with the list and no receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "POST",
+    view: memoryView(false),
+    answer: { status: 201, body: storedMemory },
+    act: addStoredMemory,
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory added, answered at 2xx with the exclusions that refuse it",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "POST",
+    view: memoryView(false),
+    answer: {
+      status: 200,
+      body: {
+        ...memoryView(false),
+        mutation: { stored: false, exclusions: ["secret"] },
+      },
+    },
+    act: addStoredMemory,
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory added, answered with a delete's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "POST",
+    view: memoryView(false),
+    answer: { status: 200, body: memoryAnswering({ deleted: true }) },
+    act: addStoredMemory,
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory edited, answered with another entry's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "PATCH",
+    view: storedMemory,
+    answer: {
+      status: 200,
+      body: memoryAnswering({
+        stored: true,
+        entry: { ...memoryEntry, id: "entry-2", version: 2 },
+      }),
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit: Release notes" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Save new version" }),
+      );
+    },
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory deleted, answered with an add's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "DELETE",
+    view: storedMemory,
+    answer: {
+      status: 200,
+      body: memoryAnswering({ stored: true, entry: memoryEntry }),
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete: Release notes" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Confirm delete" }),
+      );
+    },
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "automatic save switched, answered with a delete's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "PATCH",
+    view: storedMemory,
+    answer: { status: 200, body: memoryAnswering({ deleted: true }) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Enable automatic save: Preferences",
+        }),
+      );
+    },
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a tracer run, answered with the policy and no receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: budgetView(0),
+    answer: { status: 200, body: budgetView(0) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Consult and execute tracer",
+        }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "a tracer run, answered with an approval request's receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: budgetView(0),
+    answer: {
+      status: 200,
+      body: {
+        ...budgetView(0),
+        mutation: {
+          action: "request_approval",
+          result: { approvalId: "approval-2" },
+        },
+      },
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Consult and execute tracer",
+        }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "an approval asked for, answered with the policy and no receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: budgetView(0),
+    answer: { status: 200, body: budgetView(0) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Request required approval",
+        }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "an approval decided, answered with a tracer run's receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: approvalsView,
+    answer: {
+      status: 200,
+      body: {
+        ...approvalsView,
+        mutation: { action: "execute", result: tracerRun },
+      },
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Approve: / }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "a policy drafted, answered with the policy and no receipt",
+    Screen: EveModelPolicyPanel,
+    path: MODEL,
+    method: "POST",
+    view: policyView([]),
+    answer: { status: 201, body: policyView([]) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit policy JSON" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create immutable draft" }),
+      );
+    },
+    claims: [],
+  },
+  {
+    name: "a policy evaluated, answered with an activation's receipt",
+    Screen: EveModelPolicyPanel,
+    path: MODEL,
+    method: "PATCH",
+    view: policiesView,
+    answer: {
+      status: 200,
+      body: { ...policiesView, mutation: { action: "activate" } },
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Run policy eval: Policy v2",
+        }),
+      );
+    },
+    claims: [],
+  },
+];
+
+describe("a write counts as made only on its own method's receipt, never on another write's or on the list alone (notes 2 and 10)", () => {
+  it.each(otherReceipts)(
+    "$name: says the change may have been made and reads again at once",
+    async ({ Screen, path, method, view, answer, act, claims }) => {
+      const calls = serving(path, {
+        GET: [{ body: view }, held().reply],
+        [method]: [answer],
+      });
+      show(Screen);
+      await act();
+
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+      expect(
+        await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+      ).not.toHaveLength(0);
+      for (const claim of claims) {
+        expect(screen.queryAllByText(claim, { exact: false })).toHaveLength(0);
+      }
+    },
+  );
+
+  it("keeps the memory being added when the answer is not the add's receipt", async () => {
+    serving(MEMORY, {
+      GET: [{ body: memoryView(false) }, held().reply],
+      POST: [{ status: 201, body: storedMemory }],
+    });
+    show(EveAdminMemoryPanel);
+    await addStoredMemory();
+
+    expect(
+      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(
+      (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
+        .value,
+    ).toBe("Release notes");
+  });
+
+  it("shows each model allowance in force with its scope, amounts, expiry and reason (note 2)", async () => {
+    serving(MODEL, { GET: [{ body: policyView([storedOverride]) }] });
+    show(EveModelPolicyPanel);
+
+    const allowances = await screen.findByRole("list", {
+      name: "Allowances in force",
+    });
+    expect(within(allowances).getByText("role agent")).toBeTruthy();
+    expect(
+      within(allowances).getByText(/1\.00 USD and 10 requests until /),
+    ).toBeTruthy();
+    expect(
+      within(allowances).getByText("Bounded review allowance"),
+    ).toBeTruthy();
+  });
+
+  it("says no allowance is in force when the policy holds none (note 2)", async () => {
+    serving(MODEL, { GET: [{ body: policyView([]) }] });
+    show(EveModelPolicyPanel);
+
+    expect(
+      await screen.findByText("No emergency allowance is in force."),
+    ).toBeTruthy();
   });
 });
