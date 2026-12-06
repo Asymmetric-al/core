@@ -41,7 +41,7 @@
 --    before any assignment is read. Step guest_way then answers the organization's website for the guest
 --    link: the given source Site when it is an active Site of the tenant
 --    with an active name serving website, else its default such Site, else
---    null. Every other step needs a verified actor (22023 actor_required),
+--    its first other such Site, else null. Every other step needs a verified actor (22023 actor_required),
 --    private.lock_donor_assignment and private.own_giving_record (both
 --    42501 donor_assignment_required: a login with no giving record of its
 --    own there is refused before anything is written), and
@@ -875,8 +875,7 @@ BEGIN
        AND 'website' = ANY (d.surfaces)
      WHERE s.tenant_id = p_tenant_id
        AND s.status = 'active'
-       AND (s.id = v_site OR s.is_default)
-     ORDER BY (s.id IS NOT DISTINCT FROM v_site) DESC, s.id
+     ORDER BY (s.id IS NOT DISTINCT FROM v_site) DESC, s.is_default DESC, s.id
      LIMIT 1;
     RETURN pg_catalog.jsonb_build_object('way_back_host', v_way);
   END IF;
