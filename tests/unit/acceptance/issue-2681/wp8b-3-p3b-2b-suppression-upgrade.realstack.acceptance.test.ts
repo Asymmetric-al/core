@@ -79,17 +79,24 @@ it.runIf(ADMIN_URL)(
             ),
           );
         };
-        await reader.query("BEGIN");
-        try {
-          await reader.query(
-            "UPDATE public.email_suppressions SET email='altered@example.invalid' WHERE tenant_id=$1 AND email='ONE@example.invalid' AND suppression_type='manual'",
-            [a],
-          );
-          await expect(assertUnchanged()).rejects.toMatchObject({
-            name: "AssertionError",
-          });
-        } finally {
-          await reader.query("ROLLBACK");
+        for (const change of [
+          "email='altered@example.invalid'",
+          "id=gen_random_uuid()",
+          "reason='changed reason'",
+        ]) {
+          await reader.query("BEGIN");
+          try {
+            const mutation = await reader.query(
+              `UPDATE public.email_suppressions SET ${change} WHERE tenant_id=$1 AND email='ONE@example.invalid' AND suppression_type='manual' RETURNING id`,
+              [a],
+            );
+            expect(mutation.rowCount).toBe(1);
+            await expect(assertUnchanged()).rejects.toMatchObject({
+              name: "AssertionError",
+            });
+          } finally {
+            await reader.query("ROLLBACK");
+          }
         }
         await assertUnchanged();
       } finally {
