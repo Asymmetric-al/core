@@ -285,6 +285,37 @@ describe.skipIf(!ADMIN_URL)(
       expect((await ledger()).map((r) => r.tenant_id)).toEqual(
         Array(examples.length + 2).fill(a.tenant),
       );
+      const testDelivery = await db.query(
+        "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND purpose='test_send' AND source_id=$2",
+        [a.tenant, test],
+      );
+      expect(testDelivery.rowCount).toBe(1);
+      const before = await ledger();
+      await db.query("SAVEPOINT sender_setting");
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.tenant_email_settings WHERE id=$1 RETURNING id",
+            [setting],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await expect(claim(testDelivery.rows[0].id, test)).rejects.toMatchObject(
+        denied,
+      );
+      await db.query("ROLLBACK TO SAVEPOINT sender_setting");
+      expect(
+        (
+          await db.query(
+            "UPDATE authz.memberships SET is_active=false WHERE id=$1 RETURNING id",
+            [membership],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await expect(claim(testDelivery.rows[0].id, test)).rejects.toMatchObject(
+        denied,
+      );
+      expect(await ledger()).toEqual(before);
     });
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
       const other = await mailGift(db, a);
