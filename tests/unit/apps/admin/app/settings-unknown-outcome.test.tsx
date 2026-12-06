@@ -1097,6 +1097,56 @@ describe("launch, notifications and memory never offer a write again until what 
   );
 });
 
+describe("an unconfirmed launch write holds what it wrote, not Emergency off (item 24)", () => {
+  it("offers Emergency off after an unconfirmed evidence import while no write is pending, and sends the stop", async () => {
+    const reread = held();
+    const calls = serving("/api/admin/eve/launch-readiness", {
+      GET: [{ body: launchView }, reread.reply],
+      POST: [{ raw: '{"requestId":' }, { body: launchView }],
+    });
+    show(EveLaunchReadinessPanel);
+    fireEvent.change(
+      await screen.findByRole("textbox", {
+        name: "Signed-off launch evidence (JSON)",
+      }),
+      { target: { value: "{}" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Validate and import" }),
+    );
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+    );
+    expect(
+      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for this change" }),
+      { target: { value: "Stop Eve now" } },
+    );
+
+    const stop = screen.getByRole("button", { name: "Emergency off" });
+    await waitFor(() => expect(unavailable(stop)).toBe(false));
+    expect(
+      unavailable(screen.getByRole("button", { name: "Validate and import" })),
+    ).toBe(true);
+    fireEvent.click(stop);
+
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "POST")).toHaveLength(2),
+    );
+    const sentBodies = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)) as Sent);
+    expect(sentBodies[1]).toMatchObject({
+      kind: "safety_control",
+      mode: "emergency_off",
+      reason: "Stop Eve now",
+    });
+  });
+});
+
 const RETENTION = "/api/admin/eve/retention";
 const CLEAR = "Clear hold: Incident · Artifact";
 
