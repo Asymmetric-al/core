@@ -10,6 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkerRecord } from "../../../../../../apps/admin/features/mission-control/workers/worker-record";
 import {
   QueryClient,
@@ -126,6 +128,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
 });
 
@@ -1343,6 +1346,71 @@ describe("AL-2674: a worker's command reads its route's answer through the route
       expect(posts).toHaveLength(1);
     },
   );
+
+  it("after an unknown Restrict whose read of the worker fails too, says in the dialog that the change is still not confirmed and offers Read again, which releases Restrict once the worker is read (red: Restrict held with no way to read again)", async () => {
+    let readable = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        readable = false;
+        return respond({ status: 502, body: null });
+      }
+      return respond(
+        readable
+          ? { status: 200, body: { worker: current } }
+          : { status: 500, body: { error: "down" } },
+      );
+    });
+    const dialog = await restrict();
+
+    expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+    const alert = within(dialog).getByRole("alert");
+    expect(within(alert).getByText("Change may have been saved")).toBeTruthy();
+    expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+    expect(restrictButton(dialog).disabled).toBe(true);
+
+    readable = true;
+    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+
+    await waitFor(() => expect(restrictButton(dialog).disabled).toBe(false));
+    expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("an invitation whose outcome is unknown holds Create invitation only: Restrict stays available while the worker is read again (red: the invitation's hold held every change to the worker)", async () => {
+    state.mc = {
+      capabilities: ["safety.restrict_publication", "people.manage_members"],
+    };
+    current = worker({ hasLogin: false });
+    const read = answerPostsWith({ status: 502, body: null });
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Invite to sign in: Worker Kestrel",
+      }),
+    );
+    const invite = await screen.findByRole("dialog");
+    fireEvent.change(within(invite).getByLabelText("E-mail address"), {
+      target: { value: "heron@example.org" },
+    });
+    fillReason(invite, "Sign in to your record");
+    const create = within(invite).getByRole("button", {
+      name: "Create invitation",
+    }) as HTMLButtonElement;
+    fireEvent.click(create);
+    expect(
+      await within(invite).findByText("Invitation may have been created"),
+    ).toBeTruthy();
+    await waitFor(() => expect(create.disabled).toBe(true));
+    fireEvent.click(within(invite).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const restricting = await openDialog(/Restrict Worker Kestrel/);
+    expect(restrictButton(restricting).disabled).toBe(false);
+    expect(within(restricting).queryByRole("alert")).toBeNull();
+    read.release();
+  });
 
   it.each([
     [

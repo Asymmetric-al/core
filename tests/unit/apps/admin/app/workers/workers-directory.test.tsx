@@ -10,6 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkersDirectory } from "../../../../../../apps/admin/features/mission-control/workers/workers-directory";
 import {
   QueryClient,
@@ -111,6 +113,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
 });
 
@@ -866,4 +869,52 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
       expect(posted).toBe(1);
     },
   );
+
+  it("after an unknown Add worker whose read of the list fails too, says in the dialog that the worker is still not confirmed and offers Read again, which releases Add worker once the list is read (red: Add worker held with no way to read again)", async () => {
+    state.caps = ["safety.restrict_publication"];
+    let readable = true;
+    let posted = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posted += 1;
+        readable = false;
+        return reply(500, { message: "x" });
+      }
+      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+        return reply(200, { legalEntities: [ENTITY_ONE] });
+      return readable
+        ? reply(200, { workers: [] })
+        : reply(500, { error: "down" });
+    });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add worker" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Display name"), {
+      target: { value: "Worker Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Legal name"), {
+      target: { value: "Legal Heron" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "New field worker" },
+    });
+    await within(dialog).findByText(ENTITY_ONE.name);
+    const submit = within(dialog).getByRole("button", {
+      name: "Add worker",
+    }) as HTMLButtonElement;
+    fireEvent.click(submit);
+
+    expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+    const alert = within(dialog).getByRole("alert");
+    expect(within(alert).getByText("Worker may have been added")).toBeTruthy();
+    expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+    expect(submit.disabled).toBe(true);
+
+    readable = true;
+    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();
+    expect(posted).toBe(1);
+  });
 });
