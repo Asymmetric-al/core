@@ -341,6 +341,8 @@ The correction and its receipt decision commit together. Retrying the same corre
 
 A replacement by email or PDF withholds an unsubmitted original. Before submitting a corrected email, the gateway checks its version and refund eligibility under lock. A refund before the first receipt goes out ends a waiting replacement. A provider call already in flight may still arrive. Its answer stays with that attempt, and the gift keeps its newer delivery pointer.
 
+Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Only then restore the previous functions or drop the latest-attempt helper. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
+
 ### Audit trail
 
 When a send is skipped, a system-actor audit event is written via
@@ -555,8 +557,8 @@ to the record only when the call returns. Each send carries one constant tag,
   changing the delivery or gift.
 - A bounce, complaint or suppression ends the delivery record. The gift keeps the receipt state established before the first terminal event, in provider time order. Evidence for an earlier receipt attempt updates that attempt only.
 - A bounce, a complaint or Resend's own suppression suppresses the address
-  only when the record has one recipient, the event names exactly one and its
-  address has a key. The row trigger stores the key returned by
+  only when the record has one recipient and every recipient entry in the event
+  resolves to the same readable suppression key. The row trigger stores the key returned by
   `public.mail_suppression_key` for every writer. Otherwise nothing is suppressed, and the reason is logged
   without the address. The record's error text and the suppression's reason
   keep the tokens only.
