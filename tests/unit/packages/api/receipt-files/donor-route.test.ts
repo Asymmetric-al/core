@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -221,6 +222,7 @@ function objects(): Record<string, Uint8Array<ArrayBuffer>> {
 function fakeClient(input: {
   tables: Record<string, Row[]>;
   objects?: Record<string, Uint8Array<ArrayBuffer>>;
+  receiptProjection?: string;
 }) {
   const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const downloads: string[] = [];
@@ -296,7 +298,10 @@ function fakeClient(input: {
     storage: {
       from(bucket: string) {
         return {
-          info: async () => ({ data: { metadata: {} }, error: null }),
+          info: async () => ({
+            data: { metadata: { receiptProjection: input.receiptProjection } },
+            error: null,
+          }),
           download(key: string) {
             return {
               asStream: async () => {
@@ -348,8 +353,13 @@ async function download(input: {
   tables: Record<string, Row[]>;
   url?: string;
   auth?: unknown;
+  receiptProjection?: string;
 }) {
-  const client = fakeClient({ tables: input.tables, objects: objects() });
+  const client = fakeClient({
+    tables: input.tables,
+    objects: objects(),
+    receiptProjection: input.receiptProjection,
+  });
   h.getAdminClient.mockReturnValue({ client, error: null });
   h.getAuthContext.mockResolvedValue(
     input.auth ??
@@ -389,10 +399,12 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     const tables = world();
     const worker = "00000000-0000-4000-8000-000000000777";
     const party = "00000000-0000-4000-8000-000000000779";
+    const fund = "00000000-0000-4000-8000-000000000778";
+    tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
     tables.gift_receipt_facts![0]!.lines_snapshot = [
       {
         line_number: 1,
-        missionary_id: worker,
+        fund_id: fund,
         label: "Historical private name",
       },
     ];
@@ -409,8 +421,16 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       person: DONOR_A,
       giftId: GIFT,
       tables,
+      receiptProjection: createHash("sha256")
+        .update(JSON.stringify([[1, "Old alias"]]))
+        .digest("hex"),
     });
     expect(response.status).toBe(409);
+    expect(client.reads.slice(-3)).toEqual([
+      { table: "funds", filters: { tenant_id: TENANT_A, id: [fund] } },
+      { table: "missionaries", filters: { tenant_id: TENANT_A, id: [worker] } },
+      { table: "parties", filters: { tenant_id: TENANT_A, id: [party] } },
+    ]);
     expect(client.downloads).toEqual([]);
   });
 
@@ -685,7 +705,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     }
   });
 
-  it("pins the route's reach (W8-R45): five tables, the gift-files bucket at the row's key, no function and no write", async () => {
+  it("pins the route's reach for a gift without a worker or fund (W8-R45): five tables, the gift-files bucket at the row's key, no function and no write", async () => {
     const { response, client } = await download({
       person: DONOR_A,
       giftId: GIFT,
