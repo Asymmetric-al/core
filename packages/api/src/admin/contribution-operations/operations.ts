@@ -162,7 +162,7 @@ export async function findPostedGiftId(input: {
     .maybeSingle();
 
   assertNoError(error, "Failed to verify posted gift status.");
-  if (data === null) return null;
+  if (data === null || (Array.isArray(data) && data.length === 0)) return null;
   const id = isRecord(data) ? asString(data.id) : null;
   if (!id)
     throw new ApiHttpError(500, "Could not confirm the posted gift identity.");
