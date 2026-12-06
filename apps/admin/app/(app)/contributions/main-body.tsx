@@ -992,11 +992,12 @@ export function ContributionsMainBody({
   >(null);
   const isBulkReceiptSubmittingRef = useRef(false);
   const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
+  const bulkReceiptDialogOpenRef = useRef(false);
 
   const summary = useMemo(() => summarizeContributions(data), [data]);
 
   const closeBulkReceiptDialog = useCallback(() => {
-    bulkReceiptOpenedForRef.current = null;
+    bulkReceiptDialogOpenRef.current = false;
     setBulkReceiptProcessedCount(null);
     setIncludeBulkReceiptResends(false);
     setBulkReceiptBatchLock(null);
@@ -1010,11 +1011,17 @@ export function ContributionsMainBody({
         return;
       }
       const held = heldBulkReceipt;
+      bulkReceiptDialogOpenRef.current = true;
       bulkReceiptOpenedForRef.current = held;
       setBulkReceiptProcessedCount(null);
       if (held) {
         const settled = () => {
-          if (bulkReceiptOpenedForRef.current !== held) return;
+          if (
+            !bulkReceiptDialogOpenRef.current ||
+            bulkReceiptOpenedForRef.current !== held
+          ) {
+            return;
+          }
           if (heldBulkReceipt !== held) {
             closeBulkReceiptDialog();
             return;
@@ -1093,6 +1100,7 @@ export function ContributionsMainBody({
   );
 
   const submitBulkReceipt = useCallback(async () => {
+    if (!bulkReceiptDialogOpenRef.current) return;
     const openedFor = bulkReceiptOpenedForRef.current;
     if (openedFor && heldBulkReceipt !== openedFor) {
       if (!isBulkReceiptSubmittingRef.current) closeBulkReceiptDialog();
@@ -1143,6 +1151,7 @@ export function ContributionsMainBody({
       // failure so the operator can retry the saved process action instead of
       // creating a second persisted batch.
       setPendingBulkReceiptRows(selectedRows);
+      bulkReceiptDialogOpenRef.current = true;
       const kept = heldBulkReceipt === batch;
       if (!kept) bulkReceiptOpenedForRef.current = null;
       setBulkReceiptBatchLock(
