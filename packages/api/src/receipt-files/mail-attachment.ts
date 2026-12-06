@@ -154,7 +154,10 @@ export async function receiptMailPayload(
       existing.metadata !== null &&
       "receipt_attachment_version" in existing.metadata;
     if (active && fileRequired && needsCorrectedReceiptFile(gift.corrections))
-      return { changedReceiptId: existing.id };
+      return {
+        existingKey: existing.idempotency_key,
+        loadClaimedAttachment: () => currentReceiptAttachment(client, gift),
+      };
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
     );
