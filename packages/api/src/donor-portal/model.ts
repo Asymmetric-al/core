@@ -401,6 +401,11 @@ function donationStatus(
   const normalized = donation.status?.toLowerCase() ?? "";
   if (
     donation.intake_format === "line_based" &&
+    donation.staged_gift?.status === "refunded"
+  )
+    return "Refunded";
+  if (
+    donation.intake_format === "line_based" &&
     normalized === "completed" &&
     donation.staged_gift?.status !== "posted"
   )
