@@ -27,6 +27,7 @@
     "./auth/other-sessions": "./src/auth/other-sessions.ts",
     "./auth/session": "./src/auth/session.ts",
     "./auth/staff-password-proof": "./src/auth/staff-password-proof.ts",
+    "./auth/staff-password-proof-answers": "./src/auth/staff-password-proof-answers.ts",
     "./auth/password": "./src/auth/password.ts",
     "./auth/doorway": "./src/auth/doorway.ts",
     "./auth/email-change": "./src/auth/email-change-request.ts",
