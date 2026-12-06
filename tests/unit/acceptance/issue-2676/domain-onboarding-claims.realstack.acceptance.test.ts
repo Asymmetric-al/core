@@ -857,6 +857,20 @@ describe.skipIf(!ADMIN_URL)(
         };
         const journeyWorkerClient: DomainWorkerRpcClient = {
           rpc: async (fn, args = {}) => {
+            if (fn === "issue_domain_check_start") {
+              const res = await runAs(
+                "service_role",
+                {},
+                "select to_jsonb(public.issue_domain_check_start()) #>> '{}' as result",
+                true,
+              );
+              return res.code
+                ? {
+                    data: null,
+                    error: { code: res.code, message: res.message },
+                  }
+                : { data: res.rows[0]!.result, error: null };
+            }
             if (fn === "record_domain_check") {
               const observedSql =
                 args.p_observed_at === null || args.p_observed_at === undefined

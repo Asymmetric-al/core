@@ -4,7 +4,7 @@ const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
   writes: [] as Array<{ name: string; value: string }>,
   take: vi.fn(),
-  release: vi.fn(),
+  settle: vi.fn(),
 }));
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -33,7 +33,7 @@ vi.mock(
     return {
       ...actual,
       takeSignInAttempt: fixture.take,
-      releaseSignInAttempt: fixture.release,
+      settleSignInAttempt: fixture.settle,
     };
   },
 );
@@ -127,7 +127,7 @@ beforeEach(() => {
   fixture.take
     .mockReset()
     .mockImplementation(async (key: object) => ({ ...key, window: WINDOW }));
-  fixture.release.mockReset().mockResolvedValue(undefined);
+  fixture.settle.mockReset().mockResolvedValue(undefined);
   provider = fakeInstalledPasswordGrant();
   vi.stubGlobal("fetch", provider);
   logged.length = 0;
@@ -177,35 +177,66 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       account: "known@example.test",
       address: "198.51.100.7",
     });
-    expect(fixture.release).not.toHaveBeenCalled();
+    expect(fixture.settle).toHaveBeenCalledWith(
+      {
+        account: "known@example.test",
+        address: "198.51.100.7",
+        window: WINDOW,
+      },
+      "refused",
+    );
   });
 
-  it("a refused password keeps its reservation, an unconfirmed address too; a limited attempt never reaches the provider and gives nothing back", async () => {
+  it("a refused password settles its reservation as refused, an unconfirmed address too, so a later clear does not forget it while it waits; a limited attempt never reaches the provider and settles nothing (review of pull request 2875)", async () => {
     await signIn({ email: USER.email, password: WRONG });
     await signIn({ email: "unconfirmed@example.test", password: RIGHT });
-    expect(fixture.release).not.toHaveBeenCalled();
+    expect(fixture.settle.mock.calls).toEqual([
+      [
+        { account: USER.email, address: "198.51.100.7", window: WINDOW },
+        "refused",
+      ],
+      [
+        {
+          account: "unconfirmed@example.test",
+          address: "198.51.100.7",
+          window: WINDOW,
+        },
+        "refused",
+      ],
+    ]);
 
+    fixture.settle.mockClear();
     provider.mockClear();
     fixture.take.mockResolvedValueOnce(null);
     await signIn({ email: USER.email, password: RIGHT });
     expect(provider).not.toHaveBeenCalled();
-    expect(fixture.release).not.toHaveBeenCalled();
+    expect(fixture.settle).not.toHaveBeenCalled();
   });
 
-  it("gives back a reservation the provider answered for itself: a success clears the account, an unavailable provider does not", async () => {
+  it("settles a reservation the provider answered for itself: a success as accepted, which clears what was refused before it, an unavailable provider as its own failure", async () => {
     await signIn({ email: USER.email, password: RIGHT });
-    expect(fixture.release).toHaveBeenLastCalledWith(
+    expect(fixture.settle).toHaveBeenLastCalledWith(
       { account: USER.email, address: "198.51.100.7", window: WINDOW },
-      { cleared: true },
+      "accepted",
     );
     provider = fakeInstalledPasswordGrant({ down: true });
     vi.stubGlobal("fetch", provider);
     await signIn({ email: USER.email, password: RIGHT });
-    expect(fixture.release).toHaveBeenLastCalledWith(
+    expect(fixture.settle).toHaveBeenLastCalledWith(
       { account: USER.email, address: "198.51.100.7", window: WINDOW },
-      { cleared: false },
+      "provider_failed",
     );
-    expect(fixture.release).toHaveBeenCalledTimes(2);
+    expect(fixture.settle).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs a refusal it could not record with the same countable code, and keeps the one refused answer", async () => {
+    fixture.settle.mockRejectedValueOnce(new SignInLimitsUnavailableError());
+    const response = await signIn({ email: USER.email, password: WRONG });
+    expect(response.status).toBe(401);
+    expect(JSON.parse(await response.text())).toMatchObject({
+      code: "SIGN_IN_REFUSED",
+    });
+    expect(JSON.stringify(logged)).toContain("sign_in_release_failed");
   });
 
   it("gives a reservation back to the window it was taken in (N4 closing round, J3)", async () => {
@@ -216,13 +247,11 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     };
     fixture.take.mockResolvedValueOnce(reservation);
     await signIn({ email: USER.email, password: RIGHT });
-    expect(fixture.release).toHaveBeenLastCalledWith(reservation, {
-      cleared: true,
-    });
+    expect(fixture.settle).toHaveBeenLastCalledWith(reservation, "accepted");
   });
 
   it("logs a reservation it could not give back with a countable code, and keeps its answer", async () => {
-    fixture.release.mockRejectedValueOnce(new SignInLimitsUnavailableError());
+    fixture.settle.mockRejectedValueOnce(new SignInLimitsUnavailableError());
     const response = await signIn({ email: USER.email, password: RIGHT });
     expect(response.status).toBe(200);
     expect(JSON.stringify(logged)).toContain("sign_in_release_failed");
@@ -341,7 +370,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     await signIn({ email: USER.email, password: RIGHT });
     fixture.take.mockRejectedValueOnce(new SignInLimitsUnavailableError());
     await signIn({ email: USER.email, password: RIGHT });
-    fixture.release.mockRejectedValueOnce(new SignInLimitsUnavailableError());
+    fixture.settle.mockRejectedValueOnce(new SignInLimitsUnavailableError());
     await signIn({ email: USER.email, password: RIGHT });
     provider = fakeInstalledPasswordGrant({ down: true });
     vi.stubGlobal("fetch", provider);
