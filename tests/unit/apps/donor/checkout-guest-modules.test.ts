@@ -1320,3 +1320,87 @@ describe("AL-2681 part C item 57: a 429 shows when to try again", () => {
     }
   });
 });
+
+describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears them without touching guest keys", () => {
+  function memoryStorage() {
+    const map = new Map<string, string>();
+    return {
+      get length() {
+        return map.size;
+      },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  }
+
+  it("clearSignedInCheckoutStorage removes signed-in keys and payment while preserving guest keys and payment", async () => {
+    const mod =
+      await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
+    const shared = memoryStorage();
+    const tab = memoryStorage();
+
+    const base = {
+      lines: [
+        { fundId: "11111111-1111-4111-8111-111111111111", amountCents: 2500 },
+      ],
+      coverFees: false,
+      isAnonymous: false,
+      surface: "website",
+      contact: { email: "donor@example.test" },
+      sourceSiteId: null,
+    };
+
+    const signedIn = await mod.giftKeyFor(
+      { ...base, mode: "signed_in" },
+      shared,
+      1000,
+      () => "signed-in-key",
+    );
+    const guest = await mod.giftKeyFor(
+      { ...base, mode: "guest" },
+      shared,
+      1000,
+      () => "guest-key",
+    );
+    mod.rememberPayment(tab, {
+      key: signedIn.key,
+      clientSecret: "cs_signed_in",
+      account: "acct_1",
+      publishableKey: "pk_test",
+      target: null,
+      mode: "signed_in",
+    });
+
+    const clear = (
+      mod as unknown as {
+        clearSignedInCheckoutStorage?: (
+          s: typeof shared,
+          t: typeof tab,
+        ) => void;
+      }
+    ).clearSignedInCheckoutStorage;
+    expect(typeof clear).toBe("function");
+    clear!(shared, tab);
+
+    expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
+    expect(mod.rememberedPayment(tab)).toBeNull();
+
+    mod.rememberPayment(tab, {
+      key: guest.key,
+      clientSecret: "cs_guest",
+      account: "acct_1",
+      publishableKey: "pk_test",
+      target: null,
+      mode: "guest",
+    });
+    clear!(shared, tab);
+    expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
+    expect(mod.rememberedPayment(tab)?.key).toBe(guest.key);
+  });
+});

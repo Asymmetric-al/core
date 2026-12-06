@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
@@ -399,6 +401,169 @@ describe("the bounded reload", () => {
       expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and SessionDocument hydrates without mismatch", () => {
+  it("clears scoped storage keys on scope retirement while keeping guest checkout keys and the refused-reload loop guard", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "saved-filters-donors::user-a::tenant-a",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "data-table-column-sizing-donors::user-a::tenant-a",
+      JSON.stringify({ name: 200 }),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+    window.localStorage.setItem("asym-staff-activity-sent", "1");
+    window.localStorage.setItem("asym-staff-activity-sending", "1");
+    window.localStorage.setItem("asym-staff-end-acknowledged", "1");
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:signed",
+      JSON.stringify({
+        key: "k-signed",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:guest",
+      JSON.stringify({
+        key: "k-guest",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "guest",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "k-signed",
+        clientSecret: "cs_signed",
+        account: "acct_1",
+        publishableKey: "pk_test",
+        target: null,
+        mode: "signed_in",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload",
+      JSON.stringify({ [window.location.href]: Date.now() }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    await renderCarePage(mod);
+
+    signInBrowserAs(null);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(
+      window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(
+        "data-table-column-sizing-donors::user-a::tenant-a",
+      ),
+    ).toBeNull();
+    expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    expect(window.localStorage.getItem("asym-staff-activity-sent")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-activity-sending"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-end-acknowledged"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:signed"),
+    ).toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toBeNull();
+    expect(window.sessionStorage.getItem("asym:document-reload")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:guest"),
+    ).not.toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym:document-reload-refused"),
+    ).not.toBeNull();
+  });
+
+  it("Carry 9: hydrates SessionDocument after peer sign-out with zero React hydration mismatch, then shows ScopeReloadNotice and clears scoped storage", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "saved-filters-donors::user-a::tenant-a",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const serverMod = await load();
+    const serverMarkup = renderToString(
+      <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
+        <main>choose organization</main>
+      </serverMod.SessionDocument>,
+    );
+    expect(serverMarkup).toContain("<main>choose organization</main>");
+
+    signInBrowserAs(null);
+    const clientMod = await load();
+    const container = document.createElement("div");
+    container.innerHTML = serverMarkup;
+    document.body.appendChild(container);
+
+    const onRecoverableError = vi.fn();
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <clientMod.SessionDocument signal={signalOf(PERSON_A)}>
+            <main>choose organization</main>
+          </clientMod.SessionDocument>,
+          { onRecoverableError },
+        );
+      });
+
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      const hydrationErrors = errorSpy.mock.calls.filter((args) =>
+        args.some((arg) => typeof arg === "string" && /hydrat/i.test(arg)),
+      );
+      expect(hydrationErrors).toEqual([]);
+
+      expect(container.querySelector("main")).toBeNull();
+      expect(container.querySelector('[role="status"]')).not.toBeNull();
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(
+        window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
+      ).toBeNull();
+      expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+      errorSpy.mockRestore();
     }
   });
 });

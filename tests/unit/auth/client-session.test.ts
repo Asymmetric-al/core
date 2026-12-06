@@ -287,3 +287,164 @@ describe("client session sign-out", () => {
     expect(redirect).toHaveBeenCalledWith("/login");
   });
 });
+
+describe("sign-out clears scoped browser storage keys while preserving guest checkout keys and tolerating storage errors (AL-2671 N6 part 3f)", () => {
+  const SIGNED_IN_GIFT_KEY = "asym.checkout.gift-key.v3:signed-in-digest";
+  const GUEST_GIFT_KEY = "asym.checkout.gift-key.v3:guest-digest";
+  const GIFT_PAYMENT_KEY = "asym.checkout.gift-payment.v2";
+
+  it("clears all scoped keys on successful sign-out while preserving guest checkout keys and unrelated keys", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+
+    window.localStorage.setItem(
+      "saved-filters-donors::user-1::tenant-1",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "data-table-column-sizing-donors::user-1::tenant-1",
+      JSON.stringify({ name: 240 }),
+    );
+    window.localStorage.setItem(
+      SIGNED_IN_GIFT_KEY,
+      JSON.stringify({
+        key: "signed-in-k1",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+      }),
+    );
+    window.localStorage.setItem(
+      GUEST_GIFT_KEY,
+      JSON.stringify({
+        key: "guest-k1",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "guest",
+      }),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+    window.localStorage.setItem(
+      "asym-staff-activity-sent",
+      JSON.stringify({ at: 1 }),
+    );
+    window.localStorage.setItem("asym-staff-activity-sending", "1");
+    window.localStorage.setItem("asym-staff-end-acknowledged", "1");
+    window.localStorage.setItem("theme", "light");
+
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_KEY,
+      JSON.stringify({
+        key: "signed-in-k1",
+        clientSecret: "cs_signed_in",
+        account: "acct_1",
+        publishableKey: "pk_test",
+        target: null,
+        mode: "signed_in",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload",
+      JSON.stringify({ "/": 1 }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload-refused",
+      JSON.stringify({ "/": 1 }),
+    );
+
+    const redirect = vi.fn();
+    const { signOutClientSession } =
+      await import("../../../packages/auth/client-session");
+    const result = await signOutClientSession({
+      redirect,
+      signOutOnServer: async () => ({ ok: true }),
+    });
+
+    expect(result).toEqual({ ok: true, redirected: true });
+    expect(
+      window.localStorage.getItem("saved-filters-donors::user-1::tenant-1"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(
+        "data-table-column-sizing-donors::user-1::tenant-1",
+      ),
+    ).toBeNull();
+    expect(window.localStorage.getItem(SIGNED_IN_GIFT_KEY)).toBeNull();
+    expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    expect(window.localStorage.getItem("asym-staff-activity-sent")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-activity-sending"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-end-acknowledged"),
+    ).toBeNull();
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem("asym:document-reload")).toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym:document-reload-refused"),
+    ).toBeNull();
+
+    expect(window.localStorage.getItem(GUEST_GIFT_KEY)).not.toBeNull();
+    expect(window.localStorage.getItem("theme")).toBe("light");
+  });
+
+  it("preserves a guest checkout payment in sessionStorage on sign-out", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_KEY,
+      JSON.stringify({
+        key: "guest-k2",
+        clientSecret: "cs_guest",
+        account: "acct_1",
+        publishableKey: "pk_test",
+        target: null,
+        mode: "guest",
+      }),
+    );
+
+    const redirect = vi.fn();
+    const { signOutClientSession } =
+      await import("../../../packages/auth/client-session");
+    await signOutClientSession({
+      redirect,
+      signOutOnServer: async () => ({ ok: true }),
+    });
+
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_KEY)).not.toBeNull();
+  });
+
+  it("completes sign-out and redirects even when browser storage throws SecurityError", async () => {
+    const localSpy = vi
+      .spyOn(window, "localStorage", "get")
+      .mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+    const sessionSpy = vi
+      .spyOn(window, "sessionStorage", "get")
+      .mockImplementation(() => {
+        throw new DOMException("blocked", "SecurityError");
+      });
+    try {
+      const redirect = vi.fn();
+      const { signOutClientSession } =
+        await import("../../../packages/auth/client-session");
+      const result = await signOutClientSession({
+        redirect,
+        signOutOnServer: async () => ({ ok: true }),
+      });
+      expect(result).toEqual({ ok: true, redirected: true });
+      expect(redirect).toHaveBeenCalledWith("/login");
+    } finally {
+      localSpy.mockRestore();
+      sessionSpy.mockRestore();
+    }
+  });
+});

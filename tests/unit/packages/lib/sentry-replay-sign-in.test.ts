@@ -100,6 +100,8 @@ const CHOOSER = "replay-proof-organization-chooser";
 const PAGE = "replay-proof-page";
 const LATER = "replay-proof-later-page";
 const originalUrl = window.location.href;
+const originalPushState = window.history.pushState;
+const originalReplaceState = window.history.replaceState;
 
 function letSentryUseThePageTimers() {
   for (const name of ["setTimeout", "clearTimeout"] as const) {
@@ -136,6 +138,8 @@ afterEach(async () => {
   sdk.replays.length = 0;
   window.sessionStorage.clear();
   document.body.innerHTML = "";
+  window.history.pushState = originalPushState;
+  window.history.replaceState = originalReplaceState;
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -442,6 +446,28 @@ describe.each(["admin", "missionary"] as const)(
         mutateRetainedSignInForm();
         await expectRecords(mode, CHOOSER);
         expectNoRetainedSignInDom(beforeChooser);
+      });
+
+      it("stops recording again if an in-flight buffer-to-session promotion restarts the recorder after stop on sign-in entry (Carry 11)", async () => {
+        sampleAs(mode);
+        await open(app, "/donors", PAGE);
+        const replay = sdk.replays.at(-1)!;
+        const origStop = replay.stop.bind(replay);
+        let simulatedPromotion = false;
+        replay.stop = async (options) => {
+          await origStop(options);
+          if (!simulatedPromotion) {
+            simulatedPromotion = true;
+            replay.start();
+          }
+        };
+
+        window.history.pushState({ __NA: true }, "", "/login");
+        show(SIGN_IN);
+        await settle();
+        await useTheSignInScreen();
+        expect(replay.getRecordingMode()).toBeUndefined();
+        expectNothingFromSignIn();
       });
     });
   },
