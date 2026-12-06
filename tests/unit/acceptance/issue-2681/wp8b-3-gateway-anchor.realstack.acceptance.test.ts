@@ -349,6 +349,53 @@ describe.skipIf(!ADMIN_URL)(
         operator_notification: "notice",
         auth_address_changed: `auth/${a.tenant}/${changed}/auth_address_changed`,
       };
+      await db.query("SET LOCAL ROLE service_role");
+      const routing = await db.query(
+        "SELECT id,tenant_id,kind,purpose FROM tenant_guard.mail_gateway_anchors WHERE id=ANY($1::uuid[]) ORDER BY kind,purpose",
+        [[invitation, recovery, changed, membership]],
+      );
+      const columns = await db.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema='tenant_guard' AND table_name='mail_gateway_anchors' ORDER BY ordinal_position",
+      );
+      await db.query("RESET ROLE");
+      expect(columns.rows.map((r) => r.column_name)).toEqual([
+        "tenant_id",
+        "id",
+        "kind",
+        "purpose",
+      ]);
+      expect(routing.rows).toEqual([
+        {
+          id: changed,
+          tenant_id: a.tenant,
+          kind: "address_change",
+          purpose: "auth_address_changed",
+        },
+        {
+          id: invitation,
+          tenant_id: a.tenant,
+          kind: "auth_request",
+          purpose: "auth_invitation",
+        },
+        {
+          id: recovery,
+          tenant_id: a.tenant,
+          kind: "auth_request",
+          purpose: "auth_recovery",
+        },
+        {
+          id: membership,
+          tenant_id: a.tenant,
+          kind: "membership",
+          purpose: "auth_address_change_current",
+        },
+        {
+          id: membership,
+          tenant_id: a.tenant,
+          kind: "membership",
+          purpose: "auth_address_change_new",
+        },
+      ]);
       const examples = [
         ["receipt", "staged_gift", a.gift, "donor", a.donor],
         ["updated_receipt", "receipt_snapshot", snapshot, "donor", a.donor],
@@ -594,6 +641,36 @@ describe.skipIf(!ADMIN_URL)(
         status: "pending",
       });
     });
+    it("pins the owners, execution modes and exact grants of both halves of every worker entry", async () => {
+      const names = [
+        "mail_delivery_claim_anchored",
+        "mail_delivery_open_anchored",
+        "mail_delivery_repair_anchored",
+        "mail_delivery_settle_anchored",
+        "mail_prepare_test_request",
+      ];
+      const { rows } = await db.query(
+        `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,
+        ARRAY(SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END
+          FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.privilege_type='EXECUTE' ORDER BY 1) AS grantees
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','tenant_guard') AND p.proname=ANY($1::text[]) ORDER BY 1,2`,
+        [names],
+      );
+      expect(rows).toEqual(
+        ["public", "tenant_guard"].flatMap((schema) =>
+          names.map((name) => ({
+            schema,
+            name,
+            owner: schema === "public" ? "postgres" : "tenant_guard",
+            definer: schema === "tenant_guard",
+            grantees:
+              schema === "public"
+                ? ["postgres", "service_role"]
+                : ["service_role", "tenant_guard"],
+          })),
+        ),
+      );
+    });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const result = await open(a);
       expect(result.created).toBe(true);
@@ -613,13 +690,6 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([]);
       await db.query("RESET ROLE");
-      expect(
-        (
-          await db.query(
-            "SELECT EXISTS(SELECT FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE n.nspname='private' AND f.proname LIKE 'mail_delivery_%_anchored' AND pg_get_userbyid(f.proowner)<>'postgres') AS additional_owner",
-          )
-        ).rows[0].additional_owner,
-      ).toBe(false);
     });
     it("a correction notice waits for its donation before taking the gift or correction lock", async () => {
       const posting = new pg.Client({ connectionString: ADMIN_URL });
