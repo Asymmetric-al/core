@@ -486,6 +486,62 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).toEqual([{ id: snapshot }]);
     }));
 
+  it("keeps CRM totals on the effective view when a receipt records a void", () =>
+    inTx(db, async () => {
+      const summarize = async () =>
+        (
+          await asCaller(
+            db,
+            finance,
+            "select posted_cents from public.crm_donor_posted_summaries($1,$2)",
+            [fx.A.tenant, [original.donor]],
+          )
+        ).rows;
+      expect(await summarize()).toEqual([{ posted_cents: "1000" }]);
+      expect(
+        await attempt(db, factsCopy, [original.id, "void", 0]),
+      ).toMatchObject({ ok: true });
+      expect(await summarize()).toEqual([{ posted_cents: "0" }]);
+    }));
+  it("moves the worker's full net to the second worker and limits successor history to the selected finance tenant", () =>
+    inTx(db, async () => {
+      const first = await write("fund_correction", { fundId: newFund });
+      expect(first.ok, first.message).toBe(true);
+      const laterWorker = await worker(db, fx.A, "standard");
+      const laterFund = (
+        await db.query(
+          `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+      values ($1,$2,'Second worker fund',$3,'direct_link_only') returning id`,
+          [fx.A.tenant, fx.A.entity, laterWorker],
+        )
+      ).rows[0].id;
+      const total = async (worker: string) =>
+        (
+          await db.query(
+            `select coalesce(sum(effective_amount_cents),0)::int as cents
+      from public.posted_gift_effective_lines_for_tenant($1,null,null,$2) where posted_gift_id=$3`,
+            [fx.A.tenant, worker, original.id],
+          )
+        ).rows[0].cents;
+      expect(await total(workerId)).toBe(1000);
+      expect(await total(laterWorker)).toBe(0);
+      const next = await write("fund_correction", { fundId: laterFund }, 1);
+      expect(next.ok, next.message).toBe(true);
+      expect(await total(workerId)).toBe(0);
+      expect(await total(laterWorker)).toBe(1000);
+      const read =
+        "select id from public.posted_gift_successors where posted_gift_id=$1 order by revision";
+      const own = await asCaller(db, finance, read, [original.id]);
+      expect(own.rows.map((row) => row.id)).toEqual([
+        first.rows[0].id,
+        next.rows[0].id,
+      ]);
+      expect((await asCaller(db, other, read, [original.id])).rows).toEqual([]);
+      expect((await asCaller(db, viewer, read, [original.id])).rows).toEqual(
+        [],
+      );
+    }));
+
   it.each(["origin", "replica"])(
     "refuses update, delete and truncate in %s",
     (mode) =>
