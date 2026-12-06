@@ -187,6 +187,59 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
     ]);
   });
+  it("dispatches once when two scans both discover the same unlinked message", async () => {
+    const mail = await store(owners[0]!);
+    const finish = Promise.withResolvers<void>();
+    wire.dispatch.mockImplementationOnce(async () => {
+      await finish.promise;
+      return { dispatched: true, eventIds: ["accepted"], error: null };
+    });
+
+    await db.query("BEGIN");
+    await db.query(
+      "LOCK TABLE public.workflow_dispatch_requests IN SHARE MODE",
+    );
+    const scans = [scan(), scan()];
+    const settled = Promise.allSettled(scans);
+    try {
+      try {
+        await vi.waitFor(
+          async () => {
+            const waiting = await db.query(
+              `SELECT count(*)::int AS writers FROM pg_locks
+             WHERE relation = 'public.workflow_dispatch_requests'::regclass
+               AND mode = 'RowExclusiveLock' AND NOT granted
+               AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`,
+            );
+            expect(waiting.rows).toEqual([{ writers: 2 }]);
+          },
+          { timeout: 10000 },
+        );
+      } finally {
+        await db.query("ROLLBACK");
+      }
+      expect(await Promise.race(scans)).toMatchObject({
+        scanned: 1,
+        skippedClaimed: 1,
+        dispatched: 0,
+        failed: 0,
+      });
+    } finally {
+      finish.resolve();
+      await settled;
+    }
+    expect(await Promise.all(scans)).toContainEqual(
+      expect.objectContaining({ scanned: 1, dispatched: 1, failed: 0 }),
+    );
+    expect(sent()).toEqual([[mail.tenant, mail.id]]);
+    expect(await ledger()).toEqual([
+      expect.objectContaining({
+        subject_id: mail.id,
+        status: "dispatched",
+        dispatch_attempts: 1,
+      }),
+    ]);
+  });
   it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
     const mail = await store(owners[0]!);
     expect(mail.stored).toBe(true);
@@ -224,6 +277,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     expect(requests).toContainEqual(
       expect.objectContaining({
         subject_id: longer.id,
+        idempotency_key: "inbound-email-row/" + longer.id,
         status: "dispatched",
         dispatch_attempts: 1,
       }),
