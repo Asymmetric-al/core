@@ -271,7 +271,11 @@ function receiptAnswer(
   answer: "attempt" | "row",
 ): ReceiptSendResult {
   const sendLogId = outcome.recordId || null;
-  if (outcome.errorCode === "receipt_superseded" && !outcome.called) {
+  if (
+    outcome.status === "not_sent" &&
+    outcome.errorCode === "receipt_superseded" &&
+    !outcome.called
+  ) {
     throw new ApiHttpError(409, RECEIPT_SUPERSEDED_REASON);
   }
   switch (outcome.status) {
@@ -522,7 +526,9 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   );
   if (
     outcome.withdrawn ||
-    (!outcome.called && outcome.errorCode === "receipt_superseded")
+    (outcome.status === "not_sent" &&
+      !outcome.called &&
+      outcome.errorCode === "receipt_superseded")
   ) {
     return { sendLogId: outcome.recordId || null, status: "superseded" };
   }
