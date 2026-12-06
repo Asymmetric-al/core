@@ -824,6 +824,164 @@ BEGIN
  RETURN pg_catalog.jsonb_build_object('outcome',CASE WHEN review THEN 'needs_review' WHEN wait_again THEN 'waiting_for_evidence' ELSE 'applied' END);
 END $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.request_contribution_change(p_tenant_id uuid,p_gift_id uuid,p_action text,p_proposal jsonb,p_reason text,p_confirmed boolean,p_key uuid,p_direct boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_reason text;
+  v_gift record;
+  v_required boolean;
+  v_req record;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id,'contributions.request_corrections');
+  IF tenant_guard.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE='42501';
+  END IF;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,'contributions.request_corrections');
+  IF p_action='refund' THEN PERFORM tenant_guard.lock_live_assignment(v_ctx,'contributions.run_refunds'); END IF;
+  IF p_direct IS TRUE AND p_action IS DISTINCT FROM 'refund' THEN
+    PERFORM tenant_guard.lock_live_assignment(v_ctx,'contributions.apply_corrections');
+  END IF;
+  v_reason := private.confirm_contribution_change(p_reason,p_confirmed);
+  SELECT g.id,g.legal_entity_id,g.posting_kind,g.currency INTO v_gift FROM public.posted_gifts g
+    WHERE g.tenant_id=v_ctx.tenant_id AND g.id=p_gift_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Posted gift not found.' USING ERRCODE='P0002'; END IF;
+  IF p_key IS NULL OR p_direct IS NULL OR pg_catalog.jsonb_typeof(p_proposal) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Invalid change request.' USING ERRCODE='22023';
+  END IF;
+  IF p_action='designation_correction' AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string' THEN
+    p_proposal := pg_catalog.jsonb_set(p_proposal,'{designation}',
+      pg_catalog.to_jsonb(pg_catalog.btrim(p_proposal->>'designation',E' \t\n\r\u000B\f\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF')));
+  END IF;
+  IF NOT p_direct THEN
+    SELECT r.id,r.status,r.posted_gift_id,r.action_type,r.payload,r.reason INTO v_req
+      FROM public.contribution_correction_requests r WHERE r.tenant_id=v_ctx.tenant_id
+        AND r.requester_assignment_id=v_ctx.assignment_id AND r.request_command_id=p_key;
+    IF FOUND THEN
+      IF (v_req.posted_gift_id,v_req.action_type,v_req.payload,v_req.reason) IS DISTINCT FROM
+         (p_gift_id,p_action,p_proposal,v_reason) THEN
+        RAISE EXCEPTION 'Request key already belongs to another proposal.' USING ERRCODE='23505';
+      END IF;
+      RETURN pg_catalog.jsonb_build_object('id',v_req.id,'status',pg_catalog.substr(v_req.status,10));
+    END IF;
+  END IF;
+  IF (CASE
+      WHEN p_action IN ('amount_correction','refund') THEN
+        p_proposal - 'amountCents' = '{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'amountCents')='number'
+        AND (p_proposal->>'amountCents') ~ '^[1-9][0-9]{0,14}$'
+        AND (p_action <> 'refund' OR v_gift.posting_kind='online_intake')
+      WHEN p_action='fund_correction' THEN
+        p_proposal - 'fundId' = '{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'fundId')='string'
+        AND EXISTS (SELECT 1 FROM public.funds f WHERE f.tenant_id=v_ctx.tenant_id
+                    AND f.legal_entity_id=v_gift.legal_entity_id AND f.is_active AND NOT f.is_reserved_fee_cover AND f.currency=v_gift.currency AND f.id=(p_proposal->>'fundId')::uuid)
+      WHEN p_action='designation_correction' THEN
+        p_proposal - 'designation' = '{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string'
+        AND pg_catalog.char_length(p_proposal->>'designation') BETWEEN 1 AND 200
+      WHEN p_action='anonymity_correction' THEN
+        p_proposal - 'anonymous' = '{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'anonymous')='boolean'
+      WHEN p_action='imported_void' THEN
+        p_proposal='{}'::jsonb AND v_gift.posting_kind='import'
+      ELSE false END) IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invalid proposed change for this gift.' USING ERRCODE='22023';
+  END IF;
+
+  IF p_direct THEN
+    SELECT p_action=ANY(p.stronger_approval_categories) OR
+      (p.ownership_mode<>'no_approval_required' AND NOT p_action=ANY(p.suppressed_gates))
+      INTO v_required FROM public.contribution_approval_policies p WHERE p.tenant_id=v_ctx.tenant_id FOR SHARE;
+    RETURN pg_catalog.jsonb_build_object('status',CASE WHEN COALESCE(v_required,true) THEN 'approval_required' ELSE 'execution_unavailable' END);
+  END IF;
+
+  INSERT INTO public.contribution_correction_requests(tenant_id,posted_gift_id,requester_assignment_id,
+    request_command_id,requested_by_profile_id,action_type,payload,reason,status,source_surface)
+  VALUES (v_ctx.tenant_id,v_gift.id,v_ctx.assignment_id,p_key,v_ctx.actor_id,p_action,p_proposal,v_reason,'decision_pending','api')
+  ON CONFLICT (tenant_id,requester_assignment_id,request_command_id) WHERE posted_gift_id IS NOT NULL DO NOTHING;
+
+  SELECT r.id,r.status,r.posted_gift_id,r.action_type,r.payload,r.reason INTO STRICT v_req
+    FROM public.contribution_correction_requests r WHERE r.tenant_id=v_ctx.tenant_id
+      AND r.requester_assignment_id=v_ctx.assignment_id AND r.request_command_id=p_key;
+  IF (v_req.posted_gift_id,v_req.action_type,v_req.payload,v_req.reason) IS DISTINCT FROM
+     (p_gift_id,p_action,p_proposal,v_reason) THEN
+    RAISE EXCEPTION 'Request key already belongs to another proposal.' USING ERRCODE='23505';
+  END IF;
+  RETURN pg_catalog.jsonb_build_object('id',v_req.id,'status',pg_catalog.substr(v_req.status,10));
+END $$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.run_local_giving_reconciliation(p_tenant_id uuid, p_after uuid)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $fn$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_keys uuid[];
+  v_result jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.gifts.manage');
+  IF tenant_guard.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE='42501';
+  END IF;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.gifts.manage');
+
+  IF p_after IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.donations AS d
+     WHERE d.tenant_id = v_ctx.tenant_id AND d.intake_format = 'line_based' AND d.id = p_after
+  ) THEN
+    RAISE EXCEPTION 'Reconciliation cursor not found.' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- The extra key signals another page. Only the first fifty reach the evidence query.
+  v_keys := ARRAY(
+    SELECT d.id FROM public.donations AS d
+     WHERE d.tenant_id = v_ctx.tenant_id AND d.intake_format = 'line_based'
+       AND d.id >= COALESCE(p_after, '00000000-0000-0000-0000-000000000000'::uuid)
+       AND (p_after IS NULL OR d.id > p_after)
+     ORDER BY d.id LIMIT 51
+  );
+
+  SELECT pg_catalog.jsonb_build_object(
+    'runId', NULL,
+    'status', CASE WHEN count(paid.reason) = 0 THEN 'succeeded' ELSE 'failed' END,
+    'nextCursor', CASE WHEN cardinality(v_keys) = 51 THEN v_keys[50] END,
+    'checkedCounts', pg_catalog.jsonb_build_object(
+      'intakes', least(cardinality(v_keys), 50), 'paid', count(*),
+      'staged', count(paid.stage_id), 'posted', count(paid.posted_id)),
+    'findings', COALESCE(pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('donationId', paid.id, 'reason', paid.reason) ORDER BY paid.id
+    ) FILTER (WHERE paid.reason IS NOT NULL), '[]'::jsonb)
+  ) INTO v_result
+  FROM (
+    SELECT p.id, s.id AS stage_id, g.id AS posted_id,
+           CASE WHEN s.id IS NULL THEN 'paid_not_staged'
+                WHEN s.status = 'posted' AND g.id IS NULL THEN 'posted_stage_without_posted_gift'
+                WHEN g.id IS NOT NULL AND (g.staged_gift_id IS DISTINCT FROM s.id OR s.status <> 'posted')
+                  THEN 'posted_gift_stage_mismatch'
+           END AS reason
+      FROM public.donations AS p
+      LEFT JOIN public.staged_gifts AS s
+        ON s.tenant_id = p.tenant_id AND s.donation_id = p.id
+      LEFT JOIN public.posted_gifts AS g
+        ON g.tenant_id = p.tenant_id AND g.donation_id = p.id
+     WHERE p.tenant_id = v_ctx.tenant_id AND p.id = ANY(v_keys[1:50])
+       AND (EXISTS (
+         SELECT 1 FROM public.payment_observations AS o
+          WHERE o.tenant_id = p.tenant_id AND o.donation_id = p.id AND o.effect_kind = 'succeeded'
+            AND o.provider_account_ref = p.provider_account_ref AND o.livemode = p.livemode
+            AND o.payment_object_id = p.stripe_payment_intent_id
+       ) OR EXISTS (
+         -- These matched successes leave a case before the applier writes an observation.
+         SELECT 1 FROM public.payment_event_cases AS c
+         JOIN public.stripe_connect_events AS e ON e.tenant_id = c.tenant_id AND e.id = c.event_id
+          WHERE c.tenant_id = p.tenant_id AND c.donation_id = p.id
+            AND c.kind IN ('paid_after_abandon','paid_while_parked')
+            AND (p.stripe_payment_intent_id IS NULL OR c.payment_object_id = p.stripe_payment_intent_id)
+            AND e.provider_account_id = p.provider_account_ref AND e.livemode = p.livemode
+            AND e.event_type = 'payment_intent.succeeded'
+       ))
+  ) AS paid;
+  RETURN v_result;
+END;
+$fn$;
+
 REVOKE ALL ON FUNCTION tenant_guard.claim_deferred_refund(uuid,uuid),tenant_guard.reduce_deferred_refund(uuid,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.claim_deferred_refund(uuid,uuid),tenant_guard.reduce_deferred_refund(uuid,uuid,integer) TO service_role;
 RESET ROLE;

@@ -177,14 +177,20 @@ export function CorrectionApprovalPanel({
   postedChangeIntakeId,
   ...props
 }: LegacyPanelProps & { postedChangeIntakeId?: string | null }) {
-  if (postedChangeIntakeId)
-    return (
-      <PostedGiftApprovalPanel
-        key={postedChangeIntakeId}
-        donationId={postedChangeIntakeId}
+  return (
+    <>
+      {postedChangeIntakeId && (
+        <PostedGiftApprovalPanel
+          key={postedChangeIntakeId}
+          donationId={postedChangeIntakeId}
+        />
+      )}
+      <LegacyApprovalPanel
+        key={`legacy-${postedChangeIntakeId ?? ""}`}
+        {...props}
       />
-    );
-  return <LegacyApprovalPanel {...props} />;
+    </>
+  );
 }
 
 function LegacyApprovalPanel({
