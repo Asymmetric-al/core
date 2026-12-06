@@ -43,20 +43,41 @@ const { POST: signOutOthers } =
 const ORIGIN = "http://localhost:3002";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
 
+const said = (error: () => unknown) => async () => ({
+  data: { user: null },
+  error: error(),
+});
+
 const silences = [
-  ["a network failure", () => new AuthRetryableFetchError("fetch failed", 0)],
-  ["a 503 from the provider", () => new AuthRetryableFetchError("down", 503)],
+  [
+    "a network failure",
+    said(() => new AuthRetryableFetchError("fetch failed", 0)),
+  ],
+  [
+    "a 503 from the provider",
+    said(() => new AuthRetryableFetchError("down", 503)),
+  ],
   [
     "a rate limit",
-    () => new AuthApiError("slow down", 429, "over_request_rate_limit"),
+    said(() => new AuthApiError("slow down", 429, "over_request_rate_limit")),
   ],
   [
     "a 500 the client did not retry",
-    () => new AuthApiError("broken", 505, undefined),
+    said(() => new AuthApiError("broken", 505, undefined)),
   ],
   [
     "an answer the client could not read",
-    () => new AuthUnknownError("not json", null),
+    said(() => new AuthUnknownError("not json", null)),
+  ],
+  [
+    "a time-out the provider answers (408)",
+    said(() => new AuthApiError("timed out", 408, "request_timeout")),
+  ],
+  [
+    "a read the client throws instead of returning",
+    async () => {
+      throw new TypeError("cookie storage failed");
+    },
   ],
 ] as const;
 
@@ -65,6 +86,26 @@ const definiteAnswers = [
   [
     "a token the provider refuses",
     () => new AuthApiError("bad jwt", 403, "bad_jwt"),
+  ],
+  [
+    "no token at all (401)",
+    () => new AuthApiError("no token", 401, "no_authorization"),
+  ],
+  [
+    "a person the provider no longer has (404)",
+    () => new AuthApiError("gone", 404, "user_not_found"),
+  ],
+  [
+    "a refresh token not found",
+    () => new AuthApiError("not found", 400, "refresh_token_not_found"),
+  ],
+  [
+    "a refresh token already used",
+    () => new AuthApiError("used", 400, "refresh_token_already_used"),
+  ],
+  [
+    "a session past the provider's own limit",
+    () => new AuthApiError("expired", 400, "session_expired"),
   ],
 ] as const;
 
@@ -110,8 +151,8 @@ beforeEach(() => {
 describe.each(requests)("%s with a session cookie", (_route, send) => {
   it.each(silences)(
     "reaches no handler when the provider does not say whose it is: %s, then a second read that answers",
-    async (_silence, error) => {
-      h.proxyRead.mockResolvedValue({ data: { user: null }, error: error() });
+    async (_silence, read) => {
+      h.proxyRead.mockImplementation(read);
       const response = await throughProxy(send());
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toBe(
@@ -138,8 +179,8 @@ describe.each(requests)("%s with a session cookie", (_route, send) => {
 describe("a page with a session cookie", () => {
   it.each(silences)(
     "gets the answer the session check gives when the provider is down: %s",
-    async (_silence, error) => {
-      h.proxyRead.mockResolvedValue({ data: { user: null }, error: error() });
+    async (_silence, read) => {
+      h.proxyRead.mockImplementation(read);
       const response = await proxy(
         new NextRequest(`${ORIGIN}/tasks`, { headers: { cookie } }),
       );
