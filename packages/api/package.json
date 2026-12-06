@@ -165,6 +165,7 @@
     "./generated-documents/renderer-qualification": "./src/generated-documents/renderer-qualification/index.ts",
     "./health/app": "./src/health/app.ts",
     "./health/db": "./src/health/db.ts",
+    "./security/error-tunnel": "./src/security/error-tunnel.ts",
     "./security/policy-report": "./src/security/policy-report.ts",
     "./cms/public": "./src/cms/public/index.ts",
     "./cms/media/start": "./src/cms/media/start.ts",

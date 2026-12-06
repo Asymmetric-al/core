@@ -1,4 +1,4 @@
-import { appPathname } from "@asym/database/app-base-path";
+import { appPathname, withAppBasePath } from "@asym/database/app-base-path";
 
 import type { init, replayIntegration } from "@sentry/nextjs";
 
@@ -7,6 +7,10 @@ type ReplayIntegrationOptions = NonNullable<
   Parameters<typeof replayIntegration>[0]
 >;
 
+export const ERROR_TUNNEL_PATH = "/api/monitoring";
+
+const TUNNEL_TRANSACTION =
+  /^[A-Z]+ (?:\/(?:admin|missionary))?\/api\/monitoring$/;
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 const INVITE_URL_FRAGMENT_PATTERN =
   /(\/(?:invite|auth\/link)\/[^/?#\s"'<>]+\/?(?:\?[^#\s"'<>]*)?)#[^\s"'<>]*/g;
@@ -24,6 +28,10 @@ const CLIENT_SECRET_PARAM_PATTERN =
   /([?&](?:payment_intent_client_secret|setup_intent_client_secret|client_secret)=)[^&#\s"'<>]*/g;
 const CLIENT_SECRET_VALUE_PATTERN =
   /\b(?:pi|seti)_[A-Za-z0-9]+_secret_[A-Za-z0-9]+/g;
+
+export function errorTunnelAddress(): string {
+  return withAppBasePath(ERROR_TUNNEL_PATH);
+}
 
 export function scrubInviteFragmentFromUrl(value: string): string {
   return value.replace(INVITE_URL_FRAGMENT_PATTERN, "$1");
@@ -191,6 +199,7 @@ export function getSentryCompatibilityOptions() {
       return scrubInviteFragmentsDeep(event);
     },
     beforeSendTransaction(event) {
+      if (TUNNEL_TRANSACTION.test(event.transaction ?? "")) return null;
       return scrubInviteFragmentsDeep(event);
     },
     // Scope tags still apply to transactions in this supported compatibility mode.

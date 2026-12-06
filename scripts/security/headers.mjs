@@ -121,7 +121,6 @@ function originOf(value) {
  */
 function basePolicy(app, { basePath = "", env = process.env } = {}) {
   const storage = originOf(env.NEXT_PUBLIC_SUPABASE_URL);
-  const sentry = originOf(env.NEXT_PUBLIC_SENTRY_DSN);
   const uses = STORAGE_USE[app];
   return {
     "default-src": ["'self'"],
@@ -145,7 +144,6 @@ function basePolicy(app, { basePath = "", env = process.env } = {}) {
     ],
     "connect-src": [
       "'self'",
-      ...(sentry ? [sentry] : []),
       ...(storage && uses.includes("uploads")
         ? [`${storage}${STORAGE_PATHS.uploads}`]
         : []),

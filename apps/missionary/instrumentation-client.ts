@@ -2,6 +2,7 @@ import "@asym/env/zod-jitless";
 import {
   captureAndStripInviteFragment,
   clearPendingInviteFragment,
+  errorTunnelAddress,
   getInviteSafeReplayOptions,
   getSentryCompatibilityOptions,
   scrubInviteFragmentFromUrl,
@@ -14,6 +15,7 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
   Sentry.init({
     ...getSentryCompatibilityOptions(),
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+    tunnel: errorTunnelAddress(),
     environment: process.env.NODE_ENV,
     integrations: [
       Sentry.replayIntegration(getInviteSafeReplayOptions()),
