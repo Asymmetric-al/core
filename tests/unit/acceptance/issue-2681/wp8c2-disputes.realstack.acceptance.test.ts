@@ -352,6 +352,26 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           two = disputeId();
         const change = async (id: string, status: string) =>
           drain(db, (await defer(f.A, f.pi, id, status, 2000)).id);
+        if (held) {
+          outcomeOf(
+            await asCaller(
+              db,
+              f.admin,
+              "select public.set_large_gift_threshold($1,$2,$3) r",
+              [f.A.tenant, 5000, "Review large gifts"],
+            ),
+          );
+          expect(
+            await command(db, "select public.auto_post_staged_gift($1) r", [
+              f.stage,
+            ]),
+          ).toMatchObject({ outcome: "held" });
+          const holds = await db.query(
+            "select reason from public.staged_gift_holds where staged_gift_id=$1 and resolved_at is null",
+            [f.stage],
+          );
+          expect(holds.rows).toContainEqual({ reason: "large_gift" });
+        }
         await change(one, "needs_response");
         await change(two, "under_review");
         expect(
@@ -383,12 +403,6 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).toBe("23514");
         await change(one, "prevented");
         expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
-        if (held) {
-          await db.query(
-            "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason) values($1,$2,$3,$4,'large_gift')",
-            [f.A.tenant, f.stage, f.donation, f.A.entity],
-          );
-        }
         await change(two, "prevented");
         expect((await giftOf(db, f.donation))!.status === "posted").toBe(
           enabled && !held,
