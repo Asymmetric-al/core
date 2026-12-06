@@ -358,7 +358,9 @@ test("posted approval shows the stored decision even when another approver won",
   const section = page.getByRole("region", { name: "Posted gift requests" });
   await expect(section.getByText("Awaiting a decision.")).toBeVisible();
   await section.getByLabel("Decision reason").fill("Checked this request");
-  await section.getByLabel("Confirm this decision").check();
+  await section
+    .getByRole("checkbox", { name: "Confirm this decision" })
+    .check();
   await section.getByRole("button", { name: "Approve request" }).focus();
   await page.keyboard.press("Enter");
   await expect(

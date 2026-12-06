@@ -335,6 +335,69 @@ describe.skipIf(!ADMIN_URL)(
           answer(await asCaller(db, dualB, readSql, [foreign.id])),
         ).toMatchObject({ requests: [{ id: b.id, status: "pending" }] });
       }));
+    it("keeps settings scoped to the dual member's selected assignment", () =>
+      inTx(db, async () => {
+        answer(await policy(dualB, "one_approver", ["refund"]));
+        answer(await policy(admin, "no_approval_required"));
+        const readB = () =>
+          db.query(
+            "SELECT ownership_mode, stronger_approval_categories, updated_at FROM public.contribution_approval_policies WHERE tenant_id=$1",
+            [fx.B.tenant],
+          );
+        const before = await readB();
+        expect(before.rows).toMatchObject([
+          {
+            ownership_mode: "one_approver",
+            stronger_approval_categories: ["refund"],
+          },
+        ]);
+        const inner =
+          "SELECT tenant_guard.set_contribution_approval_policy($1,'no_approval_required','{}','{}','Reviewed policy',true)";
+        const denied = await asCaller(db, admin, inner, [fx.B.tenant]);
+        expect(denied).toMatchObject({ code: "42501", rows: [] });
+        expect(await asCaller(db, admin, inner, [randomUUID()])).toEqual(
+          denied,
+        );
+        expect((await readB()).rows).toEqual(before.rows);
+      }));
+
+    it("requires the named assignment even when there is one live membership", () =>
+      inTx(db, async () => {
+        for (const headers of [null, { "x-asym-tenant": admin.tenant }]) {
+          const r = await asCaller(db, admin, readSql, [gift.id], headers);
+          expect(r).toMatchObject({ ok: false, code: "42501", rows: [] });
+        }
+      }));
+
+    it("limits EXECUTE to the two owners and the signed-in API role", async () => {
+      const entries = await db.query(
+        `SELECT n.nspname,p.proname,
+        pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,
+        has_function_privilege('authenticated',p.oid,'execute') AS signed_in,
+        has_function_privilege('anon',p.oid,'execute') AS anonymous,
+        has_function_privilege('service_role',p.oid,'execute') AS service
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE n.nspname IN ('tenant_guard','public') AND p.proname=ANY($1::text[])`,
+        [
+          [
+            "set_contribution_approval_policy",
+            "request_contribution_change",
+            "decide_contribution_change_request",
+            "read_contribution_change_approvals",
+          ],
+        ],
+      );
+      expect(entries.rowCount).toBe(8);
+      for (const row of entries.rows)
+        expect(row).toMatchObject({
+          owner: row.nspname === "public" ? "postgres" : "tenant_guard",
+          definer: row.nspname === "tenant_guard",
+          signed_in: true,
+          anonymous: false,
+          service: false,
+        });
+    });
+
     it("refuses a viewer without the capabilities before looking up a record", () =>
       inTx(db, async () => {
         expect((await policy(none)).code).toBe("42501");
