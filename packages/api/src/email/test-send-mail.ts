@@ -1,4 +1,4 @@
-import { RESEND_ERROR_CODES, type TestSendEmailResponse } from "@asym/email";
+import { RESEND_ERROR_CODES } from "@asym/email";
 import { NextResponse } from "next/server";
 
 import { isBareMailbox } from "./address";
@@ -17,6 +17,7 @@ import {
   type MailSender,
   type MailSubmission,
 } from "./gateway";
+import { type ResendTestSendAnswer } from "./resend-answers";
 import { reportOperationFailure } from "../shared/http-errors";
 import { isRecord } from "../shared/json-coerce";
 import { listTenantMembers } from "../shared/tenant-members";
@@ -60,7 +61,7 @@ export function testSendConsentMessage(
   }
 }
 
-function answer(body: TestSendEmailResponse, status: number) {
+function answer(body: ResendTestSendAnswer, status: number) {
   return NextResponse.json(body, { status });
 }
 
@@ -99,7 +100,7 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
           messageId: outcome.messageId ?? undefined,
           auditLogged: true,
           ...(warnings === undefined ? {} : { warnings }),
-        },
+        } satisfies ResendTestSendAnswer,
         { status: 200 },
       );
     case "suppressed": {

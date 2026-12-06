@@ -607,7 +607,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("check_signed_in_repeat_gift accepts active listed/direct_link_only org funds, refuses hidden and closed funds with target_not_found, and keeps reserved_fund_line for fee_cover", () =>
+    it("the signed-in repeat check, by designation on Core, accepts active listed/direct_link_only org funds, refuses hidden and closed funds with target_not_found, refuses the fee-cover fund as the designation, and keeps reserved_fund_line for it as a line", () =>
       inTx(db, async () => {
         const { fx, hostsA, feeA, adminA } = await world();
 
@@ -653,18 +653,40 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const actorId = randomUUID();
-        const checkRepeat = async (fundId: string) => {
+        const actorEmail = `repeat-${actorId.slice(0, 8)}@example.test`;
+        await role(db, null);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [actorId, actorEmail],
+        );
+        await db.query(
+          "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
+          [actorId, fx.A.tenant],
+        );
+        const checkRepeat = async (fundId: string, more: string[] = []) => {
           await role(db, null);
           await db.query("SAVEPOINT repeat_check");
           try {
             await db.query("SET LOCAL ROLE service_role");
             const res = await db.query(
-              "SELECT public.check_signed_in_repeat_gift($1, 'website', $2, $3::jsonb, 0, $4::uuid, NULL) AS r",
+              "SELECT public.signed_in_gift_for_fund($1::uuid, 'check', $2::jsonb) AS r",
               [
-                hostsA.site,
-                randomUUID(),
-                JSON.stringify([{ fund_id: fundId, amount: 2500 }]),
-                actorId,
+                fundId,
+                JSON.stringify({
+                  host: hostsA.site,
+                  key: randomUUID(),
+                  lines: [fundId, ...more].map((fund_id) => ({
+                    fund_id,
+                    amount: 2500,
+                  })),
+                  fee_cover: 0,
+                  actor: {
+                    user_id: actorId,
+                    email: actorEmail,
+                    email_confirmed: true,
+                  },
+                  provider: {},
+                }),
               ],
             );
             return { ok: true as const, r: res.rows[0].r };
@@ -696,6 +718,11 @@ describe.skipIf(!ADMIN_URL)(
           message: "target_not_found",
         });
         expect(await checkRepeat(feeA)).toEqual({
+          ok: false,
+          code: "22023",
+          message: "target_not_found",
+        });
+        expect(await checkRepeat(listed.id as string, [feeA])).toEqual({
           ok: false,
           code: "22023",
           message: "reserved_fund_line",

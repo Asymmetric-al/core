@@ -1,0 +1,8 @@
+## Functions added, replaced or dropped by AL-2680 (WP7 piece 4e part 1, the worker and project frames of a public page)
+
+| Function                                             | Security | EXECUTE grantees (exact)                                    |
+| ---------------------------------------------------- | -------- | ----------------------------------------------------------- |
+| `public.read_public_worker_frame(text, text, uuid)`  | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
+| `public.read_public_project_frame(text, text, uuid)` | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
+
+Migration `20261225010000_wp7_4e_1_public_frames.sql` adds two `postgres`-owned STABLE definers with an empty search path. `public.read_public_worker_frame` returns `(worker_id uuid, name text, tagline text, story text, updates jsonb)` and `public.read_public_project_frame` returns `(fund_id uuid, name text, public_note text)`, each only for the release `public.admit_public_request` answers for that name and path, when it is exactly the asked release ID and its subject is of the frame's kind, and no row otherwise. A malformed UUID receives Data API HTTP 400 (Postgres `22P02`) before either runs. Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name before granting. The donor app's public page reads them with the anonymous key when `PUBLIC_RELEASES_ENABLED` is `true`, so they are the eighth and ninth entries on `docs/security/anon-definer-allowlist.json` and add no service-role client site. The migration also checks that `anon`, and every role `anon` is a member of, holds no privilege on the tables they read.

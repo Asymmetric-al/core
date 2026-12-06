@@ -8,7 +8,10 @@ import {
 
 import { generateProviderToken } from "./auth-links";
 import { invitationMail, readAuthSender, type AuthSender } from "./auth-mail";
-import { type InvitationMailReason } from "./invitation-delivery";
+import {
+  type InvitationMailReason,
+  type InvitationRefusalCode,
+} from "./invitation-delivery";
 import { linkOrigin } from "./link-request";
 import {
   CORE_LINK_GENERATION,
@@ -61,15 +64,20 @@ export const INVITATION_SENDER_REFUSALS = {
       "Invitations are sent from Core, not from an organization’s website.",
     code: "INVITATION_NOT_HERE",
   },
-} as const;
+} as const satisfies Record<
+  string,
+  { error: string; code: InvitationRefusalCode }
+>;
+
+type InvitationRefusalBody = { error: string; code: InvitationRefusalCode };
 
 type InvitationRefusal = {
-  refusal: { status: number; body: { error: string; code: string } };
+  refusal: { status: number; body: InvitationRefusalBody };
 };
 
 const refuseInvitation = (
   status: number,
-  body: { error: string; code: string },
+  body: InvitationRefusalBody,
 ): InvitationRefusal => ({ refusal: { status, body: { ...body } } });
 
 export async function readyToInvite(

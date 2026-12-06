@@ -4,6 +4,12 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  asHumanInTx,
+  endSessions,
+  humanContext,
+  laneAdminCaller,
+} from "./eve-human-commands-harness";
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asRole,
@@ -671,15 +677,18 @@ describe.skipIf(!ADMIN_URL)(
     it("item 8: expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record", async () => {
       const w = await org("Hold while expiring");
       const admin = await laneAdmin(db, w, "Hold");
+      const who = await laneAdminCaller(db, w.tenant, admin.profile);
+      const ctx = await humanContext(db, who);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
       try {
         const id = await laneRecord(db, w.tenant, ENDED);
         await holder.query("BEGIN");
-        await holder.query(
-          `SELECT public.set_eve_retention_hold($1::uuid, $2::uuid, 'admin',
-             'legal', 'category', 'notification_record', 'Kept while expiring')`,
-          [w.tenant, admin.profile],
+        await asHumanInTx(
+          holder,
+          ctx,
+          `SELECT public.set_eve_retention_hold('legal', 'category',
+             'notification_record', 'Kept while expiring')`,
         );
         let settled = false;
         const expiring = Promise.resolve(
@@ -717,6 +726,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
+        await endSessions(db, who);
         await pauseLaneOrgs(db, [w]);
       }
     });

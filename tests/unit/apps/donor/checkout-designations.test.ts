@@ -5,6 +5,7 @@ import path from "node:path";
 import * as designations from "@asym/lib/payments/checkout-designations";
 import {
   buildCheckoutHref,
+  parseCheckoutAmountCents,
   resolveCheckoutFundId,
 } from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
@@ -65,5 +66,30 @@ describe("AL-2681 part C item 49: a link on the public site never names a fund t
       );
     });
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("AL-2671 N5 part 2 PR 2: one reading of a checkout address's amount, for the website and for Core's hand-off", () => {
+  it.each([
+    ["25", 2500],
+    ["25.5", 2550],
+    ["25.05", 2505],
+    ["0.01", 1],
+    ["12345678.99", 1234567899],
+    ["0", null],
+    ["0.00", null],
+    ["25.001", null],
+    ["25.", null],
+    [".50", null],
+    ["1,000", null],
+    ["$25", null],
+    [" 25", null],
+    ["123456789", null],
+    ["-5", null],
+    ["", null],
+    [null, null],
+    [undefined, null],
+  ] as const)("%j is %j cents", (raw, cents) => {
+    expect(parseCheckoutAmountCents(raw)).toBe(cents);
   });
 });

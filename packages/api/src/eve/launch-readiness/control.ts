@@ -4,8 +4,9 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import { createAdminEveAuditIdentity } from "../audit";
 import { loadEveGovernanceSnapshot } from "../governance";
 import { evaluateEveLaunchReadiness } from "./evaluator";
+import { hashEveLaunchManifest } from "./manifest-hash";
 import { resolveEveLaunchRuntimeTarget } from "./runtime-target";
-import { hashEveLaunchManifest, normalizeEveLaunchManifest } from "./schema";
+import { normalizeEveLaunchManifest } from "./schema";
 import {
   createEveLaunchManifestRecord,
   loadActiveEveModelPolicyBinding,

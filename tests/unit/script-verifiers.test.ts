@@ -2488,6 +2488,41 @@ describe("data-boundary-check", () => {
     ).toThrow(/Twenty CRM boundary violations detected/);
   });
 
+  it("fails when a package module or a test file makes a browser database client (AL-2671 N6 part 3a, fix round)", async () => {
+    const tempRoot = await createDataBoundaryRepo();
+    const browserClient = [
+      '"use client";',
+      "",
+      'import { createBrowserClient } from "@supabase/ssr";',
+      "",
+      'export const client = createBrowserClient("url", "key");',
+    ].join("\n");
+    const testPath = "apps/donor/tests/unit/browser.test.ts";
+    await mkdir(path.dirname(path.join(tempRoot, testPath)), {
+      recursive: true,
+    });
+    await writeFile(
+      path.join(tempRoot, testPath),
+      'const client = await import("@asym/database/supabase/client");\n',
+    );
+    const relativePath = "packages/lib/browser.ts";
+    await mkdir(path.dirname(path.join(tempRoot, relativePath)), {
+      recursive: true,
+    });
+    await writeFile(path.join(tempRoot, relativePath), browserClient);
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/verify/data-boundary-check.mjs"],
+      { cwd: tempRoot, env: isolatedGitEnv, encoding: "utf8" },
+    );
+
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain("Browser database client violations");
+    expect(result.stderr).toContain(`${relativePath}:3:`);
+    expect(result.stderr).toContain(`${relativePath}:5:`);
+    expect(result.stderr).toContain(`${testPath}:1:`);
+  });
+
   it("allowlists demo credential-word lines in ecosystem skill copies", async () => {
     const tempRoot = await createTempRepo("sync-skills-scanner");
     await copyScript(tempRoot, "scripts/sync-agent-skills.mjs");
