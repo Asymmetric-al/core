@@ -3,6 +3,7 @@
 -- On a timeout the transaction rolls back. Dispatch Release anew from production.
 -- Down before cutover: remove the five new public wrappers, then their tenant_guard
 -- commands, the scoped private helpers, the routing view and test-request table.
+-- Drop the test-request membership index on authz.memberships after its foreign key.
 -- Remove only this file's added grants and policies. After cutover redeploy the
 -- earlier callers first. Preserve test-request anchors with live deliveries.
 BEGIN;
@@ -41,7 +42,7 @@ CREATE VIEW tenant_guard.mail_gateway_anchors (tenant_id, id, kind, purpose) AS
   UNION ALL SELECT c.tenant_id,c.id,'address_change','auth_address_changed' FROM private.login_address_changes AS c
   UNION ALL SELECT m.tenant_id,m.id,'membership',side.purpose FROM authz.memberships AS m
     CROSS JOIN (VALUES ('auth_address_change_current'),('auth_address_change_new')) AS side(purpose);
-REVOKE ALL ON tenant_guard.mail_gateway_anchors FROM PUBLIC, anon, authenticated, tenant_guard;
+REVOKE ALL ON tenant_guard.mail_gateway_anchors FROM PUBLIC, anon, authenticated, tenant_guard, service_role;
 GRANT SELECT ON tenant_guard.mail_gateway_anchors TO service_role;
 -- Resolve only an issuer's known selector. Neither underlying table gains
 -- another readable column for the service role.
@@ -114,6 +115,7 @@ DECLARE
   v_template uuid;
   v_version uuid;
   v_parent uuid;
+  v_donation uuid;
   v_meta jsonb := p_request->'metadata';
 BEGIN
   IF p_tenant_id IS NULL
@@ -133,11 +135,27 @@ BEGIN
     RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501';
   END IF;
 
+  IF v_parent IS NOT NULL THEN
+    PERFORM 1 FROM public.email_send_logs l WHERE (l.tenant_id,l.id,l.purpose,l.source_kind,l.source_id)=
+      (p_tenant_id,v_parent,v_purpose,v_kind,p_id) AND l.staged_gift_id IS NOT DISTINCT FROM v_gift
+      AND l.recipient_id=v_recipient AND l.recipient_kind=p_request->>'recipient_kind' FOR SHARE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
+  END IF;
+
+  -- Delivery operations can update the gift after reading it. Serialize on its
+  -- donation first so that two readers never have to upgrade shared gift locks.
+  IF v_gift IS NOT NULL THEN
+    SELECT d.id INTO v_donation FROM public.donations d
+      JOIN public.staged_gifts g ON (g.tenant_id,g.donation_id)=(d.tenant_id,d.id)
+      WHERE g.tenant_id=p_tenant_id AND g.id=v_gift
+      FOR NO KEY UPDATE OF d;
+    IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
+  END IF;
   IF (v_purpose,v_kind,p_request->>'recipient_kind') = ('receipt','staged_gift','donor') THEN
     PERFORM 1 FROM public.donations d
       JOIN public.staged_gifts g ON (g.tenant_id,g.donation_id)=(d.tenant_id,d.id)
       JOIN public.donors n ON (n.tenant_id,n.id)=(g.tenant_id,g.donor_id)
-      WHERE g.id=p_id AND g.id=v_gift AND g.tenant_id=p_tenant_id AND n.id=v_recipient
+      WHERE d.id=v_donation AND g.id=p_id AND g.id=v_gift AND g.tenant_id=p_tenant_id AND n.id=v_recipient
         AND (d.donor_id IS NULL OR d.donor_id=n.id)
         AND (v_meta->>'donationId' IS NULL OR v_meta->>'donationId'=d.id::text)
         AND (v_meta->>'stagedGiftId' IS NULL OR v_meta->>'stagedGiftId'=g.id::text)
@@ -147,7 +165,7 @@ BEGIN
       JOIN public.donations d ON (d.tenant_id,d.id)=(s.tenant_id,s.donation_id)
       JOIN public.staged_gifts g ON (g.tenant_id,g.donation_id)=(s.tenant_id,s.donation_id)
       JOIN public.donors n ON (n.tenant_id,n.id)=(g.tenant_id,g.donor_id)
-      WHERE s.id=p_id AND s.tenant_id=p_tenant_id AND s.kind='email' AND g.id=v_gift AND n.id=v_recipient
+      WHERE d.id=v_donation AND s.id=p_id AND s.tenant_id=p_tenant_id AND s.kind='email' AND g.id=v_gift AND n.id=v_recipient
         AND (d.donor_id IS NULL OR d.donor_id=n.id)
         AND (s.adjustment_id IS NULL OR EXISTS (SELECT 1 FROM public.contribution_adjustments a
           WHERE (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id) FOR SHARE))
@@ -162,6 +180,11 @@ BEGIN
       JOIN public.donors n ON (n.tenant_id,n.id)=(d.tenant_id,d.donor_id)
       WHERE e.id=p_id AND e.tenant_id=p_tenant_id AND n.id=v_recipient
         AND (e.donor_id IS NULL OR e.donor_id=n.id)
+        AND (e.staged_gift_id IS NULL OR EXISTS (SELECT 1 FROM public.staged_gifts g
+          WHERE (g.tenant_id,g.donation_id,g.id)=(e.tenant_id,e.donation_id,e.staged_gift_id) FOR SHARE))
+        AND (e.correction_id IS NULL OR EXISTS (SELECT 1 FROM public.contribution_corrections c
+          WHERE (c.tenant_id,c.donation_id,c.id)=(e.tenant_id,e.donation_id,e.correction_id)
+            AND (e.staged_gift_id IS NULL OR c.staged_gift_id IS NULL OR c.staged_gift_id=e.staged_gift_id) FOR SHARE))
         AND (v_meta->>'operationAuditEventId' IS NULL OR v_meta->>'operationAuditEventId'=e.id::text)
         AND (v_meta->>'correctionId' IS NULL OR v_meta->>'correctionId'=e.correction_id::text)
       FOR SHARE OF e,d,n;
@@ -180,7 +203,8 @@ BEGIN
     PERFORM 1 FROM private.mail_test_requests r
       JOIN authz.memberships m ON (m.id,m.tenant_id)=(r.membership_id,r.tenant_id)
       JOIN public.profiles p ON p.user_id=m.user_id
-      WHERE r.id=p_id AND r.tenant_id=p_tenant_id AND p.id=v_recipient FOR SHARE OF r,m,p;
+      JOIN public.tenant_email_settings setting ON setting.tenant_id=r.tenant_id
+      WHERE m.is_active AND m.revoked_at IS NULL AND m.role='staff' AND m.is_tenant_admin AND r.id=p_id AND r.tenant_id=p_tenant_id AND p.id=v_recipient FOR SHARE OF r,m,p,setting;
   ELSIF (v_purpose,v_kind,p_request->>'recipient_kind') = ('auth_invitation','auth_request','typed') THEN
     PERFORM 1 FROM public.membership_invitations i JOIN public.profiles p ON p.user_id=i.invited_by
       WHERE i.id=p_id AND i.tenant_id=p_tenant_id AND p.id=v_recipient AND i.delivery_mode='email' FOR SHARE OF i,p;
@@ -210,12 +234,6 @@ BEGIN
       AND v_purpose IN ('correction_notice','test_send') AND (v_version IS NULL OR EXISTS (
         SELECT 1 FROM public.email_template_versions v WHERE v.id=v_version AND (v.tenant_id,v.template_id)=(t.tenant_id,t.id) FOR SHARE))
       FOR SHARE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
-  END IF;
-  IF v_parent IS NOT NULL THEN
-    PERFORM 1 FROM public.email_send_logs l WHERE (l.tenant_id,l.id,l.purpose,l.source_kind,l.source_id)=
-      (p_tenant_id,v_parent,v_purpose,v_kind,p_id) AND l.staged_gift_id IS NOT DISTINCT FROM v_gift
-      AND l.recipient_id=v_recipient AND l.recipient_kind=p_request->>'recipient_kind' FOR SHARE;
     IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   END IF;
 END;
