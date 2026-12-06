@@ -310,6 +310,7 @@ describe("the root file names the donor proxy skips are the files that exist", (
 });
 
 const TUNNEL = "/api/monitoring";
+const DATA_TUNNEL = `/_next/data/build-1${TUNNEL}`;
 
 const BEFORE_THE_TUNNEL: Record<"admin" | "donor" | "missionary", string[]> = {
   admin: [
@@ -353,6 +354,9 @@ const AROUND_THE_TUNNEL = [
   "/x/api/monitoring",
   "/admin/api/monitoring",
   "/missionary/api/monitoring",
+  DATA_TUNNEL,
+  `${DATA_TUNNEL}.json`,
+  "/_next/data/build-1/api/csp-report",
   "/api/csp-report",
   "/api/auth/sign-in",
   "/_next/static/chunks/a.js",
@@ -372,14 +376,20 @@ function runsOn(matcher: string[], pathname: string, basePath = ""): boolean {
 describe.each(["admin", "donor", "missionary"] as const)(
   "the %s proxy leaves out the error tunnel by its exact address (AL-2671 N6 part 3c)",
   (app) => {
-    it("skips the tunnel, and runs everywhere else it ran before, with routing off", () => {
+    it("skips the tunnel and its Pages data spelling, and runs everywhere else it ran before, with routing off", () => {
       for (const pathname of AROUND_THE_TUNNEL) {
         expect(runsOn(MATCHERS_NOW[app], pathname), pathname).toBe(
-          pathname === TUNNEL
+          pathname === TUNNEL || pathname === DATA_TUNNEL
             ? false
             : runsOn(BEFORE_THE_TUNNEL[app], pathname),
         );
       }
+    });
+
+    it("skips the Pages data spelling only without .json, the form Next answers with 404 before any page", () => {
+      expect(runsOn(BEFORE_THE_TUNNEL[app], DATA_TUNNEL)).toBe(true);
+      expect(runsOn(MATCHERS_NOW[app], DATA_TUNNEL)).toBe(false);
+      expect(runsOn(MATCHERS_NOW[app], `${DATA_TUNNEL}.json`)).toBe(true);
     });
 
     it("differs from its matcher before the tunnel by that one exclusion", () => {
@@ -396,12 +406,13 @@ describe.each([
 ] as const)(
   "the %s proxy with routing on, under its base path (AL-2671 N6 part 3c)",
   (app, base) => {
-    it("skips only the tunnel under its base path", () => {
+    it("skips only the tunnel and its Pages data spelling under its base path", () => {
       for (const pathname of AROUND_THE_TUNNEL.map(
         (path) => `${base}${path}`,
       )) {
         expect(runsOn(MATCHERS_NOW[app], pathname, base), pathname).toBe(
-          pathname === `${base}${TUNNEL}`
+          pathname === `${base}${TUNNEL}` ||
+            pathname === `${base}${DATA_TUNNEL}`
             ? false
             : runsOn(BEFORE_THE_TUNNEL[app], pathname, base),
         );
