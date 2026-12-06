@@ -1506,7 +1506,7 @@
   "tests/unit/acceptance/issue-2675/administrator-handlers.acceptance.test.ts": 4,
   "tests/unit/acceptance/issue-2675/capability-parity.realstack.acceptance.test.ts": 3,
   "tests/unit/acceptance/issue-2675/donor-two-memberships-api.acceptance.test.ts": 2,
-  "tests/unit/acceptance/issue-2675/eve-actor-membership.realstack.acceptance.test.ts": 40,
+  "tests/unit/acceptance/issue-2675/eve-actor-membership.realstack.acceptance.test.ts": 35,
   "tests/unit/acceptance/issue-2675/harness.ts": 5,
   "tests/unit/acceptance/issue-2675/membership-core.realstack.acceptance.test.ts": 40,
   "tests/unit/acceptance/issue-2675/membership-role-commands.realstack.acceptance.test.ts": 38,
