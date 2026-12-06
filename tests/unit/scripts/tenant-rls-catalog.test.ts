@@ -2368,6 +2368,35 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     expect(result.failures).toEqual([]);
   });
 
+  it("allows a tenant expectation only as a restrictive equality on the stored worker anchor", () => {
+    const fn =
+      "public.check_event(p_expected_tenant_id uuid, p_event_id uuid, p_attempt integer)";
+    const evaluate = (predicate: string, tenant = "v_t") =>
+      judge([
+        wrapper(
+          fn,
+          `DECLARE v_t uuid; BEGIN
+      SELECT e.tenant_id INTO v_t FROM public.stripe_connect_events AS e WHERE ${predicate};
+      IF v_t IS NULL THEN RAISE EXCEPTION 'absent'; END IF;
+      RETURN tenant_guard.apply_account_event(${tenant},p_event_id,p_attempt); END;`,
+          { service_role: true, language: "plpgsql" },
+        ),
+      ]);
+    const expected = "e.tenant_id = p_expected_tenant_id AND e.id = p_event_id";
+    expect(evaluate(expected).failures).toEqual([]);
+    for (const predicate of [
+      "e.id = p_event_id",
+      "e.id = p_expected_tenant_id AND e.id = p_event_id",
+      expected + " OR e.id = p_event_id",
+    ]) {
+      expect(codes(evaluate(predicate))).toContain(
+        "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+      );
+    }
+    expect(codes(evaluate(expected, "p_expected_tenant_id"))).toContain(
+      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+    );
+  });
   it("allows only the listed P1 workflow claim wrappers to pass a tenant argument", () => {
     const result = judge([
       wrapper(
