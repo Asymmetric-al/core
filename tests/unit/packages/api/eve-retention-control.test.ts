@@ -1370,7 +1370,7 @@ describe("Eve retention controls", () => {
     const { rows, event } = viewTables();
     const broken = {
       ...rows,
-      eve_retention_lifecycle_events: [event(23, T, "records.expired", 42)],
+      eve_retention_lifecycle_events: [event(23, T, "records.expired", true)],
     };
     await expect(loadView(broken)).rejects.toThrow();
 
