@@ -175,13 +175,14 @@ export function StaffIdleLimit({
   const acknowledged = useRef(0);
   const signingOut = useRef(false);
   const [signOutFailed, setSignOutFailed] = useState<{
-    endsAt: number;
+    warning: NonNullable<Warning>;
     message: string;
   } | null>(null);
+  const shown = warning ?? signOutFailed?.warning ?? null;
 
   useEffect(() => {
-    warningOpen.current = warning !== null;
-  }, [warning]);
+    warningOpen.current = shown !== null;
+  }, [shown]);
 
   const accept = useCallback((next: StaffDeadlines | null, sent: Sent) => {
     if (!next || Date.parse(next.checkedAt) < anchor.current.server) return;
@@ -368,7 +369,7 @@ export function StaffIdleLimit({
   }, [ask, current]);
 
   const signOut = useCallback(async () => {
-    if (signingOut.current || !warning) return;
+    if (signingOut.current || !shown) return;
     signingOut.current = true;
     const result = await signOutOnServer();
     if (result.ok) {
@@ -377,30 +378,26 @@ export function StaffIdleLimit({
     }
     signingOut.current = false;
     setSignOutFailed({
-      endsAt: warning.endsAt,
+      warning: shown,
       message: result.message ?? SIGN_OUT_FAILED,
     });
-  }, [warning]);
+  }, [shown]);
 
   const keep = useCallback(() => {
-    if (signingOut.current || !warning) return;
-    if (warning.kind === "absolute") {
-      acknowledged.current = warning.endsAt;
-      stored(STAFF_ACKNOWLEDGED_KEY, String(warning.endsAt));
+    if (signingOut.current || !shown) return;
+    if (shown.kind === "absolute") {
+      acknowledged.current = shown.endsAt;
+      stored(STAFF_ACKNOWLEDGED_KEY, String(shown.endsAt));
     } else void signal(true);
     setSignOutFailed(null);
     setWarning(null);
-  }, [signal, warning]);
+  }, [signal, shown]);
 
   const left = warning ? minutesLeft(warning.endsAt, now) : 0;
   const signedOutAt = warning ? clockTime(warning.onDeviceAt) : "";
-  const failure =
-    warning && signOutFailed?.endsAt === warning.endsAt
-      ? signOutFailed.message
-      : null;
   return (
     <AlertDialog
-      open={warning !== null}
+      open={shown !== null}
       onOpenChange={(open) => {
         if (!open) keep();
       }}
@@ -408,7 +405,7 @@ export function StaffIdleLimit({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {warning?.kind === "absolute"
+            {shown?.kind === "absolute"
               ? "Your session ends soon"
               : "Are you still there?"}
           </AlertDialogTitle>
@@ -420,15 +417,17 @@ export function StaffIdleLimit({
               : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <p
-          className="text-sm font-medium text-foreground"
-          data-testid="staff-idle-limit-countdown"
-        >
-          {left === 1 ? "1 minute left" : `${left} minutes left`}
-        </p>
-        {failure ? (
+        {warning ? (
+          <p
+            className="text-sm font-medium text-foreground"
+            data-testid="staff-idle-limit-countdown"
+          >
+            {left === 1 ? "1 minute left" : `${left} minutes left`}
+          </p>
+        ) : null}
+        {signOutFailed ? (
           <p className="text-sm text-destructive" role="alert">
-            {failure}
+            {signOutFailed.message}
           </p>
         ) : null}
         <AlertDialogFooter>
@@ -436,7 +435,7 @@ export function StaffIdleLimit({
             Sign out
           </Button>
           <AlertDialogAction>
-            {warning?.kind === "absolute" ? "Continue" : "Stay signed in"}
+            {shown?.kind === "absolute" ? "Continue" : "Stay signed in"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
