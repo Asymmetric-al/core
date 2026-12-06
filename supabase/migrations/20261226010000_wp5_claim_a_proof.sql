@@ -82,9 +82,9 @@
 --   comments say the new rules.
 --
 -- Locks at migration time: ACCESS EXCLUSIVE on public.donors and
--- public.account_claim_requests for the ADD COLUMNs (constant defaults, no
--- rewrite) and the trigger, briefly; SHARE UPDATE EXCLUSIVE on donors while
--- the check validates (a scan, no rewrite); object locks on the replaced
+-- public.account_claim_requests, held until commit, for the ADD COLUMNs
+-- (constant defaults, no rewrite) and the trigger; the check's validation
+-- scans donors under that lock (no rewrite); object locks on the replaced
 -- functions. lock_timeout stops a run rather than queue it.
 --
 -- The running build between this migration and the deploy, function by
@@ -777,3 +777,5 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;
+
+SELECT pg_notify('pgrst', 'reload schema');
