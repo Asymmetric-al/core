@@ -31,16 +31,15 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("the admin app's token-attaching fetch is gone, and the data-boundary check admits no app file to the browser client", () => {
+  it("the admin app's token-attaching fetch is gone, and the data-boundary check keeps no browser-client allowlist (AL-2671 N6 part 3a)", () => {
     expect(
       existsSync(path.join(ROOT, "apps/admin/lib/authenticated-fetch.ts")),
     ).toBe(false);
     const check = read("scripts/verify/data-boundary-check.mjs");
-    const allowlist =
-      /appBrowserSupabaseImportAllowlist = new Set\(\[([\s\S]*?)\]\)/.exec(
-        check,
-      );
-    expect(allowlist?.[1]?.trim()).toBe("");
+    expect(check).toMatch(
+      /export function collectBrowserClientViolationsFromSource/,
+    );
+    expect(check).not.toMatch(/Browser\w*Allowlist/);
   });
 
   it("fix round 1, R7(d): no module a client module reaches by relative or @/ import, static or dynamic, calls the provider for a session or sends a bearer, and a directive after leading comments counts, untracked files included (addendum 1, A8(d): the apps' @/ aliases are followed)", () => {

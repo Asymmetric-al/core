@@ -598,7 +598,9 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
       return (
         /\bcreateBrowserClient\b/.test(text) ||
         /["']@asym\/database\/supabase(?:\/client)?["']/.test(text) ||
-        (/^\s*["']use client["']/.test(text) &&
+        (/^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/.test(
+          text,
+        ) &&
           /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["']@supabase\//m.test(text))
       );
     });
