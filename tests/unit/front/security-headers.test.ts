@@ -44,7 +44,6 @@ const BASE = (storage: string, reportUri: string) =>
     "frame-src 'none'",
     "worker-src blob:",
     `report-uri ${reportUri}`,
-    "report-to csp",
   ].join("; ");
 
 const UPLOADS = ` ${SUPABASE}/storage/v1/object/upload/sign/`;
@@ -218,7 +217,7 @@ describe("the three apps' headers, off", () => {
         expect(sent["content-security-policy-report-only"]).toBe(
           EXPECTED[app].base,
         );
-        expect(sent["reporting-endpoints"]).toBe(`csp="${POLICY_REPORT_PATH}"`);
+        expect(sent).not.toHaveProperty("reporting-endpoints");
         expect(sent).not.toHaveProperty("content-security-policy");
         expect(sent).not.toHaveProperty("x-xss-protection");
       }
@@ -305,24 +304,24 @@ describe("the three apps' headers, on", () => {
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://missionary.example.test");
   });
 
-  it("names each app's own report route under its base path, and the front leaves the dashboards' paths to them", async () => {
+  it("names each app's own report route under its base path by report-uri alone, and the front leaves the dashboards' paths to them", async () => {
     const { admin, donor, missionary } = await configs();
     for (const [config, prefix] of [
       [admin, "/admin"],
       [missionary, "/missionary"],
     ] as const) {
       const sent = headersFor((await config.headers?.()) as Rule[], "/");
-      expect(sent["reporting-endpoints"]).toBe(
-        `csp="${prefix}${POLICY_REPORT_PATH}"`,
-      );
-      expect(sent["content-security-policy-report-only"]).toContain(
-        `report-uri ${prefix}${POLICY_REPORT_PATH};`,
+      expect(sent).not.toHaveProperty("reporting-endpoints");
+      expect(sent["content-security-policy-report-only"]?.split("; ")).toEqual(
+        expect.arrayContaining([`report-uri ${prefix}${POLICY_REPORT_PATH}`]),
       );
     }
     const donorRules = (await donor.headers?.()) as Rule[];
-    expect(headersFor(donorRules, "/")["reporting-endpoints"]).toBe(
-      `csp="${POLICY_REPORT_PATH}"`,
-    );
+    const donorSent = headersFor(donorRules, "/");
+    expect(donorSent).not.toHaveProperty("reporting-endpoints");
+    expect(
+      donorSent["content-security-policy-report-only"]?.split("; "),
+    ).toEqual(expect.arrayContaining([`report-uri ${POLICY_REPORT_PATH}`]));
     for (const pathname of ["/admin", "/admin/x", "/missionary/feed"]) {
       expect(headersFor(donorRules, pathname)).not.toHaveProperty(
         "content-security-policy-report-only",
