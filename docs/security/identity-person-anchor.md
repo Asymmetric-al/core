@@ -187,7 +187,9 @@ below record the set as #2256 froze it, not current authorization:
     replace it (`tenant_guard.change_membership_role`,
     `tenant_guard.revoke_membership`) write the membership and read no
     profile.
-  - `set_eve_retention_hold`
+  - `set_eve_retention_hold`: left the set with the retention lane
+    (AL-2681, `20261223010000`): a run-summary hold finds the summary
+    through the summary's own organization and reads no profile.
   - `derive_eve_run_summary_tenant` (DEFINER, in `private`): the trigger
     that gives a run summary its initiator's organization since the
     retention lane (AL-2681), which dropped `expire_eve_retention_records`.

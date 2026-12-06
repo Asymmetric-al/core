@@ -92,7 +92,6 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   // `atomic_update_user_role_with_audit` left the set with AL-2675 (WP2c, part
   // 1; record D-18): WP2c drops it with GraphQL `updateUserRole`, and the
   // role-change and revoke commands that replace it read no profile.
-  set_eve_retention_hold: true,
   derive_eve_run_summary_tenant: true,
   handle_new_user: true,
   post_comment_author_names: true,

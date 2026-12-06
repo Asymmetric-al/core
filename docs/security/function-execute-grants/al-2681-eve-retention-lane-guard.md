@@ -20,6 +20,7 @@
 | `public.expired_eve_replay_artifacts(integer)`                                                           | INVOKER  | `postgres` (owner), `service_role`     |
 | `public.expire_eve_unowned_retention_records(integer)`                                                   | DEFINER  | `postgres` (owner), `service_role`     |
 | `private.derive_eve_run_summary_tenant()`                                                                | DEFINER  | `postgres` (owner)                     |
+| `public.set_eve_retention_hold(uuid, uuid, text, text, text, text, text)`                                | DEFINER  | `postgres` (owner), `service_role`     |
 | `public.claim_eve_replay_artifact_expiry(integer)`                                                       | DEFINER  | none (dropped)                         |
 | `public.begin_eve_replay_artifact_deletion(uuid)`                                                        | DEFINER  | none (dropped)                         |
 | `public.finalize_eve_replay_artifact_expiry(uuid[])`                                                     | DEFINER  | none (dropped)                         |
@@ -46,6 +47,10 @@ mode and grants, return anchors and take organizations in turn.
 `service_role` alone: a row of no organization can be served under no guard
 policy. `private.derive_eve_run_summary_tenant()` is the trigger function that
 gives a run summary its initiator's organization; no role executes it.
+`public.set_eve_retention_hold` is replaced with its signature, owner, security
+mode and grants kept and an empty search path in place of `public, pg_temp`: a
+run-summary hold finds the summary through the summary's own organization, not
+its initiator's profile.
 
 `20261223020000_eve_notification_enqueue_guard.sql` moves the notification
 enqueue under the guard, anchored on the stored finding: the two commands take

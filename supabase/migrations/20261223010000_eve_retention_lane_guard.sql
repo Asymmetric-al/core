@@ -92,6 +92,13 @@
 --    eve_replay_artifacts. UPDATE (expires_at) on the two record tables is
 --    there for the row lock alone (FOR UPDATE needs an UPDATE privilege on a
 --    column); no command updates that column.
+-- 8. public.set_eve_retention_hold is replaced with its signature, owner
+--    and grants kept and an empty search path: a run-summary hold finds the
+--    summary through the summary's own organization (the tenant_id of 1),
+--    not through its initiator's profile, so a summary whose initiator's
+--    login was deleted can still be held; a summary of another organization
+--    is refused as missing (missing_eve_run_summary), as before. The other
+--    scopes are unchanged.
 --
 -- Lock order per record call: enter, the mutex, the record row, the delete
 -- and the lifecycle insert, as hold creation takes the mutex and then rows.
@@ -165,8 +172,9 @@
 --     public.begin_eve_replay_artifact_deletion(uuid),
 --     public.release_eve_replay_artifact_deletion(uuid),
 --     public.finalize_eve_replay_artifact_expiry(uuid[]) and
---     public.expire_eve_retention_records(integer) from 20260718022535 with
---     their REVOKE and GRANT;
+--     public.expire_eve_retention_records(integer) and
+--     public.set_eve_retention_hold(uuid, uuid, text, text, text, text, text)
+--     from 20260718022535 with their REVOKE and GRANT;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 --   After the Down, eve_audit_events and eve_replay_artifacts return to
@@ -985,6 +993,94 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.set_eve_retention_hold(
+    p_tenant_id UUID,
+    p_actor_profile_id UUID,
+    p_actor_role TEXT,
+    p_hold_type TEXT,
+    p_scope_type TEXT,
+    p_target_id TEXT,
+    p_reason TEXT
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE hold_id UUID := pg_catalog.gen_random_uuid();
+BEGIN
+    -- Row locks cannot serialize a category hold with every record expiry snapshot.
+    IF p_scope_type IN ('category', 'audit_event', 'run_summary') THEN
+        PERFORM pg_catalog.pg_advisory_xact_lock(
+            pg_catalog.hashtextextended('eve_retention:record_hold_expiry', 0)
+        );
+    END IF;
+    PERFORM public.assert_eve_retention_actor(p_tenant_id, p_actor_profile_id, p_actor_role);
+    IF p_scope_type = 'artifact' THEN
+        PERFORM 1 FROM public.eve_replay_artifacts AS artifact
+        WHERE artifact.id::TEXT = p_target_id AND artifact.tenant_id = p_tenant_id
+        FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_replay_artifact'; END IF;
+        IF EXISTS (
+            SELECT 1 FROM public.eve_replay_artifacts AS artifact
+            WHERE artifact.id::TEXT = p_target_id AND artifact.tenant_id = p_tenant_id
+              AND artifact.deletion_started_at > pg_catalog.now() - INTERVAL '15 minutes'
+        ) THEN
+            RAISE EXCEPTION 'eve_replay_artifact_deletion_in_progress';
+        END IF;
+        UPDATE public.eve_replay_artifacts SET
+            deletion_started_at = NULL, updated_at = pg_catalog.now()
+        WHERE id::TEXT = p_target_id AND tenant_id = p_tenant_id
+          AND deletion_started_at <= pg_catalog.now() - INTERVAL '15 minutes';
+    ELSIF p_scope_type = 'category' THEN
+        PERFORM 1 FROM public.eve_retention_categories AS category
+        WHERE category.category = p_target_id;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_retention_category'; END IF;
+        PERFORM 1 FROM public.eve_replay_artifacts AS artifact
+        WHERE artifact.tenant_id = p_tenant_id AND artifact.category = p_target_id
+          AND artifact.status <> 'expired'
+        ORDER BY artifact.id
+        FOR UPDATE;
+        IF EXISTS (
+            SELECT 1 FROM public.eve_replay_artifacts AS artifact
+            WHERE artifact.tenant_id = p_tenant_id AND artifact.category = p_target_id
+              AND artifact.deletion_started_at > pg_catalog.now() - INTERVAL '15 minutes'
+        ) THEN
+            RAISE EXCEPTION 'eve_replay_artifact_deletion_in_progress';
+        END IF;
+        UPDATE public.eve_replay_artifacts SET
+            deletion_started_at = NULL, updated_at = pg_catalog.now()
+        WHERE tenant_id = p_tenant_id AND category = p_target_id
+          AND deletion_started_at <= pg_catalog.now() - INTERVAL '15 minutes';
+    ELSIF p_scope_type = 'audit_event' THEN
+        PERFORM 1 FROM public.eve_audit_events AS audit_event
+        WHERE audit_event.id::TEXT = p_target_id
+          AND audit_event.tenant_id = p_tenant_id
+        FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_audit_event'; END IF;
+    ELSIF p_scope_type = 'run_summary' THEN
+        PERFORM 1 FROM public.eve_run_summaries AS run_summary
+        WHERE run_summary.id::TEXT = p_target_id
+          AND run_summary.tenant_id = p_tenant_id
+        FOR UPDATE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_run_summary'; END IF;
+    END IF;
+    INSERT INTO public.eve_retention_holds (
+        id, tenant_id, hold_type, scope_type, target_id, reason, set_by_profile_id
+    ) VALUES (
+        hold_id, p_tenant_id, p_hold_type, p_scope_type, p_target_id,
+        pg_catalog.btrim(p_reason), p_actor_profile_id
+    );
+    INSERT INTO public.eve_retention_lifecycle_events (
+        tenant_id, actor_profile_id, action, target_type, target_id, detail
+    ) VALUES (
+        p_tenant_id, p_actor_profile_id, 'hold.set', p_scope_type, p_target_id,
+        pg_catalog.jsonb_build_object('holdId', hold_id, 'holdType', p_hold_type)
+    );
+    RETURN hold_id;
+END;
+$$;
+
 REVOKE ALL ON FUNCTION
   public.expire_eve_audit_event(UUID),
   public.expire_eve_run_summary(UUID),
@@ -993,7 +1089,8 @@ REVOKE ALL ON FUNCTION
   public.finalize_eve_replay_artifact_expiry(UUID),
   public.expired_eve_retention_records(INTEGER),
   public.expired_eve_replay_artifacts(INTEGER),
-  public.expire_eve_unowned_retention_records(INTEGER)
+  public.expire_eve_unowned_retention_records(INTEGER),
+  public.set_eve_retention_hold(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
@@ -1004,7 +1101,8 @@ GRANT EXECUTE ON FUNCTION
   public.finalize_eve_replay_artifact_expiry(UUID),
   public.expired_eve_retention_records(INTEGER),
   public.expired_eve_replay_artifacts(INTEGER),
-  public.expire_eve_unowned_retention_records(INTEGER)
+  public.expire_eve_unowned_retention_records(INTEGER),
+  public.set_eve_retention_hold(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT)
   TO service_role;
 
 COMMIT;
