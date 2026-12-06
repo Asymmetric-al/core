@@ -366,6 +366,7 @@ export async function verifyAndRecordLiveProofs(
     };
   }
 
+  const ends = Date.now() + CHECK_DEADLINE_MS;
   let open = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new AbortController();
@@ -382,7 +383,7 @@ export async function verifyAndRecordLiveProofs(
       recordName,
       challengeSha,
       within: (work) =>
-        open
+        open && Date.now() < ends
           ? Promise.race([work(deadline.signal), expired])
           : Promise.resolve(DEADLINE_PASSED),
     });
