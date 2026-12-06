@@ -164,7 +164,8 @@ describe("admin/contribution-operations route contract", () => {
       "viewerCapabilities: resolveContributionCapabilities(auth),",
     );
     expect(pdfSection).toContain("renderContributionReceiptSnapshotPdf({");
-    expect(pdfSection).toContain('"cache-control": "no-store"');
+    expect(pdfSection).toContain('"cache-control": "private, no-store"');
+    expect(pdfSection).toContain('"x-content-type-options": "nosniff"');
     // The filename is sanitized to safe token characters before it reaches
     // the Content-Disposition header.
     expect(pdfSection).toContain('rendered.filename.replace(/[^\\w.-]/g, "_")');
