@@ -89,7 +89,10 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
     expect(t).toContain('`acc2260_${randomUUID().replaceAll("-", "")}`');
     expect(t).toMatch(/"scripts\/sql\/supabase-compat-bootstrap\.sql"/);
     expect(t).toMatch(/"supabase\/seed\.sql"/);
-    expect(t).toMatch(/\|\| "psql",\s*\[\s*url\.toString\(\)/);
+    expect(t).toMatch(
+      /\{ connection, env \} = psqlConnection\(url\.toString\(\)\)/,
+    );
+    expect(t).toMatch(/\|\| "psql",\s*\[\s*connection,/);
     const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) => +m[1]!);
     expect(titles).toEqual([...Array(16).keys()].map((i) => i + 1));
     expect(t.match(/expect\(/g)?.length).toBeGreaterThanOrEqual(38);
