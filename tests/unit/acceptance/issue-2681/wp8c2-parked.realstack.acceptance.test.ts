@@ -663,7 +663,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
       const args = {
         proof: paid.id,
-        lines: [{ fund_id: A.fund, amount: 7800 }],
+        lines: [
+          { fund_id: A.fund.toUpperCase(), missionary_id: null, amount: 7800 },
+        ],
       };
       expect((await resolve(db, f, op.id, "adopt", args)).ok).toBe(true);
       expect(
