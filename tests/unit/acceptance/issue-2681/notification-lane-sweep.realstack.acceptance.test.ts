@@ -88,14 +88,39 @@ vi.mock("@asym/api/eve/governance", () => ({
   })),
 }));
 
+const consults = vi.hoisted(() => ({
+  calls: [] as Array<{
+    actorId: string;
+    sessionId: string;
+    targetKey: string;
+    tenantId: string;
+  }>,
+  refused: new Set<string>(),
+}));
+
 vi.mock("@asym/api/eve/approval-budget", () => ({
-  executeEveRuntimePolicyConsult: vi.fn(async () => ({
-    actionId: "engineering.notification.deliver",
-    decision: "allow",
-    reason: "operational_policy_allowed",
-    trustZone: "engineering",
-    writeClass: "operational",
-  })),
+  executeEveRuntimePolicyConsult: vi.fn(
+    async (input: {
+      identity: { actorId: string; tenantId: string };
+      sessionId: string;
+      targetKey: string;
+    }) => {
+      consults.calls.push({
+        actorId: input.identity.actorId,
+        sessionId: input.sessionId,
+        targetKey: input.targetKey,
+        tenantId: input.identity.tenantId,
+      });
+      const refused = consults.refused.has(input.identity.tenantId);
+      return {
+        actionId: "engineering.notification.deliver",
+        decision: refused ? "pause" : "allow",
+        reason: refused ? "budget_exhausted" : "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      };
+    },
+  ),
 }));
 
 async function provider(input: RequestInfo | URL, init?: RequestInit) {
@@ -176,6 +201,8 @@ describe.skipIf(!ADMIN_URL)(
       http.calls.length = 0;
       http.faults.clear();
       http.status = 200;
+      consults.calls.length = 0;
+      consults.refused.clear();
       vi.useRealTimers();
     });
 
@@ -380,6 +407,163 @@ describe.skipIf(!ADMIN_URL)(
         }
       } finally {
         await pauseLaneOrgs(db, [a]);
+      }
+    });
+
+    it("late item 12: the policy consult for each due record is made under that record's own organization, session and actor, and a refusal for one organization stops only that organization's record", async () => {
+      const a = await org("Consult own");
+      vi.stubEnv("EVE_GITHUB_TENANT_ID", a.tenant);
+      const b = await mailOrg("ConsultB");
+      try {
+        const aRecord = await laneRecord(db, a.tenant, { nextIn: -40 });
+        const bRecord = await laneRecord(db, b.tenant, {
+          channel: "email",
+          recipientProfileId: b.admin.profile,
+          nextIn: -35,
+        });
+        consults.refused.add(b.tenant);
+
+        await runEveNotificationSweep();
+
+        const owners = new Map([
+          [aRecord, a.tenant],
+          [bRecord, b.tenant],
+        ]);
+        const mine = consults.calls.filter((call) =>
+          owners.has(call.targetKey.split(":")[1]!),
+        );
+        expect(mine.map((call) => call.targetKey).sort()).toEqual(
+          [
+            `eve_notification:${aRecord}:1`,
+            `eve_notification:${bRecord}:1`,
+          ].sort(),
+        );
+        for (const call of mine) {
+          const id = call.targetKey.split(":")[1]!;
+          expect(call.tenantId).toBe(owners.get(id));
+          expect(call.sessionId).toBe(`notification:${id}:1`);
+          const owner = (
+            await db.query(
+              "SELECT tenant_id, owner_actor_id FROM public.eve_session_ownership WHERE session_id = $1",
+              [call.sessionId],
+            )
+          ).rows[0];
+          expect(owner).toEqual({
+            tenant_id: owners.get(id),
+            owner_actor_id: call.actorId,
+          });
+        }
+        expect(await laneRow(db, aRecord)).toMatchObject({
+          status: "delivered",
+        });
+        expect(await laneRow(db, bRecord)).toMatchObject({
+          status: "suppressed",
+          last_error_code: "budget_exhausted",
+          provider_response_class: "policy_denied",
+          provider_message_id: null,
+          lease_token: null,
+        });
+        expect(
+          http.calls.filter((call) =>
+            call.url.startsWith("https://api.resend.com/"),
+          ),
+        ).toEqual([]);
+        expect(
+          http.calls.filter((call) => call.url.startsWith(WEBHOOK)),
+        ).toHaveLength(1);
+      } finally {
+        await pauseLaneOrgs(db, [a, b]);
+      }
+    });
+
+    it("late item 12: organizations take turns through the sweep: an organization whose eligible backlog is larger than the page does not hold up another organization's newer record", async () => {
+      const big = await org("Backlog big");
+      vi.stubEnv("EVE_GITHUB_TENANT_ID", big.tenant);
+      const small = await mailOrg("Backlogsmall");
+      try {
+        const backlog: string[] = [];
+        for (let i = 0; i < 51; i += 1)
+          backlog.push(
+            await laneRecord(db, big.tenant, { nextIn: -3_600 - i }),
+          );
+        const newer = await laneRecord(db, small.tenant, {
+          channel: "email",
+          recipientProfileId: small.admin.profile,
+          nextIn: -10,
+        });
+
+        const result = await runEveNotificationSweep();
+
+        expect(result.claimed).toBe(50);
+        expect(await laneRow(db, newer)).toMatchObject({
+          status: "delivered",
+        });
+        const states = (
+          await db.query(
+            "SELECT status, count(*)::int AS n FROM public.eve_notification_records WHERE id = ANY($1::uuid[]) GROUP BY status",
+            [backlog],
+          )
+        ).rows as Array<{ status: string; n: number }>;
+        const pending = states.find((row) => row.status === "pending")?.n ?? 0;
+        const delivered =
+          states.find((row) => row.status === "delivered")?.n ?? 0;
+        expect(pending).toBeGreaterThanOrEqual(2);
+        expect(delivered).toBeGreaterThanOrEqual(1);
+        expect(delivered + pending).toBe(51);
+      } finally {
+        await pauseLaneOrgs(db, [big, small]);
+      }
+    });
+
+    it("late item 11: the hourly limit of 120 deliveries (operator-notifications) is kept per organization: an organization that has used its hour is paused while another organization is still allowed", async () => {
+      const spent = await org("Hour spent");
+      const fresh = await org("Hour fresh");
+      const actor = "eve-notification-delivery";
+      const consult = async (tenant: string) => {
+        const session = `notification:${randomUUID()}:1`;
+        await db.query(
+          "INSERT INTO public.eve_session_ownership (session_id, tenant_id, owner_actor_id, identity_mode, initiator_type, initiator_id) VALUES ($1, $2, $3, 'service', 'schedule', $1)",
+          [session, tenant, actor],
+        );
+        return (
+          await db.query(
+            "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
+            [`eve_notification:${randomUUID()}:1`, session, actor, tenant],
+          )
+        ).rows[0].res as { decision: string; reason: string };
+      };
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, policy_status = 'ready' WHERE id = 'global'",
+        );
+        expect(await consult(spent.tenant)).toMatchObject({
+          decision: "allow",
+        });
+        await db.query(
+          `UPDATE public.eve_budget_usage_windows AS u
+              SET used_requests = b.max_requests
+             FROM public.eve_operational_budgets AS b
+            WHERE u.budget_id = b.id
+              AND b.scope_type = 'expensive_feature'
+              AND b.scope_id = 'operator-notifications'
+              AND u.tenant_id = $1`,
+          [spent.tenant],
+        );
+        expect(await consult(spent.tenant)).toMatchObject({
+          decision: "pause",
+          reason: "budget_exhausted",
+        });
+        expect(await consult(fresh.tenant)).toMatchObject({
+          decision: "allow",
+          reason: "operational_policy_allowed",
+        });
+        expect(await consult(spent.tenant)).toMatchObject({
+          decision: "pause",
+          reason: "budget_exhausted",
+        });
+      } finally {
+        await db.query("ROLLBACK");
       }
     });
 
