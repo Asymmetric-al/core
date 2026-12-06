@@ -23,6 +23,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = ''
 AS $fn$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_keys uuid[];
   v_result jsonb;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.gifts.manage');
@@ -35,49 +36,46 @@ BEGIN
     RAISE EXCEPTION 'Reconciliation cursor not found.' USING ERRCODE = 'P0002';
   END IF;
 
-  -- Limit intake keys before probing the three evidence indexes. The inclusive
-  -- lower bound remains an index condition even in a cached generic plan.
-  WITH candidates AS MATERIALIZED (
-    SELECT d.id, d.status, d.provider_account_ref, d.livemode, d.stripe_payment_intent_id
-      FROM public.donations AS d
+  -- The extra key signals another page. Only the first fifty reach the evidence query.
+  v_keys := ARRAY(
+    SELECT d.id FROM public.donations AS d
      WHERE d.tenant_id = v_ctx.tenant_id AND d.intake_format = 'line_based'
        AND d.id >= COALESCE(p_after, '00000000-0000-0000-0000-000000000000'::uuid)
        AND (p_after IS NULL OR d.id > p_after)
-     ORDER BY d.id
-     LIMIT 51
-  ), page AS MATERIALIZED (
-    SELECT c.* FROM candidates AS c ORDER BY c.id LIMIT 50
-  ), paid AS (
+     ORDER BY d.id LIMIT 51
+  );
+
+  SELECT pg_catalog.jsonb_build_object(
+    'runId', NULL,
+    'status', CASE WHEN count(paid.reason) = 0 THEN 'succeeded' ELSE 'failed' END,
+    'nextCursor', CASE WHEN cardinality(v_keys) = 51 THEN v_keys[50] END,
+    'checkedCounts', pg_catalog.jsonb_build_object(
+      'intakes', least(cardinality(v_keys), 50), 'paid', count(*),
+      'staged', count(paid.stage_id), 'posted', count(paid.posted_id)),
+    'findings', COALESCE(pg_catalog.jsonb_agg(
+      pg_catalog.jsonb_build_object('donationId', paid.id, 'reason', paid.reason) ORDER BY paid.id
+    ) FILTER (WHERE paid.reason IS NOT NULL), '[]'::jsonb)
+  ) INTO v_result
+  FROM (
     SELECT p.id, s.id AS stage_id, g.id AS posted_id,
            CASE WHEN s.id IS NULL THEN 'paid_not_staged'
                 WHEN s.status = 'posted' AND g.id IS NULL THEN 'posted_stage_without_posted_gift'
                 WHEN g.id IS NOT NULL AND (g.staged_gift_id IS DISTINCT FROM s.id OR s.status <> 'posted')
                   THEN 'posted_gift_stage_mismatch'
            END AS reason
-      FROM page AS p
+      FROM public.donations AS p
       LEFT JOIN public.staged_gifts AS s
-        ON s.tenant_id = v_ctx.tenant_id AND s.donation_id = p.id
+        ON s.tenant_id = p.tenant_id AND s.donation_id = p.id
       LEFT JOIN public.posted_gifts AS g
-        ON g.tenant_id = v_ctx.tenant_id AND g.donation_id = p.id
-     WHERE p.status <> 'abandoned' AND EXISTS (
-       SELECT 1 FROM public.payment_observations AS o
-        WHERE o.tenant_id = v_ctx.tenant_id AND o.donation_id = p.id AND o.effect_kind = 'succeeded'
-          AND o.provider_account_ref = p.provider_account_ref AND o.livemode = p.livemode
-          AND o.payment_object_id = p.stripe_payment_intent_id
-     )
-  )
-  SELECT pg_catalog.jsonb_build_object(
-    'runId', NULL,
-    'status', CASE WHEN count(reason) = 0 THEN 'succeeded' ELSE 'failed' END,
-    'nextCursor', CASE WHEN (SELECT count(*) FROM candidates) > 50
-                       THEN (SELECT id FROM page ORDER BY id DESC LIMIT 1) END,
-    'checkedCounts', pg_catalog.jsonb_build_object(
-      'intakes', (SELECT count(*) FROM page), 'paid', count(*),
-      'staged', count(stage_id), 'posted', count(posted_id)),
-    'findings', COALESCE(pg_catalog.jsonb_agg(
-      pg_catalog.jsonb_build_object('donationId', id, 'reason', reason) ORDER BY id
-    ) FILTER (WHERE reason IS NOT NULL), '[]'::jsonb)
-  ) INTO v_result FROM paid;
+        ON g.tenant_id = p.tenant_id AND g.donation_id = p.id
+     WHERE p.tenant_id = v_ctx.tenant_id AND p.id = ANY(v_keys[1:50])
+       AND p.status <> 'abandoned' AND EXISTS (
+         SELECT 1 FROM public.payment_observations AS o
+          WHERE o.tenant_id = p.tenant_id AND o.donation_id = p.id AND o.effect_kind = 'succeeded'
+            AND o.provider_account_ref = p.provider_account_ref AND o.livemode = p.livemode
+            AND o.payment_object_id = p.stripe_payment_intent_id
+       )
+  ) AS paid;
   RETURN v_result;
 END;
 $fn$;
