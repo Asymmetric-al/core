@@ -14,6 +14,8 @@ import {
   recordReference,
   role,
   seedTwoTenants,
+  storeEvent,
+  enterAs,
   type Side,
 } from "./wp8a-rest2a-harness";
 
@@ -139,6 +141,77 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       ).toEqual([{ kind: "effect_missing_in_core" }]);
       expect(await moneyRows(db, B.tenant)).toEqual(foreign);
     }));
+  it.each([true, false])(
+    "reads an older signed case on its frozen account with an attached intake=%s",
+    (attached) =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const intake = attached
+          ? await giftIntake(db, A, { lines: [{ amount: 1200 }] })
+          : null;
+        const pi = paymentIntent(),
+          foreignPi = paymentIntent();
+        const addCase = async (
+          side: Side,
+          reference: string,
+          donation: string | null,
+        ) => {
+          const event = await storeEvent(db, side, {
+            pi: reference,
+            amount: 1200,
+            created: Math.floor(Date.now() / 1000) - 60 * 86400,
+          });
+          await enterAs(db, "tenant_guard", side.tenant);
+          const caseId = (
+            await db.query(
+              "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,$2,$3,$4,$5,$6) returning id",
+              [
+                side.tenant,
+                donation ? "operation_contradiction" : "unmatched_payment",
+                event.id,
+                reference,
+                donation,
+                donation ? side.entity : null,
+              ],
+            )
+          ).rows[0].id;
+          await role(db, null);
+          return caseId;
+        };
+        const caseId = await addCase(A, pi, intake?.donationId ?? null);
+        await addCase(B, foreignPi, null);
+        const foreign = await moneyRows(db, B.tenant);
+        await end(A, "1 day");
+        const first = await readPlan(A);
+        expect(first.kind).toBe("page");
+        expect(await tail(A, reply(first, []))).toMatchObject({
+          outcome: "recorded",
+        });
+        const target = await readPlan(A);
+        expect(target).toMatchObject({
+          kind: "intent",
+          account: A.account,
+          payment_intent: pi,
+        });
+        // Let the original case be the only evidence available at the cutoff.
+        await end(A, "31 days");
+        expect(await tail(A)).toMatchObject({ outcome: "expired" });
+        expect(
+          (
+            await db.query(
+              "select l.record_type,l.record_id from public.mission_control_task_links l join public.mission_control_tasks t on t.id=l.task_id and t.tenant_id=l.tenant_id where l.tenant_id=$1 and l.metadata->>'payment_intent'=$2 and t.status='open'",
+              [A.tenant, pi],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            record_type: attached ? "donation" : "payment_event_case",
+            record_id: intake?.donationId ?? caseId,
+          },
+        ]);
+        expect(await moneyRows(db, B.tenant)).toEqual(foreign);
+      }),
+  );
   it("stops provider reads on permanent loss and leaves exactly one finance task on the binding", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
