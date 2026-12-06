@@ -85,7 +85,7 @@ BEGIN
          JOIN public.stripe_connect_events AS e ON e.tenant_id = c.tenant_id AND e.id = c.event_id
           WHERE c.tenant_id = p.tenant_id AND c.donation_id = p.id
             AND c.kind IN ('paid_after_abandon','paid_while_parked')
-            AND c.payment_object_id = p.stripe_payment_intent_id
+            AND (p.stripe_payment_intent_id IS NULL OR c.payment_object_id = p.stripe_payment_intent_id)
             AND e.provider_account_id = p.provider_account_ref AND e.livemode = p.livemode
             AND e.event_type = 'payment_intent.succeeded'
        ))
