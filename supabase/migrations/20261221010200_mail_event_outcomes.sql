@@ -168,6 +168,7 @@ BEGIN
              updated_at = v_now
        WHERE g.tenant_id = v_row.tenant_id
          AND g.id = v_row.staged_gift_id
+         AND (g.receipt_send_log_id IS NULL OR g.receipt_send_log_id = v_row.id)
          AND g.receipt_status IS DISTINCT FROM 'sent';
     END IF;
   ELSIF v_target IN ('bounced', 'complained')
