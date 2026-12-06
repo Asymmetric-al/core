@@ -12,7 +12,7 @@
 // - scripts/lib/psql.mjs, this file (runPsqlQuery or spawnPsql: the parsed
 //   parts as libpq keywords, never the raw string, -X, the password in
 //   PGPASSWORD). psqlConnection builds their argument and environment and
-//   starts nothing; it is exported for its tests, not for a script to spawn
+//   starts nothing; it is exported for tests, not for a script to spawn
 //   psql with, since such a spawn would skip the version floor below. The
 //   catalog gate, the field-policy gate, the environment marker, the
 //   local-database helper, the migration verifier and seed verify run
@@ -73,6 +73,10 @@ const conninfoValue = (value) =>
  * never reaches the argument. It starts nothing and checks no psql version:
  * start psql through runPsqlQuery or spawnPsql, which run
  * requirePsqlHonoursRequireAuth first for a hosted address.
+ *
+ * @param {string} databaseUrl
+ * @param {Readonly<Record<string, string | undefined>>} [baseEnv]
+ * @returns {{ connection: string; env: NodeJS.ProcessEnv }}
  */
 export function psqlConnection(databaseUrl, baseEnv = process.env) {
   let url;

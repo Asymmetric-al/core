@@ -12,6 +12,7 @@ import {
 } from "../../packages/api/admin/contribution-receipt-stub";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   checkMigrationOrder,
   listSourceMigrations,
@@ -3999,10 +4000,11 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await holder.query("BEGIN");
           await holder.query(`LOCK TABLE ${lock}`);
+          const { connection, env } = psqlConnection(ADMIN_URL);
           const run = spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
-            [ADMIN_URL, "-X", "-f", downPath()],
-            { encoding: "utf8", timeout: 120_000 },
+            [connection, "-X", "-f", downPath()],
+            { encoding: "utf8", env, timeout: 120_000 },
           );
           expect(run.error).toBeUndefined();
           expect(run.status).not.toBe(0);
