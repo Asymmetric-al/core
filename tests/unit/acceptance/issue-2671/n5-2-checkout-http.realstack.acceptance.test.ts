@@ -50,6 +50,7 @@ type Line = { fundId?: string; missionaryId?: string; amountCents: number };
 function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
   const wire: Wire = { calls: [] };
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
+  const sent = new Map<string, string>();
   const rpc = async (fn: string, args: Record<string, unknown>) => {
     const sql = WRAPPERS[fn];
     if (!sql)
@@ -82,9 +83,11 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
       counts.readPayment += 1;
       throw new Error("the provider is not reachable in this test");
     },
-    sendFirst: async () => {
+    sendFirst: async (operationId: string) => {
       counts.sendFirst += 1;
-      return { paymentIntentId: `pi_http${counts.sendFirst}` };
+      if (!sent.has(operationId))
+        sent.set(operationId, `pi_http${sent.size + 1}`);
+      return { paymentIntentId: sent.get(operationId)! };
     },
     clientSecret: async ({ paymentIntentId }) => {
       counts.clientSecret += 1;
@@ -110,6 +113,7 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
   return {
     wire,
     counts,
+    sent,
     give: async (body: Record<string, unknown>) => {
       const res = await intake(post("/api/donate/guest", body));
       return { status: res.status, body: await res.json() };
@@ -168,12 +172,18 @@ describe.skipIf(!ADMIN_URL)(
           tenant_id: w.A.tenant,
           actor_user_id: other.user,
         });
+        expect(second.body.clientSecret).not.toBe(first.body.clientSecret);
         who.actor = actorOf(g);
         const retry = await http.give(body);
         expect(retry).toMatchObject({
           status: 200,
-          body: { intakeId: first.body.intakeId },
+          body: {
+            intakeId: first.body.intakeId,
+            clientSecret: first.body.clientSecret,
+          },
         });
+        expect(http.counts.sendFirst).toBe(3);
+        expect(http.sent.size).toBe(2);
       }));
 
     it("H2: a second giver who retries with the first giver's key, terms and decision neither clears nor replaces the first giver's waiting check, and the first giver then confirms it", () =>
