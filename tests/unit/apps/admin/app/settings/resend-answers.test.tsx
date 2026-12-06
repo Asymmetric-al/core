@@ -280,6 +280,39 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     expect(await screen.findByText("Connection active")).toBeTruthy();
   });
 
+  it("once the read after an unknown connect shows a stored connection, a test send uses what is stored, never the key and sender typed before (claim 6)", async () => {
+    serve({
+      [READ]: [
+        async () => answerOf(disconnectedState),
+        async () =>
+          answerOf({
+            ...connectedState,
+            defaultFromEmail: "stored@example.org",
+            defaultFromName: "Stored sender",
+          }),
+      ],
+      "POST /api/email/connect": [async () => cutOff('{"success":')],
+    });
+    render(<ResendSettingsPage />);
+    await connect();
+    expect(await screen.findByText("Connection active")).toBeTruthy();
+
+    await sendTest();
+
+    const sent = () =>
+      mocks.ownApiFetch.mock.calls
+        .filter(
+          ([path, init]) =>
+            path === "/api/email/test-send" && init?.method === "POST",
+        )
+        .map(([, init]) => JSON.parse(String(init.body)));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({ toEmail: "me@example.org" });
+    expect(sent()[0].apiKey).toBeUndefined();
+    expect(sent()[0].fromEmail).not.toBe("giving@example.org");
+    expect(sent()[0].fromName).not.toBe("Giving");
+  });
+
   it("keeps Connect unavailable when the read after an unknown connect fails, and never says the connection failed", async () => {
     const calls = serve({
       [READ]: [
@@ -589,6 +622,34 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     );
   });
 
+  it("after an unknown test send, leaving the screen and coming back still says the first may arrive (item 27)", async () => {
+    const calls = serve({
+      [READ]: [async () => answerOf(connectedState)],
+      "POST /api/email/test-send": [async () => cutOff('{"success":true,')],
+    });
+    const first = render(<ResendSettingsPage />);
+    const dialog = await sendTest();
+    await within(dialog).findByText("The test email may have been sent");
+    first.unmount();
+
+    render(<ResendSettingsPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test email" }),
+    );
+    const again = await screen.findByRole("dialog");
+
+    expect(
+      within(again).getByText("The test email may have been sent"),
+    ).toBeTruthy();
+    expect(within(again).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+    expect(
+      unavailable(within(again).getByRole("button", { name: "Send test" })),
+    ).toBe(true);
+    expect(
+      calls.filter((call) => call === "POST /api/email/test-send"),
+    ).toHaveLength(1);
+  });
+
   it("never says the connection is active, nor offers a test send, while a disconnect is unconfirmed (note 6)", async () => {
     const reread = heldRead();
     serve({
@@ -675,6 +736,37 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
     expect(screen.getByText(UNKNOWN_DISCONNECT)).toBeTruthy();
     expect(screen.getByText("Still unavailable")).toBeTruthy();
+  });
+
+  it("a remount during a hold releases it by whichever read the screen applied: the mount's own read, applied before the hold's, is enough (section 8, note 4)", async () => {
+    const holdsRead = heldRead();
+    serve({
+      [READ]: [
+        async () => answerOf(disconnectedState),
+        async () => answerOf({ error: "Read unavailable" }, 500),
+        () => holdsRead.promise,
+        async () => answerOf(disconnectedState),
+      ],
+      "POST /api/email/connect": [async () => cutOff('{"success":')],
+    });
+    const first = render(<ResendSettingsPage />);
+    await connect();
+    expect(await screen.findByText("Read unavailable")).toBeTruthy();
+    first.unmount();
+
+    render(<ResendSettingsPage />);
+    expect(
+      await screen.findByRole("button", { name: "Connect Resend" }),
+    ).toBeTruthy();
+    await act(async () => {
+      holdsRead.answer(answerOf(disconnectedState));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(screen.queryByText(UNKNOWN_CONNECT)).toBeNull();
+    expect(
+      unavailable(screen.getByRole("button", { name: "Connect Resend" })),
+    ).toBe(false);
   });
 });
 

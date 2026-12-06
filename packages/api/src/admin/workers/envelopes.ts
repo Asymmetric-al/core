@@ -1,6 +1,10 @@
 import { z } from "zod";
 
-import { INVITATION_MAIL_REASONS } from "../../auth/invitation-delivery";
+import {
+  INVITATION_MAIL_REASONS,
+  INVITATION_REFUSAL_CODES,
+} from "../../auth/invitation-delivery";
+import { STAFF_REFUSAL_CODES } from "../../identity/staff-refusal-codes";
 
 export const SECURITY_LEVELS = [
   "standard",
@@ -25,6 +29,52 @@ export const FAILURE_TEXT = "Something went wrong. Nothing was changed.";
 export const OUTCOME_UNKNOWN_TEXT =
   "The change may have been saved. Reload this worker before trying again.";
 
+export const WORKER_ERROR_CODES = [
+  "NOT_PERMITTED",
+  "NOT_FOUND",
+  "NO_IDENTITY",
+  "REASON_REQUIRED",
+  "NOTHING_TO_CHANGE",
+  "LEVEL_CHANGED",
+  "INVALID_CHANGE",
+  "ALIAS_REQUIRED",
+  "ALIAS_IS_LEGAL_NAME",
+  "RETRY",
+  "INVALID_INPUT",
+  "DISPLAY_NAME_REQUIRED",
+  "LEGAL_NAME_REQUIRED",
+  "LEGAL_ENTITY_REQUIRED",
+  "LEGAL_ENTITY_NOT_FOUND",
+  "NO_LEGAL_ENTITY",
+  "HAS_LOGIN",
+  "EMAIL_REQUIRED",
+] as const;
+
+export type WorkerErrorCode = (typeof WORKER_ERROR_CODES)[number];
+
+export const workerRefusalSchema = z.union([
+  z.object({
+    error: z.string().min(1),
+    code: z.enum([
+      ...WORKER_ERROR_CODES,
+      ...INVITATION_REFUSAL_CODES,
+      ...STAFF_REFUSAL_CODES,
+    ]),
+    requestId: z.string().optional(),
+  }),
+  z.object({
+    error: z.literal(FAILURE_TEXT),
+    requestId: z.string().optional(),
+  }),
+]);
+
+export type WorkerRefusal = z.infer<typeof workerRefusalSchema>;
+
+export type WorkerOutcomeUnknown = {
+  error: typeof OUTCOME_UNKNOWN_TEXT;
+  code: "OUTCOME_UNKNOWN";
+};
+
 export const workerSchema = z.strictObject({
   assignmentId: z.guid(),
   partyId: z.guid(),
@@ -39,6 +89,21 @@ export const workerSchema = z.strictObject({
 });
 
 export type Worker = z.infer<typeof workerSchema>;
+
+export const workerRowSchema = z.strictObject({
+  assignment_id: z.guid(),
+  party_id: z.guid(),
+  display_name: z.string(),
+  public_alias: z.string().nullable(),
+  security_level: z.enum(SECURITY_LEVELS),
+  security_level_source: z.enum(LEVEL_SOURCES),
+  do_not_publish: z.boolean(),
+  has_legal_identity: z.boolean().nullable(),
+  has_login: z.boolean(),
+  created_at: z.string(),
+});
+
+export const workerRowsSchema = z.array(workerRowSchema);
 
 export const workerListEnvelopeSchema = z.strictObject({
   workers: z.array(workerSchema),

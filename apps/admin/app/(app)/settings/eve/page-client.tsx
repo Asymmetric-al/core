@@ -2,7 +2,7 @@
 
 import {
   eveGovernanceAnswerSchema,
-  eveKillSwitchAnswerSchema,
+  eveKillSwitchReceiptSchema,
   type EveGovernanceAnswer,
   type EveKillSwitchAnswer,
 } from "@asym/api/eve/governance/answer";
@@ -179,7 +179,7 @@ function updateEveKillSwitch(input: {
           reason: `${input.enabled ? "Engage" : "Clear"} ${label} from Eve Governance.`,
         }),
       }),
-    eveKillSwitchAnswerSchema,
+    eveKillSwitchReceiptSchema(input),
     { refused: "Could not update the Eve kill switch." },
   );
 }

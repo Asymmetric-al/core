@@ -34,6 +34,7 @@ vi.mock("sonner", () => ({
 }));
 
 import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
+import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const entityA = {
   id: "00000000-0000-0000-0000-000000000010",
@@ -67,6 +68,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
 });
 
 describe("Mission Control payment accounts screen", () => {
@@ -148,6 +150,66 @@ describe("Mission Control payment accounts screen", () => {
         }),
       }),
     );
+  });
+
+  it("reads an onboarding answer for another legal entity as an answer it cannot read: it opens no link, says onboarding may have started, and reads again", async () => {
+    const accounts = () =>
+      new Response(
+        JSON.stringify({
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          livemode: false,
+          liveModeRefused: false,
+          requestId: "req-accounts",
+          configured: true,
+          legalEntities: [entityA],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(accounts())
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            intent: {
+              intent_id: "00000000-0000-0000-0000-000000000099",
+              tenant_id: "00000000-0000-0000-0000-000000000001",
+              legal_entity_id: "00000000-0000-0000-0000-000000000011",
+              livemode: false,
+              version: 1,
+              status: "open",
+              provider_account_id: null,
+              binding_id: null,
+              binding_status: null,
+              created_at: "2026-12-05T00:00:00.000Z",
+              replayed: false,
+            },
+            providerAccountId: "acct_other",
+            onboardingUrl: "https://connect.stripe.com/setup/other-link",
+            expiresAt: "2030-01-01T00:00:00.000Z",
+            requestId: "req-onboarding",
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockImplementation(async () => accounts());
+
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Organization");
+    fireEvent.change(screen.getByLabelText("Audit reason"), {
+      target: { value: "Initial US Stripe Connect setup" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /start stripe onboarding/i }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Stripe onboarding may have started",
+        expect.anything(),
+      ),
+    );
+    expect(mocks.loadDocument).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
   });
 
   it("displays onboarding return notice and active binding summary without an onboarding button", async () => {

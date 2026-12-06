@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  invitationRevokeAnswerSchema,
-  memberRoleChangeAnswerSchema,
-  membershipRevokeAnswerSchema,
+  invitationRevokeReceiptSchema,
+  memberRoleChangeReceiptSchema,
+  membershipRevokeReceiptSchema,
 } from "@asym/api/admin/members/command-answers";
 import {
   readableCreatedMembershipInvitationSchema,
@@ -243,12 +243,24 @@ function MembersDirectory({
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [roleTargetKey, setRoleTargetKey] = useState<string | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<StaffAccount | null>(null);
-  const [revokeInviteTarget, setRevokeInviteTarget] =
-    useState<PendingInvitation | null>(null);
+  const [revokeTargetKey, setRevokeTargetKey] = useState<string | null>(null);
+  const [revokeInviteTargetId, setRevokeInviteTargetId] = useState<
+    string | null
+  >(null);
   const roleTarget =
     (people.data ?? []).find(
       (account) => memberRowKey(account) === roleTargetKey,
+    ) ?? null;
+  const revokeTarget =
+    (people.data ?? []).find(
+      (account) => memberRowKey(account) === revokeTargetKey,
+    ) ?? null;
+  const pendingInvitations = (invitations.data ?? []).filter(
+    isPendingInvitationLive,
+  );
+  const revokeInviteTarget =
+    pendingInvitations.find(
+      (invitation) => invitation.id === revokeInviteTargetId,
     ) ?? null;
   const memberDialogOpen = roleTarget !== null || revokeTarget !== null;
   const invitationDialogOpen = inviteOpen || revokeInviteTarget !== null;
@@ -386,7 +398,7 @@ function MembersDirectory({
                   size="sm"
                   aria-label={`Revoke ${name}`}
                   disabled={membersHeld}
-                  onClick={() => setRevokeTarget(account)}
+                  onClick={() => setRevokeTargetKey(memberRowKey(account))}
                 >
                   Revoke
                 </Button>
@@ -414,10 +426,6 @@ function MembersDirectory({
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
   });
-
-  const pendingInvitations = (invitations.data ?? []).filter(
-    isPendingInvitationLive,
-  );
 
   return (
     <PageShell
@@ -567,7 +575,9 @@ function MembersDirectory({
                             variant="outline"
                             size="sm"
                             disabled={membersHeld}
-                            onClick={() => setRevokeTarget(original)}
+                            onClick={() =>
+                              setRevokeTargetKey(memberRowKey(original))
+                            }
                           >
                             Revoke
                           </Button>
@@ -653,7 +663,7 @@ function MembersDirectory({
                           size="sm"
                           aria-label={`Revoke invitation for ${invitation.email}`}
                           disabled={invitationsReread.unavailable}
-                          onClick={() => setRevokeInviteTarget(invitation)}
+                          onClick={() => setRevokeInviteTargetId(invitation.id)}
                         >
                           Revoke invitation
                         </Button>
@@ -696,13 +706,13 @@ function MembersDirectory({
           />
           <RevokeMembershipDialog
             target={revokeTarget}
-            onClose={() => setRevokeTarget(null)}
+            onClose={() => setRevokeTargetKey(null)}
             onRevoked={() => void refreshAll()}
             {...afterMembersWrite}
           />
           <RevokeInvitationDialog
             target={revokeInviteTarget}
-            onClose={() => setRevokeInviteTarget(null)}
+            onClose={() => setRevokeInviteTargetId(null)}
             onRevoked={() => void refreshAll()}
             {...afterInvitationsWrite}
           />
@@ -1067,7 +1077,7 @@ function ChangeRoleDialog({
               expectedUpdatedAt: target.updated_at,
             }),
           }),
-        memberRoleChangeAnswerSchema,
+        memberRoleChangeReceiptSchema(target.membership_id),
         { refused: "Could not update member role." },
         routeErrorText,
       );
@@ -1250,7 +1260,7 @@ function RevokeMembershipDialog({
               reason,
             }),
           }),
-        membershipRevokeAnswerSchema,
+        membershipRevokeReceiptSchema(target.membership_id),
         { refused: "Could not revoke membership." },
         routeErrorText,
       );
@@ -1365,7 +1375,7 @@ function RevokeInvitationDialog({
             },
             body: JSON.stringify({ reason }),
           }),
-        invitationRevokeAnswerSchema,
+        invitationRevokeReceiptSchema(target.id),
         { refused: "Could not revoke invitation." },
         routeErrorText,
       );

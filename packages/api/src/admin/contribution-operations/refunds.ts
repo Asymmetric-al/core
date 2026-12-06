@@ -1,4 +1,5 @@
 import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
+import { REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE } from "./answers";
 import { loadContributionDetailFromSupabase } from "./operations";
 import {
   advanceContributionRefundAttempt,
@@ -101,10 +102,7 @@ async function resolveTenantStripeSecretKey(input: {
 }
 
 export function refuseRefundWithoutConnectedAccount(): never {
-  throw new ApiOperatorRefusal(
-    503,
-    "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
-  );
+  throw new ApiOperatorRefusal(503, REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE);
 }
 
 function finalizedOutcome(

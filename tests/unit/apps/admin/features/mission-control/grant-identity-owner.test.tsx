@@ -8,7 +8,11 @@ import {
   UnresolvedGrantsGuard,
   useUnresolvedGrants,
 } from "../../../../../../apps/admin/features/mission-control/grant-identity";
-import { signOutClientSession } from "../../../../../../packages/auth/client-session";
+import {
+  runSessionChangeCleanups,
+  runSessionEndCleanups,
+  signOutClientSession,
+} from "../../../../../../packages/auth/client-session";
 
 const documentScope = vi.hoisted(() => ({
   current: null as null | {
@@ -17,21 +21,44 @@ const documentScope = vi.hoisted(() => ({
     tenantId: string;
     userId: string;
   },
+  listeners: new Set<() => void>(),
 }));
 
-vi.mock("@asym/database/document-scope", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  getDocumentScope: () => documentScope.current,
-  useDocumentScope: () => documentScope.current,
-}));
+vi.mock("@asym/database/document-scope", async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    documentScope.listeners.add(listener);
+    return () => {
+      documentScope.listeners.delete(listener);
+    };
+  };
+  return {
+    ...(await importOriginal<Record<string, unknown>>()),
+    getDocumentScope: () => documentScope.current,
+    useDocumentScope: () => documentScope.current,
+    useFixedDocumentScope: () =>
+      useSyncExternalStore(
+        subscribe,
+        () => documentScope.current,
+        () => null,
+      ),
+  };
+});
+
+function fixScope(scope: typeof documentScope.current) {
+  documentScope.current = scope;
+  act(() => {
+    for (const listener of documentScope.listeners) listener();
+  });
+}
 
 function signIn(userId: string, tenantId: string) {
-  documentScope.current = {
+  fixScope({
     addressPrefix: `/${tenantId}`,
     assignmentId: `${userId}-in-${tenantId}`,
     tenantId,
     userId,
-  };
+  });
 }
 
 type Body = {
@@ -144,6 +171,77 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
     expect(storedGrants()).toEqual([]);
     signIn("user-b", "tenant-a");
     expect(shownNow()).toEqual([]);
+    signIn("user-a", "tenant-a");
+    expect(shownNow()).toEqual([]);
+  });
+
+  it.each([
+    [
+      "refuses it",
+      async () => ({
+        ok: false,
+        message: "Unable to sign out. Please try again.",
+      }),
+    ],
+    [
+      "cannot be reached",
+      async (): Promise<{ ok: boolean }> => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])(
+    "is removed when a sign-out is pressed and the server %s",
+    async (_case, signOutOnServer) => {
+      render(<UnresolvedGrantsGuard />);
+      pressGrant("model", SCOPE, asking("Outage cover", 5));
+      expect(storedGrants()).toHaveLength(1);
+
+      await act(() =>
+        signOutClientSession({
+          logger: { warn: () => {} },
+          notify: () => {},
+          redirect: () => {},
+          signOutOnServer,
+        }),
+      );
+
+      expect(storedGrants()).toEqual([]);
+    },
+  );
+
+  it("is removed when the session ends in this document without a pressed sign-out, as at the idle limit's deadline", () => {
+    render(<UnresolvedGrantsGuard />);
+    pressGrant("model", SCOPE, asking("Outage cover", 5));
+
+    act(() => runSessionEndCleanups());
+
+    expect(storedGrants()).toEqual([]);
+  });
+
+  it("is removed when a sign-in, a new password or an organization choice replaces the session in this document", () => {
+    render(<UnresolvedGrantsGuard />);
+    pressGrant("model", SCOPE, asking("Outage cover", 5));
+
+    act(() => runSessionChangeCleanups());
+
+    expect(storedGrants()).toEqual([]);
+  });
+
+  it("is removed when another tab signs out or another login replaces the session, and an entry the other login wrote stays", () => {
+    render(<UnresolvedGrantsGuard />);
+    pressGrant("model", SCOPE, asking("Outage cover", 5));
+    const theirs = {
+      body: asking("Their own cover", 2)(crypto.randomUUID()),
+      retried: false,
+    };
+    window.localStorage.setItem(
+      "asym.admin.unresolved-grants::user-b::tenant-a",
+      JSON.stringify({ "model:role:agent": theirs }),
+    );
+
+    fixScope(null);
+
+    expect(storedGrants()).toEqual([theirs]);
     signIn("user-a", "tenant-a");
     expect(shownNow()).toEqual([]);
   });

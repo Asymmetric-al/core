@@ -87,6 +87,7 @@ import {
 } from "@/features/mission-control/route-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import {
+  isUnconfirmedWrite,
   useRereadAfterUnknown,
   type UnconfirmedWrite,
 } from "@/features/mission-control/use-reread-after-unknown";
@@ -360,7 +361,12 @@ export function EveAdminMemoryPanel() {
     refetchInterval: 15_000,
     retry: false,
   });
-  const reread = useRereadAfterUnknown(QUERY_KEY, query);
+  const reread = useRereadAfterUnknown(QUERY_KEY, query, (_things, read) =>
+    setEditingIntent((open) => {
+      const shown = read?.entries.find((entry) => entry.id === open?.entryId);
+      return shown?.version === open?.expectedVersion ? open : undefined;
+    }),
+  );
   const mutation = useMutation({
     mutationFn: changeMemory,
     onSuccess(data, variables) {
@@ -824,8 +830,10 @@ function MemoryEntriesSection({
                         },
                       },
                       {
-                        onError: () => {
-                          editFocusRef.current = undefined;
+                        onError: (error) => {
+                          if (!isUnconfirmedWrite(error)) {
+                            editFocusRef.current = undefined;
+                          }
                         },
                       },
                     );
