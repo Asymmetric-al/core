@@ -1,0 +1,257 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  enterAs,
+  giftIntake,
+  giftOf,
+  inTx,
+  pay,
+  recordReference,
+  removeTwoTenants,
+  role,
+  seedTwoTenants,
+  staff,
+  storeEvent,
+  type Fixture,
+  type Side,
+  type Staff,
+} from "./wp8a-rest1-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the real reconciliation database",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+const readPage =
+  "SELECT public.run_local_giving_reconciliation($1::uuid) AS page";
+
+async function intakes(db: pg.Client, side: Side, count: number) {
+  const ids = Array.from({ length: count }, () => randomUUID()).sort();
+  await enterAs(db, "tenant_guard", side.tenant);
+  await db.query(
+    `INSERT INTO public.donations
+       (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref,
+        livemode, amount, currency, is_anonymous)
+     SELECT id, $2, $3, $4, $5, false, 100, 'usd', false FROM unnest($1::uuid[]) AS id`,
+    [ids, side.tenant, side.entity, side.binding, side.account],
+  );
+  await db.query(
+    `INSERT INTO public.donation_intake_lines
+       (tenant_id, donation_id, legal_entity_id, line_number, fund_id, amount, is_fee_cover)
+     SELECT $2, id, $3, 1, $4, 100, false FROM unnest($1::uuid[]) AS id`,
+    [ids, side.tenant, side.entity, side.fund],
+  );
+  await role(db, null);
+  return ids;
+}
+
+async function observedPayment(db: pg.Client, side: Side, id: string) {
+  const event = await storeEvent(db, side, { amount: 100 });
+  await recordReference(db, id, event.pi);
+  const inserted = await db.query(
+    `INSERT INTO public.payment_observations
+       (tenant_id, donation_id, event_id, provider_account_ref, livemode, payment_object_id,
+        effect_kind, provider_created_at, amount, currency)
+     VALUES ($1,$2,$3,$4,false,$5,'succeeded',now(),100,'usd')`,
+    [side.tenant, id, event.id, side.account, event.pi],
+  );
+  expect(inserted.rowCount).toBe(1);
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "local giving reconciliation in a staff session",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    let fx: Fixture;
+    let finance: Staff;
+    let other: Staff;
+    let viewer: Staff;
+    let localIds: string[];
+    let foreignId: string;
+
+    beforeAll(async () => {
+      await db.connect();
+      await db.query("BEGIN");
+      try {
+        fx = await seedTwoTenants(db);
+        finance = await staff(db, fx.A, "finance");
+        other = await staff(db, fx.B, "finance");
+        viewer = await staff(db, fx.A, "development");
+        await db.query(
+          "UPDATE authz.memberships SET role='donor', staff_role=NULL WHERE id=$1",
+          [viewer.assignment],
+        );
+        localIds = await intakes(db, fx.A, 52);
+        foreignId = (await intakes(db, fx.B, 1))[0]!;
+        await observedPayment(db, fx.A, localIds[0]!);
+        await observedPayment(db, fx.A, localIds[51]!);
+        await observedPayment(db, fx.B, foreignId);
+        await observedPayment(db, fx.A, localIds[1]!);
+        const abandoned = await db.query(
+          "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=$1",
+          [localIds[1]],
+        );
+        expect(abandoned.rowCount).toBe(1);
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    });
+
+    afterAll(async () => {
+      try {
+        if (fx) await removeTwoTenants(db, fx);
+        for (const person of [finance, other, viewer]) {
+          if (person)
+            await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
+        }
+      } finally {
+        await db.end();
+      }
+    });
+
+    it("finds a paid gap beyond fifty intakes once, ignoring unpaid and abandoned gifts", async () => {
+      await inTx(db, async () => {
+        const first = await asCaller(db, finance, readPage, [null]);
+        expect(first.rows).toEqual([
+          {
+            page: expect.objectContaining({
+              nextCursor: localIds[49],
+              checkedCounts: { intakes: 50, paid: 1, staged: 0, posted: 0 },
+              findings: [
+                { donationId: localIds[0], reason: "paid_not_staged" },
+              ],
+            }),
+          },
+        ]);
+        const last = await asCaller(db, finance, readPage, [localIds[49]]);
+        expect(last.rows).toEqual([
+          {
+            page: expect.objectContaining({
+              nextCursor: null,
+              checkedCounts: { intakes: 2, paid: 1, staged: 0, posted: 0 },
+              findings: [
+                { donationId: localIds[51], reason: "paid_not_staged" },
+              ],
+            }),
+          },
+        ]);
+      });
+    });
+
+    it("distinguishes a staged payment awaiting review from a posted gift", async () => {
+      await inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const caller = await staff(db, A, "finance");
+        const intake = await giftIntake(db, A);
+        await pay(db, intake);
+        const gift = await giftOf(db, intake.donationId);
+        expect(gift?.id).toBeDefined();
+        const first = await asCaller(db, caller, readPage, [null]);
+        expect(first.rows[0]?.page).toMatchObject({
+          checkedCounts: { paid: 1, staged: 1, posted: 0 },
+          findings: [],
+        });
+        const revision = await db.query(
+          "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
+          [gift!.id],
+        );
+        const posted = await asCaller(
+          db,
+          caller,
+          "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
+          [
+            A.tenant,
+            gift!.id,
+            revision.rows[0]!.updated_at,
+            randomUUID(),
+            "Checked local gift",
+          ],
+        );
+        expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
+        const last = await asCaller(db, caller, readPage, [null]);
+        expect(last.rows[0]?.page).toMatchObject({
+          checkedCounts: { paid: 1, staged: 1, posted: 1 },
+          findings: [],
+        });
+      });
+    });
+
+    it("allows only the authenticated API role to enter the staff reader", async () => {
+      const grants = await db.query(
+        `SELECT has_function_privilege('authenticated', oid, 'execute') AS staff,
+              has_function_privilege('anon', oid, 'execute') AS anon,
+              has_function_privilege('service_role', oid, 'execute') AS service
+         FROM pg_proc WHERE oid=to_regprocedure('public.run_local_giving_reconciliation(uuid)')`,
+      );
+      expect(grants.rows).toEqual([
+        { staff: true, anon: false, service: false },
+      ]);
+    });
+
+    it("refuses the missing capability and treats a foreign cursor as an absent one", async () => {
+      await inTx(db, async () => {
+        const own = await asCaller(db, other, readPage, [null]);
+        expect(own.rows[0]?.page).toMatchObject({
+          findings: [{ donationId: foreignId, reason: "paid_not_staged" }],
+        });
+        const missing = await asCaller(db, finance, readPage, [randomUUID()]);
+        expect(missing.code).toBe("P0002");
+        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
+          missing,
+        );
+        for (const cursor of [null, foreignId]) {
+          expect((await asCaller(db, viewer, readPage, [cursor])).code).toBe(
+            "42501",
+          );
+        }
+        expect((await asCaller(db, finance, readPage, [null], null)).ok).toBe(
+          false,
+        );
+      });
+    });
+
+    it("gives two simultaneous callers the same findings, without recording a second run", async () => {
+      const second = new pg.Client({ connectionString: ADMIN_URL });
+      await second.connect();
+      const countRuns = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
+            [fx.A.tenant],
+          )
+        ).rows[0]!.n;
+      try {
+        const before = await countRuns();
+        const pages = await Promise.all(
+          [db, second].map(async (client) => {
+            await client.query("BEGIN");
+            try {
+              const page = await asCaller(client, finance, readPage, [
+                localIds[49],
+              ]);
+              expect(page.ok).toBe(true);
+              await client.query("COMMIT");
+              return page.rows;
+            } catch (error) {
+              await client.query("ROLLBACK");
+              throw error;
+            }
+          }),
+        );
+        expect(pages[0]).toEqual(pages[1]);
+        expect(await countRuns()).toBe(before);
+      } finally {
+        await second.end();
+      }
+    });
+  },
+);
