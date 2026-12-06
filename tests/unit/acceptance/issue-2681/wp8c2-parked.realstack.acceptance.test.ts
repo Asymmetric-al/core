@@ -17,6 +17,7 @@ import {
   makeDue,
   paymentIntent,
   pidOf,
+  recordReference,
   replica,
   report,
   role,
@@ -487,6 +488,38 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect(result.ok, result.message).toBe(true);
       expect((await deliver()).case_id).toBe(original.case_id);
       expect((await read(db, f)).rows[0].r.items).toEqual([]);
+    }));
+  it("keeps a different recorded payment object in contradiction instead of adopting it through the amount exception", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        op = await operation(A, true);
+      const recorded = paymentIntent(),
+        observed = paymentIntent();
+      await recordReference(db, op.gift.donationId, recorded);
+      const e = await evidence(A, op.id, observed),
+        lease = await claimEvent(db, e.id);
+      expect(await apply(db, e.id, Number(lease.attempt))).toMatchObject({
+        outcome: "contradiction",
+        reason: "intake_names_another_object",
+      });
+      expect(
+        (
+          await resolve(db, f, op.id, "adopt", {
+            proof: e.id,
+            lines: [{ fund_id: A.fund, amount: 10300 }],
+          })
+        ).code,
+      ).toBe("55000");
+      expect(await giftOf(db, op.gift.donationId)).toBeUndefined();
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.parked_provider_resolutions where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rows[0].n,
+      ).toBe(0);
     }));
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
