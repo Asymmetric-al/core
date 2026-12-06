@@ -27,6 +27,7 @@ import {
   type MailSide,
 } from "./wp8b-3-p3-harness";
 import {
+  accountClaimMail,
   addressChangeCurrentMail,
   addressChangeNewMail,
   addressChangedMail,
@@ -181,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
     const inviterLogin = () => login(`staff-${randomUUID()}@example.test`);
     const ask = async (
       s: MailSide,
-      purpose: "auth_recovery" | "auth_invitation",
+      purpose: "auth_recovery" | "auth_invitation" | "auth_account_claim",
       recipient: AuthMailRequest["recipient"],
     ) => {
       const source =
@@ -197,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
               s.tenant,
               recipient.id,
               recipient.email,
-              "recovery",
+              purpose === "auth_account_claim" ? "account_claim" : "recovery",
             );
       return {
         tenantId: s.tenant,
@@ -534,14 +535,14 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("AccountClaim");
       const user = await login(s.email);
       const p = useProvider();
-      const request = ask(s, "auth_account_claim", {
+      const request = await ask(s, "auth_account_claim", {
         kind: "login",
         id: user,
         email: s.email,
       });
-      const outcome = await deliverAuthMail(
+      const outcome = await deliverIssuedMail(
         request,
-        recoveryMail("Org Account Claim", LINK),
+        accountClaimMail("Org Account Claim", LINK),
       );
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const records = await recordsOf(db, s.tenant);
@@ -549,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(records[0]).toMatchObject({
         purpose: "auth_account_claim",
         source_kind: "auth_request",
-        source_id: request.requestId,
+        source_id: request.storedSourceId,
         recipient_kind: "login",
         recipient_id: user,
         staged_gift_id: null,

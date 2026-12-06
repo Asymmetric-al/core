@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 
 type LinkKind =
-  "recovery" | "registration" | "address_change_current" | "address_change_new";
+  | "recovery"
+  | "registration"
+  | "account_claim"
+  | "address_change_current"
+  | "address_change_new";
 type StoredLink = { id: string; selector: string };
 
 export async function storedMailLink(
@@ -17,7 +21,7 @@ export async function storedMailLink(
     `INSERT INTO public.protected_action_links
        (tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,
         recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status)
-     VALUES ($1,$2,'staff','example.test',0,$3,$4,0,$5,1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')
+     VALUES ($1,$2,CASE WHEN $2='account_claim' THEN 'donor_account' ELSE 'staff' END,'example.test',0,$3,$4,0,$5,1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')
      RETURNING id,selector`,
     [
       tenant,
