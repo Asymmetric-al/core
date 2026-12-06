@@ -141,7 +141,7 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
     }
     it.each(["prepare", "open", "claim", "settle", "repair"] as const)(
-      "in a fresh transaction %s refuses an intact foreign source as an absent one",
+      "%s refuses a foreign source and refuses a valid request for a different bound organization",
       async (command) => {
         const member = membershipB;
         const {
@@ -185,13 +185,13 @@ describe.skipIf(!ADMIN_URL)(
         }
         const nonce = randomUUID();
         const absent = randomUUID();
-        const invoke = (missing: boolean) => {
+        const invoke = (missing: boolean, expected: string) => {
           switch (command) {
             case "prepare":
               return call(
                 "mail_prepare_test_request",
                 [missing ? absent : member, setting.id, nonce],
-                a.tenant,
+                expected,
               );
             case "open":
               return call(
@@ -200,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
                   missing ? absent : b.gift,
                   { ...request(b), submission_key: "new/" + b.gift },
                 ],
-                a.tenant,
+                expected,
               );
             case "claim":
               return call(
@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
                   null,
                   false,
                 ],
-                a.tenant,
+                expected,
               );
             case "settle":
               return call(
@@ -228,13 +228,13 @@ describe.skipIf(!ADMIN_URL)(
                   null,
                   lease.claimed_at,
                 ],
-                a.tenant,
+                expected,
               );
             case "repair":
               return call(
                 "mail_delivery_repair_anchored",
                 [missing ? absent : b.gift, "receipt", b.gift],
-                a.tenant,
+                expected,
               );
           }
         };
@@ -249,16 +249,31 @@ describe.skipIf(!ADMIN_URL)(
               [[a.tenant, b.tenant]],
             )
           ).rows[0];
-        const assertRefusals = async (bound: string | null) => {
+        const assertRefusals = async (
+          bound: string | null,
+          expected: string,
+        ) => {
           const before = await state();
           expect(before.bound).toBe(bound);
-          await expect(invoke(true)).rejects.toMatchObject(denied);
-          await expect(invoke(false)).rejects.toMatchObject(denied);
+          await expect(invoke(true, expected)).rejects.toMatchObject(denied);
+          await expect(invoke(false, expected)).rejects.toMatchObject(denied);
           expect(await state()).toEqual(before);
         };
-        await assertRefusals(null);
+        await assertRefusals(null, a.tenant);
+        await db.query("SAVEPOINT unbound_owner");
+        const accepted = {
+          prepare: { id: nonce },
+          open: { created: true },
+          claim: { claimed: true },
+          settle: { status: "sent" },
+          repair: { repaired: true },
+        };
+        expect(await invoke(false, b.tenant)).toMatchObject(accepted[command]);
+        await db.query("ROLLBACK TO SAVEPOINT unbound_owner");
+        await db.query("RELEASE SAVEPOINT unbound_owner");
         expect((await open(a)).created).toBe(true);
-        await assertRefusals(a.tenant);
+        await assertRefusals(a.tenant, a.tenant);
+        await assertRefusals(a.tenant, b.tenant);
       },
     );
     const senderSettings = () =>
