@@ -66,13 +66,29 @@ export type EveRetentionClearAnswer = z.infer<
   typeof eveRetentionClearAnswerSchema
 >;
 
+const RUN_STEPS = ["notification_records"] as const;
+
+type RunStep = (typeof RUN_STEPS)[number];
+
+const RUN_STEP_NAMES = {
+  notification_records: "notification records",
+} as const satisfies Record<RunStep, string>;
+
+export function incompleteRunMessage(steps: ReadonlyArray<RunStep>) {
+  return `The retention run did not finish every step: ${steps
+    .map((step) => RUN_STEP_NAMES[step])
+    .join(", ")}.`;
+}
+
+const runStep = z.enum(RUN_STEPS);
+
 const expiryRun = z.object({
   claimedArtifacts: z.number(),
   expiredArtifacts: z.number(),
 });
 
 export const eveRetentionExpiryAnswerSchema = z.object({
-  result: expiryRun,
+  result: expiryRun.extend({ failedSteps: z.array(runStep).length(0) }),
   requestId: z.string(),
 });
 
@@ -80,13 +96,9 @@ export type EveRetentionExpiryAnswer = z.infer<
   typeof eveRetentionExpiryAnswerSchema
 >;
 
-export const EVE_RETENTION_RUN_STEPS = ["notification_records"] as const;
-
 export const eveRetentionIncompleteRunAnswerSchema = z.object({
   error: z.string(),
-  result: expiryRun.extend({
-    failedSteps: z.array(z.enum(EVE_RETENTION_RUN_STEPS)).min(1),
-  }),
+  result: expiryRun.extend({ failedSteps: z.array(runStep).min(1) }),
   requestId: z.string(),
 });
 

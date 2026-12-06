@@ -3,7 +3,7 @@
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { isUnknownOutcome } from "./route-answer";
+import { isIncompleteWrite, isUnknownOutcome } from "./route-answer";
 
 interface ReadQuery {
   dataUpdatedAt: number;
@@ -16,7 +16,7 @@ export function useRereadAfterUnknown(queryKey: QueryKey, query: ReadQuery) {
   const unavailable = heldAt !== null && query.dataUpdatedAt <= heldAt;
 
   const afterWriteError = (error: Error) => {
-    if (!isUnknownOutcome(error)) return;
+    if (!isUnknownOutcome(error) && !isIncompleteWrite(error)) return;
     const at = client.getQueryState(queryKey)?.dataUpdatedAt ?? 0;
     setHeldAt(at);
     void query.refetch().then((result) => {

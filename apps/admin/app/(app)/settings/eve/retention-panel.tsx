@@ -4,6 +4,8 @@ import {
   eveRetentionAnswerSchema,
   eveRetentionClearAnswerSchema,
   eveRetentionExpiryAnswerSchema,
+  eveRetentionIncompleteRunAnswerSchema,
+  incompleteRunMessage,
 } from "@asym/api/eve/retention/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -27,6 +29,7 @@ import { ArchiveRestore, Clock3, DatabaseZap, ShieldCheck } from "lucide-react";
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
 import {
+  isIncompleteWrite,
   isUnknownOutcome,
   readRoute,
   unreadAnswer,
@@ -56,6 +59,12 @@ type RetentionAct =
   | { action: "run_expiry"; limit: number }
   | { action: "clear_hold"; holdId: string; reason: string };
 
+function sayIncompleteRun(payload: unknown) {
+  const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
+  if (!run.success) return null;
+  return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
+}
+
 async function mutateRetention(act: RetentionAct) {
   const send = () =>
     ownApiFetch(RETENTION_ROUTE, {
@@ -72,7 +81,10 @@ async function mutateRetention(act: RetentionAct) {
     await writeRoute(send, eveRetentionClearAnswerSchema, words);
     return;
   }
-  await writeRoute(send, eveRetentionExpiryAnswerSchema, words);
+  await writeRoute(send, eveRetentionExpiryAnswerSchema, {
+    ...words,
+    incomplete: sayIncompleteRun,
+  });
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -125,7 +137,9 @@ export function EveRetentionPanel() {
             <AlertTitle>
               {isUnknownOutcome(mutation.error)
                 ? "Retention action not confirmed"
-                : "Retention action not applied"}
+                : isIncompleteWrite(mutation.error)
+                  ? "Retention run did not finish"
+                  : "Retention action not applied"}
             </AlertTitle>
             <AlertDescription>{mutation.error.message}</AlertDescription>
           </Alert>

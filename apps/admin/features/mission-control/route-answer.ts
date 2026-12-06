@@ -22,8 +22,18 @@ export class RefusedWrite extends Error {
   }
 }
 
+export class IncompleteWriteError extends Error {
+  override name = "IncompleteWriteError";
+}
+
 export function isUnknownOutcome(error: unknown): error is UnknownOutcomeError {
   return error instanceof UnknownOutcomeError;
+}
+
+export function isIncompleteWrite(
+  error: unknown,
+): error is IncompleteWriteError {
+  return error instanceof IncompleteWriteError;
 }
 
 export function readRefusalError(payload: unknown): string | null {
@@ -68,7 +78,11 @@ export async function readRoute<Schema extends z.ZodType>(
 export async function writeRoute<Schema extends z.ZodType>(
   send: () => Promise<Response>,
   schema: Schema,
-  words: { refused: string; unknown?: string },
+  words: {
+    refused: string;
+    unknown?: string;
+    incomplete?: (payload: unknown) => string | null;
+  },
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
@@ -80,6 +94,8 @@ export async function writeRoute<Schema extends z.ZodType>(
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    const incomplete = words.incomplete?.(payload);
+    if (incomplete) throw new IncompleteWriteError(incomplete);
     if (response.status >= 500) throw new UnknownOutcomeError(unknown);
     const said = readRefusal(payload);
     throw new RefusedWrite(

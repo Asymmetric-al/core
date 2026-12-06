@@ -5,6 +5,7 @@ import {
   type EveRetentionClearAnswer,
   type EveRetentionExpiryAnswer,
   type EveRetentionIncompleteRunAnswer,
+  incompleteRunMessage,
 } from "./answer";
 import {
   clearEveRetentionHold,
@@ -17,18 +18,6 @@ import { mutateEveRetentionSchema } from "./schema";
 import { loadEveRetentionAdminView } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
-
-const RUN_INCOMPLETE = {
-  notification_records: "notification records",
-} as const;
-
-function incompleteRunMessage(
-  steps: ReadonlyArray<keyof typeof RUN_INCOMPLETE>,
-) {
-  return `The retention run did not finish every step: ${steps
-    .map((step) => RUN_INCOMPLETE[step])
-    .join(", ")}.`;
-}
 
 export const GET = withPlatformOperation(
   async ({ auth, requestId, supabaseAdmin }) => {
