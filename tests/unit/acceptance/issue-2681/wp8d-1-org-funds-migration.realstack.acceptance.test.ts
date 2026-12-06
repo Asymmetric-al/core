@@ -6,8 +6,6 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { deriveFundType } from "../../../../packages/api/src/admin/contribution-shared/designation-set";
-import { checkMigrationOrder } from "../../../../scripts/release/migration-heads.mjs";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -18,6 +16,9 @@ import {
   role,
   seedTwoTenants,
 } from "./wp8a-rest2a-harness";
+import { deriveFundType } from "../../../../packages/api/src/admin/contribution-shared/designation-set";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { checkMigrationOrder } from "../../../../scripts/release/migration-heads.mjs";
 
 const SEED_PATH = path.resolve(process.cwd(), "supabase/seed.sql");
 const MIG_DIR = path.resolve(process.cwd(), "supabase/migrations");
@@ -759,8 +760,9 @@ describe.skipIf(!ADMIN_URL)(
       singleTransaction = false,
     ) => {
       if (files.length === 0) return;
+      const { connection, env } = psqlConnection(targetUrl);
       const args = [
-        targetUrl,
+        connection,
         "-X",
         "-q",
         "-v",
@@ -772,6 +774,7 @@ describe.skipIf(!ADMIN_URL)(
       }
       const res = spawnSync(psqlBin, args, {
         encoding: "utf8",
+        env,
         timeout: 180_000,
       });
       if (res.status !== 0) {
@@ -1322,8 +1325,9 @@ describe.skipIf(!ADMIN_URL)(
       singleTransaction = false,
     ) => {
       if (files.length === 0) return;
+      const { connection, env } = psqlConnection(targetUrl);
       const args = [
-        targetUrl,
+        connection,
         "-X",
         "-q",
         "-v",
@@ -1335,6 +1339,7 @@ describe.skipIf(!ADMIN_URL)(
       }
       const res = spawnSync(psqlBin, args, {
         encoding: "utf8",
+        env,
         timeout: 180_000,
       });
       if (res.status !== 0) {
@@ -1515,10 +1520,11 @@ describe.skipIf(!ADMIN_URL)(
         ) => {
           await setupSql();
           try {
+            const { connection, env } = psqlConnection(downUrl);
             const res = spawnSync(
               psqlBin,
               [
-                downUrl,
+                connection,
                 "-X",
                 "-q",
                 "-v",
@@ -1528,7 +1534,7 @@ describe.skipIf(!ADMIN_URL)(
                 "-f",
                 ROLLBACK_PATH,
               ],
-              { encoding: "utf8", timeout: 120_000 },
+              { encoding: "utf8", env, timeout: 120_000 },
             );
             const output = res.stderr || res.stdout;
             expect(res.status, label).not.toBe(0);
@@ -2041,8 +2047,9 @@ describe.skipIf(!ADMIN_URL)(
       singleTransaction = false,
     ) => {
       if (files.length === 0) return;
+      const { connection, env } = psqlConnection(targetUrl);
       const args = [
-        targetUrl,
+        connection,
         "-X",
         "-q",
         "-v",
@@ -2054,6 +2061,7 @@ describe.skipIf(!ADMIN_URL)(
       }
       const res = spawnSync(psqlBin, args, {
         encoding: "utf8",
+        env,
         timeout: 180_000,
       });
       if (res.status !== 0) {
@@ -2081,10 +2089,11 @@ describe.skipIf(!ADMIN_URL)(
       timeoutMs = 30_000,
       bin = psqlBin,
     ) => {
+      const { connection, env } = psqlConnection(targetUrl);
       const child = spawn(
         bin,
         [
-          targetUrl,
+          connection,
           "-X",
           "-q",
           "-v",
@@ -2096,7 +2105,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
         {
           stdio: ["ignore", "pipe", "pipe"],
-          env: { ...process.env, PGAPPNAME: appName },
+          env: { ...env, PGAPPNAME: appName },
         },
       );
       let stdout = "";

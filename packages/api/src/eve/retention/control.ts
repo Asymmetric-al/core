@@ -1,10 +1,10 @@
+import { runEveRetentionSteps } from "./expiry";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
   redactEveArtifactText,
   redactEveReplayValue,
   summarizeEveAuditValue,
 } from "../audit/redaction";
-import { expireEveNotificationRecords } from "../notifications/store";
 
 import type {
   EveArtifactKind,
@@ -230,71 +230,10 @@ export async function runEveRetentionExpiry(input: {
     );
   }
 
-  const { data: claimed, error } = await input.supabaseAdmin.rpc(
-    "claim_eve_replay_artifact_expiry",
-    { p_limit: input.limit },
-  );
-  if (error) mapError(error);
-  const rows = (claimed ?? []) as Array<{
-    id: string;
-    storage_bucket: string;
-    storage_path: string;
-  }>;
-  const deletedIds: string[] = [];
-  for (const row of rows) {
-    const { data: deletionStarted, error: beginError } =
-      await input.supabaseAdmin.rpc("begin_eve_replay_artifact_deletion", {
-        p_id: row.id,
-      });
-    if (beginError) mapError(beginError);
-    if (deletionStarted !== true) continue;
-
-    const { error: removeError } = await input.supabaseAdmin.storage
-      .from(row.storage_bucket)
-      .remove([row.storage_path]);
-    if (!removeError) {
-      deletedIds.push(row.id);
-      continue;
-    }
-
-    const { error: releaseError } = await input.supabaseAdmin.rpc(
-      "release_eve_replay_artifact_deletion",
-      { p_id: row.id },
-    );
-    if (releaseError) mapError(releaseError);
-  }
-  if (deletedIds.length > 0) {
-    const { error: finalizeError } = await input.supabaseAdmin.rpc(
-      "finalize_eve_replay_artifact_expiry",
-      { p_ids: deletedIds },
-    );
-    if (finalizeError) mapError(finalizeError);
-  }
-  const { data: records, error: recordError } = await input.supabaseAdmin.rpc(
-    "expire_eve_retention_records",
-    { p_limit: input.limit },
-  );
-  if (recordError) mapError(recordError);
-  const failedSteps: EveRetentionRunStep[] = [];
-  const notificationRecords = await expireEveNotificationRecords({
+  return runEveRetentionSteps({
     limit: input.limit,
     supabaseAdmin: input.supabaseAdmin,
-  }).catch(() => null);
-  if (!notificationRecords || notificationRecords.failed > 0)
-    failedSteps.push("notification_records");
-  const { data: launchManifests, error: launchManifestError } =
-    await input.supabaseAdmin.rpc("expire_eve_launch_manifests", {
-      p_limit: input.limit,
-    });
-  if (launchManifestError) mapError(launchManifestError);
-  return {
-    claimedArtifacts: rows.length,
-    expiredArtifacts: deletedIds.length,
-    records,
-    notificationRecords,
-    launchManifests,
-    failedSteps,
-  };
+  });
 }
 
-export type EveRetentionRunStep = "notification_records";
+export type { EveRetentionRun, EveRetentionRunStep } from "./expiry";

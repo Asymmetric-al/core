@@ -135,6 +135,7 @@ export interface EvePolicyConsultResult {
   artifactId?: string;
   decision: Exclude<EvePolicyDecision, "override">;
   reason: EvePolicyDecisionReason;
+  retryAfterSeconds?: number;
   trustZone: EveTrustZone;
   writeClass: EveWriteClass;
 }
