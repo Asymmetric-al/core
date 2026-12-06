@@ -176,8 +176,8 @@ async function sendTemplateTestEmail(input: {
   );
   const sampleValues = {
     ...getMergeTagSamples(),
-    ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
     ...input.sampleMergeTags,
+    ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
   };
   const rendered = renderTemplateForRecipient(
     {

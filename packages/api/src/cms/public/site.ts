@@ -1,9 +1,16 @@
 import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
-import { withinPublicReadDeadline } from "@asym/auth/release-admission";
+import {
+  admitPublicRequest,
+  isPublicReleaseAdmissionOn,
+  withinPublicReadDeadline,
+  type PublicAdmission,
+} from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
 
+import { givableOrganizationFunds } from "../../donate/guest/giving-accepted";
+import { type PublicOrganizationFund } from "../../donate/public-organization-funds";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
@@ -99,6 +106,34 @@ export async function readOrganizationWebsiteHost(
     return host.length <= 253 && CANONICAL_WEBSITE_HOST.test(host)
       ? host
       : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readOrganizationGivingHost(
+  request: Request,
+  auth: AuthenticatedContext,
+  deps: {
+    readHost?: typeof readOrganizationWebsiteHost;
+    isPublicReleasesOn?: () => boolean;
+    admitHome?: (host: string) => Promise<PublicAdmission>;
+    readFunds?: (host: string) => Promise<readonly PublicOrganizationFund[]>;
+  } = {},
+): Promise<string | null> {
+  if (!(deps.isPublicReleasesOn ?? isPublicReleaseAdmissionOn)()) return null;
+  const host = await (deps.readHost ?? readOrganizationWebsiteHost)(
+    request,
+    auth,
+  );
+  if (!host) return null;
+  try {
+    const admission = await (
+      deps.admitHome ?? ((asked: string) => admitPublicRequest(asked, "/"))
+    )(host);
+    if (admission.kind !== "admitted" || !admission.releaseId) return null;
+    const funds = await (deps.readFunds ?? givableOrganizationFunds)(host);
+    return funds.length > 0 ? host : null;
   } catch {
     return null;
   }

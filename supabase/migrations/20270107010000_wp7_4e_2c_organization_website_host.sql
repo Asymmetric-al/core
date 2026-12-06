@@ -2,17 +2,19 @@
 -- live public website host for donor portal empty states and staff test sends.
 --
 -- 1. public.organization_website_host(): returns the default Site's
---    primary_domain for the caller's currently active organization
---    (authz.current_tenant_id(), resolved from the request's x-asym-tenant and
+--    primary_domain for the caller's currently active organization, resolved
+--    through authz.request_assignment() (using the request's x-asym-tenant and
 --    x-asym-assignment headers only when the caller holds a live membership
---    there), ONLY while that primary_domain is bound to that default Site and
---    public.admit_public_request(primary_domain, NULL) admits it for that
---    organization (active tenant, active default Site, active website domain).
---    Takes no tenant argument; an unverified or cross-tenant header returns no
---    row. A person with memberships in more than one organization receives
---    only the currently selected organization's live host (or no row when that
---    organization has no admitted default Site). Granted to authenticated
---    alone — never anon.
+--    there) and restricted to selected 'donor' or 'staff' assignments alone
+--    (matching sites.primary_domain's field policy, which hides the column from
+--    missionaries), ONLY while that primary_domain is bound to that default
+--    Site and public.admit_public_request(primary_domain, NULL) admits it for
+--    that organization (active tenant, active default Site, active website
+--    domain). Takes no tenant argument; a missionary-only caller, an unverified
+--    or cross-tenant header, or a revoked membership returns no row. A person
+--    with memberships in more than one organization receives only the currently
+--    selected organization's live host (or no row when that organization has no
+--    admitted default Site). Granted to authenticated alone — never anon.
 -- 2. Field policy of sites.primary_domain: visible on the donor surface
 --    (donor: v--) in addition to mission_control. Its category (internal),
 --    editable (false), exportable (false), and remaining surfaces stay
@@ -42,12 +44,15 @@ CREATE FUNCTION public.organization_website_host()
 RETURNS TABLE (host text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT s.primary_domain
-    FROM public.sites AS s
+    FROM authz.request_assignment() AS caller
+    JOIN public.sites AS s
+      ON s.tenant_id = caller.tenant_id
     JOIN public.site_domains AS d
       ON d.tenant_id = s.tenant_id
      AND d.site_id = s.id
      AND d.host = s.primary_domain
-   WHERE s.tenant_id = authz.current_tenant_id()
+   WHERE caller.tenant_id IS NOT NULL
+     AND caller.role IN ('donor', 'staff')
      AND s.is_default IS TRUE
      AND s.status = 'active'
      AND EXISTS (

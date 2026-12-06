@@ -71,7 +71,7 @@ vi.mock("@asym/lib/view-transitions", () => ({
 import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
-import * as publicSiteModule from "../../../../packages/api/src/cms/public/site";
+import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -162,27 +162,9 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
     },
   ];
 
-  const readGivingHost = () =>
-    (
-      publicSiteModule as unknown as {
-        readOrganizationGivingHost?: (
-          req: Request,
-          ctx: AuthenticatedContext,
-          deps: {
-            readHost: () => Promise<string | null>;
-            isPublicReleasesOn: () => boolean;
-            admitHome: (host: string) => Promise<unknown>;
-            readFunds: (host: string) => Promise<readonly unknown[]>;
-          },
-        ) => Promise<string | null>;
-      }
-    ).readOrganizationGivingHost;
-
   it("returns the host only when public releases are enabled, home / admits a live release, and at least one eligible fund exists", async () => {
-    const fn = readGivingHost();
-    expect(fn).toBeTypeOf("function");
     await expect(
-      fn!(request, auth, {
+      readOrganizationGivingHost(request, auth, {
         readHost: async () => LIVE_HOST,
         isPublicReleasesOn: () => true,
         admitHome: admittedHome,
@@ -192,10 +174,8 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
   });
 
   it("returns null when public release admission is disabled", async () => {
-    const fn = readGivingHost();
-    expect(fn).toBeTypeOf("function");
     await expect(
-      fn!(request, auth, {
+      readOrganizationGivingHost(request, auth, {
         readHost: async () => LIVE_HOST,
         isPublicReleasesOn: () => false,
         admitHome: admittedHome,
@@ -205,10 +185,8 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
   });
 
   it("returns null when home / has no live admitted release", async () => {
-    const fn = readGivingHost();
-    expect(fn).toBeTypeOf("function");
     await expect(
-      fn!(request, auth, {
+      readOrganizationGivingHost(request, auth, {
         readHost: async () => LIVE_HOST,
         isPublicReleasesOn: () => true,
         admitHome: async () => ({ kind: "refused" as const }),
@@ -218,10 +196,8 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
   });
 
   it("returns null when no eligible organization giving fund exists", async () => {
-    const fn = readGivingHost();
-    expect(fn).toBeTypeOf("function");
     await expect(
-      fn!(request, auth, {
+      readOrganizationGivingHost(request, auth, {
         readHost: async () => LIVE_HOST,
         isPublicReleasesOn: () => true,
         admitHome: admittedHome,

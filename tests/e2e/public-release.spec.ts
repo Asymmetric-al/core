@@ -1012,6 +1012,12 @@ test("soft navigation from the Site home page through the Site menu commits the 
     name: WORDS.aboutTitle,
   });
 
+  const sentinel = `soft-nav-${Date.now()}`;
+  await page.evaluate((value) => {
+    (window as unknown as Record<string, unknown>).__publicSoftNavSentinel =
+      value;
+  }, sentinel);
+
   await instant(
     page,
     async () => {
@@ -1023,4 +1029,9 @@ test("soft navigation from the Site home page through the Site menu commits the 
   );
 
   await expect(destinationHeading).toBeVisible();
+  const survived = await page.evaluate(
+    () =>
+      (window as unknown as Record<string, unknown>).__publicSoftNavSentinel,
+  );
+  expect(survived).toBe(sentinel);
 });

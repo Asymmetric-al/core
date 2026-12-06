@@ -51,7 +51,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "Organization Email",
         category: "organization",
         type: "string",
-        sample: "support@givehope.org",
+        sample: "support@example.org",
       },
       {
         key: "org_website",
@@ -199,7 +199,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         category: "links",
         type: "url",
         required: true,
-        sample: "https://givehope.org/unsubscribe",
+        sample: "https://example.org/unsubscribe",
         auto: true,
       },
       {
@@ -207,7 +207,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "View in Browser",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/email/view",
+        sample: "https://example.org/email/view",
         auto: true,
       },
       {
@@ -222,14 +222,14 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "Profile Link",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/profile",
+        sample: "https://example.org/profile",
       },
       {
         key: "preferences_link",
         label: "Email Preferences",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/preferences",
+        sample: "https://example.org/preferences",
       },
     ],
   },

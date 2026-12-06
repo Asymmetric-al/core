@@ -10,7 +10,7 @@ import { NextResponse } from "next/server";
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
 import { getDonorPortalSnapshot, resolveDonorPortalContext } from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
-import { readOrganizationWebsiteHost } from "../cms/public/site";
+import { readOrganizationGivingHost } from "../cms/public/site";
 import { checkProfileImageUrl } from "../profile/image-url";
 import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
 import { withPlatformOperation } from "../shared/with-operation";
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         profileId: auth.profileId,
         tenantId: auth.tenantId,
       }),
-      readOrganizationWebsiteHost(request, auth),
+      readOrganizationGivingHost(request, auth),
     ]);
 
     return NextResponse.json({
@@ -188,7 +188,7 @@ export const PATCH = withPlatformOperation(
         profileId: ctx.profileId,
         tenantId: ctx.tenantId,
       }),
-      readOrganizationWebsiteHost(request, ctx),
+      readOrganizationGivingHost(request, ctx),
     ]);
 
     return NextResponse.json({

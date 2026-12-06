@@ -198,7 +198,10 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
 }));
 
 import { mailRpc } from "./mail-gateway-emulation";
-import { getMergeTagSamples } from "../../../../../packages/email/merge-tags";
+import {
+  DEFAULT_MERGE_TAG_REGISTRY,
+  getMergeTagSamples,
+} from "../../../../../packages/email/merge-tags";
 import {
   POST,
   POST_STORED_TEMPLATE,
@@ -477,63 +480,57 @@ describe("api/email/templates/test-send", () => {
     expect(offlineSent.text).not.toContain("/donate");
   });
 
-  it("emits zero givehope.org values across all default merge tags in marketing and transactional test sends", async () => {
-    const samples = getMergeTagSamples();
-    for (const [key, value] of Object.entries(samples)) {
-      if (key.startsWith("correction_") || key === "finance_contact_email") {
-        continue;
-      }
-      expect(value, `sample for ${key}`).not.toContain("givehope.org");
-    }
-
-    const template = {
-      html: '<p>{{org_email}}</p><a href="{{org_website}}">Site</a><a href="{{donate_link}}">Give</a><a href="{{unsubscribe_link}}">Unsub</a><a href="{{view_in_browser}}">View</a><a href="{{profile_link}}">Profile</a><a href="{{preferences_link}}">Prefs</a>',
-      text: "{{org_email}} {{org_website}} {{donate_link}} {{unsubscribe_link}} {{view_in_browser}} {{profile_link}} {{preferences_link}}",
-    };
-
-    for (const host of ["harbor.example.org", null] as const) {
-      for (const messageType of ["marketing", "transactional"] as const) {
-        sendEmailMock.mockClear();
-        websiteHostState.host = host;
-        const response = await POST(
-          createRequest({
-            toEmail: "recipient@example.com",
-            subject: "All tags",
-            messageType,
-            ...template,
-          }),
+  it("emits zero givehope.org samples across organization and link merge tags in merge-tags.ts", () => {
+    for (const [categoryKey, category] of Object.entries(
+      DEFAULT_MERGE_TAG_REGISTRY,
+    )) {
+      if (categoryKey === "contribution_correction") continue;
+      for (const tag of category.tags) {
+        expect(tag.sample, `sample for ${tag.key}`).not.toContain(
+          "givehope.org",
         );
-        expect(response.status).toBe(200);
-        const sent = sendEmailMock.mock.calls[0]?.[1] as {
-          html: string;
-          text: string;
-        };
-        expect(
-          sent.html,
-          `${host ?? "fallback"} ${messageType} html`,
-        ).not.toContain("givehope.org");
-        expect(
-          sent.text,
-          `${host ?? "fallback"} ${messageType} text`,
-        ).not.toContain("givehope.org");
       }
     }
   });
 
-  it("keeps organization-controlled org_website and donate_link authoritative over caller sampleMergeTags while preserving other caller overrides", async () => {
-    for (const [host, expectedWebsite, expectedDonate] of [
-      [
-        "harbor.example.org",
-        "https://harbor.example.org",
-        "https://harbor.example.org/#support-our-ministry",
-      ],
-      [
-        null,
-        "https://example.org",
-        "https://example.org/#support-our-ministry",
-      ],
-    ] as const) {
-      sendEmailMock.mockClear();
+  it.each([
+    ["harbor.example.org", "marketing"],
+    ["harbor.example.org", "transactional"],
+    [null, "marketing"],
+    [null, "transactional"],
+  ] as const)(
+    "emits zero givehope.org URLs in %s %s test sends",
+    async (host, messageType) => {
+      websiteHostState.host = host;
+      const response = await POST(
+        createRequest({
+          toEmail: "recipient@example.com",
+          subject: "All tags",
+          messageType,
+          html: '<p>{{org_email}}</p><a href="{{org_website}}">Site</a><a href="{{donate_link}}">Give</a><a href="{{unsubscribe_link}}">Unsub</a><a href="{{view_in_browser}}">View</a><a href="{{profile_link}}">Profile</a><a href="{{preferences_link}}">Prefs</a>',
+          text: "{{org_email}} {{org_website}} {{donate_link}} {{unsubscribe_link}} {{view_in_browser}} {{profile_link}} {{preferences_link}}",
+        }),
+      );
+      expect(response.status).toBe(200);
+      const sent = sendEmailMock.mock.calls[0]?.[1] as {
+        html: string;
+        text: string;
+      };
+      expect(sent.html).not.toContain("givehope.org");
+      expect(sent.text).not.toContain("givehope.org");
+    },
+  );
+
+  it.each([
+    [
+      "harbor.example.org",
+      "https://harbor.example.org",
+      "https://harbor.example.org/#support-our-ministry",
+    ],
+    [null, "https://example.org", "https://example.org/#support-our-ministry"],
+  ] as const)(
+    "keeps organization-controlled org_website and donate_link authoritative over caller sampleMergeTags for %s while preserving other caller overrides",
+    async (host, expectedWebsite, expectedDonate) => {
       websiteHostState.host = host;
       const response = await POST(
         createRequest({
@@ -558,6 +555,6 @@ describe("api/email/templates/test-send", () => {
       expect(sent.html).toContain(`href="${expectedDonate}"`);
       expect(sent.html).not.toContain("spoofed.example.com");
       expect(sent.text).not.toContain("spoofed.example.com");
-    }
-  });
+    },
+  );
 });
