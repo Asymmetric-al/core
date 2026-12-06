@@ -276,7 +276,12 @@ async function planStripe(
 }
 
 type StubLog = {
-  confirms: Array<{ clientSecret?: string }>;
+  confirms: Array<{
+    clientSecret?: string;
+    confirmParams?: {
+      payment_method_data?: { billing_details?: { email?: string } };
+    };
+  }>;
   refused: string[];
   retrieves: number;
 };
@@ -927,6 +932,89 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toEqual([]);
   });
 
+  test("the website's Give signed in carries a worker gift's every term, 29.50, monthly and the fee choice, through Core's hand-off and a real sign-in to Core's checkout; the website's return names a port on this stack, so Core's hand-off drops it (AL-2671 N5 part 2 PR 2, review note N9)", async ({
+    page,
+  }) => {
+    await withDonorLogin(
+      "hand-off-worker",
+      world.tenants.A,
+      async (email, password) => {
+        await answerIntake(page, world.accounts.A1);
+        const posts = donatePosts(page);
+        const terms = `missionary_id=${world.workers.named}&amount=29.50&frequency=monthly&coverFees=1`;
+        await page.goto(checkoutUrl(world.hosts.siteA, terms));
+        const giveSignedIn = page.getByRole("link", { name: "Give signed in" });
+        await expect(giveSignedIn).toBeVisible();
+        const handOff = new URL((await giveSignedIn.getAttribute("href"))!);
+        expect(Object.fromEntries(handOff.searchParams)).toEqual({
+          site: world.sites.siteA,
+          to: "checkout",
+          missionary_id: world.workers.named,
+          amount: "29.50",
+          frequency: "monthly",
+          coverFees: "1",
+          return: `https://${world.hosts.siteA}:${GUEST_GIVING_PORTS.donor}/checkout?${terms}`,
+        });
+        const carried = {
+          missionary_id: world.workers.named,
+          amount: "29.50",
+          frequency: "monthly",
+          coverFees: "1",
+          sourceSiteId: world.sites.siteA,
+        };
+        await giveSignedIn.click();
+        await expect(page).toHaveURL(
+          (url) => url.origin === core() && url.pathname === "/checkout",
+        );
+        expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(
+          carried,
+        );
+        await page
+          .getByRole("link", { name: "Sign in to give from your account" })
+          .click();
+        await expect(page).toHaveURL(
+          (url) => url.origin === core() && url.pathname === "/login",
+        );
+        await page.getByLabel("Email").fill(email);
+        await page.getByLabel("Password", { exact: true }).fill(password);
+        await page.getByRole("button", { name: "Sign in" }).click();
+        await expect(page).toHaveURL(
+          (url) => url.origin === core() && url.pathname === "/checkout",
+        );
+        expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(
+          carried,
+        );
+        await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+        await expect(
+          page.getByText(WORDS.monthly).filter({ visible: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: /^Give \$/ }),
+        ).toHaveCount(0);
+        await page.getByRole("button", { name: "Give once instead" }).click();
+        await expect(
+          page.getByText(`Your gift goes to ${JOURNEY_WORKER_ALIAS}.`),
+        ).toBeVisible();
+        await expect(page.getByLabel("Amount (USD)")).toHaveValue("29.50");
+        await expect(
+          page.getByRole("checkbox", { name: /^Add the card fee/ }),
+        ).toBeChecked();
+        await waitForChallenge(page);
+        await page.getByRole("button", { name: /^Give \$/ }).click();
+        await expect(page.getByText(WORDS.received)).toBeVisible();
+        expect(posts).toHaveLength(1);
+        expect(posts[0]).toMatchObject({
+          mode: "signed_in",
+          surface: "donor_account",
+          lines: [{ missionaryId: world.workers.named, amountCents: 2950 }],
+          coverFees: true,
+          contact: { email },
+          sourceSiteId: world.sites.siteA,
+        });
+      },
+    );
+  });
+
   test("a gift that completed in a closed tab, then this gift again in a new tab: the page says a gift with these details was already received, and Give again makes a second gift under a second key with a second payment", async ({
     page,
   }) => {
@@ -1092,6 +1180,15 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           `/checkout?fund_id=${world.funds.A1}&amount=31`,
         );
         await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+        const shownLogin = (
+          await page
+            .getByText(/^Giving as /)
+            .first()
+            .textContent()
+        )
+          ?.trim()
+          .replace(/^Giving as /, "");
+        expect(shownLogin).toBe(email);
         await waitForChallenge(page);
         await page.getByRole("button", { name: /^Give \$/ }).click();
         await expect(page.getByText(WORDS.received)).toBeVisible();
@@ -1101,6 +1198,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         });
         const log = await stubLog(page);
         expect(log.refused).toEqual([]);
+        expect(log.confirms).toHaveLength(1);
+        expect(
+          log.confirms[0]?.confirmParams?.payment_method_data?.billing_details
+            ?.email,
+        ).toBe(shownLogin);
       },
     );
   });
