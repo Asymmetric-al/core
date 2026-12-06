@@ -17,6 +17,8 @@ import { withPlatformOperation } from "../../shared/with-operation";
 import { EVE_ENGINEERING_FINDING_SEVERITIES } from "../engineering-monitors/types";
 import { loadEveGovernanceSnapshot } from "../governance";
 
+import type { EveNotificationsAnswer } from "./answer";
+
 const mutationSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("channel"),
@@ -57,7 +59,7 @@ export const GET = withPlatformOperation(
       return NextResponse.json({
         ...(await adminView({ supabaseAdmin, tenantId: auth.tenantId })),
         requestId,
-      });
+      } satisfies EveNotificationsAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -111,7 +113,7 @@ export const PATCH = withPlatformOperation(
       return NextResponse.json({
         ...(await adminView({ supabaseAdmin, tenantId: auth.tenantId })),
         requestId,
-      });
+      } satisfies EveNotificationsAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

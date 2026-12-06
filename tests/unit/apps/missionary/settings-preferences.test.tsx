@@ -8,19 +8,6 @@ import SettingsPage from "../../../../apps/missionary/app/settings/page-client";
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: {
-      getUser: vi.fn(async () => ({ data: { user: null } })),
-      onAuthStateChange: vi.fn(() => ({
-        data: { subscription: { unsubscribe() {} } },
-      })),
-      signInWithPassword: vi.fn(),
-      updateUser: vi.fn(),
-      signOut: vi.fn(),
-    },
-  }),
-}));
 
 afterEach(cleanup);
 

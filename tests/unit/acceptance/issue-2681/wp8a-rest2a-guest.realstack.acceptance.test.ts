@@ -25,6 +25,7 @@ import {
   role,
   secondEntityBinding,
   seedTwoTenants,
+  signedInStep,
   storeEvent,
   work,
   type Outcome,
@@ -112,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     describe("the anonymous config read (W8-R18, plan :1125)", () => {
-      it("an admitted host, an active organization, one entity and an active test binding get exactly the connected account (D-18, AL-2681 PR 2b: the home asks as donor_account, now that the read is told which surface asks)", () =>
+      it("an admitted host, an active organization, one entity and an active test binding get exactly the connected account (D-18, AL-2681 PR 2b: the read is told which surface asks; AL-2671 N5 part 2 PR 2: it answers the website surface only, and the home asking as donor_account gets nothing, a signed-in config being read on Core by its designation)", () =>
         inTx(db, async () => {
           const w = await world();
           const rows = await configFor(db, w.hostsA.site, [{ fund: w.A.fund }]);
@@ -124,7 +125,7 @@ describe.skipIf(!ADMIN_URL)(
               [{ fund: w.A.fund }],
               "donor_account",
             ),
-          ).toEqual([{ connected_account_id: w.A.account }]);
+          ).toEqual([]);
           const both = await dualHost(db, w.A, w.hostsA);
           expect(await configFor(db, both, [{ fund: w.A.fund }])).toEqual([
             { connected_account_id: w.A.account },
@@ -238,26 +239,35 @@ describe.skipIf(!ADMIN_URL)(
         }));
     });
 
-    it("R2: after a first signed-in gift the claim finds the giver's donor, not linked; no link and no membership is written", () =>
+    it("R2: after a first signed-in gift on Core the claim finds the giver's donor, not linked; no link is written and no membership beyond the donor assignment it gave with", () =>
       inTx(db, async () => {
         const w = await world();
         const giver = await person(db, w.A, { confirmed: true });
+        await role(db, null);
+        await db.query(
+          "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
+          [giver.user, w.A.tenant],
+        );
         const r = begun(
-          await begin(db, {
-            host: w.hostsA.home,
-            surface: "donor_account",
-            lines: [{ fund: w.A.fund, amount: 3000 }],
-            contact: {
-              email: giver.email,
-              first_name: "Sam",
-              last_name: "Signed",
+          await signedInStep(
+            db,
+            {
+              host: w.hostsA.home,
+              surface: "donor_account",
+              lines: [{ fund: w.A.fund, amount: 3000 }],
+              contact: {
+                email: giver.email,
+                first_name: "Sam",
+                last_name: "Signed",
+              },
+              actor: {
+                user_id: giver.user,
+                email: giver.email,
+                email_confirmed: true,
+              },
             },
-            actor: {
-              user_id: giver.user,
-              email: giver.email,
-              email_confirmed: true,
-            },
-          }),
+            "begin",
+          ),
         );
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
@@ -301,77 +311,41 @@ describe.skipIf(!ADMIN_URL)(
             [giver.user, gift.donor_id, w.A.tenant],
           )
         ).rows[0];
-        expect(writes).toEqual({ links: 0, memberships: 0, profile: null });
+        expect(writes).toEqual({ links: 0, memberships: 1, profile: null });
       }));
 
-    it("R2 in place (row 1): a first signed-in gift on the shared website and home name keeps the Site, and the claim finds the giver's donor, not linked; no link and no membership is written", () =>
+    it("R2 in place (row 1) retires (AL-2671 N5 part 2 PR 2): an actor on the shared website and home name is refused 22023 actor_not_admitted and nothing is written; a signed-in gift is given on Core by its designation (R2 above)", () =>
       inTx(db, async () => {
         const w = await world();
         const both = await dualHost(db, w.A, w.hostsA);
         const giver = await person(db, w.A, { confirmed: true });
-        const r = begun(
-          await begin(db, {
-            host: both,
-            lines: [{ fund: w.A.fund, amount: 3000 }],
-            contact: {
-              email: giver.email,
-              first_name: "Ina",
-              last_name: "Place",
-            },
-            actor: {
-              user_id: giver.user,
-              email: giver.email,
-              email_confirmed: true,
-            },
-          }),
-        );
-        const pi = paymentIntent();
-        const claimed = await claim(db, r.operation_id);
-        await report(db, r.operation_id, claimed.attempt as number, {
-          result: "succeeded",
-          provider_object_id: pi,
-        });
-        const event = await storeEvent(db, w.A, {
-          pi,
-          amount: 3000,
-          metadata: {
-            asym_operation: r.operation_id,
-            asym_intake: r.donation_id,
+        const refused = await begin(db, {
+          host: both,
+          lines: [{ fund: w.A.fund, amount: 3000 }],
+          contact: {
+            email: giver.email,
+            first_name: "Ina",
+            last_name: "Place",
+          },
+          actor: {
+            user_id: giver.user,
+            email: giver.email,
+            email_confirmed: true,
           },
         });
-        expect((await work(db, event.id)).outcome).toBe("applied");
+        expect(
+          refused.ok ? "answered" : `${refused.code} ${refused.message}`,
+        ).toBe("22023 actor_not_admitted");
         await role(db, null);
-        const gift = (
-          await db.query(
-            "SELECT donor_id, site_id, entry_surface FROM public.donations WHERE id = $1",
-            [r.donation_id],
-          )
-        ).rows[0] as {
-          donor_id: string;
-          site_id: string;
-          entry_surface: string;
-        };
-        expect(gift).toMatchObject({
-          site_id: w.hostsA.siteId,
-          entry_surface: "website",
-        });
-        const claimRow = (
-          await db.query("SELECT * FROM private.account_claim_donor($1, $2)", [
-            w.A.tenant,
-            giver.email,
-          ])
-        ).rows;
-        expect(claimRow).toEqual([
-          expect.objectContaining({ donor_id: gift.donor_id, linked: false }),
-        ]);
         const writes = (
           await db.query(
-            `SELECT (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
+            `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $2) AS gifts,
+                    (SELECT count(*)::int FROM public.account_links WHERE user_id = $1) AS links,
                     (SELECT count(*)::int FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2) AS memberships`,
             [giver.user, w.A.tenant],
           )
         ).rows[0];
-        expect(writes).toEqual({ links: 0, memberships: 0 });
+        expect(writes).toEqual({ gifts: 0, links: 0, memberships: 0 });
       }));
 
     it("a guest whose e-mail is known and one whose e-mail is not get the same answer, byte for byte apart from opaque ids, with no Party id or match flag in it; no link or membership is written (ruling of 27 November, section 6) (AL-2681 PR 2b, issue 2857 item 39: the known e-mail's payment is required to apply)", () =>

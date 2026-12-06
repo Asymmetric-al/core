@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { eveRetentionIncompleteRunAnswerSchema } from "../../../../packages/api/src/eve/retention/answer";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -1669,6 +1670,9 @@ describe("Eve retention controls", () => {
         result: { launchManifests: 4, failedSteps: ["notification_records"] },
         requestId: expect.any(String),
       });
+      expect(
+        eveRetentionIncompleteRunAnswerSchema.safeParse(body).success,
+      ).toBe(true);
     } finally {
       unmockRetentionRoute();
     }

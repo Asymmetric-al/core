@@ -67,9 +67,6 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({}),
-}));
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
