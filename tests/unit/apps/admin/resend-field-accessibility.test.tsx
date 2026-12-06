@@ -92,6 +92,40 @@ describe("Resend connected surface", () => {
     warnings: [],
   };
 
+  it.each([
+    ["unparseable", false],
+    ["2026-04-03T02:01:00Z", true],
+  ] as const)(
+    "shows Domain verified only for a readable proof timestamp (%s)",
+    (provedAt, visible) => {
+      const { container } = render(
+        <ResendConnectedView
+          connection={{
+            ...connection,
+            inboundProof: {
+              status: "proved",
+              domain: "mission.example",
+              provedAt,
+            },
+          }}
+          canSendTestEmail={false}
+          onDisconnect={vi.fn()}
+          onOpenTestDialog={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByText(/Replies to mission.example are enabled/),
+      ).toBeTruthy();
+      const time = container.querySelector("time");
+      if (visible) {
+        expect(time?.getAttribute("datetime")).toBe(provedAt);
+        expect(time?.textContent).toMatch(/2026/);
+      } else {
+        expect(time).toBeNull();
+        expect(screen.queryByText(/Domain verified/)).toBeNull();
+      }
+    },
+  );
   it("preserves a session-only sender without offering to replace a saved key", () => {
     render(
       <ResendConnectedView
