@@ -310,6 +310,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
     },
   );
+  it("restores a displaced failure reason when a terminal bounce is reported out of provider order", async () => {
+    const { s, message } = await receipt();
+    await apply(event("email.failed", message, 1, { failure_reason: "quota" }));
+    await apply(event("email.delivered", message, 3));
+    expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+    await apply(event("email.bounced", message, 2));
+    expect(await giftReceipt(db, s.gift)).toMatchObject({
+      receipt_status: "failed",
+      last_error_message: "quota",
+    });
+  });
   it.each(["old-first", "new-first"])(
     "selects the latest provider failure reason in %s order",
     async (order) => {
