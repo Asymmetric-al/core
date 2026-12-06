@@ -76,12 +76,15 @@ import type {
   DeliverabilityWarning,
   DomainAuthentication,
   SenderIdentity,
+  ResendInboundProof,
 } from "@asym/email/types";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 type TestEmailStatus = "idle" | "sending" | "success" | "error";
 
 interface ConnectedConnectionSummary {
+  persisted: boolean;
+  inboundProof?: ResendInboundProof;
   apiKeyHint?: string;
   hasValidationMetadata: boolean;
   sendReady: boolean;
@@ -96,10 +99,12 @@ interface ResendConnectedViewProps {
   canSendTestEmail: boolean;
   connection: ConnectedConnectionSummary;
   onDisconnect: () => Promise<boolean>;
+  onReconnect?: () => void;
   onOpenTestDialog: () => void;
 }
 
 interface ResendDisconnectedViewProps {
+  onCancelReconnect?: () => void;
   connectionError?: string;
   connectionWarnings: DeliverabilityWarning[];
   connectionStatus: ConnectionStatus;
@@ -158,6 +163,8 @@ const WARNING_TITLES: Record<string, string> = {
   DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED: "Sender domain not verified",
   DOMAIN_NOT_VERIFIED: "Domain not verified",
   NO_DOMAINS: "No sending domain",
+  INBOUND_RECOVERY_INCOMPLETE: "Recent replies need another check",
+  INBOUND_RECOVERY_PENDING: "Checking recent replies",
   RESTRICTED_API_KEY: "Limited API key permissions",
   API_KEY_METADATA_UNAVAILABLE: "API key details unavailable",
   DOMAIN_DETAILS_INCOMPLETE: "Domain details incomplete",
@@ -187,6 +194,7 @@ function warningTitle(code: string): string {
 export function ResendConnectedView({
   canSendTestEmail,
   connection,
+  onReconnect,
   onDisconnect,
   onOpenTestDialog,
 }: ResendConnectedViewProps) {
@@ -226,6 +234,11 @@ export function ResendConnectedView({
   const authenticatedDomains = connection.domainAuthentication.filter(
     (domain) => domain.valid,
   ).length;
+  const proofTime =
+    connection.inboundProof?.status === "proved"
+      ? connection.inboundProof.provedAt
+      : null;
+  const proofTimeLabel = formatValidatedAtUtcLabel(proofTime ?? undefined);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
 
   return (
@@ -238,6 +251,24 @@ export function ResendConnectedView({
               <CardDescription>
                 API key: ********{connection.apiKeyHint ?? "----"}
               </CardDescription>
+              {connection.inboundProof?.status === "proved" ? (
+                <CardDescription>
+                  Replies to {connection.inboundProof.domain} are enabled.{" "}
+                  {proofTime && proofTimeLabel && (
+                    <>
+                      Domain verified{" "}
+                      <time dateTime={proofTime}>{proofTimeLabel}</time>.
+                    </>
+                  )}
+                </CardDescription>
+              ) : connection.inboundProof?.status === "unproved" ? (
+                <CardDescription>
+                  Replies to{" "}
+                  {connection.inboundProof.domain ?? "your sender domain"} are
+                  held. Connect again with a key that can list domains to verify
+                  the domain and receive replies.
+                </CardDescription>
+              ) : null}
               {validatedAtLabel && connection.validatedAt ? (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Last verified{" "}
@@ -247,6 +278,11 @@ export function ResendConnectedView({
                 </p>
               ) : null}
             </div>
+            {connection.persisted && onReconnect && (
+              <Button size="sm" variant="outline" onClick={onReconnect}>
+                Reconnect
+              </Button>
+            )}
             <AlertDialog
               open={disconnectOpen}
               onOpenChange={(open) => {
@@ -443,6 +479,7 @@ export function ResendConnectedView({
 }
 
 export function ResendDisconnectedView({
+  onCancelReconnect,
   connectionError,
   connectionWarnings,
   connectionStatus,
@@ -470,11 +507,13 @@ export function ResendDisconnectedView({
           <CardTitle>
             <span className="flex items-center gap-2">
               <Key className="size-5 text-muted-foreground" />
-              Connect Resend
+              {onCancelReconnect ? "Reconnect Resend" : "Connect Resend"}
             </span>
           </CardTitle>
           <CardDescription>
-            Enter your Resend API key and sender defaults to get started.
+            {onCancelReconnect
+              ? "Enter the key for the saved sender. Your current connection stays active until the new key is verified."
+              : "Enter your Resend API key and sender defaults to get started."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -494,7 +533,10 @@ export function ResendDisconnectedView({
                     Resend API Keys
                   </a>
                 </li>
-                <li>Create a new key with sending access.</li>
+                <li>
+                  Use a sending key for outbound email, or a full-access key to
+                  verify the domain and recover recent replies.
+                </li>
                 <li>Copy the generated key (starts with re_).</li>
               </ol>
             </AlertDescription>
@@ -628,6 +670,16 @@ export function ResendDisconnectedView({
             Create Resend account{" "}
             <span className="sr-only">(opens in a new tab)</span>
           </ButtonLink>
+          {onCancelReconnect && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={connectionStatus === "connecting"}
+              onClick={onCancelReconnect}
+            >
+              Cancel
+            </Button>
+          )}
           <form.Subscribe
             selector={(state) => ({
               canSubmit: state.canSubmit,
@@ -645,12 +697,14 @@ export function ResendDisconnectedView({
                   type="button"
                 >
                   <span id={`${pendingActionLabelId}-8`} className="sr-only">
-                    {isSubmitting ? "Connecting…" : "Connect Resend"}
+                    {isSubmitting
+                      ? "Connecting and checking recent replies…"
+                      : "Connect Resend"}
                   </span>
                   {isSubmitting ? (
                     <>
                       <Loader2 className="mr-2 size-4 animate-spin" />
-                      Connecting…
+                      Connecting and checking recent replies…
                     </>
                   ) : (
                     "Connect Resend"

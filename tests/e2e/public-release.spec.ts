@@ -31,6 +31,7 @@ import {
   type ReleaseWorld,
 } from "./helpers/public-release";
 
+const RESTRICTION_BOUND_MS = 2_000;
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 
 let db: pg.Client;
@@ -349,6 +350,21 @@ test("transport URLs keep the published index prefix and encoded suffixes are re
   }
 });
 
+test("the canonical index serves home and encoded forms are refused before admission", async () => {
+  for (const path of ["/index", "/index.rsc"]) {
+    const answer = await rawGet(world.host, path);
+    expect(answer.status, path).toBe(200);
+    expect(answer.body, path).toContain(WORDS.homeHeadline);
+  }
+  const before = await databaseReads(db);
+  for (const path of ["/%69ndex", "/%69ndex.rsc"]) {
+    const answer = await rawGet(world.host, path);
+    expect(answer.status, path).toBe(404);
+    expect(answer.body, path).toHaveLength(0);
+  }
+  expect(await databaseReads(db)).toEqual(before);
+});
+
 test("a release read that finds no row runs the real cacheLife of a miss and shows not found, and keeps nothing: the next request after the row is back is served", async ({
   page,
 }) => {
@@ -404,7 +420,7 @@ test("a withdrawn page answers 404 on the next request, its body still cached", 
   expect((await page.goto(at(path)))?.status()).toBe(404);
 });
 
-test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads with its time recorded, and the restricted worker's page answers 404 on the next request`, async ({
+test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads within ${RESTRICTION_BOUND_MS} ms, and the restricted worker's page answers 404 on the next request`, async ({
   page,
 }) => {
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(200);
@@ -417,5 +433,6 @@ test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads 
     type: "restriction",
     description: `${heads} live heads re-screened in ${Math.round(elapsed)} ms`,
   });
+  expect(elapsed).toBeLessThanOrEqual(RESTRICTION_BOUND_MS);
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
 });

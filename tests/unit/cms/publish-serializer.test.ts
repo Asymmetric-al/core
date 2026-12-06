@@ -48,6 +48,7 @@ describe("AL-2680 publish serializer", () => {
       "missionaries",
       "give/monthly",
       "admin",
+      "index",
       "checkout",
       "web-studio",
       "api",
