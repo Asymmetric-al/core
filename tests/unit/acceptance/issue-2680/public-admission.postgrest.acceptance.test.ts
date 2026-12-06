@@ -1,5 +1,3 @@
-import { spawnSync } from "node:child_process";
-
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   anon,
   database,
+  publishable,
   required,
   url,
 } from "../issue-2678/identity-keys.postgrest-fixture";
@@ -17,16 +16,6 @@ import {
 } from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
-
-function stackPublishableKey() {
-  const status = spawnSync(
-    process.execPath,
-    ["scripts/supabase-cli.mjs", "status", "-o", "env"],
-    { encoding: "utf8" },
-  );
-  if (status.status !== 0) return undefined;
-  return /^PUBLISHABLE_KEY="?([^"\r\n]+?)"?$/m.exec(status.stdout)?.[1];
-}
 
 const CLEANUP = [
   "site_release_heads",
@@ -45,7 +34,6 @@ describe.skipIf(!required && !(url && anon && database))(
   () => {
     const id = admissionIds();
     const tenants = [id.TA, id.TS, id.TB];
-    const publishable = url && anon ? stackPublishableKey() : undefined;
     let db: pg.Client | undefined;
     let seeded: Seeded;
 

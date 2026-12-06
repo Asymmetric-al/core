@@ -355,7 +355,10 @@ export function inspectCoreAddressCandidate(
   collectPathSegmentRefsWithPrefixes(segments, workerIds, fundIds);
   return {
     host,
-    internalPagePaths: extractInternalPagePaths(segments),
+    internalPagePaths:
+      parsed.pathname === "/index" || parsed.pathname === "/index/"
+        ? ["/"]
+        : extractInternalPagePaths(segments),
     workerIds: [...workerIds].sort(),
     fundIds: [...fundIds].sort(),
     unreadable: false,
