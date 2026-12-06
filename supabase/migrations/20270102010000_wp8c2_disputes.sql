@@ -709,12 +709,13 @@ BEGIN
       FROM public.mission_control_tasks t
       JOIN public.mission_control_task_links l ON l.tenant_id=t.tenant_id AND l.task_id=t.id AND l.record_type='stripe_connect_event'
       JOIN public.stripe_connect_events prior ON prior.tenant_id=t.tenant_id AND prior.id::text=l.record_id
-     WHERE t.tenant_id=p_tenant_id AND t.status IN ('open','in_progress') AND t.issue_type IN ('payment_dispute','payment_event_deferred')
+     WHERE t.tenant_id=p_tenant_id AND t.status IN ('open','in_progress') AND t.issue_type IN ('payment_dispute','payment_event_deferred','payment_refund_review')
        AND prior.event_type LIKE 'charge.dispute.%' AND prior.provider_account_id=v_event.provider_account_id AND prior.livemode=v_event.livemode
        AND prior.raw_payload#>>'{data,object,id}'=v_event.raw_payload#>>'{data,object,id}'
        AND prior.raw_payload#>>'{data,object,payment_intent}' IS NOT DISTINCT FROM v_pi
      ORDER BY t.created_at,t.id LIMIT 1;
-  ELSIF v_intake IS NOT NULL THEN
+  END IF;
+  IF v_task IS NULL AND v_intake IS NOT NULL THEN
     SELECT l.task_id
       INTO v_task
       FROM public.mission_control_task_links AS l
@@ -724,9 +725,22 @@ BEGIN
        AND l.record_type = 'donation'
        AND l.record_id = v_intake::TEXT
        AND t.status IN ('open','in_progress')
-       AND (t.issue_type='payment_event_deferred' OR (t.issue_type='payment_refund_review' AND v_event.event_type NOT LIKE 'charge.dispute.%'))
-     ORDER BY t.created_at, t.id
+       AND (t.issue_type IN ('payment_event_deferred','payment_refund_review') OR (v_event.event_type NOT LIKE 'charge.dispute.%'
+              AND t.issue_type='payment_dispute'))
+       -- A refund-only task can take the first dispute for this gift. Another
+       -- dispute identity needs its own task; an exact match was tried above.
+       AND (v_event.event_type NOT LIKE 'charge.dispute.%' OR NOT EXISTS (
+         SELECT 1 FROM public.mission_control_task_links prior_link JOIN public.stripe_connect_events prior
+          ON prior.tenant_id=prior_link.tenant_id AND prior.id::text=prior_link.record_id
+         WHERE prior_link.tenant_id=t.tenant_id AND prior_link.task_id=t.id
+          AND prior_link.record_type='stripe_connect_event' AND prior.event_type LIKE 'charge.dispute.%'))
+     ORDER BY (t.issue_type='payment_dispute'),t.created_at,t.id
      LIMIT 1;
+  END IF;
+
+  IF v_task IS NOT NULL AND v_event.event_type NOT LIKE 'charge.dispute.%' THEN
+    UPDATE public.mission_control_tasks t SET issue_type='payment_event_deferred'
+     WHERE t.tenant_id=p_tenant_id AND t.id=v_task AND t.issue_type='payment_dispute';
   END IF;
 
   IF v_task IS NULL THEN
@@ -922,6 +936,15 @@ BEGIN
      AND t.issue_type='payment_event_deferred' AND NOT EXISTS(
        SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id
        WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.event_type NOT LIKE 'charge.dispute.%');
+   -- Release the posting barrier on a shared task only when its other evidence
+   -- has settled. Open disputes still reserve their own amount on the intake.
+   UPDATE public.mission_control_tasks t SET issue_type='payment_refund_review'
+    WHERE t.tenant_id=p_tenant_id AND t.id=task AND t.issue_type='payment_event_deferred'
+      AND NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s
+        ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id
+        WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.processing_status='deferred')
+      AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
+        WHERE f.tenant_id=p_tenant_id AND f.donation_id=intake.id AND (f.state='pending' OR (f.state='failed' AND gift IS NULL)));
    UPDATE public.mission_control_tasks t SET description=pg_catalog.format(
      'Payment dispute %s. Disputed amount %s minor units (%s). Reserved %s minor units.',
      c.status,pg_catalog.to_char(c.amount_cents,'FM999,999,999,999,990'),pg_catalog.upper(c.currency),
