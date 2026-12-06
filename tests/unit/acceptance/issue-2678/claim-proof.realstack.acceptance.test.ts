@@ -237,6 +237,37 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it.each(["giver", "staff"] as const)(
+        "moving a donor to another organization clears %s proof and advances the revision once",
+        (source) =>
+          savepoint(async () => {
+            const email = mail("transfer");
+            await giverDonor("transferDonor", "TA", email);
+            if (source === "staff") await staffProves("transferDonor", "TA");
+            expect(await proof("transferDonor")).toEqual({
+              source,
+              revision: 1,
+            });
+
+            const moved = await db.query(
+              `update public.donors
+                  set tenant_id = $2,
+                      party_id = public.donor_party_for_insert($2, null, 'Moved donor', $3)
+                where id = $1 returning id`,
+              [id.transferDonor, id.TB, email],
+            );
+            expect(moved.rows).toEqual([{ id: id.transferDonor }]);
+            const provenance = await db.query(
+              `select tenant_id, email_source, email_revision::int as revision
+                 from ${PROVENANCE} where donor_id = $1`,
+              [id.transferDonor],
+            );
+            expect(provenance.rows).toEqual([
+              { tenant_id: id.TB, email_source: "unproven", revision: 2 },
+            ]);
+          }),
+      );
+
       it("any other write starts a donor unproven at revision 1 in the private table, and deleting the donor removes its row", () =>
         savepoint(async () => {
           await staffEntered("dP1", "TA", mail("P1"));
