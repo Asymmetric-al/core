@@ -10,11 +10,19 @@ import {
 } from "@asym/api/admin/moderation-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 
+import type { ReadResult } from "@/features/mission-control/use-reread-after-unknown";
 import type {
   ModerationPostsAnswer,
+  ProfileRevisionsAnswer,
+  PublicationPoliciesAnswer,
   moderationAuthorSchema,
   moderationCommentSchema,
   moderationPostSchema,
@@ -55,9 +63,13 @@ function getAnswer<Schema extends z.ZodType>(
   );
 }
 
-export function useModerationFeed() {
+export function useModerationScope() {
   const { tenant, user, role } = useMC();
-  const identity = [tenant?.id, user?.id, user?.role, role];
+  return ["moderation", tenant?.id, user?.id, user?.role, role] as const;
+}
+
+export function useModerationFeed() {
+  const scope = useModerationScope();
   const options = {
     // The endpoint resolves tenant and permissions from the session cookie.
     // Shell identity only partitions the cache; it is not a read prerequisite.
@@ -68,7 +80,7 @@ export function useModerationFeed() {
   } as const;
   const posts = useQuery({
     ...options,
-    queryKey: ["moderation", ...identity, "posts"],
+    queryKey: [...scope, "posts"],
     queryFn: ({ signal }) =>
       getAnswer(
         "/api/admin/posts?limit=100",
@@ -78,7 +90,7 @@ export function useModerationFeed() {
   });
   const review = useQuery({
     ...options,
-    queryKey: ["moderation", ...identity, "review"],
+    queryKey: [...scope, "review"],
     queryFn: ({ signal }) =>
       getAnswer(
         "/api/admin/posts?reviewState=submitted&status=published&limit=100",
@@ -88,7 +100,7 @@ export function useModerationFeed() {
   });
   const comments = useQuery({
     ...options,
-    queryKey: ["moderation", ...identity, "comments"],
+    queryKey: [...scope, "comments"],
     queryFn: ({ signal }) =>
       getAnswer(
         "/api/admin/comments?limit=20",
@@ -98,7 +110,7 @@ export function useModerationFeed() {
   });
   const policies = useQuery({
     ...options,
-    queryKey: ["moderation", ...identity, "policies"],
+    queryKey: [...scope, "policies"],
     queryFn: ({ signal }) =>
       getAnswer(
         "/api/admin/publication-policies",
@@ -112,18 +124,11 @@ export function useModerationFeed() {
 export type ModerationProfile = z.infer<typeof moderationProfileSchema>;
 export type ModerationProfileWorker = NonNullable<ModerationProfile["worker"]>;
 
-export function useProfileReviews(offset: number) {
-  const { tenant, user, role } = useMC();
-  return useQuery({
-    queryKey: [
-      "moderation",
-      tenant?.id,
-      user?.id,
-      user?.role,
-      role,
-      "profiles",
-      offset,
-    ],
+type ModerationScope = ReturnType<typeof useModerationScope>;
+
+function profileReviews(scope: ModerationScope, offset: number) {
+  return queryOptions({
+    queryKey: [...scope, "profiles", offset],
     retry: false,
     gcTime: 0,
     queryFn: ({ signal }) =>
@@ -135,6 +140,84 @@ export function useProfileReviews(offset: number) {
   });
 }
 
+export function useProfileReviews(offset: number) {
+  return useQuery(profileReviews(useModerationScope(), offset));
+}
+
+export type ModerationRead = {
+  posts: ModerationPost[];
+  profiles: ModerationProfile[];
+  policies: PublicationPolicy[] | null;
+};
+
+type Shows = (read: ModerationRead | undefined) => boolean;
+
+export const decisionKey = {
+  post: (id: string) => `post:${id}`,
+  profile: (id: string) => `profile:${id}`,
+  policy: (ministryAssignmentId: string, path: PublicationPolicy["path"]) =>
+    `policy:${ministryAssignmentId}:${path}`,
+};
+
+export async function readModeration(
+  queryClient: QueryClient,
+  scope: ModerationScope,
+): Promise<ReadResult<ModerationRead>> {
+  const cache = queryClient.getQueryCache();
+  const before = new Map(
+    cache
+      .findAll({ queryKey: scope })
+      .map((query) => [query, query.state.dataUpdateCount]),
+  );
+  await queryClient.refetchQueries({ queryKey: scope, type: "active" });
+  for (
+    let fetching = cache.findAll({ queryKey: scope, fetchStatus: "fetching" });
+    fetching.length > 0;
+    fetching = cache.findAll({ queryKey: scope, fetchStatus: "fetching" })
+  )
+    await Promise.all(
+      fetching.map((query) => query.fetch().catch(() => undefined)),
+    );
+  const read: ModerationRead = { posts: [], profiles: [], policies: null };
+  let answered = false;
+  for (const query of cache.findAll({ queryKey: scope })) {
+    if (
+      query.state.status !== "success" ||
+      query.state.dataUpdateCount <= (before.get(query) ?? 0)
+    )
+      continue;
+    answered = true;
+    const kind = query.queryKey[scope.length];
+    if (kind === "posts" || kind === "review")
+      read.posts.push(
+        ...(queryClient.getQueryData<ModerationPostsAnswer>(query.queryKey)
+          ?.posts ?? []),
+      );
+    else if (kind === "profiles")
+      read.profiles.push(
+        ...(queryClient.getQueryData<ProfileRevisionsAnswer>(query.queryKey)
+          ?.revisions ?? []),
+      );
+    else if (kind === "policies")
+      read.policies =
+        queryClient.getQueryData<PublicationPoliciesAnswer>(query.queryKey)
+          ?.policies ?? null;
+  }
+  if (
+    cache.findAll({ queryKey: [...scope, "profiles"], type: "active" })
+      .length === 0
+  ) {
+    const first = await queryClient
+      .fetchQuery(profileReviews(scope, 0))
+      .catch(() => null);
+    if (first) {
+      answered = true;
+      read.profiles.push(...first.revisions);
+    }
+  }
+  return { isSuccess: answered, data: read };
+}
+
 export function authorName(author: ModerationAuthor | null) {
   return (
     author?.full_name?.trim() ||
@@ -144,13 +227,15 @@ export function authorName(author: ModerationAuthor | null) {
 }
 
 export const ModerationNotice = createContext<{
-  announce: (key: string, notice: string) => void;
+  unconfirmed: (key: string, notice: string, shows: Shows) => void;
   settle: (key: string) => void;
+  held: (key: string) => boolean;
   dialogVisibility: (id: string, visible: boolean) => void;
   begin: (key: string) => { latest: () => boolean; report: () => boolean };
 }>({
-  announce: () => undefined,
+  unconfirmed: () => undefined,
   settle: () => undefined,
+  held: () => false,
   dialogVisibility: () => undefined,
   begin: () => ({ latest: () => true, report: () => true }),
 });
@@ -219,7 +304,7 @@ export function useModerationActions() {
     decision: "approve" | "reject" | "withdraw",
     reason?: string,
   ): Promise<Sent> => {
-    const key = `post:${post.id}`;
+    const key = decisionKey.post(post.id);
     const request = notices.begin(key);
     const sent = await sendJson(
       `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
@@ -234,9 +319,10 @@ export function useModerationActions() {
       "Nothing was changed. Reload the update and try again.",
     );
     if (sent.unknown && request.report())
-      notices.announce(
+      notices.unconfirmed(
         key,
         `Couldn’t confirm whether your decision on “${post.name}” went through. Check the update before you try again.`,
+        (read) => read?.posts.some((shown) => shown.id === post.id) ?? false,
       );
     else if (
       sent.status !== null &&
@@ -250,6 +336,12 @@ export function useModerationActions() {
       : { status: null, error: null, unknown: false };
   };
   return {
+    held: {
+      post: (id: string) => notices.held(decisionKey.post(id)),
+      profile: (id: string) => notices.held(decisionKey.profile(id)),
+      policy: (ministryAssignmentId: string, path: PublicationPolicy["path"]) =>
+        notices.held(decisionKey.policy(ministryAssignmentId, path)),
+    },
     review: async (
       post: ReviewTarget,
       decision: "approve" | "withdraw",
@@ -271,7 +363,7 @@ export function useModerationActions() {
       decision: "approve" | "reject" | "withdraw",
       reason?: string,
     ) => {
-      const key = `profile:${revision.id}`;
+      const key = decisionKey.profile(revision.id);
       const request = notices.begin(key);
       const result = await sendJson(
         "/api/admin/profile-revisions",
@@ -280,9 +372,11 @@ export function useModerationActions() {
         "The profile decision failed.",
       );
       if (result.unknown && request.report())
-        notices.announce(
+        notices.unconfirmed(
           key,
           `Couldn’t confirm your decision on ${revision.worker?.display_name?.trim() || revision.display_name || "this profile"}. Check its status before trying again.`,
+          (read) =>
+            read?.profiles.some((shown) => shown.id === revision.id) ?? false,
         );
       else if (
         result.status !== null &&
@@ -302,7 +396,7 @@ export function useModerationActions() {
       },
       author: string,
     ) => {
-      const key = `policy:${policy.ministryAssignmentId}:${policy.path}`;
+      const key = decisionKey.policy(policy.ministryAssignmentId, policy.path);
       const request = notices.begin(key);
       const sent = await sendJson(
         "/api/admin/publication-policies",
@@ -311,9 +405,10 @@ export function useModerationActions() {
         "Nothing was changed. Reload the policy and try again.",
       );
       if (sent.unknown && request.report())
-        notices.announce(
+        notices.unconfirmed(
           key,
           `Couldn’t confirm whether your change to ${author}’s publication policy went through. Check the policy before you try again.`,
+          (read) => Boolean(read?.policies),
         );
       else if (sent.status !== null && sent.status < 300 && request.report())
         notices.settle(key);
