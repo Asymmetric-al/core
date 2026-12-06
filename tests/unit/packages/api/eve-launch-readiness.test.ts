@@ -352,6 +352,56 @@ describe("Eve final launch readiness", () => {
     );
   });
 
+  it("loads the view when an older stored manifest carries a token in a runbook path, withholding that path", async () => {
+    const token = ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(
+      ".",
+    );
+    const row = (id: string, document: EveLaunchManifestDocument) => ({
+      audit_id: "43700000-0000-4000-8000-000000000010",
+      content_hash: "f".repeat(64),
+      created_at: "2026-07-18T10:30:00.000Z",
+      created_by_profile_id: "43700000-0000-4000-8000-000000000002",
+      document,
+      evaluation: {
+        blockers: [],
+        evaluatedAt: "2026-07-18T10:30:00.000Z",
+        evidenceCount: 0,
+        ready: false,
+      },
+      id,
+      status: "not_ready",
+      tenant_id: "43700000-0000-4000-8000-000000000001",
+    });
+    const legacy = validManifest();
+    legacy.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${token}`;
+    const valid = validManifest();
+
+    const view = await loadEveLaunchAdminView({
+      profileId: "43700000-0000-4000-8000-000000000002",
+      supabaseAdmin: launchAdminSupabase({
+        manifestRows: [
+          row("43700000-0000-4000-8000-000000000006", legacy),
+          row("43700000-0000-4000-8000-000000000007", valid),
+        ],
+      }),
+      tenantId: "43700000-0000-4000-8000-000000000001",
+    });
+
+    expect(view.manifests.map((manifest) => manifest.id)).toEqual([
+      "43700000-0000-4000-8000-000000000006",
+      "43700000-0000-4000-8000-000000000007",
+    ]);
+    expect(view.manifests[1]?.document).toEqual(valid);
+    expect(view.manifests[0]?.document.runbooks.slice(1)).toEqual(
+      legacy.runbooks.slice(1),
+    );
+    expect(JSON.stringify(view)).not.toContain(token);
+    expect(
+      eveLaunchManifestDocumentSchema.safeParse(view.manifests[0]?.document)
+        .success,
+    ).toBe(true);
+  });
+
   it("allows safe control descriptions but rejects embedded credential values", () => {
     const safeDocument = validManifest();
     safeDocument.composition[0]!.evidence.summary =
