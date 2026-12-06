@@ -247,11 +247,16 @@ describe.skipIf(!ADMIN_URL)(
               [[a.tenant, b.tenant]],
             )
           ).rows[0];
-        const before = await state();
-        expect(before.bound).toBeNull();
-        await expect(invoke(true)).rejects.toMatchObject(denied);
-        await expect(invoke(false)).rejects.toMatchObject(denied);
-        expect(await state()).toEqual(before);
+        const assertRefusals = async (bound: string | null) => {
+          const before = await state();
+          expect(before.bound).toBe(bound);
+          await expect(invoke(true)).rejects.toMatchObject(denied);
+          await expect(invoke(false)).rejects.toMatchObject(denied);
+          expect(await state()).toEqual(before);
+        };
+        await assertRefusals(null);
+        expect((await open(a)).created).toBe(true);
+        await assertRefusals(a.tenant);
       },
     );
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
