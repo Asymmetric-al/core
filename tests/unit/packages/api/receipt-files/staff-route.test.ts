@@ -409,6 +409,39 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     }
   });
 
+  it("pins the route's reach: four tables, the gift-files bucket, no function and no write", async () => {
+    const { GET_RECEIPT_FILE_PDF } = await routes();
+    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+    const client = fakeClient({
+      tables: baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+      ]),
+      objects: { [key]: PDF_BYTES },
+    });
+    const response = await call(GET_RECEIPT_FILE_PDF, {
+      client,
+      contributionId: DONATION,
+    });
+    expect(response.status).toBe(200);
+    expect([...new Set(client.reads.map((read) => read.table))].sort()).toEqual(
+      [
+        "contribution_receipt_delivery_policies",
+        "gift_receipt_facts",
+        "gift_receipt_files",
+        "posted_gifts",
+      ],
+    );
+    expect(client.downloads).toEqual([key]);
+    const source = readFileSync(
+      new URL(
+        "../../../../../packages/api/src/receipt-files/staff-route.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
+  });
+
   it("takes the organization from the session, never from the request", () => {
     const source = readFileSync(
       new URL(

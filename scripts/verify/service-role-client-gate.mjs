@@ -150,6 +150,7 @@ packages/api/src/posts/post.ts admin_client 1
 packages/api/src/posts/reaction-route-handlers.ts admin_client 1
 packages/api/src/profile/index.ts admin_client 2
 packages/api/src/reads/dashboard-stats.ts admin_client 1
+packages/api/src/receipt-files/staff-route.ts operation_admin_context 2
 packages/api/src/shared/with-operation.ts admin_client 1
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1
