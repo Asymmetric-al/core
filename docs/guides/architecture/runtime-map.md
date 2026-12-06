@@ -330,6 +330,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/webhooks/stripe-connect`                                 | Node.js (no `runtime` segment export) | Connected-accounts Stripe webhook (`W8-R10`), admin client              |
 | admin      | `/api/webhooks/stripe-payment-events`                          | Node.js (no `runtime` segment export) | Connected accounts payment events (`W8-R39`), admin client              |
 | donor      | `/api/[...slug]`                                               | Node.js (no `runtime` segment export) | Reserved-address miss: `404`, `no-store`, reads nothing                 |
+| donor      | `/api/account/claim`                                           | Node.js (no `runtime` segment export) | Requests a mailed giving-history link for the login and its entry Site  |
 | donor      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | donor      | `/api/auth/cleanup-demo-users`                                 | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |

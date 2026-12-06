@@ -1607,7 +1607,9 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await replay.close();
       await page.goto(`${core()}/auth/claim`);
       await expect(
-        page.getByText("Your giving history is already on your account."),
+        page.getByRole("paragraph").filter({
+          hasText: "Your giving history is already on your account.",
+        }),
       ).toBeVisible();
 
       const elsewhere = await browser.newContext();
@@ -1617,11 +1619,18 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         await expect(
           signedOut.getByRole("link", { name: "Sign in" }),
         ).toHaveAttribute("href", "/login?next=%2Fauth%2Fclaim");
-        const refused = await signedOut.request.post(
-          `${core()}/api/account/claim`,
-          { headers: { "content-type": "application/json" }, data: "{}" },
-        );
-        expect(refused.status()).toBe(401);
+        const refused = await signedOut.evaluate(async () => {
+          const response = await fetch("/api/account/claim", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          return {
+            status: response.status,
+            code: (await response.json()).code,
+          };
+        });
+        expect(refused).toEqual({ status: 401, code: "CLAIM_SIGN_IN" });
       } finally {
         await elsewhere.close();
       }
