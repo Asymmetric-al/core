@@ -660,7 +660,7 @@ function GiveForm(props: {
             return;
           }
           if (refusal) {
-            forgetPayment(tab);
+            if (refusal.status < 500) forgetPayment(tab);
             pageGifts.release(key);
             setOutcome({
               key,
@@ -1162,7 +1162,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         ) {
           setConfig({
             state: "unavailable",
-            failed: unreached(response.status, raw),
+            failed: response.status >= 500,
           });
           return;
         }
@@ -1295,13 +1295,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       Give signed in
     </span>
   ) : null;
-  const unavailableWords = otherPaymentUnknown
-    ? CHECKOUT_WORDS.unavailableUnconfirmed
-    : held
-      ? held.cancelled
-        ? CHECKOUT_WORDS.paymentCancelledUnavailable
-        : held.notice.text
-      : CHECKOUT_WORDS.unavailable;
+  const unavailableWords =
+    otherPaymentUnknown || (holdsPayment && heldGate === "keep")
+      ? CHECKOUT_WORDS.unavailableUnconfirmed
+      : held
+        ? held.cancelled
+          ? CHECKOUT_WORDS.paymentCancelledUnavailable
+          : held.notice.text
+        : CHECKOUT_WORDS.unavailable;
   const startAgain = () => {
     forgetPayment(safeStorage("session"));
     if (held?.key) void forgetGiftKey(safeStorage("local"), held.key);
