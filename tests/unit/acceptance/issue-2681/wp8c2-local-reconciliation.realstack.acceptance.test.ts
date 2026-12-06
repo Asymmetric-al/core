@@ -277,17 +277,124 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("allows only the authenticated API role to enter the staff reader", async () => {
-      const grants = await db.query(
-        `SELECT has_function_privilege('authenticated', oid, 'execute') AS staff,
-              has_function_privilege('anon', oid, 'execute') AS anon,
-              has_function_privilege('service_role', oid, 'execute') AS service
-         FROM pg_proc WHERE oid=to_regprocedure('public.run_local_giving_reconciliation(uuid)')`,
-      );
-      expect(grants.rows).toEqual([
-        { staff: true, anon: false, service: false },
-      ]);
-    });
+    it.each([
+      "public.run_local_giving_reconciliation(uuid)",
+      "tenant_guard.run_local_giving_reconciliation(uuid,uuid)",
+    ])(
+      "allows only authenticated API callers to execute %s",
+      async (signature) => {
+        const grants = await db.query(
+          `SELECT has_function_privilege('authenticated',$1,'execute') AS staff,
+        has_function_privilege('anon',$1,'execute') AS anon,
+        has_function_privilege('service_role',$1,'execute') AS service`,
+          [signature],
+        );
+        expect(grants.rows).toEqual([
+          { staff: true, anon: false, service: false },
+        ]);
+      },
+    );
+
+    it("binds the answer and cursor to the selected assignment of a dual member", () =>
+      inTx(db, async () => {
+        const { rows } = await db.query(
+          `INSERT INTO authz.memberships (user_id,tenant_id,role,staff_role,is_active)
+        VALUES ($1,$2,'staff','finance',true) RETURNING id`,
+          [finance.user, fx.B.tenant],
+        );
+        const alsoB = {
+          user: finance.user,
+          tenant: fx.B.tenant,
+          assignment: rows[0]!.id,
+        };
+        expect(
+          (await asCaller(db, alsoB, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({
+          checkedCounts: { intakes: 1, paid: 1 },
+          findings: [{ donationId: foreignId, reason: "paid_not_staged" }],
+        });
+        expect(
+          (await asCaller(db, finance, readPage, [localIds[49]])).rows[0]?.page,
+        ).toMatchObject({
+          checkedCounts: { intakes: 2, paid: 1 },
+          findings: [{ donationId: localIds[51], reason: "paid_not_staged" }],
+        });
+        const absent = await asCaller(db, finance, readPage, [randomUUID()]);
+        expect(absent.code).toBe("P0002");
+        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
+          absent,
+        );
+        for (const cursor of [foreignId, randomUUID()]) {
+          const denied = await asCaller(
+            db,
+            finance,
+            "SELECT tenant_guard.run_local_giving_reconciliation($1,$2)",
+            [fx.B.tenant, cursor],
+          );
+          expect(denied).toMatchObject({ ok: false, code: "42501", rows: [] });
+        }
+      }));
+
+    it.each([
+      "posted_stage_without_posted_gift",
+      "posted_gift_stage_mismatch",
+    ] as const)(
+      "reports a historical stage inconsistency: %s",
+      async (reason) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const caller = await staff(db, A, "finance");
+          const intake = await giftIntake(db, A);
+          await pay(db, intake);
+          const stage = await giftOf(db, intake.donationId);
+          expect(stage?.id).toBeDefined();
+          if (reason === "posted_gift_stage_mismatch") {
+            const revision = await db.query(
+              "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
+              [stage!.id],
+            );
+            const posted = await asCaller(
+              db,
+              caller,
+              "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
+              [
+                A.tenant,
+                stage!.id,
+                revision.rows[0]!.updated_at,
+                randomUUID(),
+                "Verified payment",
+              ],
+            );
+            expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
+          }
+          // The current write guard prevents this historical inconsistency. Seed only
+          // the stage in this rolled-back fixture and restore triggers before reading.
+          await db.query("SET LOCAL session_replication_role = replica");
+          const changed = await db.query(
+            "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
+            [
+              stage!.id,
+              reason === "posted_stage_without_posted_gift"
+                ? "posted"
+                : "needs_review",
+            ],
+          );
+          await db.query("SET LOCAL session_replication_role = origin");
+          expect(changed.rowCount).toBe(1);
+          expect(
+            (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+          ).toMatchObject({
+            status: "failed",
+            findings: [{ donationId: intake.donationId, reason }],
+            checkedCounts: {
+              intakes: 1,
+              paid: 1,
+              staged: 1,
+              posted: reason === "posted_gift_stage_mismatch" ? 1 : 0,
+            },
+          });
+        }),
+    );
 
     it("refuses the missing capability and treats a foreign cursor as an absent one", async () => {
       await inTx(db, async () => {
@@ -295,6 +402,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(own.rows[0]?.page).toMatchObject({
           findings: [{ donationId: foreignId, reason: "paid_not_staged" }],
         });
+        const direct = await asCaller(
+          db,
+          finance,
+          "SELECT tenant_guard.run_local_giving_reconciliation($1,$2)",
+          [fx.B.tenant, foreignId],
+        );
+        expect(direct).toMatchObject({ ok: false, code: "42501", rows: [] });
         const missing = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(missing.code).toBe("P0002");
         expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
