@@ -210,6 +210,46 @@ describe("dispatch recovery scan (#289)", () => {
     );
   });
 
+  it("counts a throwing due request and continues to later requests and the inbox", async () => {
+    const first = recoverableRow();
+    const second = recoverableRow({
+      id: TENANT_B,
+      tenant_id: TENANT_B,
+      subject_id: "outbox-2",
+    });
+    const mock = createScanClientMock({
+      rows: [first, second],
+      acquireResults: [],
+    });
+    mock.rpc.mockRejectedValueOnce(new Error("claim unavailable"));
+    const dispatcher = vi
+      .fn()
+      .mockResolvedValue({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const summary = await runDispatchRecoveryScan({
+        client: mock.client,
+        dispatcher,
+      });
+      expect(summary).toMatchObject({ scanned: 2, dispatched: 1, failed: 1 });
+      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          envelope: expect.objectContaining({ dispatchRequestId: second.id }),
+        }),
+      );
+      expect(mock.from).toHaveBeenCalledWith("email_inbound_messages");
+      expect(log).toHaveBeenCalledWith("[workflows] recovery_request_failed", {
+        requestId: first.id,
+      });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],
