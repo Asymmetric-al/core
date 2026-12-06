@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
@@ -12,6 +13,8 @@ export const POST = withOperation(
         { p_after: after },
       );
       if (error) {
+        const staffRefusal = databaseStaffRefusal(error);
+        if (staffRefusal) return staffRefusal;
         if (error.code === "22P02")
           throw new ApiHttpError(400, "Invalid reconciliation cursor.");
         if (error.code === "P0002")
