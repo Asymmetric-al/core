@@ -161,6 +161,7 @@ describe("Eve governance admin route", () => {
     expect(requireRoleMock.mock.calls[0]).toHaveLength(1);
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
       supabaseAdmin: { from: expect.any(Function) },
+      tenantId: "tenant_1",
     });
     expect(loadRecentEveAuditEventsMock).toHaveBeenCalledWith({
       auth: expect.objectContaining({
@@ -354,6 +355,10 @@ describe("Eve governance admin route", () => {
     const response = await POST(createRequest("POST"));
 
     expect(response.status).toBe(201);
+    expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
+      supabaseAdmin: { from: expect.any(Function) },
+      tenantId: "tenant_1",
+    });
     expect(createAdminEveAuditIdentityMock).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "profile_1" }),
     );
@@ -387,6 +392,10 @@ describe("Eve governance admin route", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
+      supabaseAdmin: { from: expect.any(Function) },
+      tenantId: "tenant_1",
+    });
     expect(createAdminEveAuditIdentityMock).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "profile_1" }),
       { platformOperator: true },

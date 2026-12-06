@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COMMITTED, downSql, SUFFIX } from "./assignment-keys.helpers";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
@@ -28,11 +29,12 @@ describe.skipIf(!ADMIN_URL)(
     let url = "";
     let created = false;
     let file = "";
-    const psql = (target: string) =>
-      spawnSync(
+    const psql = (target: string) => {
+      const { connection, env } = psqlConnection(url);
+      return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
-          url,
+          connection,
           "-X",
           "-q",
           "-v",
@@ -43,8 +45,9 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", timeout: 120_000 },
+        { encoding: "utf8", env, timeout: 120_000 },
       );
+    };
     const definitions = async () =>
       (
         await db.query(

@@ -11,9 +11,9 @@ import {
   type AuthMailEnv,
 } from "./helpers/auth-mail";
 import { coreMailFor, pressCoreLink } from "./helpers/auth-mail-core";
+import { readBrowserStores } from "./helpers/browser-stores";
 import { proveStaffPassword } from "./helpers/staff-proof";
 import { withOwner } from "./helpers/request-scope-reads";
-import { DOORWAY_HEADERS } from "../../packages/api/src/auth/doorway-page";
 
 const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
@@ -415,13 +415,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       }),
     ).toBeVisible();
     const reloadedHtml = await page.content();
-    const clientStorage = await page.evaluate(() =>
-      JSON.stringify({
-        local: { ...window.localStorage },
-        session: { ...window.sessionStorage },
-        cookies: document.cookie,
-      }),
-    );
+    const stores = await page.evaluate(readBrowserStores);
+    expect(stores.unreadable, "every browser store was read").toEqual([]);
+    const clientStorage = JSON.stringify(stores);
     const consoleBlob = adminConsoleLogs.join("\n");
     for (const secret of issuedSecrets) {
       expect(reloadedHtml).not.toContain(secret);
@@ -437,10 +433,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           redirect: "manual",
         });
         expect(res.status, `${method} ${origin}${sent.path}`).toBe(200);
-        expect(res.headers.get("cache-control")).toBe(
-          DOORWAY_HEADERS["Cache-Control"],
-        );
-        expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+        for (const [name, value] of Object.entries({
+          "Cache-Control": "private, no-store, no-transform, max-age=0",
+          "CDN-Cache-Control": "no-store",
+          "Vercel-CDN-Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        }))
+          expect(res.headers.get(name), `${method} ${name}`).toBe(value);
       }
       expect(
         await linkStatus(stack, sent.path),

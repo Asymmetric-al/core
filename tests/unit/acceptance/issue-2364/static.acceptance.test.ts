@@ -107,14 +107,10 @@ describe("#2364 static [A][S]", () => {
       'export { POST } from "@asym/api/donate/guest/intake-route";',
     );
   });
-  it("#2364 criterion 10: the missionaries registry entry stays read-only and docs explain service-role missionaries reads/config-only GET", () => {
-    const entry =
-      H.read(REGISTRY).match(
-        /supabaseEntry\("missionariesCollection"[\s\S]*?\n  \}\),/,
-      )?.[0] ?? "";
-    expect(entry).toContain('rls: "demo-review-required"');
-    expect(entry).toContain('mutationPolicy: "read-only"');
-    expect(entry).toMatch(/notes:[\s\S]*server[\s\S]*routes?/i);
+  it("#2364 criterion 10 (AL-2671 N6 part 3a: the browser table collections are gone, the missionaries one with them): no registry entry syncs missionaries to the browser, and docs explain service-role missionaries reads/config-only GET", () => {
+    const registry = H.read(REGISTRY);
+    expect(registry).not.toContain("missionariesCollection");
+    expect(registry).not.toContain('kind: "supabase-table"');
     const doc = H.read(DOC);
     expect(doc).toMatch(/missionaries reads/i);
     expect(doc).toMatch(/server.only/i);

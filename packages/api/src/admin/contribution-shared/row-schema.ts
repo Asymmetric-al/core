@@ -1,0 +1,81 @@
+import { z } from "zod";
+
+import type {
+  ContributionDesignationSet,
+  SharedContributionRowFields,
+} from "@asym/database/types";
+
+export const sharedContributionPaymentStatusSchema = z.enum([
+  "completed",
+  "pending",
+  "failed",
+  "refunded",
+]);
+export const sharedContributionReceiptStatusSchema = z.enum([
+  "sent",
+  "pending",
+  "failed",
+  "not_sent",
+]);
+export const sharedContributionCrmPostStatusSchema = z.enum([
+  "not_required",
+  "queued",
+  "posted",
+  "failed",
+  "blocked",
+]);
+export const sharedContributionRefundStateSchema = z.enum([
+  "none",
+  "partial_refund",
+  "refunded",
+]);
+export const sharedContributionCorrectionStateSchema = z.enum([
+  "none",
+  "pending",
+  "applied",
+]);
+
+export const sharedContributionRowFieldsSchema = z.object({
+  receiptSuppressed: z.literal(true).optional(),
+  donationId: z.string(),
+  amountCents: z.number(),
+  currencyCode: z.string(),
+  giftDate: z.string(),
+  donorId: z.string().nullable(),
+  donorName: z.string(),
+  designationSummary: z.object({
+    fundId: z.string().nullable(),
+    fundName: z.string(),
+    missionaryId: z.string().nullable(),
+    missionaryName: z.string().nullable(),
+    lineCount: z.number(),
+  }),
+  paymentStatus: sharedContributionPaymentStatusSchema,
+  receiptStatus: sharedContributionReceiptStatusSchema,
+  crmPostStatus: sharedContributionCrmPostStatusSchema.nullable(),
+  refundState: sharedContributionRefundStateSchema,
+  refundedAmountCents: z.number(),
+  correctionState: sharedContributionCorrectionStateSchema,
+  recurringLinkState: z.enum(["agreement_linked", "provider_only", "none"]),
+}) satisfies z.ZodType<SharedContributionRowFields>;
+
+export const contributionDesignationSetSchema = z.object({
+  lines: z.array(
+    z.object({
+      id: z.string(),
+      amountCents: z.number(),
+      currencyCode: z.string(),
+      fundId: z.string().nullable(),
+      fundName: z.string(),
+      fundType: z.enum(["missionary", "project", "campaign", "general"]),
+      missionaryId: z.string().nullable(),
+      missionaryName: z.string().nullable(),
+      memo: z.string().nullable(),
+      restriction: z.string().nullable(),
+      correctionState: sharedContributionCorrectionStateSchema,
+    }),
+  ),
+  totalAmountCents: z.number(),
+  reconcilesToGiftAmount: z.boolean(),
+  issues: z.array(z.string()),
+}) satisfies z.ZodType<ContributionDesignationSet>;

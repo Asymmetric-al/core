@@ -43,7 +43,7 @@ export const PERMS = [VIEW, PROPOSE, APPROVE];
 export const STAFF_CONTENT = words("web_studio.edit updates.review");
 export const TENANT_ADMINISTRATION = words(`people.manage_members people.erase
   sites.manage payments.manage_account web_studio.publish
-  safety.restrict_publication imports.commit`);
+  safety.restrict_publication imports.commit eve.manage`);
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
 export const MISSIONARY = ["partners.add"];
 export const ALL = [...CONTRIB, ...STAFF, ...PERMS, ...NEW, ...MISSIONARY];

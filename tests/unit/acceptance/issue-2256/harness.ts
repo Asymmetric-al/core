@@ -69,14 +69,30 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * and read no profile's tenant; the lexical scan matches them.
  * `tenant_member_profiles` is an invoker since council round 1 on WP2a (F12):
  * its only caller, the service role, holds the rights it needs.
+ *
+ * Amended by the retention lane (AL-2681; D-18): it drops
+ * `expire_eve_retention_records`, and the trigger function
+ * `private.derive_eve_run_summary_tenant`, which gives a run summary its
+ * initiator's organization, reads the profile's tenant in its place.
+ *
+ * Amended by the Eve human commands, A (AL-2681; D-18): it drops
+ * `assert_eve_retention_actor` with the four retention functions that called
+ * it; their human commands read the caller's assignment and no profile's
+ * tenant.
+ *
+ * Amended by the Eve human commands, B (AL-2681; D-18):
+ * `private.eve_notification_recipient_eligible`, the recipient command's
+ * test of `validate_eve_notification_recipient`'s condition, names profiles
+ * beside `authz.memberships.tenant_id` and reads no profile's tenant; the
+ * lexical scan matches it.
  */
 export const READER_FUNCTIONS: Record<string, boolean> = {
   tenant_member_directory: true,
   tenant_member_profiles: false,
   profile_in_tenant: false,
-  assert_eve_retention_actor: true,
   assert_eve_admin_memory_owner: true,
   validate_eve_notification_recipient: true,
+  eve_notification_recipient_eligible: true,
   assert_eve_launch_profile: true,
   assert_eve_policy_actor_tenant: true,
   // WP2c verifies the operator's login from profiles; tenant_id belongs to the grant.
@@ -87,8 +103,7 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   // `atomic_update_user_role_with_audit` left the set with AL-2675 (WP2c, part
   // 1; record D-18): WP2c drops it with GraphQL `updateUserRole`, and the
   // role-change and revoke commands that replace it read no profile.
-  set_eve_retention_hold: true,
-  expire_eve_retention_records: true,
+  derive_eve_run_summary_tenant: true,
   handle_new_user: true,
   post_comment_author_names: true,
   // Added by the handler-authority package of WP2 (AL-2675; D-18):

@@ -48,14 +48,22 @@ function createView(
   };
 }
 
-function ok(body: View) {
+function ok(body: unknown) {
   return { ok: true, json: async () => body };
+}
+
+function receipt(init: RequestInit, view: View) {
+  if (init.method === "DELETE") return { ...view, mutation: { deleted: true } };
+  const body = JSON.parse(String(init.body)) as { action?: string };
+  return body.action === "set_auto_save"
+    ? { ...view, mutation: { stored: true } }
+    : { ...view, mutation: { stored: true, entry: view.entries[0] } };
 }
 
 function stubFetch(onMutation: () => View = () => createView({}, 2)) {
   const fetchMock = vi.fn(
     async (_input: RequestInfo | URL, init?: RequestInit) =>
-      init?.method ? ok(onMutation()) : ok(createView()),
+      init?.method ? ok(receipt(init, onMutation())) : ok(createView()),
   );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
