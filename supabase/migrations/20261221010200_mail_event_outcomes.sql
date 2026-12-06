@@ -17,7 +17,8 @@
 -- wait on one another only one after the other (on a collision, or on a
 -- shared delivery record's row), never in a cycle from these locks.
 -- Release: check delivery failures and their current receipt in the record's organization.
--- Read the NOTICE "mail failure history: corrected N, left M". Corrected counts
+-- As owner, read SELECT corrected, left_events FROM private.mail_failure_history_result;
+-- The row preserves the first committed repair totals across retries. Corrected counts
 -- delivery records. Left counts failure events without a matching eligible record.
 -- Left is informational. Older staff screens show failed and the schedule skips it.
 -- Candidate selection starts with stored email.failed events. Each uncorrected
@@ -55,7 +56,7 @@
 -- from 20261218010100. Use CREATE OR REPLACE to preserve the existing grants.
 -- Restore public.mail_delivery_open(uuid,jsonb) and public.mail_delivery_repair(uuid,text,text,uuid)
 -- from 20261211010000 with CREATE OR REPLACE.
--- Drop the four public.mail_scrub_* indexes, private.mail_error_needs_scrub(text)
+-- Drop private.mail_failure_history_result, the four public.mail_scrub_* indexes, private.mail_error_needs_scrub(text)
 -- and private.mail_delivery_apply_status(uuid,uuid,text,text,timestamptz,text).
 -- Delivery evidence and changes already applied to receipt status remain recorded.
 BEGIN;
@@ -1049,6 +1050,13 @@ BEGIN
 END;
 $$;
 
+CREATE TABLE IF NOT EXISTS private.mail_failure_history_result (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  corrected bigint NOT NULL,
+  left_events bigint NOT NULL
+);
+ALTER TABLE private.mail_failure_history_result ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.mail_failure_history_result FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 SELECT pg_catalog.set_config('statement_timeout',
   LEAST(NULLIF(setting::bigint, 0), 30000)::text, true)
   FROM pg_catalog.pg_settings WHERE name = 'statement_timeout';
@@ -1083,6 +1091,8 @@ BEGIN
   SELECT count(*) FILTER (WHERE changed),
          COALESCE(sum(events) FILTER (WHERE changed IS NULL), 0)
     INTO v_corrected, v_left FROM results;
+  INSERT INTO private.mail_failure_history_result(corrected, left_events)
+    VALUES (v_corrected, v_left) ON CONFLICT (singleton) DO NOTHING;
   RAISE NOTICE 'mail failure history: corrected %, left %', v_corrected, v_left;
 END;
 $$;
