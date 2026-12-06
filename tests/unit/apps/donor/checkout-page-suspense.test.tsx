@@ -8,6 +8,7 @@ const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
 const request = vi.hoisted(() => ({
   host: "give.example.test",
   order: [] as string[],
+  ready: null as Promise<void> | null,
 }));
 
 vi.mock("next/headers", () => ({
@@ -21,6 +22,7 @@ vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   connection: async () => {
     request.order.push("connection");
+    await request.ready;
   },
 }));
 
@@ -137,16 +139,30 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths === "on" ? "1" : "");
       request.host = "give.asymmetric.al";
       request.order.length = 0;
+      let open = () => {};
+      request.ready = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const before = reads.user;
       try {
         const boundary = suspenseIn(
           CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
         )!;
-        await resolveAsyncElement(boundary);
+        const resolving = resolveAsyncElement(boundary);
+        await vi.waitFor(() => expect(request.order).toEqual(["connection"]));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(request.order).toEqual(["connection"]);
+        expect(reads.user - before).toBe(0);
+        open();
+        await resolving;
       } finally {
+        open();
+        request.ready = null;
         request.host = "give.example.test";
         vi.unstubAllEnvs();
       }
       expect(request.order).toEqual(["connection", "user"]);
+      expect(reads.user - before).toBe(1);
     },
   );
 });
