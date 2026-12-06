@@ -165,6 +165,10 @@ below record the set as #2256 froze it, not current authorization:
     administrator of the tenant (a staff row with the flag) whose profile
     has an email, in the release that opens the recipient PATCH to
     platform operators.
+  - `eve_notification_recipient_eligible`: added by the Eve human
+    commands, B (AL-2681, `20261224020000`), the same condition for the
+    recipient command, read before it writes; it names profiles beside the
+    membership's `tenant_id` and reads no profile's tenant.
   - `assert_eve_launch_profile`: a live row of the role's kind since R1;
     since WP2c the `super_admin` actor is a platform operator (the operator
     list) with a live row in the tenant.

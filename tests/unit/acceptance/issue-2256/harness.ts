@@ -79,6 +79,12 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * `assert_eve_retention_actor` with the four retention functions that called
  * it; their human commands read the caller's assignment and no profile's
  * tenant.
+ *
+ * Amended by the Eve human commands, B (AL-2681; D-18):
+ * `private.eve_notification_recipient_eligible`, the recipient command's
+ * test of `validate_eve_notification_recipient`'s condition, names profiles
+ * beside `authz.memberships.tenant_id` and reads no profile's tenant; the
+ * lexical scan matches it.
  */
 export const READER_FUNCTIONS: Record<string, boolean> = {
   tenant_member_directory: true,
@@ -86,6 +92,7 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   profile_in_tenant: false,
   assert_eve_admin_memory_owner: true,
   validate_eve_notification_recipient: true,
+  eve_notification_recipient_eligible: true,
   assert_eve_launch_profile: true,
   assert_eve_policy_actor_tenant: true,
   // WP2c verifies the operator's login from profiles; tenant_id belongs to the grant.

@@ -1,7 +1,5 @@
-import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-
 import { runEveRetentionSteps } from "./expiry";
-import { isStaffRefusal } from "../../identity/staff-refusal";
+import { staffRefusalError } from "../../identity/staff-refusal";
 import { commandClient, type CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
@@ -22,26 +20,9 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 const BUCKET = "eve-replay-artifacts";
 const MAX_ARTIFACT_BYTES = 5_000_000;
 
-function staffRefusal(error: CommandRefusal): ApiHttpError | null {
-  if (error.code !== "42501" || !isStaffRefusal(error.hint)) return null;
-  if (error.hint === "SESSION_EXPIRED")
-    return new ApiHttpError(
-      401,
-      "Sign in again.",
-      SESSION_CACHE_HEADERS,
-      error.hint,
-    );
-  return new ApiHttpError(
-    403,
-    "Confirm your identity to continue.",
-    { ...SESSION_CACHE_HEADERS, "x-asym-fresh-proof": "required" },
-    error.hint,
-  );
-}
-
 function mapError(error: CommandRefusal | null): never {
   const message = error?.message ?? "eve_retention_mutation_failed";
-  const refusal = error ? staffRefusal(error) : null;
+  const refusal = error ? staffRefusalError(error) : null;
   if (refusal) throw refusal;
   if (error?.code === "42501" || error?.code === "22004")
     throw new ApiHttpError(403, "You cannot manage Eve retention here.");
