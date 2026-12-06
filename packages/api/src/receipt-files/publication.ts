@@ -20,8 +20,6 @@ const references = z
       line_number: z.number().int().positive(),
       missionary_id: z.uuid().nullish(),
       fund_id: z.uuid().nullish(),
-      restriction_class: z.string().nullish(),
-      is_fee_cover: z.boolean().optional(),
     }),
   )
   .nonempty();
@@ -35,46 +33,44 @@ export async function receiptFileMayBeReleased(
   const parsed = references.safeParse(snapshot);
   if (!parsed.success) return false;
   const lines = parsed.data;
-  const funds = [
-    ...new Set(
-      lines.flatMap((l) => (l.fund_id && !l.missionary_id ? [l.fund_id] : [])),
-    ),
-  ];
-  const owners = new Map<string, string | null>();
-  if (funds.length) {
-    const { data, error } = await client
-      .from("funds")
-      .select("id, missionary_id")
-      .eq("tenant_id", tenantId)
-      .in("id", funds);
-    if (error) throw new Error("Could not verify receipt fund ownership.");
-    for (const fund of data ?? []) owners.set(fund.id, fund.missionary_id);
-    if (owners.size !== funds.length) return false;
-  }
-  const workers = lines.flatMap((l) => {
-    const id = l.missionary_id ?? (l.fund_id ? owners.get(l.fund_id) : null);
-    return id ? [{ line: l.line_number, id }] : [];
-  });
   const { data, error } = await client.storage
     .from(RECEIPT_FILE_BUCKET)
     .info(key);
   if (error || !data) return false;
   const printed = data.metadata?.receiptProjection;
   if (printed === undefined) {
-    return (
-      !workers.length &&
-      lines.every(
-        (line) => !line.fund_id || line.restriction_class || line.is_fee_cover,
-      )
-    );
+    return lines.every((line) => !line.missionary_id && !line.fund_id);
   }
+  const fundIds = [
+    ...new Set(
+      lines.flatMap((line) =>
+        line.fund_id && !line.missionary_id ? [line.fund_id] : [],
+      ),
+    ),
+  ];
+  const owners = new Map<string, string | null>();
+  if (fundIds.length) {
+    const { data, error } = await client
+      .from("funds")
+      .select("id, missionary_id")
+      .eq("tenant_id", tenantId)
+      .in("id", fundIds);
+    if (error) throw new Error("Could not verify receipt fund ownership.");
+    for (const fund of data ?? []) owners.set(fund.id, fund.missionary_id);
+    if (owners.size !== fundIds.length) return false;
+  }
+  const workers = lines.flatMap((line) => {
+    const id =
+      line.missionary_id ?? (line.fund_id ? owners.get(line.fund_id) : null);
+    return id ? [{ line: line.line_number, id }] : [];
+  });
   const name = await loadWorkerReceiptNames(
     client,
     tenantId,
-    workers.map((w) => w.id),
+    workers.map((worker) => worker.id),
   );
   const expected = receiptProjectionDigest(
-    workers.map((w) => [w.line, name(w.id)]),
+    workers.map((worker) => [worker.line, name(worker.id)]),
   );
   return printed === expected;
 }
