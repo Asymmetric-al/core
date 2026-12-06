@@ -241,6 +241,47 @@ describe.skipIf(!ADMIN_URL)(
         expect(await state()).toEqual(before);
       },
     );
+    it("timestamps a test request at creation and preserves its creation time on retry", async () => {
+      const user = randomUUID(),
+        nonce = randomUUID();
+      await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
+      let staff = "";
+      for (const org of [a, b]) {
+        const {
+          rows: [m],
+        } = await db.query(
+          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+          [user, org.tenant],
+        );
+        if (org === a) staff = m.id;
+      }
+      const {
+        rows: [setting],
+      } = await db.query(
+        "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
+        [a.tenant],
+      );
+      const prepare = () =>
+        call("mail_prepare_test_request", [staff, setting.id, nonce]);
+      expect(await prepare()).toEqual({ id: nonce });
+      const created = () =>
+        db.query(
+          "SELECT created_at::text AS stamp,created_at=now() AS uses_database_time FROM private.mail_test_requests WHERE id=$1",
+          [nonce],
+        );
+      const first = await created();
+      expect(first.rows).toEqual([
+        { stamp: expect.any(String), uses_database_time: true },
+      ]);
+      expect(await prepare()).toEqual({ id: nonce });
+      expect((await created()).rows).toEqual(first.rows);
+      const {
+        rows: [column],
+      } = await db.query(
+        "SELECT attnotnull,atttypid='timestamptz'::regtype AS correct_type FROM pg_attribute WHERE attrelid='private.mail_test_requests'::regclass AND attname='created_at'",
+      );
+      expect(column).toEqual({ attnotnull: true, correct_type: true });
+    });
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
         return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
