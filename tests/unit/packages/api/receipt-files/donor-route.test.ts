@@ -172,7 +172,6 @@ function fileRow(input: {
 const keyOf = (fileId: string, tenantId = TENANT_A) =>
   `gift-files/${tenantId}/${fileId}.pdf`;
 
-/** Donor A's gift in organization A with one ready file, and one gift of organization B. */
 function world(extra: { facts?: Row[]; files?: Row[] } = {}) {
   return {
     ...people(),
@@ -200,7 +199,6 @@ function world(extra: { facts?: Row[]; files?: Row[] } = {}) {
   } as Record<string, Row[]>;
 }
 
-/** A gift whose earlier facts version was donor A's and whose current one is donor B's. */
 function reassigned() {
   const tables = world({
     facts: [facts({ id: FACTS_V2, version: 2, donorId: DONOR_B.donorId })],
@@ -211,7 +209,7 @@ function reassigned() {
   return tables;
 }
 
-function objects(): Record<string, Uint8Array> {
+function objects(): Record<string, Uint8Array<ArrayBuffer>> {
   return {
     [keyOf(FILE_V1)]: PDF_BYTES,
     [keyOf(FILE_V2)]: PDF_BYTES,
@@ -221,7 +219,7 @@ function objects(): Record<string, Uint8Array> {
 
 function fakeClient(input: {
   tables: Record<string, Row[]>;
-  objects?: Record<string, Uint8Array>;
+  objects?: Record<string, Uint8Array<ArrayBuffer>>;
 }) {
   const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const downloads: string[] = [];

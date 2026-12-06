@@ -100,19 +100,28 @@ function isPdf(bytes: Uint8Array): boolean {
   );
 }
 
+export function receiptFileRenderingOn(
+  runtime: {
+    configured: boolean;
+    mode?: string | null;
+  } = resolvePdfStudioDocRaptorRuntime(),
+): boolean {
+  if (!runtime.configured) return false;
+  try {
+    assertProductionReceiptRenderMode(runtime.mode ?? null);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 export async function resolveProductionReceiptRenderer(
   options: {
     runtime?: { configured: boolean; mode?: string | null };
     getClient?: () => Promise<DocRaptorClient | null | undefined>;
   } = {},
 ): Promise<ReceiptRenderer | null> {
-  const runtime = options.runtime ?? resolvePdfStudioDocRaptorRuntime();
-  if (!runtime.configured) return null;
-  try {
-    assertProductionReceiptRenderMode(runtime.mode ?? null);
-  } catch {
-    return null;
-  }
+  if (!receiptFileRenderingOn(options.runtime)) return null;
   const client = await (options.getClient ?? getPdfStudioDocRaptorClient)();
   if (!client) return null;
 

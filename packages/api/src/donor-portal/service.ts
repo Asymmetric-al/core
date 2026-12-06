@@ -10,6 +10,8 @@ import {
   type DonorPortalProfileRow,
   type DonorPortalSnapshot,
 } from "./model";
+import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
+import { receiptFileRenderingOn } from "../receipt-files/render-job";
 import { ApiHttpError } from "../shared/http-errors";
 import {
   COUNTED_INTAKE_FILTER,
@@ -471,6 +473,16 @@ export async function getDonorPortalSnapshot(input: {
     );
   }
 
+  const postedGiftIds = [
+    ...new Set(postedGiftLines.map((line) => line.posted_gift_id)),
+  ];
+  const receiptFiles = await loadDonorReceiptFiles(input.supabaseAdmin, {
+    tenantId: input.tenantId,
+    donorId: donor.id,
+    postedGiftIds,
+    renderingOn: postedGiftIds.length > 0 && receiptFileRenderingOn(),
+  });
+
   return {
     ...buildDonorPortalSnapshot({
       profile,
@@ -482,6 +494,7 @@ export async function getDonorPortalSnapshot(input: {
       donationsComplete,
       postedGiftLines,
       postedDesignations: { fundsById, workersById },
+      receiptFiles,
     }),
     donationsComplete,
     recurringGiftsComplete,

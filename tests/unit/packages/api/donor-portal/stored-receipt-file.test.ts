@@ -175,7 +175,6 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
   });
 });
 
-/** Answers each table's query and the posted-lines function, like the snapshot-gift-cap fake. */
 function fakeAdmin(input: {
   donations: Row[];
   postedLines: Row[];

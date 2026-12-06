@@ -64,6 +64,7 @@ function fakeAdmin(
       const query: Row = {
         select: () => query,
         eq: () => query,
+        in: () => query,
         or: () => query,
         order: () => query,
         limit: (count: number) => {
