@@ -1023,6 +1023,97 @@ describe.skipIf(!ADMIN_URL)(
       expect(await ledger()).toEqual(expected);
       expect(recorder.calls).toHaveLength(1);
     });
+    it("keeps an old invitation delivery and sends two later calls for the same invitation under separate keys", async () => {
+      const login = randomUUID();
+      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
+        login,
+        a.email,
+      ]);
+      await db.query(
+        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
+        [login, a.email],
+      );
+      for (const side of [a, b])
+        await db.query(
+          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
+          [login, side.tenant],
+        );
+      const {
+        rows: [invite],
+      } = await db.query(
+        "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day') RETURNING id",
+        [a.tenant, a.email, login],
+      );
+      const recorder = provider();
+      const expected = [];
+      const history = async () =>
+        (
+          await db.query(
+            "SELECT id,source_id,idempotency_key,status,resend_message_id FROM public.email_send_logs WHERE tenant_id=$1 ORDER BY requested_at,id",
+            [a.tenant],
+          )
+        ).rows;
+      for (const legacy of [true, false, false]) {
+        const nonce = randomUUID(),
+          source = legacy ? nonce : invite.id;
+        const key = `auth/${a.tenant}/${nonce}/auth_invitation`;
+        const req = {
+          ...request(a),
+          purpose: "auth_invitation",
+          source_kind: "auth_request",
+          source_id: source,
+          staged_gift_id: null,
+          recipient_kind: "typed",
+          recipient_id: login,
+          submission_key: key,
+        };
+        const opened = legacy
+          ? await call("mail_delivery_open", [a.tenant, req])
+          : await call("mail_delivery_open_anchored", [source, req]);
+        expect(opened.created).toBe(true);
+        const lease = legacy
+          ? await call("mail_delivery_claim", [
+              a.tenant,
+              opened.id,
+              req.request_digest,
+              null,
+              null,
+              null,
+              false,
+            ])
+          : await claim(opened.id, source);
+        expect(lease).toMatchObject({ claimed: true, submission_key: key });
+        const sent = await recorder.send("fixture", {
+          from: { email: "sender@example.test" },
+          to: { email: a.email },
+          subject: "Invitation",
+          html: "Invitation",
+          text: "Invitation",
+          idempotencyKey: lease.submission_key,
+        });
+        expect(sent.success).toBe(true);
+        const report = ["sent", sent.messageId, null, null, lease.claimed_at];
+        if (legacy)
+          await call("mail_delivery_settle", [a.tenant, opened.id, ...report]);
+        else
+          await call("mail_delivery_settle_anchored", [
+            opened.id,
+            source,
+            ...report,
+          ]);
+        expected.push({
+          id: opened.id,
+          source_id: source,
+          idempotency_key: key,
+          status: "sent",
+          resend_message_id: sent.messageId,
+        });
+        expect(await history()).toEqual(expected);
+      }
+      expect(recorder.calls.map((c) => c.options.idempotencyKey)).toEqual(
+        expected.map((r) => r.idempotency_key),
+      );
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },
