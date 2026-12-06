@@ -863,6 +863,8 @@ BEGIN ATOMIC
              OR (
                r.state = 'finalized'
                AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled')
+               AND NOT (coalesce(r.provider_outcome->>'status','') IN ('local_update_failed','succeeded')
+                 AND private.preposted_attempt_matches(r.tenant_id,r.donation_id,r.provider_reference_id,r.requested_amount))
              )
            )
       )
