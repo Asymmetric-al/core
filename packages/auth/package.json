@@ -20,6 +20,7 @@
     "./organization-name": "./organization-name.ts",
     "./staff-session": "./staff-session.ts",
     "./mutation-admission": "./mutation-admission.ts",
+    "./policy-report": "./policy-report.ts",
     "./middleware": "./middleware.ts",
     "./resolve-user-role": "./resolve-user-role.ts",
     "./e2e-auth": "./e2e-auth.ts",

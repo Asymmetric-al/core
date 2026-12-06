@@ -9,6 +9,16 @@ import {
   POLICY_REPORT_MAX_BYTES,
 } from "../../../../../packages/api/src/security/policy-report";
 
+import * as adminRoute from "../../../../../apps/admin/app/api/csp-report/route";
+import * as donorRoute from "../../../../../apps/donor/app/api/csp-report/route";
+import * as missionaryRoute from "../../../../../apps/missionary/app/api/csp-report/route";
+
+const ROUTES = {
+  admin: adminRoute,
+  donor: donorRoute,
+  missionary: missionaryRoute,
+};
+
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 let warn: ReturnType<typeof vi.spyOn>;
@@ -312,9 +322,7 @@ describe("each app's report route", () => {
   it.each(["admin", "donor", "missionary"] as const)(
     "%s answers POST only, from the shared handler, with its own name in the line",
     async (app) => {
-      const route = await import(
-        `../../../../../apps/${app}/app/api/csp-report/route.ts`
-      );
+      const route = ROUTES[app];
       expect(Object.keys(route)).toEqual(["POST"]);
       await expectNoBody(
         await route.POST(
