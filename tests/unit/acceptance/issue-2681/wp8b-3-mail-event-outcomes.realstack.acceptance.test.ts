@@ -307,6 +307,25 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       expect(await giftReceipt(db, s.gift)).toEqual(before);
     },
   );
+  it.each([true, false])(
+    "delivery wins a timestamp tie (failure first: %s)",
+    async (failureFirst) => {
+      const { s, id, message } = await receipt();
+      const failure = event("email.failed", message, 1),
+        proof = event("email.delivered", message, 1);
+      for (const e of failureFirst ? [failure, proof] : [proof, failure])
+        await apply(e);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "sent",
+        error_code: null,
+      });
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "sent",
+        receipt_send_log_id: id,
+        last_error_code: null,
+      });
+    },
+  );
   it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
     const owner = await side(),
       other = await side();
