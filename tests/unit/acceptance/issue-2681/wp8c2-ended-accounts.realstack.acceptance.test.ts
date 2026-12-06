@@ -193,7 +193,22 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           account: A.account,
           payment_intent: pi,
         });
-        // Let the original case be the only evidence available at the cutoff.
+        if (!attached) {
+          expect(
+            await tail(
+              A,
+              reply(target, [payment(pi, first.created_gte - 3600)]),
+            ),
+          ).toMatchObject({ outcome: "recorded" });
+          expect(
+            (
+              await db.query(
+                "select id from public.payment_event_cases where tenant_id=$1 and payment_object_id=$2 and resolved_at is null",
+                [A.tenant, pi],
+              )
+            ).rows,
+          ).toEqual([{ id: caseId }]);
+        }
         await end(A, "31 days");
         expect(await tail(A)).toMatchObject({ outcome: "expired" });
         expect(

@@ -664,6 +664,9 @@ source_site)` admits a website ask only on an active Site's website name
       `private.ended_payment_policy.tail_days` (initially 30 days). One turn
       reads at most one 100-intent page or one previously known unresolved
       intent. List passes retain their creation bound and cursor across ticks.
+      A signed repair case can supply the payment reference even without an intake.
+      Its original signed event supplies the account and mode. Each unresolved
+      reference appears once and keeps its existing finance case when available.
       Both the read and its reply name the frozen binding. A replaced binding,
       a closed account or a confirmed loss of access stops provider reads.
       On access loss, Finance receives one linked case. On expiry it receives a task

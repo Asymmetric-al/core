@@ -21,15 +21,13 @@ CREATE TABLE IF NOT EXISTS private.ended_payment_cursors (
   cursor text,
   window_from bigint,
   prefer_target boolean NOT NULL DEFAULT false,
-  last_donation uuid,
-  last_intent text,
+  last_position text,
   ticket uuid,
   lease_until timestamptz,
   target_donation uuid,
   target_intent text,
   access_lost boolean NOT NULL DEFAULT false,
-  handoff_donation uuid,
-  handoff_intent text,
+  handoff_position text,
   finished boolean NOT NULL DEFAULT false,
   FOREIGN KEY (tenant_id,binding_id) REFERENCES public.payment_account_bindings(tenant_id,id)
 );
@@ -46,53 +44,74 @@ GRANT SELECT (tenant_id,binding_id,checked_at,lease_until,access_lost,finished) 
 -- A failed debit can later succeed. Only a terminal signed observation or a
 -- settled intake removes a known intent. The binding, account and mode travel together.
 CREATE OR REPLACE FUNCTION private.unresolved_ended_payments(
- p_tenant uuid,p_binding uuid,p_after uuid,p_after_intent text,p_limit integer)
-RETURNS TABLE(donation_id uuid,intent text) LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
- SELECT d.id, ref.pi
- FROM public.donations d
- JOIN public.payment_account_bindings b ON b.tenant_id=d.tenant_id AND b.id=d.payment_account_binding_id
-   AND b.legal_entity_id=d.legal_entity_id AND b.provider_account_ref=d.provider_account_ref AND b.livemode=d.livemode
- CROSS JOIN LATERAL (
-   SELECT d.stripe_payment_intent_id AS pi
-   UNION SELECT o.provider_object_id FROM public.donation_saga_outbox o WHERE o.tenant_id=d.tenant_id AND o.donation_id=d.id
-     AND o.provider_account_ref=b.provider_account_ref AND o.livemode=b.livemode AND o.request_kind='create_payment'
-   UNION SELECT c.payment_object_id FROM public.payment_event_cases c WHERE c.tenant_id=d.tenant_id AND c.donation_id=d.id
-     AND c.provider_account_ref=b.provider_account_ref AND c.livemode=b.livemode AND c.resolved_at IS NULL
- ) ref
- WHERE b.tenant_id=p_tenant AND b.id=p_binding AND d.intake_format='line_based'
-   AND d.status NOT IN ('completed','refunded') AND ref.pi ~ '^pi_[A-Za-z0-9]+$'
-   AND (p_after IS NULL OR (d.id,ref.pi)>(p_after,p_after_intent))
-   AND NOT EXISTS (SELECT 1 FROM public.payment_observations o WHERE o.tenant_id=d.tenant_id AND o.donation_id=d.id
-     AND o.payment_object_id=ref.pi AND o.provider_account_ref=b.provider_account_ref AND o.livemode=b.livemode
-     AND o.effect_kind IN ('succeeded','canceled'))
- ORDER BY d.id,ref.pi LIMIT p_limit
+ p_tenant uuid,p_binding uuid,p_after text,p_limit integer)
+RETURNS TABLE(seek_key text,donation_id uuid,case_id uuid,intent text)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ WITH binding AS (
+   SELECT b.* FROM public.payment_account_bindings b WHERE b.tenant_id=p_tenant AND b.id=p_binding
+ ), intakes AS (
+   SELECT d.id,d.stripe_payment_intent_id,d.status FROM public.donations d JOIN binding b
+     ON d.tenant_id=b.tenant_id AND d.payment_account_binding_id=b.id AND d.legal_entity_id=b.legal_entity_id
+     AND d.provider_account_ref=b.provider_account_ref AND d.livemode=b.livemode
+   WHERE d.intake_format='line_based'
+ ), candidates(donation_id,case_id,pi) AS (
+   SELECT d.id,NULL::uuid,d.stripe_payment_intent_id FROM intakes d
+   UNION ALL
+   SELECT d.id,NULL::uuid,o.provider_object_id FROM intakes d JOIN public.donation_saga_outbox o ON o.donation_id=d.id
+     JOIN binding b ON b.tenant_id=o.tenant_id AND b.provider_account_ref=o.provider_account_ref AND b.livemode=o.livemode
+   WHERE o.request_kind='create_payment'
+   UNION ALL
+   SELECT c.donation_id,c.id,c.payment_object_id FROM binding b
+     JOIN public.payment_event_cases c ON c.tenant_id=b.tenant_id AND c.resolved_at IS NULL
+     LEFT JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id AND e.id=c.event_id
+   WHERE ((c.provenance='event' AND e.provider_account_id=b.provider_account_ref AND e.livemode=b.livemode)
+      OR (c.provenance='reconciliation' AND c.provider_account_ref=b.provider_account_ref AND c.livemode=b.livemode))
+     AND (EXISTS(SELECT 1 FROM intakes d WHERE d.id=c.donation_id)
+       OR (c.donation_id IS NULL AND NOT EXISTS(
+         SELECT 1 FROM public.payment_account_bindings other WHERE other.tenant_id=b.tenant_id
+         AND other.provider_account_ref=b.provider_account_ref AND other.livemode=b.livemode AND other.id<>b.id)))
+ ), outstanding AS (
+   SELECT DISTINCT ON (c.pi) c.donation_id,c.case_id,c.pi FROM candidates c
+   WHERE c.pi ~ '^pi_[A-Za-z0-9]+$'
+     AND NOT EXISTS(SELECT 1 FROM intakes d WHERE d.stripe_payment_intent_id=c.pi AND d.status IN ('completed','refunded'))
+     AND NOT EXISTS(SELECT 1 FROM public.payment_observations o JOIN intakes d ON d.id=o.donation_id
+       JOIN binding b ON o.tenant_id=b.tenant_id AND o.provider_account_ref=b.provider_account_ref AND o.livemode=b.livemode
+       WHERE o.payment_object_id=c.pi AND o.effect_kind IN ('succeeded','canceled'))
+   ORDER BY c.pi,c.donation_id NULLS LAST,c.case_id NULLS LAST
+ ), ordered AS (
+   SELECT (CASE WHEN u.donation_id IS NULL THEN '1/' ELSE '0/' END)||u.pi AS position,
+     u.donation_id,u.case_id,u.pi FROM outstanding u
+ )
+ SELECT o.position,o.donation_id,o.case_id,o.pi FROM ordered o
+ WHERE p_after IS NULL OR o.position>p_after ORDER BY o.position LIMIT p_limit
 $$;
-REVOKE ALL ON FUNCTION private.unresolved_ended_payments(uuid,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.unresolved_ended_payments(uuid,uuid,uuid,text,integer) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.unresolved_ended_payments(uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.unresolved_ended_payments(uuid,uuid,text,integer) TO tenant_guard;
 
 -- Serializing on the binding also serializes opening its access task. A completed
 -- handoff is historical evidence even if staff later resolve the linked task.
-CREATE OR REPLACE FUNCTION private.ended_payment_finance_task(p_tenant uuid,p_binding uuid,p_donation uuid,p_intent text)
+CREATE OR REPLACE FUNCTION private.ended_payment_finance_task(p_tenant uuid,p_binding uuid,p_donation uuid,p_intent text,p_case uuid DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
-DECLARE task uuid; target text:=coalesce(p_donation,p_binding)::text;
-  kind text:=CASE WHEN p_donation IS NULL THEN 'ended_payment_access_lost' ELSE 'ended_payment_unresolved' END;
-  subject text:=CASE WHEN p_donation IS NULL THEN 'payment_account_binding' ELSE 'donation' END;
+DECLARE task uuid; target text:=coalesce(p_donation,p_case,p_binding)::text;
+  kind text:=CASE WHEN p_intent IS NULL THEN 'ended_payment_access_lost' ELSE 'ended_payment_unresolved' END;
+  subject text:=CASE WHEN p_intent IS NULL THEN 'payment_account_binding' WHEN p_donation IS NULL THEN 'payment_event_case' ELSE 'donation' END;
 BEGIN
  IF EXISTS(SELECT 1 FROM public.mission_control_task_links l JOIN public.mission_control_tasks t
-    ON t.tenant_id=l.tenant_id AND t.id=l.task_id WHERE l.tenant_id=p_tenant AND l.record_type=subject AND l.record_id=target
-      AND ((l.relationship=kind AND (p_intent IS NULL OR l.metadata->>'payment_intent'=p_intent))
-        OR (p_donation IS NULL AND (l.relationship='disconnected_binding' OR l.metadata->>'access_lost'='true')
-          AND t.status IN ('open','in_progress')))) THEN RETURN; END IF;
+    ON t.tenant_id=l.tenant_id AND t.id=l.task_id WHERE l.tenant_id=p_tenant AND (
+       (l.record_type='payment_event_case' AND l.record_id=p_case::text AND t.status IN ('open','in_progress'))
+       OR (l.record_type=subject AND l.record_id=target AND ((l.relationship=kind AND (p_intent IS NULL OR l.metadata->>'payment_intent'=p_intent))
+        OR (p_intent IS NULL AND (l.relationship='disconnected_binding' OR l.metadata->>'access_lost'='true')
+          AND t.status IN ('open','in_progress')))))) THEN RETURN; END IF;
  INSERT INTO public.mission_control_tasks(tenant_id,title,description,status,urgency,source_module,issue_type,created_by_kind)
- VALUES (p_tenant,CASE WHEN p_donation IS NULL THEN 'Ended payment account cannot be read' ELSE 'Review an unresolved payment' END,
-  CASE WHEN p_donation IS NULL THEN 'Scheduled provider reads have stopped for this binding.'
+ VALUES (p_tenant,CASE WHEN p_intent IS NULL THEN 'Ended payment account cannot be read' ELSE 'Review an unresolved payment' END,
+  CASE WHEN p_intent IS NULL THEN 'Scheduled provider reads have stopped for this binding.'
        ELSE 'The comparison period ended before signed evidence settled this payment. Review the original intake and provider evidence.' END,
   'open','high','payments',kind,'system') RETURNING id INTO task;
  INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship,metadata)
  VALUES(p_tenant,task,subject,target,kind,jsonb_strip_nulls(jsonb_build_object('binding_id',p_binding,'payment_intent',p_intent)));
 END $$;
-REVOKE ALL ON FUNCTION private.ended_payment_finance_task(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.ended_payment_finance_task(uuid,uuid,uuid,text) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.ended_payment_finance_task(uuid,uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.ended_payment_finance_task(uuid,uuid,uuid,text,uuid) TO tenant_guard;
 CREATE OR REPLACE FUNCTION private.compare_bound_payment(
   p_tenant_id uuid,p_account_id uuid,p_account text,p_binding uuid,p_target_donation uuid,v_payment jsonb,p_listed_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
@@ -209,7 +228,11 @@ BEGIN
       END IF;
     END IF;
 
-    IF v_kind IS NULL THEN RETURN NULL; END IF;
+    IF v_kind IS NULL OR (v_kind='unmatched_payment' AND EXISTS(
+      SELECT 1 FROM public.payment_event_cases c JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id AND e.id=c.event_id
+      WHERE c.tenant_id=p_tenant_id AND c.provenance='event' AND c.resolved_at IS NULL
+        AND c.payment_object_id=v_pi AND e.provider_account_id=p_account AND NOT e.livemode
+    )) THEN RETURN NULL; END IF;
 
     v_case := NULL;
     INSERT INTO public.payment_event_cases (
@@ -648,13 +671,13 @@ BEGIN
  expires:=binding.disconnected_at+read_period;
  IF state.finished THEN RETURN jsonb_build_object('outcome','expired'); END IF;
  IF expires IS NULL OR now_at>=expires THEN
-   FOR target IN SELECT u.* FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,state.handoff_donation,state.handoff_intent,25) u LOOP
-     PERFORM private.ended_payment_finance_task(p_tenant_id,p_binding_id,target.donation_id,target.intent);
-     state.handoff_donation:=target.donation_id; state.handoff_intent:=target.intent;
+   FOR target IN SELECT u.* FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,state.handoff_position,25) u LOOP
+     PERFORM private.ended_payment_finance_task(p_tenant_id,p_binding_id,target.donation_id,target.intent,target.case_id);
+     state.handoff_position:=target.seek_key;
      task_count:=task_count+1;
    END LOOP;
    UPDATE private.ended_payment_cursors SET finished=(task_count<25), ticket=NULL,lease_until=NULL,
-     checked_at=now_at,handoff_donation=state.handoff_donation,handoff_intent=state.handoff_intent WHERE binding_id=p_binding_id;
+     checked_at=now_at,handoff_position=state.handoff_position WHERE binding_id=p_binding_id;
    RETURN jsonb_build_object('outcome','expired','reviewed',task_count);
  END IF;
 
@@ -680,10 +703,10 @@ BEGIN
    state.target_intent:=NULL; state.target_donation:=NULL;
    IF state.prefer_target THEN
      SELECT u.donation_id,u.intent INTO state.target_donation,state.target_intent
-       FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,state.last_donation,state.last_intent,1) u;
-     IF NOT FOUND AND state.last_donation IS NOT NULL THEN
+       FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,state.last_position,1) u;
+     IF NOT FOUND AND state.last_position IS NOT NULL THEN
        SELECT u.donation_id,u.intent INTO state.target_donation,state.target_intent
-         FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,NULL,NULL,1) u;
+         FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,NULL,1) u;
      END IF;
    END IF;
    -- The provider list uses the existing rolling creation window. Keep its
@@ -730,7 +753,8 @@ BEGIN
  UPDATE private.ended_payment_cursors SET checked_at=now_at,ticket=NULL,lease_until=NULL,
    cursor=CASE WHEN state.target_intent IS NULL THEN next_cursor ELSE state.cursor END,
    window_from=CASE WHEN state.target_intent IS NULL AND next_cursor IS NULL THEN NULL ELSE state.window_from END,
-   last_donation=coalesce(state.target_donation,state.last_donation),last_intent=coalesce(state.target_intent,state.last_intent)
+   last_position=CASE WHEN state.target_intent IS NULL THEN state.last_position
+     ELSE (CASE WHEN state.target_donation IS NULL THEN '1/' ELSE '0/' END)||state.target_intent END
  WHERE binding_id=p_binding_id;
  RETURN jsonb_build_object('outcome','recorded');
 END $$;
