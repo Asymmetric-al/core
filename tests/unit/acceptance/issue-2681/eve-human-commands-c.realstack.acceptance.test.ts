@@ -818,13 +818,16 @@ describe.skipIf(!ADMIN_URL)(
           expect(inB.manifests).toEqual([
             expect.objectContaining({ id: manifest, status: "rolled_back" }),
           ]);
-          expect(inB.audit.at(-1)).toMatchObject({
-            tenant_id: B,
-            action: "launch.canary_expired",
-            actor_id: "eve-launch-watchdog",
-            identity_mode: "service",
-            initiator_id: launch,
-          });
+          expect(
+            inB.audit.filter((row) => row.action === "launch.canary_expired"),
+          ).toEqual([
+            expect.objectContaining({
+              tenant_id: B,
+              actor_id: "eve-launch-watchdog",
+              identity_mode: "service",
+              initiator_id: launch,
+            }),
+          ]);
           expect(await launchState(A)).toEqual(beforeA);
 
           expect(
