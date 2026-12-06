@@ -115,6 +115,31 @@ export async function writeRoute<Schema extends z.ZodType>(
   return parsed.data;
 }
 
+export async function writeRouteNoContent(
+  send: () => Promise<Response>,
+  words: { refused: string; unknown?: string },
+  readRefusal: RefusalReader = readRefusalError,
+): Promise<void> {
+  const unknown = words.unknown ?? UNKNOWN_CHANGE;
+  let response: Response;
+  try {
+    response = await send();
+  } catch {
+    throw new UnknownOutcomeError(unknown);
+  }
+  if (response.status === 204) return;
+  const payload: unknown = await response.json().catch(() => null);
+  if (response.ok || outcomeUnknown(response.status, payload)) {
+    throw new UnknownOutcomeError(unknown);
+  }
+  const said = readRefusal(payload);
+  throw new RefusedWrite(
+    said?.trim() ? said : words.refused,
+    response.status,
+    payload,
+  );
+}
+
 export async function writeRouteWithRefusal<
   Schema extends z.ZodType,
   Refusal extends z.ZodType<{ error: string }>,

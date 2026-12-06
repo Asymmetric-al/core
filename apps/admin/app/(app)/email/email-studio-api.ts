@@ -1,3 +1,7 @@
+import {
+  emailTemplateSavedAnswerSchema,
+  emailTemplatesAnswerSchema,
+} from "@asym/api/email/template-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import type {
@@ -6,46 +10,26 @@ import type {
 } from "./email-studio-types";
 import type { EmailStudioExportResult } from "@asym/email/email-builder-types";
 
-type PersistTemplateResponse = {
-  success?: boolean;
-  template?: {
-    id?: string;
-    name?: string;
-  };
-  error?: string;
-};
+import {
+  readRoute,
+  unreadAnswer,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+import { writeTestSend } from "@/features/mission-control/test-send-answer";
 
-type ListTemplatesResponse = {
-  success?: boolean;
-  templates?: EmailTemplateListEntry[];
-  error?: string;
-};
-
-type TestSendResponse = {
-  success?: boolean;
-  error?: string;
-  messageId?: string | null;
-};
-
-async function readJsonBody<T>(response: Response): Promise<T | null> {
-  try {
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  }
-}
+export const UNKNOWN_TEMPLATE_SAVE =
+  "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
 
 export async function fetchEmailTemplates(): Promise<EmailTemplateListEntry[]> {
-  const response = await ownApiFetch("/api/email/templates", {
-    method: "GET",
-  });
-  const body = await readJsonBody<ListTemplatesResponse>(response);
-
-  if (!response.ok || !body?.success) {
-    throw new Error(body?.error ?? "Failed to load templates");
-  }
-
-  return body.templates ?? [];
+  const answer = await readRoute(
+    () => ownApiFetch("/api/email/templates", { method: "GET" }),
+    emailTemplatesAnswerSchema,
+    {
+      refused: "Failed to load templates",
+      unread: unreadAnswer("Email templates"),
+    },
+  );
+  return answer.templates;
 }
 
 export async function persistEmailTemplate(
@@ -68,34 +52,22 @@ export async function persistEmailTemplate(
     },
   };
 
-  const response = await ownApiFetch(
-    metadata.id
-      ? `/api/email/templates/${metadata.id}`
-      : "/api/email/templates",
-    {
-      method: metadata.id ? "PATCH" : "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    },
+  const { template } = await writeRoute(
+    () =>
+      ownApiFetch(
+        metadata.id
+          ? `/api/email/templates/${metadata.id}`
+          : "/api/email/templates",
+        {
+          method: metadata.id ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      ),
+    emailTemplateSavedAnswerSchema,
+    { refused: "Failed to save template", unknown: UNKNOWN_TEMPLATE_SAVE },
   );
-  const body = await readJsonBody<PersistTemplateResponse>(response);
-
-  if (!response.ok || !body?.success) {
-    throw new Error(body?.error ?? "Failed to save template");
-  }
-
-  const savedId = body.template?.id;
-  if (typeof savedId !== "string") {
-    throw new Error("Failed to save template");
-  }
-
-  return {
-    id: savedId,
-    name:
-      typeof body.template?.name === "string"
-        ? body.template.name
-        : metadata.name,
-  };
+  return { id: template.id, name: template.name };
 }
 
 export async function sendTemplateTestEmail(
@@ -106,25 +78,21 @@ export async function sendTemplateTestEmail(
   const testSendPath = metadata.id
     ? `/api/email/templates/${metadata.id}/test-send`
     : "/api/email/templates/test-send";
-  const response = await ownApiFetch(testSendPath, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      toEmail,
-      subject: metadata.subject || metadata.name,
-      preheader: metadata.preheader || undefined,
-      builder: exportResult.builder,
-      builderVersion: exportResult.builderVersion,
-      designJson: exportResult.design,
-      html: exportResult.html,
-      text: exportResult.text,
+  const answer = await writeTestSend(() =>
+    ownApiFetch(testSendPath, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        toEmail,
+        subject: metadata.subject || metadata.name,
+        preheader: metadata.preheader || undefined,
+        builder: exportResult.builder,
+        builderVersion: exportResult.builderVersion,
+        designJson: exportResult.design,
+        html: exportResult.html,
+        text: exportResult.text,
+      }),
     }),
-  });
-  const body = await readJsonBody<TestSendResponse>(response);
-
-  if (!response.ok || !body?.success) {
-    throw new Error(body?.error ?? "Failed to send test email");
-  }
-
-  return { messageId: body.messageId ?? undefined };
+  );
+  return { messageId: answer.messageId };
 }

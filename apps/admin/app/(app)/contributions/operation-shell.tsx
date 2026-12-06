@@ -4,6 +4,10 @@
 // re-exports server-only modules (Stripe refunds, Supabase access) that must
 // not be evaluated in this client component's bundle.
 import {
+  contributionActionAnswerSchema,
+  contributionOperatorRefusalSchema,
+} from "@asym/api/admin/contribution-operations/answers";
+import {
   correctionReplacesReceipt,
   giftTakesCorrectedReceipt,
   parseAmountToCents,
@@ -21,9 +25,9 @@ import {
   formatSharedContributionAmount,
   SHARED_RECEIPT_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
+import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -67,6 +71,7 @@ import {
 } from "react";
 
 import {
+  contributionDetailQueryKey,
   invalidateContributionOperationQueries,
   isContributionGiftParam,
   useContributionDetail,
@@ -85,6 +90,7 @@ import {
   resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
 import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
+import { heldWriteTitle } from "./unknown-outcome-title";
 
 // Type-only imports are erased at compile time, so pulling this one type
 // from the barrel does not evaluate its server-only modules in the client
@@ -97,9 +103,23 @@ import type {
 import type {
   ContributionActionResult,
   ContributionActionType,
+  ContributionProviderOutcome,
   ContributionSourceSurface,
   ReceiptDeliveryOutcome,
 } from "@asym/api/admin/contribution-operations/types";
+import type { FundDirectoryRow } from "@asym/api/admin/fund-directory-answers";
+
+import {
+  isUnknownOutcome,
+  readRoute,
+  RefusedWrite,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 /**
  * The operation's name as this gift reads it: the receipt operation is a
@@ -149,17 +169,7 @@ type ShellPhase =
       submittedReceiptDelivery: ReceiptDeliveryProposal | null;
       refreshFailed: boolean;
     }
-  | { name: "failure"; message: string; staleSave: boolean };
-
-class ContributionOperationRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number | undefined,
-  ) {
-    super(message);
-    this.name = "ContributionOperationRequestError";
-  }
-}
+  | { name: "failure"; message: string; staleSave: boolean; unknown: boolean };
 
 function retryPayloadForScope(
   scope: CrmPostFailedScope | null,
@@ -228,42 +238,33 @@ async function submitOperation(input: {
   idempotencyKey: string;
   payload: Record<string, unknown>;
 }): Promise<ContributionActionResult> {
-  const response = await ownApiFetch(
-    "/api/admin/contribution-operations/actions",
-    {
-      body: JSON.stringify({
-        actionType: input.actionType,
-        contributionId: input.contributionId,
-        stagedGiftId: input.stagedGiftId,
-        sourceSurface: input.sourceSurface,
-        reason: input.reason,
-        confirmationToken: input.confirmationToken,
-        expectedRevision: input.expectedRevision,
-        ...(input.expectedStagedGiftUpdatedAt !== undefined
-          ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
-          : {}),
-        idempotencyKey: input.idempotencyKey,
-        payload: input.payload,
+  const answer = await writeRouteWithRefusal(
+    () =>
+      ownApiFetch("/api/admin/contribution-operations/actions", {
+        body: JSON.stringify({
+          actionType: input.actionType,
+          contributionId: input.contributionId,
+          stagedGiftId: input.stagedGiftId,
+          sourceSurface: input.sourceSurface,
+          reason: input.reason,
+          confirmationToken: input.confirmationToken,
+          expectedRevision: input.expectedRevision,
+          ...(input.expectedStagedGiftUpdatedAt !== undefined
+            ? {
+                expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt,
+              }
+            : {}),
+          idempotencyKey: input.idempotencyKey,
+          payload: input.payload,
+        }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
       }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    },
+    contributionActionAnswerSchema,
+    contributionOperatorRefusalSchema,
+    { refused: "The operation failed." },
   );
-
-  const parsed = await readJsonBody<{
-    result?: ContributionActionResult;
-    error?: string;
-  }>(response);
-  const body = parsed.body;
-
-  if (!parsed.ok || !body?.result) {
-    throw new ContributionOperationRequestError(
-      body?.error ?? "The operation failed.",
-      parsed.status,
-    );
-  }
-
-  return body.result;
+  return answer.result;
 }
 
 /**
@@ -360,8 +361,32 @@ function resolveResultPresentation(
     };
   }
 
+  if (
+    providerOutcome &&
+    !COMPLETED_PROVIDER_STATUSES[providerOutcome.provider].includes(
+      providerOutcome.status,
+    )
+  ) {
+    return {
+      headline: isRefund
+        ? `Stripe answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift’s refunds before you try again.`
+        : `The provider answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift before you try again.`,
+      tone: "warning",
+    };
+  }
+
   return { headline: "Operation completed.", tone: "success" };
 }
+
+const COMPLETED_PROVIDER_STATUSES: Record<
+  ContributionProviderOutcome["provider"],
+  readonly string[]
+> = {
+  stripe: ["succeeded"],
+  resend: ["sent", "already_sent"],
+  twenty: [],
+  platform: [],
+};
 
 /**
  * In-place result panel (ADR-CD-033). The headline stays honest about the
@@ -601,12 +626,6 @@ function OperationAmountField({
   );
 }
 
-interface OperationFundRow {
-  id: string;
-  name: string | null;
-  tenant_id: string | null;
-}
-
 const OPERATION_FUNDS_QUERY_KEY = [
   "admin",
   "contribution-operations",
@@ -625,8 +644,8 @@ const MAX_FUND_PAGES = 50;
  */
 async function fetchOperationFunds(
   tenantId: string,
-): Promise<{ funds: OperationFundRow[]; complete: boolean }> {
-  const funds: OperationFundRow[] = [];
+): Promise<{ funds: FundDirectoryRow[]; complete: boolean }> {
+  const funds: FundDirectoryRow[] = [];
   for (let pageIndex = 0; pageIndex < MAX_FUND_PAGES; pageIndex += 1) {
     const offset = pageIndex * FUND_PAGE_SIZE;
     const params = new URLSearchParams({
@@ -634,17 +653,17 @@ async function fetchOperationFunds(
       offset: String(offset),
       tenantId,
     });
-    const response = await ownApiFetch(
-      `/api/admin/funds?${params.toString()}`,
+    const { funds: page } = await readRoute(
+      () =>
+        ownApiFetch(`/api/admin/funds?${params.toString()}`, {
+          headers: { accept: "application/json" },
+        }),
+      fundDirectoryAnswerSchema,
       {
-        headers: { accept: "application/json" },
+        refused: "Couldn’t load funds.",
+        unread: "Couldn’t load funds.",
       },
     );
-    const parsed = await readJsonBody<{ funds?: OperationFundRow[] }>(response);
-    if (!parsed.ok) {
-      throw new Error("Couldn’t load funds.");
-    }
-    const page = parsed.body?.funds ?? [];
     funds.push(...page);
     if (page.length < FUND_PAGE_SIZE) {
       return { funds, complete: true };
@@ -724,7 +743,7 @@ function OperationFundPicker({
         )
         .map((fund) => ({
           value: fund.id,
-          label: fund.name?.trim() || "Unnamed fund",
+          label: fund.name.trim() || "Unnamed fund",
         })),
     [currentFundId, fundsQuery.data, tenantId],
   );
@@ -942,16 +961,28 @@ function OperationConfirmationField({
 function OperationDraftErrors({
   phase,
   hasBackgroundConflict,
+  detailStale,
 }: {
   phase: ShellPhase;
   hasBackgroundConflict: boolean;
+  detailStale: boolean;
 }) {
   return (
     <>
-      {phase.name === "failure" && (
+      {phase.name === "failure" && !phase.unknown && (
         <Alert variant="destructive" role="alert">
           <CircleX aria-hidden="true" />
           <AlertDescription>{phase.message}</AlertDescription>
+        </Alert>
+      )}
+
+      {detailStale && !hasBackgroundConflict && (
+        <Alert variant="destructive" role="alert">
+          <CircleX aria-hidden="true" />
+          <AlertDescription>
+            This gift couldn’t be read again, so the values above are from the
+            last read. Reload the latest gift before you submit.
+          </AlertDescription>
         </Alert>
       )}
 
@@ -982,8 +1013,10 @@ function OperationFormActions({
   phase,
   operation,
   requirementHint,
+  writeHeld,
 }: {
   requirementHint: string | null;
+  writeHeld: boolean;
   onClose: () => void;
   needsStaleDraftRecovery: boolean;
   detailQuery: ReturnType<typeof useContributionDetail>;
@@ -1044,6 +1077,7 @@ function OperationFormActions({
           <Button
             disabled={
               submitting ||
+              writeHeld ||
               Boolean(validationMessage) ||
               Boolean(pendingRefundMessage) ||
               !detail ||
@@ -1195,14 +1229,20 @@ function OperationEffectiveSummary({
   detail,
   isRefundOperation,
   remainingRefundableCents,
+  refundUnconfirmed,
+  stale,
 }: {
   detail: OperationDetail;
   isRefundOperation: boolean;
   remainingRefundableCents: number | null;
+  refundUnconfirmed: boolean;
+  stale: boolean;
 }) {
   return detail ? (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-      <dt className="text-muted-foreground">Current amount</dt>
+      <dt className="text-muted-foreground">
+        {stale ? "Amount when last read" : "Current amount"}
+      </dt>
       <dd className="text-right font-medium text-foreground tabular-nums">
         {formatSharedContributionAmount(
           detail.shared.amountCents,
@@ -1222,17 +1262,21 @@ function OperationEffectiveSummary({
           </dd>
           <dt className="text-muted-foreground">Refunded so far</dt>
           <dd className="text-right font-medium text-foreground tabular-nums">
-            {formatSharedContributionAmount(
-              detail.shared.refundedAmountCents,
-              detail.shared.currencyCode,
-            )}
+            {refundUnconfirmed
+              ? NOT_CONFIRMED
+              : formatSharedContributionAmount(
+                  detail.shared.refundedAmountCents,
+                  detail.shared.currencyCode,
+                )}
           </dd>
           <dt className="text-muted-foreground">Remaining refundable</dt>
           <dd className="text-right font-medium text-foreground tabular-nums">
-            {formatSharedContributionAmount(
-              remainingRefundableCents ?? 0,
-              detail.shared.currencyCode,
-            )}
+            {refundUnconfirmed
+              ? NOT_CONFIRMED
+              : formatSharedContributionAmount(
+                  remainingRefundableCents ?? 0,
+                  detail.shared.currencyCode,
+                )}
           </dd>
         </>
       )}
@@ -1484,13 +1528,17 @@ function resolveOperationLoadState(
     draftRevision !== null &&
     latestRevision !== null &&
     draftRevision !== latestRevision;
+  const detailStale = detail !== undefined && detailQuery.isError;
+  const staleSave = phase.name === "failure" && phase.staleSave;
   const needsStaleDraftRecovery =
-    hasBackgroundConflict || (phase.name === "failure" && phase.staleSave);
+    hasBackgroundConflict || staleSave || detailStale;
   return {
     detailLoading,
     detailLoadBlock,
     latestRevision,
     hasBackgroundConflict,
+    detailStale,
+    draftStillValid: detailStale && !hasBackgroundConflict && !staleSave,
     needsStaleDraftRecovery,
   };
 }
@@ -1535,9 +1583,13 @@ function classifyOperationRequestError(
 ): Extract<ShellPhase, { name: "failure" }> {
   const message =
     error instanceof Error ? error.message : "The operation failed.";
-  const staleSave =
-    error instanceof ContributionOperationRequestError && error.status === 409;
-  return { name: "failure", message, staleSave };
+  const staleSave = error instanceof RefusedWrite && error.status === 409;
+  return {
+    name: "failure",
+    message,
+    staleSave,
+    unknown: isUnknownOutcome(error),
+  };
 }
 
 /**
@@ -1708,11 +1760,15 @@ function ContributionOperationDialog({
     markConfirmTouched,
     requirementHint,
     hasBackgroundConflict,
+    detailStale,
+    refundUnconfirmed,
     needsStaleDraftRecovery,
     handleReloadLatestDetail,
     validationMessage,
     availability,
     handleSubmit,
+    writeHeld,
+    unconfirmed,
   } = session;
   const { formatDate } = useLocaleFormat();
   const [dialogElement, setDialogElementState] =
@@ -1794,6 +1850,14 @@ function ContributionOperationDialog({
               <X aria-hidden="true" />
             </DialogClose>
           </div>
+          {unconfirmed.write ? (
+            <UnconfirmedWriteAlert
+              title={heldWriteTitle(unconfirmed.write.thing)}
+              write={unconfirmed.write}
+              readFailed={unconfirmed.readFailed}
+              onReadAgain={unconfirmed.readAgain}
+            />
+          ) : null}
           <OperationLoadingSection
             detailLoading={detailLoading}
             onClose={onClose}
@@ -1836,6 +1900,8 @@ function ContributionOperationDialog({
                   detail={detail}
                   isRefundOperation={isRefundOperation}
                   remainingRefundableCents={remainingRefundableCents}
+                  refundUnconfirmed={refundUnconfirmed}
+                  stale={detailStale}
                 />
 
                 <OperationRiskNotices
@@ -1898,6 +1964,7 @@ function ContributionOperationDialog({
                 <OperationDraftErrors
                   phase={phase}
                   hasBackgroundConflict={hasBackgroundConflict}
+                  detailStale={detailStale}
                 />
               </fieldset>
 
@@ -1915,6 +1982,7 @@ function ContributionOperationDialog({
                 phase={phase}
                 operation={operation}
                 requirementHint={requirementHint}
+                writeHeld={writeHeld}
               />
             </form>
           )}
@@ -1956,6 +2024,19 @@ function useContributionOperationSession({
 }) {
   const queryClient = useQueryClient();
   const detailQuery = useContributionDetail(open ? donationId : null);
+  const detailReread = useRereadAfterUnknown(
+    contributionDetailQueryKey(
+      open && isContributionGiftParam(donationId) ? donationId : "none",
+    ),
+    detailQuery,
+  );
+  const heldThing =
+    operation && detailReread.held(operation.actionType)
+      ? operation.actionType
+      : null;
+  const writeHeld = heldThing !== null;
+  const ownHold =
+    heldThing === null ? undefined : detailReread.holds[heldThing];
   const [phase, setPhase] = useState<ShellPhase>({ name: "form" });
   const [values, setValues] = useState<OperationFieldValues>({
     reason: "",
@@ -2012,6 +2093,8 @@ function useContributionOperationSession({
     detailLoadBlock,
     latestRevision,
     hasBackgroundConflict,
+    detailStale,
+    draftStillValid,
     needsStaleDraftRecovery,
   } = resolveOperationLoadState(detailQuery, donationId, draftRevision, phase);
   const captureDraftRevision = () => {
@@ -2134,6 +2217,8 @@ function useContributionOperationSession({
   const handleSubmit = async () => {
     if (
       phase.name === "submitting" ||
+      writeHeld ||
+      detailStale ||
       !isContributionGiftParam(donationId) ||
       !detail ||
       !availability?.available ||
@@ -2184,6 +2269,15 @@ function useContributionOperationSession({
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const failure = classifyOperationRequestError(error);
       setPhase(failure);
+      if (isUnknownOutcome(error)) {
+        detailReread.afterWriteError(
+          error,
+          operation.actionType,
+          (read) => read?.id === donationId,
+        );
+        void invalidateContributionOperationQueries(queryClient);
+        return;
+      }
       if (failure.staleSave) {
         // The server saw a newer revision than this client. Refresh the
         // cached detail in the background so the "current values" summary
@@ -2204,6 +2298,7 @@ function useContributionOperationSession({
   };
 
   const handleReloadLatestDetail = async () => {
+    const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
     if (refreshed.isError) {
       const reason =
@@ -2214,10 +2309,11 @@ function useContributionOperationSession({
         name: "failure",
         message: reason,
         staleSave: true,
+        unknown: false,
       });
       return;
     }
-    resetDraftState();
+    if (!keepDraft) resetDraftState();
   };
 
   return {
@@ -2263,10 +2359,25 @@ function useContributionOperationSession({
       otherError: Boolean(amountError ?? fundError ?? deliveryError),
     }),
     hasBackgroundConflict: hasBackgroundConflict,
+    detailStale: detailStale,
+    refundUnconfirmed: detailReread.held("refund"),
     needsStaleDraftRecovery: needsStaleDraftRecovery,
     handleReloadLatestDetail: handleReloadLatestDetail,
     validationMessage: validationMessage,
     availability: availability,
     handleSubmit: handleSubmit,
+    writeHeld,
+    unconfirmed: {
+      write:
+        heldThing !== null && ownHold
+          ? {
+              thing: heldThing,
+              incomplete: ownHold.incomplete,
+              message: ownHold.message,
+            }
+          : undefined,
+      readFailed: detailReread.readFailed,
+      readAgain: detailReread.readAgain,
+    },
   };
 }

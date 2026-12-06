@@ -60,6 +60,7 @@ function summary(
     attempts: 2,
     lastErrorCode: "workflow_dispatch_failed",
     createdAt: "2026-06-11T00:00:00.000Z",
+    dispatchedAt: null,
     notification: {
       level: "visible",
       reason: "Routine retryable failure; automatic recovery continues.",
@@ -487,6 +488,23 @@ describe("summarizeWorkflowRuns", () => {
       waitingOnStaff: 1,
       completed: 1,
       failedOrStopped: 2,
+      stateNotKnown: 0,
+    });
+  });
+
+  it("counts a run in a state the page does not know as not known, in no other bucket", () => {
+    expect(
+      summarizeWorkflowRuns([
+        summary({ state: "paused_by_operator" }),
+        summary({ state: "constructor" }),
+        summary({ state: "completed" }),
+      ]),
+    ).toEqual({
+      inProgress: 0,
+      waitingOnStaff: 0,
+      completed: 1,
+      failedOrStopped: 0,
+      stateNotKnown: 2,
     });
   });
 });

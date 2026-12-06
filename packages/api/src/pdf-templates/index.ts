@@ -7,6 +7,16 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
+  PDF_TEMPLATE_CATEGORIES,
+  PDF_TEMPLATE_ENGINES,
+  PDF_TEMPLATE_MIGRATION_STATUSES,
+  PDF_TEMPLATE_ORIENTATIONS,
+  PDF_TEMPLATE_PAGE_SIZES,
+  PDF_TEMPLATE_STATUSES,
+  type PdfTemplateAnswer,
+  type PdfTemplatesAnswer,
+} from "./answers";
+import {
   archivePdfTemplate,
   createPdfTemplate,
   listPdfTemplates,
@@ -20,34 +30,14 @@ import {
   toErrorResponse,
 } from "../shared/http-errors";
 
-const pdfTemplateCategorySchema = z.enum([
-  "tax_receipt",
-  "donation_receipt",
-  "annual_statement",
-  "letter",
-  "certificate",
-  "missionary_report",
-  "report",
-  "invoice",
-  "custom",
-]);
-
-const pdfTemplateStatusSchema = z.enum(["draft", "published", "archived"]);
-const pdfTemplateEngineSchema = z.enum([
-  "unlayer",
-  "asym_pdf_document_builder",
-]);
-const pdfTemplateMigrationStatusSchema = z.enum([
-  "not_started",
-  "manual_rebuild_required",
-  "in_progress",
-  "rebuilt",
-  "validated",
-  "published",
-  "archived",
-]);
-const pdfTemplatePageSizeSchema = z.enum(["A4", "Letter", "Legal"]);
-const pdfTemplateOrientationSchema = z.enum(["portrait", "landscape"]);
+const pdfTemplateCategorySchema = z.enum(PDF_TEMPLATE_CATEGORIES);
+const pdfTemplateStatusSchema = z.enum(PDF_TEMPLATE_STATUSES);
+const pdfTemplateEngineSchema = z.enum(PDF_TEMPLATE_ENGINES);
+const pdfTemplateMigrationStatusSchema = z.enum(
+  PDF_TEMPLATE_MIGRATION_STATUSES,
+);
+const pdfTemplatePageSizeSchema = z.enum(PDF_TEMPLATE_PAGE_SIZES);
+const pdfTemplateOrientationSchema = z.enum(PDF_TEMPLATE_ORIENTATIONS);
 const jsonRecordSchema = z.record(z.string(), z.unknown());
 
 const pdfTemplateMarginsSchema = z.object({
@@ -129,7 +119,10 @@ export async function GET(request: NextRequest) {
     const filters = parseTemplateFilters(request);
     const templates = await listPdfTemplates(ctx.tenantId, filters);
 
-    return NextResponse.json({ success: true, templates }, { status: 200 });
+    return NextResponse.json(
+      { success: true, templates } satisfies PdfTemplatesAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -145,7 +138,10 @@ export async function POST(request: NextRequest) {
       template: body,
     });
 
-    return NextResponse.json({ success: true, template }, { status: 201 });
+    return NextResponse.json(
+      { success: true, template } satisfies PdfTemplateAnswer,
+      { status: 201 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -164,7 +160,10 @@ export async function GET_TEMPLATE(
       throw new ApiHttpError(404, "PDF template not found");
     }
 
-    return NextResponse.json({ success: true, template }, { status: 200 });
+    return NextResponse.json(
+      { success: true, template } satisfies PdfTemplateAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -184,7 +183,10 @@ export async function PUT_TEMPLATE(
       patch: body,
     });
 
-    return NextResponse.json({ success: true, template }, { status: 200 });
+    return NextResponse.json(
+      { success: true, template } satisfies PdfTemplateAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }

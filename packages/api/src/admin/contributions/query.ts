@@ -1,7 +1,7 @@
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
-const SUPPORTED_SORT_FIELDS = [
+export const SUPPORTED_SORT_FIELDS = [
   "giftDate",
   "createdAt",
   "amount",
