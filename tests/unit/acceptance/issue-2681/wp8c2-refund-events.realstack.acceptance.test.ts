@@ -12,6 +12,7 @@ import {
   giftOf,
   claimEvent,
   role,
+  replica,
   storeEvent,
   attempt,
   staff,
@@ -410,44 +411,76 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await rpc("select public.auto_post_staged_gift($1) r", [f.stage]),
       ).not.toMatchObject({ outcome: "posted" });
     }));
-  it("imports legacy refund references before draining and leaves their absolute balance alone", () =>
-    inTx(db, async () => {
-      const { A } = await seedTwoTenants(db);
-      const donor = await existingDonor(db, A, { name: "Legacy Giver" });
-      const pi = "pi_" + randomUUID().replaceAll("-", ""),
-        id = "re_" + randomUUID().replaceAll("-", "");
-      const {
-        rows: [legacy],
-      } = await db.query(
-        "insert into public.donations(tenant_id,donor_id,amount,refund_amount,status,currency,stripe_payment_intent_id,stripe_refund_ids) values($1,$2,10000,4000,'completed','usd',$3,array[$4]) returning id",
-        [A.tenant, donor, pi, id],
-      );
-      await db.query(
-        "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_reference_id,provider_outcome,finalized_at) values($1,$2,$3,4000,'finalized',$4,$5,now())",
-        [A.tenant, legacy.id, randomUUID(), id, { status: "succeeded" }],
-      );
-      await db.query("select private.import_legacy_refund_effects()");
-      expect(
-        (
-          await db.query(
-            "select amount::int from private.legacy_refund_effects where tenant_id=$1 and donation_id=$2 and refund_id=$3",
-            [A.tenant, legacy.id, id],
-          )
-        ).rows,
-      ).toEqual([{ amount: 4000 }]);
-      const e = await event(A, pi, 4000, id);
-      await drain(e.event);
-      expect(await totals(A.tenant, donor)).toEqual({
-        given_cents: 6000,
-        gift_count: 1,
-      });
-      expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
-            [A.tenant],
-          )
-        ).rows[0].n,
-      ).toBe(0);
-    }));
+  it.each([true, false])(
+    "preserves a legacy refund when its old account is known: %s",
+    (known) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const donor = await existingDonor(db, A, { name: "Legacy Giver" });
+        const pi = "pi_" + randomUUID().replaceAll("-", ""),
+          id = "re_" + randomUUID().replaceAll("-", "");
+        const {
+          rows: [legacy],
+        } = await db.query(
+          "insert into public.donations(tenant_id,donor_id,amount,refund_amount,status,currency,stripe_payment_intent_id,stripe_refund_ids) values($1,$2,10000,4000,'completed','usd',$3,array[$4]) returning id",
+          [A.tenant, donor, pi, id],
+        );
+        await db.query(
+          "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_reference_id,provider_outcome,finalized_at) values($1,$2,$3,4000,'finalized',$4,$5,now())",
+          [A.tenant, legacy.id, randomUUID(), id, { status: "succeeded" }],
+        );
+        if (known) {
+          const evidence = {
+            id,
+            object: "refund",
+            status: "succeeded",
+            amount: 4000,
+            currency: "usd",
+            payment_intent: pi,
+          };
+          await replica(
+            db,
+            `insert into public.stripe_raw_events(tenant_id,donation_id,stripe_event_id,event_type,livemode,stripe_account,payment_intent_id,payload_sha256,signature_header_present,processing_status,raw_payload) values($1,$2,$3,'refund.updated',false,$4,$5,repeat('a',64),true,'processed',$6)`,
+            [
+              A.tenant,
+              legacy.id,
+              "evt_" + randomUUID(),
+              A.account,
+              pi,
+              {
+                type: "refund.updated",
+                account: A.account,
+                livemode: false,
+                data: { object: evidence },
+              },
+            ],
+          );
+        }
+        await db.query("select private.import_legacy_refund_effects()");
+        expect(
+          (
+            await db.query(
+              "select amount::int from private.legacy_refund_effects where tenant_id=$1 and donation_id=$2 and refund_id=$3",
+              [A.tenant, legacy.id, id],
+            )
+          ).rows,
+        ).toEqual([{ amount: 4000 }]);
+        const e = await event(A, pi, 4000, id);
+        expect(await drain(e.event)).toMatchObject({
+          outcome: known ? "applied" : "needs_review",
+        });
+        expect(await totals(A.tenant, donor)).toEqual({
+          given_cents: 6000,
+          gift_count: 1,
+        });
+        expect(
+          (
+            await db.query(
+              "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
+              [A.tenant],
+            )
+          ).rows[0].n,
+        ).toBe(0);
+      }),
+  );
 });
