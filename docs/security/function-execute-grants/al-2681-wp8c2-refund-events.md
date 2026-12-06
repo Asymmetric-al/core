@@ -13,9 +13,11 @@
 | `private.serialize_receipt_fact_version()`                                                        | DEFINER  | `postgres` (owner)                                 |
 | `public.claim_deferred_refund(uuid)`                                                              | INVOKER  | `postgres` (owner), `service_role`                 |
 | `public.donor_portal_login_lifetime(uuid, uuid, uuid)`                                            | DEFINER  | `postgres` (owner), `service_role`                 |
+| `public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)`                        | INVOKER  | `postgres` (owner), `service_role`                 |
 | `public.money_due_work(integer)`                                                                  | INVOKER  | `postgres` (owner), `service_role`                 |
 | `public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)`               | DEFINER  | `postgres` (owner), `service_role`                 |
 | `public.reduce_deferred_refund(uuid, integer)`                                                    | INVOKER  | `postgres` (owner), `service_role`                 |
+| `tenant_guard.approve_and_post_staged_gift(uuid, uuid, timestamptz, uuid, text)`                  | DEFINER  | `tenant_guard` (owner), `authenticated`            |
 | `tenant_guard.claim_deferred_refund(uuid, uuid)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role`             |
 | `tenant_guard.defer_payment_event(uuid, uuid, integer)`                                           | DEFINER  | `tenant_guard` (owner), `service_role`             |
 | `tenant_guard.reduce_deferred_refund(uuid, uuid, integer)`                                        | DEFINER  | `tenant_guard` (owner), `service_role`             |
