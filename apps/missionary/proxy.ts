@@ -59,9 +59,28 @@ function refuseServiceWorker(request: NextRequest): NextResponse | null {
   });
 }
 
+const SAFE_NEXT_PATH =
+  /^\/_next\/(?:(?:[^/.][^/]*|\.[^/.][^/]*|\.\.[^/]+)(?:\/|$))*$/;
+
+function refuseNextTraversal(request: NextRequest): NextResponse | null {
+  const { pathname } = request.nextUrl;
+  if (!pathname.startsWith("/_next/") || SAFE_NEXT_PATH.test(pathname)) {
+    return null;
+  }
+  return new NextResponse(null, {
+    status: 404,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
   if (serviceWorkerRefusal) return serviceWorkerRefusal;
+  const nextTraversalRefusal = refuseNextTraversal(request);
+  if (nextTraversalRefusal) return nextTraversalRefusal;
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
@@ -118,7 +137,7 @@ export const config = {
     //   page route has a dynamic segment at the root.
     // The workspace has no public folder. None of them renders a layout or
     // reads a header the proxy sets.
-    "/((?!_next/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
     {
       source: "/:path*",
       has: [{ type: "header", key: "service-worker" }],
