@@ -70,11 +70,13 @@ export interface DomainProbeTransportPort {
     url: string;
     host: string;
     probeHeader: string;
+    signal?: AbortSignal;
   }): Promise<SignedProbeResponse>;
   probeRefusal(input: {
     url: string;
     host: string;
     method: "GET" | "POST";
+    signal?: AbortSignal;
   }): Promise<RefusalProbeAnswer>;
 }
 
@@ -111,6 +113,7 @@ export interface ProbeTransportOptions {
 }
 
 export const PROBE_TIMEOUT_MS = 8_000;
+const DEADLINE_PASSED_REASON = "The check's deadline passed.";
 export const MAX_PROBE_BODY_BYTES = 4_096;
 function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
   return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
@@ -458,7 +461,7 @@ export function createDefaultProbeTransportPort(
   const maxBodyBytes = options?.maxBodyBytes ?? MAX_PROBE_BODY_BYTES;
 
   return {
-    async fetchSignedProbe({ url, host, probeHeader }) {
+    async fetchSignedProbe({ url, host, probeHeader, signal }) {
       let parsedUrl: URL;
       try {
         parsedUrl = new URL(url);
@@ -476,6 +479,9 @@ export function createDefaultProbeTransportPort(
       );
       if (!resolved.ok) {
         return resolved;
+      }
+      if (signal?.aborted) {
+        return { ok: false, reason: DEADLINE_PASSED_REASON };
       }
 
       return new Promise<SignedProbeResponse>((resolve) => {
@@ -607,7 +613,7 @@ export function createDefaultProbeTransportPort(
       });
     },
 
-    async probeRefusal({ url, host, method }) {
+    async probeRefusal({ url, host, method, signal }) {
       let parsedUrl: URL;
       try {
         parsedUrl = new URL(url);
@@ -627,6 +633,9 @@ export function createDefaultProbeTransportPort(
         return resolved.outage
           ? { kind: "lookup_outage" }
           : { kind: "failed", reason: resolved.reason };
+      }
+      if (signal?.aborted) {
+        return { kind: "failed", reason: DEADLINE_PASSED_REASON };
       }
 
       return new Promise<RefusalProbeAnswer>((resolve) => {

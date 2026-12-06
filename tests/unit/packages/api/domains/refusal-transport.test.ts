@@ -98,6 +98,34 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
     expect(request.calls).toHaveLength(1);
   });
 
+  it("starts no request once the check's deadline has passed while the address was being resolved, for the refusal and for the signed probe", async () => {
+    const request = fakeRequest({ statusCode: 404 });
+    const deadline = new AbortController();
+    const slowLookup: ProbeLookupFn = async () => {
+      deadline.abort();
+      return [{ address: "76.76.21.21", family: 4 }];
+    };
+    const port = createDefaultProbeTransportPort({
+      lookup: slowLookup,
+      request: request.fn,
+    });
+    const refusal = await port.probeRefusal({
+      url: `https://${HOST}/login`,
+      host: HOST,
+      method: "GET",
+      signal: deadline.signal,
+    });
+    const signed = await port.fetchSignedProbe({
+      url: `https://${HOST}/_asym/domain-probe`,
+      host: HOST,
+      probeHeader: "v1.probe",
+      signal: deadline.signal,
+    });
+    expect(request.calls).toEqual([]);
+    expect(refusal.kind).toBe("failed");
+    expect(signed.ok).toBe(false);
+  });
+
   it("counts every Set-Cookie and keeps a redirect's Location without following it", async () => {
     const request = fakeRequest({
       statusCode: 307,
