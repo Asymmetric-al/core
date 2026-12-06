@@ -636,7 +636,8 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorCfg.env?.CORE_APP_BASE_PATH).toBe("");
     expect(donorCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await donorCfg.headers?.())?.map((h) => h.source)).toEqual([
-      ...securityHeaderRules("donor").map((rule) => rule.source),
+      "/(.*)",
+      "/checkout/:rest*",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:mjs|js|css))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:woff|woff2|ttf|otf|eot))",

@@ -87,10 +87,15 @@ const EXPECTED: Record<App, Record<string, string>> = {
   missionary: { base: BASE(UPLOADS, "/api/csp-report") },
 };
 
+const DENIED =
+  "camera=(), microphone=(), geolocation=(), interest-cohort=(), browsing-topics=()";
+const LOCATION_ON_ITS_PAGE =
+  "camera=(), microphone=(), geolocation=(self), interest-cohort=(), browsing-topics=()";
+
 const FIXED = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
-  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "permissions-policy": DENIED,
   "x-frame-options": "DENY",
   "x-dns-prefetch-control": "off",
 };
@@ -334,6 +339,120 @@ describe("the three apps' headers, on", () => {
     ).toBe(EXPECTED.donor["/checkout"]);
   });
 });
+
+describe.each(["off", "on"] as const)(
+  "the browser's permissions, routing %s (AL-2671 N6 part 3b, fix round)",
+  (mode) => {
+    beforeEach(() => {
+      if (mode === "off") return;
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://admin.example.test");
+      vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://missionary.example.test");
+    });
+
+    it("keeps the donor's opt-out from interest cohorts on all three apps, and denies camera, microphone and location", async () => {
+      const all = await configs();
+      for (const app of ["admin", "donor", "missionary"] as const) {
+        const rules = (await all[app].headers?.()) as Rule[];
+        for (const pathname of [
+          "/",
+          "/checkout",
+          "/pdf",
+          "/mobilize",
+          `/${TENANT}/mobilize`,
+          "/api/profile",
+        ]) {
+          expect(
+            headersFor(rules, pathname)["permissions-policy"],
+            `${app} ${pathname}`,
+          ).toBe(DENIED);
+        }
+      }
+    });
+
+    it("lets the staff Locations map ask for the location on that page only, for its own origin", async () => {
+      const { admin, donor, missionary } = await configs();
+      const adminRules = (await admin.headers?.()) as Rule[];
+      for (const pathname of [
+        "/mobilize/locations",
+        "/mobilize/locations/x",
+        `/${TENANT}/mobilize/locations`,
+        `/${TENANT}~finance/mobilize/locations`,
+        "/~finance/mobilize/locations",
+      ]) {
+        expect(
+          headersFor(adminRules, pathname)["permissions-policy"],
+          pathname,
+        ).toBe(LOCATION_ON_ITS_PAGE);
+      }
+      for (const pathname of [
+        "/mobilize/locationsx",
+        `/${TENANT}/mobilize`,
+        "/maplibre/maplibre-gl-worker.mjs",
+        "/web-studio/mobilize/locations",
+      ]) {
+        expect(
+          headersFor(adminRules, pathname)["permissions-policy"],
+          pathname,
+        ).toBe(DENIED);
+      }
+      for (const config of [donor, missionary]) {
+        expect(
+          headersFor(
+            (await config.headers?.()) as Rule[],
+            "/mobilize/locations",
+          )["permissions-policy"],
+        ).toBe(DENIED);
+      }
+    });
+
+    it("sends the donor app exactly these headers on a page and on checkout, and no X-XSS-Protection", async () => {
+      const rules = (await (await configs()).donor.headers?.()) as Rule[];
+      const page = {
+        "content-security-policy-report-only": [
+          "default-src 'self'",
+          "base-uri 'self'",
+          "object-src 'none'",
+          "form-action 'self'",
+          "frame-ancestors 'none'",
+          "script-src 'self' 'unsafe-inline'",
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data: blob: https://abcdefghijklmnop.supabase.co/storage/v1/object/public/",
+          "connect-src 'self' https://o4500000000000000.ingest.us.sentry.io",
+          "frame-src 'none'",
+          "worker-src blob:",
+          "report-uri /api/csp-report",
+        ].join("; "),
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "permissions-policy":
+          "camera=(), microphone=(), geolocation=(), interest-cohort=(), browsing-topics=()",
+        "x-frame-options": "DENY",
+        "x-dns-prefetch-control": "off",
+      };
+      expect(headersFor(rules, "/")).toEqual(page);
+      expect(headersFor(rules, "/about")).toEqual(page);
+      expect(headersFor(rules, "/checkout")).toEqual({
+        ...page,
+        "content-security-policy-report-only": page[
+          "content-security-policy-report-only"
+        ]
+          .replace(
+            "script-src 'self' 'unsafe-inline'",
+            "script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com",
+          )
+          .replace(
+            "connect-src 'self' https://o4500000000000000.ingest.us.sentry.io",
+            "connect-src 'self' https://o4500000000000000.ingest.us.sentry.io https://api.stripe.com",
+          )
+          .replace(
+            "frame-src 'none'",
+            "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://challenges.cloudflare.com",
+          ),
+      });
+    });
+  },
+);
 
 describe("what the list replaced", () => {
   it("rebuilds an app when the list changes", () => {
