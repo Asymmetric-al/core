@@ -486,4 +486,227 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         ).toBe(0);
       }),
   );
+  it.each(["pending", "fresh partial", "fresh void"])(
+    "withholds an initial receipt (%s) without submitting it",
+    async (variant) => {
+      const f = await commit(() => fixture([10000], true));
+      const client = serviceClient(ADMIN_URL);
+      const fake = provider([accepted()]);
+      const gate = Promise.withResolvers<void>(),
+        opened = Promise.withResolvers<void>();
+      const refund = () =>
+        commit(async () =>
+          drain(
+            (await event(f.A, f.pi, variant === "fresh void" ? 10000 : 4000))
+              .event,
+          ),
+        );
+      if (variant !== "pending") await refund();
+      const sending = sendStagedGiftReceipt({
+        supabaseAdmin: {
+          ...client,
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            if (name === "mail_delivery_claim" && variant === "pending") {
+              opened.resolve();
+              await gate.promise;
+            }
+            return client.rpc(name, args);
+          },
+        } as never,
+        tenantId: f.A.tenant,
+        stagedGiftId: f.stage as string,
+        mail: mailDeps(ADMIN_URL, fake.send),
+      }).then(
+        () => null,
+        (error: Error) => error.message,
+      );
+      try {
+        if (variant === "pending") {
+          await Promise.race([
+            opened.promise,
+            sending.then(() => {
+              throw Error("Initial receipt did not reach claim");
+            }),
+          ]);
+          expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
+          await refund();
+          expect
+            .soft((await recordsOf(db, f.A.tenant))[0])
+            .toMatchObject({
+              status: "not_sent",
+              error_code: "receipt_superseded",
+            });
+        }
+      } finally {
+        gate.resolve();
+      }
+      expect.soft(await sending).toMatch(/corrected receipt/i);
+      expect.soft(fake.calls).toHaveLength(0);
+      expect((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
+        status: "not_sent",
+        error_code: "receipt_superseded",
+      });
+    },
+  );
+
+  it("parks more than one page of review cases without starving new evidence or admitting a direct retry", () =>
+    inTx(db, async () => {
+      const f = await fixture([10000], true),
+        parked: string[] = [];
+      for (let i = 0; i < 26; i++) {
+        const bad = await event(f.A, f.pi, 15000);
+        expect(await drain(bad.event)).toMatchObject({
+          outcome: "needs_review",
+        });
+        parked.push(bad.event);
+      }
+      const fresh = await event(f.A, f.pi, 10);
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=now()-interval '2 hours' where id=any($1)",
+        [parked],
+      );
+      const due = await db.query(
+        "select id from public.money_due_work(25) where kind='refund_event' and tenant_id=$1",
+        [f.A.tenant],
+      );
+      expect.soft(due.rows.map((r) => r.id)).toEqual([fresh.event]);
+      expect(
+        await rpc("select public.claim_deferred_refund($1) r", [parked[0]]),
+      ).toMatchObject({ claimed: false });
+    }));
+
+  it.each(["whole gift", "named line"])(
+    "parks a refund larger than its current corrected allocation (%s)",
+    (mode) =>
+      inTx(db, async () => {
+        const f = await fixture([8000, 2000], true);
+        const gift = (
+          await db.query(
+            "select id from public.posted_gifts where donation_id=$1",
+            [f.donation],
+          )
+        ).rows[0].id;
+        const finance = await staff(db, f.A, "finance");
+        await db.query(`create function pg_temp.correct_current_amount(uuid) returns uuid language sql security definer set search_path='' as $$
+      select private.append_posted_gift_successor($1,0,gen_random_uuid(),'amount_correction','{"amountCents":4000}','Reviewed correction',true) $$`);
+        expect(
+          (
+            await asCaller(
+              db,
+              finance,
+              "select pg_temp.correct_current_amount($1)",
+              [gift],
+            )
+          ).ok,
+        ).toBe(true);
+        const amount = mode === "whole gift" ? 5000 : 1000;
+        const e = await event(f.A, f.pi, amount);
+        if (mode === "named line")
+          await db.query(
+            `insert into private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state,named_lines)
+      select $1,$2,$3,false,$4,$5,'usd','pending',jsonb_build_object(l.id::text,$5::bigint) from public.posted_gift_lines l where l.posted_gift_id=$6 and l.line_number=2`,
+            [f.A.tenant, f.donation, f.A.account, e.refund, amount, gift],
+          );
+        expect(await drain(e.event)).toMatchObject({ outcome: "needs_review" });
+        expect(
+          (
+            await db.query(
+              "select count(*)::int n from public.posted_gift_entries where posted_gift_id=$1 and entry_kind='refund_reversal'",
+              [gift],
+            )
+          ).rows[0].n,
+        ).toBe(0);
+      }),
+  );
+
+  it.each([false, true])(
+    "keeps the confirmed partial amount visible for manual posting with a matching finalized attempt=%s",
+    (finalized) =>
+      inTx(db, async () => {
+        const f = await fixture([10000], false),
+          admin = await staff(db, f.A, "admin"),
+          finance = await staff(db, f.A, "finance");
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "select public.set_auto_posting_enabled($1,false,$2) r",
+            [f.A.tenant, "Staff posting"],
+          ),
+        );
+        const e = await event(f.A, f.pi, 4000);
+        if (finalized)
+          await db.query(
+            `insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,provider_reference_id,finalized_at)
+      values($1,$2,$3,4000,'finalized','{"status":"succeeded"}',$3,now())`,
+            [f.A.tenant, f.donation, e.refund],
+          );
+        expect
+          .soft(await drain(e.event))
+          .toMatchObject({ outcome: "awaiting_staff_posting" });
+        const balance = async () =>
+          Number(
+            (
+              await db.query(
+                "select refund_amount from public.donations where id=$1",
+                [f.donation],
+              )
+            ).rows[0].refund_amount,
+          );
+        expect.soft(await balance()).toBe(4000);
+        const stage = (
+          await db.query(
+            "select status,updated_at::text revision from public.staged_gifts where id=$1",
+            [f.stage],
+          )
+        ).rows[0];
+        expect(stage.status).not.toBe("posted");
+        expect(
+          (
+            await db.query(
+              "select t.issue_type,t.status from public.stripe_connect_events e join public.mission_control_tasks t on t.id=(e.processing_outcome->>'task_id')::uuid where e.id=$1",
+              [e.event],
+            )
+          ).rows[0],
+        ).toMatchObject({
+          issue_type: "payment_refund_review",
+          status: "open",
+        });
+        const posted = await asCaller(
+          db,
+          finance,
+          "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+          [
+            f.A.tenant,
+            f.stage,
+            stage.revision,
+            randomUUID(),
+            "Post reviewed partial refund",
+          ],
+        );
+        expect(posted.ok, posted.message).toBe(true);
+        expect(await balance()).toBe(4000);
+        expect(await totals(f.A.tenant, f.donor)).toMatchObject({
+          given_cents: 6000,
+        });
+      }),
+  );
+
+  it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
+    inTx(db, async () => {
+      const f = await fixture([10000], true);
+      const first = await event(f.A, f.pi, 10000);
+      await drain(first.event);
+      await drain(
+        (await event(f.A, f.pi, 10000, first.refund, "failed")).event,
+      );
+      await drain((await event(f.A, f.pi, 10000)).event);
+      const result = await attempt(
+        db,
+        `insert into public.gift_receipt_facts select (jsonb_populate_record(NULL::public.gift_receipt_facts,
+       to_jsonb(f) || jsonb_build_object('id',gen_random_uuid(),'facts_version',5,'fact_reason','refund'))).* from public.gift_receipt_facts f where f.tenant_id=$1 and f.facts_version=3`,
+        [f.A.tenant],
+      );
+      expect(result).toMatchObject({ ok: false, code: "23514" });
+    }));
 });
