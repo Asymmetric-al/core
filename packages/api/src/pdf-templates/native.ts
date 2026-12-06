@@ -10,6 +10,7 @@ import {
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { type NativePreviewAnswer, type NativeRenderAnswer } from "./answers";
 import {
   createCorePdfSecurityContext,
   createCorePdfStudioAdapter,
@@ -60,7 +61,10 @@ export async function POST_NATIVE_PREVIEW(request: NextRequest) {
       template,
     });
 
-    return NextResponse.json({ success: true, ...result }, { status: 200 });
+    return NextResponse.json(
+      { success: true, ...result } satisfies NativePreviewAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -79,7 +83,10 @@ export async function POST_NATIVE_RENDER(request: NextRequest) {
       template,
     });
 
-    return NextResponse.json({ success: true, ...result }, { status: 200 });
+    return NextResponse.json(
+      { success: true, ...result } satisfies NativeRenderAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }

@@ -4002,7 +4002,9 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
           closedByMigration: group.file,
           closedMarkerSql: group.marker,
         });
-        expect(TENANT_RLS_CATALOG_SQL).toContain(`('${entry.table}', `);
+        expect(TENANT_RLS_CATALOG_SQL).toContain(
+          `('${entry.table}', ${group.marker})`,
+        );
       }
     }
 

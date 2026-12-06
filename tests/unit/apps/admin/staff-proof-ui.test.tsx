@@ -41,3 +41,26 @@ it("offers proof without resending a refused work request", async () => {
     ),
   ).toBe(true);
 });
+
+it.each([
+  ["an answer of another shape", {}],
+  ["an answer whose ok the screen does not know", { ok: "yes" }],
+  ["an answer that says it was not proved", { ok: false }],
+])(
+  "AL-2674: never says the identity is confirmed after %s, and asks again",
+  async (_case, body) => {
+    const { StaffProofPrompt } = await import(credentialsModule);
+    ownApiFetch.mockImplementation(async () => Response.json(body));
+    render(<StaffProofPrompt />);
+    fireEvent(window, new Event("asym-staff-proof-required"));
+    const password = await screen.findByLabelText("Current password");
+    fireEvent.change(password, { target: { value: randomUUID() } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm identity" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not verify your password. Try again.",
+    );
+    expect(screen.queryByText("Identity confirmed")).toBeNull();
+    expect(screen.queryByText(/try your action again/i)).toBeNull();
+    expect(screen.getByLabelText("Current password")).toBeTruthy();
+  },
+);

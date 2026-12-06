@@ -12,6 +12,11 @@ import {
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  DonorPolicyBoundary,
+  expectDocumentClick,
+} from "./donor-policy-navigation-fixture";
+
 import type * as DocumentScope from "@asym/database/document-scope";
 import type * as OwnApi from "@asym/database/own-api";
 
@@ -917,10 +922,12 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
           },
         })}
       />,
+      { wrapper: DonorPolicyBoundary },
     );
     const link = await screen.findByRole("link", {
       name: "Sign in to give from your account",
     });
+    expectDocumentClick(link);
     const next = new URL(
       link.getAttribute("href")!,
       "https://home.example.test",
@@ -1034,6 +1041,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
           signedInEmail: "dana@example.test",
         })}
       />,
+      { wrapper: DonorPolicyBoundary },
     );
     await screen.findByTestId("payment-element");
     typeInto(screen.getByLabelText("Amount (USD)"), "60");
@@ -1044,6 +1052,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
     fireEvent.click(giveButton());
     await screen.findByText(/Your sign-in has ended/);
     const again = screen.getByRole("link", { name: "Sign in again" });
+    expectDocumentClick(again);
     expect(screen.queryByText(/give as a guest/)).toBeNull();
     const next = new URL(
       again.getAttribute("href")!,

@@ -63,8 +63,10 @@ function mapCategory(value: unknown): EveRetentionCategory {
   };
 }
 
-function mapArtifact(value: unknown): EveReplayArtifact {
+function mapArtifact(value: unknown, nowMs: number): EveReplayArtifact {
   const row = artifactSchema.parse(value);
+  const abandoned =
+    row.status === "upload_pending" && Date.parse(row.expires_at) <= nowMs;
   return {
     id: row.id,
     runId: row.run_id ?? undefined,
@@ -74,7 +76,7 @@ function mapArtifact(value: unknown): EveReplayArtifact {
     contentType: row.content_type ?? undefined,
     byteSize: row.byte_size ?? undefined,
     sha256: row.sha256 ?? undefined,
-    status: row.status,
+    status: abandoned ? "expired" : row.status,
     expiresAt: row.expires_at,
     createdAt: row.created_at,
   };
@@ -151,16 +153,18 @@ export async function loadEveRetentionAdminView(input: {
   for (const result of [categories, artifacts, holds, lifecycle, expired]) {
     if (result.error) throw new Error(result.error.message);
   }
+  const newest = expired.data?.[0];
+  const nowMs = Date.now();
   return {
     categories: (categories.data ?? []).map(mapCategory),
-    artifacts: (artifacts.data ?? []).map(mapArtifact),
+    artifacts: (artifacts.data ?? []).map((row) => mapArtifact(row, nowMs)),
     holds: (holds.data ?? []).map(mapHold),
     lifecycle: (lifecycle.data ?? []).map(mapLifecycle),
     expiredRecords: {
       count: expired.count ?? 0,
-      newestAt:
-        (expired.data?.[0] as { created_at?: string } | undefined)
-          ?.created_at ?? null,
+      newestAt: newest
+        ? lifecycleSchema.pick({ created_at: true }).parse(newest).created_at
+        : null,
     },
   };
 }

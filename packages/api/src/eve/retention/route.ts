@@ -1,5 +1,13 @@
+import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
+import {
+  type EveRetentionAnswer,
+  type EveRetentionClearAnswer,
+  type EveRetentionExpiryAnswer,
+  type EveRetentionIncompleteRunAnswer,
+  incompleteRunMessage,
+} from "./answer";
 import {
   clearEveRetentionHold,
   createEveReplayDownload,
@@ -10,22 +18,41 @@ import {
 import { mutateEveRetentionSchema } from "./schema";
 import { loadEveRetentionAdminView } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+  type RequestSessionClient,
+} from "../../shared/request-session-client";
 import { withPlatformOperation } from "../../shared/with-operation";
 
-const RUN_INCOMPLETE = {
-  artifacts: "replay artifacts",
-  records: "audit events and run summaries",
-  unowned_records: "records of no organization",
-  notification_records: "notification records",
-  launch_manifests: "launch manifests",
-} as const;
-
-function incompleteRunMessage(
-  steps: ReadonlyArray<keyof typeof RUN_INCOMPLETE>,
-) {
-  return `The retention run did not finish every step: ${steps
-    .map((step) => RUN_INCOMPLETE[step])
-    .join(", ")}.`;
+async function callerSession(
+  auth: AuthenticatedContext,
+  request: Request,
+): Promise<
+  | { ok: true; sessionClient: RequestSessionClient }
+  | { ok: false; response: NextResponse }
+> {
+  const scope = requestScopeOf(auth);
+  if (!scope)
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Active assignment required" },
+        { status: 403 },
+      ),
+    };
+  if (!requestCarriesSupabaseSession(request))
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
+        { status: 401 },
+      ),
+    };
+  return {
+    ok: true,
+    sessionClient: await createRequestSessionClient(request, scope),
+  };
 }
 
 export const GET = withPlatformOperation(
@@ -38,7 +65,7 @@ export const GET = withPlatformOperation(
           ownerProfileId: auth.profileId,
         })),
         requestId,
-      });
+      } satisfies EveRetentionAnswer);
     } catch (error) {
       return toErrorResponse(error, "Failed to load Eve retention.", requestId);
     }
@@ -54,13 +81,19 @@ export const POST = withPlatformOperation(
       );
       let result: unknown;
       switch (mutation.action) {
-        case "store_artifact":
+        case "store_artifact": {
+          const caller = await callerSession(auth, request);
+          if (!caller.ok) return caller.response;
           result = await storeEveReplayArtifact({
-            auth,
+            artifactKind: mutation.artifactKind,
+            content: mutation.content,
+            redactedSummary: mutation.redactedSummary,
+            runId: mutation.runId,
+            sessionClient: caller.sessionClient,
             supabaseAdmin,
-            ...mutation,
           });
           break;
+        }
         case "download_artifact":
           result = await createEveReplayDownload({
             auth,
@@ -68,19 +101,33 @@ export const POST = withPlatformOperation(
             ...mutation,
           });
           break;
-        case "set_hold":
+        case "set_hold": {
+          const caller = await callerSession(auth, request);
+          if (!caller.ok) return caller.response;
           result = {
             holdId: await setEveRetentionHold({
-              auth,
-              supabaseAdmin,
-              ...mutation,
+              holdType: mutation.holdType,
+              reason: mutation.reason,
+              scopeType: mutation.scopeType,
+              sessionClient: caller.sessionClient,
+              targetId: mutation.targetId,
             }),
           };
           break;
-        case "clear_hold":
-          await clearEveRetentionHold({ auth, supabaseAdmin, ...mutation });
-          result = { cleared: true };
-          break;
+        }
+        case "clear_hold": {
+          const caller = await callerSession(auth, request);
+          if (!caller.ok) return caller.response;
+          await clearEveRetentionHold({
+            holdId: mutation.holdId,
+            reason: mutation.reason,
+            sessionClient: caller.sessionClient,
+          });
+          return NextResponse.json({
+            result: { cleared: true },
+            requestId,
+          } satisfies EveRetentionClearAnswer);
+        }
         case "run_expiry": {
           const run = await runEveRetentionExpiry({
             auth,
@@ -94,11 +141,13 @@ export const POST = withPlatformOperation(
                 error: incompleteRunMessage(run.failedSteps),
                 result: run,
                 requestId,
-              },
+              } satisfies EveRetentionIncompleteRunAnswer,
               { status: 500 },
             );
-          result = run;
-          break;
+          return NextResponse.json({
+            result: run,
+            requestId,
+          } satisfies EveRetentionExpiryAnswer);
         }
       }
       return NextResponse.json({ result, requestId });

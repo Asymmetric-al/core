@@ -155,14 +155,20 @@ below record the set as #2256 froze it, not current authorization:
     account link and that link's Party, only when that row's login is the
     membership's and the login holds no other worker row there. It reads no
     profile's tenant; its callers are the service role's workspace entries.
-  - `assert_eve_retention_actor`: a live flagged staff row for `admin`
-    since R1; since WP2c the `super_admin` actor is a platform operator
-    (the operator list) with a live row in the tenant.
+  - `assert_eve_retention_actor`: dropped by the Eve human commands, A
+    (AL-2681, `20261224010000`), with the four retention functions that
+    called it. Their human commands open with
+    `tenant_guard.begin_human_command` and `eve.manage`, read the caller's
+    selected assignment and no profile's tenant.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
   - `validate_eve_notification_recipient`: since WP2c, a live
     administrator of the tenant (a staff row with the flag) whose profile
     has an email, in the release that opens the recipient PATCH to
     platform operators.
+  - `eve_notification_recipient_eligible`: added by the Eve human
+    commands, B (AL-2681, `20261224020000`), the same condition for the
+    recipient command, read before it writes; it names profiles beside the
+    membership's `tenant_id` and reads no profile's tenant.
   - `assert_eve_launch_profile`: a live row of the role's kind since R1;
     since WP2c the `super_admin` actor is a platform operator (the operator
     list) with a live row in the tenant.

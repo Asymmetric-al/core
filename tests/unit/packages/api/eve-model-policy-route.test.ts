@@ -173,6 +173,39 @@ describe("Eve model-policy admin route", () => {
     );
   });
 
+  it("answers an emergency allowance with the identity it was applied under, its receipt (R1)", async () => {
+    const overrideId = "00000000-0000-4000-8000-000000000010";
+    createOverrideMock.mockResolvedValue(overrideId);
+    const { PATCH } =
+      await import("../../../../packages/api/src/eve/model-policy/route");
+
+    const response = await PATCH(
+      request("PATCH", {
+        action: "override_budget",
+        overrideId,
+        policyId: "00000000-0000-4000-8000-000000000004",
+        scopeType: "role",
+        scopeId: "agent",
+        additionalInputTokens: 0,
+        additionalOutputTokens: 0,
+        additionalRequests: 10,
+        additionalUsdMicros: 1_000_000,
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        reason: "Bounded review allowance",
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(createOverrideMock).toHaveBeenCalledWith(
+      expect.objectContaining({ overrideId }),
+    );
+    expect(await response.json()).toEqual(
+      expect.objectContaining({
+        mutation: { action: "override_budget", overrideId },
+      }),
+    );
+  });
+
   it("rejects an unknown model-policy action before mutation", async () => {
     const { PATCH } =
       await import("../../../../packages/api/src/eve/model-policy/route");
