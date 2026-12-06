@@ -50,7 +50,7 @@ const FREED_NOTICE =
   /^(\d+) live page heads at \/give or under \/donate are admitted from now on when servable; (\d+) under \/give\/ stay refused\.$/;
 
 const WITHDRAWN_NOTICE =
-  /^(\d+) live pages and menus linking to a home that admission refuses are withdrawn\.$/;
+  /^(\d+) live pages and menus linking to a home that admission refuses, or that a listed page or menu may not lead to, are withdrawn\.$/;
 
 type Answer<T> = { rows: T[] } | { code: string };
 
@@ -64,9 +64,12 @@ describe.skipIf(!ADMIN_URL)(
     const hosts = {
       a: `a.${id.TA}.example.org`,
       a2: `a2.${id.TA}.example.org`,
+      a3: `a3.${id.TA}.example.org`,
+      a4: `a4.${id.TA}.example.org`,
       b: `b.${id.TB}.example.org`,
       unknown: `unknown.${id.TA}.example.org`,
     };
+    const publisher = { user: id.UST, assignment: id.mST };
     const sites = { a: "", a2: randomUUID(), b: "" };
     const hidden = {
       restrictedParty: randomUUID(),
@@ -109,6 +112,15 @@ describe.skipIf(!ADMIN_URL)(
         return await read();
       } finally {
         await db.query("rollback to savepoint change");
+      }
+    };
+
+    const aside = async <T>(run: () => Promise<T>): Promise<T> => {
+      await db.query("savepoint aside");
+      try {
+        return await run();
+      } finally {
+        await db.query("rollback to savepoint aside");
       }
     };
 
@@ -208,7 +220,6 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const publisher = { user: id.UST, assignment: id.mST };
       const place = async (
         key: string,
         tenant: string,
@@ -353,6 +364,76 @@ describe.skipIf(!ADMIN_URL)(
           });
         },
       );
+
+      it("answers nothing, name and menu included, for a Site whose live home page admission may not serve, and the name of a Site beside it whose home it may", async () => {
+        const answers = await aside(async () => {
+          const hiddenHome = await placeSite(
+            id.TA,
+            "Hidden home",
+            hosts.a3,
+            randomUUID(),
+          );
+          const openHome = await placeSite(
+            id.TA,
+            "Open home",
+            hosts.a4,
+            randomUUID(),
+          );
+          await insertRelease(db, publisher, {
+            tenant: id.TA,
+            site: hiddenHome,
+            path: "/",
+            kind: "page",
+            workers: [hidden.dnp],
+          });
+          await insertRelease(db, publisher, {
+            tenant: id.TA,
+            site: openHome,
+            path: "/",
+            kind: "page",
+          });
+          return { hidden: await site(hosts.a3), open: await site(hosts.a4) };
+        });
+        expect(answers).toEqual({
+          hidden: { rows: [] },
+          open: { rows: [{ name: "Open home", navigation: null }] },
+        });
+      });
+
+      it("keeps the name and drops the menu when the live menu references a closed organization fund", async () => {
+        const answer = await aside(async () => {
+          const closed = randomUUID();
+          await db.query(
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
+             values ($1, $2, $2, 'Closed fund', false, 'organization', 'listed', null)`,
+            [closed, id.TA],
+          );
+          const siteId = await placeSite(
+            id.TA,
+            "Closed fund Site",
+            hosts.a3,
+            randomUUID(),
+          );
+          await insertRelease(db, publisher, {
+            tenant: id.TA,
+            site: siteId,
+            path: "/",
+            kind: "page",
+          });
+          await insertRelease(db, publisher, {
+            tenant: id.TA,
+            site: siteId,
+            path: null,
+            kind: "navigation",
+            body: MENU_A,
+            funds: [closed],
+          });
+          return site(hosts.a3);
+        });
+        expect(answer).toEqual({
+          rows: [{ name: "Closed fund Site", navigation: null }],
+        });
+      });
     });
 
     describe("the field policies", () => {
@@ -410,7 +491,7 @@ describe.skipIf(!ADMIN_URL)(
           `select c.relname, p.privilege
              from pg_catalog.pg_roles as r
             cross join pg_catalog.pg_class as c
-            cross join pg_catalog.unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) as p(privilege)
+            cross join pg_catalog.unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) as p(privilege)
             where pg_catalog.pg_has_role('anon', r.oid, 'MEMBER')
               and c.relnamespace = 'public'::regnamespace
               and c.relname = any($1::text[])
@@ -454,6 +535,32 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!).sort(),
         ).toEqual([...PERMANENT_PUBLIC_PAGE_SEGMENTS].sort());
+      });
+
+      it("keeps the page-path function's marks once replaced: postgres-owned, IMMUTABLE, PARALLEL SAFE, an invoker with an empty search path, executable by tenant_guard alone", async () => {
+        const { rows } = await db.query(
+          `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
+                  p.provolatile as volatility,
+                  p.proparallel as parallel,
+                  p.prosecdef as definer,
+                  p.proconfig as config,
+                  array(select case when a.grantee = 0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+                          from pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) as a
+                         where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner
+                         order by 1)::text[] as executors
+             from pg_catalog.pg_proc as p
+            where p.oid = 'private.normalize_site_page_path(text)'::regprocedure`,
+        );
+        expect(rows).toEqual([
+          {
+            owner: "postgres",
+            volatility: "i",
+            parallel: "s",
+            definer: false,
+            config: ['search_path=""'],
+            executors: ["tenant_guard"],
+          },
+        ]);
       });
 
       it.each([
@@ -569,7 +676,6 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("links to a home: each is screened by the home of the Site it names, and only a refused home withdraws its linker", () => {
-      const publisher = { user: id.UST, assignment: id.mST };
       const homeFund = randomUUID();
 
       const inCase = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -587,14 +693,47 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local session_replication_role = origin");
       };
 
-      const linker = (siteId: string, path: string, href: string) =>
+      const linker = (
+        siteId: string,
+        path: string,
+        href: string,
+        reach: "listed" | "link_only" = "listed",
+      ) =>
         insertRelease(db, publisher, {
           tenant: id.TA,
           site: siteId,
           path,
           kind: "page",
+          reach,
           body: { blocks: [{ label: "Home", href }] },
         });
+
+      const menuTo = (siteId: string, href: string) =>
+        insertRelease(db, publisher, {
+          tenant: id.TA,
+          site: siteId,
+          path: null,
+          kind: "navigation",
+          body: { label: "Main", items: [{ label: "Home", href }] },
+        });
+
+      const linkOnlyHome = async () => {
+        const siteId = await placeSite(
+          id.TA,
+          "Link-only home",
+          hosts.a3,
+          randomUUID(),
+        );
+        const home = await insertRelease(db, publisher, {
+          tenant: id.TA,
+          site: siteId,
+          path: "/",
+          kind: "page",
+          reach: "link_only",
+          workers: [hidden.restricted],
+        });
+        return { siteId, home };
+      };
 
       const status = async (release: string) =>
         (
@@ -685,6 +824,99 @@ describe.skipIf(!ADMIN_URL)(
           return { away: await status(away), own: await status(own) };
         });
         expect(result).toEqual({ away: "live", own: "withdrawn" });
+      });
+
+      it("withdraws a listed page and a menu that link to a home only a link may reach, on that home's own Site and from the organization's other Site, keeps the link-only pages that link there and the home, and counts them", async () => {
+        const result = await inCase(async () => {
+          const { siteId, home } = await linkOnlyHome();
+          const other = await placeSite(
+            id.TA,
+            "Linking Site",
+            hosts.a4,
+            randomUUID(),
+          );
+          const linked = {
+            ownListed: await linker(siteId, "/listed-home", "/index"),
+            ownMenu: await menuTo(siteId, "/"),
+            ownLinkOnly: await linker(siteId, "/hidden-home", "/", "link_only"),
+            awayListed: await linker(
+              other,
+              "/listed-away",
+              `https://${hosts.a3}/`,
+            ),
+            awayMenu: await menuTo(other, `https://${hosts.a3}/index`),
+            awayLinkOnly: await linker(
+              other,
+              "/hidden-away",
+              `https://${hosts.a3}/`,
+              "link_only",
+            ),
+          };
+          const admitted = await asAnon<{ release_id: string }>(
+            "select release_id from public.admit_public_request($1, '/')",
+            [hosts.a3],
+          );
+          const before = await live();
+          const counted = await applyAgain();
+          const statuses: Record<string, string | undefined> = {};
+          for (const [key, release] of Object.entries(linked))
+            statuses[key] = await status(release);
+          return {
+            admitted,
+            home,
+            statuses,
+            homeStatus: await status(home),
+            counted,
+            gone: before - (await live()),
+          };
+        });
+        expect(result.admitted).toEqual({
+          rows: [{ release_id: result.home }],
+        });
+        expect(result.statuses).toEqual({
+          ownListed: "withdrawn",
+          ownMenu: "withdrawn",
+          ownLinkOnly: "live",
+          awayListed: "withdrawn",
+          awayMenu: "withdrawn",
+          awayLinkOnly: "live",
+        });
+        expect(result.homeStatus).toBe("live");
+        expect(result.counted).toEqual([result.gone]);
+        expect(result.gone).toBeGreaterThanOrEqual(4);
+      });
+
+      it("leaves alone a link that names an outside site, a Core name or another organization's name, though the home it would name only a link may reach", async () => {
+        const result = await inCase(async () => {
+          const { siteId } = await linkOnlyHome();
+          const kept = {
+            outside: await linker(
+              siteId,
+              "/outside",
+              "https://partner.example/",
+            ),
+            core: await linker(siteId, "/core", "https://asymmetric.al/"),
+            otherOrganization: await insertRelease(db, publisher, {
+              tenant: id.TB,
+              site: sites.b,
+              path: "/to-another",
+              kind: "page",
+              body: {
+                blocks: [{ label: "Home", href: `https://${hosts.a3}/` }],
+              },
+            }),
+          };
+          await applyAgain();
+          const statuses: Record<string, string | undefined> = {};
+          for (const [key, release] of Object.entries(kept))
+            statuses[key] = await status(release);
+          return statuses;
+        });
+        expect(result).toEqual({
+          outside: "live",
+          core: "live",
+          otherOrganization: "live",
+        });
       });
 
       it("withdraws the pages of either Site that link to a home refused only by a closed organization fund it references, with no subject", async () => {
