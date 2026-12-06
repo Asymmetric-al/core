@@ -24,7 +24,9 @@
 -- attachment reads indexed history for that tenant and provider message. The
 -- correction runs in this transaction with no error guard or provider calls.
 -- The four partial indexes scan their source tables at creation, blocking writes
--- while built. The file's 5s lock timeout aborts on contention. Scrub scans
+-- while built. The file takes an exclusive delivery-table lock first, bounded by 5s.
+-- The historical correction gets at most 30s. Either timeout rolls back the entire file.
+-- Migrate stops before deployment. Retry the same release after contention subsides. Scrub scans
 -- then visit candidate IDs and recheck their predicates under the row locks.
 -- As owner, commit the scrub before running this diagnostic in a separate transaction.
 -- The count can time out without exceeding the scrub window or undoing its batches.
@@ -59,6 +61,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE postgres;
+LOCK TABLE public.email_send_logs IN EXCLUSIVE MODE;
 
 CREATE OR REPLACE FUNCTION private.mail_delivery_apply_status(
   p_tenant UUID, p_log UUID, v_message TEXT, v_type TEXT, v_occurred TIMESTAMPTZ, v_reason TEXT
@@ -1046,6 +1049,9 @@ BEGIN
 END;
 $$;
 
+SELECT pg_catalog.set_config('statement_timeout',
+  LEAST(NULLIF(setting::bigint, 0), 30000)::text, true)
+  FROM pg_catalog.pg_settings WHERE name = 'statement_timeout';
 DO $$
 DECLARE
   v_corrected BIGINT;
