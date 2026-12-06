@@ -792,6 +792,115 @@ describe("a grant asked for once is applied at most once: until a read shows it 
   });
 });
 
+describe("the model-policy allowance form acts on what it showed, and the allowances list says what is in force (item 25)", () => {
+  const path = "/api/admin/eve/model-policy";
+
+  function seedAllowance(expiresInMs: number) {
+    let overrideId = "";
+    act(() => {
+      overrideId = pressGrant(
+        "model",
+        { scopeType: "role", scopeId: "agent" },
+        (id) => ({
+          action: "override_budget",
+          overrideId: id,
+          policyId: "policy-1",
+          scopeType: "role",
+          scopeId: "agent",
+          additionalUsdMicros: 1_000_000,
+          additionalInputTokens: 0,
+          additionalOutputTokens: 0,
+          additionalRequests: 10,
+          expiresAt: new Date(Date.now() + expiresInMs).toISOString(),
+          reason: "Outage cover",
+        }),
+      ).overrideId;
+    });
+    return overrideId;
+  }
+
+  it("sends nothing when the allowance it opened to send again expires before Confirm: the dialog closes and the form asks for a reason", async () => {
+    const sent = grantRoute(
+      path,
+      () => policyView([]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+    await screen.findByLabelText("Reason");
+    seedAllowance(1_500);
+    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review emergency override" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(), {
+      timeout: 4_000,
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm bounded override" }),
+    );
+
+    expect(await screen.findByText("Enter a reason.")).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("finds the earlier allowance for a scope typed with spaces, and sends that allowance again", async () => {
+    const sent = grantRoute(
+      path,
+      () => policyView([]),
+      () => ({ body: policyView([]) }),
+    );
+    const earlier = seedAllowance(3_600_000);
+    show(EveModelPolicyPanel);
+    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scope identifier"), {
+      target: { value: " agent " },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review emergency override" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm bounded override" }),
+    );
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ overrideId: earlier, scopeId: "agent" });
+  });
+
+  it("shows an allowance under one cent as what it is, never as 0.00 USD", async () => {
+    grantRoute(
+      path,
+      () => policyView([{ ...storedOverride, additionalUsdMicros: 1_000 }]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+
+    const list = await screen.findByRole("list", {
+      name: "Allowances in force",
+    });
+    expect(list.textContent).toContain("0.001 USD");
+    expect(list.textContent).not.toContain("0.00 USD");
+  });
+
+  it("lists only the active policy's allowances, and still settles an earlier allowance a read shows under another policy", async () => {
+    const earlier = seedAllowance(3_600_000);
+    grantRoute(
+      path,
+      () =>
+        policyView([{ ...storedOverride, id: earlier, policyId: "policy-0" }]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+
+    expect(
+      await screen.findByText("No emergency allowance is in force."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+  });
+});
+
 const governanceView = (forceApproval: boolean, stateVersion: number) => ({
   system: {
     source: "persisted",
