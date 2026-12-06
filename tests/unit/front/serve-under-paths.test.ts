@@ -43,6 +43,7 @@ import {
   serveUnderPathsDonorRewrites,
   serveUnderPathsNextConfig,
 } from "../../../scripts/release/serve-under-paths.mjs";
+import { securityHeaderRules } from "../../../scripts/security/headers.mjs";
 
 const ON = { [CORE_SERVE_UNDER_PATHS_ENV]: "1" };
 const ADMIN_UPSTREAM = "https://a.example.test";
@@ -583,7 +584,7 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
-  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which require a file extension and exclude /api and /auth: N3 rest PR 1, F2; and the protected-action doorway's path on all three, AL-2671 N4 2a; and the donor's give, donate and missionaries redirects, gone so a Page can take give and donate, AL-2680 4e part 2)", async () => {
+  it("uses the app security headers, protected paths, donor asset rules, and only the /home donor redirect when serve-under-paths is off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
@@ -597,6 +598,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(adminCfg.env?.CORE_APP_BASE_PATH).toBe("");
     expect(adminCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("admin").map((rule) => rule.source),
+      "/api/admin/members/invitations",
+      "/api/admin/workers/:assignmentId/invite",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -613,6 +617,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(missionaryCfg.env?.CORE_APP_BASE_PATH).toBe("");
     expect(missionaryCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await missionaryCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("missionary").map((rule) => rule.source),
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -634,6 +639,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await donorCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/(.*)",
+      "/checkout/:rest*",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:mjs|js|css))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:woff|woff2|ttf|otf|eot))",
@@ -677,6 +683,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(adminCfg.env?.CORE_APP_BASE_PATH).toBe("/admin");
     expect(adminCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("1");
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("admin").map((rule) => rule.source),
+      "/api/admin/members/invitations",
+      "/api/admin/workers/:assignmentId/invite",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -689,6 +698,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(missionaryCfg.env?.CORE_APP_BASE_PATH).toBe("/missionary");
     expect(missionaryCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("1");
     expect((await missionaryCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("missionary").map((rule) => rule.source),
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
