@@ -782,7 +782,13 @@ const gateRepo = () => {
   ceilingRepos.push(root);
   mkdirSync(path.join(root, "scripts/verify"), { recursive: true });
   mkdirSync(path.join(root, "docs/security"), { recursive: true });
-  writeFileSync(path.join(root, GATE_FILE), readFileSync(GATE_FILE, "utf8"));
+  writeFileSync(
+    path.join(root, GATE_FILE),
+    readFileSync(GATE_FILE, "utf8").replace(
+      /(const CEILING_ROWS = `)[\s\S]*?`/,
+      (_, head: string) => `${head}\``,
+    ),
+  );
   writeFileSync(
     path.join(root, "docs/security/service-role-client-allowlist.json"),
     JSON.stringify({ version: 1, entries: [] }),
@@ -885,6 +891,23 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
   it("fixture 7b: no flag and no variables prints the not-checked line and exits 0", () => {
     const r = runGate(gateRepo());
     expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain(
+      "service-role client gate: no base, so ceiling growth was not checked",
+    );
+  });
+
+  it("fixture 7d: with no base, ceiling room is still checked on every row, so a row above the sites found fails (PR 3028 review, note 6)", () => {
+    const root = gateRepo();
+    commitSiteState(root, ROOM_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
+    });
+    const r = runGate(root);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toMatch(
+      /^CEILING_ROOM tooling\/zzz\/room\.ts admin_client: ceiling 2, 1 found; lower the row to 1$/m,
+    );
     expect(r.out).toContain(
       "service-role client gate: no base, so ceiling growth was not checked",
     );
