@@ -43,7 +43,11 @@ const bodySchema = z.object({
     .max(99),
   surface: z.enum(["website", "donor_account"]).default("website"),
   sourceSiteId: z.string().max(100).nullish(),
+  key: z.unknown().optional(),
 });
+
+const heldKeyOf = (key: unknown) =>
+  typeof key === "string" && key.length >= 1 && key.length <= 200 ? key : null;
 
 const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
@@ -151,12 +155,19 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     const anchor = first.fundId
       ? { p_fund_id: first.fundId }
       : { p_missionary_id: first.missionaryId };
+    const heldKey = heldKeyOf(parsed.data.key);
     const step = async (name: string) => {
       try {
         return await rpc(wrapper, {
           ...anchor,
           p_step: name,
-          p_request: { host, actor, targets, source_site: sourceSite },
+          p_request: {
+            host,
+            actor,
+            targets,
+            source_site: sourceSite,
+            ...(name === "config" && heldKey ? { key: heldKey } : {}),
+          },
         });
       } catch {
         return { data: null, error: { message: "rpc_failed" } };

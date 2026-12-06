@@ -304,12 +304,25 @@ function holdsPaymentFor(
   );
 }
 
+function heldKeyFor(
+  target: CheckoutTarget,
+  surface: CheckoutSurface,
+  owner: string | null,
+): string | null {
+  if (surface !== "donor_account" || typeof window === "undefined") return null;
+  const stored = rememberedPayment(safeStorage("session"));
+  return stored && ownedBy(stored, owner) && sameTarget(stored, target)
+    ? stored.key
+    : null;
+}
+
 type GivingRefusal = ReturnType<typeof readRefusal>;
 
 function askGiving(
   target: CheckoutTarget,
   surface: CheckoutSurface,
   sourceSiteId: string | null,
+  heldKey: string | null,
 ): Promise<Response> {
   return ownApiFetch("/api/checkout/config", {
     method: "POST",
@@ -322,6 +335,7 @@ function askGiving(
       ],
       surface,
       ...(sourceSiteId ? { sourceSiteId } : {}),
+      ...(heldKey ? { key: heldKey } : {}),
     }),
   });
 }
@@ -376,6 +390,7 @@ async function refusalToGive(
   target: CheckoutTarget | null,
   surface: CheckoutSurface,
   sourceSiteId: string | null,
+  heldKey: string,
 ): Promise<PressRefusal | "unreached" | null> {
   if (!target)
     return {
@@ -384,7 +399,7 @@ async function refusalToGive(
     };
   try {
     const answer = await readConfigAnswer(
-      await askGiving(target, surface, sourceSiteId),
+      await askGiving(target, surface, sourceSiteId, heldKey),
     );
     if (answer.kind === "ready") return null;
     if (answer.kind === "unknown" && typeof answer.body?.error !== "string")
@@ -737,6 +752,7 @@ function GiveForm(props: {
             props.client.link.target,
             props.client.surface,
             props.sourceSiteId,
+            key,
           );
           if (gone()) return;
           if (refusal === "unreached") {
@@ -1244,7 +1260,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     if (!link.target || signedOutOnCore || sessionUnread) return;
     let active = true;
     const asked = owner;
-    void askGiving(link.target, props.surface, sourceSiteId)
+    void askGiving(
+      link.target,
+      props.surface,
+      sourceSiteId,
+      heldKeyFor(link.target, props.surface, owner),
+    )
       .then(readConfigAnswer)
       .then((answer) => {
         if (!active) return;

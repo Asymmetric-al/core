@@ -1,7 +1,28 @@
 -- N5 part 2, PR 3 (AL-2671): a signed-in gift is never posted to a donor
--- that another login owns at settlement.
+-- that another login owns at settlement, and the config step answers for the
+-- login's own held payment on a fund that has closed or been hidden.
 --
--- 1. tenant_guard.money_apply_payment_event: the intake admits a signed-in
+-- 1. The config step for a held payment. A login whose gift began on a fund
+--    that has since closed or been hidden replays its limit, check, begin and
+--    checked_begin steps (20261223060000), but its config step answered
+--    target_not_found, so the page holding that payment could not show it.
+--    tenant_guard.signed_in_gift now lets config through the closed-fund
+--    pass on the same terms: only when the login's own key already began a
+--    gift whose first line is that fund. Its config read then asks
+--    private.giving_config_for(tenant, targets, source Site, held fund), new
+--    here, which admits that one fund whatever its state (never the reserved
+--    fee-cover fund) and every other target as before, so another closed or
+--    hidden target still answers nothing. The three-argument form now calls
+--    it with no held fund, so the guest config and every config on a live
+--    designation answer exactly as before. The new function is SECURITY
+--    DEFINER, owner postgres, empty search path and executable by
+--    tenant_guard alone; nothing new is granted to anon or authenticated.
+--    tenant_guard.signed_in_gift is changed by two exact text replacements,
+--    made as tenant_guard, its owner, under GRANT CREATE ON SCHEMA
+--    tenant_guard TO tenant_guard, each required to match once; its
+--    signature, owner and grants are unchanged.
+--
+-- 2. tenant_guard.money_apply_payment_event: the intake admits a signed-in
 --    gift only when private.own_giving_record (20261223060000) finds that
 --    settlement will reach the gift's donor through the login, or through
 --    the login's own confirmed address on a donor no other login owns.
@@ -26,32 +47,143 @@
 -- tenant_guard.money_apply_payment_event is created by 20261126170400 and
 -- replaced by 20261127030300, 20261127050000, 20261127060000, 20261129020100,
 -- 20261201000100 and 20261206020000, whose definition this file edits.
+-- private.giving_config_for(uuid, jsonb, uuid) and tenant_guard.signed_in_gift
+-- are created by 20261223060000 and replaced by no migration before this one.
 --
--- Between this migration and the deploy, the build before it settles
--- through the same function: the change applies to every settlement from the
+-- Between this migration and the deploy, the build before it sends no key
+-- with its config request, so on a closed or hidden fund its config still
+-- answers target_not_found, as before; on a live designation, and for
+-- guests, every config answers as before. It settles through the same
+-- function: the settlement change applies to every settlement from the
 -- migration on, whichever build began the gift.
 --
--- Locks: each replacement takes its function's object lock. lock_timeout
--- = '5s' stops a run rather than let it queue behind live traffic.
+-- Locks: the new function takes none on a live object; each replacement
+-- takes its function's object lock. lock_timeout = '5s' stops a run rather
+-- than let it queue behind live traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
--- next run at its first replacement, whose text is no longer there, rolling
--- back and changing nothing. This file has committed when this read-only
--- check is true:
---   SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef(
---     'tenant_guard.money_apply_payment_event(uuid)'::regprocedure), 'another_login') > 0
+-- next run at its first statement, the CREATE of a function that then
+-- exists, rolling back and changing nothing. This file has committed when
+-- this read-only check is true:
+--   SELECT pg_catalog.to_regprocedure(
+--     'private.giving_config_for(uuid,jsonb,uuid,uuid)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20261223080000.
 --
 -- The way back (no rollback file ships; run by hand, only after the build
--- that relies on it is rolled back): as postgres, re-run verbatim the
--- CREATE OR REPLACE of tenant_guard.money_apply_payment_event from
--- 20261206020000, then SELECT pg_notify('pgrst', 'reload schema'). Staged
--- gifts settled with no donor in the meantime stay waiting for staff.
+-- that relies on it is rolled back):
+--   1. Under GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard and SET
+--      LOCAL ROLE tenant_guard, re-run verbatim, as CREATE OR REPLACE,
+--      tenant_guard.signed_in_gift from 20261223060000; then RESET ROLE and
+--      REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard.
+--   2. As postgres, re-run verbatim, as CREATE OR REPLACE,
+--      private.giving_config_for(uuid, jsonb, uuid) from 20261223060000,
+--      then DROP FUNCTION private.giving_config_for(uuid, jsonb, uuid, uuid).
+--   3. As postgres, re-run verbatim the CREATE OR REPLACE of
+--      tenant_guard.money_apply_payment_event from 20261206020000.
+--   4. SELECT pg_notify('pgrst', 'reload schema');
+-- Staged gifts settled with no donor in the meantime stay waiting for staff.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+CREATE FUNCTION private.giving_config_for(
+  p_tenant_id UUID,
+  p_targets JSONB,
+  p_source_site UUID,
+  p_held_fund UUID
+)
+RETURNS TABLE(connected_account_id TEXT, way_back_host TEXT, recipient_name TEXT)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  WITH asked AS (
+    SELECT e.value
+      FROM pg_catalog.jsonb_array_elements(
+             CASE
+               WHEN pg_catalog.jsonb_typeof(p_targets) = 'array'
+                    AND pg_catalog.jsonb_array_length(p_targets) BETWEEN 1 AND 99
+               THEN p_targets
+               ELSE '[]'::JSONB
+             END
+           ) AS e(value)
+  ),
+  resolved AS (
+    SELECT f.legal_entity_id AS entity,
+           f.missionary_id AS worker,
+           CASE WHEN f.missionary_id IS NULL THEN f.name ELSE NULL END AS fund_name
+      FROM asked AS a
+      JOIN public.funds AS f
+        ON f.tenant_id = p_tenant_id
+       AND f.id::TEXT = pg_catalog.lower(a.value ->> 'fund_id')
+       AND ((f.is_active IS TRUE AND f.public_visibility <> 'hidden') OR f.id = p_held_fund)
+       AND NOT f.is_reserved_fee_cover
+     WHERE NOT (a.value ? 'missionary_id')
+    UNION ALL
+    SELECT m.legal_entity_id,
+           m.id,
+           NULL::TEXT
+      FROM asked AS a
+      JOIN public.missionaries AS m
+        ON m.tenant_id = p_tenant_id
+       AND m.id::TEXT = pg_catalog.lower(a.value ->> 'missionary_id')
+     WHERE NOT (a.value ? 'fund_id')
+  ),
+  entity AS (
+    SELECT pg_catalog.min(r.entity::TEXT)::UUID AS id
+      FROM resolved AS r
+    HAVING pg_catalog.count(*) > 0
+       AND pg_catalog.count(*) = (SELECT pg_catalog.count(*) FROM asked)
+       AND pg_catalog.count(DISTINCT r.entity) = 1
+  ),
+  way_back AS (
+    SELECT s.primary_domain
+      FROM public.sites AS s
+      JOIN public.site_domains AS d
+        ON d.tenant_id = s.tenant_id
+       AND d.site_id = s.id
+       AND d.host = s.primary_domain
+       AND d.state = 'active'
+       AND 'website' = ANY (d.surfaces)
+     WHERE s.tenant_id = p_tenant_id
+       AND s.id = p_source_site
+       AND s.status = 'active'
+  )
+  SELECT b.provider_account_ref,
+         (SELECT w.primary_domain FROM way_back AS w LIMIT 1),
+         (SELECT CASE
+                   WHEN r.worker IS NOT NULL
+                   THEN private.worker_published_name(p_tenant_id, r.worker)
+                   ELSE r.fund_name
+                 END
+            FROM resolved AS r
+           WHERE (SELECT pg_catalog.count(*) FROM asked) = 1
+           LIMIT 1)
+    FROM entity
+    JOIN public.payment_account_bindings AS b
+      ON b.tenant_id = p_tenant_id
+     AND b.legal_entity_id = entity.id
+     AND b.livemode = false
+     AND b.status = 'active';
+$$;
+
+REVOKE ALL ON FUNCTION private.giving_config_for(UUID, JSONB, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.giving_config_for(UUID, JSONB, UUID, UUID) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.giving_config_for(p_tenant_id UUID, p_targets JSONB, p_source_site UUID)
+RETURNS TABLE(connected_account_id TEXT, way_back_host TEXT, recipient_name TEXT)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT c.connected_account_id, c.way_back_host, c.recipient_name
+    FROM private.giving_config_for(p_tenant_id, p_targets, p_source_site, NULL::UUID) AS c;
+$$;
 
 DO $replace$
 DECLARE
@@ -121,5 +253,53 @@ BEGIN
   EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
 END
 $replace$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.signed_in_gift(uuid,jsonb,text,jsonb)';
+  v_old CONSTANT text := $old$(p_step IN ('limit', 'check', 'begin', 'checked_begin')) IS NOT TRUE$old$;
+  v_new CONSTANT text := $new$(p_step IN ('config', 'limit', 'check', 'begin', 'checked_begin')) IS NOT TRUE$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr3: % does not hold the replaced text exactly once', v_signature;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
+
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.signed_in_gift(uuid,jsonb,text,jsonb)';
+  v_old CONSTANT text := $old$FROM private.giving_config_for(p_tenant_id, p_request -> 'targets', v_site) AS c;$old$;
+  v_new CONSTANT text := $new$FROM private.giving_config_for(
+             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN v_fund END
+           ) AS c;$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr3: % does not hold the replaced text exactly once', v_signature;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;

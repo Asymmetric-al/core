@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2671 N5 part 2 PR 3: tenant_guard.signed_in_gift answers the config step for the login's own held payment on a fund that has closed or been hidden through private.giving_config_for(tenant, targets, source Site, held fund), the config read's body with that one fund admitted whatever its state; it is a postgres-owned definer only tenant_guard may execute."
+  ],
+  "entries": ["private.giving_config_for(uuid,jsonb,uuid,uuid) EXECUTE"]
+}
