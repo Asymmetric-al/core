@@ -40,7 +40,6 @@ function setup() {
     rpc: () => rpc as never,
     sendFirst: vi.fn(),
     clientSecret: vi.fn(),
-    isHomeHost: async () => true,
     resolveActor,
   });
   return { handler, rpc, resolveActor, verifyChallenge };
@@ -73,7 +72,9 @@ describe("signed-in giving on an organization's name", () => {
 
   it("Core's own donor name still reads the signed-in person (guard)", async () => {
     const s = setup();
-    await s.handler(intake(CORE_DONOR, { mode: "signed_in" }));
+    await s.handler(
+      intake(CORE_DONOR, { mode: "signed_in", surface: "donor_account" }),
+    );
     expect(s.resolveActor).toHaveBeenCalled();
   });
 

@@ -472,7 +472,7 @@ export async function deliverMail(
       sender_ready: sender !== null,
       requested_at: now.toISOString(),
       request_digest: digest,
-      metadata: submission.metadata,
+      metadata: { ...submission.metadata, address_format: 2 },
       message_type: "transactional",
       template_id: submission.templateId ?? null,
       template_version_id: submission.templateVersionId ?? null,
@@ -515,10 +515,25 @@ export async function deliverMail(
   const key = asString(claim.submission_key) ?? submission.submissionKey;
   let result: EmailSendResult;
   try {
-    result = await deps.sendEmail(sender.apiKey, {
+    const options = {
       ...requestOf(submission, sender, content),
       idempotencyKey: key,
-    });
+    };
+    const unversionedRetry =
+      claim.repeat === true && claim.address_format !== 2;
+    result = await deps.sendEmail(
+      sender.apiKey,
+      unversionedRetry
+        ? { ...options, legacyAddressFormatting: true }
+        : options,
+    );
+    if (
+      unversionedRetry &&
+      result.providerStatus === 409 &&
+      result.providerErrorName === "invalid_idempotent_request"
+    ) {
+      result = await deps.sendEmail(sender.apiKey, options);
+    }
   } catch (error) {
     result = {
       success: false,
@@ -545,10 +560,10 @@ export async function deliverMail(
     p_error_message: errorMessage,
     p_claimed_at: asString(claim.claimed_at),
   });
-  return {
-    ...outcomeOf(settled, consent, { created, called: true }),
-    errorMessage,
-  };
+  const outcome = outcomeOf(settled, consent, { created, called: true });
+  if (!("error_message" in settled) && settled.current_claim !== false)
+    outcome.errorMessage = errorMessage;
+  return outcome;
 }
 
 export async function abandonMail(

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseJsonResponse } from "../../../../packages/database/http/parse-json-response";
+import { readErrorMessage } from "../../../../packages/lib/http/fetch-result";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -65,6 +66,31 @@ describe("packages/database parseJsonResponse", () => {
       parseJsonResponse(jsonResponse(403, { error: "Forbidden" })),
     ).rejects.toMatchObject({ status: 403, message: "Forbidden" });
   });
+
+  it("falls back to the status when the error and message are blank", async () => {
+    await expect(
+      parseJsonResponse(jsonResponse(400, { error: "   ", message: "\n" })),
+    ).rejects.toMatchObject({ message: "Request failed with status 400" });
+  });
+
+  it.each([
+    { error: "taken" },
+    { message: "boom" },
+    { error: "   " },
+    { error: "  ", message: "why" },
+    { message: "\t" },
+    { error: { code: 1 } },
+    null,
+  ])(
+    "says the same words as readErrorMessage in @asym/lib, its pinned copy, for %j",
+    async (payload) => {
+      await expect(
+        parseJsonResponse(jsonResponse(400, payload)),
+      ).rejects.toMatchObject({
+        message: readErrorMessage(payload) ?? "Request failed with status 400",
+      });
+    },
+  );
 
   it("throws when a success body is empty", async () => {
     await expect(

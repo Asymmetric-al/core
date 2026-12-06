@@ -14,6 +14,12 @@ const unreadable = { ...none, unreadable: true };
 const toWorker = { pagePaths: [], workerIds: [LINK_WORKER], fundIds: [] };
 
 export const CORE_LINK_CASES: CoreLinkCase[] = [
+  { ...none, href: "/index", pagePaths: ["/"] },
+  { ...none, href: "/index?section=1#top", pagePaths: ["/"] },
+  { ...none, href: "/index/child", pagePaths: ["/index/child"] },
+  { ...none, href: "/%69ndex", pagePaths: ["/index"] },
+  { ...none, href: "/Index", pagePaths: ["/index"] },
+  { ...none, href: "/en/index", pagePaths: ["/en/index", "/index"] },
   { href: "/jl", pagePaths: ["/", "/jl"], workerIds: [], fundIds: [] },
   {
     href: "/in-asia/jl",
@@ -86,12 +92,13 @@ export const CORE_LINK_CASES: CoreLinkCase[] = [
   },
   {
     href: "/give?fund_id=" + LINK_FUND,
-    pagePaths: [],
+    pagePaths: ["/give"],
     workerIds: [],
     fundIds: [LINK_FUND],
   },
-  { href: "/donate", ...none },
-  { href: "/donate/monthly", ...none },
+  { href: "/give/monthly", ...none },
+  { ...none, href: "/donate", pagePaths: ["/donate"] },
+  { ...none, href: "/donate/monthly", pagePaths: ["/donate/monthly"] },
   {
     href: "/team?missionary_id=" + LINK_WORKER.toUpperCase(),
     pagePaths: ["/team"],

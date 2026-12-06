@@ -203,6 +203,23 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
         "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
     }),
   ),
+  ...["eve_audit_events", "eve_replay_artifacts"].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20261223010000_eve_retention_lane_guard.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.expire_eve_audit_event(uuid,uuid)') is not null",
+    }),
+  ),
+  ...["eve_engineering_findings", "eve_notification_recipient_configs"].map(
+    (table) =>
+      Object.freeze({
+        table,
+        closedByMigration: "20261223020000_eve_notification_enqueue_guard.sql",
+        closedMarkerSql:
+          "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
+      }),
+  ),
 ]);
 export const POSTED_IMMUTABILITY_FUNCTION =
   "private.refuse_posted_fact_mutation()";
@@ -270,6 +287,48 @@ const SEARCH_PATH = `(select substr(c, 13) from unnest(p.proconfig) c where c li
  * `tenant_guard` and `platform` are never on that session's search path.
  */
 const BODY = `(p.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(p.oid), ''))`;
+export const STAFF_SESSION_LEAF =
+  "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_current(uuid,uuid)')::oid`;
+export const STAFF_SESSION_REACH_SQL = `coalesce((
+    with recursive procs as materialized (
+      select p.oid, ${BODY} as body
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+    ),
+    up(oid) as (
+      select ${STAFF_SESSION_LEAF_OID}
+      union
+      select c.oid
+      from up u
+      join pg_proc q on q.oid = u.oid
+      join pg_namespace qn on qn.oid = q.pronamespace
+      join procs c on c.oid <> q.oid
+      where strpos(lower(c.body), lower(q.proname)) > 0
+        and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
+    )
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
+      'volatility', p.provolatile,
+      'parallel', p.proparallel,
+      'calls', c.calls) order by n.nspname, p.proname, p.oid)
+    from up u
+    join pg_proc p on p.oid = u.oid
+    join pg_namespace n on n.oid = p.pronamespace
+    cross join lateral (
+      select coalesce(jsonb_agg(distinct jsonb_build_object(
+          'function', format('%I.%I(%s)', qn.nspname, q.proname, pg_get_function_identity_arguments(q.oid)),
+          'volatility', q.provolatile,
+          'parallel', q.proparallel)), '[]'::jsonb) as calls
+      from regexp_matches(
+             regexp_replace(${BODY}, '/\\*.*?\\*/|--[^\\n]*', ' ', 'g'),
+             '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\((\\s*\\))?', 'gi') m
+      join pg_proc q on lower(q.proname) = lower(m[2])
+        and case when m[3] is null then q.pronargs > 0 else q.pronargs = q.pronargdefaults end
+      join pg_namespace qn on qn.oid = q.pronamespace and qn.nspname = coalesce(lower(m[1]), 'pg_catalog')
+      where q.oid <> p.oid and (q.provolatile <> 'i' or q.proparallel <> 's')
+    ) c), '[]'::jsonb)`;
 const API_ROLES = `unnest(array['authenticated', 'anon']) g(r)`;
 const POLICY_REACHES = `(p.polroles @> array[0::oid]
              or exists (select 1 from unnest(p.polroles) x(rid)
@@ -643,6 +702,26 @@ select jsonb_build_object(
       and (p.prosrc ~* '(^|[^a-z0-9_$])staff_request_session_id"?${CALL_GAP}[(]'
         or exists (select from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid
           and d.refclassid='pg_proc'::regclass and d.refobjid=to_regprocedure('private.staff_request_session_id()')))), '[]'::jsonb),
+  -- AL-2671 (N6 tie-off, item 6): the staff session leaf and every function
+  -- that reaches it through a qualified call, at any depth, each with its
+  -- volatility and parallel marks and those of the functions it calls by
+  -- name, an overload counting only when it takes as many arguments as the
+  -- call can pass, none or some (an IMMUTABLE, PARALLEL SAFE callee can
+  -- break neither rule). The rule: no function in the reach is marked
+  -- stricter for volatility, or safer for parallel workers, than a function
+  -- it calls. The reach is
+  -- narrower than every path to the leaf: it does not walk a view, a policy,
+  -- a call left unqualified for the search path to resolve, or a quoted name
+  -- outside [a-z0-9_$], so a function that reaches the leaf only through one
+  -- of those is not checked. Empty parentheses holding a nested block comment
+  -- read as a call with arguments, so the zero-argument overload is missed
+  -- there; no body writes one. auth.uid() is read as PARALLEL SAFE: its UNSAFE
+  -- mark is Supabase's default, and it reads only the two token settings a
+  -- parallel worker starts with (20261119135300, the reason recorded there).
+  -- Only that exact zero-argument signature is excepted, since only its body
+  -- was read; were a body of that name to depend on a worker's state, it
+  -- would have to lose the exception.
+  'staff_session_reach', ${STAFF_SESSION_REACH_SQL},
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
     from pg_publication_tables t
@@ -1169,6 +1248,53 @@ function readsClaimBeyondSubject(text) {
       key === "sub" ? " " : match,
     ),
   );
+}
+
+const VOLATILITY = {
+  i: { rank: 0, name: "IMMUTABLE" },
+  s: { rank: 1, name: "STABLE" },
+  v: { rank: 2, name: "VOLATILE" },
+};
+const PARALLEL = {
+  s: { rank: 0, name: "PARALLEL SAFE" },
+  r: { rank: 1, name: "PARALLEL RESTRICTED" },
+  u: { rank: 2, name: "PARALLEL UNSAFE" },
+};
+
+const PARALLEL_SAFE_DESPITE_DEFAULT_MARK = new Set(["auth.uid()"]);
+const parallelOf = (callee) =>
+  PARALLEL_SAFE_DESPITE_DEFAULT_MARK.has(callee.function)
+    ? "s"
+    : callee.parallel;
+
+export function staffSessionMarkingProblems(reach) {
+  const leaf = reach.find((f) => f.leaf);
+  if (!leaf)
+    return [
+      {
+        code: "STAFF_SESSION_LEAF_MISSING",
+        function: STAFF_SESSION_LEAF,
+        detail: "the staff session leaf is missing",
+      },
+    ];
+  const problems = [];
+  for (const f of reach) {
+    for (const callee of f.calls)
+      if (VOLATILITY[f.volatility].rank < VOLATILITY[callee.volatility].rank)
+        problems.push({
+          code: "STAFF_SESSION_MARKED_STRICTER",
+          function: f.function,
+          detail: `marked ${VOLATILITY[f.volatility].name} but calls ${callee.function}, marked ${VOLATILITY[callee.volatility].name}`,
+        });
+    for (const callee of f.calls)
+      if (PARALLEL[f.parallel].rank < PARALLEL[parallelOf(callee)].rank)
+        problems.push({
+          code: "STAFF_SESSION_PARALLEL_SAFER",
+          function: f.function,
+          detail: `marked ${PARALLEL[f.parallel].name} but calls ${callee.function}, marked ${PARALLEL[callee.parallel].name}`,
+        });
+  }
+  return problems;
 }
 
 function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
@@ -2151,6 +2277,8 @@ export function evaluateTenantRlsCatalog(
         );
     }
   }
+  if (snapshot.staff_session_reach)
+    failures.push(...staffSessionMarkingProblems(snapshot.staff_session_reach));
   for (const t of snapshot.published ?? [])
     if (tables.get(t)?.tenant || isParentScoped(t))
       fail(
@@ -2410,6 +2538,7 @@ function assertSnapshotShape(snapshot) {
     "service_role_schemas",
     "policies",
     "tenant_helpers",
+    "staff_session_reach",
     "published",
     "every_policy",
     "policy_functions",
@@ -2482,6 +2611,18 @@ function assertSnapshotShape(snapshot) {
   for (const h of snapshot.tenant_helpers)
     if (![h?.function, h?.body].every(isText) || !isBool(h.root))
       throw incomplete("tenant helper", h);
+  const marked = (m) =>
+    m?.volatility in VOLATILITY &&
+    m?.parallel in PARALLEL &&
+    isText(m.function);
+  for (const f of snapshot.staff_session_reach)
+    if (
+      !marked(f) ||
+      !isBool(f.leaf) ||
+      !Array.isArray(f.calls) ||
+      !f.calls.every(marked)
+    )
+      throw incomplete("staff session reach", f);
   if (!snapshot.published.every(isText))
     throw incomplete("publication", { relation: "published" });
   for (const e of snapshot.every_policy)

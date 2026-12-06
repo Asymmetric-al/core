@@ -95,10 +95,12 @@ function checkedParts(
 
 function storedParts(encryptedApiKey: string): StoredParts {
   const parts = encryptedApiKey.split(":");
-  if (parts[0] === "v1" && parts.length === 4 && parts.every(Boolean)) {
+  if (parts.some((part) => !part || /[^A-Za-z0-9_-]/.test(part)))
+    throw formatInvalid();
+  if (parts[0] === "v1" && parts.length === 4) {
     return checkedParts(null, parts[1]!, parts[2]!, parts[3]!);
   }
-  if (parts[0] === "v2" && parts.length === 5 && parts.every(Boolean)) {
+  if (parts[0] === "v2" && parts.length === 5) {
     return checkedParts(parts[1]!, parts[2]!, parts[3]!, parts[4]!);
   }
   throw formatInvalid();

@@ -31,6 +31,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { DEFAULTS_MIGRATION, postAssert } from "./harness";
 import * as H from "./privileges-harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -555,6 +556,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         // The field-policy database tests CI runs accept the drop as well.
+        const { connection, env } = psqlConnection(copy.url);
         for (const file of [
           "field_policies_foundation.sql",
           "field_policies_rls.sql",
@@ -562,7 +564,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [
-              copy.url,
+              connection,
               "-X",
               "-q",
               "-v",
@@ -572,7 +574,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
             {
               encoding: "utf8",
-              env: { ...process.env, PGCLIENTENCODING: "UTF8" },
+              env: { ...env, PGCLIENTENCODING: "UTF8" },
             },
           );
           expect(r.status, `${file}: ${r.stderr}`).toBe(0);

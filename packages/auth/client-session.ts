@@ -67,6 +67,19 @@ export function runSessionChangeCleanups() {
   for (const cleanup of [...sessionChangeCleanup]) cleanup();
 }
 
+const sessionEndCleanup = new Set<() => void>();
+
+export function registerSessionEndCleanup(cleanup: () => void) {
+  sessionEndCleanup.add(cleanup);
+  return () => {
+    sessionEndCleanup.delete(cleanup);
+  };
+}
+
+export function runSessionEndCleanups() {
+  for (const cleanup of [...sessionEndCleanup]) cleanup();
+}
+
 function createSignedOutState(): ClientAuthState {
   return { user: null, profile: null, loading: false };
 }
@@ -202,6 +215,7 @@ function defaultRedirect(href: string) {
 export async function signOutClientSession(
   options: SignOutClientSessionOptions = {},
 ): Promise<SignOutClientSessionResult> {
+  runSessionEndCleanups();
   const cleanups = [...sessionCleanup].map((capture) => capture());
   const signingOutUserId = queryCacheUserId;
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;

@@ -14,6 +14,11 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import {
+  DEMO_ADMIN_EMAIL,
+  DEMO_ADMIN_PASSWORD,
+} from "../cms/lib/local-data.mjs";
+import { authMailPorts } from "./auth-mail-ports.mjs";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -49,10 +54,17 @@ export function statusArguments(env = process.env) {
 }
 
 /** The suite's environment from `supabase status -o env` output. Throws, naming no value. */
-export function authMailEnvFromStatus(output, { linkIssuers = false } = {}) {
-  const names = linkIssuers
-    ? { ...STATUS_NAMES, ...LINK_ISSUER_NAMES }
-    : STATUS_NAMES;
+export function authMailEnvFromStatus(
+  output,
+  { linkIssuers = false, publishableKey = false } = {},
+) {
+  const names = {
+    ...STATUS_NAMES,
+    ...(linkIssuers && LINK_ISSUER_NAMES),
+    ...(publishableKey && {
+      PUBLISHABLE_KEY: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    }),
+  };
   const reported = {};
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
@@ -96,6 +108,28 @@ export function authMailDeliveryEnv(env = process.env) {
   };
 }
 
+export function authMailCmsEnv(env) {
+  const ports = authMailPorts(env);
+  const admin = `http://localhost:${ports.admin}`;
+  const donor = `http://localhost:${ports.donor}`;
+  return {
+    DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
+    PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
+    PAYLOAD_MIGRATION_DATABASE_URI: "",
+    DEMO_ADMIN_EMAIL: env.DEMO_ADMIN_EMAIL || DEMO_ADMIN_EMAIL,
+    DEMO_PASSWORD: env.DEMO_PASSWORD || DEMO_ADMIN_PASSWORD,
+    PAYLOAD_SECRET: randomBytes(32).toString("hex"),
+    PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
+    CMS_BASE_URL: admin,
+    NEXT_PUBLIC_DONOR_URL: donor,
+    PLAYWRIGHT_ADMIN_BASE_URL: admin,
+    PLAYWRIGHT_ADMIN_URL: admin,
+    PLAYWRIGHT_BASE_URL: donor,
+    PLAYWRIGHT_DONOR_URL: donor,
+    PLAYWRIGHT_MISSIONARY_BASE_URL: `http://localhost:${ports.missionary}`,
+  };
+}
+
 function main(args) {
   const status = spawnSync(
     process.execPath,
@@ -117,6 +151,19 @@ function main(args) {
     return 1;
   }
 
+  const env = { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() };
+  if (env.CMS_LOCAL_STRICT === "1") {
+    Object.assign(env, authMailCmsEnv(env));
+    for (const script of ["cms:migrate", "cms:fixtures"]) {
+      const setup = spawnSync("bun", ["run", script], {
+        cwd: repoRoot,
+        env,
+        stdio: "inherit",
+      });
+      if (setup.status !== 0) return setup.status ?? 1;
+    }
+  }
+
   const run = spawnSync(
     process.execPath,
     [
@@ -128,7 +175,7 @@ function main(args) {
     ],
     {
       cwd: repoRoot,
-      env: { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() },
+      env,
       stdio: "inherit",
       shell: false,
     },

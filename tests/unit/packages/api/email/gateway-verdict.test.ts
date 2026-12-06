@@ -43,15 +43,21 @@ const submission: MailSubmission = {
   }),
 };
 
-function deliverWith(result: EmailSendResult, request = submission) {
+function deliverWith(
+  result: EmailSendResult,
+  request = submission,
+  settled?: Record<string, unknown>,
+) {
   const logs: Array<Record<string, unknown>> = [];
   const world = { logs, gift: () => undefined };
   const client = {
     rpc: async (name: string, args: Record<string, unknown>) =>
-      (await mailRpc(world, name, args)) ?? {
-        data: null,
-        error: { code: "42883", message: name },
-      },
+      name === "mail_delivery_settle" && settled
+        ? { data: settled, error: null }
+        : ((await mailRpc(world, name, args)) ?? {
+            data: null,
+            error: { code: "42883", message: name },
+          }),
   };
   const sendEmail = vi.fn().mockResolvedValue(result);
   return {
@@ -81,6 +87,27 @@ const ended = (providerStatus: number): EmailSendResult => ({
   errors: [{ code: "provider_error", message: "Ended." }],
 });
 
+it.each([
+  ["sent", null, null],
+  ["failed", "email.failed", "provider_over_quota"],
+])(
+  "returns the stored %s answer to an earlier claim",
+  async (status, errorCode, errorMessage) => {
+    const mail = deliverWith(ended(422), submission, {
+      id: "record",
+      status,
+      error_code: errorCode,
+      error_message: errorMessage,
+      current_claim: false,
+    });
+    expect(await mail.run()).toMatchObject({
+      status,
+      errorCode,
+      errorMessage,
+      called: true,
+    });
+  },
+);
 it("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
   const mail = deliverWith(ended(422), {
     ...submission,
