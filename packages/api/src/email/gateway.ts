@@ -534,7 +534,10 @@ export async function deliverMail(
     p_expected_tenant_id: submission.tenantId,
     p_source_id: submission.source.id,
     p_id: opened.id,
-    p_request_digest: claimDigest,
+    p_request_digest:
+      submission.receiptPayload && !consent.allowed
+        ? (asString(opened.request_digest) ?? claimDigest)
+        : claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
     p_withhold: null,
@@ -543,7 +546,7 @@ export async function deliverMail(
   if (claim.refused === true) {
     await auditSuppressed(deps, submission, consent, asString(claim.id));
   }
-  if (claim.claimed !== true || sender === null) {
+  if (claim.claimed !== true || sender === null || !consent.allowed) {
     return outcomeOf(claim, consent, { created, called: false });
   }
 

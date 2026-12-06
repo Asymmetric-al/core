@@ -1,4 +1,5 @@
 import { receiptFileMayBeReleased } from "./publication";
+import { readReceiptAttempt } from "../giving/receipt-attempt";
 import { ApiHttpError } from "../shared/http-errors";
 import {
   readReceiptFile,
@@ -6,10 +7,11 @@ import {
   RECEIPT_FILE_MAX_BYTES,
 } from "../storage/receipt-file-store";
 
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
 import type { MailAttachment, MailSubmission } from "../email/gateway";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-export function receiptFileUnavailable() {
+function receiptFileUnavailable() {
   return new ApiHttpError(
     409,
     "The current receipt PDF is not ready. No email was sent.",
@@ -18,14 +20,37 @@ export function receiptFileUnavailable() {
   );
 }
 
+function correctedReceiptFileUnavailable() {
+  return new ApiHttpError(
+    409,
+    "The correction was applied. Its updated receipt is waiting for a PDF linked to this correction.",
+    undefined,
+    "corrected_receipt_file_unavailable",
+  );
+}
+
+function needsCorrectedReceiptFile(
+  adjustments: readonly ContributionAdjustmentRecord[] = [],
+) {
+  return adjustments.some(
+    ({ status, effectiveValues }) =>
+      status === "applied" &&
+      (effectiveValues.amountCents !== undefined ||
+        effectiveValues.designationLines !== undefined ||
+        effectiveValues.fundId !== undefined ||
+        effectiveValues.missionaryId !== undefined),
+  );
+}
+
 type ReceiptSource = {
+  corrections?: ContributionAdjustmentRecord[];
   tenantId: string;
   id: string;
   donationId: string;
   donorId: string | null;
 };
 
-export async function currentReceiptAttachment(
+async function currentReceiptAttachment(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
 ) {
@@ -105,43 +130,22 @@ export async function receiptMailPayload(
   submission: MailSubmission,
 ) {
   try {
+    if (needsCorrectedReceiptFile(gift.corrections)) {
+      throw correctedReceiptFileUnavailable();
+    }
     const file = await currentReceiptAttachment(client, gift);
     return { attachment: file.attachment };
   } catch (error) {
     if (!(error instanceof ApiHttpError)) throw error;
-    const find = () =>
-      client
-        .from("email_send_logs")
-        .select("id,idempotency_key,status,metadata")
-        .eq("tenant_id", gift.tenantId)
-        .eq("staged_gift_id", gift.id)
-        .eq("purpose", submission.purpose)
-        .eq("source_kind", submission.source.kind)
-        .eq("source_id", submission.source.id);
-    const exact = submission.resendOf
+    const key = submission.resendOf
       ? submission.submissionKey + "/resend/" + submission.resendOf
       : !submission.followUp
         ? submission.submissionKey
-        : null;
-    let query = find();
-    if (exact) query = query.eq("idempotency_key", exact);
-    const read = (q: typeof query) =>
-      q
-        .order("requested_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-    let row = await read(query);
-    while (!exact && row.data) {
-      const child = await read(find().eq("resend_of", row.data.id));
-      if (child.error)
-        throw new Error("Could not read the receipt delivery history.");
-      if (!child.data) break;
-      row = child;
-    }
-    if (row.error)
-      throw new Error("Could not read the receipt delivery history.");
-    const attempt = row.data;
+        : undefined;
+    const attempt = await readReceiptAttempt(client, gift.tenantId, gift.id, {
+      key,
+      source: { ...submission.source, purpose: submission.purpose },
+    });
     if (
       !attempt ||
       ["failed", "not_sent", "suppressed"].includes(attempt.status)

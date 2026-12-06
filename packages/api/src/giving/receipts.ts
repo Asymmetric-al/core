@@ -481,7 +481,10 @@ export async function sendStagedGiftReceipt(input: {
     throw new Error("Receipt request time is unavailable.");
   }
   const gift = await loadReceiptGift(input);
-  if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
+  if (
+    gift.intakeFormat === "line_based" &&
+    receiptWithheld(gift) === "gift_not_posted"
+  ) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
   const submission = receiptSubmission(
@@ -535,7 +538,10 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
   const gift = await loadReceiptGift(input);
-  if (gift.receiptStatus !== "sent" && receiptWithheld(gift) !== null) {
+  if (
+    gift.receiptStatus !== "sent" &&
+    receiptWithheld(gift) === "gift_not_posted"
+  ) {
     return { sendLogId: null, status: "withheld" };
   }
   const { recipient } = await receiptRecipient(input.supabaseAdmin, gift);
