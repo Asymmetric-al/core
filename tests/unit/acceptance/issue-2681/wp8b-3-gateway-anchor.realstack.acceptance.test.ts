@@ -497,6 +497,22 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.all([blocker, ...workers].map((c) => c.end()));
       }
     });
+    it("the private source check uses the organization already entered by its worker", async () => {
+      await open(a);
+      await db.query("SET LOCAL ROLE tenant_guard");
+      const check = (s: MailSide) =>
+        db.query("SELECT private.require_mail_source($1,$2,$3)", [
+          s.tenant,
+          s.gift,
+          request(s),
+        ]);
+      await check(a);
+      await db.query("SAVEPOINT foreign_source");
+      await expect(check(b)).rejects.toMatchObject(denied);
+      await db.query("ROLLBACK TO SAVEPOINT foreign_source");
+      await db.query("RESET ROLE");
+      expect(await ledger()).toHaveLength(1);
+    });
     it("a worker transaction already bound to one organization treats another complete source as absent", async () => {
       await open(a);
       const expected = await ledger();
