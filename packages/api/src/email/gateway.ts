@@ -114,14 +114,11 @@ export interface MailSubmission {
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
   requestedAt?: string;
-  receiptPayload?: (
-    submission: MailSubmission,
-  ) => Promise<
+  receiptPayload?: (submission: MailSubmission) => Promise<
     | { attachment: MailAttachment }
-    | { existingKey: string }
     | {
         existingKey: string;
-        loadClaimedAttachment: () => Promise<MailAttachment>;
+        loadClaimedAttachment?: () => Promise<MailAttachment>;
       }
   >;
   content: (requestedAt: Date, timestamp?: string) => MailContent;
