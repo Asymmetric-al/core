@@ -242,8 +242,8 @@ already accepts the ID from anyone, answers only whether a gift to it is taken
 on that name now and, if so, the payment account's connected account ID, the
 way back to the site and the recipient's shown name (the worker's published
 name for a worker or a worker's fund, the fund's own name for an organization
-fund); a gift then passes checkout's own checks. The ID opens no read to
-`anon`, which holds no grant on either table; (4) the floor stays `internal`: every other `id` stays internal, and no
+fund); a gift then passes checkout's own checks. `anon`
+holds no grant on either table; (4) the floor stays `internal`: every other `id` stays internal, and no
 other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
