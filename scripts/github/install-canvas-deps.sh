@@ -3,6 +3,8 @@ set -euo pipefail
 
 export LC_ALL=C
 
+source "$(dirname "${BASH_SOURCE[0]}")/apt-own-processes.sh"
+
 APT_ETC_DIR="${APT_ETC_DIR:-/etc/apt}"
 APT_MONOTONIC_CLOCK_FILE="${APT_MONOTONIC_CLOCK_FILE:-/proc/uptime}"
 APT_STEP_TIMEOUT_SECONDS="${APT_STEP_TIMEOUT_SECONDS:-480}"
@@ -108,7 +110,7 @@ bounded_apt_install() {
     last_install_status=124
     return 124
   fi
-  if sudo timeout --kill-after=10s "${attempt_timeout}s" \
+  if apt_run_recorded sudo timeout --kill-after=10s "${attempt_timeout}s" \
     apt-get install -y "${canvas_packages[@]}" >"$install_stdout" 2>"$install_stderr"; then
     cat "$install_stdout"
     cat "$install_stderr" >&2
@@ -130,6 +132,7 @@ if ! bounded_apt_install; then
   if [ "$budget_exhausted" -eq 1 ]; then
     exit "$first_status"
   fi
+  apt_end_own_processes "apt-get install (canvas)" || exit "$first_status"
   if ! now=$(monotonic_seconds); then
     exit 1
   fi
@@ -140,7 +143,7 @@ if ! bounded_apt_install; then
   fi
 
   need_repair=0
-  if [ "$first_status" -eq 124 ] || [ "$first_status" -eq 137 ] || [ "$first_status" -ge 128 ]; then
+  if [ "$apt_own_ended" -eq 1 ] || [ "$first_status" -eq 124 ] || [ "$first_status" -eq 137 ] || [ "$first_status" -ge 128 ]; then
     need_repair=1
   elif grep -Eq '(dpkg was interrupted|dpkg: error|Sub-process /usr/bin/dpkg|Unpacking |Setting up |half-installed|unconfigured)' "$install_stdout" "$install_stderr"; then
     need_repair=1
@@ -154,7 +157,7 @@ if ! bounded_apt_install; then
       fi
       exit 124
     fi
-    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
+    if apt_run_recorded sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
       dpkg_repair_status=0
     else
       dpkg_repair_status=$?
@@ -197,7 +200,7 @@ if ! bounded_apt_install; then
       exit "$first_status"
     fi
     repair_status=0
-    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
+    if apt_run_recorded sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
       repair_status=0
     else
       repair_status=$?
@@ -212,6 +215,7 @@ if ! bounded_apt_install; then
     fi
   fi
 
+  apt_end_own_processes "apt-get install (canvas)" || exit "$first_status"
   if ! bounded_apt_install; then
     second_status=$last_install_status
     if [ "$clock_error" -eq 1 ]; then
