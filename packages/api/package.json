@@ -64,6 +64,7 @@
     "./public-giving": "./src/public-giving/index.ts",
     "./feed-preferences": "./src/feed-preferences/index.ts",
     "./admin/fund-directory": "./src/admin/fund-directory.ts",
+    "./admin/fund-directory-answers": "./src/admin/fund-directory-answers.ts",
     "./admin/funds": "./src/admin/funds/index.ts",
     "./admin/funds/fund": "./src/admin/funds/fund.ts",
     "./admin/funds/visibility": "./src/admin/funds/visibility.ts",

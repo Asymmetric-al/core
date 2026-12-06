@@ -48,6 +48,10 @@
       "types": "./collections/support-hub.schema.ts",
       "default": "./collections/support-hub.schema.ts"
     },
+    "./collections/schemas/giving": {
+      "types": "./collections/schemas/giving.ts",
+      "default": "./collections/schemas/giving.ts"
+    },
     "./hooks": {
       "types": "./hooks/index.ts",
       "default": "./hooks/index.ts"

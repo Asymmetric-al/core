@@ -25,9 +25,9 @@ import {
   formatSharedContributionAmount,
   SHARED_RECEIPT_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
+import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import {
   Alert,
   AlertDescription,
@@ -110,9 +110,11 @@ import type {
   ContributionSourceSurface,
   ReceiptDeliveryOutcome,
 } from "@asym/api/admin/contribution-operations/types";
+import type { FundDirectoryRow } from "@asym/api/admin/fund-directory-answers";
 
 import {
   isUnknownOutcome,
+  readRoute,
   RefusedWrite,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
@@ -599,12 +601,6 @@ function OperationAmountField({
   );
 }
 
-interface OperationFundRow {
-  id: string;
-  name: string | null;
-  tenant_id: string | null;
-}
-
 const OPERATION_FUNDS_QUERY_KEY = [
   "admin",
   "contribution-operations",
@@ -623,8 +619,8 @@ const MAX_FUND_PAGES = 50;
  */
 async function fetchOperationFunds(
   tenantId: string,
-): Promise<{ funds: OperationFundRow[]; complete: boolean }> {
-  const funds: OperationFundRow[] = [];
+): Promise<{ funds: FundDirectoryRow[]; complete: boolean }> {
+  const funds: FundDirectoryRow[] = [];
   for (let pageIndex = 0; pageIndex < MAX_FUND_PAGES; pageIndex += 1) {
     const offset = pageIndex * FUND_PAGE_SIZE;
     const params = new URLSearchParams({
@@ -632,17 +628,17 @@ async function fetchOperationFunds(
       offset: String(offset),
       tenantId,
     });
-    const response = await ownApiFetch(
-      `/api/admin/funds?${params.toString()}`,
+    const { funds: page } = await readRoute(
+      () =>
+        ownApiFetch(`/api/admin/funds?${params.toString()}`, {
+          headers: { accept: "application/json" },
+        }),
+      fundDirectoryAnswerSchema,
       {
-        headers: { accept: "application/json" },
+        refused: "Couldn’t load funds.",
+        unread: "Couldn’t load funds.",
       },
     );
-    const parsed = await readJsonBody<{ funds?: OperationFundRow[] }>(response);
-    if (!parsed.ok) {
-      throw new Error("Couldn’t load funds.");
-    }
-    const page = parsed.body?.funds ?? [];
     funds.push(...page);
     if (page.length < FUND_PAGE_SIZE) {
       return { funds, complete: true };
@@ -722,7 +718,7 @@ function OperationFundPicker({
         )
         .map((fund) => ({
           value: fund.id,
-          label: fund.name?.trim() || "Unnamed fund",
+          label: fund.name.trim() || "Unnamed fund",
         })),
     [currentFundId, fundsQuery.data, tenantId],
   );
