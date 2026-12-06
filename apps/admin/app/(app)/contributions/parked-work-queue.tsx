@@ -219,7 +219,10 @@ function ParkedItem({
 }) {
   const [action, setAction] = useState<Action | null>(null);
   const actions: Action[] = item.kind === "event" ? ["retry"] : [];
-  if (
+  if (item.requestKind === "refund") {
+    if (item.refundCanRetry) actions.push("retry");
+    if (item.refundCanAbandon) actions.push("abandon");
+  } else if (
     item.kind === "operation" &&
     item.requestKind === "cancel_payment" &&
     item.evidenceEventId &&
@@ -250,7 +253,9 @@ function ParkedItem({
         <p>
           {item.requestKind === "create_payment"
             ? "Create payment"
-            : "Cancel payment"}{" "}
+            : item.requestKind === "refund"
+              ? "Refund payment"
+              : "Cancel payment"}{" "}
           · Attempt {item.attempt ?? item.generation}
         </p>
       )}
@@ -260,7 +265,13 @@ function ParkedItem({
       {item.paymentObject && (
         <p className="break-all">Payment {item.paymentObject}</p>
       )}
-      {actions.length === 0 && <p>Waiting for verified payment evidence.</p>}
+      {actions.length === 0 && (
+        <p>
+          {item.requestKind === "refund"
+            ? "Waiting for signed refund evidence."
+            : "Waiting for verified payment evidence."}
+        </p>
+      )}
       {action ? (
         <DecisionForm
           key={action}

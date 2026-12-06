@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
@@ -50,6 +52,26 @@ function sameIds(left: string[], right: string[]) {
   );
 }
 
+function batchItemInputs(snapshot: unknown) {
+  const rows = z
+    .object({
+      records: z.array(
+        z.object({
+          id: z.string(),
+          stagedGiftId: z.string().nullish(),
+          payload: z.record(z.string(), z.unknown()).optional(),
+        }),
+      ),
+    })
+    .safeParse(snapshot);
+  return rows.success
+    ? rows.data.records.map((row) => [
+        row.id.toLowerCase(),
+        row.stagedGiftId ?? null,
+        row.payload ?? {},
+      ])
+    : null;
+}
 /**
  * The response for a batch this token already created in the tenant, or null
  * when there is none. A token reused for another action, other gifts or
@@ -62,11 +84,17 @@ export async function replayContributionBatch(input: {
   actorProfileId: string | null;
   actionType: string;
   recordIds: string[];
+  records?: Array<{
+    id: string;
+    stagedGiftId?: string | null;
+    payload?: Record<string, unknown>;
+  }>;
+  reason?: string | null;
 }) {
   const { data, error } = await input.supabaseAdmin
     .from("contribution_operation_batches")
     .select(
-      "id, operation, status, execution_mode, created_by_profile_id, selection_snapshot, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count",
+      "id, operation, status, execution_mode, created_by_profile_id, reason, selection_snapshot, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId)
@@ -80,7 +108,13 @@ export async function replayContributionBatch(input: {
     row.operation !== input.actionType ||
     row.created_by_profile_id !== input.actorProfileId ||
     !storedIds ||
-    !sameIds(storedIds, input.recordIds)
+    !sameIds(storedIds, input.recordIds) ||
+    (input.records !== undefined &&
+      (!isDeepStrictEqual(
+        batchItemInputs(row.selection_snapshot),
+        batchItemInputs({ records: input.records }),
+      ) ||
+        (row.reason ?? null) !== (input.reason ?? null)))
   ) {
     throw new ApiHttpError(
       409,

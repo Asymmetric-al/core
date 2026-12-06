@@ -1,0 +1,16 @@
+{
+  "reasons": [
+    "AL-2681: scoped staff commands reserve a keyed refund and atomically execute posted changes. Signed reducers reconcile the reserved allocations."
+  ],
+  "entries": [
+    "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb) EXECUTE",
+    "private.posted_action_needs_approval(uuid,text) EXECUTE",
+    "private.posted_action_revision(uuid,uuid) EXECUTE",
+    "private.posted_refundable_balances(uuid,uuid) EXECUTE",
+    "private.preposted_refund_matches(uuid,uuid) EXECUTE",
+    "private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) EXECUTE",
+    "private.unreserved_refund_lines(uuid) EXECUTE",
+    "private.valid_refund_lines(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text) EXECUTE"
+  ]
+}

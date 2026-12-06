@@ -27,6 +27,8 @@ const change = z.strictObject({
   proposal: z.record(z.string(), z.unknown()),
   key: z.guid(),
   direct: z.boolean().default(false),
+  execute: z.boolean().default(false),
+  revision: z.number().int().nonnegative().optional(),
   ...confirmation,
 });
 const decision = z.strictObject({
@@ -53,6 +55,15 @@ function result(
       throw new ApiHttpError(
         400,
         error.code === "22023" ? error.message : "Invalid identifier.",
+      );
+    if (
+      error.code === "40001" ||
+      error.code === "55000" ||
+      error.code === "55P03"
+    )
+      throw new ApiHttpError(
+        409,
+        "The gift or request changed. Refresh it before continuing.",
       );
     if (error.code === "23505")
       throw new ApiHttpError(
@@ -96,6 +107,21 @@ export const postedChangesPOST = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const body = change.parse(await ensureJsonBody(request));
+      if (body.execute) {
+        const { data, error } = await sessionClient.rpc(
+          "apply_posted_gift_item",
+          {
+            p_gift_id: body.giftId,
+            p_command: body.key,
+            p_action: body.action,
+            p_proposal: body.proposal,
+            p_revision: body.revision ?? null,
+            p_reason: body.reason,
+            p_confirmed: body.confirmed,
+          },
+        );
+        return result(data, error);
+      }
       const { data, error } = await sessionClient.rpc(
         "request_contribution_change",
         {

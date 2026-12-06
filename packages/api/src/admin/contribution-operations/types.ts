@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type { ContributionCommand } from "./command";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
@@ -380,27 +382,72 @@ export const POSTED_CHANGE_ACTIONS = [
 ] as const;
 export type PostedChangeAction = (typeof POSTED_CHANGE_ACTIONS)[number];
 
-export interface PostedChangeView {
-  id: string;
-  action: PostedChangeAction;
-  proposal: {
-    amountCents?: number;
-    fundId?: string;
-    designation?: string;
-    anonymous?: boolean;
-  };
-  reason: string;
-  status: "pending" | "approved" | "refused";
-  decisionReason: string | null;
-  canDecide: boolean;
-}
-
-export interface PostedChangesView {
-  giftId: string;
-  currency: string;
-  imported: boolean;
-  funds: Array<{ id: string; name: string }>;
-  canRequest: boolean;
-  canRefund: boolean;
-  requests: PostedChangeView[];
-}
+const cents = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const allocation = z.guid().optional();
+const decisionState = z.enum(["pending", "approved", "refused"]);
+const requestFields = {
+  id: z.guid(),
+  reason: z.string(),
+  status: decisionState,
+  decisionReason: z.string().nullable().optional(),
+  canDecide: z.boolean(),
+};
+export const postedChangeViewSchema = z.discriminatedUnion("action", [
+  z.object({
+    ...requestFields,
+    action: z.literal("amount_correction"),
+    proposal: z.strictObject({ amountCents: cents }),
+  }),
+  z.object({
+    ...requestFields,
+    action: z.literal("refund"),
+    proposal: z.strictObject({
+      amountCents: cents,
+      lines: z.record(z.guid(), cents).optional(),
+    }),
+  }),
+  z.object({
+    ...requestFields,
+    action: z.literal("fund_correction"),
+    proposal: z.strictObject({ fundId: z.guid(), lineId: allocation }),
+  }),
+  z.object({
+    ...requestFields,
+    action: z.literal("designation_correction"),
+    proposal: z.strictObject({ designation: z.string(), lineId: allocation }),
+  }),
+  z.object({
+    ...requestFields,
+    action: z.literal("anonymity_correction"),
+    proposal: z.strictObject({ anonymous: z.boolean() }),
+  }),
+  z.object({
+    ...requestFields,
+    action: z.literal("imported_void"),
+    proposal: z.strictObject({}),
+  }),
+]);
+export type PostedChangeView = z.infer<typeof postedChangeViewSchema>;
+export const postedChangesViewSchema = z.object({
+  giftId: z.guid(),
+  currency: z.string().regex(/^[a-z]{3}$/),
+  imported: z.boolean(),
+  funds: z.array(z.object({ id: z.guid(), name: z.string() })),
+  canRequest: z.boolean(),
+  canRefund: z.boolean(),
+  requests: z.array(postedChangeViewSchema),
+  revision: z.number().int().nonnegative().optional(),
+  directActions: z.array(z.enum(POSTED_CHANGE_ACTIONS)).default([]),
+  lines: z
+    .array(z.object({ id: z.guid(), number: z.number().int().positive() }))
+    .default([]),
+});
+export type PostedChangesView = z.infer<typeof postedChangesViewSchema>;
+export const postedDecisionResult = z.object({
+  id: z.guid(),
+  status: decisionState,
+});
+export const postedExecutionResult = z.object({
+  id: z.guid(),
+  status: z.enum(["pending", "approved", "refused", "applied", "queued"]),
+});

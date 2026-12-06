@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -9,6 +10,7 @@ import {
   isUniqueViolation,
   replayContributionBatch,
 } from "./batch-identity";
+import { executePostedBatchItem } from "./posted-item";
 import { chooseContributionBatchExecutionMode } from "./preview";
 import {
   markContributionBatchFailed,
@@ -21,12 +23,17 @@ import {
   toErrorResponse,
 } from "../../shared/http-errors";
 import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+} from "../../shared/request-session-client";
+import {
   withPlatformOperation,
   type OperationRouteContext,
 } from "../../shared/with-operation";
 import { executeContributionAction } from "../contribution-operations/actions";
 import { parseContributionCommand } from "../contribution-operations/command";
 import { createContributionActionDependencies } from "../contribution-operations/dependencies";
+import { findPostedGiftId } from "../contribution-operations/operations";
 import {
   assertContributionActionPermission,
   hasContributionPermission,
@@ -167,6 +174,16 @@ async function getBatchIdFromRouteContext(
   return typeof batchId === "string" && batchId.length > 0 ? batchId : null;
 }
 
+function callerSession(
+  request: Request,
+  auth: Parameters<typeof requestScopeOf>[0],
+) {
+  const scope = requestScopeOf(auth);
+  if (!scope) throw new ApiHttpError(403, "Select a staff assignment.");
+  if (!requestCarriesSupabaseSession(request))
+    throw new ApiHttpError(401, "Sign in again.");
+  return createRequestSessionClient(request, scope);
+}
 export const POST = withPlatformOperation(
   async ({ auth, request, requestId, supabaseAdmin }) => {
     try {
@@ -215,6 +232,8 @@ export const POST = withPlatformOperation(
             actorProfileId: auth.profileId,
             actionType: body.actionType,
             recordIds: body.records.map((record) => record.id),
+            records: body.records,
+            reason: body.reason ?? null,
           }
         : null;
       const replayOrConflict = async () => {
@@ -364,7 +383,21 @@ export const POST = withPlatformOperation(
             stagedGiftId: record.stagedGiftId ?? null,
             payload: record.payload ?? {},
           })),
-          executeContributionAction: (actionInput) => {
+          executeContributionAction: async (actionInput) => {
+            const posted = await executePostedBatchItem(
+              actionInput,
+              tokenBatchId ??
+                body.previewSnapshot?.previewId ??
+                body.confirmationToken,
+              (contributionId) =>
+                findPostedGiftId({
+                  supabaseAdmin,
+                  tenantId: auth.tenantId,
+                  contributionId,
+                }),
+              () => callerSession(request, auth),
+            );
+            if (posted) return {};
             const { actionType, payload, ...rest } = actionInput;
             return executeContributionAction({
               ...rest,
@@ -479,7 +512,19 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
           const refusal = await requireRefundProof(actionType, request, auth);
           if (refusal) throw new RefundBatchRefusal(refusal);
         },
-        executeContributionAction: (actionInput) => {
+        executeContributionAction: async (actionInput) => {
+          const posted = await executePostedBatchItem(
+            actionInput,
+            batchId,
+            (contributionId) =>
+              findPostedGiftId({
+                supabaseAdmin,
+                tenantId: auth.tenantId,
+                contributionId,
+              }),
+            () => callerSession(request, auth),
+          );
+          if (posted) return {};
           const { actionType, payload, ...rest } = actionInput;
           return executeContributionAction({
             ...rest,

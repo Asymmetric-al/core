@@ -325,6 +325,9 @@ test("posted approval shows the stored decision even when another approver won",
       return route.fulfill({
         json: {
           giftId: id,
+          currency: "usd",
+          imported: false,
+          funds: [],
           canRequest: false,
           canRefund: false,
           requests: [

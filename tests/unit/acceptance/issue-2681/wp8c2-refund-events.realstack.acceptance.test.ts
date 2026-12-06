@@ -79,7 +79,15 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect(
         await rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
       ).toMatchObject({ outcome: "posted" });
-    return { A, B, pi, donor, stage: gift.id, donation: intake.donationId };
+    return {
+      A,
+      B,
+      pi,
+      donor,
+      admin,
+      stage: gift.id,
+      donation: intake.donationId,
+    };
   }
   async function event(
     side: Side,

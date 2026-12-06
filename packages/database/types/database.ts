@@ -402,7 +402,9 @@ export interface ParkedProviderWorkItem {
   generation: number;
   attempt?: number;
   createdAt: string;
-  requestKind?: "create_payment" | "cancel_payment";
+  requestKind?: "create_payment" | "cancel_payment" | "refund";
+  refundCanRetry?: boolean;
+  refundCanAbandon?: boolean;
   donationId?: string;
   evidenceEventId?: string;
   evidenceStatus?: "succeeded" | "canceled";
