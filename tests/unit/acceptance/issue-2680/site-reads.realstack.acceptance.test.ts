@@ -49,6 +49,9 @@ const BENEATH = [
 const FREED_NOTICE =
   /^(\d+) live page heads at \/give or under \/donate are admitted from now on when servable; (\d+) under \/give\/ stay refused\.$/;
 
+const WITHDRAWN_NOTICE =
+  /^(\d+) live pages and menus linking to a home that admission refuses are withdrawn\.$/;
+
 type Answer<T> = { rows: T[] } | { code: string };
 
 describe.skipIf(!ADMIN_URL)(
@@ -561,6 +564,191 @@ describe.skipIf(!ADMIN_URL)(
           });
         } finally {
           await db.query("rollback to savepoint again");
+        }
+      });
+    });
+
+    describe("links to a home: each is screened by the home of the Site it names, and only a refused home withdraws its linker", () => {
+      const publisher = { user: id.UST, assignment: id.mST };
+      const homeFund = randomUUID();
+
+      const inCase = async <T>(run: () => Promise<T>): Promise<T> => {
+        await db.query("savepoint home_links");
+        try {
+          return await run();
+        } finally {
+          await db.query("rollback to savepoint home_links");
+        }
+      };
+
+      const asStored = async (sql: string, params: unknown[]) => {
+        await db.query("set local session_replication_role = replica");
+        await db.query(sql, params);
+        await db.query("set local session_replication_role = origin");
+      };
+
+      const linker = (siteId: string, path: string, href: string) =>
+        insertRelease(db, publisher, {
+          tenant: id.TA,
+          site: siteId,
+          path,
+          kind: "page",
+          body: { blocks: [{ label: "Home", href }] },
+        });
+
+      const status = async (release: string) =>
+        (
+          await db.query<{ status: string }>(
+            `select h.status
+               from public.site_release_heads as h
+               join public.site_releases as r
+                 on r.tenant_id = h.tenant_id and r.doc_id = h.doc_id
+                and r.doc_kind = h.doc_kind and r.locale = h.locale
+              where r.id = $1`,
+            [release],
+          )
+        ).rows[0]?.status;
+
+      const live = async () =>
+        (
+          await db.query<{ n: number }>(
+            "select count(*)::int as n from public.site_release_heads where status = 'live'",
+          )
+        ).rows[0]!.n;
+
+      const applyAgain = async () => {
+        const drops = Array.from(
+          text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm),
+          (m) => m[1]!,
+        );
+        const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
+          .exec(text)![1]!
+          .replace(/\n--\s+/g, " ");
+        const before =
+          /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
+            readFileSync(migration("_wp7_restriction_rescreen_linear"), "utf8"),
+          )![0];
+        for (const statement of [...drops, restore, before])
+          await db.query(statement);
+        notices.length = 0;
+        await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
+        return notices
+          .map((message) => WITHDRAWN_NOTICE.exec(message)?.[1])
+          .filter((count) => count !== undefined)
+          .map(Number);
+      };
+
+      it("withdraws a page of one Site whose absolute link names the refused home of the organization's other Site, and that Site's own menu linking home, though the first Site's home is open, and counts them", async () => {
+        const result = await inCase(async () => {
+          await asStored(
+            "update public.site_releases set referenced_worker_ids = array[$2::uuid] where id = $1",
+            [releases["a2 /"], hidden.restricted],
+          );
+          const away = await linker(
+            sites.a,
+            "/to-second",
+            `https://${hosts.a2}/`,
+          );
+          const own = await linker(sites.a, "/to-own-home", "/");
+          const before = await live();
+          const counted = await applyAgain();
+          return {
+            away: await status(away),
+            own: await status(own),
+            secondMenu: await status(releases["a2 menu"]),
+            counted,
+            gone: before - (await live()),
+          };
+        });
+        expect({
+          away: result.away,
+          own: result.own,
+          secondMenu: result.secondMenu,
+        }).toEqual({ away: "withdrawn", own: "live", secondMenu: "withdrawn" });
+        expect(result.counted).toEqual([result.gone]);
+        expect(result.gone).toBeGreaterThanOrEqual(2);
+      });
+
+      it("keeps a page whose absolute link names the other Site's open home, though its own Site's home is refused, and withdraws its own Site's page that links home", async () => {
+        const result = await inCase(async () => {
+          await asStored(
+            "update public.site_releases set referenced_worker_ids = array[$2::uuid] where id = $1",
+            [releases["a /"], hidden.restricted],
+          );
+          const away = await linker(
+            sites.a,
+            "/to-second",
+            `https://${hosts.a2}/index`,
+          );
+          const own = await linker(sites.a, "/to-own-home", "/");
+          await applyAgain();
+          return { away: await status(away), own: await status(own) };
+        });
+        expect(result).toEqual({ away: "live", own: "withdrawn" });
+      });
+
+      it("withdraws the pages of either Site that link to a home refused only by a closed organization fund it references, with no subject", async () => {
+        const result = await inCase(async () => {
+          await db.query(
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
+             values ($1, $2, $2, 'Home fund', true, 'organization', 'listed', null)`,
+            [homeFund, id.TA],
+          );
+          await asStored(
+            "update public.site_releases set referenced_fund_ids = array[$2::uuid] where id = $1",
+            [releases["a /"], homeFund],
+          );
+          await db.query(
+            "update public.funds set is_active = false where id = $1",
+            [homeFund],
+          );
+          const own = await linker(sites.a, "/to-own-home", "/");
+          const away = await linker(
+            sites.a2,
+            "/to-first",
+            `https://${hosts.a}`,
+          );
+          await applyAgain();
+          return { own: await status(own), away: await status(away) };
+        });
+        expect(result).toEqual({ own: "withdrawn", away: "withdrawn" });
+      });
+
+      it("holds a fund close, a party or worker change and a publication until it commits", async () => {
+        const other = new pg.Client({ connectionString: ADMIN_URL });
+        await other.connect();
+        try {
+          const tried = await inCase(async () => {
+            await applyAgain();
+            const answers: Record<string, string> = {};
+            for (const [table, column] of [
+              ["funds", "is_active"],
+              ["parties", "do_not_publish"],
+              ["missionaries", "party_id"],
+              ["site_release_heads", "status"],
+            ] as const) {
+              await other.query("begin");
+              await other.query("set local lock_timeout = '200ms'");
+              answers[table] = await other
+                .query(
+                  `update public.${table} set ${column} = ${column} where false`,
+                )
+                .then(
+                  () => "ran",
+                  (error: { code?: string }) => error.code ?? String(error),
+                );
+              await other.query("rollback");
+            }
+            return answers;
+          });
+          expect(tried).toEqual({
+            funds: "55P03",
+            parties: "55P03",
+            missionaries: "55P03",
+            site_release_heads: "55P03",
+          });
+        } finally {
+          await other.end();
         }
       });
     });
