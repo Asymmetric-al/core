@@ -377,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(1);
         const client = serviceClient(replay.url);
         const rpc = vi.spyOn(client, "rpc");
-        const replay = () =>
+        const replayCorrection = () =>
           applyContributionCorrection({
             supabaseAdmin: client as never,
             tenantId: s.tenant,
@@ -404,7 +404,9 @@ describe.skipIf(!ADMIN_URL)(
             throw new Error("unexpected provider send");
           });
         try {
-          expect((await replay()).receiptOutcome).toMatchObject(answer);
+          expect((await replayCorrection()).receiptOutcome).toMatchObject(
+            answer,
+          );
           expect(repairs()).toEqual([
             [
               "mail_delivery_repair_anchored",
@@ -430,7 +432,9 @@ describe.skipIf(!ADMIN_URL)(
             ).rowCount,
           ).toBe(1);
           rpc.mockClear();
-          expect((await replay()).receiptOutcome).toMatchObject(answer);
+          expect((await replayCorrection()).receiptOutcome).toMatchObject(
+            answer,
+          );
           expect(rpc).toHaveBeenCalledWith(
             "claim_correction_receipt_snapshot",
             expect.anything(),
