@@ -410,6 +410,8 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/actions`                                  | Node.js (no `runtime` segment export) | Contribution operation action executor    |
 | admin | `/api/admin/contribution-operations/correction-requests/[requestId]/decision` | Node.js (no `runtime` segment export) | Contribution correction approval decision |
 | admin | `/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf`       | Node.js (no `runtime` segment export) | Updated receipt snapshot PDF download     |
+| admin | `/api/admin/contributions/[contributionId]/receipt-file`                      | Node.js (no `runtime` segment export) | Staff receipt file state                  |
+| admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf`                  | Node.js (no `runtime` segment export) | Staff receipt file PDF download           |
 
 ## Private operator service: factory Console (VM 100)
 
