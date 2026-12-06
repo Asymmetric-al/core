@@ -3282,7 +3282,7 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
 });
 
 describe("AL-2681 the one tick in which a binding ends under the comparison (PR 2901 review)", () => {
-  it("money_due_work listed the account while its binding was live, and the binding ended before reconcile: reconcile answers no_binding and that tick still lists and compares the account's payments", async () => {
+  it("money_due_work listed the account while its binding was live, and the binding ended before reconcile: reconcile answers no_binding and leaves the provider read to the ended binding", async () => {
     const { rpc, calls } = fakeRpc(
       [
         {
@@ -3324,12 +3324,115 @@ describe("AL-2681 the one tick in which a binding ends under the comparison (PR 
     const result = await runMoneySchedule(
       deps({ paymentReader: () => ({ list }) }, rpc),
     );
-    expect(list).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
     expect(
       calls.filter((c) => c.fn === "compare_provider_payments"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(result.parts.find((p) => p.part === "reconciliation")).toMatchObject(
       { handled: 1, failures: 0 },
     );
+  });
+});
+describe("ended account payment reads", () => {
+  const due = [
+    {
+      kind: "ended_account",
+      id: OP2,
+      tenant_id: TENANT,
+      detail: "acct_neverUseListDetail",
+    },
+  ];
+  it.each(["intent", "page"] as const)(
+    "performs one %s read on the account returned for this binding",
+    async (kind) => {
+      const replies: unknown[] = [];
+      const { rpc } = fakeRpc(due, {
+        ended_payment_comparison: (args: Record<string, unknown>) => {
+          expect(args.p_binding_id).toBe(OP2);
+          replies.push(args.p_reply);
+          return {
+            data: args.p_reply
+              ? { outcome: "recorded" }
+              : {
+                  outcome: "read",
+                  kind,
+                  ticket: OP3,
+                  account: "acct_frozen",
+                  payment_intent: "pi_old",
+                  cursor: "pi_last",
+                  created_gte: 1000,
+                },
+            error: null,
+          };
+        },
+      });
+      const intent = {
+        id: "pi_old",
+        object: "payment_intent" as const,
+        amount: 100,
+        amount_received: 100,
+        currency: "usd",
+        livemode: false,
+        status: "succeeded",
+        created: 30,
+      };
+      const retrieve = vi.fn(async () => intent),
+        list = vi.fn(async () => ({ payments: [intent], hasMore: false }));
+      const result = await runMoneySchedule(
+        deps({ paymentReader: () => ({ retrieve, list }) }, rpc),
+      );
+      if (kind === "intent") {
+        expect(retrieve).toHaveBeenCalledWith("acct_frozen", "pi_old");
+        expect(list).not.toHaveBeenCalled();
+      } else {
+        expect(list).toHaveBeenCalledWith("acct_frozen", {
+          createdGte: 1000,
+          startingAfter: "pi_last",
+        });
+        expect(retrieve).not.toHaveBeenCalled();
+      }
+      expect(replies).toEqual([
+        null,
+        expect.objectContaining({
+          ticket: OP3,
+          account: "acct_frozen",
+          payments: [intent],
+        }),
+      ]);
+      expect(result.parts.at(-1)).toMatchObject({ handled: 1, failures: 0 });
+    },
+  );
+  it("records permanent loss once and makes no read for an expired or already stopped binding", async () => {
+    const { rpc, calls } = fakeRpc(due, {
+      ended_payment_comparison: (args: Record<string, unknown>) => ({
+        data: args.p_reply
+          ? { outcome: "access_lost" }
+          : {
+              outcome: "read",
+              kind: "page",
+              ticket: OP3,
+              account: "acct_frozen",
+              created_gte: 10,
+              cursor: null,
+            },
+        error: null,
+      }),
+    });
+    const list = vi.fn(async () => {
+      throw { statusCode: 403, code: "account_invalid" };
+    });
+    await runMoneySchedule(deps({ paymentReader: () => ({ list }) }, rpc));
+    expect(calls.at(-1)?.args.p_reply).toMatchObject({
+      ticket: OP3,
+      account: "acct_frozen",
+      access_lost: true,
+    });
+    const stopped = fakeRpc(due, {
+      ended_payment_comparison: { data: { outcome: "expired" }, error: null },
+    });
+    await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, stopped.rpc),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
   });
 });

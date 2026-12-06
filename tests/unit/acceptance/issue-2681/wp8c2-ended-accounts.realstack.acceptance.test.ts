@@ -1,0 +1,212 @@
+import { z } from "zod";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  giftIntake,
+  giftOf,
+  inTx,
+  moneyRows,
+  pay,
+  paymentIntent,
+  recordReference,
+  role,
+  seedTwoTenants,
+  type Side,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  beforeAll(() => db.connect());
+  afterAll(() => db.end());
+  async function end(side: Side, age: string) {
+    await role(db, null);
+    expect(
+      (
+        await db.query(
+          "update public.payment_account_bindings set status='disconnected',disconnected_at=clock_timestamp()-$2::interval where id=$1",
+          [side.binding, age],
+        )
+      ).rowCount,
+    ).toBe(1);
+  }
+  async function rpc(sql: string, args: unknown[]) {
+    await role(db, "service_role");
+    const result = await attempt(db, sql, args);
+    await role(db, null);
+    if (!result.ok) throw Error(result.code + " " + result.message);
+    return result.rows[0]?.r;
+  }
+  const tail = (side: Side, reply: unknown = null) =>
+    rpc("select public.ended_payment_comparison($1,$2::jsonb) r", [
+      side.binding,
+      reply === null ? null : JSON.stringify(reply),
+    ]);
+  async function due(side: Side) {
+    return rpc(
+      "select exists(select from public.money_due_work(1000) where kind='ended_account' and id=$1) r",
+      [side.binding],
+    );
+  }
+  async function known(side: Side) {
+    const intake = await giftIntake(db, side, { lines: [{ amount: 1200 }] });
+    const pi = paymentIntent();
+    await recordReference(db, intake.donationId, pi);
+    return { pi, intake };
+  }
+  const payment = (id: string, created: number) => ({
+    id,
+    object: "payment_intent",
+    livemode: false,
+    status: "succeeded",
+    amount: 1200,
+    amount_received: 1200,
+    currency: "usd",
+    created,
+    paid_at: created,
+  });
+  const plan = z
+    .object({ ticket: z.guid(), account: z.string(), created_gte: z.number() })
+    .passthrough();
+  const readPlan = async (side: Side) => plan.parse(await tail(side));
+  const reply = (
+    read: { ticket: string; account: string },
+    payments: unknown[],
+    more = false,
+  ) => ({
+    ticket: read.ticket,
+    account: read.account,
+    payments,
+    has_more: more,
+    listed_at: Date.now() / 1000,
+  });
+  it("rotates a frozen list page and an older known intent, retaining the page bound and rejecting stale results", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      const { pi, intake } = await known(A);
+      const foreign = await moneyRows(db, B.tenant);
+      await end(A, "29 days 23 hours");
+      expect(await due(A)).toBe(true);
+      const page = await readPlan(A);
+      expect(page).toMatchObject({
+        outcome: "read",
+        kind: "page",
+        account: A.account,
+        cursor: null,
+      });
+      expect(await tail(A)).toMatchObject({ outcome: "busy" });
+      const recent = payment(paymentIntent(), page.created_gte + 3600);
+      expect(await tail(A, reply(page, [recent], true))).toMatchObject({
+        outcome: "recorded",
+      });
+      const target = await readPlan(A);
+      expect(target).toMatchObject({
+        kind: "intent",
+        payment_intent: pi,
+        account: A.account,
+      });
+      expect(await tail(A, reply(page, [recent], true))).toMatchObject({
+        outcome: "stale",
+      });
+      await expect(
+        tail(
+          A,
+          reply(target, [payment(paymentIntent(), page.created_gte - 100)]),
+        ),
+      ).rejects.toThrow();
+      expect(
+        await tail(A, reply(target, [payment(pi, page.created_gte - 3600)])),
+      ).toMatchObject({ outcome: "recorded" });
+      expect(await tail(A)).toMatchObject({
+        kind: "page",
+        cursor: recent.id,
+        created_gte: page.created_gte,
+      });
+      expect(
+        (
+          await db.query(
+            "select kind from public.payment_event_cases where tenant_id=$1 and donation_id=$2 and payment_object_id=$3",
+            [A.tenant, intake.donationId, pi],
+          )
+        ).rows,
+      ).toEqual([{ kind: "effect_missing_in_core" }]);
+      expect(await moneyRows(db, B.tenant)).toEqual(foreign);
+    }));
+  it("stops provider reads on permanent loss and leaves exactly one finance task on the binding", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      await end(A, "1 day");
+      const read = await readPlan(A);
+      const lost = {
+        ticket: read.ticket,
+        account: read.account,
+        access_lost: true,
+      };
+      expect(await tail(A, lost)).toMatchObject({ outcome: "access_lost" });
+      expect(await tail(A, lost)).toMatchObject({ outcome: "access_lost" });
+      expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
+      expect(await due(A)).toBe(false);
+      expect(
+        (
+          await db.query(
+            "select t.id from public.mission_control_tasks t join public.mission_control_task_links l on l.task_id=t.id and l.tenant_id=t.tenant_id where l.record_id=$1 and t.status='open'",
+            [A.binding],
+          )
+        ).rowCount,
+      ).toBe(1);
+    }));
+  it("hands each unresolved intent to finance at expiry without declaring its payment final; a signed success still settles", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const one = await known(A),
+        two = await known(A);
+      const original = await moneyRows(db, A.tenant);
+      await end(A, "30 days");
+      expect(await tail(A)).toMatchObject({ outcome: "expired" });
+      expect(await due(A)).toBe(false);
+      expect(await tail(A)).toMatchObject({ outcome: "expired" });
+      expect(await moneyRows(db, A.tenant)).toEqual(original);
+      const tasks = await db.query(
+        "select l.record_id from public.mission_control_task_links l join public.mission_control_tasks t on t.id=l.task_id and t.tenant_id=l.tenant_id where t.issue_type='ended_payment_unresolved' and t.status='open' and l.tenant_id=$1 order by 1",
+        [A.tenant],
+      );
+      expect(tasks.rows.map((r) => r.record_id)).toEqual(
+        [one.intake.donationId, two.intake.donationId].sort(),
+      );
+      await pay(db, one.intake, one.pi);
+      expect(await giftOf(db, one.intake.donationId)).toBeTruthy();
+    }));
+  it("refuses a rebound provider identity and an account-mismatched reply without any foreign writes", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      await end(A, "2 days");
+      await end(B, "2 days");
+      const a = await readPlan(A),
+        b = await readPlan(B);
+      const foreign = await moneyRows(db, B.tenant);
+      await expect(
+        tail(A, { ...reply(a, []), account: B.account }),
+      ).rejects.toThrow();
+      expect(await tail(A, reply(b, []))).toMatchObject({ outcome: "stale" });
+      const rebound = await attempt(
+        db,
+        "update public.payment_provider_accounts set provider_account_id=$1 where tenant_id=$2",
+        [A.account, B.tenant],
+      );
+      expect(rebound.ok).toBe(false);
+      expect(await moneyRows(db, B.tenant)).toEqual(foreign);
+      expect(
+        (
+          await db.query(
+            "select id from public.payment_event_cases where tenant_id=$1",
+            [B.tenant],
+          )
+        ).rowCount,
+      ).toBe(0);
+    }));
+});
