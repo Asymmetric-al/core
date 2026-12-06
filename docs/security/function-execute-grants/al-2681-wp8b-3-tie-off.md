@@ -1,4 +1,4 @@
-## AL-2681 automatic posting and receipt delivery
+## AL-2681 WP8b automatic posting and receipt delivery
 
 | Function                                                                                    | Security | EXECUTE grantees (exact)               |
 | ------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
