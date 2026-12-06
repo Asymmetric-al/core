@@ -69,11 +69,13 @@ const FRAME = {
   story: ["We dig wells.", "We train local teams."],
   updates: [
     {
+      position: 0,
       title: "A new well",
       paragraphs: ["The well is finished.", "Thank you."],
       createdAt: "2026-12-01T10:00:00+00:00",
     },
     {
+      position: 1,
       title: null,
       paragraphs: ["Visit our site <a href=x>here</a>"],
       createdAt: "2026-11-20T10:00:00+00:00",
@@ -171,6 +173,36 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
         .getAttribute("href"),
     ).toBe(`/checkout?missionary_id=${WORKER}`);
     expect(view!.container.textContent).not.toContain("Alias");
+  });
+
+  it("draws two updates of the same time as two, each by its own position, and an undated one without a date", async () => {
+    const at = "2026-12-01T10:00:00+00:00";
+    state.worker = {
+      ...FRAME,
+      updates: [
+        { position: 0, title: "First", paragraphs: ["One."], createdAt: at },
+        { position: 1, title: "Second", paragraphs: ["Two."], createdAt: at },
+        {
+          position: 2,
+          title: "Undated",
+          paragraphs: ["Three."],
+          createdAt: null,
+        },
+      ],
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const view = await show(WorkerFrame(PROPS));
+      const items = view!.container.querySelectorAll("ol > li");
+      expect(
+        [...items].map((item) => item.querySelector("h4")?.textContent),
+      ).toEqual(["First", "Second", "Undated"]);
+      expect(items[2]!.querySelector("time")).toBeNull();
+      expect(view!.container.querySelectorAll("time")).toHaveLength(2);
+      expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("is left out, asking checkout nothing, when the frame reads nothing", async () => {

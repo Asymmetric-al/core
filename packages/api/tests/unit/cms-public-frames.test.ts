@@ -90,6 +90,7 @@ describe("readPublicWorkerFrame", () => {
       story: ["First paragraph.", "Second line wraps here."],
       updates: [
         {
+          position: 0,
           title: "Newest",
           paragraphs: ["A new well."],
           createdAt: "2026-12-01T10:00:00+00:00",
@@ -167,6 +168,105 @@ describe("readPublicWorkerFrame", () => {
   ])("is left out, so no Give is offered, on %s", async (_label, answer) => {
     state.answer = answer;
     await expect(readPublicWorkerFrame(HOST, "/w-ok", R1)).resolves.toBeNull();
+  });
+
+  it("keeps the frame and draws an update with no date without one", async () => {
+    state.answer = {
+      data: [
+        {
+          ...WORKER_ROW,
+          updates: [
+            WORKER_ROW.updates[0],
+            { title: "Undated", content: "Still here.", created_at: null },
+          ],
+        },
+      ],
+      error: null,
+    };
+    const frame = await readPublicWorkerFrame(HOST, "/w-ok", R1);
+    expect(frame?.name).toBe("Alias ok");
+    expect(frame?.updates).toEqual([
+      expect.objectContaining({ title: "Newest", position: 0 }),
+      {
+        position: 1,
+        title: "Undated",
+        paragraphs: ["Still here."],
+        createdAt: null,
+      },
+    ]);
+  });
+
+  it("keeps the frame and an update's other words when its stored document holds a child that is not an object", async () => {
+    state.answer = {
+      data: [
+        {
+          ...WORKER_ROW,
+          updates: [
+            {
+              title: "Odd",
+              content: JSON.stringify({
+                type: "doc",
+                content: [
+                  null,
+                  7,
+                  {
+                    type: "paragraph",
+                    content: [null, text("Kept words."), "loose", []],
+                  },
+                ],
+              }),
+              created_at: "2026-12-01T10:00:00+00:00",
+            },
+          ],
+        },
+      ],
+      error: null,
+    };
+    const frame = await readPublicWorkerFrame(HOST, "/w-ok", R1);
+    expect(frame?.updates.map((update) => update.paragraphs)).toEqual([
+      ["Kept words."],
+    ]);
+  });
+
+  it.each<[string, unknown]>([
+    ["not an object", "an update"],
+    ["a title that is not text", { ...WORKER_ROW.updates[0], title: 7 }],
+    ["text that is not text", { ...WORKER_ROW.updates[0], content: {} }],
+    ["a date that is not text", { ...WORKER_ROW.updates[0], created_at: 7 }],
+  ])(
+    "passes over an update that is %s and keeps the frame and the other updates",
+    async (_label, odd) => {
+      state.answer = {
+        data: [{ ...WORKER_ROW, updates: [odd, WORKER_ROW.updates[0]] }],
+        error: null,
+      };
+      const frame = await readPublicWorkerFrame(HOST, "/w-ok", R1);
+      expect(frame?.updates).toEqual([
+        expect.objectContaining({ title: "Newest", position: 1 }),
+      ]);
+    },
+  );
+
+  it("gives each update its own position in the read's order, so two updates of the same time stay two", async () => {
+    state.answer = {
+      data: [
+        {
+          ...WORKER_ROW,
+          updates: [
+            { ...WORKER_ROW.updates[0], title: "One" },
+            { ...WORKER_ROW.updates[0], title: "Two" },
+          ],
+        },
+      ],
+      error: null,
+    };
+    const frame = await readPublicWorkerFrame(HOST, "/w-ok", R1);
+    expect(
+      frame?.updates.map((update) => [update.position, update.title]),
+    ).toEqual([
+      [0, "One"],
+      [1, "Two"],
+    ]);
   });
 
   it("is left out when the read does not answer within admission's bound, and aborts the call", async () => {
@@ -273,6 +373,20 @@ describe("an update's text is plain paragraphs: no link, image or embed", () => 
       "<b>as text</b>",
     ]);
     expect(JSON.stringify(paragraphs)).not.toMatch(/evil\.example|alert/);
+  });
+
+  it("keeps a comparison sign in plain text: a < or > that opens no tag stays, and a tag still goes", () => {
+    expect(
+      plainUpdateParagraphs("We need < 20 volunteers and > 3 trucks."),
+    ).toEqual(["We need < 20 volunteers and > 3 trucks."]);
+    expect(plainUpdateParagraphs("Thank you <3 and 2<5")).toEqual([
+      "Thank you <3 and 2<5",
+    ]);
+    expect(
+      plainUpdateParagraphs(
+        'Hello <b>bold</b> <i class="x">friends</i><!-- a note --> <img src=x onerror=alert(1)',
+      ),
+    ).toEqual(["Hello bold friends"]);
   });
 
   it("splits plain text on blank lines and drops control and direction characters", () => {
