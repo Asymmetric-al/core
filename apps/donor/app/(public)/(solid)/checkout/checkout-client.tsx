@@ -1192,7 +1192,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     accountSurface && wayBackHost && link.target
       ? { href: guestHref(wayBackHost) }
       : null;
+  const paymentUnknown = useSyncExternalStore(
+    subscribeNowhere,
+    () => pageGifts.unknownPaymentFor(safeStorage("local"), scope),
+    () => false,
+  );
   const giveSignedInHref =
+    !giving &&
+    !paymentUnknown &&
     props.surface === "website" &&
     props.accountOrigin &&
     props.siteId &&
