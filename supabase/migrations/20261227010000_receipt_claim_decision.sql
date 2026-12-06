@@ -459,6 +459,7 @@ BEGIN
        WHERE g.tenant_id = p_tenant_id
          AND g.id = v_row.staged_gift_id
          AND g.receipt_status IS DISTINCT FROM 'sent'
+         AND public.receipt_attempt_can_project(v_row.id,g.receipt_send_log_id)
          AND g.last_error_code IS DISTINCT FROM 'email.failed';
     END IF;
     RETURN pg_catalog.jsonb_build_object(
@@ -824,6 +825,7 @@ BEGIN
          WHERE g.tenant_id = p_tenant_id
            AND g.id = v_gift
            AND g.receipt_status IS DISTINCT FROM 'sent'
+           AND public.receipt_attempt_can_project(v_row.id,g.receipt_send_log_id)
            AND g.last_error_code IS DISTINCT FROM 'email.failed';
       END IF;
     ELSE
