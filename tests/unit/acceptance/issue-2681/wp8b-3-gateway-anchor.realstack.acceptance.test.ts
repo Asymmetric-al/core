@@ -14,6 +14,7 @@ import {
   SENDER,
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  mailGift,
   mailSide,
   provider,
   type MailSide,
@@ -284,11 +285,12 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
+      const other = await mailGift(db, a);
       const {
         rows: [audit],
       } = await db.query(
         "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,operation,source_surface) VALUES($1,$2,$3,$4,'amount_correction','api') RETURNING id",
-        [a.tenant, a.donation, a.donor, b.gift],
+        [a.tenant, a.donation, a.donor, other.gift],
       );
       const notice = () =>
         call("mail_delivery_open_anchored", [
@@ -307,7 +309,7 @@ describe.skipIf(!ADMIN_URL)(
         rows: [correction],
       } = await db.query(
         "INSERT INTO public.contribution_corrections(tenant_id,donation_id,correction_type,reason,source_surface) VALUES($1,$2,'amount_correction','correction','api') RETURNING id",
-        [b.tenant, b.donation],
+        [a.tenant, other.donation],
       );
       expect(
         (
