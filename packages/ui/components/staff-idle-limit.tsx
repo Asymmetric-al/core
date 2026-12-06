@@ -179,8 +179,8 @@ export function StaffIdleLimit({
     warning: NonNullable<Warning>;
     message: string;
   } | null>(null);
-  const shown = warning ?? signOutFailed?.warning ?? null;
   const [ended, setEnded] = useState(false);
+  const shown = ended ? null : (warning ?? signOutFailed?.warning ?? null);
 
   useEffect(() => {
     warningOpen.current = shown !== null;
