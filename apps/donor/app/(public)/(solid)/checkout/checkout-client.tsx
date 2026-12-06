@@ -83,7 +83,7 @@ export type CheckoutPageClientProps = {
 };
 
 type Config =
-  | { state: "idle" | "loading" | "unavailable" | "sign_in" }
+  | { state: "idle" | "loading" | "unavailable" | "sign_in"; failed?: boolean }
   | { state: "no_account"; guestHost: string | null }
   | {
       state: "ready";
@@ -187,6 +187,11 @@ const boundedTotal = (total: number) =>
 
 const subscribeNowhere = () => () => undefined;
 
+const subscribeShared = (onChange: () => void) => {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+};
+
 function targetLine(target: CheckoutTarget | null, amountCents: number) {
   return target?.kind === "missionary"
     ? { missionaryId: target.id, amountCents }
@@ -212,6 +217,9 @@ function sameTarget(held: StoredPayment, target: CheckoutTarget | null) {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const unreached = (status: number, body: unknown) =>
+  status >= 500 && !(isRecord(body) && typeof body.error === "string");
 
 function heldOf(
   intent:
@@ -290,15 +298,17 @@ async function refusalToGive(
   target: CheckoutTarget | null,
   surface: CheckoutSurface,
   sourceSiteId: string | null,
-): Promise<GivingRefusal | null> {
+): Promise<GivingRefusal | "unreached" | null> {
   if (!target) return readRefusal(503, { error: "giving_unavailable" });
   try {
     const response = await askGiving(target, surface, sourceSiteId);
     if (response.ok) return null;
     const body: unknown = await response.json().catch(() => ({}));
-    return readRefusal(response.status, body);
+    return unreached(response.status, body)
+      ? "unreached"
+      : readRefusal(response.status, body);
   } catch {
-    return readRefusal(503, { error: "giving_unavailable" });
+    return "unreached";
   }
 }
 
@@ -435,6 +445,10 @@ function GiveForm(props: {
     mounted.current = controller;
     return () => controller.abort();
   }, []);
+  const ownerNow = useRef(props.owner);
+  useEffect(() => {
+    ownerNow.current = props.owner;
+  }, [props.owner]);
 
   const refusePayment = (
     shared: ReturnType<typeof safeStorage>,
@@ -578,7 +592,9 @@ function GiveForm(props: {
       return;
     }
     const signal = mounted.current?.signal;
-    const gone = () => signal?.aborted === true;
+    const owner = props.owner;
+    const gone = () => signal?.aborted === true || ownerNow.current !== owner;
+    let claimedKey: string | null = null;
     giving.current = true;
     setBusy(true);
     setTouched(true);
@@ -617,6 +633,7 @@ function GiveForm(props: {
         return;
       }
       const { key, reused, digest } = claimed;
+      claimedKey = key;
       const held = rememberedPayment(tab);
       if (held?.key === key) {
         if (signedIn) {
@@ -626,6 +643,11 @@ function GiveForm(props: {
             props.sourceSiteId,
           );
           if (gone()) return;
+          if (refusal === "unreached") {
+            pageGifts.release(key);
+            setOutcome(LOST);
+            return;
+          }
           if (refusal) {
             forgetPayment(tab);
             pageGifts.release(key);
@@ -641,7 +663,7 @@ function GiveForm(props: {
               },
               final: false,
               signIn: refusal.status === 401,
-              signInOnly: refusal.status === 401,
+              signInOnly: true,
             });
             return;
           }
@@ -719,7 +741,9 @@ function GiveForm(props: {
           return;
         }
         const completed = refusal.error === "gift_already_completed";
-        const mayHavePayment = pageGifts.mayHavePayment(shared, key);
+        const mayHavePayment =
+          pageGifts.mayHavePayment(shared, key) ||
+          pageGifts.unknownPaymentFor(shared, props.scope);
         if (completed) void pageGifts.markKnown(shared, key);
         else if (refusal.error === "gift_closed")
           void forgetGiftKey(shared, key, tab);
@@ -741,7 +765,7 @@ function GiveForm(props: {
           final: completed,
           known: completed,
           signIn: response.status === 401,
-          signInOnly: response.status === 401 && mayHavePayment,
+          signInOnly: mayHavePayment,
           ...(guestHost ? { guestHost } : {}),
         });
         return;
@@ -803,6 +827,8 @@ function GiveForm(props: {
     } catch {
       setOutcome(LOST);
     } finally {
+      if (claimedKey && ownerNow.current !== owner)
+        pageGifts.release(claimedKey);
       giving.current = false;
       setBusy(false);
     }
@@ -1020,14 +1046,19 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     () => false,
   );
   const [heldRead, setHeldRead] = useState(false);
-  const heldGate: "wait" | "read" | "refused" =
+  const heldGate: "wait" | "read" | "keep" | "refused" =
     !accountSurface || config.state === "ready"
       ? "read"
       : config.state === "loading"
         ? "wait"
-        : "refused";
+        : config.state === "unavailable" && config.failed
+          ? "keep"
+          : "refused";
   const heldReading =
-    holdsPayment && heldGate !== "refused" && !heldRead && !held;
+    holdsPayment &&
+    (heldGate === "read" || heldGate === "wait") &&
+    !heldRead &&
+    !held;
   const mode: "guest" | "signed_in" =
     email && accountSurface ? "signed_in" : "guest";
 
@@ -1052,7 +1083,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       forgetPayment(tab);
       return;
     }
-    if (heldGate === "wait") return;
+    if (heldGate === "wait" || heldGate === "keep") return;
     let active = true;
     void readHeld(stored)
       .then((payment) => {
@@ -1106,7 +1137,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
           typeof publishableKey !== "string" ||
           typeof account !== "string"
         ) {
-          setConfig({ state: "unavailable" });
+          setConfig({
+            state: "unavailable",
+            failed: unreached(response.status, raw),
+          });
           return;
         }
         const recipientName =
@@ -1124,7 +1158,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       })
       .catch(() => {
         if (!active) return;
-        setConfig({ state: "unavailable" });
+        setConfig({ state: "unavailable", failed: true });
       });
     return () => {
       active = false;
@@ -1156,12 +1190,13 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const unavailableNow = config.state === "unavailable" || stripeFailed;
   const noAccountNow = config.state === "no_account";
   const heldKey = held?.key ?? null;
-  const otherPaymentUnknown = useMemo(
+  const otherPaymentUnknown = useSyncExternalStore(
+    subscribeShared,
     () =>
       (unavailableNow || noAccountNow) && !heldReading
         ? pageGifts.unknownPaymentFor(safeStorage("local"), scope, heldKey)
         : false,
-    [unavailableNow, noAccountNow, heldReading, heldKey, scope],
+    () => false,
   );
 
   const cents = boundedCents ?? lastCents;
@@ -1181,7 +1216,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     }),
   )}`;
   const guestHref = (host: string) =>
-    `https://${host}${checkoutPath({ ...details, sourceSiteId: null })}`;
+    `https://${host}${checkoutPath({ ...details, monthly, sourceSiteId: null })}`;
   const wayBackHost = config.state === "ready" ? config.wayBackHost : null;
   const wayBack: WayBack = wayBackHost
     ? {
@@ -1194,7 +1229,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       ? { href: guestHref(wayBackHost) }
       : null;
   const paymentUnknown = useSyncExternalStore(
-    subscribeNowhere,
+    subscribeShared,
     () => pageGifts.unknownPaymentFor(safeStorage("local"), scope),
     () => false,
   );
@@ -1208,6 +1243,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const giveSignedInHref =
     !giving &&
     !paymentUnknown &&
+    boundedCents !== null &&
     props.surface === "website" &&
     props.accountOrigin &&
     props.siteId &&

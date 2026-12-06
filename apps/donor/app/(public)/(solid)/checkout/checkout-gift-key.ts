@@ -552,9 +552,10 @@ export function createGiftBook(
     if (!target) return false;
     const listed = listKeys(shared);
     if (listed === null || listed.unreadable) return true;
+    const ownerless = target.slice(target.lastIndexOf("|") + 1);
     return listed.entries.some(
       ([, entry]) =>
-        entry.target === target &&
+        (entry.target === target || entry.target === ownerless) &&
         entry.key !== except &&
         entry.handedOut &&
         !entry.known,
