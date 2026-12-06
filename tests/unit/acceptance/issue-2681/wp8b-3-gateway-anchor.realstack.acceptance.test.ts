@@ -128,15 +128,29 @@ describe.skipIf(!ADMIN_URL)(
           tenant,
         ]);
       const setting = await settings(a.tenant);
+      const nonce = randomUUID();
       await expect(
         call("mail_prepare_test_request", [
           membership,
           await settings(b.tenant),
+          nonce,
         ]),
       ).rejects.toMatchObject(denied);
       const test = (
-        await call("mail_prepare_test_request", [membership, setting])
+        await call("mail_prepare_test_request", [membership, setting, nonce])
       ).id;
+      expect(test).toBe(nonce);
+      expect(
+        await call("mail_prepare_test_request", [membership, setting, nonce]),
+      ).toEqual({ id: nonce });
+      expect(
+        (
+          await db.query(
+            "SELECT count(*)::int AS ct FROM private.mail_test_requests WHERE membership_id=$1",
+            [membership],
+          )
+        ).rows,
+      ).toEqual([{ ct: 1 }]);
       const approval = await id(
         "INSERT INTO public.contribution_correction_requests(tenant_id,donation_id,action_type,reason,source_surface) VALUES($1,$2,'amount_correction','review','api')",
         [a.tenant, a.donation],
@@ -166,11 +180,12 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')",
           [a.tenant, kind, user, a.email],
         );
+      const recovery = await link("recovery");
       const {
         rows: [selectors],
       } = await db.query(
         "SELECT i.selector AS invitation,l.selector AS link FROM public.membership_invitations i CROSS JOIN public.protected_action_links l WHERE i.id=$1 AND l.id=$2",
-        [invitation, await link("recovery")],
+        [invitation, recovery],
       );
       expect(
         await call("mail_link_source_id", ["invitation", selectors.invitation]),
@@ -205,13 +220,7 @@ describe.skipIf(!ADMIN_URL)(
         ["test_send", "test_request", test, "typed", user],
         ["auth_invitation", "auth_request", invitation, "typed", user],
         ["auth_address_changed", "address_change", changed, "login", user],
-        [
-          "auth_recovery",
-          "auth_request",
-          await link("recovery"),
-          "login",
-          user,
-        ],
+        ["auth_recovery", "auth_request", recovery, "login", user],
         [
           "auth_registration",
           "auth_request",
@@ -294,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         (
           await db.query(
-            "SELECT EXISTS(SELECT FROM pg_roles WHERE rolname='mail_delivery_writer') AS additional_owner",
+            "SELECT EXISTS(SELECT FROM pg_proc f JOIN pg_namespace n ON n.oid=f.pronamespace WHERE n.nspname='private' AND f.proname LIKE 'mail_delivery_%_anchored' AND pg_get_userbyid(f.proowner)<>'postgres') AS additional_owner",
           )
         ).rows[0].additional_owner,
       ).toBe(false);
