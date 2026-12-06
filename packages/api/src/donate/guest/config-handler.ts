@@ -133,6 +133,8 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       return rows.success ? answered(rows.data[0]) : unavailable();
     }
 
+    if (parsed.data.surface !== "donor_account") return unavailable();
+
     let actor: GuestActor | null;
     try {
       actor = (await deps.resolveActor?.(request)) ?? null;
