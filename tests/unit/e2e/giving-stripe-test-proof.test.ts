@@ -774,13 +774,14 @@ describe("AL-2681 M2: a green proof says which cases ran", () => {
     );
     expect(titles).toHaveLength(8);
     expect(LEVEL_2_CASES).toHaveLength(8);
-    for (const title of titles)
-      expect(
-        LEVEL_2_CASES.filter(
-          (name) => title === name || title.startsWith(`${name} `),
-        ),
-        title,
-      ).toHaveLength(1);
+    const named = titles.map((title) => {
+      const prefixes = LEVEL_2_CASES.filter(
+        (name) => title === name || title.startsWith(`${name} `),
+      );
+      expect(prefixes, title).toHaveLength(1);
+      return prefixes[0]!;
+    });
+    expect([...named].sort()).toEqual([...LEVEL_2_CASES].sort());
   });
 
   it("refuses any argument, before any call: no argument can select, skip or repeat a case", async () => {
