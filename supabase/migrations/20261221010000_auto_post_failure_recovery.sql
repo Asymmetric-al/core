@@ -1,7 +1,8 @@
 -- Recheck posting eligibility after the failed posting subtransaction releases its locks.
 -- Rollback: under the tenant_guard role, restore tenant_guard.auto_post_staged_gift
 -- from 20261206020000_wp8b_3_p1_item_zero.sql with the schema grant sequence below.
--- Then drop private.limit_auto_post_lock_wait(timestamptz) as postgres.
+-- Then drop private.limit_auto_post_lock_wait(timestamptz) and
+-- private.auto_post_refund_or_deferred(uuid,uuid,uuid) as postgres.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION private.limit_auto_post_lock_wait(p_deadline TIMESTAMPTZ)
@@ -19,6 +20,94 @@ $$;
 REVOKE ALL ON FUNCTION private.limit_auto_post_lock_wait(TIMESTAMPTZ)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION private.limit_auto_post_lock_wait(TIMESTAMPTZ) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.auto_post_refund_or_deferred(
+  p_tenant_id UUID, p_staged_gift_id UUID, p_donation_id UUID
+) RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_donation RECORD;
+BEGIN
+  SELECT d.stripe_payment_intent_id, d.provider_account_ref, d.livemode INTO v_donation
+    FROM public.donations AS d WHERE d.tenant_id = p_tenant_id AND d.id = p_donation_id;
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.donation_id = p_donation_id
+       AND (
+         r.state = 'claimed'
+         OR (
+           r.state = 'finalized'
+           AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
+         )
+       )
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'waiting',
+      'waiting_on', 'refund_reserved',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.donation_id = p_donation_id
+       AND r.state = 'finalized'
+       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'refused',
+      'refusal', 'staged_gift_refunded_or_closed',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+
+  IF (
+    v_donation.stripe_payment_intent_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+        FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = p_tenant_id
+         AND e.processing_status NOT IN ('processed', 'ignored')
+         AND e.provider_account_id = v_donation.provider_account_ref
+         AND e.livemode = v_donation.livemode
+         AND (
+           e.event_type LIKE 'charge.refund%'
+           OR e.event_type LIKE 'refund.%'
+           OR e.event_type LIKE 'charge.dispute.%'
+         )
+         AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
+    )
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.mission_control_task_links AS l
+      JOIN public.mission_control_tasks AS t
+        ON t.id = l.task_id
+       AND t.tenant_id = p_tenant_id
+     WHERE l.tenant_id = p_tenant_id
+       AND l.record_type = 'donation'
+       AND l.record_id = p_donation_id::TEXT
+       AND t.issue_type = 'payment_event_deferred'
+       AND t.status NOT IN ('resolved', 'closed', 'completed')
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'waiting',
+      'waiting_on', 'deferred_event',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.auto_post_refund_or_deferred(uuid,uuid,uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.auto_post_refund_or_deferred(uuid,uuid,uuid) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -212,77 +301,9 @@ BEGIN
       );
     END IF;
 
-    IF EXISTS (
-      SELECT 1
-        FROM public.contribution_refund_attempts AS r
-       WHERE r.tenant_id = p_tenant_id
-         AND r.donation_id = v_donation.id
-         AND (
-           r.state = 'claimed'
-           OR (
-             r.state = 'finalized'
-             AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
-           )
-         )
-    ) THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'outcome', 'waiting',
-        'waiting_on', 'refund_reserved',
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
-    END IF;
-
-    IF EXISTS (
-      SELECT 1
-        FROM public.contribution_refund_attempts AS r
-       WHERE r.tenant_id = p_tenant_id
-         AND r.donation_id = v_donation.id
-         AND r.state = 'finalized'
-         AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
-    ) THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'outcome', 'refused',
-        'refusal', 'staged_gift_refunded_or_closed',
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
-    END IF;
-
-    IF (
-      v_donation.stripe_payment_intent_id IS NOT NULL
-      AND EXISTS (
-        SELECT 1
-          FROM public.stripe_connect_events AS e
-         WHERE e.tenant_id = p_tenant_id
-           AND e.processing_status NOT IN ('processed', 'ignored')
-           AND e.provider_account_id = v_donation.provider_account_ref
-           AND e.livemode = v_donation.livemode
-           AND (
-             e.event_type LIKE 'charge.refund%'
-             OR e.event_type LIKE 'refund.%'
-             OR e.event_type LIKE 'charge.dispute.%'
-           )
-           AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
-      )
-    ) OR EXISTS (
-      SELECT 1
-        FROM public.mission_control_task_links AS l
-        JOIN public.mission_control_tasks AS t
-          ON t.id = l.task_id
-         AND t.tenant_id = p_tenant_id
-       WHERE l.tenant_id = p_tenant_id
-         AND l.record_type = 'donation'
-         AND l.record_id = v_donation.id::TEXT
-         AND t.issue_type = 'payment_event_deferred'
-         AND t.status NOT IN ('resolved', 'closed', 'completed')
-    ) THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'outcome', 'waiting',
-        'waiting_on', 'deferred_event',
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
+    v_answer := private.auto_post_refund_or_deferred(p_tenant_id, p_staged_gift_id, v_donation_id);
+    IF v_answer IS NOT NULL THEN
+      RETURN v_answer;
     END IF;
 
     SELECT pg_catalog.sum(a.amount),
@@ -722,6 +743,16 @@ BEGIN
       EXIT recover;
     END IF;
 
+    SELECT d.status, d.refund_amount INTO v_donation FROM public.donations AS d
+     WHERE d.tenant_id = p_tenant_id AND d.id = v_donation_id;
+    IF v_gift.status IN ('refunded', 'voided', 'failed') OR v_donation.status = 'refunded'
+       OR COALESCE(v_donation.refund_amount, 0) > 0 THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'refused', 'refusal', 'staged_gift_refunded_or_closed',
+        'tenant_id', p_tenant_id, 'staged_gift_id', p_staged_gift_id);
+      EXIT recover;
+    END IF;
+
     PERFORM private.limit_auto_post_lock_wait(v_deadline);
     IF EXISTS (
       SELECT 1
@@ -738,6 +769,11 @@ BEGIN
         'tenant_id', tenant_guard.current_tenant_id(),
         'staged_gift_id', p_staged_gift_id
       );
+      EXIT recover;
+    END IF;
+
+    v_answer := private.auto_post_refund_or_deferred(p_tenant_id, p_staged_gift_id, v_donation_id);
+    IF v_answer IS NOT NULL THEN
       EXIT recover;
     END IF;
 

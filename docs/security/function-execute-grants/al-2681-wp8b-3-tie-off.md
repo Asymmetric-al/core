@@ -2,6 +2,7 @@
 
 | Function                                                                                    | Security | EXECUTE grantees (exact)               |
 | ------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.auto_post_refund_or_deferred(uuid, uuid, uuid)`                                    | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `private.limit_auto_post_lock_wait(timestamptz)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.auto_post_staged_gift(uuid, uuid)`                                            | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.mail_delivery_claim(uuid, uuid, text, jsonb, text, text, boolean)`                  | INVOKER  | `postgres` (owner), `service_role`     |

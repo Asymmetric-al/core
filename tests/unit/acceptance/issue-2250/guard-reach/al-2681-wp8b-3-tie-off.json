@@ -3,6 +3,7 @@
     "D-18, AL-2681: posting recovery uses a clock-based lock deadline through a private invoker that sets only the transaction-local lock timeout."
   ],
   "entries": [
+    "private.auto_post_refund_or_deferred(uuid,uuid,uuid) EXECUTE",
     "private.limit_auto_post_lock_wait(timestamp with time zone) EXECUTE"
   ]
 }

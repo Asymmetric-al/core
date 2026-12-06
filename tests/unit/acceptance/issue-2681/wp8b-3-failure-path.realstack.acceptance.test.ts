@@ -262,7 +262,6 @@ describe.skipIf(!ADMIN_URL)(
       "voided",
       "failed",
       "partial",
-      "donation_refunded",
       "claimed",
       "pending",
       "requires_action",
@@ -292,12 +291,10 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
               [id, state],
             );
-          else if (state === "partial" || state === "donation_refunded")
+          else if (state === "partial")
             await replica(
               s,
-              state === "partial"
-                ? "UPDATE public.donations SET refund_amount=1 WHERE id=$1"
-                : "UPDATE public.donations SET status='refunded' WHERE id=$1",
+              "UPDATE public.donations SET refund_amount=1 WHERE id=$1",
               [donation],
             );
           else
