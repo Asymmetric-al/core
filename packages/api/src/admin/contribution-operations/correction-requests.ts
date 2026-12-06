@@ -1,4 +1,5 @@
 import { executeContributionAction } from "./actions";
+import { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE } from "./answers";
 import {
   assertCanDecideCorrectionRequest,
   resolveCorrectionApprovalPolicy,
@@ -309,8 +310,7 @@ const TERMINAL_RECEIPT_LOG_STATUSES = new Set([
   "complained",
 ]);
 
-export const DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE =
-  "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
+export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE };
 
 async function isApprovedAdjustmentReceiptIncomplete(input: {
   supabaseAdmin: SupabaseAdmin;

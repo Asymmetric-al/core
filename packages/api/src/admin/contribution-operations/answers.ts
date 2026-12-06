@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { CONTRIBUTION_ACTION_TYPES } from "./types";
+import {
+  CONTRIBUTION_ACTION_TYPES,
+  CONTRIBUTION_SOURCE_SURFACES,
+} from "./types";
 import {
   contributionDesignationSetSchema,
   sharedContributionCrmPostStatusSchema,
@@ -9,6 +12,7 @@ import {
 
 import type { ContributionActionAvailability } from "./action-availability";
 import type { CorrectionChangeLine } from "./correction-request-change";
+import type { ContributionCorrectionRequest } from "./correction-requests";
 import type { ContributionCrmPostState } from "./crm-post-state";
 import type {
   ContributionDetail,
@@ -16,8 +20,14 @@ import type {
 } from "./detail-read-model";
 import type {
   ReceiptDeliveryOption,
+  ReceiptDeliveryOutcome,
+  ReceiptDeliverySelection,
   ResolvedReceiptDeliverySelection,
 } from "./receipt-delivery";
+import type {
+  ContributionActionResult,
+  ContributionProviderOutcome,
+} from "./types";
 import type {
   ContributionProviderProof,
   ContributionReceiptDeliveryView,
@@ -323,3 +333,119 @@ export const contributionDetailAnswerSchema = z.object({
 export type ContributionDetailAnswer = z.infer<
   typeof contributionDetailAnswerSchema
 >;
+
+const receiptDeliverySelectionSchema = z.object({
+  choice: receiptDeliveryChoiceSchema,
+  deferReason: nullableString.optional(),
+}) satisfies z.ZodType<ReceiptDeliverySelection>;
+
+const receiptDeliveryOutcomeSchema = z.object({
+  status: z.enum([
+    "emailed",
+    "pdf_generated",
+    "deferred",
+    "blocked",
+    "not_required",
+    "failed",
+    "pending",
+    "superseded",
+    "bounced",
+    "unrecognized",
+  ]),
+  reason: nullableString,
+  snapshotId: nullableString,
+  affectedFields: z.array(z.string()),
+  requested: receiptDeliverySelectionSchema.nullable(),
+  confirmed: receiptDeliverySelectionSchema.nullable(),
+}) satisfies z.ZodType<ReceiptDeliveryOutcome>;
+
+const providerOutcomeSchema = z.object({
+  provider: z.enum(["stripe", "resend", "twenty", "platform"]),
+  status: z.string(),
+  referenceId: nullableString.optional(),
+  errorCode: nullableString.optional(),
+  errorMessage: nullableString.optional(),
+  raw: jsonRecord.optional(),
+}) satisfies z.ZodType<ContributionProviderOutcome>;
+
+export const contributionActionResultSchema = z.object({
+  canonicalContribution: z.unknown(),
+  auditEventId: z.string(),
+  correctionId: nullableString.optional(),
+  correctionRequestId: nullableString.optional(),
+  approvalStatus: z.enum(["applied", "pending_approval"]).optional(),
+  adjustmentId: nullableString.optional(),
+  receiptOutcome: receiptDeliveryOutcomeSchema.nullish(),
+  idempotentReplay: z.boolean().optional(),
+  decisionRecorded: z.boolean().optional(),
+  notification: z
+    .object({
+      decision: z.enum([
+        "sent",
+        "suppressed",
+        "blocked",
+        "failed",
+        "not_required",
+      ]),
+      taskIds: z.array(z.string()).optional(),
+    })
+    .optional(),
+  taskIds: z.array(z.string()),
+  providerOutcome: providerOutcomeSchema.nullish(),
+}) satisfies z.ZodType<ContributionActionResult>;
+
+export const contributionActionAnswerSchema = z.object({
+  result: contributionActionResultSchema,
+  requestId: z.string(),
+});
+
+export type ContributionActionAnswer = z.infer<
+  typeof contributionActionAnswerSchema
+>;
+
+const correctionRequestRecordSchema = z.object({
+  id: z.string(),
+  tenantId: z.string(),
+  donationId: z.string(),
+  actionType: contributionActionTypeSchema,
+  payload: jsonRecord,
+  reason: z.string(),
+  requestedByProfileId: nullableString,
+  sourceSurface: z.enum(CONTRIBUTION_SOURCE_SURFACES),
+  status: z.enum(["pending", "approved", "rejected", "superseded"]),
+  expectedRevision: nullableString,
+  receiptDeliveryProposal: jsonRecord,
+  decidedByProfileId: nullableString,
+  decidedAt: nullableString,
+  decisionReason: nullableString,
+  appliedAdjustmentId: nullableString,
+  approvalTaskId: nullableString,
+  followUpTaskId: nullableString,
+  lastReminderAt: nullableString,
+  escalatedAt: nullableString,
+  createdAt: z.string(),
+}) satisfies z.ZodType<ContributionCorrectionRequest>;
+
+export const correctionDecisionAnswerSchema = z.object({
+  request: correctionRequestRecordSchema,
+  result: contributionActionResultSchema.nullable(),
+  idempotentReplay: z.boolean(),
+  requestId: z.string(),
+});
+
+export type CorrectionDecisionAnswer = z.infer<
+  typeof correctionDecisionAnswerSchema
+>;
+
+export const REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE =
+  "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.";
+
+export const DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE =
+  "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
+
+export const contributionOperatorRefusalSchema = z.object({
+  error: z.enum([
+    REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE,
+    DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
+  ]),
+});

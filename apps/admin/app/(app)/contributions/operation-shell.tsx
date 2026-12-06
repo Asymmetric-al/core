@@ -4,6 +4,10 @@
 // re-exports server-only modules (Stripe refunds, Supabase access) that must
 // not be evaluated in this client component's bundle.
 import {
+  contributionActionAnswerSchema,
+  contributionOperatorRefusalSchema,
+} from "@asym/api/admin/contribution-operations/answers";
+import {
   correctionReplacesReceipt,
   giftTakesCorrectedReceipt,
   parseAmountToCents,
@@ -24,7 +28,11 @@ import {
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -67,6 +75,7 @@ import {
 } from "react";
 
 import {
+  contributionDetailQueryKey,
   invalidateContributionOperationQueries,
   isContributionGiftParam,
   useContributionDetail,
@@ -85,6 +94,7 @@ import {
   resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
 import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
+import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 // Type-only imports are erased at compile time, so pulling this one type
 // from the barrel does not evaluate its server-only modules in the client
@@ -100,6 +110,13 @@ import type {
   ContributionSourceSurface,
   ReceiptDeliveryOutcome,
 } from "@asym/api/admin/contribution-operations/types";
+
+import {
+  isUnknownOutcome,
+  RefusedWrite,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 /**
  * The operation's name as this gift reads it: the receipt operation is a
@@ -149,17 +166,7 @@ type ShellPhase =
       submittedReceiptDelivery: ReceiptDeliveryProposal | null;
       refreshFailed: boolean;
     }
-  | { name: "failure"; message: string; staleSave: boolean };
-
-class ContributionOperationRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number | undefined,
-  ) {
-    super(message);
-    this.name = "ContributionOperationRequestError";
-  }
-}
+  | { name: "failure"; message: string; staleSave: boolean; unknown: boolean };
 
 function retryPayloadForScope(
   scope: CrmPostFailedScope | null,
@@ -228,42 +235,33 @@ async function submitOperation(input: {
   idempotencyKey: string;
   payload: Record<string, unknown>;
 }): Promise<ContributionActionResult> {
-  const response = await ownApiFetch(
-    "/api/admin/contribution-operations/actions",
-    {
-      body: JSON.stringify({
-        actionType: input.actionType,
-        contributionId: input.contributionId,
-        stagedGiftId: input.stagedGiftId,
-        sourceSurface: input.sourceSurface,
-        reason: input.reason,
-        confirmationToken: input.confirmationToken,
-        expectedRevision: input.expectedRevision,
-        ...(input.expectedStagedGiftUpdatedAt !== undefined
-          ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
-          : {}),
-        idempotencyKey: input.idempotencyKey,
-        payload: input.payload,
+  const answer = await writeRouteWithRefusal(
+    () =>
+      ownApiFetch("/api/admin/contribution-operations/actions", {
+        body: JSON.stringify({
+          actionType: input.actionType,
+          contributionId: input.contributionId,
+          stagedGiftId: input.stagedGiftId,
+          sourceSurface: input.sourceSurface,
+          reason: input.reason,
+          confirmationToken: input.confirmationToken,
+          expectedRevision: input.expectedRevision,
+          ...(input.expectedStagedGiftUpdatedAt !== undefined
+            ? {
+                expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt,
+              }
+            : {}),
+          idempotencyKey: input.idempotencyKey,
+          payload: input.payload,
+        }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
       }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    },
+    contributionActionAnswerSchema,
+    contributionOperatorRefusalSchema,
+    { refused: "The operation failed." },
   );
-
-  const parsed = await readJsonBody<{
-    result?: ContributionActionResult;
-    error?: string;
-  }>(response);
-  const body = parsed.body;
-
-  if (!parsed.ok || !body?.result) {
-    throw new ContributionOperationRequestError(
-      body?.error ?? "The operation failed.",
-      parsed.status,
-    );
-  }
-
-  return body.result;
+  return answer.result;
 }
 
 /**
@@ -942,15 +940,20 @@ function OperationConfirmationField({
 function OperationDraftErrors({
   phase,
   hasBackgroundConflict,
+  operation,
 }: {
   phase: ShellPhase;
   hasBackgroundConflict: boolean;
+  operation: OperationDefinition;
 }) {
   return (
     <>
       {phase.name === "failure" && (
         <Alert variant="destructive" role="alert">
           <CircleX aria-hidden="true" />
+          {phase.unknown && (
+            <AlertTitle>{unknownOutcomeTitle(operation.actionType)}</AlertTitle>
+          )}
           <AlertDescription>{phase.message}</AlertDescription>
         </Alert>
       )}
@@ -982,8 +985,10 @@ function OperationFormActions({
   phase,
   operation,
   requirementHint,
+  writeHeld,
 }: {
   requirementHint: string | null;
+  writeHeld: boolean;
   onClose: () => void;
   needsStaleDraftRecovery: boolean;
   detailQuery: ReturnType<typeof useContributionDetail>;
@@ -1044,6 +1049,7 @@ function OperationFormActions({
           <Button
             disabled={
               submitting ||
+              writeHeld ||
               Boolean(validationMessage) ||
               Boolean(pendingRefundMessage) ||
               !detail ||
@@ -1535,9 +1541,13 @@ function classifyOperationRequestError(
 ): Extract<ShellPhase, { name: "failure" }> {
   const message =
     error instanceof Error ? error.message : "The operation failed.";
-  const staleSave =
-    error instanceof ContributionOperationRequestError && error.status === 409;
-  return { name: "failure", message, staleSave };
+  const staleSave = error instanceof RefusedWrite && error.status === 409;
+  return {
+    name: "failure",
+    message,
+    staleSave,
+    unknown: isUnknownOutcome(error),
+  };
 }
 
 /**
@@ -1713,6 +1723,7 @@ function ContributionOperationDialog({
     validationMessage,
     availability,
     handleSubmit,
+    writeHeld,
   } = session;
   const { formatDate } = useLocaleFormat();
   const [dialogElement, setDialogElementState] =
@@ -1898,6 +1909,7 @@ function ContributionOperationDialog({
                 <OperationDraftErrors
                   phase={phase}
                   hasBackgroundConflict={hasBackgroundConflict}
+                  operation={operation}
                 />
               </fieldset>
 
@@ -1915,6 +1927,7 @@ function ContributionOperationDialog({
                 phase={phase}
                 operation={operation}
                 requirementHint={requirementHint}
+                writeHeld={writeHeld}
               />
             </form>
           )}
@@ -1956,6 +1969,12 @@ function useContributionOperationSession({
 }) {
   const queryClient = useQueryClient();
   const detailQuery = useContributionDetail(open ? donationId : null);
+  const detailReread = useRereadAfterUnknown(
+    contributionDetailQueryKey(
+      open && isContributionGiftParam(donationId) ? donationId : "none",
+    ),
+    detailQuery,
+  );
   const [phase, setPhase] = useState<ShellPhase>({ name: "form" });
   const [values, setValues] = useState<OperationFieldValues>({
     reason: "",
@@ -2134,6 +2153,7 @@ function useContributionOperationSession({
   const handleSubmit = async () => {
     if (
       phase.name === "submitting" ||
+      detailReread.unavailable ||
       !isContributionGiftParam(donationId) ||
       !detail ||
       !availability?.available ||
@@ -2184,6 +2204,11 @@ function useContributionOperationSession({
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const failure = classifyOperationRequestError(error);
       setPhase(failure);
+      if (isUnknownOutcome(error)) {
+        detailReread.afterWriteError(error);
+        void invalidateContributionOperationQueries(queryClient);
+        return;
+      }
       if (failure.staleSave) {
         // The server saw a newer revision than this client. Refresh the
         // cached detail in the background so the "current values" summary
@@ -2214,6 +2239,7 @@ function useContributionOperationSession({
         name: "failure",
         message: reason,
         staleSave: true,
+        unknown: false,
       });
       return;
     }
@@ -2268,5 +2294,6 @@ function useContributionOperationSession({
     validationMessage: validationMessage,
     availability: availability,
     handleSubmit: handleSubmit,
+    writeHeld: detailReread.unavailable,
   };
 }

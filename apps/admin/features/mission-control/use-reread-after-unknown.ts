@@ -29,6 +29,12 @@ export function useRereadAfterUnknown(queryKey: QueryKey, query: ReadQuery) {
   return { unavailable, afterWriteError };
 }
 
+export function useHoldUntilNewerRead(readAt: number) {
+  const [heldAt, setHeldAt] = useState<number | null>(null);
+  const hold = useCallback(() => setHeldAt(readAt), [readAt]);
+  return { unavailable: heldAt !== null && readAt <= heldAt, hold };
+}
+
 export function useHoldUntilRead(read: () => Promise<boolean>) {
   const holds = useRef(0);
   const [heldAt, setHeldAt] = useState<number | null>(null);

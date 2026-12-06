@@ -1,4 +1,8 @@
 import {
+  contributionOperatorRefusalSchema,
+  correctionDecisionAnswerSchema,
+} from "@asym/api/admin/contribution-operations/answers";
+import {
   contributionActionTitle,
   isStaleContributionErrorMessage,
 } from "@asym/api/admin/contribution-operations/catalog";
@@ -7,7 +11,6 @@ import {
   type ContributionActionType,
 } from "@asym/api/admin/contribution-operations/types";
 import { ownApiFetch } from "@asym/database/own-api";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -36,8 +39,19 @@ import {
   resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
 import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
+import { UNKNOWN_DECISION_TITLES } from "./unknown-outcome-title";
 
 import type { ReceiptDeliveryOutcome } from "@asym/api/admin/contribution-operations";
+
+import {
+  isUnknownOutcome,
+  UNKNOWN_CHANGE,
+  UnknownOutcomeError,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
+import { useHoldUntilNewerRead } from "@/features/mission-control/use-reread-after-unknown";
+
+const DECIDED_STATUS = { approve: "approved", reject: "rejected" } as const;
 
 /**
  * Inline approval panel for pending contribution correction requests
@@ -89,39 +103,46 @@ async function postCorrectionRequestDecision(input: {
   /** Null means the approver kept the requester's proposal. */
   receiptDelivery: ReceiptDeliveryProposal | null;
 }): Promise<CorrectionDecisionSuccess> {
-  const response = await ownApiFetch(
-    `/api/admin/contribution-operations/correction-requests/${encodeURIComponent(
-      input.requestId,
-    )}/decision`,
-    {
-      body: JSON.stringify({
-        decision: input.decision,
-        reason: input.reason,
-        ...(input.expectedRevision !== undefined
-          ? { expectedRevision: input.expectedRevision }
-          : {}),
-        ...(input.expectedStagedGiftUpdatedAt !== undefined
-          ? { expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt }
-          : {}),
-        receiptDelivery: input.receiptDelivery,
-      }),
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    },
+  const answer = await writeRouteWithRefusal(
+    () =>
+      ownApiFetch(
+        `/api/admin/contribution-operations/correction-requests/${encodeURIComponent(
+          input.requestId,
+        )}/decision`,
+        {
+          body: JSON.stringify({
+            decision: input.decision,
+            reason: input.reason,
+            ...(input.expectedRevision !== undefined
+              ? { expectedRevision: input.expectedRevision }
+              : {}),
+            ...(input.expectedStagedGiftUpdatedAt !== undefined
+              ? {
+                  expectedStagedGiftUpdatedAt:
+                    input.expectedStagedGiftUpdatedAt,
+                }
+              : {}),
+            receiptDelivery: input.receiptDelivery,
+          }),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        },
+      ),
+    correctionDecisionAnswerSchema,
+    contributionOperatorRefusalSchema,
+    { refused: "The correction decision failed." },
   );
 
-  const { ok, body } = await readJsonBody<{
-    result?: { receiptOutcome?: ReceiptDeliveryOutcome | null } | null;
-    error?: string;
-  }>(response);
-
-  if (!ok) {
-    throw new Error(body?.error ?? "The correction decision failed.");
+  if (
+    answer.request.id !== input.requestId ||
+    answer.request.status !== DECIDED_STATUS[input.decision]
+  ) {
+    throw new UnknownOutcomeError(UNKNOWN_CHANGE);
   }
 
   return {
     decision: input.decision,
-    receiptOutcome: body?.result?.receiptOutcome ?? null,
+    receiptOutcome: answer.result?.receiptOutcome ?? null,
   };
 }
 
@@ -169,12 +190,14 @@ export function CorrectionApprovalPanel({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
+  detailReadAt,
   onDecided,
 }: {
   correctionRequests: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  detailReadAt?: number;
   onDecided?: () => void;
 }) {
   // Decisions made in this session stay visible (with their receipt outcome
@@ -218,6 +241,7 @@ export function CorrectionApprovalPanel({
           detailRevision={detailRevision}
           stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery ?? null}
+          detailReadAt={detailReadAt ?? 0}
           onDecided={(outcome) => {
             setDecidedOutcomes((previous) => ({
               ...previous,
@@ -239,15 +263,18 @@ function CorrectionApprovalRequestCard({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
+  detailReadAt,
   onDecided,
 }: {
   request: ContributionCorrectionRequestView;
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   receiptDelivery: ContributionReceiptDeliveryContext | null;
+  detailReadAt: number;
   onDecided: (outcome: CorrectionDecisionSuccess) => void;
 }) {
   const queryClient = useQueryClient();
+  const decisionHold = useHoldUntilNewerRead(detailReadAt);
   const decisionReasonId = useId();
   const [delivery, setDelivery] = useState<ReceiptDeliveryValue | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
@@ -274,16 +301,17 @@ function CorrectionApprovalRequestCard({
 
   const decisionMutation = useMutation({
     mutationFn: postCorrectionRequestDecision,
-    onError(error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "The correction decision failed.",
-      );
-      if (
-        error instanceof Error &&
-        isStaleContributionErrorMessage(error.message)
-      ) {
+    onError(error, variables) {
+      if (isUnknownOutcome(error)) {
+        toast.error(UNKNOWN_DECISION_TITLES[variables.decision], {
+          description: error.message,
+        });
+        decisionHold.hold();
+        void invalidateContributionOperationQueries(queryClient);
+        return;
+      }
+      toast.error(error.message || "The correction decision failed.");
+      if (isStaleContributionErrorMessage(error.message)) {
         void invalidateContributionOperationQueries(queryClient);
       }
     },
@@ -304,7 +332,7 @@ function CorrectionApprovalRequestCard({
     : null;
 
   const submitDecision = (decision: "approve" | "reject") => {
-    if (decisionMutation.isPending) {
+    if (decisionMutation.isPending || decisionHold.unavailable) {
       return;
     }
     if (decision === "reject" && !decisionReason.trim()) {
@@ -453,7 +481,7 @@ function CorrectionApprovalRequestCard({
         </span>
         <Button
           variant="outline"
-          disabled={decisionMutation.isPending}
+          disabled={decisionMutation.isPending || decisionHold.unavailable}
           focusableWhenDisabled={pendingDecision === "reject"}
           aria-busy={pendingDecision === "reject" || undefined}
           onClick={() => submitDecision("reject")}
@@ -470,6 +498,7 @@ function CorrectionApprovalRequestCard({
         <Button
           disabled={
             decisionMutation.isPending ||
+            decisionHold.unavailable ||
             changeUnreadable ||
             Boolean(deliveryError)
           }

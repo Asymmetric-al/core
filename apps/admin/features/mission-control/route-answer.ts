@@ -7,7 +7,7 @@ export const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
 export class UnknownOutcomeError extends Error {
-  override name = "UnknownOutcomeError";
+  override readonly name = "UnknownOutcomeError" as const;
 }
 
 export class RefusedWrite extends Error {
