@@ -16,7 +16,7 @@ import {
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-describe("Eve operator notification delivery: the time left as the database answered it, and the one Discord organization", () => {
+describe("Eve operator notification delivery: the time left and the budget window's wait as the database answered them, and the one Discord organization", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -205,6 +205,58 @@ describe("Eve operator notification delivery: the time left as the database answ
     expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
     expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
       p_status: "delivered",
+    });
+  });
+
+  it("R2: a consult paused by the organization's spent hourly budget defers the record by the wait the database answered, unsent, not suppressed and with no attempt counted", async () => {
+    const run = discordDelivery({
+      secondsLeft: 3_600,
+      measuredFromMs: performance.now(),
+    });
+    run.consultPolicy.mockResolvedValue({
+      actionId: "engineering.notification.deliver",
+      decision: "pause",
+      reason: "budget_exhausted",
+      retryAfterSeconds: 1_234,
+      trustZone: "engineering",
+      writeClass: "operational",
+    });
+
+    await run.deliver();
+
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
+    expect(run.rpc.mock.calls[0]![1]).toEqual({
+      p_notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
+      p_lease_token: "55555555-5555-4555-8555-555555555555",
+      p_delay_seconds: 1_234,
+      p_provider_response_class: "budget_exhausted",
+    });
+  });
+
+  it("R2: a refusal that names no wait still ends the record suppressed with its reason", async () => {
+    const run = discordDelivery({
+      secondsLeft: 3_600,
+      measuredFromMs: performance.now(),
+    });
+    run.consultPolicy.mockResolvedValue({
+      actionId: "engineering.notification.deliver",
+      decision: "deny",
+      reason: "governance_blocked",
+      trustZone: "engineering",
+      writeClass: "operational",
+    });
+
+    await run.deliver();
+
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
+    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+      p_status: "suppressed",
+      p_error_code: "governance_blocked",
+      p_provider_response_class: "policy_denied",
     });
   });
 
