@@ -263,10 +263,57 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("says an archive may have been made when the route fails with a 5xx, keeps the template open and holds Archive", async () => {
-    const fetchMock = answering(
-      Response.json({ error: "Internal server error" }, { status: 500 }),
-      readFailed(),
+  it.each([
+    [
+      "the route fails with a 5xx",
+      () => Response.json({ error: "Internal server error" }, { status: 500 }),
+    ],
+    [
+      "a 200 answers with an HTML page",
+      () =>
+        new Response("<!doctype html><title>Sign in</title>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+    [
+      "a 200 answer is cut off",
+      () =>
+        new Response('{"archived":', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ],
+    ["a 200 answers with nothing", () => new Response(null, { status: 200 })],
+  ])(
+    "says an archive may have been made when %s, keeps the template open and holds Archive",
+    async (_case, answer) => {
+      const fetchMock = answering(answer(), readFailed());
+      const { result } = mountController();
+      act(() =>
+        result.current.setMetadata((previous) => ({
+          ...previous,
+          id: "6f7a1c2e-0000-4000-8000-000000000001",
+        })),
+      );
+      await act(() => result.current.handleDelete());
+      expect(toast.error).toHaveBeenCalledWith(
+        "Template may have been archived",
+        expect.objectContaining({ description: UNKNOWN_ARCHIVE }),
+      );
+      expect(result.current.metadata.id).toBe(
+        "6f7a1c2e-0000-4000-8000-000000000001",
+      );
+      expect(result.current.isWriteHeld).toBe(true);
+      await act(() => result.current.handleDelete());
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("archives on the route's empty 204 and closes the template", async () => {
+    answering(
+      new Response(null, { status: 204 }),
+      Response.json({ success: true, templates: [] }),
     );
     const { result } = mountController();
     act(() =>
@@ -276,16 +323,9 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       })),
     );
     await act(() => result.current.handleDelete());
-    expect(toast.error).toHaveBeenCalledWith(
-      "Template may have been archived",
-      expect.objectContaining({ description: UNKNOWN_ARCHIVE }),
-    );
-    expect(result.current.metadata.id).toBe(
-      "6f7a1c2e-0000-4000-8000-000000000001",
-    );
-    expect(result.current.isWriteHeld).toBe(true);
-    await act(() => result.current.handleDelete());
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.metadata.id).toBeNull();
+    expect(result.current.isWriteHeld).toBe(false);
   });
 
   it("says the preview couldn't be read when its diagnostics are of the wrong shape", async () => {
@@ -323,12 +363,47 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     expect(result.current.nativePreview.status).toBe("error");
   });
 
-  it("says the test render did not finish when its answer is of the wrong shape", async () => {
+  it.each([
+    [
+      "is of the wrong shape",
+      () =>
+        Response.json({
+          success: true,
+          render: { status: "success", errors: "none" },
+        }),
+    ],
+    [
+      "is not JSON",
+      () =>
+        new Response("<!doctype html><title>Gateway</title>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+  ])(
+    "says the test render's result couldn't be read when its 200 answer %s, never that it did not finish",
+    async (_case, answer) => {
+      answering(answer());
+      const { result } = mountController();
+      act(() => result.current.handleNewNativeTemplate());
+      await act(() => result.current.handleExportPDF());
+      expect(toast.error).toHaveBeenCalledWith(
+        "Test render couldn’t be read",
+        expect.objectContaining({
+          description:
+            "The render may have finished, but its answer couldn’t be read. No file was saved or downloaded.",
+        }),
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps a refused test render in the route's words", async () => {
     answering(
-      Response.json({
-        success: true,
-        render: { status: "success", errors: "none" },
-      }),
+      Response.json(
+        { error: "Template content is not valid" },
+        { status: 400 },
+      ),
     );
     const { result } = mountController();
     act(() => result.current.handleNewNativeTemplate());
@@ -336,7 +411,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     expect(toast.error).toHaveBeenCalledWith(
       "Test render unavailable",
       expect.objectContaining({
-        description: "The test render did not finish. Try again.",
+        description: "Template content is not valid",
       }),
     );
   });

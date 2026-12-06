@@ -860,23 +860,37 @@ describe("the operator domains panel reads its routes' answers through their sch
     },
   );
 
-  it("a first challenge whose outcome is unknown says it may have been started and holds Start until a read", async () => {
-    serve([domainsRead([]), "offline"], {
-      "/api/operator/domains": { status: 500, body: null },
-    });
-    const view = render(<OperatorDomainsPanel />);
-    loadOrganization(view);
-    await view.findByRole("button", { name: /start first challenge/i });
+  it.each<[string, unknown]>([
+    ["no answer body", null],
+    [
+      "the route's INTERNAL_ERROR, which may follow a commit",
+      {
+        error: "Operator domain request failed.",
+        code: "INTERNAL_ERROR",
+        requestId: "req-1",
+      },
+    ],
+  ])(
+    "a first challenge whose 500 has %s says it may have been started and holds Start until a read",
+    async (_, body) => {
+      serve([domainsRead([]), "offline"], {
+        "/api/operator/domains": { status: 500, body },
+      });
+      const view = render(<OperatorDomainsPanel />);
+      loadOrganization(view);
+      await view.findByRole("button", { name: /start first challenge/i });
 
-    startFirstChallenge(view);
+      startFirstChallenge(view);
 
-    expect(await view.findByText(START_UNKNOWN)).toBeTruthy();
-    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
-    expect(
-      view.getByRole("button", { name: /start first challenge/i }),
-    ).toHaveProperty("disabled", true);
-    expect(view.queryByText("Operator action failed.")).toBeNull();
-  });
+      expect(await view.findByText(START_UNKNOWN)).toBeTruthy();
+      expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(
+        view.getByRole("button", { name: /start first challenge/i }),
+      ).toHaveProperty("disabled", true);
+      expect(view.queryByText("Operator action failed.")).toBeNull();
+      expect(view.queryByText("Operator domain request failed.")).toBeNull();
+    },
+  );
 
   it("a first challenge the route resumed says it was resumed, not started", async () => {
     serve([domainsRead([]), domainsRead([], [attemptRecord()])], {

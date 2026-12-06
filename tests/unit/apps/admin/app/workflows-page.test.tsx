@@ -422,6 +422,18 @@ describe("The workflow runs page reads the summaries through the route's schema"
     ).toBeGreaterThan(0);
   });
 
+  it("counts a run in a state it does not know as not known, never as four zeroes", async () => {
+    answer({
+      summaries: [run("a", "paused_by_operator", "visible", "Refund notice")],
+      counts: { urgent: 0, visible: 1 },
+    });
+    render(<WorkflowsPageClient />);
+    await screen.findAllByText("paused by operator");
+    expect(
+      screen.getByRole("region", { name: "Workflow summary" }).textContent,
+    ).toContain("State not known1");
+  });
+
   it("shows a state named like an object's own property as itself too", async () => {
     answer({
       summaries: [run("a", "constructor", "visible", "Refund notice")],

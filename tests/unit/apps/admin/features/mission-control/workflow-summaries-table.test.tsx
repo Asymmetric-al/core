@@ -488,6 +488,23 @@ describe("summarizeWorkflowRuns", () => {
       waitingOnStaff: 1,
       completed: 1,
       failedOrStopped: 2,
+      stateNotKnown: 0,
+    });
+  });
+
+  it("counts a run in a state the page does not know as not known, in no other bucket", () => {
+    expect(
+      summarizeWorkflowRuns([
+        summary({ state: "paused_by_operator" }),
+        summary({ state: "constructor" }),
+        summary({ state: "completed" }),
+      ]),
+    ).toEqual({
+      inProgress: 0,
+      waitingOnStaff: 0,
+      completed: 1,
+      failedOrStopped: 0,
+      stateNotKnown: 2,
     });
   });
 });

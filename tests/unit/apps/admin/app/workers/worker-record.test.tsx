@@ -338,6 +338,26 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     });
   });
 
+  it.each([
+    [401, "SESSION_EXPIRED", "Sign in again."],
+    [403, "FRESH_PROOF_REQUIRED", "Confirm your identity to continue."],
+  ])(
+    "a %i %s refusal shows inside the open dialog in the server's words, not as a failure or the permission line",
+    async (status, code, words) => {
+      postReply = () => ({ status, body: { code, error: words } });
+      show();
+      const dialog = await openDialog(/Confirm level for Worker Kestrel/);
+      fillReason(dialog);
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Confirm level" }),
+      );
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        words,
+      );
+      expect(posts).toHaveLength(1);
+    },
+  );
+
   it("the reveal shows the three values in a block Sentry Replay never records, never in the query cache, and gone from the page and the cache once hidden, closed or unmounted", async () => {
     postReply = (path) =>
       path.endsWith("/reveal")
