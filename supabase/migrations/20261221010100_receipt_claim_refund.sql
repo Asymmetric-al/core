@@ -288,6 +288,23 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.correction_receipt_latest_attempt(p_tenant_id uuid, p_snapshot_id uuid)
+RETURNS TABLE(status text, requested_at timestamptz)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+    SELECT l.status, l.requested_at
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.metadata->>'receiptSnapshotId' = p_snapshot_id::TEXT
+       AND NOT EXISTS (
+         SELECT 1 FROM public.email_send_logs AS successor
+          WHERE successor.tenant_id = l.tenant_id AND successor.resend_of = l.id
+       )
+     ORDER BY l.requested_at DESC, l.id DESC
+     LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION public.correction_receipt_latest_attempt(uuid,uuid) FROM PUBLIC, anon, authenticated, tenant_guard, service_role;
+GRANT EXECUTE ON FUNCTION public.correction_receipt_latest_attempt(uuid,uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.claim_correction_receipt_snapshot(
   p_tenant_id UUID,
   p_donation_id UUID,
@@ -382,15 +399,7 @@ BEGIN
 
     SELECT l.status, l.requested_at
       INTO v_last_status, v_last_requested_at
-      FROM public.email_send_logs AS l
-     WHERE l.tenant_id = p_tenant_id
-       AND l.metadata->>'receiptSnapshotId' = v_snap.id::TEXT
-       AND NOT EXISTS (
-         SELECT 1 FROM public.email_send_logs AS successor
-          WHERE successor.tenant_id = l.tenant_id AND successor.resend_of = l.id
-       )
-     ORDER BY l.requested_at DESC, l.id DESC
-     LIMIT 1;
+      FROM public.correction_receipt_latest_attempt(p_tenant_id, v_snap.id) AS l;
 
     IF v_last_status IN ('sent', 'suppressed', 'bounced', 'complained') THEN
       RETURN QUERY SELECT 'existing_terminal'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, v_has_newer;

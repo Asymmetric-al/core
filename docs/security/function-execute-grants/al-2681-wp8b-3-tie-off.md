@@ -12,6 +12,9 @@
 | `private.mail_addresses_scrub(integer, integer)`                                            | INVOKER  | `postgres` (owner)                     |
 | `private.mail_delivery_apply_status(uuid, uuid, text, text, timestamptz, text)`             | INVOKER  | `postgres` (owner)                     |
 | `private.mail_error_needs_scrub(text)`                                                      | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.correction_receipt_latest_attempt(uuid, uuid)`                                      | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.mail_delivery_open(uuid, jsonb)`                                                    | INVOKER  | `postgres` (owner), `service_role`     |
+| `public.mail_delivery_repair(uuid, text, text, uuid)`                                       | INVOKER  | `postgres` (owner), `service_role`     |
 | `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)` | DEFINER  | `postgres` (owner), `service_role`     |
 
 `20261221010000_auto_post_failure_recovery.sql` rechecks eligibility under the posting locks and caps each subsequent wait at the time left in the handler's budget. The helper reads the clock and sets the transaction-local lock timeout.

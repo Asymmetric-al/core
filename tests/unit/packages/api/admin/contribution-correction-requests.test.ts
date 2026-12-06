@@ -957,26 +957,6 @@ describe("decideContributionCorrectionRequest", () => {
             }),
           };
         }
-        if (table === "email_send_logs") {
-          return {
-            select() {
-              return this;
-            },
-            eq() {
-              return this;
-            },
-            order() {
-              return this;
-            },
-            limit() {
-              return this;
-            },
-            maybeSingle: async () => ({
-              data: receiptSent ? attempts[0] : null,
-              error: null,
-            }),
-          };
-        }
         return base.from(table);
       },
     } as unknown as AdminSupabaseClient;
