@@ -289,11 +289,7 @@ export function StaffIdleLimit({
         void ask("GET");
         return;
       }
-      const ago = Math.max(0, pageNow() - told.at);
-      accept(told.deadlines, {
-        wall: Date.now() - ago,
-        elapsed: performance.now() - ago,
-      });
+      accept(told.deadlines, sentNow());
     };
     window.addEventListener("storage", onStorage);
     return () => {
@@ -302,7 +298,7 @@ export function StaffIdleLimit({
       window.removeEventListener("keyup", onRelease, { capture: true });
       window.removeEventListener("storage", onStorage);
     };
-  }, [accept, ask, pageNow, signal]);
+  }, [accept, ask, signal]);
 
   useEffect(() => {
     const idleEndsAt = timeOf(current.idleEndsAt)!;
