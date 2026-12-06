@@ -94,7 +94,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(result.ok).toBe(true);
       expect(
         result.rows.map((r) => [
-          r.page_number,
+          Number(r.page_number),
           Number(r.gift_count),
           r.gifts.length,
           r.donor_name,

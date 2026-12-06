@@ -1,0 +1,7 @@
+## Functions added by AL-2681 (WP8b annual giving activity)
+
+| Function                                | Security | Roles with EXECUTE                  |
+| --------------------------------------- | -------- | ----------------------------------- |
+| `public.donor_annual_activity(integer)` | DEFINER  | `postgres` (owner), `authenticated` |
+
+The year is the only input. The reader resolves the caller's active donor assignment, profile and unique donor through the organization's account link and Party. It returns one donor's gift pages in a single PostgreSQL snapshot. Each page carries the year's count. No table or role gains write access.

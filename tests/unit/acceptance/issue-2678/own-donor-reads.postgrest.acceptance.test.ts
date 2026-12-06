@@ -1,3 +1,4 @@
+import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -16,7 +17,6 @@ import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
 import {
   getDonorPortalSnapshot,
-  getOwnedStatementDonations,
   resolveDonorPortalContext,
 } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
@@ -361,13 +361,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           tenant,
         );
         out.statements = (
-          await getOwnedStatementDonations({
-            supabaseAdmin: service,
-            donorId: donor.id,
-            tenantId: tenant,
-            year: new Date().getUTCFullYear(),
-          })
-        )
+          await loadAnnualActivity(
+            asUser(who, tenant),
+            new Date().getUTCFullYear(),
+          )
+        ).gifts
           .map((g) => g.id)
           .sort();
       } catch (error) {
