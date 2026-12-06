@@ -40,15 +40,20 @@ disabled and paused, and Eve's global release switch remains authoritative.
   reason `discord_channel_of_another_organization`, which names no content,
   is audited in that organization, and is not listed again. Email is served
   for every organization with its own sender and recipients.
-- Organizations take turns. The due list and the expired list take every
-  organization's oldest record first, then each one's second, and so on, so
-  one organization's backlog cannot hold up another's records.
+- Organizations take turns. The due list takes every organization's most
+  severe due record first (the oldest among equals), then each one's second,
+  and so on; the expired list takes each one's oldest first. One
+  organization's backlog cannot hold up another's records.
 - The hourly limit of 120 deliveries (`operator-notifications`) is kept per
   organization, not once for the platform: each organization's deliveries
   are counted in its own hourly window, through the policy consult made under
   that organization. When one organization has used its hour, its next
-  records end as `suppressed` with the reason `budget_exhausted` and are not
-  sent later; every other organization's records are still sent.
+  records wait for the next window (`20261223040000`): the consult answers
+  the seconds left in the window on the database's clock, and each record is
+  deferred by that many seconds, unsent, not suppressed and with no attempt
+  counted. When the window opens, that organization's more severe records go
+  first. A record whose delivery time ends before then is not sent. Every
+  other organization's records are still sent.
 - The monitor's enqueue writes through two guarded commands anchored on the
   finding it stored (`20261223020000`): the organization is the finding's,
   never an argument. They write the organization's two channel settings

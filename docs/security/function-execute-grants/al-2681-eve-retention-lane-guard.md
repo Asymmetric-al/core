@@ -1,4 +1,4 @@
-## Functions added or dropped by AL-2681 (the Eve retention run and the notification enqueue under the guard)
+## Functions added, replaced or dropped by AL-2681 (the Eve retention run, the notification enqueue under the guard, and the notification lane's late items)
 
 | Function                                                                                                 | Security | EXECUTE grantees (exact)               |
 | -------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
@@ -24,6 +24,8 @@
 | `public.begin_eve_replay_artifact_deletion(uuid)`                                                        | DEFINER  | none (dropped)                         |
 | `public.finalize_eve_replay_artifact_expiry(uuid[])`                                                     | DEFINER  | none (dropped)                         |
 | `public.expire_eve_retention_records(integer)`                                                           | DEFINER  | none (dropped)                         |
+| `public.consult_eve_runtime_budget_policy(text, text, uuid, uuid, text, text, uuid)`                     | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.due_eve_notification_records(integer)`                                                           | INVOKER  | `postgres` (owner), `service_role`     |
 
 `20261223010000_eve_retention_lane_guard.sql` moves the Eve retention run's
 record step and artifact step under the tenant guard's worker entry points.
@@ -46,6 +48,14 @@ gives a run summary its initiator's organization; no role executes it.
 enqueue under the guard, anchored on the stored finding: the two commands take
 the finding and no organization. Both migrations revoke `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting.
+
+`20261223040000_eve_notification_budget_wait.sql` replaces two functions with
+the same signatures, owners, security modes and grants, revoking `PUBLIC`,
+`anon`, `authenticated` and `service_role` by name before granting
+`service_role` again. `public.consult_eve_runtime_budget_policy` gets an empty
+search path in place of `public, pg_temp` and answers `retryAfterSeconds` when
+it pauses for `budget_exhausted`; `public.due_eve_notification_records` orders
+each organization's due records by severity first.
 
 The service key gains no table grant and loses `INSERT`, `UPDATE` and `DELETE`
 on `public.eve_notification_records`; it keeps `SELECT` there. Through

@@ -626,6 +626,19 @@ export async function deliverEveNotificationRecord(input: {
   const policy = await input.consultPolicy(
     `eve_notification:${input.record.id}:${input.record.attemptCount + 1}`,
   );
+  if (
+    policy.reason === "budget_exhausted" &&
+    typeof policy.retryAfterSeconds === "number" &&
+    Number.isFinite(policy.retryAfterSeconds)
+  ) {
+    await deferEveNotificationAttempt({
+      delaySeconds: boundedDelaySeconds(policy.retryAfterSeconds),
+      providerResponseClass: "budget_exhausted",
+      record: input.record,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
+  }
   if (policy.decision !== "allow") {
     await completeEveNotificationAttempt({
       errorCode: policy.reason,
