@@ -15,8 +15,19 @@ import {
   type Side,
 } from "./wp8a-rest2a-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { mailDeps, provider, serviceClient } from "./wp8b-3-p3-harness";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  accepted,
+  mailDeps,
+  noAnswer,
+  provider,
+  serviceClient,
+} from "./wp8b-3-p3-harness";
+import { deliverMail } from "../../../../packages/api/src/email/gateway";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
+import {
+  rebuildStagedGiftReceipt,
+  sendStagedGiftReceipt,
+} from "../../../../packages/api/src/giving/receipts";
 import { openReceiptFileStream } from "../../../../packages/api/src/storage/receipt-file-store";
 
 const sha = (bytes: Uint8Array) =>
@@ -187,4 +198,86 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).rejects.toThrow();
     expect(sink.calls).toHaveLength(1);
   });
+
+  it.each(["staff", "schedule"])(
+    "recovers an old unanswered receipt via %s without a PDF or a second acceptance",
+    async (path) => {
+      const gift = await posted(world.A);
+      const store = client();
+      const deps = mailDeps(replay.url, provider().send);
+      const { submission } = await rebuildStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: store as never,
+      });
+      expect(submission).not.toBeNull();
+      const original = submission!;
+      const retained = new Map<string, string>();
+      const record =
+        (send: typeof deps.sendEmail): typeof deps.sendEmail =>
+        async (sender, options) => {
+          const key = options.idempotencyKey!;
+          const bytes = JSON.stringify(options);
+          const previous = retained.get(key);
+          if (previous !== undefined) expect(bytes).toBe(previous);
+          else retained.set(key, bytes);
+          return send(sender, options);
+        };
+      const sink = provider([noAnswer()]);
+      const opened = await deliverMail(
+        store,
+        {
+          ...original,
+          content(at, timestamp) {
+            const { subject, html, text } = original.content(at, timestamp);
+            return { subject, html, text };
+          },
+          metadata: {
+            donationId: original.metadata.donationId,
+            source: "donation_receipt",
+            stagedGiftId: gift.stagedGiftId,
+          },
+        },
+        { ...deps, sendEmail: record(sink.send) },
+      );
+      expect(opened.status).toBe("submitting");
+      expect(sink.calls[0]!.options.attachments).toBeUndefined();
+      expect(
+        (
+          await db.query(
+            "UPDATE public.email_send_logs SET claimed_at=now()-interval '11 minutes' WHERE id=$1",
+            [opened.recordId],
+          )
+        ).rowCount,
+      ).toBe(1);
+      objects.delete("gift-files/" + gift.key);
+      const retry = provider([accepted()]);
+      const mail = { ...deps, sendEmail: record(retry.send) };
+      if (path === "staff") {
+        expect(
+          (
+            await sendStagedGiftReceipt({
+              ...gift,
+              supabaseAdmin: store as never,
+              mail,
+            })
+          ).status,
+        ).toBe("sent");
+      } else {
+        expect(
+          await runMailPart({ supabaseAdmin: store, deps: mail }),
+        ).toMatchObject({ sent: 1, failures: 0 });
+      }
+      expect(retry.calls.map((call) => call.options)).toEqual(
+        sink.calls.map((call) => call.options),
+      );
+      const replayed = await sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: store as never,
+        mail,
+      });
+      expect(replayed.status).toBe("already_sent");
+      expect(retry.calls).toHaveLength(1);
+      expect(retained.size).toBe(1);
+    },
+  );
 });
