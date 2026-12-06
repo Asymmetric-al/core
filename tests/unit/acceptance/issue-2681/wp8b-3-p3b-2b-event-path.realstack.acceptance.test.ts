@@ -213,11 +213,15 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       subject: "Reply",
     });
     const shared = [
-      row(mine, domain),
+      { ...row(mine, domain), to: null },
       row(theirs, otherDomain),
       row(old, domain, new Date(Date.now() - 31 * 86400000).toISOString()),
     ];
     const separateAccount = [row(separate, domain)];
+    const rpc = vi.spyOn(
+      wiring.client as ReturnType<typeof serviceClient>,
+      "rpc",
+    );
     listReceivedMock.mockImplementation(async (key: string) => {
       if (key === "fixture-shared") return shared;
       if (key === "fixture-other") return separateAccount;
@@ -306,6 +310,13 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         cause: "inbound_domain_unproved",
       });
       await connect(owner, domain, "fixture-shared");
+      expect(rpc).toHaveBeenCalledWith("mail_inbound_store", {
+        p_message: expect.objectContaining({
+          resend_email_id: mine,
+          to_recipients: [],
+          cc_recipients: shared[0]!.cc,
+        }),
+      });
       expect(listReceivedMock).toHaveBeenCalledWith(
         "fixture-shared",
         expect.any(Number),
@@ -412,6 +423,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
         ).rows,
       ).toEqual([{ last_error: null }]);
     } finally {
+      rpc.mockRestore();
       vi.unstubAllEnvs();
       await db.query(
         "DELETE FROM private.mail_event_holds WHERE message_id=ANY($1)",
