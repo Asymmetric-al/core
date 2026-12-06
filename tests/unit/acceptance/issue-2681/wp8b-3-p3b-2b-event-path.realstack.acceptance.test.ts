@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import pg from "pg";
+import { storedMailLink } from "./wp8b-3-auth-mail-sources";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const {
@@ -757,7 +758,13 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
         [user, s.email],
       );
-      const selector = `sel${randomUUID().replace(/-/g, "")}`;
+      const { selector } = await storedMailLink(
+        db,
+        s.tenant,
+        user,
+        s.email,
+        "recovery",
+      );
       const verifier = `ver${randomUUID().replace(/-/g, "")}`;
       const link = `https://staff.example.test/auth/link/${selector}#v1.${verifier}`;
       const p = provider([accepted()]);
@@ -770,6 +777,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient: { kind: "login", id: user, email: s.email },
         },
         recoveryMail("Org", link),
+        { selector },
       );
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const [record] = await recordsOf(db, s.tenant);
@@ -1018,6 +1026,10 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
             [sides.map((s) => s.tenant)],
           );
+          await db.query(
+            "DELETE FROM public.protected_action_links WHERE tenant_id=ANY($1::uuid[])",
+            [sides.map((s) => s.tenant)],
+          );
           await removeMailSides(db, sides);
         }
         if (users.length > 0) {
@@ -1200,6 +1212,7 @@ describe.skipIf(!ADMIN_URL)(
           resend_message_id: r.messageId,
           event_type: "email.clicked",
           bounce_type: null,
+          failure_reason: null,
           bounce_reason: null,
           ...CLEAN,
         });

@@ -133,19 +133,23 @@ function recordingClient(
   };
   const answers: Record<string, Record<string, unknown>> = {
     mail_delivery_sweep: { expired: 1, rows },
-    mail_delivery_open: {
+    mail_delivery_open_anchored: {
       id: RECORD,
       status: "pending",
       created: false,
       requested_at: "2026-12-03T10:00:00.000Z",
     },
-    mail_delivery_claim: {
+    mail_delivery_claim_anchored: {
       id: RECORD,
       claimed: true,
       status: "submitting",
       submission_key: KEY,
     },
-    mail_delivery_settle: { id: RECORD, status: "sent", message_id: "msg_1" },
+    mail_delivery_settle_anchored: {
+      id: RECORD,
+      status: "sent",
+      message_id: "msg_1",
+    },
     ...overrides.answers,
   };
   return {
@@ -258,7 +262,7 @@ async function refusedRun() {
       },
     },
     answers: {
-      mail_delivery_claim: {
+      mail_delivery_claim_anchored: {
         id: RECORD,
         claimed: false,
         refused: true,
@@ -331,15 +335,15 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
       "mail_suppression_key",
-      "mail_delivery_open",
-      "mail_delivery_claim",
-      "mail_delivery_settle",
-      "mail_delivery_claim",
+      "mail_delivery_open_anchored",
+      "mail_delivery_claim_anchored",
+      "mail_delivery_settle_anchored",
+      "mail_delivery_claim_anchored",
     ]);
     expect(unique(client.rpcs.map(([fn]) => fn))).toEqual([
-      "mail_delivery_claim",
-      "mail_delivery_open",
-      "mail_delivery_settle",
+      "mail_delivery_claim_anchored",
+      "mail_delivery_open_anchored",
+      "mail_delivery_settle_anchored",
       "mail_delivery_sweep",
       "mail_suppression_key",
     ]);
@@ -378,12 +382,21 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         client.rpcs
           .slice(1)
           .filter(([fn]) => fn !== "mail_suppression_key")
-          .map(([, args]) => args.p_tenant_id),
+          .map(([, args]) => args.p_expected_tenant_id),
       ),
     ).toEqual([TENANT]);
     expect(client.rpcs[5]).toEqual([
-      "mail_delivery_claim",
-      { p_tenant_id: TENANT, p_id: MOVED, p_request_digest: "" },
+      "mail_delivery_claim_anchored",
+      {
+        p_expected_tenant_id: TENANT,
+        p_id: MOVED,
+        p_source_id: GIFT,
+        p_request_digest: "",
+        p_take_up: false,
+        p_withhold: null,
+        p_refusal_message: null,
+        p_consent: null,
+      },
     ]);
     const reached = JSON.stringify([client.rpcs, client.reads]);
     for (const id of [NOTICE, UPDATED, WRONG_PURPOSE, WRONG_SOURCE]) {
@@ -411,8 +424,8 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
       "mail_suppression_key",
-      "mail_delivery_open",
-      "mail_delivery_claim",
+      "mail_delivery_open_anchored",
+      "mail_delivery_claim_anchored",
     ]);
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(writesOf(client)).toEqual([
@@ -440,7 +453,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         client.rpcs
           .slice(1)
           .filter(([fn]) => fn !== "mail_suppression_key")
-          .map(([, args]) => args.p_tenant_id),
+          .map(([, args]) => args.p_expected_tenant_id),
       ),
     ).toEqual([TENANT]);
     expect(result).toMatchObject({ listed: 1, called: 0, failures: 0 });
@@ -557,7 +570,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
           },
         },
         answers: {
-          mail_delivery_claim: {
+          mail_delivery_claim_anchored: {
             id: RECORD,
             claimed: false,
             withheld: true,
@@ -571,10 +584,14 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expect(sendEmailMock).not.toHaveBeenCalled();
       expect(client.rpcs.slice(1)).toEqual([
         [
-          "mail_delivery_claim",
+          "mail_delivery_claim_anchored",
           {
-            p_tenant_id: TENANT,
+            p_expected_tenant_id: TENANT,
             p_id: RECORD,
+            p_source_id: GIFT,
+            p_consent: null,
+            p_take_up: false,
+            p_refusal_message: null,
             p_request_digest: "",
             p_withhold: code,
           },

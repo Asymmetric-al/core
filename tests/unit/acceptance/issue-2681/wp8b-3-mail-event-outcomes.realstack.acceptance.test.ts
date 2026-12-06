@@ -18,6 +18,7 @@ import {
   recordsOf,
   releaseMailPart,
   removeMailSides,
+  historicalReceiptClient,
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
@@ -45,7 +46,9 @@ function outcomeFixtures(db: pg.Client, url: string) {
   };
   const send = (s: MailSide, p: ReturnType<typeof provider>) =>
     sendStagedGiftReceipt({
-      supabaseAdmin: serviceClient(url) as never,
+      supabaseAdmin: (url === ADMIN_URL
+        ? serviceClient(url)
+        : historicalReceiptClient(url, db)) as never,
       tenantId: s.tenant,
       stagedGiftId: s.gift,
       mail: mailDeps(url, p.send),
@@ -293,6 +296,106 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         });
     }
   });
+  it.each(["failure-first", "bounce-first"])(
+    "retains the selected failure reason after a bounce in %s order",
+    async (order) => {
+      const { s, message } = await receipt();
+      const failure = event("email.failed", message, 1, {
+          failure_reason: "domain_not_verified",
+        }),
+        bounce = event("email.bounced", message, 2);
+      for (const item of order === "failure-first"
+        ? [failure, bounce]
+        : [bounce, failure])
+        await apply(item);
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "failed",
+        last_error_code: "email.failed",
+        last_error_message: "domain_not_verified",
+      });
+      expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
+    },
+  );
+  it("restores a displaced failure reason when a terminal bounce is reported out of provider order", async () => {
+    const { s, message } = await receipt();
+    await apply(event("email.failed", message, 1, { failure_reason: "quota" }));
+    await apply(event("email.delivered", message, 3));
+    expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+    await apply(event("email.bounced", message, 2));
+    expect(await giftReceipt(db, s.gift)).toMatchObject({
+      receipt_status: "failed",
+      last_error_message: "quota",
+    });
+  });
+  it("keeps a historical failure reason on exact replay and clears it for a later failure with no usable reason", async () => {
+    const { s, message } = await receipt();
+    const previous = event("email.failed", message, 1, {
+      failure_reason: "quota",
+    });
+    await apply(previous);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_events SET failure_reason=NULL WHERE resend_event_id=$1 RETURNING id",
+          [previous.event_id],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const read = async () =>
+      (
+        await db.query(
+          "SELECT l.error_message,g.last_error_message,l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
+          [message],
+        )
+      ).rows;
+    const before = await read();
+    expect(before[0].error_message).toBe("quota");
+    await apply(previous);
+    expect(await read()).toEqual(before);
+    await apply(
+      event("email.failed", message, 2, { failure_reason: "not a token" }),
+    );
+    expect((await recordsOf(db, s.tenant))[0]?.error_message).toBeNull();
+    expect((await giftReceipt(db, s.gift)).last_error_message).toBeNull();
+  });
+  it.each(["old-first", "new-first"])(
+    "selects the latest provider failure reason in %s order",
+    async (order) => {
+      const { s, message } = await receipt();
+      const old = event("email.failed", message, 1, {
+          failure_reason: "quota",
+        }),
+        fresh = event("email.failed", message, 2, {
+          failure_reason: "domain_not_verified",
+        });
+      for (const item of order === "old-first" ? [old, fresh] : [fresh, old])
+        await apply(item);
+      const versions = async () =>
+        (
+          await db.query(
+            "SELECT l.xmin::text AS delivery,g.xmin::text AS gift FROM public.email_send_logs l JOIN public.staged_gifts g ON g.id=l.staged_gift_id WHERE l.resend_message_id=$1",
+            [message],
+          )
+        ).rows;
+      const before = await versions();
+      await apply(fresh);
+      expect(await versions()).toEqual(before);
+      expect((await recordsOf(db, s.tenant))[0]?.error_message).toBe(
+        "domain_not_verified",
+      );
+      expect((await giftReceipt(db, s.gift)).last_error_message).toBe(
+        "domain_not_verified",
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT raw_event FROM public.email_events WHERE resend_message_id=$1",
+            [message],
+          )
+        ).rows,
+      ).toEqual([{ raw_event: {} }, { raw_event: {} }]);
+    },
+  );
   it.each(["open", "repair"])(
     "keeps a failed gift on a bounced receipt %s without a send",
     async (path) => {
@@ -311,7 +414,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       if (path === "open") await send(s, transport);
       else
         await db.query(
-          "SELECT public.mail_delivery_repair($1,'receipt','staged_gift',$2)",
+          "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
           [s.tenant, s.gift],
         );
       expect(transport.calls).toHaveLength(0);
@@ -739,7 +842,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const beforeLeft = await countLeft();
       for (const { s, message } of attempts) {
         await history.query(
-          "INSERT INTO public.email_events (tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.failed','2026-01-01')",
+          "INSERT INTO public.email_events (tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.failed','2026-01-01T00:00:00Z')",
           [s.tenant, randomUUID(), message],
         );
       }

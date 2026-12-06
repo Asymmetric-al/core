@@ -110,12 +110,8 @@ const S_PATHS: Record<string, string> = {
     "admin/contribution-batches/process-batch.ts admin/contribution-batches/route.ts",
   contribution_receipt_delivery_policies:
     "admin/contribution-operations/operations.ts",
-  contribution_receipt_snapshots:
-    "admin/contribution-operations/operations.ts admin/contribution-operations/receipt-pdf.ts",
   email_inbound_messages:
     "workflows/adapters/inbound-routing.ts workflows/summaries.ts",
-  email_send_logs:
-    "admin/contributions/replay.ts admin/contribution-operations/correction-requests.ts",
   email_suppressions: "email/consent.ts",
   email_template_system_bindings:
     "admin/contribution-operations/notifications/store.ts",
@@ -154,8 +150,6 @@ const S_PATHS: Record<string, string> = {
   support_inbound_routes: "workflows/adapters/inbound-routing.ts",
   support_inbound_routing_reviews:
     "workflows/adapters/inbound-routing.ts workflows/summaries.ts",
-  tenant_email_settings:
-    "email/webhooks/resend.ts eve/notifications/delivery.ts",
   workflow_notification_policies:
     "admin/workflows/notification-policy.ts admin/workflows/summaries.ts",
 };
@@ -174,11 +168,11 @@ export const D = words(`
   mission_control_task_reminders pledge_charge_attempts
 `);
 export const F = words(`
-  contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_refund_attempts
+  contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_receipt_snapshots contribution_refund_attempts
   crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates
   assets audit_logs campaigns crm_command_logs crm_notes donation_saga_outbox
   crm_record_links donation_crm_links donations donor_feed_preferences
-  donor_pledges donors
+  donor_pledges donors email_send_logs
   eve_audit_events eve_engineering_findings
   eve_notification_attempts eve_notification_channel_configs
   eve_notification_recipient_configs eve_notification_records
@@ -198,5 +192,5 @@ export const F = words(`
   support_inboxes support_labels support_macros support_message_attachments
   support_messages support_notification_preferences support_saved_views
   support_signatures support_sla_policies support_teams support_tickets
-  workflow_dispatch_requests workflow_work_claims
+  tenant_email_settings workflow_dispatch_requests workflow_work_claims
 `);
