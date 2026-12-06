@@ -32,13 +32,15 @@
 -- Both are SECURITY DEFINER, owned by postgres, with an empty search path
 -- and qualified names. Only service_role executes them, as it does the two
 -- functions they stand beside. Nothing is granted to anon or authenticated,
--- and no table grant changes.
+-- and no table grant changes. After COMMIT the Data API reloads its schema
+-- so that it can call the two new functions at once.
 --
 -- The build before this one calls the two old functions, which stay and are
 -- unchanged until that build is gone; this migration only adds. The build
 -- after it calls the two new ones.
 --
--- Locks: CREATE FUNCTION and the GRANTs write catalog rows only; no table is
+-- Locks: CREATE FUNCTION, ALTER FUNCTION and the GRANTs write catalog rows
+-- only; no table is
 -- locked or read. lock_timeout = '5s' stops a run rather than let it queue.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
@@ -160,6 +162,8 @@ BEGIN
     RETURN p_override_id;
 END;
 $$;
+
+ALTER FUNCTION public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
 
 CREATE FUNCTION public.apply_eve_model_budget_override(
     p_override_id UUID,
@@ -318,9 +322,13 @@ BEGIN
 END;
 $$;
 
+ALTER FUNCTION public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) OWNER TO postgres;
+
 REVOKE ALL ON FUNCTION public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.apply_eve_budget_emergency_override(UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.apply_eve_model_budget_override(UUID, UUID, TEXT, TEXT, BIGINT, BIGINT, BIGINT, BIGINT, TIMESTAMPTZ, TEXT, UUID, TEXT, UUID, TEXT, UUID, TEXT, TEXT) TO service_role;
 
 COMMIT;
+
+SELECT pg_notify('pgrst', 'reload schema');
