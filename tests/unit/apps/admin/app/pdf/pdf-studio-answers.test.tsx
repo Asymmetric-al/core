@@ -174,7 +174,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     },
   );
 
-  it("keeps Save held when the studio is mounted again after an unknown save, and the new mount reads the templates at once", async () => {
+  it("keeps the unknown save held when the studio is mounted again, and the new mount reads the templates at once", async () => {
     const fetchMock = answering(
       Response.json({ error: "Internal server error" }, { status: 500 }),
       readFailed(),
@@ -189,9 +189,123 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     );
     const second = mountController();
 
-    expect(second.result.current.isWriteHeld).toBe(true);
-    await waitFor(() => expect(second.result.current.isWriteHeld).toBe(false));
+    expect(second.result.current.heldWrite).toBeDefined();
+    await waitFor(() =>
+      expect(second.result.current.heldWrite).toBeUndefined(),
+    );
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("holds only the template whose save is unknown: another template can still be saved and archived while the read fails (note 8)", async () => {
+    const first = "6f7a1c2e-0000-4000-8000-00000000000a";
+    const second = "6f7a1c2e-0000-4000-8000-00000000000b";
+    const fetchMock = answering(
+      Response.json({ error: "Internal server error" }, { status: 500 }),
+      readFailed(),
+      Response.json({ success: true, template: templateRow({ id: second }) }),
+      new Response(null, { status: 204 }),
+    );
+    const { result } = mountController();
+    act(() =>
+      result.current.setMetadata((previous) => ({ ...previous, id: first })),
+    );
+    await act(() => result.current.handleConfirmSave());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(result.current.isWriteHeld).toBe(true);
+
+    act(() =>
+      result.current.setMetadata((previous) => ({ ...previous, id: second })),
+    );
+    expect(result.current.isWriteHeld).toBe(false);
+    await act(() => result.current.handleConfirmSave());
+    await act(() => result.current.handleDelete());
+    expect(
+      fetchMock.mock.calls.slice(2).map(([url, init]) => [url, init?.method]),
+    ).toEqual([
+      [`/api/pdf-templates/${second}`, "PUT"],
+      [`/api/pdf-templates/${second}`, "DELETE"],
+    ]);
+    expect(result.current.heldWrite).toBeDefined();
+  });
+
+  it("holds only the template whose archive is unknown: another template can still be archived (note 8)", async () => {
+    const first = "6f7a1c2e-0000-4000-8000-00000000000a";
+    const second = "6f7a1c2e-0000-4000-8000-00000000000b";
+    const fetchMock = answering(
+      Response.json({ error: "Internal server error" }, { status: 500 }),
+      readFailed(),
+      new Response(null, { status: 204 }),
+    );
+    const { result } = mountController();
+    act(() =>
+      result.current.setMetadata((previous) => ({ ...previous, id: first })),
+    );
+    await act(() => result.current.handleDelete());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    act(() =>
+      result.current.setMetadata((previous) => ({ ...previous, id: second })),
+    );
+    expect(result.current.isWriteHeld).toBe(false);
+    await act(() => result.current.handleDelete());
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `/api/pdf-templates/${second}`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("after an unknown first save, keeps the stored template the read found for that draft (note 9)", async () => {
+    const stored = templateRow({
+      id: "6f7a1c2e-0000-4000-8000-00000000000c",
+      name: "Untitled document",
+      category: "custom",
+    });
+    answering(
+      Response.json({ error: "Internal server error" }, { status: 500 }),
+      Response.json({ success: true, templates: [templateRow(), stored] }),
+    );
+    const { result } = mountController();
+    await act(() => result.current.handleConfirmSave());
+    await waitFor(() => expect(result.current.isWriteHeld).toBe(false));
+    expect(result.current.draftMatch).toEqual({
+      template: expect.objectContaining({ id: stored.id }),
+    });
+  });
+
+  it("after an unknown first save whose read finds no stored match, says so for that draft (note 9)", async () => {
+    answering(
+      Response.json({ error: "Internal server error" }, { status: 500 }),
+      Response.json({ success: true, templates: [templateRow()] }),
+    );
+    const { result } = mountController();
+    await act(() => result.current.handleConfirmSave());
+    await waitFor(() => expect(result.current.isWriteHeld).toBe(false));
+    expect(result.current.draftMatch).toEqual({ template: null });
+  });
+
+  it("offers Save another anyway, never a plain Save, when the read found the draft stored (note 9)", () => {
+    render(
+      <studio.PDFSaveDialogSection
+        open
+        onOpenChange={() => undefined}
+        metadata={{
+          id: null,
+          name: "Untitled document",
+          description: "",
+          category: "custom",
+          pageSize: "Letter",
+          orientation: "portrait",
+          engine: "unlayer",
+        }}
+        setMetadata={() => undefined}
+        isSaving={false}
+        saveAnother
+        onConfirmSave={() => undefined}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Save another anyway" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /save template/i })).toBeNull();
   });
 
   it.each([

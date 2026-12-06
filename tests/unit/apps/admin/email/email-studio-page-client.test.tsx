@@ -2180,5 +2180,182 @@ describe("EmailStudio page", () => {
         ).toBe(2),
       );
     });
+
+    it("holds only the draft whose save is unknown: another template opened while its read fails can still be saved (note 8)", async () => {
+      getQueryClient().setQueryDefaults(
+        getAdminSurfaceQueryKey("emailTemplates"),
+        { retry: false },
+      );
+      let reads = 0;
+      stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "Internal error" }),
+          });
+        }
+        if (method === "GET" && url === "/api/email/templates") {
+          reads += 1;
+          return Promise.resolve(
+            reads === 1
+              ? {
+                  ok: false,
+                  status: 503,
+                  json: async () => ({ error: "Unavailable" }),
+                }
+              : jsonOk(mixedTemplatesResponse()),
+          );
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await dismissDialog();
+
+      fireEvent.click(screen.getByRole("button", { name: /open template/i }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: /react welcome/i }),
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("editor-template-id").textContent).toBe(
+          "react-welcome",
+        ),
+      );
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: /^save$/i })),
+        ).toBe(false),
+      );
+      expect(screen.getByText("Template may have been saved")).toBeTruthy();
+    });
+
+    it("after an unknown first save, shows the stored template the read found and offers no plain Save that would make a second (note 9)", async () => {
+      stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "Internal error" }),
+          });
+        }
+        if (method === "GET" && url === "/api/email/templates") {
+          return {
+            success: true,
+            templates: [
+              reactWelcomeTemplate,
+              templateRow({
+                id: "tmpl_april",
+                name: "April campaign",
+                design_json: { body: { rows: [] } },
+              }),
+            ],
+          };
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        await within(dialog).findByRole("button", {
+          name: "Save another anyway",
+        }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("button", { name: /save template/i }),
+      ).toBeNull();
+      expect(
+        within(dialog).getByText(
+          "A stored template matches this draft: “April campaign”.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Open it" }),
+      ).toBeTruthy();
+    });
+
+    it("after an unknown first save whose read finds no match, says so and keeps a plain Save (note 9)", async () => {
+      stubStudioFetch((url, method) =>
+        method === "POST" && url === "/api/email/templates"
+          ? Promise.resolve({
+              ok: false,
+              status: 500,
+              json: async () => ({ error: "Internal error" }),
+            })
+          : null,
+      );
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        await within(dialog).findByText(
+          "No stored template matches this draft.",
+        ),
+      ).toBeTruthy();
+      expect(
+        unavailable(
+          within(dialog).getByRole("button", { name: /save template/i }),
+        ),
+      ).toBe(false);
+    });
+
+    it("still holds Send after an unknown test send when the studio is left and opened again, and offers Send another anyway (note 10)", async () => {
+      stubStudioFetch((url, method) =>
+        method === "POST" && url === "/api/email/templates/test-send"
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : null,
+      );
+      const first = render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      fireEvent.change(screen.getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
+      expect(
+        await screen.findByText("The test email may have been sent"),
+      ).toBeTruthy();
+      first.unmount();
+
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+      fireEvent.change(within(dialog).getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      expect(
+        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
+      ).toBe(true);
+      expect(
+        within(dialog).getByRole("button", { name: "Send another anyway" }),
+      ).toBeTruthy();
+    });
   });
 });
