@@ -280,6 +280,40 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     expect(await screen.findByText("Connection active")).toBeTruthy();
   });
 
+  it("once the read after an unknown connect shows a stored connection, a test send uses what is stored, never the key and sender typed before (claim 6)", async () => {
+    serve({
+      [READ]: [
+        async () => answerOf(disconnectedState),
+        async () =>
+          answerOf({
+            ...connectedState,
+            defaultFromEmail: "stored@example.org",
+            defaultFromName: "Stored sender",
+          }),
+      ],
+      "POST /api/email/connect": [async () => cutOff('{"success":')],
+    });
+    render(<ResendSettingsPage />);
+    await connect();
+    expect(await screen.findByText("Connection active")).toBeTruthy();
+
+    await sendTest();
+
+    const sent = () =>
+      mocks.ownApiFetch.mock.calls
+        .filter(
+          ([path, init]) =>
+            path === "/api/email/test-send" && init?.method === "POST",
+        )
+        .map(([, init]) => JSON.parse(String(init.body)));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toEqual({
+      toEmail: "me@example.org",
+      fromEmail: "stored@example.org",
+      fromName: "Stored sender",
+    });
+  });
+
   it("keeps Connect unavailable when the read after an unknown connect fails, and never says the connection failed", async () => {
     const calls = serve({
       [READ]: [

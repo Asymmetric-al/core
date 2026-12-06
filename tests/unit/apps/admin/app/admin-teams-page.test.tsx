@@ -1245,6 +1245,51 @@ describe("a members write whose outcome is unknown is never offered again until 
     await waitFor(() => expect(reads.invitations).toBe(2));
   });
 
+  it("stops offering to revoke a membership the read after an unconfirmed revoke no longer shows (claim 11)", async () => {
+    const reads = serving({
+      url: "/api/admin/members/revoke",
+      answer: thrown,
+      secondUsers: Promise.resolve({
+        ok: true,
+        json: async () => ({ users: [] }),
+      }),
+    });
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Revoke Sam Staff" }),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Left the organization" },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Revoke membership" }));
+
+    await waitFor(() => expect(reads.users).toBe(2));
+    await waitFor(() =>
+      expect(
+        view.queryByRole("button", { name: "Revoke membership" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("stops offering to revoke an invitation the read after an unconfirmed revoke no longer shows (claim 11)", async () => {
+    const reads = serving({
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+      answer: thrown,
+      secondInvitations: Promise.resolve({
+        ok: true,
+        json: async () => ({ invitations: [] }),
+      }),
+    });
+    const view = await revokeInvitation();
+
+    await waitFor(() => expect(reads.invitations).toBe(2));
+    await waitFor(() =>
+      expect(
+        view.queryByRole("button", { name: /^revoke invitation$/i }),
+      ).toBeNull(),
+    );
+  });
+
   it("says an invitation that threw after it was sent may have been created, and reads the invitations again", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
