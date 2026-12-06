@@ -30,12 +30,19 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
+    const summaries: string[] = [];
     let a: LaneOrg;
     let b: LaneOrg;
     let none: LaneOrg;
 
     const service = (sql: string, params: unknown[] = []) =>
       asRole(db, "service_role", sql, params);
+
+    const summaryOf = async (initiator: string) => {
+      const summary = await runSummary(db, initiator);
+      summaries.push(summary);
+      return summary;
+    };
 
     const tenantOf = async (summary: string) =>
       (await rowOf(db, "eve_run_summaries", summary))?.tenant_id;
@@ -108,14 +115,16 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     afterAll(async () => {
-      await removeRetentionOrgs(db, orgs).catch(() => undefined);
+      await removeRetentionOrgs(db, orgs, { runSummaries: summaries }).catch(
+        () => undefined,
+      );
       await db.end();
     });
 
     it.each(["run_summary", "category"] as const)(
       "while A holds a summary (a %s hold), a new initiator of B leaves it in A, and A's hold still keeps it from expiry",
       async (scope) => {
-        const summary = await runSummary(db, a.profile);
+        const summary = await summaryOf(a.profile);
         const held = await hold(
           db,
           a,
@@ -146,8 +155,8 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("a summary never goes from an organization to none: held or not, a new initiator of no organization leaves it in its organization", async () => {
-      const free = await runSummary(db, a.profile);
-      const kept = await runSummary(db, a.profile);
+      const free = await summaryOf(a.profile);
+      const kept = await summaryOf(a.profile);
       const held = await hold(db, a, "run_summary", kept);
       try {
         for (const summary of [free, kept]) {
@@ -165,10 +174,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("with no hold, as before: a new initiator of B moves a summary to B, and clearing the initiator keeps its organization", async () => {
-      const moved = await runSummary(db, a.profile);
+      const moved = await summaryOf(a.profile);
       expect((await newInitiator(moved, b.profile)).error).toBeNull();
       expect(await tenantOf(moved)).toBe(b.tenant);
-      const cleared = await runSummary(db, a.profile);
+      const cleared = await summaryOf(a.profile);
       expect((await newInitiator(cleared, null)).error).toBeNull();
       expect(await tenantOf(cleared)).toBe(a.tenant);
     });
