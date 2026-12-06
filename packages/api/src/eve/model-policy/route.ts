@@ -96,6 +96,7 @@ export const PATCH = withPlatformOperation(
         await ensureJsonBody(request),
       );
       const platformOperator = await isPlatformOperator();
+      let overrideId: string | undefined;
       if (mutation.action === "evaluate") {
         await evaluateEveModelPolicyDraft({
           auth,
@@ -118,7 +119,7 @@ export const PATCH = withPlatformOperation(
           ...mutation,
         });
       } else {
-        await createEveModelBudgetOverride({
+        overrideId = await createEveModelBudgetOverride({
           auth,
           platformOperator,
           supabaseAdmin,
@@ -128,7 +129,7 @@ export const PATCH = withPlatformOperation(
 
       return NextResponse.json({
         ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
-        mutation: { action: mutation.action },
+        mutation: { action: mutation.action, overrideId },
         requestId,
       } satisfies EveModelPolicyAnswer);
     } catch (error) {

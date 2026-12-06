@@ -57,10 +57,33 @@ export const eveModelPolicyAnswerSchema = z.object({
         "rollback",
         "override_budget",
       ]),
+      overrideId: z.string().optional(),
       policyId: z.string().optional(),
     })
     .optional(),
   requestId: z.string(),
 });
+
+export type EveModelPolicyWrite =
+  | { action: "draft" | "evaluate" | "activate" | "rollback" }
+  | { action: "override_budget"; overrideId: string };
+
+function writeReceipt(write: EveModelPolicyWrite) {
+  switch (write.action) {
+    case "draft":
+      return z.object({ action: z.literal("draft"), policyId: z.string() });
+    case "override_budget":
+      return z.object({
+        action: z.literal("override_budget"),
+        overrideId: z.literal(write.overrideId),
+      });
+    default:
+      return z.object({ action: z.literal(write.action) });
+  }
+}
+
+export function eveModelPolicyReceiptSchema(write: EveModelPolicyWrite) {
+  return eveModelPolicyAnswerSchema.extend({ mutation: writeReceipt(write) });
+}
 
 export type EveModelPolicyAnswer = z.infer<typeof eveModelPolicyAnswerSchema>;

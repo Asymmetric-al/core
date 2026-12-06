@@ -63,4 +63,28 @@ export const eveAdminMemoryAnswerSchema = z.object({
 
 export const eveAdminMemoryRefusalSchema = z.object({ mutation: notStored });
 
+export type EveAdminMemoryWrite =
+  | { action: "add" | "set_auto_save" | "delete" }
+  | { action: "edit"; entryId: string };
+
+function writeReceipt(write: EveAdminMemoryWrite) {
+  switch (write.action) {
+    case "add":
+      return z.object({ stored: z.literal(true), entry });
+    case "edit":
+      return z.object({
+        stored: z.literal(true),
+        entry: entry.extend({ id: z.literal(write.entryId) }),
+      });
+    case "set_auto_save":
+      return z.strictObject({ stored: z.literal(true) });
+    case "delete":
+      return z.object({ deleted: z.literal(true) });
+  }
+}
+
+export function eveAdminMemoryReceiptSchema(write: EveAdminMemoryWrite) {
+  return eveAdminMemoryAnswerSchema.extend({ mutation: writeReceipt(write) });
+}
+
 export type EveAdminMemoryAnswer = z.infer<typeof eveAdminMemoryAnswerSchema>;

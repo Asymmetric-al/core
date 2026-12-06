@@ -21,6 +21,7 @@ vi.mock("@asym/database/own-api", () => ({
 vi.mock("sonner", () => ({ toast: mocks.toast }));
 
 import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const UNREAD =
   "Email delivery settings couldn’t be read. Reload the page to try again.";
@@ -48,7 +49,10 @@ beforeEach(() => {
     }),
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  forgetUnconfirmedWrites();
+});
 
 describe("The email delivery screen reads the connection route's answer through the route's schema (review of pull request 2993, the same class)", () => {
   it("says an answer of the wrong shape couldn't be read", async () => {
@@ -450,7 +454,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
   ];
 
   it.each(testSendUnknown)(
-    "after %s, says the test email may have been sent and keeps Send test unavailable until the dialog is opened again",
+    "after %s, says the test email may have been sent and keeps Send test unavailable",
     async (_, answer) => {
       serve({
         [READ]: [async () => answerOf(connectedState)],
@@ -541,6 +545,102 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       await within(dialog).findByText("Failed to send test email"),
     ).toBeTruthy();
     expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it("after an unknown test send, opening the dialog again still says the first may arrive, and sends again only when the person chooses to (note 7)", async () => {
+    const calls = serve({
+      [READ]: [async () => answerOf(connectedState)],
+      "POST /api/email/test-send": [
+        async () => cutOff('{"success":true,'),
+        async () =>
+          answerOf({ success: true, messageId: "m-2", auditLogged: true }),
+      ],
+    });
+    render(<ResendSettingsPage />);
+    const dialog = await sendTest();
+    await within(dialog).findByText("The test email may have been sent");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
+    const again = await screen.findByRole("dialog");
+
+    expect(
+      within(again).getByText("The test email may have been sent"),
+    ).toBeTruthy();
+    expect(within(again).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+    expect(
+      unavailable(within(again).getByRole("button", { name: "Send test" })),
+    ).toBe(true);
+
+    fireEvent.click(
+      within(again).getByRole("button", { name: "Send another anyway" }),
+    );
+    fireEvent.change(within(again).getByLabelText("Recipient email"), {
+      target: { value: "me@example.org" },
+    });
+    fireEvent.click(within(again).getByRole("button", { name: "Send test" }));
+
+    await waitFor(() =>
+      expect(
+        calls.filter((call) => call === "POST /api/email/test-send"),
+      ).toHaveLength(2),
+    );
+  });
+
+  it("never says the connection is active, nor offers a test send, while a disconnect is unconfirmed (note 6)", async () => {
+    const reread = heldRead();
+    serve({
+      [READ]: [async () => answerOf(connectedState), () => reread.promise],
+      "DELETE /api/email/connect": [async () => cutOff('{"success":true,')],
+    });
+    render(<ResendSettingsPage />);
+    const dialog = await disconnect();
+    await within(dialog).findByRole("alert");
+
+    expect(screen.queryByText("Connection active")).toBeNull();
+    expect(screen.getByText("Connection not confirmed")).toBeTruthy();
+    expect(
+      unavailable(
+        screen.getByRole("button", { name: "Send test email", hidden: true }),
+      ),
+    ).toBe(true);
+
+    reread.answer(answerOf(connectedState));
+
+    expect(await screen.findByText("Connection active")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        unavailable(
+          screen.getByRole("button", { name: "Send test email", hidden: true }),
+        ),
+      ).toBe(false),
+    );
+  });
+
+  it("offers to read the connection again when the read after an unknown disconnect fails (note 18)", async () => {
+    const calls = serve({
+      [READ]: [
+        async () => answerOf(connectedState),
+        async () => answerOf({ error: "Read unavailable" }, 500),
+        async () => answerOf(disconnectedState),
+      ],
+      "DELETE /api/email/connect": [async () => cutOff('{"success":true,')],
+    });
+    render(<ResendSettingsPage />);
+    const dialog = await disconnect();
+    await waitFor(() =>
+      expect(calls.filter((call) => call === READ)).toHaveLength(2),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(await screen.findByText(UNKNOWN_DISCONNECT)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Connect Resend" }),
+    ).toBeTruthy();
+    expect(calls.filter((call) => call === READ)).toHaveLength(3);
   });
 });
 

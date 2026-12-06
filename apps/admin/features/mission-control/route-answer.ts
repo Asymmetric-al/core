@@ -7,7 +7,7 @@ export const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
 export class UnknownOutcomeError extends Error {
-  override readonly name = "UnknownOutcomeError" as const;
+  override readonly name = "UnknownOutcomeError";
 }
 
 export class RefusedWrite extends Error {
@@ -22,8 +22,18 @@ export class RefusedWrite extends Error {
   }
 }
 
+export class IncompleteWriteError extends Error {
+  override readonly name = "IncompleteWriteError";
+}
+
 export function isUnknownOutcome(error: unknown): error is UnknownOutcomeError {
   return error instanceof UnknownOutcomeError;
+}
+
+export function isIncompleteWrite(
+  error: unknown,
+): error is IncompleteWriteError {
+  return error instanceof IncompleteWriteError;
 }
 
 export function readRefusalError(payload: unknown): string | null {
@@ -33,6 +43,10 @@ export function readRefusalError(payload: unknown): string | null {
 }
 
 type RefusalReader = (payload: unknown) => string | null;
+
+function outcomeUnknown(status: number, payload: unknown) {
+  return status === 408 || payload === null || status >= 500;
+}
 
 export async function readRouteAnswer<Schema extends z.ZodType>(
   response: Response,
@@ -68,7 +82,11 @@ export async function readRoute<Schema extends z.ZodType>(
 export async function writeRoute<Schema extends z.ZodType>(
   send: () => Promise<Response>,
   schema: Schema,
-  words: { refused: string; unknown?: string },
+  words: {
+    refused: string;
+    unknown?: string;
+    incomplete?: (payload: unknown) => string | null;
+  },
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
@@ -80,7 +98,11 @@ export async function writeRoute<Schema extends z.ZodType>(
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    if (response.status >= 500) throw new UnknownOutcomeError(unknown);
+    const incomplete = words.incomplete?.(payload);
+    if (incomplete) throw new IncompleteWriteError(incomplete);
+    if (outcomeUnknown(response.status, payload)) {
+      throw new UnknownOutcomeError(unknown);
+    }
     const said = readRefusal(payload);
     throw new RefusedWrite(
       said?.trim() ? said : words.refused,
@@ -111,6 +133,7 @@ export async function writeRouteWithRefusal<
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
+    if (response.status === 408) throw new UnknownOutcomeError(unknown);
     const refused = refusal.safeParse(payload);
     if (refused.success) {
       throw new RefusedWrite(
@@ -119,7 +142,9 @@ export async function writeRouteWithRefusal<
         refused.data,
       );
     }
-    if (response.status >= 500) throw new UnknownOutcomeError(unknown);
+    if (outcomeUnknown(response.status, payload)) {
+      throw new UnknownOutcomeError(unknown);
+    }
     throw new RefusedWrite(
       readRefusalError(payload) ?? words.refused,
       response.status,

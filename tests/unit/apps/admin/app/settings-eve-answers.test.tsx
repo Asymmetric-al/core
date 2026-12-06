@@ -11,6 +11,7 @@ import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/setting
 import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
 import { EveRetentionPanel } from "../../../../../apps/admin/app/(app)/settings/eve/retention-panel";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
@@ -73,6 +74,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   getQueryClient().clear();
+  forgetUnconfirmedWrites();
 });
 
 const monitorConfig = {
@@ -477,6 +479,25 @@ describe("Eve settings never say a change failed when only its answer couldn't b
         expect(
           await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
         ).not.toHaveLength(0);
+      });
+
+      it("says a change answered by a server failure whose error is not text may have been made, never [object Object]", async () => {
+        answering(
+          path,
+          { body: view },
+          { status: 500, body: { error: { message: "not text" } } },
+        );
+        show(Screen);
+        await change();
+        expect(
+          await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+        ).not.toHaveLength(0);
+        expect(screen.queryAllByText(refused, { exact: false })).toHaveLength(
+          0,
+        );
+        expect(
+          screen.queryAllByText("[object Object]", { exact: false }),
+        ).toHaveLength(0);
       });
 
       it("shows its own words for a refused change whose error is not text", async () => {

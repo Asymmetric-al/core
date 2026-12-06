@@ -4,6 +4,8 @@ import {
   eveRetentionAnswerSchema,
   eveRetentionClearAnswerSchema,
   eveRetentionExpiryAnswerSchema,
+  eveRetentionIncompleteRunAnswerSchema,
+  incompleteRunMessage,
 } from "@asym/api/eve/retention/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -27,12 +29,15 @@ import { ArchiveRestore, Clock3, DatabaseZap, ShieldCheck } from "lucide-react";
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
 import {
-  isUnknownOutcome,
+  isIncompleteWrite,
   readRoute,
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+
+const UNFINISHED_RUN = "Retention run did not finish";
 
 const QUERY_KEY = ["admin", "eve", "retention"] as const;
 const RETENTION_ROUTE = "/api/admin/eve/retention";
@@ -56,6 +61,12 @@ type RetentionAct =
   | { action: "run_expiry"; limit: number }
   | { action: "clear_hold"; holdId: string; reason: string };
 
+function sayIncompleteRun(payload: unknown) {
+  const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
+  if (!run.success) return null;
+  return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
+}
+
 async function mutateRetention(act: RetentionAct) {
   const send = () =>
     ownApiFetch(RETENTION_ROUTE, {
@@ -72,7 +83,10 @@ async function mutateRetention(act: RetentionAct) {
     await writeRoute(send, eveRetentionClearAnswerSchema, words);
     return;
   }
-  await writeRoute(send, eveRetentionExpiryAnswerSchema, words);
+  await writeRoute(send, eveRetentionExpiryAnswerSchema, {
+    ...words,
+    incomplete: sayIncompleteRun,
+  });
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -95,9 +109,10 @@ export function EveRetentionPanel() {
     async onSuccess() {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    onError: reread.afterWriteError,
+    onError: (error) => reread.afterWriteError(error),
   });
   const actsUnavailable = mutation.isPending || reread.unavailable;
+  const settled = reread.settledError(mutation.error);
 
   return (
     <Card id="eve-retention">
@@ -120,14 +135,24 @@ export function EveRetentionPanel() {
             <AlertDescription>{query.error.message}</AlertDescription>
           </Alert>
         ) : null}
-        {mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title={
+            reread.write?.incomplete
+              ? UNFINISHED_RUN
+              : "Retention action not confirmed"
+          }
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {settled ? (
           <Alert variant="destructive">
             <AlertTitle>
-              {isUnknownOutcome(mutation.error)
-                ? "Retention action not confirmed"
+              {isIncompleteWrite(settled)
+                ? UNFINISHED_RUN
                 : "Retention action not applied"}
             </AlertTitle>
-            <AlertDescription>{mutation.error.message}</AlertDescription>
+            <AlertDescription>{settled.message}</AlertDescription>
           </Alert>
         ) : null}
 

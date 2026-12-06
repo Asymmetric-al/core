@@ -36,7 +36,10 @@ import {
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
 import { writeTestSend } from "@/features/mission-control/test-send-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
+const CONNECTION_KEY = ["admin", "email", "resend-connection"] as const;
 const UNREAD_SETTINGS = unreadAnswer("Email delivery settings");
 const UNKNOWN_CONNECT =
   "Resend may have been connected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
@@ -46,9 +49,8 @@ const UNKNOWN_DISCONNECT =
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 type ConnectionStatus =
-  "disconnected" | "connecting" | "connected" | "error" | "unknown" | "unread";
+  "disconnected" | "connecting" | "connected" | "error" | "unread";
 type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
-type HeldAct = "connect" | "disconnect";
 
 interface ConnectionState {
   status: ConnectionStatus;
@@ -143,9 +145,6 @@ export default function ResendSettingsPage() {
     warnings: [],
   });
   const [isHydratingConnection, setIsHydratingConnection] = useState(true);
-  const [heldUntilRead, setHeldUntilRead] = useState<
-    Partial<Record<HeldAct, number>>
-  >({});
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
 
@@ -161,18 +160,17 @@ export default function ResendSettingsPage() {
       return;
     }
     setConnection(connectionFromRead(read.data));
-    setHeldUntilRead((prev) =>
-      Object.fromEntries(
-        Object.entries(prev).filter(([, readAfter]) => readAfter > seq),
-      ),
-    );
   };
 
-  const rereadAfterUnknown = (act: HeldAct) => {
-    const seq = ++readSeq.current;
-    setHeldUntilRead((prev) => ({ ...prev, [act]: seq }));
-    void readConnection().then((read) => applyRead(seq, read));
-  };
+  const reread = useRereadAfterUnknown(CONNECTION_KEY, {
+    refetch: async () => {
+      const seq = ++readSeq.current;
+      const read = await readConnection();
+      applyRead(seq, read);
+      return { isSuccess: read.ok };
+    },
+  });
+  const disconnectHeld = reread.held("disconnect");
 
   const connectForm = useResendConnectForm({
     onSubmit: async (value) => {
@@ -233,14 +231,14 @@ export default function ResendSettingsPage() {
         if (isUnknownOutcome(caught)) {
           setConnection((prev) => ({
             ...prev,
-            status: "unknown",
-            error: message,
+            status: "disconnected",
+            error: undefined,
             warnings: [],
           }));
           toast.error("Resend may have been connected", {
             description: message,
           });
-          rereadAfterUnknown("connect");
+          reread.afterWriteError(caught, "connect");
           return;
         }
         const refusal =
@@ -344,7 +342,7 @@ export default function ResendSettingsPage() {
         toast.error("Resend may have been disconnected", {
           description: message,
         });
-        rereadAfterUnknown("disconnect");
+        reread.afterWriteError(caught, "disconnect");
       } else {
         toast.error("Disconnect failed", { description: message });
       }
@@ -357,9 +355,15 @@ export default function ResendSettingsPage() {
 
     if (open) {
       testForm.reset({ testEmail: "" });
+      if (testStatus === "unknown") return;
       setTestStatus("idle");
       setTestError(null);
     }
+  };
+
+  const handleSendAnother = () => {
+    setTestStatus("idle");
+    setTestError(null);
   };
 
   if (isHydratingConnection) {
@@ -387,17 +391,27 @@ export default function ResendSettingsPage() {
       density="compact"
     >
       <div className="flex flex-col gap-8">
+        <UnconfirmedWriteAlert
+          title={
+            disconnectHeld
+              ? "Resend may have been disconnected"
+              : "Resend may have been connected"
+          }
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
         {connection.status === "connected" ? (
           <ResendConnectedView
             canSendTestEmail={canSendTestEmail}
             connection={connection}
-            disconnectHeld={Object.hasOwn(heldUntilRead, "disconnect")}
+            unconfirmed={disconnectHeld}
             onDisconnect={handleDisconnect}
             onOpenTestDialog={() => handleTestDialogOpenChange(true)}
           />
         ) : (
           <ResendDisconnectedView
-            connectHeld={Object.hasOwn(heldUntilRead, "connect")}
+            connectHeld={reread.unavailable}
             connectionWarnings={connection.warnings}
             connectionError={connection.error}
             connectionStatus={connection.status}
@@ -417,6 +431,7 @@ export default function ResendSettingsPage() {
           testError={testError}
           testStatus={testStatus}
           onOpenChange={handleTestDialogOpenChange}
+          onSendAnother={handleSendAnother}
         />
       </div>
     </PageShell>

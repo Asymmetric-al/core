@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,6 +18,7 @@ import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/setting
 import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
 import { EveRetentionPanel } from "../../../../../apps/admin/app/(app)/settings/eve/retention-panel";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
 import { getQueryClient } from "../../../../../packages/database/providers/query-client";
@@ -62,15 +64,21 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const queue = replies[method] ?? [];
       const reply = queue.length > 1 ? queue.shift() : queue[0];
       if (!reply) return new Promise<Response>(() => {});
-      if ("held" in reply) return reply.held;
-      const status = reply.status ?? 200;
-      return new Response(
-        "raw" in reply ? reply.raw : JSON.stringify(reply.body),
-        { status, headers: { "content-type": "application/json" } },
-      );
+      return answerWith(reply);
     }),
   );
   return calls;
+}
+
+function answerWith(reply: Reply): Promise<Response> {
+  if ("held" in reply) return reply.held.then((response) => response.clone());
+  const status = reply.status ?? 200;
+  return Promise.resolve(
+    new Response("raw" in reply ? reply.raw : JSON.stringify(reply.body), {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
+  );
 }
 
 function show(Screen: ComponentType) {
@@ -90,6 +98,7 @@ function unavailable(element: HTMLElement) {
 
 beforeEach(() => {
   getQueryClient().clear();
+  window.localStorage.clear();
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => ({
@@ -108,6 +117,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   getQueryClient().clear();
+  forgetUnconfirmedWrites();
 });
 
 const budget = (additionalRequests: number) => ({
@@ -116,6 +126,7 @@ const budget = (additionalRequests: number) => ({
   additionalRequests,
   additionalUsdMicros: 0,
   id: "budget-1",
+  overrideIds: [],
   maxInputTokens: 1000,
   maxOutputTokens: 1000,
   maxRequests: 10,
@@ -343,6 +354,303 @@ describe("a model-policy override whose answer cannot be read is never offered a
   });
 });
 
+const IDENTITY =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CUT_OFF: Reply = { raw: '{"approvals":[' };
+const NOT_CONFIRMED = "Earlier allowance not confirmed";
+const START_NEW = /^Start a new allowance instead/;
+
+type Sent = Record<string, unknown>;
+
+function grantRoute(
+  path: string,
+  read: (sent: Sent[]) => unknown,
+  write: (body: Sent, sent: Sent[]) => Reply,
+) {
+  const sent: Sent[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if ((init?.method ?? "GET") === "GET")
+        return answerWith({ body: read(sent) });
+      const body = JSON.parse(String(init?.body)) as Sent;
+      sent.push(body);
+      return answerWith(write(body, sent));
+    }),
+  );
+  return sent;
+}
+
+function storedNow() {
+  return Array.from({ length: window.localStorage.length }, (_, index) => {
+    const key = window.localStorage.key(index) ?? "";
+    return [key, window.localStorage.getItem(key) ?? ""] as const;
+  });
+}
+
+describe("a grant asked for once is applied at most once: until a read shows it or the person starts a new one, the next press sends the first identity again (R1, BLOCKING)", () => {
+  describe("the approval-budget allowance", () => {
+    const path = "/api/admin/eve/approval-budget";
+    const showing = (sent: Sent[]) => ({
+      ...budgetView(sent.length),
+      budgets: [
+        {
+          ...budget(sent.length),
+          overrideIds: sent.map((body) => String(body.overrideId)),
+        },
+      ],
+    });
+    const receipt = (body: Sent, sent: Sent[]): Reply => ({
+      body: {
+        ...showing(sent),
+        mutation: {
+          action: "override_budget",
+          result: { overrideId: body.overrideId },
+        },
+      },
+    });
+
+    async function pressWhenOffered() {
+      await screen.findByRole("button", { name: GRANT });
+      await waitFor(() =>
+        expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(
+          false,
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: GRANT }));
+    }
+
+    it("sends the first identity and contents again after an unknown outcome and a remount", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        () => CUT_OFF,
+      );
+      const first = show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      first.unmount();
+      show(EveApprovalBudgetPanel);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    it("asks with a new identity once a read shows the allowance the first one applied", async () => {
+      const sent = grantRoute(path, showing, (body, all) =>
+        all.length === 1 ? CUT_OFF : receipt(body, all),
+      );
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("asks with a new identity after the receipt names the first one", async () => {
+      const sent = grantRoute(path, showing, receipt);
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+      expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+    });
+
+    it("asks with a new identity once the person says they start a new allowance", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        (body, all) => (all.length === 1 ? CUT_OFF : receipt(body, all)),
+      );
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: START_NEW })),
+        ).toBe(false),
+      );
+      fireEvent.click(screen.getByRole("button", { name: START_NEW }));
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("asks with a new identity after a definite refusal of the first press", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        (body, all) =>
+          all.length === 1
+            ? { status: 403, body: { error: "Override permission required." } }
+            : receipt(body, all),
+      );
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(
+        await screen.findByText("Override permission required."),
+      ).toBeTruthy();
+      expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("finds an identity another tab left unresolved, and a press here sends it", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        () => CUT_OFF,
+      );
+      const otherTab = show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      const leftByOtherTab = storedNow();
+      expect(leftByOtherTab).not.toHaveLength(0);
+      otherTab.unmount();
+      window.localStorage.clear();
+
+      show(EveApprovalBudgetPanel);
+      await screen.findByRole("button", { name: GRANT });
+      expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+      for (const [key, value] of leftByOtherTab) {
+        window.localStorage.setItem(key, value);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      }
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+  });
+
+  describe("the model-policy emergency allowance", () => {
+    const path = "/api/admin/eve/model-policy";
+    const receipt = (body: Sent): Reply => ({
+      body: {
+        ...policyView([]),
+        mutation: { action: "override_budget", overrideId: body.overrideId },
+      },
+    });
+
+    async function confirmWhenOffered() {
+      await waitFor(() =>
+        expect(
+          unavailable(
+            screen.getByRole("button", { name: "Review emergency override" }),
+          ),
+        ).toBe(false),
+      );
+      await reviewOverride();
+    }
+
+    it("sends the first identity and contents again after an unknown outcome and a remount", async () => {
+      const sent = grantRoute(
+        path,
+        () => policyView([]),
+        () => ({ raw: '{"activePolicy":' }),
+      );
+      const first = show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      first.unmount();
+      show(EveModelPolicyPanel);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await confirmWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    it("asks with a new identity once the person says they start a new allowance", async () => {
+      const sent = grantRoute(
+        path,
+        () => policyView([]),
+        (body, all) =>
+          all.length === 1 ? { raw: '{"activePolicy":' } : receipt(body),
+      );
+      show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: START_NEW })),
+        ).toBe(false),
+      );
+      fireEvent.click(screen.getByRole("button", { name: START_NEW }));
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+      await confirmWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("asks with a new identity after the receipt names the first one, and once a read shows the allowance", async () => {
+      const sent = grantRoute(
+        path,
+        (all) =>
+          policyView(
+            all.slice(1).map((body) => ({
+              ...storedOverride,
+              id: body.overrideId,
+            })),
+          ),
+        (body, all) =>
+          all.length === 2 ? { raw: '{"activePolicy":' } : receipt(body),
+      );
+      show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+      await confirmWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(3));
+      const identities = sent.map((body) => body.overrideId);
+      for (const identity of identities) expect(identity).toMatch(IDENTITY);
+      expect(new Set(identities).size).toBe(3);
+    });
+  });
+});
+
 const governanceView = (forceApproval: boolean, stateVersion: number) => ({
   system: {
     source: "persisted",
@@ -360,6 +668,11 @@ const governanceView = (forceApproval: boolean, stateVersion: number) => ({
   auditHistory: [],
   requestId: "request-1",
 });
+
+const NOT_CONFIRMED_STATE = "Not confirmed";
+const FORCE_APPROVAL = /: Force approval$/;
+const READ_FAILED_TOO =
+  "What is stored couldn’t be read either, so the change is still not confirmed.";
 
 describe("a kill switch whose answer cannot be read is never offered again until what is stored has been read (rule A)", () => {
   const path = "/api/admin/eve/governance";
@@ -381,15 +694,45 @@ describe("a kill switch whose answer cannot be read is never offered again until
     await waitFor(() =>
       expect(calls.filter((method) => method === "GET")).toHaveLength(2),
     );
-    expect(
-      unavailable(
-        screen.getByRole("button", { name: "Engage: Force approval" }),
-      ),
-    ).toBe(true);
+    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: FORCE_APPROVAL })).toBeNull();
     expect(
       await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
     ).not.toHaveLength(0);
     expect(screen.queryAllByText(/update failed/i)).toHaveLength(0);
+
+    reread.answer(governanceView(true, 2));
+
+    const clear = await screen.findByRole("button", {
+      name: "Clear: Force approval",
+    });
+    await waitFor(() => expect(unavailable(clear)).toBe(false));
+    expect(screen.queryByText(NOT_CONFIRMED_STATE)).toBeNull();
+  });
+
+  it("never shows the switch's old state while its answer is unknown, and a screen mounted again keeps it unconfirmed and reads again at once", async () => {
+    const reread = held();
+    const calls = serving(path, {
+      GET: [{ body: governanceView(false, 1) }, reread.reply],
+      PATCH: [{ raw: '{"system":' }],
+    });
+    const first = show(EveGovernancePage);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Engage: Force approval" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm engage" }),
+    );
+    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    first.unmount();
+
+    show(EveGovernancePage);
+
+    expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: FORCE_APPROVAL })).toBeNull();
+    await waitFor(() =>
+      expect(calls.filter((method) => method === "GET")).toHaveLength(3),
+    );
 
     reread.answer(governanceView(true, 2));
 
@@ -554,9 +897,8 @@ describe("launch, notifications and memory never offer a write again until what 
         await waitFor(() =>
           expect(calls.filter((call) => call === "GET")).toHaveLength(2),
         );
-        expect(unavailable(screen.getByRole("button", { name: button }))).toBe(
-          true,
-        );
+        const heldAct = screen.queryByRole("button", { name: button });
+        expect(heldAct === null || unavailable(heldAct)).toBe(true);
         expect(
           await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
         ).not.toHaveLength(0);
@@ -670,6 +1012,111 @@ describe("a retention write whose outcome is unknown is never offered again unti
   });
 });
 
+const RUN = "Run expiry";
+const UNFINISHED = "Retention run did not finish";
+
+const expiryRun = (failedSteps: string[]) => ({
+  claimedArtifacts: 2,
+  expiredArtifacts: 2,
+  records: { auditRecords: 0, runSummaries: 0 },
+  notificationRecords: null,
+  launchManifests: 0,
+  failedSteps,
+});
+
+const incompleteRun = (failedSteps: string[]) => ({
+  error: "The retention run did not finish every step: notification records.",
+  result: expiryRun(failedSteps),
+  requestId: "request-2",
+});
+
+describe("a retention run that ended with failed steps is said as that, with what failed, and is not offered again until what is stored has been read (rule A)", () => {
+  it("says the run did not finish and names the failed step, never as applied, refused or unread, reads again at once and keeps the acts unavailable until that read succeeds", async () => {
+    const reread = held();
+    const calls = serving(RETENTION, {
+      GET: [{ body: retentionView("active") }, reread.reply],
+      POST: [{ status: 500, body: incompleteRun(["notification_records"]) }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /^The retention run did not finish every step: notification records\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    expect(screen.queryByText("Retention action not applied")).toBeNull();
+    expect(screen.queryByText("Retention action not confirmed")).toBeNull();
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+    );
+    expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(true);
+    expect(unavailable(screen.getByRole("button", { name: CLEAR }))).toBe(true);
+
+    reread.answer(retentionView("active"));
+
+    await waitFor(() =>
+      expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
+        false,
+      ),
+    );
+    expect(screen.getByText(UNFINISHED)).toBeTruthy();
+  });
+
+  it("reads a run that names a step the panel does not know as an answer it cannot read", async () => {
+    serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [{ status: 500, body: incompleteRun(["launch_manifests"]) }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(screen.queryByText(UNFINISHED)).toBeNull();
+  });
+
+  it("never reads a 2xx whose run names a failed step as a finished run", async () => {
+    serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [
+        {
+          body: {
+            result: expiryRun(["notification_records"]),
+            requestId: "request-2",
+          },
+        },
+      ],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+  });
+
+  it("reads a run with no failed step as finished, says nothing went wrong and reads again", async () => {
+    const calls = serving(RETENTION, {
+      GET: [{ body: retentionView("active") }],
+      POST: [{ body: { result: expiryRun([]), requestId: "request-2" } }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(UNFINISHED)).toBeNull();
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    await waitFor(() =>
+      expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
+        false,
+      ),
+    );
+  });
+});
+
 describe("a read whose request threw shows the panel's words, never the exception's (item 6)", () => {
   it.each([
     [
@@ -691,5 +1138,445 @@ describe("a read whose request threw shows the panel's words, never the exceptio
 
     expect(await screen.findByText(sentence)).toBeTruthy();
     expect(screen.queryAllByText("Failed to fetch")).toHaveLength(0);
+  });
+});
+
+describe("while a write's outcome is unknown the screen never shows the old state as current, and a read that fails keeps saying so with a way to read again (rule A, notes 5 and 18)", () => {
+  it("launch shows its evidence and release as not confirmed until a read succeeds", async () => {
+    const calls = serving("/api/admin/eve/launch-readiness", {
+      GET: [
+        { body: launchView },
+        { status: 503, body: { error: "Launch readiness is unavailable." } },
+        { body: launchView },
+      ],
+      POST: [{ raw: '{"requestId":' }],
+    });
+    show(EveLaunchReadinessPanel);
+    fireEvent.change(
+      await screen.findByRole("textbox", {
+        name: "Signed-off launch evidence (JSON)",
+      }),
+      { target: { value: "{}" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Validate and import" }),
+    );
+
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(
+      screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(screen.getByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByText("None")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Disable release (no emergency)" }),
+    ).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    await waitFor(() =>
+      expect(
+        unavailable(
+          screen.getByRole("button", { name: "Validate and import" }),
+        ),
+      ).toBe(false),
+    );
+    expect(screen.getByText("None")).toBeTruthy();
+    expect(screen.queryByText(READ_FAILED_TOO)).toBeNull();
+    expect(calls.filter((call) => call === "GET")).toHaveLength(3);
+  });
+
+  it("a notification channel shows as not confirmed, never as its old state, until a read succeeds", async () => {
+    serving("/api/admin/eve/notifications", {
+      GET: [
+        { body: notificationsView(true) },
+        { status: 503, body: { error: "Notifications are unavailable." } },
+        { body: notificationsView(false) },
+      ],
+      PATCH: [{ raw: '{"requestId":' }],
+    });
+    show(EveNotificationsPanel);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Disable: Email" }),
+    );
+
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(
+      screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(screen.getByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    expect(screen.queryByText("Enabled")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    expect(await screen.findByText("Disabled")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Enable: Email" })),
+      ).toBe(false),
+    );
+  });
+
+  it("retention keeps saying its write is unconfirmed when the read fails, and offers to read again", async () => {
+    serving(RETENTION, {
+      GET: [
+        { body: retentionView("active") },
+        { status: 503, body: { error: "Retention is unavailable." } },
+        { body: retentionView("cleared") },
+      ],
+      POST: [{ raw: '{"result":' }],
+    });
+    show(EveRetentionPanel);
+    fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
+
+    expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+    expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+    await waitFor(() =>
+      expect(unavailable(screen.getByRole("button", { name: RUN }))).toBe(
+        false,
+      ),
+    );
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+  });
+});
+
+const MEMORY = "/api/admin/eve/admin-memory";
+const BUDGET = "/api/admin/eve/approval-budget";
+const MODEL = "/api/admin/eve/model-policy";
+
+const storedMemory = {
+  ...memoryView(true),
+  settings: [{ autoSaveEnabled: false, category: "preference", updatedAt: AT }],
+};
+const memoryEntry = storedMemory.entries[0]!;
+const memoryAnswering = (mutation: unknown) => ({ ...storedMemory, mutation });
+
+const pendingApproval = {
+  actionId: "engineering.review_artifact.write",
+  approvalLevel: "zone",
+  createdAt: AT,
+  expiresAt: AT,
+  id: "approval-1",
+  status: "pending",
+  targetKey: "review:tracer",
+  trustZone: "engineering",
+};
+const approvalsView = { ...budgetView(0), approvals: [pendingApproval] };
+const tracerRun = {
+  actionId: "engineering.review_artifact.write",
+  decision: "allow",
+  reason: "allowed",
+  trustZone: "engineering",
+  writeClass: "non_business",
+};
+
+const draftRecord = {
+  ...policyRecord,
+  id: "policy-2",
+  evalStatus: "not_evaluated",
+  status: "draft",
+  version: 2,
+};
+const policiesView = {
+  ...policyView([]),
+  policies: [policyRecord, draftRecord],
+};
+
+async function addStoredMemory() {
+  const title = await screen.findByRole("textbox", { name: "Title" });
+  fireEvent.change(title, { target: { value: "Release notes" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Advisory context" }), {
+    target: { value: "Keep them short." },
+  });
+  fireEvent.submit(title);
+}
+
+const otherReceipts: Array<{
+  name: string;
+  Screen: ComponentType;
+  path: string;
+  method: string;
+  view: unknown;
+  answer: { status: number; body: unknown };
+  act: () => Promise<void>;
+  claims: string[];
+}> = [
+  {
+    name: "a memory added, answered with the list and no receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "POST",
+    view: memoryView(false),
+    answer: { status: 201, body: storedMemory },
+    act: addStoredMemory,
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory added, answered at 2xx with the exclusions that refuse it",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "POST",
+    view: memoryView(false),
+    answer: {
+      status: 200,
+      body: {
+        ...memoryView(false),
+        mutation: { stored: false, exclusions: ["secret"] },
+      },
+    },
+    act: addStoredMemory,
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory added, answered with a delete's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "POST",
+    view: memoryView(false),
+    answer: { status: 200, body: memoryAnswering({ deleted: true }) },
+    act: addStoredMemory,
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory edited, answered with another entry's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "PATCH",
+    view: storedMemory,
+    answer: {
+      status: 200,
+      body: memoryAnswering({
+        stored: true,
+        entry: { ...memoryEntry, id: "entry-2", version: 2 },
+      }),
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit: Release notes" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Save new version" }),
+      );
+    },
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a memory deleted, answered with an add's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "DELETE",
+    view: storedMemory,
+    answer: {
+      status: 200,
+      body: memoryAnswering({ stored: true, entry: memoryEntry }),
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete: Release notes" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Confirm delete" }),
+      );
+    },
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "automatic save switched, answered with a delete's receipt",
+    Screen: EveAdminMemoryPanel,
+    path: MEMORY,
+    method: "PATCH",
+    view: storedMemory,
+    answer: { status: 200, body: memoryAnswering({ deleted: true }) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Enable automatic save: Preferences",
+        }),
+      );
+    },
+    claims: ["Private memory change saved."],
+  },
+  {
+    name: "a tracer run, answered with the policy and no receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: budgetView(0),
+    answer: { status: 200, body: budgetView(0) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Consult and execute tracer",
+        }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "a tracer run, answered with an approval request's receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: budgetView(0),
+    answer: {
+      status: 200,
+      body: {
+        ...budgetView(0),
+        mutation: {
+          action: "request_approval",
+          result: { approvalId: "approval-2" },
+        },
+      },
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Consult and execute tracer",
+        }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "an approval asked for, answered with the policy and no receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: budgetView(0),
+    answer: { status: 200, body: budgetView(0) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Request required approval",
+        }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "an approval decided, answered with a tracer run's receipt",
+    Screen: EveApprovalBudgetPanel,
+    path: BUDGET,
+    method: "POST",
+    view: approvalsView,
+    answer: {
+      status: 200,
+      body: {
+        ...approvalsView,
+        mutation: { action: "execute", result: tracerRun },
+      },
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Approve: / }),
+      );
+    },
+    claims: ["Policy decision recorded"],
+  },
+  {
+    name: "a policy drafted, answered with the policy and no receipt",
+    Screen: EveModelPolicyPanel,
+    path: MODEL,
+    method: "POST",
+    view: policyView([]),
+    answer: { status: 201, body: policyView([]) },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit policy JSON" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Create immutable draft" }),
+      );
+    },
+    claims: [],
+  },
+  {
+    name: "a policy evaluated, answered with an activation's receipt",
+    Screen: EveModelPolicyPanel,
+    path: MODEL,
+    method: "PATCH",
+    view: policiesView,
+    answer: {
+      status: 200,
+      body: { ...policiesView, mutation: { action: "activate" } },
+    },
+    async act() {
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Run policy eval: Policy v2",
+        }),
+      );
+    },
+    claims: [],
+  },
+];
+
+describe("a write counts as made only on its own method's receipt, never on another write's or on the list alone (notes 2 and 10)", () => {
+  it.each(otherReceipts)(
+    "$name: says the change may have been made and reads again at once",
+    async ({ Screen, path, method, view, answer, act, claims }) => {
+      const calls = serving(path, {
+        GET: [{ body: view }, held().reply],
+        [method]: [answer],
+      });
+      show(Screen);
+      await act();
+
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+      expect(
+        await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+      ).not.toHaveLength(0);
+      for (const claim of claims) {
+        expect(screen.queryAllByText(claim, { exact: false })).toHaveLength(0);
+      }
+    },
+  );
+
+  it("keeps the memory being added when the answer is not the add's receipt", async () => {
+    serving(MEMORY, {
+      GET: [{ body: memoryView(false) }, held().reply],
+      POST: [{ status: 201, body: storedMemory }],
+    });
+    show(EveAdminMemoryPanel);
+    await addStoredMemory();
+
+    expect(
+      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    expect(
+      (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
+        .value,
+    ).toBe("Release notes");
+  });
+
+  it("shows each model allowance in force with its scope, amounts, expiry and reason (note 2)", async () => {
+    serving(MODEL, { GET: [{ body: policyView([storedOverride]) }] });
+    show(EveModelPolicyPanel);
+
+    const allowances = await screen.findByRole("list", {
+      name: "Allowances in force",
+    });
+    expect(within(allowances).getByText("role agent")).toBeTruthy();
+    expect(
+      within(allowances).getByText(/1\.00 USD and 10 requests until /),
+    ).toBeTruthy();
+    expect(
+      within(allowances).getByText("Bounded review allowance"),
+    ).toBeTruthy();
+  });
+
+  it("says no allowance is in force when the policy holds none (note 2)", async () => {
+    serving(MODEL, { GET: [{ body: policyView([]) }] });
+    show(EveModelPolicyPanel);
+
+    expect(
+      await screen.findByText("No emergency allowance is in force."),
+    ).toBeTruthy();
   });
 });

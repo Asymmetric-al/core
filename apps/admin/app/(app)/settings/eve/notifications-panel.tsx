@@ -26,6 +26,10 @@ import {
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type NotificationResponse = EveNotificationsAnswer;
@@ -100,9 +104,16 @@ export function EveNotificationsPanel() {
     onSuccess(data) {
       queryClient.setQueryData(QUERY_KEY, data);
     },
-    onError: reread.afterWriteError,
+    onError: (error, input) =>
+      reread.afterWriteError(
+        error,
+        input.kind === "channel"
+          ? `channel:${input.channel}`
+          : `recipient:${input.profileId}`,
+      ),
   });
   const busy = mutation.isPending || reread.unavailable;
+  const refused = reread.settledError(mutation.error);
 
   return (
     <Card id="eve-notifications">
@@ -119,10 +130,16 @@ export function EveNotificationsPanel() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {query.isError || mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title="Notification change not confirmed"
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {query.error || refused ? (
           <Alert variant="destructive">
             <AlertDescription>
-              {query.error?.message ?? mutation.error?.message}
+              {query.error?.message ?? refused?.message}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -137,6 +154,7 @@ export function EveNotificationsPanel() {
             {(query.data?.channels ?? []).map((channel) => {
               const channelLabel = formatStatusLabel(channel.channel);
               const headingId = `eve-notification-channel-${channel.channel}`;
+              const unconfirmed = reread.held(`channel:${channel.channel}`);
               return (
                 <section
                   key={channel.channel}
@@ -156,62 +174,68 @@ export function EveNotificationsPanel() {
                     </div>
                     <Badge
                       variant={
-                        channel.enabled && !channel.paused
-                          ? "default"
-                          : "secondary"
+                        unconfirmed
+                          ? "outline"
+                          : channel.enabled && !channel.paused
+                            ? "default"
+                            : "secondary"
                       }
                     >
-                      {!channel.enabled
-                        ? "Disabled"
-                        : channel.paused
-                          ? "Paused"
-                          : "Enabled"}
+                      {unconfirmed
+                        ? NOT_CONFIRMED
+                        : !channel.enabled
+                          ? "Disabled"
+                          : channel.paused
+                            ? "Paused"
+                            : "Enabled"}
                     </Badge>
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${channel.enabled ? "Disable" : "Enable"}: ${channelLabel}`}
-                      focusableWhenDisabled={
-                        busy &&
-                        mutation.variables?.kind === "channel" &&
-                        mutation.variables.channel === channel.channel &&
-                        mutation.variables.enabled !== undefined
-                      }
-                      disabled={busy}
-                      onClick={() =>
-                        mutation.mutate({
-                          kind: "channel",
-                          channel: channel.channel,
-                          enabled: !channel.enabled,
-                        })
-                      }
-                    >
-                      {channel.enabled ? "Disable" : "Enable"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${channel.paused ? "Resume" : "Pause"}: ${channelLabel}`}
-                      focusableWhenDisabled={
-                        busy &&
-                        mutation.variables?.kind === "channel" &&
-                        mutation.variables.channel === channel.channel &&
-                        mutation.variables.paused !== undefined
-                      }
-                      disabled={busy || !channel.enabled}
-                      onClick={() =>
-                        mutation.mutate({
-                          kind: "channel",
-                          channel: channel.channel,
-                          paused: !channel.paused,
-                        })
-                      }
-                    >
-                      {channel.paused ? "Resume" : "Pause"}
-                    </Button>
-                  </div>
+                  {unconfirmed ? null : (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`${channel.enabled ? "Disable" : "Enable"}: ${channelLabel}`}
+                        focusableWhenDisabled={
+                          busy &&
+                          mutation.variables?.kind === "channel" &&
+                          mutation.variables.channel === channel.channel &&
+                          mutation.variables.enabled !== undefined
+                        }
+                        disabled={busy}
+                        onClick={() =>
+                          mutation.mutate({
+                            kind: "channel",
+                            channel: channel.channel,
+                            enabled: !channel.enabled,
+                          })
+                        }
+                      >
+                        {channel.enabled ? "Disable" : "Enable"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`${channel.paused ? "Resume" : "Pause"}: ${channelLabel}`}
+                        focusableWhenDisabled={
+                          busy &&
+                          mutation.variables?.kind === "channel" &&
+                          mutation.variables.channel === channel.channel &&
+                          mutation.variables.paused !== undefined
+                        }
+                        disabled={busy || !channel.enabled}
+                        onClick={() =>
+                          mutation.mutate({
+                            kind: "channel",
+                            channel: channel.channel,
+                            paused: !channel.paused,
+                          })
+                        }
+                      >
+                        {channel.paused ? "Resume" : "Pause"}
+                      </Button>
+                    </div>
+                  )}
                 </section>
               );
             })}
@@ -227,8 +251,12 @@ export function EveNotificationsPanel() {
           </h3>
           <ul className="mt-3 divide-y rounded-lg border px-4">
             {(query.data?.recipients ?? []).map((recipient) => {
-              const verb =
-                recipient.enabled && !recipient.optedOut
+              const unconfirmed = reread.held(
+                `recipient:${recipient.profileId}`,
+              );
+              const verb = unconfirmed
+                ? NOT_CONFIRMED
+                : recipient.enabled && !recipient.optedOut
                   ? "Remove recipient"
                   : "Enable recipient";
               return (

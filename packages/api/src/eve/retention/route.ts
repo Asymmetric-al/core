@@ -4,6 +4,8 @@ import {
   type EveRetentionAnswer,
   type EveRetentionClearAnswer,
   type EveRetentionExpiryAnswer,
+  type EveRetentionIncompleteRunAnswer,
+  incompleteRunMessage,
 } from "./answer";
 import {
   clearEveRetentionHold,
@@ -72,16 +74,27 @@ export const POST = withPlatformOperation(
             result: { cleared: true },
             requestId,
           } satisfies EveRetentionClearAnswer);
-        case "run_expiry":
+        case "run_expiry": {
+          const run = await runEveRetentionExpiry({
+            auth,
+            platformOperator: await isPlatformOperator(),
+            supabaseAdmin,
+            ...mutation,
+          });
+          if (run.failedSteps.length > 0)
+            return NextResponse.json(
+              {
+                error: incompleteRunMessage(run.failedSteps),
+                result: run,
+                requestId,
+              } satisfies EveRetentionIncompleteRunAnswer,
+              { status: 500 },
+            );
           return NextResponse.json({
-            result: await runEveRetentionExpiry({
-              auth,
-              platformOperator: await isPlatformOperator(),
-              supabaseAdmin,
-              ...mutation,
-            }),
+            result: run,
             requestId,
           } satisfies EveRetentionExpiryAnswer);
+        }
       }
       return NextResponse.json({ result, requestId });
     } catch (error) {

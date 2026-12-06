@@ -77,16 +77,24 @@ import type { EveAuditEventRecord } from "@asym/api/eve/audit/types";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 
 import {
-  isUnknownOutcome,
   readRoute,
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
-import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type UnconfirmedWrite,
+} from "@/features/mission-control/use-reread-after-unknown";
 
 export interface EveGovernancePageData extends EveGovernanceAdminView {
   auditHistory: EveAuditEventRecord[];
 }
+
+const UNCONFIRMED_SWITCH = "Kill-switch update not confirmed";
 
 type EveGovernanceResponse = EveGovernanceAnswer;
 
@@ -253,6 +261,7 @@ function KillSwitchControl({
   onConfirm,
   stateVersion,
   switchKey,
+  unconfirmed,
 }: {
   disabled: boolean;
   enabled: boolean;
@@ -260,6 +269,7 @@ function KillSwitchControl({
   onConfirm: (request: KillSwitchConfirmationRequest) => void;
   stateVersion: number;
   switchKey: EveKillSwitchKey;
+  unconfirmed: boolean;
 }) {
   const copy = KILL_SWITCH_COPY[switchKey];
   const [confirmationRequest, setConfirmationRequest] =
@@ -283,59 +293,63 @@ function KillSwitchControl({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="text-sm font-medium text-foreground">{copy.label}</p>
-          <Badge variant={enabled ? "warning" : "success"}>
-            {enabled ? "Engaged" : "Clear"}
+          <Badge
+            variant={unconfirmed ? "outline" : enabled ? "warning" : "success"}
+          >
+            {unconfirmed ? NOT_CONFIRMED : enabled ? "Engaged" : "Clear"}
           </Badge>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">{copy.description}</p>
       </div>
-      <AlertDialog
-        open={confirmationRequest !== null}
-        onOpenChange={handleOpenChange}
-      >
-        <AlertDialogTrigger
-          disabled={disabled}
-          render={
-            <Button
-              size="sm"
-              variant={enabled ? "destructive" : "outline"}
-              aria-label={
-                isPending
-                  ? `Updating… ${copy.label}`
-                  : `${enabled ? "Clear" : "Engage"}: ${copy.label}`
-              }
-            >
-              {isPending ? "Updating…" : enabled ? "Clear" : "Engage"}
-            </Button>
-          }
-        />
-        {confirmationRequest ? (
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {confirmationRequest.enabled ? "Engage" : "Clear"}{" "}
-                {KILL_SWITCH_COPY[confirmationRequest.switchKey].label}?
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {confirmationRequest.enabled
-                  ? `${KILL_SWITCH_COPY[confirmationRequest.switchKey].description} The change takes effect for the next policy check and is permanently audited.`
-                  : "Clearing this switch removes only this restriction. It does not enable Eve, bypass policy, or grant authority."}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                variant={
-                  confirmationRequest.enabled ? "default" : "destructive"
+      {unconfirmed ? null : (
+        <AlertDialog
+          open={confirmationRequest !== null}
+          onOpenChange={handleOpenChange}
+        >
+          <AlertDialogTrigger
+            disabled={disabled}
+            render={
+              <Button
+                size="sm"
+                variant={enabled ? "destructive" : "outline"}
+                aria-label={
+                  isPending
+                    ? `Updating… ${copy.label}`
+                    : `${enabled ? "Clear" : "Engage"}: ${copy.label}`
                 }
-                onClick={() => onConfirm(confirmationRequest)}
               >
-                Confirm {confirmationRequest.enabled ? "engage" : "clear"}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        ) : null}
-      </AlertDialog>
+                {isPending ? "Updating…" : enabled ? "Clear" : "Engage"}
+              </Button>
+            }
+          />
+          {confirmationRequest ? (
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {confirmationRequest.enabled ? "Engage" : "Clear"}{" "}
+                  {KILL_SWITCH_COPY[confirmationRequest.switchKey].label}?
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {confirmationRequest.enabled
+                    ? `${KILL_SWITCH_COPY[confirmationRequest.switchKey].description} The change takes effect for the next policy check and is permanently audited.`
+                    : "Clearing this switch removes only this restriction. It does not enable Eve, bypass policy, or grant authority."}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  variant={
+                    confirmationRequest.enabled ? "default" : "destructive"
+                  }
+                  onClick={() => onConfirm(confirmationRequest)}
+                >
+                  Confirm {confirmationRequest.enabled ? "engage" : "clear"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          ) : null}
+        </AlertDialog>
+      )}
     </li>
   );
 }
@@ -713,9 +727,11 @@ export function EveGovernanceView({
   isError,
   isLoading,
   mutationError,
-  mutationOutcomeUnknown = false,
   mutationPendingKey,
   switchesHeld = false,
+  unconfirmedWrite,
+  unconfirmedReadFailed = false,
+  isSwitchUnconfirmed = () => false,
   onConfirmKillSwitch,
   onSetKillSwitch,
   onRetry,
@@ -727,9 +743,11 @@ export function EveGovernanceView({
   isError: boolean;
   isLoading: boolean;
   mutationError?: string;
-  mutationOutcomeUnknown?: boolean;
   mutationPendingKey?: EveKillSwitchKey;
   switchesHeld?: boolean;
+  unconfirmedWrite?: UnconfirmedWrite;
+  unconfirmedReadFailed?: boolean;
+  isSwitchUnconfirmed?: (switchKey: EveKillSwitchKey) => boolean;
   onConfirmKillSwitch?: (request: KillSwitchConfirmationRequest) => void;
   onSetKillSwitch?: (switchKey: EveKillSwitchKey, enabled: boolean) => void;
   onRetry?: () => void;
@@ -752,6 +770,11 @@ export function EveGovernanceView({
   if (isError || !data) {
     return (
       <div className="space-y-6">
+        <UnconfirmedWriteAlert
+          title={UNCONFIRMED_SWITCH}
+          write={unconfirmedWrite}
+          readFailed={unconfirmedReadFailed}
+        />
         <EveGovernanceLoadError errorMessage={errorMessage} onRetry={onRetry} />
         <EveUnavailableSections
           sections={GOVERNANCE_SECTIONS}
@@ -784,14 +807,16 @@ export function EveGovernanceView({
 
       {showStatusRow ? <EveGovernanceStatusRow system={system} /> : null}
 
+      <UnconfirmedWriteAlert
+        title={UNCONFIRMED_SWITCH}
+        write={unconfirmedWrite}
+        readFailed={unconfirmedReadFailed}
+        onReadAgain={onRetry}
+      />
       {mutationError ? (
         <Alert variant="destructive">
           <AlertTriangle aria-hidden="true" className="size-4" />
-          <AlertTitle>
-            {mutationOutcomeUnknown
-              ? "Kill-switch update not confirmed"
-              : "Kill-switch update failed"}
-          </AlertTitle>
+          <AlertTitle>Kill-switch update failed</AlertTitle>
           <AlertDescription>{mutationError}</AlertDescription>
         </Alert>
       ) : null}
@@ -820,6 +845,7 @@ export function EveGovernanceView({
                 isPending={mutationPendingKey === switchKey}
                 onConfirm={confirmKillSwitch}
                 stateVersion={system.stateVersion}
+                unconfirmed={isSwitchUnconfirmed(switchKey)}
               />
             ))}
           </ul>
@@ -856,7 +882,8 @@ export default function EveGovernancePage() {
     onSuccess(data) {
       queryClient.setQueryData(EVE_GOVERNANCE_QUERY_KEY, data);
     },
-    onError: reread.afterWriteError,
+    onError: (error, request) =>
+      reread.afterWriteError(error, request.switchKey),
   });
 
   const setKillSwitch = (request: KillSwitchConfirmationRequest) => {
@@ -881,7 +908,7 @@ export default function EveGovernancePage() {
           query.isError ? (
             <EveGovernanceLoadError
               errorMessage={query.error?.message}
-              onRetry={() => void query.refetch()}
+              onRetry={reread.readAgain}
             />
           ) : query.data ? (
             <EveGovernanceStatusRow system={query.data.system} />
@@ -899,14 +926,16 @@ export default function EveGovernancePage() {
                 errorMessage={query.error?.message}
                 isError={query.isError}
                 isLoading={query.isLoading}
-                mutationError={mutation.error?.message}
-                mutationOutcomeUnknown={isUnknownOutcome(mutation.error)}
+                mutationError={reread.settledError(mutation.error)?.message}
                 mutationPendingKey={
                   mutation.isPending ? mutation.variables?.switchKey : undefined
                 }
                 switchesHeld={reread.unavailable}
+                unconfirmedWrite={reread.write}
+                unconfirmedReadFailed={reread.readFailed}
+                isSwitchUnconfirmed={reread.held}
                 onConfirmKillSwitch={setKillSwitch}
-                onRetry={() => void query.refetch()}
+                onRetry={reread.readAgain}
               />
             </>
           ),

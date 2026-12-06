@@ -77,6 +77,7 @@ describe("Eve per-row action names", () => {
           additionalRequests: 0,
           additionalUsdMicros: 0,
           id: "budget-1",
+          overrideIds: [],
           maxInputTokens: 1_000,
           maxOutputTokens: 1_000,
           maxRequests: 10,

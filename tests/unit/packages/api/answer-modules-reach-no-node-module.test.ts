@@ -31,28 +31,74 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
+const NOT_A_LITERAL = "a specifier that is not a literal";
+
 function runtimeSpecifiers(file: string): string[] {
+  return specifiersIn(file, readFileSync(file, "utf8"));
+}
+
+function specifiersIn(file: string, text: string): string[] {
   const source = ts.createSourceFile(
     file,
-    readFileSync(file, "utf8"),
+    text,
     ts.ScriptTarget.Latest,
     false,
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const specifiers: string[] = [];
-  for (const statement of source.statements) {
-    if (ts.isImportDeclaration(statement)) {
-      if (statement.importClause?.isTypeOnly) continue;
-      specifiers.push((statement.moduleSpecifier as ts.StringLiteral).text);
+  const named = (expression: ts.Expression | undefined) =>
+    specifiers.push(
+      expression && ts.isStringLiteralLike(expression)
+        ? expression.text
+        : NOT_A_LITERAL,
+    );
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
+      named(node.moduleSpecifier);
     } else if (
-      ts.isExportDeclaration(statement) &&
-      statement.moduleSpecifier &&
-      !statement.isTypeOnly
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      !node.isTypeOnly
     ) {
-      specifiers.push((statement.moduleSpecifier as ts.StringLiteral).text);
+      named(node.moduleSpecifier);
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      !node.isTypeOnly &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      named(node.moduleReference.expression);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === "require"))
+    ) {
+      named(node.arguments[0]);
     }
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
   return specifiers;
+}
+
+const appAliases = new Map(
+  readdirSync(APPS).flatMap((app) => {
+    const config = join(APPS, app, "tsconfig.json");
+    if (!existsSync(config)) return [];
+    const { config: parsed } = ts.readConfigFile(config, ts.sys.readFile) as {
+      config?: { compilerOptions?: { paths?: Record<string, string[]> } };
+    };
+    const target = parsed?.compilerOptions?.paths?.["@/*"]?.[0];
+    return target ? [[app, target] as const] : [];
+  }),
+);
+
+function resolveAppAlias(from: string, specifier: string): string | null {
+  const [app] = relative(APPS, from).split(/[\\/]/);
+  const target = app ? appAliases.get(app) : undefined;
+  return target
+    ? join(APPS, app!, target.replace("*", specifier.slice("@/".length)))
+    : null;
 }
 
 const workspacePackages = new Map(
@@ -126,19 +172,18 @@ function step(from: string, specifier: string): Step {
   if (NODE_MODULES.has(specifier) || specifier === "server-only") {
     return { kind: "forbidden" };
   }
-  if (specifier.startsWith(".")) {
-    const path = resolveFile(resolve(dirname(from), specifier));
-    return path ? { kind: "file", path } : { kind: "unresolved" };
+  const target = specifier.startsWith(".")
+    ? resolve(dirname(from), specifier)
+    : specifier.startsWith("@/")
+      ? resolveAppAlias(from, specifier)
+      : specifier.startsWith("@asym/")
+        ? resolveWorkspace(specifier)
+        : undefined;
+  if (target === undefined && specifier !== NOT_A_LITERAL) {
+    return { kind: "leaf" };
   }
-  if (
-    specifier.startsWith("@asym/") &&
-    workspacePackages.has(specifier.split("/").slice(0, 2).join("/"))
-  ) {
-    const target = resolveWorkspace(specifier);
-    const path = target ? resolveFile(target) : null;
-    return path ? { kind: "file", path } : { kind: "unresolved" };
-  }
-  return { kind: "leaf" };
+  const path = target ? resolveFile(target) : null;
+  return path ? { kind: "file", path } : { kind: "unresolved" };
 }
 
 function forbiddenReaches(entry: string): string[] {
@@ -166,39 +211,106 @@ function forbiddenReaches(entry: string): string[] {
   return reaches;
 }
 
-function answerModulesTheAppsImport(): string[] {
-  const specifiers = new Set<string>();
-  for (const file of sourceFiles(APPS)) {
+function answerEntries(files: string[]): string[] {
+  const entries = new Set<string>();
+  for (const file of files) {
     for (const specifier of runtimeSpecifiers(file)) {
-      if (specifier.startsWith("@asym/") && ANSWER_MODULE.test(specifier)) {
-        specifiers.add(specifier);
-      }
+      if (!ANSWER_MODULE.test(specifier)) continue;
+      const next = step(file, specifier);
+      if (next.kind === "leaf" || next.kind === "forbidden") continue;
+      entries.add(
+        next.kind === "file"
+          ? relative(ROOT, next.path)
+          : `${relative(ROOT, file)} → ${specifier}`,
+      );
     }
   }
-  return [...specifiers].sort();
+  return [...entries].sort();
 }
 
-describe("the answer modules the apps import reach no Node module", () => {
-  const answers = answerModulesTheAppsImport();
+const ADMIN = join(APPS, "admin");
+const ROUTE_ANSWER = join(ADMIN, "features/mission-control/route-answer.ts");
+
+describe("the import guard follows every way a module is loaded at run time", () => {
+  it.each([
+    ["a static import", `import { a } from "node:fs";`, ["node:fs"]],
+    ["a side-effect import", `import "server-only";`, ["server-only"]],
+    ["a re-export", `export { a } from "node:fs";`, ["node:fs"]],
+    ["a dynamic import", `await import("node:fs");`, ["node:fs"]],
+    [
+      "a dynamic import inside a function",
+      `export function load() { return import("./x"); }`,
+      ["./x"],
+    ],
+    ["a require", `const fs = require("node:fs");`, ["node:fs"]],
+    [
+      "an import-equals require",
+      `import fs = require("node:fs");`,
+      ["node:fs"],
+    ],
+    ["a dynamic import of no literal", `await import(name);`, [NOT_A_LITERAL]],
+    ["a require of no literal", `require(name);`, [NOT_A_LITERAL]],
+  ])("follows %s", (_, text, expected) => {
+    expect(specifiersIn("module.ts", text)).toEqual(expected);
+  });
+
+  it.each([
+    ["a type-only import", `import type { A } from "node:fs";`],
+    ["a type-only re-export", `export type { A } from "node:fs";`],
+    ["an import type", `type Fs = typeof import("node:fs");`],
+  ])("leaves %s, which is erased", (_, text) => {
+    expect(specifiersIn("module.ts", text)).toEqual([]);
+  });
+
+  it("reports a specifier that is not a literal as unresolved", () => {
+    expect(step(ROUTE_ANSWER, NOT_A_LITERAL)).toEqual({ kind: "unresolved" });
+  });
+
+  it("follows the app's own @/ alias to its file", () => {
+    expect(
+      step(
+        join(ADMIN, "app/page.tsx"),
+        "@/features/mission-control/route-answer",
+      ),
+    ).toEqual({ kind: "file", path: ROUTE_ANSWER });
+  });
+
+  it("finds an answer module an app file names by relative path", () => {
+    expect(
+      answerEntries([
+        join(ADMIN, "features/mission-control/use-reread-after-unknown.ts"),
+      ]),
+    ).toEqual([relative(ROOT, ROUTE_ANSWER)]);
+  });
+});
+
+describe("the answer modules the apps import, by package, by the app's @/ alias or by relative path, through a static import, re-export, dynamic import or require, reach no Node module through any of those", () => {
+  const answers = answerEntries(sourceFiles(APPS));
 
   it("finds the answer modules the screens read through", () => {
-    expect(answers).toContain("@asym/api/eve/launch-readiness/answer");
-    expect(answers).toContain("@asym/api/admin/payment-accounts/answer");
-    expect(answers).toContain("@asym/api/email/resend-answers");
-    expect(answers).toContain("@asym/api/pdf-templates/answers");
-    expect(answers).toContain("@asym/api/admin/contributions/answers");
     expect(answers).toContain(
-      "@asym/api/admin/contribution-operations/answers",
+      "packages/api/src/eve/launch-readiness/answer.ts",
+    );
+    expect(answers).toContain(
+      "packages/api/src/admin/payment-accounts/answer.ts",
+    );
+    expect(answers).toContain("packages/api/src/email/resend-answers.ts");
+    expect(answers).toContain(relative(ROOT, ROUTE_ANSWER));
+    expect(answers).toContain("packages/api/src/pdf-templates/answers.ts");
+    expect(answers).toContain(
+      "packages/api/src/admin/contributions/answers.ts",
+    );
+    expect(answers).toContain(
+      "packages/api/src/admin/contribution-operations/answers.ts",
     );
   });
 
   it.each(answers)(
-    "%s reaches neither a node: module nor server-only through a runtime import",
-    (specifier) => {
-      const entry = resolveWorkspace(specifier);
-      const path = entry ? resolveFile(entry) : null;
-      expect(path, `${specifier} resolves to a file`).not.toBeNull();
-      expect(forbiddenReaches(path!)).toEqual([]);
+    "%s resolves and reaches neither a node: module nor server-only",
+    (entry) => {
+      const path = join(ROOT, entry);
+      expect(existsSync(path), `${entry} resolves to a file`).toBe(true);
+      expect(forbiddenReaches(path)).toEqual([]);
     },
   );
 });

@@ -32,6 +32,7 @@ vi.mock("sonner", () => ({
 }));
 
 import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/settings/payments/page-client";
+import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const UNREAD =
   "Payment accounts couldn’t be read. Reload the page to try again.";
@@ -80,7 +81,10 @@ beforeEach(() => {
     }),
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  forgetUnconfirmedWrites();
+});
 
 async function startOnboarding() {
   await screen.findByText("GiveHope Organization");
@@ -132,10 +136,12 @@ const onboardingIntent = {
   replayed: false,
 };
 
+const V2_ACCOUNT_LINK = "https://accounts.stripe.com/r/acct_test123#alu_test";
+
 const onboarding = (overrides: Record<string, unknown> = {}) => ({
   intent: onboardingIntent,
   providerAccountId: "acct_test123",
-  onboardingUrl: "https://connect.stripe.com/setup/test-link",
+  onboardingUrl: V2_ACCOUNT_LINK,
   expiresAt: "2026-12-05T00:15:00.000Z",
   requestId: "request-2",
   ...overrides,
@@ -200,6 +206,29 @@ describe("a payment account write whose outcome is unknown is never offered agai
       async () =>
         json(
           onboarding({ onboardingUrl: "http://connect.stripe.com/setup/x" }),
+        ),
+    ],
+    [
+      "an onboarding address on a host that is not Stripe's account-link host",
+      async () =>
+        json(onboarding({ onboardingUrl: "https://evil.example/setup/x" })),
+    ],
+    [
+      "an onboarding address on a host that only begins like Stripe's",
+      async () =>
+        json(
+          onboarding({
+            onboardingUrl: "https://connect.stripe.com.evil.example/setup/x",
+          }),
+        ),
+    ],
+    [
+      "an onboarding address that names Stripe's host only as its user",
+      async () =>
+        json(
+          onboarding({
+            onboardingUrl: "https://connect.stripe.com@evil.example/setup/x",
+          }),
         ),
     ],
     [
@@ -283,19 +312,23 @@ describe("a payment account write whose outcome is unknown is never offered agai
     ).toBe(false);
   });
 
-  it("navigates to the https address of an onboarding answer as the route sends it", async () => {
-    mocks.ownApiFetch
-      .mockResolvedValueOnce(json(accounts([entity])))
-      .mockResolvedValueOnce(json(onboarding(), 201));
-    render(<PaymentAccountsPage />);
-    await startOnboarding();
+  it.each([
+    ["v2, which the route calls", V2_ACCOUNT_LINK],
+    ["v1", "https://connect.stripe.com/setup/c/acct_test123/test-link"],
+  ])(
+    "navigates to an account link on the host Stripe documents for %s, as the route sends it",
+    async (_, onboardingUrl) => {
+      mocks.ownApiFetch
+        .mockResolvedValueOnce(json(accounts([entity])))
+        .mockResolvedValueOnce(json(onboarding({ onboardingUrl }), 201));
+      render(<PaymentAccountsPage />);
+      await startOnboarding();
 
-    await waitFor(() =>
-      expect(mocks.loadDocument).toHaveBeenCalledWith(
-        "https://connect.stripe.com/setup/test-link",
-      ),
-    );
-  });
+      await waitFor(() =>
+        expect(mocks.loadDocument).toHaveBeenCalledWith(onboardingUrl),
+      );
+    },
+  );
 
   const taxIdUnknown: Array<[string, Answer]> = [
     ["an answer cut off", async () => cutOff('{"result":')],
@@ -380,6 +413,141 @@ describe("a payment account write whose outcome is unknown is never offered agai
       "Tax identifier saved",
       expect.anything(),
     );
+    expect(
+      unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+    ).toBe(false);
+  });
+
+  const canada = {
+    ...entity,
+    id: "00000000-0000-0000-0000-000000000020",
+    name: "GiveHope Canada",
+    legal_name: "GiveHope Canada",
+    country_code: "CA",
+    currency: "cad",
+  };
+
+  it("keeps the first entity's onboarding unavailable while its request is in flight, whatever happens to a second entity's (note 8)", async () => {
+    const first = heldRead();
+    const second = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([entity, canada])))
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Canada");
+    const reasons = screen.getAllByLabelText("Audit reason");
+    fireEvent.change(reasons[0]!, { target: { value: "Connect the US" } });
+    fireEvent.change(reasons[1]!, { target: { value: "Connect Canada" } });
+    const starts = screen.getAllByRole("button", {
+      name: /start stripe onboarding/i,
+    });
+    fireEvent.click(starts[0]!);
+    fireEvent.click(starts[1]!);
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+
+    second.answer(json({ error: "Enter a reason." }, 400));
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Unable to start Stripe onboarding",
+        { description: "Enter a reason." },
+      ),
+    );
+    expect(unavailable(starts[0]!)).toBe(true);
+    expect(unavailable(starts[1]!)).toBe(false);
+  });
+
+  it("keeps the first entity's tax ID save unavailable while its request is in flight, whatever happens to a second entity's (note 8)", async () => {
+    const first = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([entity, canada])))
+      .mockImplementationOnce(() => first.promise)
+      .mockResolvedValueOnce(json({ error: "Enter a valid tax ID." }, 400));
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Canada");
+    const taxIds = screen.getAllByLabelText("Tax identifier");
+    const reasons = screen.getAllByLabelText("Tax ID audit reason");
+    const saves = screen.getAllByRole("button", { name: "Save tax ID" });
+    for (const index of [0, 1]) {
+      fireEvent.change(taxIds[index]!, { target: { value: "98-7654321" } });
+      fireEvent.change(reasons[index]!, {
+        target: { value: "Recorded the determination letter" },
+      });
+    }
+    fireEvent.click(saves[0]!);
+    fireEvent.click(saves[1]!);
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "Unable to save tax identifier",
+        { description: "Enter a valid tax ID." },
+      ),
+    );
+    expect(unavailable(saves[0]!)).toBe(true);
+    expect(unavailable(saves[1]!)).toBe(false);
+  });
+
+  it("shows each entity's stored tax identifier once one read newer than both unconfirmed saves releases them (note 11)", async () => {
+    const firstRead = heldRead();
+    const secondRead = heldRead();
+    const stored = accounts([
+      { ...entity, tax_id: "11-1111111" },
+      { ...canada, tax_id: "22-2222222" },
+    ]);
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(stored))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockImplementationOnce(() => firstRead.promise)
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockImplementationOnce(() => secondRead.promise);
+    render(<PaymentAccountsPage />);
+    await screen.findByText("GiveHope Canada");
+    const taxIds = screen.getAllByLabelText(
+      "Tax identifier",
+    ) as HTMLInputElement[];
+    const reasons = screen.getAllByLabelText("Tax ID audit reason");
+    const saves = screen.getAllByRole("button", { name: "Save tax ID" });
+
+    fireEvent.change(taxIds[0]!, { target: { value: "98-0000001" } });
+    fireEvent.change(reasons[0]!, { target: { value: "Letter for the US" } });
+    fireEvent.click(saves[0]!);
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    fireEvent.change(taxIds[1]!, { target: { value: "98-0000002" } });
+    fireEvent.change(reasons[1]!, { target: { value: "Letter for Canada" } });
+    fireEvent.click(saves[1]!);
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(5));
+
+    secondRead.answer(json(stored));
+
+    await waitFor(() => expect(taxIds[0]!.value).toBe("11-1111111"));
+    expect(taxIds[1]!.value).toBe("22-2222222");
+    await waitFor(() => expect(unavailable(saves[0]!)).toBe(false));
+    expect(unavailable(saves[1]!)).toBe(false);
+  });
+
+  it("keeps saying a save is unconfirmed when the read after it fails, and offers to read again there (notes 5 and 18)", async () => {
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503))
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "98-7654321" }])),
+      );
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+
+    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText("Tax identifier") as HTMLInputElement).value,
+      ).toBe("98-7654321"),
+    );
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
     expect(
       unavailable(screen.getByRole("button", { name: "Save tax ID" })),
     ).toBe(false);

@@ -55,6 +55,10 @@ import {
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type LaunchReadinessResponse = EveLaunchReadinessAnswer;
@@ -120,10 +124,12 @@ function LaunchReadinessStatusGrid({
   isLoading,
   manifest,
   runtimeTarget,
+  unconfirmed,
 }: {
   isLoading: boolean;
   manifest: LaunchManifest | undefined;
   runtimeTarget: LaunchReadinessResponse["runtimeTarget"];
+  unconfirmed: boolean;
 }) {
   if (isLoading) {
     return <Skeleton className="h-44" />;
@@ -141,9 +147,17 @@ function LaunchReadinessStatusGrid({
         <p className="text-xs text-muted-foreground">Latest manifest</p>
         <Badge
           className="mt-2"
-          variant={manifest ? launchStatusVariant(manifest.status) : "outline"}
+          variant={
+            manifest && !unconfirmed
+              ? launchStatusVariant(manifest.status)
+              : "outline"
+          }
         >
-          {manifest ? formatLaunchStatus(manifest.status) : "None"}
+          {unconfirmed
+            ? NOT_CONFIRMED
+            : manifest
+              ? formatLaunchStatus(manifest.status)
+              : "None"}
         </Badge>
       </div>
     </div>
@@ -387,6 +401,7 @@ function LaunchReleaseControlsSection({
   manifest,
   onMutate,
   runtimeTarget,
+  unconfirmed,
 }: {
   canActivate: boolean;
   explanation: string;
@@ -395,6 +410,7 @@ function LaunchReleaseControlsSection({
   manifest: LaunchManifest | undefined;
   onMutate: (body: Record<string, unknown>) => void;
   runtimeTarget: LaunchReadinessResponse["runtimeTarget"];
+  unconfirmed: boolean;
 }) {
   const activateUnavailable =
     isPending ||
@@ -423,6 +439,12 @@ function LaunchReleaseControlsSection({
         Activation needs approved evidence that matches this deployment.
         Emergency off stops Eve at once.
       </p>
+      {unconfirmed ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Whether Eve’s release is on is not confirmed until what is stored has
+          been read.
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         <AlertDialog>
           <AlertDialogTrigger
@@ -465,7 +487,7 @@ function LaunchReleaseControlsSection({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        {governance?.releaseEnabled ? (
+        {governance?.releaseEnabled && !unconfirmed ? (
           <Button
             size="sm"
             variant="outline"
@@ -499,7 +521,7 @@ function LaunchReleaseControlsSection({
         >
           Emergency off
         </Button>
-        {governance?.emergencyOff ? (
+        {governance?.emergencyOff && !unconfirmed ? (
           <Button
             size="sm"
             variant="outline"
@@ -622,6 +644,7 @@ export function EveLaunchReadinessPanel() {
     },
   });
   const busy = mutation.isPending || reread.unavailable;
+  const refused = reread.settledError(mutation.error);
   const governance = query.data?.governance;
   const manifest = query.data?.manifests[0];
   const launch = query.data?.latestLaunch;
@@ -681,10 +704,16 @@ export function EveLaunchReadinessPanel() {
             Updating launch readiness…
           </p>
         ) : null}
-        {query.isError || mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title="Launch change not confirmed"
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {query.error || refused ? (
           <Alert variant="destructive">
             <AlertDescription>
-              {query.error?.message ?? mutation.error?.message}
+              {query.error?.message ?? refused?.message}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -692,6 +721,7 @@ export function EveLaunchReadinessPanel() {
           isLoading={query.isLoading}
           manifest={manifest}
           runtimeTarget={query.data?.runtimeTarget}
+          unconfirmed={reread.unavailable}
         />
 
         <LaunchManifestImportSection
@@ -742,9 +772,10 @@ export function EveLaunchReadinessPanel() {
           manifest={manifest}
           onMutate={(body) => mutation.mutate(body)}
           runtimeTarget={query.data?.runtimeTarget}
+          unconfirmed={reread.unavailable}
         />
 
-        {launch?.status === "active" ? (
+        {launch?.status === "active" && !reread.unavailable ? (
           <LaunchCanarySection
             explanation={explanation}
             formatDateTime={formatDateTime}
