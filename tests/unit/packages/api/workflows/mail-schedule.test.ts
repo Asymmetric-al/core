@@ -513,25 +513,39 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
     const projected: Record<string, [string, unknown[]][]> = {
       email_send_logs: [
+        ["select", ["id,status,idempotency_key,metadata"]],
         ["eq", ["purpose", "receipt"]],
         ["eq", ["staged_gift_id", GIFT]],
         ["eq", ["source_kind", "staged_gift"]],
         ["eq", ["source_id", GIFT]],
         ["eq", ["idempotency_key", KEY]],
+        ["order", ["requested_at", { ascending: false }]],
+        ["order", ["id", { ascending: false }]],
+        ["limit", [1]],
+        ["maybeSingle", []],
       ],
       posted_gifts: [
+        ["select", ["id"]],
         ["eq", ["donation_id", "d"]],
         ["eq", ["staged_gift_id", GIFT]],
+        ["maybeSingle", []],
       ],
       gift_receipt_facts: [
+        [
+          "select",
+          ["id, donor_id, receipt_number, facts_version, lines_snapshot"],
+        ],
         ["eq", ["posted_gift_id", "posted"]],
         ["order", ["facts_version", { ascending: false }]],
         ["limit", [1]],
+        ["maybeSingle", []],
       ],
       gift_receipt_files: [
+        ["select", ["id, status, storage_key, sha256, byte_size"]],
         ["eq", ["facts_id", "facts"]],
         ["order", ["template_version", { ascending: false }]],
         ["limit", [1]],
+        ["maybeSingle", []],
       ],
       funds: [
         ["select", ["id, missionary_id"]],
@@ -552,9 +566,12 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     for (const [table, predicates] of Object.entries(projected)) {
       const reads = client.reads.filter((r) => r.table === table);
       expect(reads).toHaveLength(1);
-      expect(reads[0]!.calls).toEqual(
-        expect.arrayContaining([["eq", ["tenant_id", TENANT]], ...predicates]),
-      );
+      const [select, ...filters] = predicates;
+      expect(reads[0]!.calls).toEqual([
+        select,
+        ["eq", ["tenant_id", TENANT]],
+        ...filters,
+      ]);
     }
     expect(client.objectReads).toEqual([
       ["info", "gift-files", FILE_KEY],
