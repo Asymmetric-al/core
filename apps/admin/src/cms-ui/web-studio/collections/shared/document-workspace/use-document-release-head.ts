@@ -34,6 +34,7 @@ export type DocumentReleaseHeadPayload = {
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
+  siteHost: string | null;
   head: DocumentReleaseHead | null;
   siteNavigations: SiteNavigationSummary[];
 };
@@ -105,6 +106,10 @@ function parsePayload(raw: unknown): DocumentReleaseHeadPayload | null {
     orgDefaultReach: parseReach(raw.orgDefaultReach),
     latestVersionId:
       typeof raw.latestVersionId === "string" ? raw.latestVersionId : null,
+    siteHost:
+      typeof raw.siteHost === "string" && raw.siteHost !== ""
+        ? raw.siteHost
+        : null,
     head: parseHead(raw.head),
     siteNavigations,
   };
@@ -228,10 +233,11 @@ export function useDocumentReleaseHead(
       : targetKey && confirmed?.key === targetKey
         ? confirmed.data
         : null;
-  const confirmedHead =
+  const confirmedData =
     targetKey && query.isSuccess && !query.isFetching && query.data
-      ? query.data.head
+      ? query.data
       : null;
+  const confirmedHead = confirmedData ? confirmedData.head : null;
   const status: DocumentReleaseHeadStatus = !targetKey
     ? "idle"
     : query.isError
@@ -248,6 +254,7 @@ export function useDocumentReleaseHead(
     locale: locale || "en",
     data: activeData,
     confirmedHead,
+    confirmedSiteHost: confirmedData ? confirmedData.siteHost : null,
     status,
     refetch: query.refetch,
   };
