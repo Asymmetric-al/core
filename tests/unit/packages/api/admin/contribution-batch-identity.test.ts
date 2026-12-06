@@ -167,3 +167,32 @@ describe("contribution batch identity", () => {
     ).resolves.toBeNull();
   });
 });
+it("rejects a replay whose posted refund amount or confirmed reason changes", async () => {
+  const record = { id: SEEDED_GIFT, payload: { amount: 3500 } };
+  const base = {
+    supabaseAdmin: batchesTable([
+      storedBatch({
+        operation: "refund",
+        reason: "Verified gift",
+        selection_snapshot: { records: [record] },
+      }),
+    ]),
+    tenantId: TENANT,
+    batchId: BATCH_ID,
+    actorProfileId: ACTOR,
+    actionType: "refund",
+    recordIds: [SEEDED_GIFT],
+    records: [record],
+    reason: "Verified gift",
+  };
+  expect(await replayContributionBatch(base)).not.toBeNull();
+  await expect(
+    replayContributionBatch({
+      ...base,
+      records: [{ ...record, payload: { amount: 3501 } }],
+    }),
+  ).rejects.toThrow(/different batch/);
+  await expect(
+    replayContributionBatch({ ...base, reason: "Another reason" }),
+  ).rejects.toThrow(/different batch/);
+});
