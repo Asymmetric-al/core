@@ -296,22 +296,22 @@ TypeScript checking stays on with no build-time switch to bypass it.
 
 ## Directory Structure
 
-| Path                                          | Purpose                                                                                                         |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `apps/admin`, `apps/donor`, `apps/missionary` | Separate app entrypoints, routing, composition and deployment configuration                                     |
-| `packages/api`                                | Shared business commands, domain authorization, data access and provider boundaries                             |
-| `packages/auth`                               | Session/authentication helpers and shared auth middleware                                                       |
-| `packages/database`                           | Supabase access utilities, approved collections, query keys and hooks                                           |
-| `packages/ui`                                 | Shared UI components and the exact base-maia/Base UI design system                                              |
-| `packages/env`                                | Typed environment configuration and environment-target helpers                                                  |
-| `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                 |
-| `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                              |
-| `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency) |
-| `packages/config`                             | Shared configuration                                                                                            |
-| `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                              |
-| `supabase/migrations`                         | Forward database schema changes                                                                                 |
-| `openspec/specs`, `openspec/changes`          | Durable contracts and active implementation or reconciliation work                                              |
-| `docs/prds/sitestacker-parity`                | Adopted product planning, scoped owner amendments, acceptance and historical evidence                           |
+| Path                                          | Purpose                                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `apps/admin`, `apps/donor`, `apps/missionary` | Separate app entrypoints, routing, composition and deployment configuration                                            |
+| `packages/api`                                | Shared business commands, domain authorization, data access and provider boundaries                                    |
+| `packages/auth`                               | Session/authentication helpers and shared auth middleware                                                              |
+| `packages/database`                           | Server Supabase clients, the own-API fetch wrapper, and the hooks and route-backed collections page code reads through |
+| `packages/ui`                                 | Shared UI components and the exact base-maia/Base UI design system                                                     |
+| `packages/env`                                | Typed environment configuration and environment-target helpers                                                         |
+| `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                        |
+| `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                                     |
+| `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency)        |
+| `packages/config`                             | Shared configuration                                                                                                   |
+| `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                                     |
+| `supabase/migrations`                         | Forward database schema changes                                                                                        |
+| `openspec/specs`, `openspec/changes`          | Durable contracts and active implementation or reconciliation work                                                     |
+| `docs/prds/sitestacker-parity`                | Adopted product planning, scoped owner amendments, acceptance and historical evidence                                  |
 
 Use the actual package manifests for package names, scripts and dependency
 versions. `bun.lock` records resolved dependencies; a copied version table
@@ -324,10 +324,13 @@ Business database logic and sensitive or multi-table effects belong in
 `packages/api`; app route handlers stay thin. Do not duplicate commands across
 Mission Control, donor, missionary or GraphQL surfaces.
 
-Browser data access follows the approved `packages/database` collection/hook
-boundary. A convenient component-level client is not permission to add direct
-database access. Read the [data-access boundary](./data-access-boundary.md) and
-nearest scoped `AGENTS.md` before modifying a module.
+Page code reaches data only through its own app's API, by the
+`packages/database` hooks and route-backed collections over `ownApiFetch`. No
+product module makes a browser database client; the one exception is Storage
+on the project's own host, by path: a public object, or an upload to a signed
+address the app's own route issued. Read the
+[data-access boundary](./data-access-boundary.md) and nearest scoped
+`AGENTS.md` before modifying a module.
 
 Asym Postgres owns CRM truth. Native notes and relationships are implemented in
 `packages/api/src/admin/crm/notes` and `relationships`; the Twenty runtime was
