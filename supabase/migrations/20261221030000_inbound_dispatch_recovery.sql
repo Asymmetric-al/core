@@ -1,14 +1,14 @@
--- Expand before deploying the application. The previous build keeps calling its
--- store and ledger commands; its successful ledger inserts also populate this link.
--- Requests that predate this migration keep their existing keys. The earlier build
--- relies on webhook retries for missing requests and the stable Inngest event ID for
--- deduplication; deploy the claim-aware handlers before the new recovery worker.
+-- Apply this migration first, then deploy apps/admin once. Its Resend webhook,
+-- reconnect route and Inngest worker ship together. The previous build's ledger
+-- inserts populate the link during rollout and existing requests keep their keys.
+-- Each inbox row retains its first request. A transaction removing mail and its
+-- requests together checks this link at commit.
 -- A stored row with no organization is not an accepted handoff. A failed or
 -- dead-lettered request remains the ledger scan's responsibility.
 -- Release: a 5s lock wait or 30s statement timeout rolls back the file. Dispatch
 -- Release anew on production after contention subsides. As owner verify:
 -- SELECT pg_catalog.to_regclass('public.email_inbound_missing_dispatch') IS NOT NULL;
--- Down: deploy the previous recovery scan first. In one transaction as postgres,
+-- Down: redeploy the previous apps/admin application first. In one transaction as postgres,
 -- drop the workflow_inbound_dispatch_link trigger on public.workflow_dispatch_requests,
 -- private.link_inbound_dispatch_request() and public.email_inbound_messages.initial_dispatch_request_id.
 -- Its indexes disappear with the column. Messages and ledger requests stay recorded.
