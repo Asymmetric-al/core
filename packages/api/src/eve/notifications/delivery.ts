@@ -21,12 +21,11 @@ import {
   renderEveDiscordNotification,
   renderEveEmailNotification,
 } from "./envelope";
-import { createEveNotificationChannelDefaults } from "./registry";
 import {
   completeEveNotificationAttempt,
-  createEveNotificationRecord,
   deferEveNotificationAttempt,
-  ensureEveNotificationChannelConfigs,
+  enqueueEveNotificationRecord,
+  ensureEveNotificationChannelsForFinding,
   listEveNotificationRecipients,
   loadEveNotificationChannels,
 } from "./store";
@@ -182,12 +181,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
   if (!governance) throw new Error("Eve governance state is unavailable.");
-  await ensureEveNotificationChannelConfigs({
-    configs: createEveNotificationChannelDefaults({
-      policyVersion: governance.stateVersion,
-      tenantId: input.request.finding.tenantId,
-    }),
+  await ensureEveNotificationChannelsForFinding({
+    findingId: input.request.finding.id,
     supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.request.finding.tenantId,
   });
   const [channels, recipients] = await Promise.all([
     loadEveNotificationChannels({
@@ -199,10 +196,14 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
       tenantId: input.request.finding.tenantId,
     }),
   ]);
+  const preparedAt = new Date().toISOString();
   const envelope = prepareEveNotificationEnvelope({
     finding: input.request.finding,
-    now: new Date().toISOString(),
+    now: preparedAt,
   });
+  const deliverySeconds = Math.round(
+    (Date.parse(envelope.expiresAt) - Date.parse(preparedAt)) / 1_000,
+  );
   const identity = notificationIdentity({
     sourceTrigger: input.request.sourceTrigger,
     tenantId: input.request.finding.tenantId,
@@ -252,11 +253,13 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
         destinationClass: destination.destinationClass,
         envelope,
       });
-      const saved = await createEveNotificationRecord({
+      const saved = await enqueueEveNotificationRecord({
         channel: channel.channel,
         dedupeKey,
+        deliverySeconds,
         destinationClass: destination.destinationClass,
         envelope,
+        findingId: input.request.finding.id,
         idempotencyKey: `eve-notification/${dedupeKey}`,
         recipientProfileId: destination.recipientProfileId,
         supabaseAdmin: input.supabaseAdmin,
@@ -274,7 +277,7 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
           redactionVersion: envelope.redactionVersion,
         },
         identity,
-        recordId: saved.record.id,
+        recordId: saved.notificationId,
         result: saved.created ? "succeeded" : "skipped",
         supabaseAdmin: input.supabaseAdmin,
       });
@@ -537,7 +540,8 @@ export async function deliverEveNotificationRecord(input: {
   const clock = input.dependencies?.now ?? (() => new Date());
   if (
     input.record.channel === "discord" &&
-    input.record.tenantId !== process.env.EVE_GITHUB_TENANT_ID?.trim()
+    input.record.tenantId.toLowerCase() !==
+      process.env.EVE_GITHUB_TENANT_ID?.trim().toLowerCase()
   ) {
     await completeEveNotificationAttempt({
       errorCode: "discord_channel_of_another_organization",
@@ -622,6 +626,19 @@ export async function deliverEveNotificationRecord(input: {
   const policy = await input.consultPolicy(
     `eve_notification:${input.record.id}:${input.record.attemptCount + 1}`,
   );
+  if (
+    policy.reason === "budget_exhausted" &&
+    typeof policy.retryAfterSeconds === "number" &&
+    Number.isFinite(policy.retryAfterSeconds)
+  ) {
+    await deferEveNotificationAttempt({
+      delaySeconds: boundedDelaySeconds(policy.retryAfterSeconds),
+      providerResponseClass: "budget_exhausted",
+      record: input.record,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    return;
+  }
   if (policy.decision !== "allow") {
     await completeEveNotificationAttempt({
       errorCode: policy.reason,

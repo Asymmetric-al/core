@@ -1,14 +1,17 @@
-import { acquireWorkClaim, releaseWorkClaim } from "./claims";
 import {
   dispatchWorkflowEvent,
   type WorkflowDispatchInput,
   type WorkflowDispatchResult,
 } from "./dispatch";
 import {
-  dispatchLedgerRequest,
+  dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "./ledger";
+import {
+  dispatchInboundMessage,
+  findInboundMessagesWithoutDispatch,
+} from "../email/inbound-delivery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -111,37 +114,42 @@ export async function runDispatchRecoveryScan(
       continue;
     }
 
-    const request = mapWorkflowDispatchRequestRow(row);
-
-    const claim = await acquireWorkClaim(deps.client, {
-      tenantId: request.tenantId,
-      subject: request.subject,
-      claimedBy: RECOVERY_CLAIMED_BY,
-    });
-
-    if (!claim.acquired || !claim.claimId) {
-      summary.skippedClaimed += 1;
-      continue;
-    }
-
     try {
-      const result = await dispatchLedgerRequest(
-        { client: deps.client, dispatcher },
-        request,
-      );
+      const request = mapWorkflowDispatchRequestRow(row);
 
-      if (result.outcome === "dispatched") {
-        summary.dispatched += 1;
-      } else {
-        summary.failed += 1;
-      }
-    } finally {
-      await releaseWorkClaim(deps.client, {
-        tenantId: request.tenantId,
-        claimId: claim.claimId,
+      const result = await dispatchWithWorkClaim(
+        deps,
+        request,
+        RECOVERY_CLAIMED_BY,
+      );
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+      console.error("[workflows] recovery_request_failed", {
+        requestId: row.id,
       });
     }
   }
 
+  const missing = await findInboundMessagesWithoutDispatch(deps.client, limit);
+  summary.scanned += missing.length;
+  for (const row of missing) {
+    try {
+      const result = await dispatchInboundMessage(
+        deps.client,
+        row.tenant_id,
+        row.id,
+        row.resend_email_id,
+        dispatcher,
+      );
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+    }
+  }
   return summary;
 }
