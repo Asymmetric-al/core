@@ -194,8 +194,10 @@ test("the home page lists the organization's own funds checkout takes a gift to,
   await expect(
     page.getByRole("heading", { name: WORDS.homeHeadline }),
   ).toBeVisible();
-  const list = page.getByRole("region", { name: "Support our ministry" });
-  await expect(list).toHaveAttribute("id", "support-our-ministry");
+  const list = page
+    .locator("#support-our-ministry")
+    .getByRole("region", { name: "Support our ministry" });
+  await expect(list).toBeVisible();
   await expect(
     list.getByRole("heading", { name: FRAME_WORDS.orgFund }),
   ).toBeVisible();
@@ -208,6 +210,21 @@ test("the home page lists the organization's own funds checkout takes a gift to,
     list.getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
   ).toBeVisible();
   await expect(page.locator("h1")).toHaveCount(1);
+});
+
+test("a link to the home page's Support our ministry lands on the list, though the list streams in after the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 });
+  expect((await page.goto(at("/#support-our-ministry")))?.status()).toBe(200);
+  const list = page
+    .locator("#support-our-ministry")
+    .getByRole("region", { name: "Support our ministry" });
+  await expect(
+    list.getByRole("heading", { name: FRAME_WORDS.orgFund }),
+  ).toBeVisible();
+  await expect(list).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 });
 
 test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({

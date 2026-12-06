@@ -55,6 +55,7 @@ vi.mock("@asym/api/cms/public", () => ({
 
 vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   acceptedGivingTargets: async () => new Set(),
+  givableOrganizationFunds: async () => [],
 }));
 
 vi.mock("@asym/api/donate/public-organization-funds", () => ({
@@ -407,6 +408,47 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
         .map((element) => element.props),
     ).toEqual([{ host: HOST }]);
     expect(boundaryOf(all, kinds.SupportOurMinistry)).toHaveLength(1);
+  });
+
+  it("a link to /#support-our-ministry lands at once: the home page draws that anchor around the list's boundary, not inside it, with no placeholder, and no other page draws one", async () => {
+    const kinds = await parts();
+    const home = await tree(undefined);
+    const anchors = home.filter(
+      (element) => element.props.id === "support-our-ministry",
+    );
+    expect(anchors).toHaveLength(1);
+    const inside = elements(anchors[0]!.props.children);
+    const boundaries = boundaryOf(home, kinds.SupportOurMinistry);
+    expect(boundaries).toHaveLength(1);
+    expect(inside).toContain(boundaries[0]);
+    expect(boundaries[0]!.props.fallback).toBeNull();
+    expect(
+      (await tree(["about-us"])).some(
+        (element) => element.props.id === "support-our-ministry",
+      ),
+    ).toBe(false);
+  });
+
+  it("what streams in late comes after everything the page draws, so its arrival moves nothing above it: a frame is the article's last part, the list the page's last", async () => {
+    const page = await loadPage();
+    const parts = (node: unknown): Element[] =>
+      [(node as Element).props.children]
+        .flat()
+        .filter(
+          (child): child is Element =>
+            child !== null && typeof child === "object" && "props" in child,
+        );
+    state.page = { ...ABOUT, family: "missionary" };
+    const article = parts(await page.default(propsFor(["about-us"]))).find(
+      (element) => element.type === "article",
+    );
+    const lastOfArticle = parts(article).at(-1);
+    expect(lastOfArticle?.type).toBe(Suspense);
+    expect(lastOfArticle?.props.fallback).toBeNull();
+    state.page = ABOUT;
+    expect(
+      parts(await page.default(propsFor(undefined))).at(-1)?.props.id,
+    ).toBe("support-our-ministry");
   });
 
   it("draws one heading of the first rank, the page's title: the frames and the list draw none of their own", async () => {
