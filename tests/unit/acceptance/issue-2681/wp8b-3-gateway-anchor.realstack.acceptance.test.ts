@@ -275,8 +275,15 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.rows).toEqual([
         { stamp: expect.any(String), uses_database_time: true },
       ]);
+      const aged = await db.query(
+        "UPDATE private.mail_test_requests SET created_at=created_at-interval '1 day' WHERE id=$1 RETURNING created_at::text AS stamp",
+        [nonce],
+      );
+      expect(aged.rowCount).toBe(1);
       expect(await prepare()).toEqual({ id: nonce });
-      expect((await created()).rows).toEqual(first.rows);
+      expect((await created()).rows).toEqual([
+        { stamp: aged.rows[0].stamp, uses_database_time: false },
+      ]);
       const {
         rows: [column],
       } = await db.query(
