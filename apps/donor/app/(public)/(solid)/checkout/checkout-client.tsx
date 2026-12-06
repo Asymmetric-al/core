@@ -81,6 +81,7 @@ export type CheckoutPageClientProps = {
   accountLinks: boolean;
   turnstileSiteKey: string;
   signedInEmail?: string | null;
+  signedInUserId?: string | null;
   sessionUnavailable?: boolean;
 };
 
@@ -263,29 +264,42 @@ async function retrieve(
   return heldOf(result.paymentIntent);
 }
 
-const ownerOf = (accountSurface: boolean, email: string | null) =>
-  accountSurface
-    ? email
-      ? `login:${email.trim().toLowerCase()}`
-      : null
-    : "guest";
+const ownerOf = (accountSurface: boolean, userId: string | null) =>
+  accountSurface ? (userId ? `user:${userId}` : null) : "guest";
+
+const OLD_OWNER_FORM = "login:";
+
+const oldOwnerOf = (accountSurface: boolean, email: string | null) =>
+  accountSurface && email
+    ? `${OLD_OWNER_FORM}${email.trim().toLowerCase()}`
+    : null;
 
 const giftScope = (owner: string | null, target: CheckoutTarget | null) =>
   owner && target ? `${owner}|${target.kind}:${target.id}` : null;
 
-const ownedBy = (held: StoredPayment, owner: string | null) =>
-  owner !== null && (held.owner ?? "guest") === owner;
+const ownedBy = (
+  held: StoredPayment,
+  owner: string | null,
+  oldOwner: string | null = null,
+) =>
+  owner !== null &&
+  ((held.owner ?? "guest") === owner ||
+    (oldOwner !== null && held.owner === oldOwner));
+
+const inOldForm = (held: StoredPayment) =>
+  held.owner?.startsWith(OLD_OWNER_FORM) === true;
 
 function holdsPaymentFor(
   target: CheckoutTarget | null,
   owner: string | null,
-  anyOwner = false,
+  oldOwner: string | null,
+  anyOwner: boolean,
 ): boolean {
   if (typeof window === "undefined") return false;
   const stored = rememberedPayment(safeStorage("session"));
   return Boolean(
     stored &&
-    (anyOwner || ownedBy(stored, owner)) &&
+    (anyOwner || ownedBy(stored, owner, oldOwner)) &&
     sameTarget(stored, target),
   );
 }
@@ -461,6 +475,7 @@ function GiveForm(props: {
   wayBack: WayBack;
   owner: string;
   scope: string | null;
+  oldScope: string | null;
   heldOutcome: Outcome | null;
   paymentUnknown: boolean;
   onFinal: (final: boolean) => void;
@@ -824,7 +839,7 @@ function GiveForm(props: {
         const completed = refusal.error === "gift_already_completed";
         const mayHavePayment =
           pageGifts.mayHavePayment(shared, key) ||
-          pageGifts.unknownPaymentFor(shared, props.scope);
+          pageGifts.unknownPaymentFor(shared, [props.scope, props.oldScope]);
         if (completed) void pageGifts.markKnown(shared, key);
         else if (refusal.error === "gift_closed")
           void forgetGiftKey(shared, key, tab);
@@ -1124,10 +1139,13 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       ? typedCents
       : null;
   const sessionUnread = accountSurface && props.sessionUnavailable === true;
-  const email = sessionUnread ? null : (props.signedInEmail ?? null);
+  const userId = sessionUnread ? null : (props.signedInUserId ?? null);
+  const email = userId ? (props.signedInEmail ?? null) : null;
   const signedOutOnCore = accountSurface && !email && !sessionUnread;
-  const owner = ownerOf(accountSurface, email);
+  const owner = ownerOf(accountSurface, userId);
+  const oldOwner = oldOwnerOf(accountSurface, email);
   const scope = giftScope(owner, link.target);
+  const oldScope = giftScope(oldOwner, link.target);
   const [answered, setAnswered] = useState<{
     owner: string | null;
     config: Config;
@@ -1144,7 +1162,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
   const [heldAtStart] = useState(() =>
-    holdsPaymentFor(link.target, owner, sessionUnread),
+    holdsPaymentFor(link.target, owner, oldOwner, sessionUnread),
   );
   const holdsPayment = useSyncExternalStore(
     subscribeNowhere,
@@ -1178,10 +1196,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     const tab = safeStorage("session");
     const stored = rememberedPayment(tab);
     if (!stored || sessionUnread) return;
-    if (!ownedBy(stored, owner)) {
-      forgetPayment(tab);
+    if (!ownedBy(stored, owner, oldOwner)) {
+      if (!inOldForm(stored)) forgetPayment(tab);
       return;
     }
+    if (owner && oldOwner && stored.owner === oldOwner)
+      rememberPayment(tab, { ...stored, owner });
     const target: CheckoutTarget | null =
       targetKind && targetValue ? { kind: targetKind, id: targetValue } : null;
     if (!sameTarget(stored, target)) return;
@@ -1212,7 +1232,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [targetKind, targetValue, owner, heldGate, sessionUnread]);
+  }, [targetKind, targetValue, owner, oldOwner, heldGate, sessionUnread]);
 
   useEffect(() => {
     if (!link.target || signedOutOnCore || sessionUnread) return;
@@ -1269,7 +1289,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     subscribeShared,
     () =>
       (unavailableNow || noAccountNow) && !heldReading
-        ? pageGifts.unknownPaymentFor(safeStorage("local"), scope, heldKey)
+        ? pageGifts.unknownPaymentFor(
+            safeStorage("local"),
+            [scope, oldScope],
+            heldKey,
+          )
         : false,
     () => false,
   );
@@ -1301,7 +1325,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     : null;
   const paymentUnknown = useSyncExternalStore(
     subscribeShared,
-    () => pageGifts.unknownPaymentFor(safeStorage("local"), scope),
+    () => pageGifts.unknownPaymentFor(safeStorage("local"), [scope, oldScope]),
     () => false,
   );
   const guestInstead: GuestInstead =
@@ -1558,6 +1582,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     wayBack={wayBack}
                     owner={owner ?? ""}
                     scope={scope}
+                    oldScope={oldScope}
                     heldOutcome={held}
                     paymentUnknown={paymentUnknown}
                     onFinal={setFormFinal}

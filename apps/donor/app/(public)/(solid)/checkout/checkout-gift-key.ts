@@ -546,16 +546,19 @@ export function createGiftBook(
 
   function unknownPaymentFor(
     shared: ListedStorage | null,
-    target: string | null,
+    target: string | null | ReadonlyArray<string | null>,
     except: string | null = null,
   ): boolean {
-    if (!target) return false;
+    const scopes = (typeof target === "string" ? [target] : (target ?? []))
+      .filter((scope): scope is string => Boolean(scope))
+      .flatMap((scope) => [scope, scope.slice(scope.lastIndexOf("|") + 1)]);
+    if (scopes.length === 0) return false;
     const listed = listKeys(shared);
     if (listed === null || listed.unreadable) return true;
-    const ownerless = target.slice(target.lastIndexOf("|") + 1);
     return listed.entries.some(
       ([, entry]) =>
-        (entry.target === target || entry.target === ownerless) &&
+        entry.target !== null &&
+        scopes.includes(entry.target) &&
         entry.key !== except &&
         entry.handedOut &&
         !entry.known,

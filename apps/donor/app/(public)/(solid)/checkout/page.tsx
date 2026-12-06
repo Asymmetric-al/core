@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 };
 
 type SessionRead =
-  | { state: "signed_in"; email: string }
+  | { state: "signed_in"; email: string; userId: string }
   | { state: "signed_out" }
   | { state: "unavailable" };
 
@@ -53,7 +53,8 @@ async function readSession(): Promise<SessionRead> {
       data: { user },
       error,
     } = await supabase.auth.getUser();
-    if (user?.email) return { state: "signed_in", email: user.email };
+    if (user?.email && user.id)
+      return { state: "signed_in", email: user.email, userId: user.id };
     return serviceFailed(error) ? { state: "unavailable" } : SIGNED_OUT;
   } catch {
     return { state: "unavailable" };
@@ -88,6 +89,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       accountLinks={coreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}
+      signedInUserId={session.state === "signed_in" ? session.userId : null}
       sessionUnavailable={session.state === "unavailable"}
     />
   );
