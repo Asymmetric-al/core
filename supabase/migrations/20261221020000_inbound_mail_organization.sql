@@ -14,7 +14,14 @@
 --   lower(s.inbound_domain_proven) IS DISTINCT FROM private.mail_inbound_domain(s.default_from_email));
 -- If the count is above zero, stop promotion, have the affected administrators reconnect
 -- with a key that can verify the sender domain, and rerun the query until it returns zero.
--- Down: deploy the earlier webhook, restore public.mail_inbound_store(jsonb)
+-- Recovery: if the release ledger entry is missing, verify the committed schema as owner.
+-- SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = 'public.email_inbound_messages'::regclass
+--   AND attname = 'received_via_connection' AND NOT attisdropped)
+--   AND pg_catalog.to_regprocedure('private.mail_inbound_domain(text)') IS NOT NULL
+--   AND NOT pg_catalog.has_table_privilege('service_role', 'public.email_inbound_messages', 'INSERT') AS installed;
+-- If installed, follow docs/ops/release-job.md to reconcile the ledger before retrying.
+-- Down: after draining recoveries, deploy the earlier webhook, connect route and inbound
+-- worker before restoring public.mail_inbound_store(jsonb)
 -- from 20261221010200 with CREATE OR REPLACE, then drop
 -- private.mail_inbound_domain(text) and the received_via_connection column on
 -- public.email_inbound_messages after draining recovery work. Owners and
@@ -76,7 +83,7 @@ BEGIN
         SELECT DISTINCT private.mail_inbound_domain(address) AS domain
           FROM pg_catalog.unnest(v_to || v_cc || v_bcc) AS recipients(address)
       )
-      SELECT count(*), pg_catalog.array_agg(s.tenant_id)
+      SELECT pg_catalog.count(*), pg_catalog.array_agg(s.tenant_id)
              FILTER (WHERE pg_catalog.lower(s.inbound_domain_proven) = d.domain),
              pg_catalog.bool_or(s.tenant_id = v_recovery AND s.connection_verified_at = v_verified_at)
         INTO v_matches, v_proved, v_current
@@ -131,3 +138,5 @@ BEGIN
 END;
 $$;
 COMMIT;
+
+SELECT pg_catalog.pg_notify('pgrst', 'reload schema');
