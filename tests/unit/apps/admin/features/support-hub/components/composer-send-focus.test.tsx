@@ -18,6 +18,8 @@ import { ConversationComposer } from "../../../../../../../apps/admin/features/s
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The composer reports failed sends through this provider, as in the inbox.
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
+// eslint-disable-next-line no-restricted-imports -- AL-2674 A send whose outcome is unknown stays held across tests until it is forgotten.
+import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
@@ -88,12 +90,19 @@ function dropFocusLikeABrowser() {
   return { drops, stop: () => observer.disconnect() };
 }
 
+const UNKNOWN_CHANGE =
+  "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+const HELD_CHANGE =
+  "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
+const MESSAGES_PATH =
+  "/api/admin/support/conversations/conversation-1/messages";
+
 function holdRequests() {
-  let finish: ((response: Response) => void) | undefined;
+  const waiting: Array<(response: Response) => void> = [];
   const fetchMock = vi.fn(
-    () =>
+    (_path: string, _init?: RequestInit) =>
       new Promise<Response>((resolve) => {
-        finish = resolve;
+        waiting.push(resolve);
       }),
   );
   vi.stubGlobal("fetch", fetchMock);
@@ -101,7 +110,7 @@ function holdRequests() {
     fetchMock,
     respond: (status: number, body: unknown) =>
       act(async () =>
-        finish?.(
+        waiting.shift()?.(
           new Response(JSON.stringify(body), {
             status,
             headers: { "content-type": "application/json" },
@@ -167,6 +176,7 @@ afterEach(() => {
   browserFocus = null;
   cleanup();
   getQueryClient().clear();
+  forgetSupportWrites();
   vi.unstubAllGlobals();
 });
 
@@ -241,20 +251,38 @@ async function startSend(
 }
 
 describe("Support composer focus through a send", () => {
-  it("retries the original reply without losing work typed after the failure", async () => {
+  it("holds a reply whose send may have been made until the thread is read again, then retries the same reply without losing work typed after it", async () => {
     const { requests, editor } = await startSend(modes[0], "the Send button");
     await requests.respond(502, { error: "Mail server unavailable." });
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith("Mail server unavailable.");
     const retry = await screen.findByRole("button", { name: "Retry" });
     await waitFor(() => expect(editor.isEditable).toBe(true));
+    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(2));
+    expect(requests.fetchMock.mock.calls[1]?.[0]).toBe(MESSAGES_PATH);
     await act(async () => {
       editor.commands.setContent(
         "<p>Keep the revised receipt instructions.</p>",
       );
     });
+
     fireEvent.click(retry);
-    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(2));
-    const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => init?.body);
-    expect(bodies[1]).toBe(bodies[0]);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(HELD_CHANGE));
+    const paths = () => requests.fetchMock.mock.calls.map(([path]) => path);
+    expect(paths().filter((path) => path !== MESSAGES_PATH)).toHaveLength(1);
+
+    await requests.respond(200, { messages: [] });
+    await requests.respond(200, { messages: [] });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(paths().filter((path) => path !== MESSAGES_PATH)).toHaveLength(2),
+    );
+    const sends = requests.fetchMock.mock.calls.filter(
+      ([path]) => path !== MESSAGES_PATH,
+    );
+    expect(sends[1]?.[1]?.body).toBe(sends[0]?.[1]?.body);
     await requests.respond(200, { message: { id: "message-1" } });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
@@ -294,7 +322,7 @@ describe("Support composer focus through a send", () => {
       } else {
         await requests.respond(502, { error: "Mail server unavailable." });
         await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith("Mail server unavailable."),
+          expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE),
         );
         expect(editor.getText()).toBe("Thanks for your gift.");
       }

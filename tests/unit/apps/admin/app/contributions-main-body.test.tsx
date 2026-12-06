@@ -175,6 +175,22 @@ function renderMainBody(rows: Contribution[]) {
 }
 
 const BULK_RECEIPTS_ACTION = "Send receipts…";
+const CREATE_UNKNOWN =
+  "The receipt batch may have been made, and some receipts may have been sent, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
+const PROCESS_UNKNOWN =
+  "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
+
+function sentTokens(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls
+    .filter(([url]) => url === "/api/admin/contribution-batches")
+    .map(
+      ([, init]) =>
+        JSON.parse(String((init as RequestInit).body)) as {
+          confirmationToken: string;
+          records: unknown[];
+        },
+    );
+}
 
 function renderPageActions(canManageContributions?: boolean) {
   return render(
@@ -781,7 +797,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Connection lost.");
+      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
 
@@ -820,7 +836,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Connection lost.");
+      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
@@ -866,7 +882,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Connection lost.");
+      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
     });
 
     // The saved batch already holds the resend, so the choice can no
@@ -888,6 +904,97 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       method: "POST",
     });
+  });
+
+  it.each([
+    ["an unreadable answer", { ok: true, status: 200, json: async () => ({}) }],
+    [
+      "a 5xx answer",
+      {
+        ok: false,
+        status: 502,
+        json: async () => ({ error: "Bad gateway." }),
+      },
+    ],
+    ["no answer", new Error("Connection lost.")],
+  ])(
+    "says the batch may have been made, never that the send failed, after %s to the create request",
+    async (_, firstAnswer) => {
+      const fetchMock = vi.fn();
+      if (firstAnswer instanceof Error)
+        fetchMock.mockRejectedValueOnce(firstAnswer);
+      else fetchMock.mockResolvedValueOnce(firstAnswer);
+      fetchMock.mockResolvedValueOnce(
+        okBatchResponse({ processed: 1, succeeded: 1 }),
+      );
+      Object.defineProperty(globalThis, "fetch", {
+        configurable: true,
+        value: fetchMock,
+      });
+      const view = renderMainBody([makeContribution()]);
+
+      fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+      fireEvent.click(
+        await view.findByRole("button", { name: "Send receipts" }),
+      );
+
+      await waitFor(() => {
+        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      });
+      expect(toastErrorMock).not.toHaveBeenCalled();
+      expect(view.getByRole("alertdialog").textContent).toContain(
+        CREATE_UNKNOWN,
+      );
+
+      fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
+      await waitFor(() => {
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      });
+      const [first, second] = sentTokens(fetchMock);
+      expect(second).toEqual(first);
+    },
+  );
+
+  it("keeps a batch that may have been made through closing the dialog and leaving the page, so the next send replays it instead of making a second batch", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Connection lost."))
+      .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const rows = [makeContribution()];
+    const view = renderMainBody(rows);
+
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+    });
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    view.unmount();
+
+    const again = renderMainBody(rows);
+    fireEvent.click(again.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const dialog = await again.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(CREATE_UNKNOWN);
+    fireEvent.click(again.getByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+    });
+
+    const sent = sentTokens(fetchMock);
+    expect(sent.map(({ confirmationToken }) => confirmationToken)).toEqual([
+      "11111111-1111-4111-8111-111111111111",
+      "11111111-1111-4111-8111-111111111111",
+    ]);
+    expect(sent[1]?.records).toEqual(sent[0]?.records);
+    expect(toastErrorMock).not.toHaveBeenCalled();
   });
 
   it("shows processed progress while a later batch chunk is pending", async () => {
