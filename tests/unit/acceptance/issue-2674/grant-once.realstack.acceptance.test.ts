@@ -171,6 +171,83 @@ describe.skipIf(!ADMIN_URL)(
           expect(await audits()).toBe(2);
         }));
 
+      it("applies one identity two sessions send at once once: the second waits for the first, then answers its identity", async () => {
+        const tenant = randomUUID();
+        const actor = randomUUID();
+        const granter = randomUUID();
+        await db.query(
+          "insert into public.tenants (id, name, slug) values ($1::uuid, 'grant once at once', 'grant-once-' || $1::text)",
+          [tenant],
+        );
+        for (const id of [actor, granter]) {
+          await db.query(
+            "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
+            [id, `at-once-${id}@example.invalid`, tenant],
+          );
+          await db.query(
+            "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true)",
+            [id, tenant],
+          );
+        }
+        await db.query(
+          "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
+          [tenant, actor, granter],
+        );
+
+        const id = randomUUID();
+        const sessions = await Promise.all(
+          [0, 1].map(async () => {
+            const session = new pg.Client({ connectionString: ADMIN_URL });
+            await session.connect();
+            await session.query(
+              `select set_config('request.jwt.claims', '{"role":"service_role"}', false),
+                      set_config('request.jwt.claim.role', 'service_role', false)`,
+            );
+            await session.query("set role service_role");
+            return session;
+          }),
+        );
+        const [first, second] = sessions as [pg.Client, pg.Client];
+        const send = (session: pg.Client) =>
+          session.query<{ granted: string | null }>(
+            `select public.apply_eve_budget_emergency_override(
+             $1, 'expensive_feature', 'policy-tracer', 1, 0, 0, 0, $2::timestamptz, 'One-hour emergency allowance.',
+             gen_random_uuid(), 'admin:' || $3::text, $3::uuid, 'admin', $4::uuid, 'admin_user', $3::text
+           ) as granted`,
+            [id, expiresAt, actor, tenant],
+          );
+        try {
+          const secondPid = (
+            await second.query<{ pid: number }>(
+              "select pg_backend_pid() as pid",
+            )
+          ).rows[0]!.pid;
+          await first.query("begin");
+          const firstAnswer = await send(first);
+          const secondAnswer = send(second);
+          let waiting = false;
+          for (let tries = 0; !waiting && tries < 200; tries += 1) {
+            waiting = (
+              await db.query<{ waiting: boolean }>(
+                "select cardinality(pg_blocking_pids($1)) > 0 as waiting",
+                [secondPid],
+              )
+            ).rows[0]!.waiting;
+            if (!waiting) await new Promise((done) => setTimeout(done, 25));
+          }
+          expect(waiting).toBe(true);
+          await first.query("commit");
+
+          expect(firstAnswer.rows).toEqual([{ granted: id }]);
+          expect((await secondAnswer).rows).toEqual([{ granted: id }]);
+          expect(await grants([id])).toBe(1);
+          expect(await decisions(tenant)).toBe(1);
+          expect(await audits(tenant)).toBe(1);
+        } finally {
+          await Promise.all(sessions.map((session) => session.end()));
+        }
+      });
+
       it.each([
         ["other contents", { requests: 2 }],
         ["another reason", { reason: "Another allowance." }],
