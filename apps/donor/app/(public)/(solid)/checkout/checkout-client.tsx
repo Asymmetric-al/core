@@ -4,6 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { readDocumentScopeForSend } from "@asym/database/document-scope";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
@@ -312,10 +313,16 @@ async function refusalToGive(
   }
 }
 
-async function readHeld(held: StoredPayment): Promise<HeldPayment | null> {
+const sessionEnded = () => readDocumentScopeForSend().kind === "retired";
+
+async function readHeld(
+  held: StoredPayment,
+  stop: () => boolean,
+): Promise<HeldPayment | null> {
   const stripe = await loadStripe(held.publishableKey, {
     stripeAccount: held.account,
   });
+  if (stop()) return null;
   return retrieve(stripe, held.clientSecret);
 }
 
@@ -491,6 +498,7 @@ function GiveForm(props: {
       return setOutcome(
         say(replayed ? CHECKOUT_WORDS.unconfirmed : CHECKOUT_WORDS.notStarted),
       );
+    if (gone()) return;
     const confirmed = await stripe.confirmPayment({
       elements,
       clientSecret,
@@ -593,7 +601,8 @@ function GiveForm(props: {
     }
     const signal = mounted.current?.signal;
     const owner = props.owner;
-    const gone = () => signal?.aborted === true || ownerNow.current !== owner;
+    const gone = () =>
+      signal?.aborted === true || ownerNow.current !== owner || sessionEnded();
     let claimedKey: string | null = null;
     giving.current = true;
     setBusy(true);
@@ -668,7 +677,7 @@ function GiveForm(props: {
             return;
           }
         }
-        const current = await readHeld(held).catch(() => null);
+        const current = await readHeld(held, gone).catch(() => null);
         if (gone()) return;
         if (!current) {
           setOutcome(LOST);
@@ -806,13 +815,16 @@ function GiveForm(props: {
         owner: props.owner,
       });
       if (account !== props.config.account) {
-        const replayed = await readHeld({
-          key,
-          clientSecret,
-          account,
-          publishableKey: props.config.publishableKey,
-          target: props.client.link.target,
-        }).catch(() => null);
+        const replayed = await readHeld(
+          {
+            key,
+            clientSecret,
+            account,
+            publishableKey: props.config.publishableKey,
+            target: props.client.link.target,
+          },
+          gone,
+        ).catch(() => null);
         if (gone()) return;
         if (!replayed) setOutcome(LOST);
         else if (paymentOver(replayed.status)) settle(replayed, key, true);
@@ -827,7 +839,7 @@ function GiveForm(props: {
     } catch {
       setOutcome(LOST);
     } finally {
-      if (claimedKey && ownerNow.current !== owner)
+      if (claimedKey && (ownerNow.current !== owner || sessionEnded()))
         pageGifts.release(claimedKey);
       giving.current = false;
       setBusy(false);
@@ -1085,9 +1097,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     }
     if (heldGate === "wait" || heldGate === "keep") return;
     let active = true;
-    void readHeld(stored)
+    void readHeld(stored, sessionEnded)
       .then((payment) => {
-        if (!active) return;
+        if (!active || sessionEnded()) return;
         setHeldRead(true);
         if (!payment) return setHeld({ ...LOST, key: stored.key });
         if (payment.status === "canceled") {
@@ -1099,7 +1111,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         setHeld({ ...outcomeOf(payment), key: stored.key });
       })
       .catch(() => {
-        if (!active) return;
+        if (!active || sessionEnded()) return;
         setHeldRead(true);
         setHeld({ ...LOST, key: stored.key });
       });
