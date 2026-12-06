@@ -1006,7 +1006,7 @@ BEGIN
       RETURN;
     END IF;
 
-    IF (v_last_status IS NULL OR v_last_status IN ('pending','not_sent','failed'))
+    IF (v_last_status IS NULL OR v_last_status IN ('pending','not_sent','failed','submitting','unknown'))
        AND EXISTS (
          SELECT 1 FROM public.staged_gifts AS g
           WHERE g.tenant_id = p_tenant_id AND g.donation_id = p_donation_id
@@ -1019,7 +1019,11 @@ BEGIN
             ) = 'refunded')
           FOR NO KEY UPDATE OF g
        ) THEN
-      RETURN QUERY SELECT 'existing_not_sent'::text, v_snap.id, v_snap.created_at, v_snap.content, 'withheld'::text, v_has_newer;
+      IF v_last_status IN ('submitting','unknown') THEN
+        RETURN QUERY SELECT 'existing_unrecognized'::text, v_snap.id, v_snap.created_at, v_snap.content, 'unknown'::text, v_has_newer;
+      ELSE
+        RETURN QUERY SELECT 'existing_not_sent'::text, v_snap.id, v_snap.created_at, v_snap.content, 'withheld'::text, v_has_newer;
+      END IF;
       RETURN;
     END IF;
     IF v_last_status IS NOT NULL AND v_last_status NOT IN ('pending', 'failed') THEN
