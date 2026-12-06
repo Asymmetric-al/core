@@ -12,6 +12,18 @@ import { loadEveRetentionAdminView } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
 
+const RUN_INCOMPLETE = {
+  notification_records: "notification records",
+} as const;
+
+function incompleteRunMessage(
+  steps: ReadonlyArray<keyof typeof RUN_INCOMPLETE>,
+) {
+  return `The retention run did not finish every step: ${steps
+    .map((step) => RUN_INCOMPLETE[step])
+    .join(", ")}.`;
+}
+
 export const GET = withPlatformOperation(
   async ({ auth, requestId, supabaseAdmin }) => {
     try {
@@ -65,14 +77,25 @@ export const POST = withPlatformOperation(
           await clearEveRetentionHold({ auth, supabaseAdmin, ...mutation });
           result = { cleared: true };
           break;
-        case "run_expiry":
-          result = await runEveRetentionExpiry({
+        case "run_expiry": {
+          const run = await runEveRetentionExpiry({
             auth,
             platformOperator: await isPlatformOperator(),
             supabaseAdmin,
             ...mutation,
           });
+          if (run.failedSteps.length > 0)
+            return NextResponse.json(
+              {
+                error: incompleteRunMessage(run.failedSteps),
+                result: run,
+                requestId,
+              },
+              { status: 500 },
+            );
+          result = run;
           break;
+        }
       }
       return NextResponse.json({ result, requestId });
     } catch (error) {
