@@ -17,6 +17,11 @@ export const PUBLIC_CODE_PATH_PATTERNS = [
   /^apps\/donor\/lib\/cms\//,
 ];
 
+export const PUBLIC_ROUTE_PATH_PATTERNS = [
+  /^apps\/admin\/app\/api\/cms\/public\//,
+  /^apps\/donor\/app\/\(public\)\//,
+];
+
 export const SOLE_ENTRY_ALLOWLIST = [];
 
 const PAYLOAD_READ_METHODS = new Set([
@@ -37,7 +42,13 @@ const RULE_MESSAGES = {
     "Aliased Payload collection read in a public code path. Public content must go through the published-content reader.",
   "override-access-true":
     "`overrideAccess: true` in a public code path skips the public-read access policy. Public reads run overrideAccess: false inside the published-content reader only.",
+  "cms-http-call":
+    "A public route calls the retired CMS over HTTP. Public pages read their live release through packages/api/src/cms/public.",
+  "cms-schema-read":
+    "A public route reads the cms schema. Public pages read their live release through packages/api/src/cms/public.",
 };
+
+const CMS_ADDRESS_MARKERS = ["CMS_BASE_URL", "/api/cms"];
 
 const CODE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs"];
 
@@ -48,6 +59,11 @@ export function normalizeRepoPath(filePath) {
 export function isPublicCodePath(relativePath) {
   const normalized = normalizeRepoPath(relativePath);
   return PUBLIC_CODE_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+export function isPublicRoutePath(relativePath) {
+  const normalized = normalizeRepoPath(relativePath);
+  return PUBLIC_ROUTE_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 export function isSoleEntryAllowlisted(relativePath) {
@@ -227,6 +243,101 @@ function collectRawReadViolations(relativePath, source) {
   return violations;
 }
 
+function mentionsCmsAddress(node) {
+  if (
+    (ts.isIdentifier(node) && node.text === "CMS_BASE_URL") ||
+    ((ts.isStringLiteralLike(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)) &&
+      CMS_ADDRESS_MARKERS.some((marker) => node.text.includes(marker)))
+  ) {
+    return true;
+  }
+  return ts.forEachChild(node, mentionsCmsAddress) ?? false;
+}
+
+function isRuntimeEnvMapping(node) {
+  const parent = node.parent;
+  return (
+    parent !== undefined &&
+    ts.isPropertyAssignment(parent) &&
+    parent.initializer === node &&
+    propertyNameText(parent.name) === "CMS_BASE_URL"
+  );
+}
+
+function isFetchCall(node) {
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
+  if (ts.isIdentifier(node.expression)) {
+    return node.expression.text === "fetch";
+  }
+  return accessedProperty(node.expression)?.name === "fetch";
+}
+
+function isCmsSchemaCall(node) {
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
+  const property = accessedProperty(node.expression);
+  const firstArgument = node.arguments[0];
+  return (
+    property?.name === "schema" &&
+    firstArgument !== undefined &&
+    ts.isStringLiteralLike(firstArgument) &&
+    firstArgument.text === "cms"
+  );
+}
+
+function collectRouteReadViolations(relativePath, source) {
+  const normalized = normalizeRepoPath(relativePath);
+  const sourceFile = ts.createSourceFile(
+    normalized,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const violations = [];
+  const seen = new Set();
+
+  function addViolation(node, id) {
+    const line =
+      sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
+      1;
+    const key = `${id}:${line}`;
+    if (seen.has(key)) {
+      return;
+    }
+
+    seen.add(key);
+    violations.push(`${normalized}:${line}: ${RULE_MESSAGES[id]} [${id}]`);
+  }
+
+  function visit(node) {
+    if (isFetchCall(node) && node.arguments.some(mentionsCmsAddress)) {
+      addViolation(node, "cms-http-call");
+    }
+
+    if (
+      accessedProperty(node)?.name === "CMS_BASE_URL" &&
+      !isRuntimeEnvMapping(node)
+    ) {
+      addViolation(node, "cms-http-call");
+    }
+
+    if (isCmsSchemaCall(node)) {
+      addViolation(node, "cms-schema-read");
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sourceFile);
+  return violations;
+}
+
 /**
  * Pure per-file checker (unit-tested): returns one violation string per
  * offending line, empty when the file is clean, allowlisted, or outside the
@@ -369,17 +480,11 @@ function resolveReachableImport(importer, specifier, availableFiles) {
   return resolveCodeFile(unresolvedPath, sourceRoot, availableFiles);
 }
 
-export function collectCmsPublicSoleEntryViolationsFromSources(
-  entryFiles,
-  sources,
-) {
-  const normalizedSources = new Map(
-    [...sources].map(([file, source]) => [normalizeRepoPath(file), source]),
-  );
+function reachableSources(entryFiles, normalizedSources) {
   const availableFiles = new Set(normalizedSources.keys());
   const queue = entryFiles.map(normalizeRepoPath);
   const visited = new Set();
-  const violations = [];
+  const reachable = [];
 
   while (queue.length > 0) {
     const file = queue.shift();
@@ -393,9 +498,7 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
       continue;
     }
 
-    if (!isSoleEntryAllowlisted(file)) {
-      violations.push(...collectRawReadViolations(file, source));
-    }
+    reachable.push([file, source]);
 
     const sourceFile = ts.createSourceFile(
       file,
@@ -413,6 +516,35 @@ export function collectCmsPublicSoleEntryViolationsFromSources(
         queue.push(importedFile);
       }
     }
+  }
+
+  return reachable;
+}
+
+export function collectCmsPublicSoleEntryViolationsFromSources(
+  entryFiles,
+  sources,
+) {
+  const normalizedSources = new Map(
+    [...sources].map(([file, source]) => [normalizeRepoPath(file), source]),
+  );
+  const violations = [];
+
+  for (const [file, source] of reachableSources(
+    entryFiles,
+    normalizedSources,
+  )) {
+    if (!isSoleEntryAllowlisted(file)) {
+      violations.push(...collectRawReadViolations(file, source));
+    }
+  }
+
+  const routeEntryFiles = entryFiles.filter(isPublicRoutePath);
+  for (const [file, source] of reachableSources(
+    routeEntryFiles,
+    normalizedSources,
+  )) {
+    violations.push(...collectRouteReadViolations(file, source));
   }
 
   return violations;
@@ -459,7 +591,7 @@ function main() {
   }
 
   console.log(
-    `CMS public sole-entry check passed: ${publicEntryFiles.length} public-path files and their app/workspace imports, no raw Payload reads outside the choke-point.`,
+    `CMS public sole-entry check passed: ${publicEntryFiles.length} public-path files and their app/workspace imports, no raw Payload reads outside the choke-point, and no public route calls the CMS over HTTP or reads the cms schema.`,
   );
 }
 

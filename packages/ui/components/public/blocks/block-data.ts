@@ -4,12 +4,13 @@
  * Stored blocks are untrusted: a draft can be half filled and a stored value
  * can have any shape. Each reader keeps what is usable and drops the rest, so
  * an incomplete draft still previews. Text stays text: nothing here is ever
- * rendered as markup. A link is kept only when `sanitizePublicCmsHref`
+ * rendered as markup. A link is kept only when `readPublicLinkAddress`
  * accepts it (a site path, an anchor, or http, https, mailto or tel), so no
- * surface is handed a script or protocol-relative link.
+ * surface is handed a script or protocol-relative link, and it is written as
+ * the address the publish step's parse judged.
  */
 
-import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 
 export type RawBlock = Readonly<Record<string, unknown>>;
 
@@ -70,7 +71,7 @@ const DEFAULT_ACTION_LABEL = "Open";
 
 export function parseHeroBlock(raw: RawBlock): HeroBlockData {
   const label = readText(raw.primaryCtaLabel);
-  const href = sanitizePublicCmsHref(raw.primaryCtaHref);
+  const href = readPublicLinkAddress(raw.primaryCtaHref);
   return {
     eyebrow: readText(raw.eyebrow),
     headline: readText(raw.headline),
@@ -95,7 +96,7 @@ export function parseMediaFeatureBlock(raw: RawBlock): MediaFeatureBlockData {
 }
 
 export function parseCallToActionBlock(raw: RawBlock): CallToActionBlockData {
-  const href = sanitizePublicCmsHref(raw.buttonHref);
+  const href = readPublicLinkAddress(raw.buttonHref);
   return {
     headline: readText(raw.headline),
     copy: readText(raw.copy),
