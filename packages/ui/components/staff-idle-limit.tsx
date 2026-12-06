@@ -126,6 +126,11 @@ function anchorAt(checkedAt: string, sent: Sent): Anchor {
 
 const subscribeNever = () => () => {};
 
+const kept = new WeakMap<
+  StaffDeadlines,
+  { deadlines: StaffDeadlines; anchor: Anchor }
+>();
+
 function serverNow(anchor: Anchor): number {
   return (
     anchor.server +
@@ -140,23 +145,28 @@ export function StaffIdleLimit({
   deadlines: StaffDeadlines;
   appName: string;
 }) {
-  const [current, setCurrent] = useState(deadlines);
-  const currentRef = useRef(deadlines);
-  const latestCheck = useRef(Date.parse(deadlines.checkedAt));
-  const [warning, setWarning] = useState<Warning>(null);
   const hydrating = useSyncExternalStore(
     subscribeNever,
     () => false,
     () => true,
   );
-  const [firstAnchor] = useState(() =>
-    anchorAt(
-      deadlines.checkedAt,
-      (hydrating && documentRequestSent()) || sentNow(),
-    ),
-  );
-  const anchor = useRef(firstAnchor);
-  const [now, setNow] = useState(() => serverNow(firstAnchor));
+  const [start] = useState(() => {
+    const known = kept.get(deadlines) ?? {
+      deadlines,
+      anchor: anchorAt(
+        deadlines.checkedAt,
+        (hydrating && documentRequestSent()) || sentNow(),
+      ),
+    };
+    kept.set(deadlines, known);
+    return known;
+  });
+  const given = useRef(deadlines);
+  const [current, setCurrent] = useState(start.deadlines);
+  const currentRef = useRef(start.deadlines);
+  const [warning, setWarning] = useState<Warning>(null);
+  const anchor = useRef(start.anchor);
+  const [now, setNow] = useState(() => serverNow(start.anchor));
   const [clockBase] = useState(sentNow);
   const sentAt = useRef(0);
   const inFlight = useRef<Promise<unknown> | null>(null);
@@ -173,19 +183,20 @@ export function StaffIdleLimit({
   }, [warning]);
 
   const accept = useCallback((next: StaffDeadlines | null, sent: Sent) => {
-    if (!next) return;
-    const checked = Date.parse(next.checkedAt);
-    if (checked < latestCheck.current) return;
-    latestCheck.current = checked;
+    if (!next || Date.parse(next.checkedAt) < anchor.current.server) return;
     anchor.current = anchorAt(next.checkedAt, sent);
     const earlier = currentRef.current;
     if (
-      earlier.idleEndsAt === next.idleEndsAt &&
-      earlier.endsAt === next.endsAt
-    )
-      return;
-    currentRef.current = next;
-    setCurrent(next);
+      earlier.idleEndsAt !== next.idleEndsAt ||
+      earlier.endsAt !== next.endsAt
+    ) {
+      currentRef.current = next;
+      setCurrent(next);
+    }
+    kept.set(given.current, {
+      deadlines: currentRef.current,
+      anchor: anchor.current,
+    });
   }, []);
 
   const ask = useCallback(

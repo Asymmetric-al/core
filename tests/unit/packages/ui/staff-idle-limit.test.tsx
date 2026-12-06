@@ -336,7 +336,15 @@ describe("a person's input", () => {
 });
 
 describe("a renewal", () => {
-  const deadlines = { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
+  const fresh = () => ({
+    idleEndsAt: at(60),
+    endsAt: at(600) as string | null,
+    checkedAt: at(0),
+  });
+  let deadlines = fresh();
+  beforeEach(() => {
+    deadlines = fresh();
+  });
 
   it("that failed does not hold back the next one", async () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
@@ -651,7 +659,15 @@ describe("a device clock moved back while the page is open", () => {
 });
 
 describe("round 2 of the reporter's notes", () => {
-  const deadlines = { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
+  const fresh = () => ({
+    idleEndsAt: at(60),
+    endsAt: at(600) as string | null,
+    checkedAt: at(0),
+  });
+  let deadlines = fresh();
+  beforeEach(() => {
+    deadlines = fresh();
+  });
 
   it("holding Enter on a focused button counts once: the clicks it repeats send nothing", async () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
