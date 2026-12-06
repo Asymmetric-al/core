@@ -35,10 +35,12 @@
 --    finding that does not exist is answered unknown_anchor. Only
 --    service_role executes the four functions.
 -- 4. service_role loses INSERT, UPDATE and DELETE on eve_notification_records.
---    It keeps SELECT, for the three readers that remain: the Mission Control
---    view (packages/api/src/eve/notifications/store.ts, loadEveNotification
---    AdminView) and the lane's wrappers and lists, which read a record's
---    organization or list due and expired records. Every write of a record
+--    It keeps SELECT, for the four readers that remain, all in
+--    packages/api/src/eve/notifications/store.ts or the database: the Mission
+--    Control view (loadEveNotificationAdminView); the check of a record's
+--    stored organization before a completion or deferral
+--    (requireStoredOrganization); and the lane's wrappers and lists, which
+--    read a record's organization or list due and expired records. Every write of a record
 --    now goes through a guard command.
 -- 5. tenant_guard gets the column grants the commands use and a
 --    tenant_guard_isolation policy on eve_engineering_findings and
