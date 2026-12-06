@@ -61,8 +61,17 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         peer = await viewer(A),
         outsider = await viewer(B);
       const legacy = await db.query(
-        "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,125,'jpy','completed','2024-02-01'::date FROM generate_series(1,1000) RETURNING id",
+        "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,125,'jpy','completed','2024-02-01'::date FROM generate_series(1,999) RETURNING id",
         [A.tenant, owner.donor],
+      );
+      const posted = randomUUID();
+      await db.query(
+        "INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,receipt_eligibility,posted_by_mode) VALUES($1,$2,$1::uuid::text,'manual',$3,$4,1000,'usd','2024-12-31','eligible','human')",
+        [posted, A.tenant, owner.donor, A.entity],
+      );
+      await db.query(
+        "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,1000)",
+        [A.tenant, posted, A.entity, A.fund],
       );
       const imported = randomUUID();
       await db.query(
@@ -106,13 +115,24 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       ]);
       const gifts = result.rows.flatMap((row) => row.gifts);
       expect(gifts.map((row) => row.id).sort()).toEqual(
-        [...legacy.rows.map((row) => row.id), imported].sort(),
+        [...legacy.rows.map((row) => row.id), posted, imported].sort(),
       );
       expect(
         gifts
           .filter((row) => row.currency === "JPY")
           .reduce((sum, row) => sum + row.gross, 0),
-      ).toBe(125000);
+      ).toBe(124875);
+      expect(
+        gifts
+          .filter((row) => row.currency === "USD")
+          .reduce((sum, row) => sum + row.gross, 0),
+      ).toBe(13000);
+      expect(gifts.find((row) => row.id === posted)).toMatchObject({
+        gross: 1000,
+        refunded: 0,
+        currency: "USD",
+        source: "posted",
+      });
       expect(gifts.find((row) => row.id === imported)).toMatchObject({
         gross: 12000,
         refunded: 1500,
