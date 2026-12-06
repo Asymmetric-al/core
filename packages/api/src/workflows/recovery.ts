@@ -133,7 +133,7 @@ export async function runDispatchRecoveryScan(
     }
   }
 
-  const missing = await findInboundMessagesWithoutDispatch(deps.client);
+  const missing = await findInboundMessagesWithoutDispatch(deps.client, limit);
   summary.scanned += missing.length;
   for (const row of missing) {
     try {

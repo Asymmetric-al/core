@@ -44,6 +44,7 @@ export function storeInboundMessage(
 
 export async function findInboundMessagesWithoutDispatch(
   client: AdminSupabaseClient,
+  limit: number,
 ): Promise<{ id: string; tenant_id: string; resend_email_id: string }[]> {
   const { data, error } = await client
     .from("email_inbound_messages")
@@ -52,7 +53,7 @@ export async function findInboundMessagesWithoutDispatch(
     .not("tenant_id", "is", null)
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
-    .limit(25);
+    .limit(limit);
   if (error) throw new Error("inbound_dispatch_scan_failed: " + error.message);
   return data ?? [];
 }
