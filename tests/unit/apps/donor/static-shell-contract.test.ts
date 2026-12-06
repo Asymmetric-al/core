@@ -53,7 +53,9 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source.match(/useRoutePathname\(/g)).toHaveLength(1);
     expect(source).toMatch(/isHydrated \? <CurrentPathname /);
     expect(source).not.toMatch(/HERO_PAGES/);
-    expect(source).not.toMatch(/variant|scrollY|"scroll"/);
+    expect(source).not.toMatch(
+      /NavbarVariant|isHeroPage|variant === "hero"|scrollY|"scroll"/,
+    );
   });
 
   it("keeps the route view-transition template free of URL reads", () => {

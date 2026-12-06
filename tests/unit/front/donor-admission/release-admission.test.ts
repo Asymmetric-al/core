@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   donorRequest,
+  expectNotFoundPageRewrite,
   expectRefused,
   forwarded,
   HOME_B,
@@ -10,6 +11,8 @@ import {
   resetOnMode,
   SITE_A,
   TA,
+  TB,
+  UNKNOWN,
 } from "./fixtures";
 
 import type { Answer, Init } from "./fixtures";
@@ -108,6 +111,34 @@ const knownAdmission = ({ p_path }: { p_path: string | null }) =>
 
 const admissionReads = () =>
   state.calls.filter((call) => call.fn === "admit_public_request");
+
+const askedPaths = () => admissionReads().map((call) => call.args.p_path);
+
+const refusedPageOfAdmittedName = ({ p_path }: { p_path: string | null }) =>
+  p_path === null ? admitted(null) : { data: [], error: null };
+
+async function expectSiteNotFound(response: Response, label: string) {
+  expect(response.status, label).toBe(200);
+  expect(response.headers.get("x-middleware-rewrite"), label).toBe(
+    `http://${SITE_A}/help/site-not-found`,
+  );
+  expect(response.headers.get("cache-control"), label).toBe("no-store");
+  expect(response.headers.get("x-robots-tag"), label).toBe("noindex");
+  expect(await response.text(), label).toBe("");
+  expect(response.headers.get("set-cookie"), label).toBeNull();
+  expect(response.headers.get("x-middleware-next"), label).toBeNull();
+  expect(response.headers.get("location"), label).toBeNull();
+  for (const name of [
+    RELEASE_ID,
+    NAME,
+    "x-asym-tenant",
+    "x-asym-role-class",
+    "x-asym-front-origin",
+    "x-asym-front-stamp",
+  ]) {
+    expect(forwarded(response, name), `${label}: ${name}`).toBeNull();
+  }
+}
 
 beforeEach(() => {
   resetOnMode(state);
@@ -218,16 +249,185 @@ describe.each([
       },
     );
 
-    it.each(["/", "/about-us", "/privacy", "/checkout", "/api/health"])(
-      "a refused read answers %s with the empty 404, before any session read",
-      async (path) => {
+    it.each<[string, Array<string | null>]>([
+      ["/", ["/", null]],
+      ["/about-us", ["/about-us", null]],
+      ["/privacy", [null]],
+      ["/checkout", [null]],
+      ["/api/health", [null]],
+    ])(
+      "a refused read answers %s with the empty 404, before any session read (a refused page now asks the name's status once more, for the Site's own not-found page, AL-2680 4e part 2b)",
+      async (path, asked) => {
         state.admit = () => ({ data: [], error: null });
         await expectRefused(
           await donorModule.proxy(donorRequest(SITE_A, path)),
           path,
         );
-        expect(admissionReads(), path).toHaveLength(1);
+        expect(askedPaths(), path).toEqual(asked);
         expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each(["/missing", "/about-us/gone", "/give"])(
+      "%s, a page the name's live release does not hold, is rewritten to the Site's own not-found page, noindex and no-store, once the name's status is admitted",
+      async (path) => {
+        state.admit = refusedPageOfAdmittedName;
+        const res = await donorModule.proxy(
+          donorRequest(SITE_A, path, {
+            headers: { [RELEASE_ID]: FORGED, [NAME]: TB },
+          }),
+        );
+        await expectSiteNotFound(res, path);
+        expect(state.calls, path).toEqual([
+          {
+            fn: "admit_public_request",
+            args: { p_host: SITE_A, p_path: path },
+          },
+          {
+            fn: "admit_public_request",
+            args: { p_host: SITE_A, p_path: null },
+          },
+        ]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it("answers a HEAD request for a missing page as it answers GET", async () => {
+      state.admit = refusedPageOfAdmittedName;
+      await expectSiteNotFound(
+        await donorModule.proxy(
+          donorRequest(SITE_A, "/missing", { method: "HEAD" }),
+        ),
+        "HEAD",
+      );
+    });
+
+    it("keeps the visitor's session out of the Site's not-found page and forwards their other cookies", async () => {
+      state.admit = refusedPageOfAdmittedName;
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/missing", {
+          headers: {
+            cookie: "sb-local-auth-token=secret; theme=dark",
+            authorization: "Bearer secret",
+          },
+        }),
+      );
+      await expectSiteNotFound(res, "with a session");
+      expect(forwarded(res, "cookie")).toBe("theme=dark");
+      expect(forwarded(res, "authorization")).toBeNull();
+    });
+
+    it.each<[string, Init]>([
+      ["/missing.rsc", {}],
+      ["/missing.segments/_tree.segment.rsc", {}],
+      ["/missing", { method: "POST", body: "x" }],
+    ])(
+      "%s, a missing page asked in a form the not-found page does not answer, is the empty 404 after its one read",
+      async (path, init) => {
+        state.admit = refusedPageOfAdmittedName;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path, init)),
+          path,
+        );
+        expect(askedPaths(), path).toEqual(["/missing"]);
+      },
+    );
+
+    it.each<
+      [string, (args: { p_host: string; p_path: string | null }) => Answer]
+    >([
+      [
+        "an error",
+        ({ p_path }) =>
+          p_path === null
+            ? { data: null, error: { message: "x" } }
+            : { data: [], error: null },
+      ],
+      [
+        "a release on the status read",
+        ({ p_path }) =>
+          p_path === null ? admitted(R1) : { data: [], error: null },
+      ],
+    ])(
+      "a missing page whose name's status read answers %s is 503 no-store",
+      async (label, answer) => {
+        state.admit = answer;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, "/missing")),
+          label,
+          503,
+        );
+        expect(askedPaths(), label).toEqual(["/missing", null]);
+      },
+    );
+
+    it.each([
+      "/help/site-not-found",
+      "/help/site-not-found/",
+      "/help/site-not-found.rsc",
+    ])(
+      "%s, the Site's not-found route, which only the proxy rewrites to, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+      },
+    );
+
+    it("/home answers 308 to the Site's home, keeping the query, after one admission read of the home page", async () => {
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/home?from=mail", {
+          headers: { [RELEASE_ID]: FORGED },
+        }),
+      );
+      expect(res.status).toBe(308);
+      expect(res.headers.get("location")).toBe(`http://${SITE_A}/?from=mail`);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("x-middleware-next")).toBeNull();
+      expect(res.headers.get("set-cookie")).toBeNull();
+      expect(state.calls).toEqual([
+        { fn: "admit_public_request", args: { p_host: SITE_A, p_path: "/" } },
+      ]);
+      expect(state.sessionReads).toBe(0);
+    });
+
+    it.each<[string, () => Answer, number]>([
+      ["a refused home page", () => ({ data: [], error: null }), 404],
+      ["a failed read", () => ({ data: null, error: { message: "x" } }), 503],
+    ])(
+      "/home on %s answers the empty refusal",
+      async (label, answer, status) => {
+        state.admit = answer;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, "/home")),
+          label,
+          status,
+        );
+        expect(askedPaths(), label).toEqual(["/"]);
+      },
+    );
+
+    it("/home on a name no Site holds answers the empty 404", async () => {
+      state.admit = (args) =>
+        args.p_host === UNKNOWN
+          ? { data: [], error: null }
+          : knownAdmission(args);
+      await expectRefused(
+        await donorModule.proxy(donorRequest(UNKNOWN, "/home")),
+        "unknown",
+      );
+    });
+
+    it.each(["/home.rsc", "/home.segments/_tree.segment.rsc"])(
+      "%s, a transport form of /home, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
       },
     );
 
@@ -326,19 +526,16 @@ describe.each([
       },
     );
 
-    it.each([
-      "/workers",
-      "/home",
-      "/login",
-      "/donor-dashboard",
-      "/api/profile",
-    ])("%s is refused with no admission read", async (path) => {
-      await expectRefused(
-        await donorModule.proxy(donorRequest(SITE_A, path)),
-        path,
-      );
-      expect(state.calls, path).toEqual([]);
-    });
+    it.each(["/workers", "/login", "/donor-dashboard", "/api/profile"])(
+      "%s is refused with no admission read (/home left this list: it now answers 308 to / after admission, AL-2680 4e part 2b)",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+      },
+    );
 
     it("makes no read without a host", async () => {
       await expectRefused(
@@ -413,6 +610,72 @@ describe("release admission on, on Core's names", () => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
       await donorModule.proxy(donorRequest(CORE, path));
       expect(admissionReads(), path).toEqual([]);
+    },
+  );
+
+  it.each(["/help/site-not-found", "/help/site-not-found/"])(
+    "%s, the Site's not-found route asked for on Core's name, is answered as a mistyped address is",
+    async (path) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+      await expectNotFoundPageRewrite(
+        await donorModule.proxy(donorRequest(CORE, path)),
+        path,
+        `http://${CORE}`,
+      );
+      expect(state.calls, path).toEqual([]);
+    },
+  );
+});
+
+describe.each(["true", "false"])(
+  "/home on Core's name, release switch %s",
+  (releases) => {
+    it("answers 308 to /, keeping the query, with no read", async () => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+      const res = await donorModule.proxy(donorRequest(CORE, "/home?x=1"));
+      expect(res.status).toBe(308);
+      expect(res.headers.get("location")).toBe(`http://${CORE}/?x=1`);
+      expect(res.headers.get("x-middleware-next")).toBeNull();
+      expect(state.calls).toEqual([]);
+      expect(state.sessionReads).toBe(0);
+    });
+  },
+);
+
+describe("release admission off, /home on an organization's name", () => {
+  beforeEach(() => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+  });
+
+  it("answers 308 to / once the verified name is admitted for the website", async () => {
+    const res = await donorModule.proxy(donorRequest(SITE_A, "/home"));
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe(`http://${SITE_A}/`);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(state.lookups).toEqual([SITE_A]);
+    expect(admissionReads()).toEqual([]);
+  });
+
+  it.each<[string, string, () => void, number]>([
+    ["a name no Site holds", UNKNOWN, () => {}, 404],
+    [
+      "a failed lookup",
+      SITE_A,
+      () => {
+        state.answer = () => ({ data: null, error: { message: "x" } });
+      },
+      503,
+    ],
+  ])(
+    "on %s (%s) answers the empty refusal",
+    async (label, host, arrange, status) => {
+      arrange();
+      await expectRefused(
+        await donorModule.proxy(donorRequest(host, "/home")),
+        label,
+        status,
+      );
     },
   );
 });

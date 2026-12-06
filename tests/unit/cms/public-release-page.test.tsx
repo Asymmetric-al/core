@@ -11,10 +11,15 @@ const state = vi.hoisted(() => ({
   headers: new Headers(),
   headerReads: 0,
   page: null as unknown,
+  site: null as unknown,
 }));
 
 const readPublicRelease = vi.hoisted(() =>
   vi.fn(async (..._args: [string, string, string]) => state.page),
+);
+
+const readPublicSite = vi.hoisted(() =>
+  vi.fn(async (_host: string) => state.site),
 );
 
 vi.mock("next/headers", () => ({
@@ -49,6 +54,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("@asym/api/cms/public", () => ({
   readPublicRelease,
+  readPublicSite,
   readPublicWorkerFrame: async () => null,
   readPublicProjectFrame: async () => null,
 }));
@@ -162,6 +168,11 @@ const ABOUT = {
   content: null,
 };
 
+const SITE = {
+  name: "Harbor Light Mission",
+  menu: [{ label: "About us", href: "/about-us" }],
+};
+
 function liveHeaders(extra: Record<string, string> = {}) {
   return new Headers({ host: HOST, "x-asym-release-id": R1, ...extra });
 }
@@ -171,7 +182,9 @@ beforeEach(() => {
   state.headers = liveHeaders();
   state.headerReads = 0;
   state.page = ABOUT;
+  state.site = SITE;
   readPublicRelease.mockClear();
+  readPublicSite.mockClear();
 });
 
 afterEach(() => {
@@ -260,13 +273,52 @@ describe("the public page reads its release by host, path and release ID", () =>
     );
   });
 
-  it("names the page from the same read", async () => {
+  it("names the page from the same read, with the served Site's own name and the page's own address, and no other name (AL-2680 4e part 2b)", async () => {
     const page = await loadPage();
+    const title = `${ABOUT.title} | ${SITE.name}`;
+    const address = `https://${HOST}/about-us`;
     await expect(
       page.generateMetadata(propsFor(["about-us"])),
-    ).resolves.toEqual({ title: ABOUT.title, description: ABOUT.description });
+    ).resolves.toEqual({
+      title: { absolute: title },
+      description: ABOUT.description,
+      alternates: { canonical: address },
+      openGraph: {
+        type: "website",
+        url: address,
+        title,
+        description: ABOUT.description,
+        siteName: SITE.name,
+      },
+      twitter: { card: "summary", title, description: ABOUT.description },
+    });
     expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(readPublicSite).toHaveBeenCalledWith(HOST);
   });
+
+  it("gives the home page its own address, never Core's", async () => {
+    const page = await loadPage();
+    const metadata = await page.generateMetadata(propsFor(undefined));
+    expect(metadata.alternates).toEqual({ canonical: `https://${HOST}/` });
+    expect(metadata.openGraph).toMatchObject({ url: `https://${HOST}/` });
+  });
+
+  it.each<[string, unknown]>([
+    ["a Site whose name cannot be shown", { name: null, menu: [] }],
+    ["a Site that cannot be read", null],
+  ])(
+    "names the page alone for %s, and still gives its own address",
+    async (_label, site) => {
+      state.site = site;
+      const page = await loadPage();
+      const metadata = await page.generateMetadata(propsFor(["about-us"]));
+      expect(metadata.title).toEqual({ absolute: ABOUT.title });
+      expect(metadata.openGraph).not.toHaveProperty("siteName");
+      expect(metadata.alternates).toEqual({
+        canonical: `https://${HOST}/about-us`,
+      });
+    },
+  );
 });
 
 describe("the public page draws the release through the block registry", () => {
