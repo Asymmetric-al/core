@@ -50,14 +50,26 @@ function file(
   };
 }
 
+const MAX_ROWS = 1000;
+
+function byColumn(column: string, direction: number) {
+  return (a: Row, b: Row) => {
+    const left = String(a[column]);
+    const right = String(b[column]);
+    return left === right ? 0 : left < right ? -direction : direction;
+  };
+}
+
 function fakeClient(tables: Record<string, Row[]>) {
   const reads: Array<{
     table: string;
     filters: Record<string, unknown>;
     lists: Record<string, unknown[]>;
   }> = [];
+  const flight = { open: 0, most: 0 };
   return {
     reads,
+    flight,
     rpc() {
       throw new Error("no function may be called");
     },
@@ -66,6 +78,7 @@ function fakeClient(tables: Record<string, Row[]>) {
       const lists: Record<string, unknown[]> = {};
       reads.push({ table, filters, lists });
       let rows = [...(tables[table] ?? [])];
+      let span: [number, number] | null = null;
       const builder = {
         select: () => builder,
         eq: (column: string, value: unknown) => {
@@ -78,8 +91,31 @@ function fakeClient(tables: Record<string, Row[]>) {
           rows = rows.filter((row) => values.includes(row[column]));
           return builder;
         },
-        then: (resolve: (value: unknown) => unknown) =>
-          Promise.resolve({ data: rows, error: null }).then(resolve),
+        order: (column: string, options?: { ascending?: boolean }) => {
+          rows.sort(byColumn(column, options?.ascending === false ? -1 : 1));
+          return builder;
+        },
+        range: (from: number, to: number) => {
+          span = [from, to];
+          return builder;
+        },
+        then: (
+          resolve: (value: unknown) => unknown,
+          reject?: (reason: unknown) => unknown,
+        ) => {
+          flight.open += 1;
+          flight.most = Math.max(flight.most, flight.open);
+          const answer = (span ? rows.slice(span[0], span[1] + 1) : rows).slice(
+            0,
+            MAX_ROWS,
+          );
+          return new Promise((settle) => setTimeout(settle, 0))
+            .then(() => {
+              flight.open -= 1;
+              return { data: answer, error: null };
+            })
+            .then(resolve, reject);
+        },
       };
       return builder;
     },
@@ -239,6 +275,55 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       true,
     );
     expect(files.get(gift(1))).toEqual({ state: "pending" });
+  });
+
+  it("(item 2) the database's row limit never leaves out a gift's newest version: of 1,001 versions the newest is another donor's, so this donor is offered nothing", async () => {
+    const versionId = (version: number) =>
+      `00000000-0000-4000-9000-${String(version).padStart(12, "0")}`;
+    const versions: Row[] = Array.from({ length: 1001 }, (_, index) => ({
+      id: versionId(index + 1),
+      tenant_id: TENANT,
+      posted_gift_id: gift(1),
+      facts_version: index + 1,
+      receipt_number: 1001,
+      donor_id: index === 1000 ? OTHER_DONOR : DONOR,
+    }));
+    for (const renderingOn of [true, false]) {
+      const { files } = await load(
+        {
+          gift_receipt_facts: versions,
+          gift_receipt_files: versions.map((row) => ({
+            tenant_id: TENANT,
+            facts_id: row.id,
+            template_version: 1,
+            status: "ready",
+            pending_reason: null,
+          })),
+        },
+        [gift(1)],
+        renderingOn,
+      );
+      expect(files.size, String(renderingOn)).toBe(0);
+    }
+  });
+
+  it("(item 2) the database's row limit never leaves out a file's newest template: of 1,001 templates the newest is held, so the earlier ready one is not offered", async () => {
+    const templates: Row[] = Array.from({ length: 1001 }, (_, index) => ({
+      id: `00000000-0000-4000-9100-${String(index + 1).padStart(12, "0")}`,
+      tenant_id: TENANT,
+      facts_id: factsId(1),
+      template_version: index + 1,
+      status: index === 1000 ? "pending" : "ready",
+      pending_reason: index === 1000 ? "renderer_not_configured" : null,
+    }));
+    for (const renderingOn of [true, false]) {
+      const { files } = await load(
+        { gift_receipt_facts: [facts(1)], gift_receipt_files: templates },
+        [gift(1)],
+        renderingOn,
+      );
+      expect(files.size, String(renderingOn)).toBe(0);
+    }
   });
 
   it("reads only the facts and file tables, in lists of at most 100 ids, with no function", async () => {
