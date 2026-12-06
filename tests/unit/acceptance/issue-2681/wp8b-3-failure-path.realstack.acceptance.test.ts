@@ -322,6 +322,26 @@ describe.skipIf(!ADMIN_URL)(
           );
         }),
     );
+    it("keeps a completed hold when its final write crosses the wait budget", () =>
+      scenario(4810, async ({ id, w }) => {
+        await db.query(`CREATE FUNCTION p1_pause.delay_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.action='staged_gift_held' AND NEW.resource_id=current_setting('p1_pause.gift',true) THEN PERFORM pg_sleep(0.18); END IF; RETURN NEW; END $$`);
+        await db.query(
+          "CREATE TRIGGER round_delay_audit AFTER INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION p1_pause.delay_audit()",
+        );
+        await w.query("SET lock_timeout='100ms'");
+        await prepare(w, id, "P0001", false);
+        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+          outcome: "held",
+          failed_runs: 1,
+        });
+        expect(await failuresOf(id)).toHaveLength(1);
+        expect(await holdsOf(db, id)).toHaveLength(1);
+        expect(await heldAuditOf(id)).toHaveLength(1);
+        expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
+          "100ms",
+        );
+      }));
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const { worker, run } = await pausedRun(w, id);
