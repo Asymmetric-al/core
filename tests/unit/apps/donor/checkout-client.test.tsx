@@ -4717,4 +4717,68 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
       expect(configCalls()[0]!.body).not.toHaveProperty("key");
     }
   });
+
+  const ALIAS = "events.example.test";
+  const fromAlias = (returnUrl: string | null) =>
+    core({
+      link: {
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        monthly: false,
+        coverFees: false,
+        sourceSiteId: SITE,
+        returnUrl,
+      },
+    });
+
+  it("PR 3 rule 10, T-7ARWeo: on Core, the config request carries the host of the public return the giver began on, and the way back keeps that return when the server answers that host", async () => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: ALIAS,
+      },
+    };
+    render(<CheckoutPageClient {...fromAlias(`https://${ALIAS}/thanks`)} />);
+    await waitFor(() => expect(configCalls()).toHaveLength(1));
+    expect(configCalls()[0]!.body).toMatchObject({ returnHost: ALIAS });
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    expect(
+      screen
+        .getByRole("link", { name: `Back to ${ALIAS}` })
+        .getAttribute("href"),
+    ).toBe(`https://${ALIAS}/thanks`);
+  });
+
+  it("PR 3 rule 10: a page on Core with no public return, and a page on an organization's website, send no return host", async () => {
+    for (const page of [
+      () => fromAlias(null),
+      () => fromAlias("not a url"),
+      () =>
+        props({
+          link: {
+            target: { kind: "fund", id: FUND },
+            amountCents: 2500,
+            monthly: false,
+            coverFees: false,
+            sourceSiteId: SITE,
+            returnUrl: `https://${ALIAS}/thanks`,
+          },
+        }),
+    ]) {
+      cleanup();
+      newPage();
+      window.sessionStorage.clear();
+      calls = [];
+      render(<CheckoutPageClient {...page()} />);
+      await waitFor(() => expect(configCalls()).toHaveLength(1));
+      expect(configCalls()[0]!.body).not.toHaveProperty("returnHost");
+    }
+  });
 });

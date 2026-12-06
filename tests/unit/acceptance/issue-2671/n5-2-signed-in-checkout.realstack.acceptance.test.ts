@@ -24,6 +24,7 @@ import {
   role,
   said,
   settledDonor,
+  siteName,
   step,
   stepIn,
   suspend,
@@ -171,6 +172,39 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
           expect(worker.connected_account_id).toBe(w.B.account);
+        }));
+
+      it("config answers the active website name of the source Site that the giver's return names as the way back, and the Site's primary name for any other return", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const alias = await siteName(db, w.A, w.siteA.siteId, true);
+          const notActive = await siteName(db, w.A, w.siteA.siteId, false);
+          const second = await website(db, w.A, false);
+          const way = async (
+            returnHost: string | null,
+            sourceSite = w.siteA.siteId,
+          ) =>
+            answer(
+              await step(db, { fund: w.A.fund }, "config", {
+                giver: g,
+                targets: [{ fund: w.A.fund }],
+                sourceSite,
+                returnHost,
+              }),
+            ).way_back_host;
+          expect(await way(alias)).toBe(alias);
+          expect(await way(w.siteA.host)).toBe(w.siteA.host);
+          for (const other of [
+            notActive,
+            second.host,
+            w.siteB.host,
+            "elsewhere.example.test",
+            null,
+          ])
+            expect(await way(other), String(other)).toBe(w.siteA.host);
+          expect(await way(alias, second.siteId)).toBe(second.host);
+          expect(await way(alias, w.siteB.siteId)).toBeNull();
         }));
 
       it("staff of B who is a donor of A gives to A; the anchor must be the first line, and a line of B on A's gift is refused 22023", () =>
