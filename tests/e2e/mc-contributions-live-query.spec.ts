@@ -233,3 +233,47 @@ test("adopts only when staff allocations equal the verified partial capture", as
     },
   ]);
 });
+test("retires a dead-lettered cancel when the signed payment succeeded", async ({
+  page,
+}) => {
+  const id = "00000000-0000-4000-8000-000000000991",
+    eventId = "00000000-0000-4000-8000-000000000992";
+  let sent: unknown;
+  await page.route("**/api/admin/contribution-operations/parked*", (route) => {
+    if (route.request().method() === "POST") {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { outcome: "abandoned" } });
+    }
+    return route.fulfill({
+      json: {
+        items: sent
+          ? []
+          : [
+              {
+                id,
+                kind: "operation",
+                state: "dead_letter",
+                generation: 1,
+                requestKind: "cancel_payment",
+                evidenceStatus: "succeeded",
+                evidenceEventId: eventId,
+                createdAt: "2027-01-01T01:00:00Z",
+              },
+            ],
+        next: null,
+      },
+    });
+  });
+  await loginAsAdminDemo(page, "/contributions");
+  await page.getByRole("button", { name: "Review parked payments" }).click();
+  await page
+    .getByRole("button", { name: "Abandon operation" })
+    .click({ timeout: 10000 });
+  await page
+    .getByLabel("Decision reason")
+    .fill("Payment succeeded before cancellation");
+  await page.getByRole("checkbox", { name: "Confirm this decision" }).check();
+  await page.getByRole("button", { name: "Save decision" }).click();
+  await expect(page.getByText("No parked payments.")).toBeVisible();
+  expect(sent).toMatchObject({ id, eventId, action: "abandon" });
+});
