@@ -619,15 +619,18 @@ function EveModelPolicyOverrideCard({
   onSubmit: () => void;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const scopeIdRef = useRef<HTMLInputElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
-  const resending = unresolved.some(
-    (grant) =>
-      grant.scopeType === overrideScopeType &&
-      grant.scopeId === overrideScopeId,
-  );
-  const scopeIdMissing = !overrideScopeId.trim();
+  const scopeId = overrideScopeId.trim();
+  const pending =
+    unresolved.find(
+      (grant) =>
+        grant.scopeType === overrideScopeType && grant.scopeId === scopeId,
+    )?.overrideId ?? null;
+  const resending = pending !== null;
+  const scopeIdMissing = !scopeId;
   const reasonMissing = !resending && !overrideReason.trim();
   const scopeIdError =
     showErrors && scopeIdMissing ? "Enter a scope identifier." : undefined;
@@ -640,7 +643,15 @@ function EveModelPolicyOverrideCard({
       (scopeIdMissing ? scopeIdRef : reasonRef).current?.focus();
       return;
     }
+    setOpenedFor(pending);
     setConfirmOpen(true);
+  };
+  const confirm = () => {
+    if (pending !== openedFor) {
+      setShowErrors(true);
+      return;
+    }
+    onSubmit();
   };
 
   return (
@@ -814,14 +825,14 @@ function EveModelPolicyOverrideCard({
                 Grant a temporary hard-limit increase?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {resending
-                  ? `This sends again the allowance asked for earlier for ${overrideScopeType} ${overrideScopeId}, not the values in the form, and it is applied at most once.`
-                  : `This applies only to ${overrideScopeType} ${overrideScopeId}, expires automatically, and creates a permanent accountable audit record. It does not bypass any other governance gate.`}
+                {openedFor !== null
+                  ? `This sends again the allowance asked for earlier for ${overrideScopeType} ${scopeId}, not the values in the form, and it is applied at most once.`
+                  : `This applies only to ${overrideScopeType} ${scopeId}, expires automatically, and creates a permanent accountable audit record. It does not bypass any other governance gate.`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={onSubmit}>
+              <AlertDialogAction variant="destructive" onClick={confirm}>
                 Confirm bounded override
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -835,10 +846,15 @@ function EveModelPolicyOverrideCard({
 type EveModelAllowance = EveModelPolicyAdminView["budgetOverrides"][number];
 
 const AMOUNTS = new Intl.ListFormat("en", { type: "conjunction" });
+const USD = new Intl.NumberFormat("en", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+  useGrouping: false,
+});
 
 function allowanceAmounts(allowance: EveModelAllowance) {
   return AMOUNTS.format([
-    `${(allowance.additionalUsdMicros / 1_000_000).toFixed(2)} USD`,
+    `${USD.format(allowance.additionalUsdMicros / 1_000_000)} USD`,
     `${allowance.additionalRequests} requests`,
     ...(allowance.additionalInputTokens > 0
       ? [`${allowance.additionalInputTokens} input tokens`]
@@ -978,7 +994,11 @@ function EveModelPolicyLoadedView({
           ) : null}
           <EveModelPolicyActiveAlert activePolicy={data.activePolicy} />
           <EveModelPolicyReadiness data={data} />
-          <EveModelPolicyAllowances allowances={data.budgetOverrides} />
+          <EveModelPolicyAllowances
+            allowances={data.budgetOverrides.filter(
+              (allowance) => allowance.policyId === data.activePolicy?.id,
+            )}
+          />
           <EveModelPolicyVersionList
             activePolicyId={data.activePolicy?.id}
             canManage={data.canManage}
@@ -1122,17 +1142,18 @@ export function EveModelPolicyPanel() {
     if (!data.activePolicy) return;
     const policyId = data.activePolicy.id;
     const minutes = Number(overrideMinutes);
+    const scopeId = overrideScopeId.trim();
     mutation.mutate({
       method: "PATCH",
       body: pressGrant(
         "model",
-        { scopeType: overrideScopeType, scopeId: overrideScopeId },
+        { scopeType: overrideScopeType, scopeId },
         (overrideId): OverrideBody => ({
           action: "override_budget",
           overrideId,
           policyId,
           scopeType: overrideScopeType,
-          scopeId: overrideScopeId,
+          scopeId,
           additionalUsdMicros: Math.round(Number(overrideUsd) * 1_000_000),
           additionalInputTokens: 0,
           additionalOutputTokens: 0,
