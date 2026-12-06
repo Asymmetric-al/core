@@ -167,8 +167,14 @@ export function consumeInviteFragment(pathname: string): string | null {
   return current.verifier;
 }
 
+const SIGN_IN_DOM_BLOCK_SELECTORS = [
+  "[data-slot='auth-shell']",
+  "[data-slot='sign-in-backdrop']",
+] as const;
+
 export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
   return {
+    block: [...SIGN_IN_DOM_BLOCK_SELECTORS],
     beforeAddRecordingEvent(event) {
       return scrubInviteFragmentsDeep(event);
     },

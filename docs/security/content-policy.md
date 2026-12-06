@@ -288,8 +288,12 @@ router writes the address. A stop sends nothing more: the part of the
 earlier page not yet sent, and any error buffer, are dropped. After a
 sign-in screen, once the router has written the address of a page that is
 not one and any pending stop has finished, it starts afresh as a new
-replay, sampled again. An error on a sign-in screen has no replay. The donor
-app records no replay.
+replay, sampled again. Replay also blocks `[data-slot='auth-shell']` and
+`[data-slot='sign-in-backdrop']` in its DOM serializer, so a sign-in subtree
+that Next.js retains in a hidden `<Activity>` across a same-layout
+transition (such as sign-in to the organization chooser) is never walked in
+a snapshot or mutation in either session or error-buffer mode. An error on a
+sign-in screen has no replay. The donor app records no replay.
 
 A flood costs what a direct post to Sentry with the public key costs, plus
 one function run that reads at most 2 MiB and one upstream post. Sentry's
