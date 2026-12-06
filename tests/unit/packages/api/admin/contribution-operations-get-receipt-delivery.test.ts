@@ -29,6 +29,39 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
+        if (table === "contribution_receipt_snapshots") {
+          const pdf = {
+            id: "a0000000-0000-4000-8000-000000000001",
+            tenant_id: "tenant-1",
+            donation_id: CONTRIBUTION_ID,
+            adjustment_id: CURRENT_ADJUSTMENT_ID,
+            kind: "pdf",
+            created_at: "2026-05-02",
+          };
+          return strictTableClient({
+            contribution_receipt_snapshots: [
+              pdf,
+              {
+                ...pdf,
+                id: "foreign",
+                tenant_id: "tenant-2",
+                created_at: "2026-05-03",
+              },
+              {
+                ...pdf,
+                id: "other-gift",
+                donation_id: "other",
+                created_at: "2026-05-04",
+              },
+              {
+                ...pdf,
+                id: "previous",
+                adjustment_id: "old",
+                created_at: "2026-05-05",
+              },
+            ],
+          }).from(table);
+        }
         if (table === "email_send_logs") {
           const current = {
             id: "80000000-0000-4000-8000-000000000001",
@@ -112,12 +145,15 @@ vi.mock(
 
 const CONTRIBUTION_ID = "11111111-1111-4111-8111-111111111111";
 
+const CURRENT_ADJUSTMENT_ID = "a0000000-0000-4000-8000-000000000002";
+
 type CorrectionRequests = ContributionDetailInput["correctionRequests"];
 
 function detail(input: {
   receiptStatus: string;
   paymentStatus?: string;
   correctionRequests?: CorrectionRequests;
+  adjustments?: ContributionDetailInput["adjustments"];
 }) {
   const source: ContributionDetailInput = {
     donation: {
@@ -168,6 +204,7 @@ function detail(input: {
       twentyRecordId: null,
     },
     correctionRequests: input.correctionRequests,
+    adjustments: input.adjustments,
   };
   return buildContributionDetail(source);
 }
@@ -254,6 +291,35 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     expect(parsed.contribution).toMatchObject({
       receiptFileVisible: true,
       receiptAttempt: attempt,
+    });
+  });
+
+  it("offers this gift's current corrected PDF without claiming that the earlier receipt delivered the correction", async () => {
+    const contribution = await contributionOf({
+      receiptStatus: "sent",
+      adjustments: [
+        {
+          id: CURRENT_ADJUSTMENT_ID,
+          adjustmentType: "amount_correction",
+          status: "applied",
+          effectiveValues: { amountCents: 25_000 },
+          reason: "Corrected amount",
+          actorProfileId: "finance",
+          sourceSurface: "contribution_hub",
+          createdAt: "2026-05-01T01:00:00Z",
+        },
+      ],
+    });
+    const answer = contributionDetailAnswerSchema.parse({
+      requestId: "detail",
+      contribution,
+    });
+    expect(answer.contribution.legacyReceipt).toEqual({
+      adjustmentId: CURRENT_ADJUSTMENT_ID,
+      snapshotId: "a0000000-0000-4000-8000-000000000001",
+      hasCurrentDelivery: false,
+      emailAllowed: true,
+      canPreparePdf: true,
     });
   });
 
