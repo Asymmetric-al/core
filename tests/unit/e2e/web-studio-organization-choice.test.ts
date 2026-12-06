@@ -254,6 +254,23 @@ describe("chooseOrganization", () => {
     expect(choice).toEqual({ settled: true, error: null });
   });
 
+  it("ends on a database failure card that shows after its first look, with every look ended", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.showFailureCard();
+    vi.advanceTimersByTime(1_000);
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+    expect(chooser.pendingCalls()).toBe(0);
+  });
+
   it("ends on a database failure the page it lands on reports in its console, and not on one reported before it", async () => {
     const chooser = fakeChooserPage();
     const choice = track(chooseOrganization(chooser.page, TENANTS.second));
