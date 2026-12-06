@@ -271,6 +271,29 @@ describe("current corrected receipt availability", () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(calls);
     expect(state.adjustments).toHaveLength(count);
   });
+  it("requires the reviewed delivery to belong to the current donor before opening a corrected resend", async () => {
+    const state = freshState(true);
+    await failedFirstSend(state, "reviewed-earlier-donor");
+    const reviewed = state.emailSendLogs.at(-1)!;
+    reviewed.recipient_id = "another-donor";
+    const calls = sendEmailMock.mock.calls.length;
+    const deliveries = state.emailSendLogs.length;
+    await expect(
+      deliverCurrentLegacyReceipt({
+        supabaseAdmin: stub(state),
+        tenantId: TENANT_ID,
+        contributionId: DONATION_ID,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments.at(-1)!.id),
+        choice: "email",
+        resendOf: String(reviewed.id),
+        actorCapabilities: ["contributions.manage_receipts"],
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(sendEmailMock).toHaveBeenCalledTimes(calls);
+    expect(state.emailSendLogs).toHaveLength(deliveries);
+  });
+
   it("keeps the applied correction when no verified sender is configured", async () => {
     const state = freshState(true);
     readTenantEmailSettingsMock.mockResolvedValue(null);
