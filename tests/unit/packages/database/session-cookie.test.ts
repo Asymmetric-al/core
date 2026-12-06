@@ -13,11 +13,6 @@ import { createServerClient } from "@supabase/ssr";
 import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  collectBrowserClientViolationsFromSource,
-  collectTypeScriptFiles,
-} from "../../../../scripts/verify/data-boundary-check.mjs";
-
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   sets: [] as Array<{
@@ -59,6 +54,10 @@ import {
   createClient as createRequestClient,
   readSessionSignal,
 } from "../../../../packages/database/supabase/server";
+import {
+  collectBrowserClientViolationsFromSource,
+  collectTypeScriptFiles,
+} from "../../../../scripts/verify/data-boundary-check.mjs";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
