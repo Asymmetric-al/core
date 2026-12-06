@@ -81,13 +81,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     await db.query(
       "TRUNCATE public.email_inbound_messages, public.workflow_dispatch_requests, public.workflow_work_claims, private.mail_event_holds CASCADE",
     );
-    wire.dispatch
-      .mockReset()
-      .mockResolvedValue({
-        dispatched: true,
-        eventIds: ["accepted"],
-        error: null,
-      });
+    wire.dispatch.mockReset().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
     wire.verify.mockReset();
   });
   afterAll(async () => {
@@ -130,6 +128,45 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
         "SELECT tenant_id, subject_id, idempotency_key, status, dispatch_attempts FROM public.workflow_dispatch_requests ORDER BY subject_id",
       )
     ).rows;
+  it("a scan that acquired its claim after another handoff completed rechecks the ledger", async () => {
+    const mail = await store(owners[0]!);
+    await createOrReuseDispatchRequest(client as never, {
+      tenantId: mail.tenant,
+      productArea: "email",
+      workflowName: "email/inbound-email.process.requested",
+      subject: { type: "email_inbound_message", id: mail.id },
+      idempotencyKey: "inbound-email/" + mail.email,
+    });
+    const waiting = Promise.withResolvers<void>(),
+      resume = Promise.withResolvers<void>();
+    const staleClient = {
+      ...client,
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "acquire_workflow_work_claim") {
+          waiting.resolve();
+          await resume.promise;
+        }
+        return client.rpc(name, args);
+      },
+    };
+    const stale = runDispatchRecoveryScan({ client: staleClient as never });
+    try {
+      await Promise.race([
+        waiting.promise,
+        stale.then(() => {
+          throw new Error("scan did not claim its due row");
+        }),
+      ]);
+      await scan();
+    } finally {
+      resume.resolve();
+      await stale;
+    }
+    expect(sent()).toEqual([[mail.tenant, mail.id]]);
+    expect(await ledger()).toEqual([
+      expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
+    ]);
+  });
   it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
     const mail = await store(owners[0]!);
     expect(mail.stored).toBe(true);
@@ -238,3 +275,64 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     },
   );
 });
+
+it.runIf(ADMIN_URL)(
+  "links historical handoffs only to their original tenant and subject during upgrade",
+  async () => {
+    const migration = "20261221030000_inbound_dispatch_recovery.sql";
+    const replay = await openMailReplay(ADMIN_URL, migration);
+    const db = new pg.Client({ connectionString: replay.url });
+    try {
+      await db.connect();
+      const a = randomUUID(),
+        b = randomUUID();
+      await db.query(
+        "INSERT INTO public.tenants(id,name,slug) SELECT id,'Mail',id::text FROM unnest($1::uuid[]) id",
+        [[a, b]],
+      );
+      const store = async (tenant: string) => {
+        const email = randomUUID();
+        const q = await db.query(
+          "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES($1,$2,'test@example.org') RETURNING id",
+          [tenant, email],
+        );
+        return { id: q.rows[0].id as string, email };
+      };
+      const linked = await store(a),
+        missing = await store(b);
+      const initial = async (tenant: string, subject: string, email: string) =>
+        (
+          await db.query(
+            "INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status) VALUES($1,'email','email/inbound-email.process.requested','email_inbound_message',$2,$3,'dispatched') RETURNING id",
+            [tenant, subject, "inbound-email/" + email],
+          )
+        ).rows[0].id;
+      const request = await initial(a, linked.id, linked.email);
+      await initial(a, missing.id, missing.email);
+      replay.apply(migration);
+      const pointer = async (id: string) =>
+        (
+          await db.query(
+            "SELECT initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE id=$1",
+            [id],
+          )
+        ).rows[0].request;
+      expect(await pointer(linked.id)).toBe(request);
+      expect(await pointer(missing.id)).toBeNull();
+      const next = await initial(b, missing.id, missing.email);
+      expect(await pointer(missing.id)).toBe(next);
+      await db.query(
+        "DELETE FROM public.workflow_dispatch_requests WHERE id=$1",
+        [request],
+      );
+      expect(await pointer(linked.id)).toBeNull();
+    } finally {
+      try {
+        await db.end();
+      } finally {
+        await replay.close();
+      }
+    }
+  },
+  240_000,
+);
