@@ -2961,6 +2961,7 @@ DECLARE
   v_line_id UUID;
   v_entry_id UUID;
   v_fact_id UUID;
+  v_successor_id UUID;
   v_mode TEXT;
   v_tbl TEXT;
   v_row_id UUID;
@@ -3031,6 +3032,16 @@ BEGIN
   )
   RETURNING id INTO v_fact_id;
 
+  IF to_regclass('public.posted_gift_successors') IS NOT NULL THEN
+    INSERT INTO public.posted_gift_successors (
+      tenant_id, posted_gift_id, revision, command_id, command_digest, action,
+      is_anonymous, reason, actor_user_id, actor_assignment_id
+    ) VALUES (
+      v_tenant_id, v_gift_id, 1, gen_random_uuid(), sha256('probe'::bytea), 'anonymity_correction',
+      true, 'Immutability probe', gen_random_uuid(), gen_random_uuid()
+    ) RETURNING id INTO STRICT v_successor_id;
+  END IF;
+
   SET CONSTRAINTS ALL IMMEDIATE;
 
   FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
@@ -3042,8 +3053,10 @@ BEGIN
           ('posted_gifts', v_gift_id),
           ('posted_gift_lines', v_line_id),
           ('posted_gift_entries', v_entry_id),
-          ('gift_receipt_facts', v_fact_id)
+          ('gift_receipt_facts', v_fact_id),
+          ('posted_gift_successors', v_successor_id)
         ) AS t(tbl, row_id)
+       WHERE t.row_id IS NOT NULL
     LOOP
       v_col_count := 0;
       FOR v_col IN
