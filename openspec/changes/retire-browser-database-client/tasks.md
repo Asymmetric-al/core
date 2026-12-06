@@ -10,7 +10,7 @@
       and workflow path filters: the adapter wrapper and its 13 table
       collections, the seeded admin workspace collections, the browser client,
       the data-table mutation and Realtime hooks, four `packages/lib` modules
-      and six unused shadcn-studio blocks.
+      and five unused shadcn-studio blocks.
 
 ## 2. The gate
 
