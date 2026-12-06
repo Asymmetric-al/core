@@ -239,8 +239,15 @@ async function retrieve(
   return heldOf(result.paymentIntent);
 }
 
-const targetId = (target: CheckoutTarget | null) =>
-  target ? `${target.kind}:${target.id}` : null;
+const ownerOf = (accountSurface: boolean, email: string | null) =>
+  accountSurface
+    ? email
+      ? `login:${email.trim().toLowerCase()}`
+      : null
+    : "guest";
+
+const giftScope = (owner: string | null, target: CheckoutTarget | null) =>
+  owner && target ? `${owner}|${target.kind}:${target.id}` : null;
 
 function holdsPaymentFor(target: CheckoutTarget | null): boolean {
   if (typeof window === "undefined") return false;
@@ -317,6 +324,7 @@ function GiveForm(props: {
   guestInstead: GuestInstead;
   guestHref: (host: string) => string;
   wayBack: WayBack;
+  scope: string | null;
   heldOutcome: Outcome | null;
   onFinal: (final: boolean) => void;
   onBusy?: (busy: boolean) => void;
@@ -552,7 +560,7 @@ function GiveForm(props: {
       const shared = safeStorage("local");
       const claimed = await pageGifts.claim(giftInputs(), shared, {
         tab,
-        target: targetId(props.client.link.target),
+        target: props.scope,
         signal,
       });
       if (gone()) return;
@@ -922,6 +930,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       : null;
   const email = props.signedInEmail ?? null;
   const signedOutOnCore = accountSurface && !email;
+  const owner = ownerOf(accountSurface, email);
+  const scope = giftScope(owner, link.target);
   const [config, setConfig] = useState<Config>({
     state: !link.target ? "idle" : signedOutOnCore ? "sign_in" : "loading",
   });
@@ -1059,17 +1069,14 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   }, [stripePromise]);
 
   const unavailableNow = config.state === "unavailable" || stripeFailed;
+  const noAccountNow = config.state === "no_account";
   const heldKey = held?.key ?? null;
   const otherPaymentUnknown = useMemo(
     () =>
-      unavailableNow && !heldReading
-        ? pageGifts.unknownPaymentFor(
-            safeStorage("local"),
-            targetId(link.target),
-            heldKey,
-          )
+      (unavailableNow || noAccountNow) && !heldReading
+        ? pageGifts.unknownPaymentFor(safeStorage("local"), scope, heldKey)
         : false,
-    [unavailableNow, heldReading, heldKey, link.target],
+    [unavailableNow, noAccountNow, heldReading, heldKey, scope],
   );
 
   const cents = boundedCents ?? lastCents;
@@ -1171,6 +1178,26 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       : boundedCents === null
         ? amountBounds(MIN_TOTAL_CENTS, MAX_TOTAL_CENTS, "usd")
         : null;
+  const noAccountNotice =
+    config.state === "no_account" && !heldReading ? (
+      <Alert role="none" variant="destructive">
+        <AlertDescription>
+          <p>
+            {otherPaymentUnknown
+              ? CHECKOUT_WORDS.noDonorAccountUnconfirmed
+              : CHECKOUT_WORDS.noDonorAccount}
+          </p>
+          {config.guestHost && !otherPaymentUnknown ? (
+            <p className="mt-3">
+              <GuestGivingLink
+                host={config.guestHost}
+                href={guestHref(config.guestHost)}
+              />
+            </p>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    ) : null;
 
   return (
     <div
@@ -1188,20 +1215,26 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               </AlertDescription>
             </Alert>
           ) : !onceChosen ? (
-            <div className="flex flex-col gap-3">
-              <Alert role="status">
-                <AlertDescription>{CHECKOUT_WORDS.monthly}</AlertDescription>
-              </Alert>
-              <Button
-                type="button"
-                className="self-start"
-                onClick={() => setOnceChosen(true)}
-              >
-                Give once instead
-              </Button>
-              {giveSignedInLink}
-              {signInLink}
-            </div>
+            noAccountNotice ? (
+              <div role="alert" aria-atomic="true">
+                {noAccountNotice}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                <Alert role="status">
+                  <AlertDescription>{CHECKOUT_WORDS.monthly}</AlertDescription>
+                </Alert>
+                <Button
+                  type="button"
+                  className="self-start"
+                  onClick={() => setOnceChosen(true)}
+                >
+                  Give once instead
+                </Button>
+                {giveSignedInLink}
+                {signInLink}
+              </div>
+            )
           ) : held?.final ? (
             <FinalView outcome={held} wayBack={wayBack} onAgain={startAgain} />
           ) : (
@@ -1308,6 +1341,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     guestInstead={guestInstead}
                     guestHref={guestHref}
                     wayBack={wayBack}
+                    scope={scope}
                     heldOutcome={held}
                     onFinal={setFormFinal}
                     onBusy={setGiving}
@@ -1315,20 +1349,8 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                 </Elements>
               ) : (
                 <div role="alert" aria-atomic="true" className="empty:absolute">
-                  {config.state === "no_account" && !heldReading ? (
-                    <Alert role="none" variant="destructive">
-                      <AlertDescription>
-                        <p>{CHECKOUT_WORDS.noDonorAccount}</p>
-                        {config.guestHost ? (
-                          <p className="mt-3">
-                            <GuestGivingLink
-                              host={config.guestHost}
-                              href={guestHref(config.guestHost)}
-                            />
-                          </p>
-                        ) : null}
-                      </AlertDescription>
-                    </Alert>
+                  {noAccountNotice ? (
+                    noAccountNotice
                   ) : pageNotice ? (
                     <Alert role="none" variant="destructive">
                       <AlertDescription>{pageNotice}</AlertDescription>

@@ -32,6 +32,8 @@ export const CHECKOUT_WORDS = {
     "We couldn't use your sign-in for this gift. Your card wasn't charged. You can give as a guest instead.",
   noDonorAccount:
     "Your account isn't a donor account with this ministry, so you can't give to it signed in. Nothing was charged.",
+  noDonorAccountUnconfirmed:
+    "Your account isn't a donor account with this ministry, so you can't give to it signed in, and we could not confirm what happened to your earlier payment. Check your card or bank statement before you give again.",
   keyReused:
     "This gift was already started with different details, so nothing was charged this time. If you gave a moment ago, check that gift before you start again.",
   giftClosed:
@@ -277,6 +279,8 @@ export function intakeRefusalWords(
     if (status === 401) return CHECKOUT_WORDS.signInRequiredUnconfirmed;
     if (error === "giving_unavailable")
       return CHECKOUT_WORDS.unavailableUnconfirmed;
+    if (error === "no_donor_account")
+      return CHECKOUT_WORDS.noDonorAccountUnconfirmed;
     return CHECKOUT_WORDS.unconfirmed;
   }
   if (status === 429) return bucketWords(refusal);
