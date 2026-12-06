@@ -55,6 +55,48 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("rejects Origin headers carrying a path or trailing slash while still accepting Referer URLs with a path", async () => {
+    const { POST } = await import("../../../packages/api/src/auth/signout");
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/auth/v1/logout?scope=local")) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    global.fetch = fetchSpy;
+
+    for (const badOrigin of [
+      "https://app.example.com/some/path",
+      "https://app.example.com/",
+      "http://localhost/path",
+      "http://localhost/",
+    ]) {
+      const url = badOrigin.startsWith("https://")
+        ? "https://app.example.com/api/auth/signout"
+        : "http://localhost/api/auth/signout";
+      const res = await POST(
+        new Request(url, {
+          method: "POST",
+          headers: { origin: badOrigin },
+        }),
+      );
+      expect(res.status, badOrigin).toBe(403);
+      expect(res.headers.get("cache-control")).toBe(
+        "private, no-cache, no-store, must-revalidate, max-age=0",
+      );
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const refererRes = await POST(
+      new Request("https://app.example.com/api/auth/signout", {
+        method: "POST",
+        headers: { referer: "https://app.example.com/some/path" },
+      }),
+    );
+    expect(refererRes.status).toBe(200);
+  });
+
   it("allows same-origin sec-fetch-site when origin and referer are absent", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
     global.fetch = vi.fn(async (input: RequestInfo | URL) => {

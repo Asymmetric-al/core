@@ -57,7 +57,7 @@ const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   ) => CompiledMatcher;
 };
 
-const SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
+const SEGMENT = "[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+";
 
 function donorProxyRunsOnRawPath(
   pathname: string,
@@ -204,6 +204,15 @@ const RAW_DOT_SEGMENTS = [
   "/missionary/_next/..",
   "/missionary/_next/../../donor-dashboard",
   "/missionary/_next/../../api/health",
+  "/admin/_next/static/%2e/chunks/a.js",
+  "/admin/_next/static/%2E/chunks/a.js",
+  "/admin/_next/static/%2e%2e/api/health",
+  "/admin/_next/%2e%2e/donor-dashboard",
+  "/admin/_next/static/%252e/chunks/a.js",
+  "/admin/_next/static/%2f/chunks/a.js",
+  "/missionary/_next/static/%2e/chunks/a.js",
+  "/missionary/_next/static/%2e%2e/api/health",
+  "/missionary/_next/static/%252e/chunks/a.js",
 ];
 
 const UNRELATED_ROUTES = [
@@ -601,6 +610,13 @@ const OWN_NEXT_DOT_SEGMENTS = [
   "/_next/image/..",
   "/_next//static/a.js",
   "/_next/static//a.js",
+  "/_next/static/%2e/chunks/a.js",
+  "/_next/static/%2E/chunks/a.js",
+  "/_next/static/%2e%2e/api/health",
+  "/_next/static/%2E%2e/api/health",
+  "/_next/static/.%2e/api/health",
+  "/_next/static/%252e/chunks/a.js",
+  "/_next/static/%2f/a.js",
 ];
 
 describe.each(["admin", "donor", "missionary"] as const)(
@@ -628,23 +644,80 @@ describe.each(["admin", "donor", "missionary"] as const)(
       );
     }
 
-    it("proxy refuses raw dot-segment /_next/ traversal with 403 or 404 and no-store", async () => {
+    it("refuses real NextRequest encoded /_next/ segments and raw initURL dot segments with 404, empty body, no-store, and nosniff", async () => {
       const mod =
         app === "admin"
           ? adminModule
           : app === "donor"
             ? donorModule
             : missionaryModule;
-      const request = new NextRequest(
-        "https://app.asymmetric.al/_next/static/x",
-      );
-      Object.defineProperty(request.nextUrl, "pathname", {
-        value: "/_next/static/../api/health",
-        configurable: true,
-      });
-      const response = await mod.proxy(request);
-      expect([403, 404]).toContain(response.status);
-      expect(response.headers.get("cache-control")).toContain("no-store");
+      const metaSymbol = Symbol.for("NextInternalRequestMeta");
+
+      const encodedPaths =
+        app === "donor"
+          ? [
+              "/_next/static/%252e/chunks/a.js",
+              "/_next/static/%2f/a.js",
+              "/admin/_next/static/%252e/chunks/a.js",
+              "/missionary/_next/static/%252e/chunks/a.js",
+            ]
+          : ["/_next/static/%252e/chunks/a.js", "/_next/static/%2f/a.js"];
+
+      for (const routing of ["0", "1"] as const) {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
+        for (const encodedPath of encodedPaths) {
+          const request = new NextRequest(
+            `https://app.asymmetric.al${encodedPath}`,
+          );
+          const response = await mod.proxy(request);
+          expect(
+            response.status,
+            `${app} routing=${routing} ${encodedPath}`,
+          ).toBe(404);
+          expect(await response.text(), encodedPath).toBe("");
+          expect(response.headers.get("cache-control"), encodedPath).toBe(
+            "no-store",
+          );
+          expect(
+            response.headers.get("x-content-type-options"),
+            encodedPath,
+          ).toBe("nosniff");
+        }
+      }
+
+      const rawInitUrls =
+        app === "donor"
+          ? [
+              "https://app.asymmetric.al/_next/static/./chunks/a.js",
+              "https://app.asymmetric.al/_next/static/%2e/chunks/a.js",
+              "https://app.asymmetric.al/admin/_next/static/./chunks/a.js",
+              "https://app.asymmetric.al/admin/_next/static/%2e%2e/api/health",
+              "https://app.asymmetric.al/missionary/_next/static/%2e%2e/api/health",
+            ]
+          : [
+              "https://app.asymmetric.al/_next/static/./chunks/a.js",
+              "https://app.asymmetric.al/_next/static/%2e/chunks/a.js",
+              `https://app.asymmetric.al/${app}/_next/static/%2e/chunks/a.js`,
+            ];
+
+      for (const initURL of rawInitUrls) {
+        const request = new NextRequest(
+          "https://app.asymmetric.al/_next/static/chunks/a.js",
+        );
+        (request as unknown as Record<symbol, { initURL?: string }>)[
+          metaSymbol
+        ] = {
+          initURL,
+        };
+        const response = await mod.proxy(request);
+        expect(response.status, `${app} initURL=${initURL}`).toBe(404);
+        expect(await response.text(), initURL).toBe("");
+        expect(response.headers.get("cache-control"), initURL).toBe("no-store");
+        expect(response.headers.get("x-content-type-options"), initURL).toBe(
+          "nosniff",
+        );
+      }
+      vi.unstubAllEnvs();
     });
   },
 );

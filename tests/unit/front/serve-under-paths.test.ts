@@ -58,7 +58,7 @@ const BOTH_UPSTREAMS = {
 };
 const BUILD_NEEDS =
   "CORE_SERVE_UNDER_PATHS=1 needs it when the donor app is built";
-const ASSET_SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
+const ASSET_SEGMENT = "[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+";
 const EXPECTED_DONOR_REWRITES = {
   beforeFiles: [
     {
@@ -510,6 +510,11 @@ const NOT_REWRITTEN = [
   "/missionary/_next/.",
   "/missionary/_next/../../api/health",
   "/missionary/_next/static/../../../missionary/login",
+  "/admin/_next/static/%2e/chunks/a.js",
+  "/admin/_next/static/%2e%2e/api/health",
+  "/admin/_next/%2e%2e/donor-dashboard",
+  "/missionary/_next/static/%2E/chunks/a.js",
+  "/missionary/_next/static/%2e%2e/api/health",
 ];
 
 function enabledRewrites() {
