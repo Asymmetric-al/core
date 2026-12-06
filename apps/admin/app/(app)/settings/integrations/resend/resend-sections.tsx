@@ -234,6 +234,11 @@ export function ResendConnectedView({
   const authenticatedDomains = connection.domainAuthentication.filter(
     (domain) => domain.valid,
   ).length;
+  const proofTime =
+    connection.inboundProof?.status === "proved"
+      ? connection.inboundProof.provedAt
+      : null;
+  const proofTimeLabel = formatValidatedAtUtcLabel(proofTime);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
 
   return (
@@ -249,15 +254,10 @@ export function ResendConnectedView({
               {connection.inboundProof?.status === "proved" ? (
                 <CardDescription>
                   Replies to {connection.inboundProof.domain} are enabled.{" "}
-                  {connection.inboundProof.provedAt && (
+                  {proofTime && proofTimeLabel && (
                     <>
                       Domain verified{" "}
-                      <time dateTime={connection.inboundProof.provedAt}>
-                        {formatValidatedAtUtcLabel(
-                          connection.inboundProof.provedAt,
-                        )}
-                      </time>
-                      .
+                      <time dateTime={proofTime}>{proofTimeLabel}</time>.
                     </>
                   )}
                 </CardDescription>
