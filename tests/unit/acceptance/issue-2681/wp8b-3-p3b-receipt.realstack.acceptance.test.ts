@@ -722,6 +722,44 @@ describe.skipIf(!ADMIN_URL)(
         await retry?.catch(() => undefined);
       }
     });
+    it("the last applied correction wins when its transaction began first", async () => {
+      const gift = await side("CommitOrder");
+      const waiting = await serviceSession();
+      try {
+        await waiting.query("SELECT transaction_timestamp()");
+        const prior = await correctWithReceipt(gift, 1800);
+        const last = await correctIn(waiting, gift, 1500, "email");
+        await waiting.query("COMMIT");
+        const next = await snapshot(gift, last, "email");
+        expect(next.outcome).toBe("proceed");
+        const recorder = provider();
+        expect(
+          (
+            await sendCorrected(
+              gift,
+              prior.adjustment,
+              prior.snapshotId,
+              mailDeps(ADMIN_URL, recorder.send),
+            )
+          ).status,
+        ).toBe("superseded");
+        expect(
+          (
+            await sendCorrected(
+              gift,
+              last,
+              next.snapshot_id!,
+              mailDeps(ADMIN_URL, recorder.send),
+            )
+          ).status,
+        ).toBe("sent");
+        expect(recorder.calls).toHaveLength(1);
+        expect(recorder.calls[0]?.options.text).toContain("$15.00");
+      } finally {
+        await waiting.query("ROLLBACK").catch(() => undefined);
+        await waiting.end();
+      }
+    });
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
       const s = await side("CorrectionFirst");
       const correction = await serviceSession();
