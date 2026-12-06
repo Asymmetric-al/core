@@ -612,6 +612,50 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         },
       ]);
     }));
+  it.each(["hidden", "closed"])(
+    "refuses a %s fund for a held collection without resolving the operation",
+    (state) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db),
+          f = await staff(db, A, "admin"),
+          op = await operation(A, true);
+        const paid = await evidence(
+          A,
+          op.id,
+          paymentIntent(),
+          "payment_intent.succeeded",
+          10300,
+          7800,
+        );
+        expect(
+          (
+            await db.query(
+              state === "hidden"
+                ? "update public.funds set public_visibility='hidden' where id=$1"
+                : "update public.funds set is_active=false where id=$1",
+              [A.fund],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          (
+            await resolve(db, f, op.id, "adopt", {
+              proof: paid.id,
+              lines: [{ fund_id: A.fund, amount: 7800 }],
+            })
+          ).code,
+        ).toBe("22023");
+        expect((await rowOf(db, op.id)).status).toBe("parked");
+        expect(
+          (
+            await db.query(
+              "select id from public.staged_gifts where tenant_id=$1",
+              [A.tenant],
+            )
+          ).rowCount,
+        ).toBe(0);
+      }),
+  );
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
     let f: Staff, id: string;
