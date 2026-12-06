@@ -157,6 +157,7 @@
     "./reads/dashboard-stats": "./src/reads/dashboard-stats.ts",
     "./receipt-files/donor-route": "./src/receipt-files/donor-route.ts",
     "./receipt-files/staff-route": "./src/receipt-files/staff-route.ts",
+    "./receipt-files/staff-state": "./src/receipt-files/staff-state.ts",
     "./shared/http-errors": "./src/shared/http-errors.ts",
     "./shared/cache-tags": "./src/shared/cache-tags.ts",
     "./shared/request-session-client": "./src/shared/request-session-client.ts",

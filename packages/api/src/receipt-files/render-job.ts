@@ -1,10 +1,16 @@
-import { receiptFileTemplate, type ReceiptFileInput } from "./template";
+import { z } from "zod";
+
+import {
+  receiptFileFactsSchema,
+  receiptFileLineSchema,
+  receiptFileTemplate,
+} from "./template";
 import { assertProductionReceiptRenderMode } from "../admin/contribution-operations/receipt-pdf";
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
 } from "../pdf-templates/docraptor";
-import { asString, isRecord } from "../shared/json-coerce";
+import { isRecord } from "../shared/json-coerce";
 import {
   RECEIPT_FILE_MAX_BYTES,
   readReceiptFile,
@@ -16,6 +22,26 @@ import {
 import type { DocRaptorClient } from "@asym/docraptor-client";
 
 export const RECEIPT_FILE_JOB_LIMIT = 10;
+export const RECEIPT_FILE_JOB_BUDGET_MS = 180_000;
+
+type RenderingEnv = Record<string, string | undefined>;
+type PdfRuntime = { configured: boolean; mode?: string | null };
+
+export function receiptFileRenderingOn(
+  options: { env?: RenderingEnv; runtime?: PdfRuntime } = {},
+): boolean {
+  if ((options.env ?? process.env).RECEIPT_FILE_RENDERING_ENABLED !== "true") {
+    return false;
+  }
+  const runtime = options.runtime ?? resolvePdfStudioDocRaptorRuntime();
+  if (!runtime.configured) return false;
+  try {
+    assertProductionReceiptRenderMode(runtime.mode ?? null);
+  } catch {
+    return false;
+  }
+  return true;
+}
 
 export interface ReceiptRenderer {
   render(input: {
@@ -50,47 +76,32 @@ export type ReceiptFileJobResult =
       skipped: number;
     };
 
-interface ClaimedFile {
-  id: string;
-  tenantId: string;
-  templateVersion: number;
-  storageKey: string;
-  claimToken: string;
-  stored: boolean;
-  input: ReceiptFileInput;
-}
+const claimIdentitySchema = z.object({
+  id: z.string().min(1),
+  claim_token: z.string().min(1),
+});
 
-function claimedFile(value: unknown): ClaimedFile | null {
-  if (!isRecord(value)) return null;
-  const id = asString(value.id);
-  const tenantId = asString(value.tenant_id);
-  const storageKey = asString(value.storage_key);
-  const claimToken = asString(value.claim_token);
-  const templateVersion = value.template_version;
-  if (
-    !id ||
-    !tenantId ||
-    !storageKey ||
-    !claimToken ||
-    typeof templateVersion !== "number" ||
-    !isRecord(value.facts) ||
-    !Array.isArray(value.lines)
-  ) {
-    return null;
-  }
-  return {
-    id,
-    tenantId,
-    templateVersion,
-    storageKey,
-    claimToken,
-    stored: value.stored === true,
-    input: {
-      facts: value.facts as unknown as ReceiptFileInput["facts"],
-      lines: value.lines as ReceiptFileInput["lines"],
-    },
-  };
-}
+const claimedFileSchema = claimIdentitySchema
+  .extend({
+    tenant_id: z.string().min(1),
+    template_version: z.number().int(),
+    storage_key: z.string().min(1),
+    stored: z.boolean(),
+    facts: receiptFileFactsSchema,
+    lines: z.array(receiptFileLineSchema),
+  })
+  .transform((row) => ({
+    id: row.id,
+    tenantId: row.tenant_id,
+    templateVersion: row.template_version,
+    storageKey: row.storage_key,
+    claimToken: row.claim_token,
+    stored: row.stored,
+    input: { facts: row.facts, lines: row.lines },
+  }));
+
+type ClaimedFile = z.infer<typeof claimedFileSchema>;
+type ClaimIdentity = Pick<ClaimedFile, "id" | "claimToken">;
 
 function isPdf(bytes: Uint8Array): boolean {
   return (
@@ -100,28 +111,16 @@ function isPdf(bytes: Uint8Array): boolean {
   );
 }
 
-export function receiptFileRenderingOn(
-  runtime: {
-    configured: boolean;
-    mode?: string | null;
-  } = resolvePdfStudioDocRaptorRuntime(),
-): boolean {
-  if (!runtime.configured) return false;
-  try {
-    assertProductionReceiptRenderMode(runtime.mode ?? null);
-  } catch {
-    return false;
-  }
-  return true;
-}
-
 export async function resolveProductionReceiptRenderer(
   options: {
-    runtime?: { configured: boolean; mode?: string | null };
+    env?: RenderingEnv;
+    runtime?: PdfRuntime;
     getClient?: () => Promise<DocRaptorClient | null | undefined>;
   } = {},
 ): Promise<ReceiptRenderer | null> {
-  if (!receiptFileRenderingOn(options.runtime)) return null;
+  if (!receiptFileRenderingOn({ env: options.env, runtime: options.runtime })) {
+    return null;
+  }
   const client = await (options.getClient ?? getPdfStudioDocRaptorClient)();
   if (!client) return null;
 
@@ -157,7 +156,7 @@ async function call(
 
 async function giveBack(
   client: ReceiptFileJobClient,
-  file: ClaimedFile,
+  file: ClaimIdentity,
   reason: "render_failed" | "template_unknown",
 ) {
   await call(client, "gift_receipt_file_fail", {
@@ -167,10 +166,81 @@ async function giveBack(
   }).catch(() => null);
 }
 
+type FileOutcome = "ready" | "failed" | "skipped";
+
+async function makeFile(
+  client: ReceiptFileJobClient,
+  renderer: ReceiptRenderer,
+  value: unknown,
+): Promise<FileOutcome> {
+  const parsed = claimedFileSchema.safeParse(value);
+  if (!parsed.success) {
+    const identity = claimIdentitySchema.safeParse(value);
+    if (!identity.success) return "skipped";
+    await giveBack(
+      client,
+      { id: identity.data.id, claimToken: identity.data.claim_token },
+      "render_failed",
+    );
+    return "failed";
+  }
+  const file = parsed.data;
+
+  try {
+    let bytes: Uint8Array | null;
+    if (file.stored) {
+      bytes = await readReceiptFile(client, file.storageKey);
+    } else {
+      const template = receiptFileTemplate(file.templateVersion);
+      if (!template) {
+        await giveBack(client, file, "template_unknown");
+        return "failed";
+      }
+      const { html, title } = template(file.input);
+      const rendered = await renderer.render({
+        html,
+        title,
+        fileId: file.id,
+        tenantId: file.tenantId,
+      });
+      if (!isPdf(rendered)) {
+        throw new Error("The renderer did not return a PDF.");
+      }
+      await storeReceiptFileIfAbsent(client, file.storageKey, rendered);
+      bytes = await readReceiptFile(client, file.storageKey);
+    }
+    if (!bytes) {
+      throw new Error("No object is stored at the file's key.");
+    }
+
+    const finished = await call(client, "gift_receipt_file_finish", {
+      p_file_id: file.id,
+      p_claim_token: file.claimToken,
+      p_sha256: receiptFileSha256(bytes),
+      p_byte_size: bytes.byteLength,
+    });
+    if (finished.outcome === "ready" || finished.outcome === "already_ready") {
+      return "ready";
+    }
+    if (
+      finished.outcome === "stale_claim" ||
+      finished.outcome === "not_found"
+    ) {
+      return "skipped";
+    }
+    throw new Error(`gift_receipt_file_finish: ${String(finished.outcome)}`);
+  } catch {
+    await giveBack(client, file, "render_failed");
+    return "failed";
+  }
+}
+
 export async function runReceiptFileJob(input: {
   client: ReceiptFileJobClient;
   resolveRenderer: () => Promise<ReceiptRenderer | null>;
   limit?: number;
+  budgetMs?: number;
+  now?: () => number;
 }): Promise<ReceiptFileJobResult> {
   const { client } = input;
   const renderer = await input.resolveRenderer();
@@ -182,77 +252,26 @@ export async function runReceiptFileJob(input: {
     };
   }
 
-  const claim = await call(client, "gift_receipt_file_claim", {
-    p_limit: input.limit ?? RECEIPT_FILE_JOB_LIMIT,
-  });
-  const rows = Array.isArray(claim.rows) ? claim.rows : [];
+  const now = input.now ?? Date.now;
+  const limit = input.limit ?? RECEIPT_FILE_JOB_LIMIT;
+  const deadline = now() + (input.budgetMs ?? RECEIPT_FILE_JOB_BUDGET_MS);
   const result = {
     outcome: "ran" as const,
-    claimed: rows.length,
+    claimed: 0,
     ready: 0,
     failed: 0,
     skipped: 0,
   };
 
-  for (const value of rows) {
-    const file = claimedFile(value);
-    if (!file) {
-      result.skipped += 1;
-      continue;
-    }
-
-    let bytes: Uint8Array | null;
-    try {
-      if (file.stored) {
-        bytes = await readReceiptFile(client, file.storageKey);
-      } else {
-        const template = receiptFileTemplate(file.templateVersion);
-        if (!template) {
-          await giveBack(client, file, "template_unknown");
-          result.failed += 1;
-          continue;
-        }
-        const { html, title } = template(file.input);
-        const rendered = await renderer.render({
-          html,
-          title,
-          fileId: file.id,
-          tenantId: file.tenantId,
-        });
-        if (!isPdf(rendered)) {
-          throw new Error("The renderer did not return a PDF.");
-        }
-        await storeReceiptFileIfAbsent(client, file.storageKey, rendered);
-        bytes = await readReceiptFile(client, file.storageKey);
-      }
-      if (!bytes) {
-        throw new Error("No object is stored at the file's key.");
-      }
-
-      const finished = await call(client, "gift_receipt_file_finish", {
-        p_file_id: file.id,
-        p_claim_token: file.claimToken,
-        p_sha256: receiptFileSha256(bytes),
-        p_byte_size: bytes.byteLength,
-      });
-      if (
-        finished.outcome === "ready" ||
-        finished.outcome === "already_ready"
-      ) {
-        result.ready += 1;
-      } else if (
-        finished.outcome === "stale_claim" ||
-        finished.outcome === "not_found"
-      ) {
-        result.skipped += 1;
-      } else {
-        throw new Error(
-          `gift_receipt_file_finish: ${String(finished.outcome)}`,
-        );
-      }
-    } catch {
-      await giveBack(client, file, "render_failed");
-      result.failed += 1;
+  while (result.claimed < limit && now() < deadline) {
+    const claim = await call(client, "gift_receipt_file_claim", {
+      p_limit: 1,
+    });
+    const rows = Array.isArray(claim.rows) ? claim.rows : [];
+    if (rows.length === 0) break;
+    result.claimed += rows.length;
+    for (const value of rows) {
+      result[await makeFile(client, renderer, value)] += 1;
     }
   }
 

@@ -88,7 +88,9 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       factsVersion: 1,
     });
     const view = renderField(fetchMock);
-    await view.findByText("Being made; ready within 30 minutes.");
+    await view.findByText(
+      "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
+    );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(STATE_URL);
@@ -111,7 +113,10 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   });
 
   it.each([
-    ["awaiting_render", "Being made; ready within 30 minutes."],
+    [
+      "awaiting_render",
+      "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
+    ],
     [
       "renderer_not_configured",
       "Not made: PDF rendering is not turned on yet.",
@@ -158,19 +163,76 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     await view.findByText("Couldn't check the receipt file.");
   });
 
-  it("is added to the gift detail sheet after Receipt, moving nothing", () => {
-    const sheet = readRepoFile(
-      "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx",
+  it("(bot 6) after a failed read it offers Retry, which asks again", async () => {
+    const replies = [
+      new Response(JSON.stringify({ error: "Internal error" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      }),
+      new Response(
+        JSON.stringify({
+          state: "ready",
+          receiptNumber: 1042,
+          factsVersion: 1,
+          byteSize: 2048,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    ];
+    const fetchMock = vi.fn(async () => replies.shift()!);
+    const view = renderField(fetchMock);
+    await view.findByText("Couldn't check the receipt file.");
+
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+
+    await view.findByRole("button", { name: "Download PDF" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "a ready answer without its size",
+      { state: "ready", receiptNumber: 1042, factsVersion: 1 },
+    ],
+    [
+      "a pending answer with a reason the route never gives",
+      {
+        state: "pending",
+        reason: "being_made",
+        receiptNumber: 1042,
+        factsVersion: 1,
+      },
+    ],
+    ["an answer with no state", { receiptNumber: 1042 }],
+  ])(
+    "(bot 7) %s is read with the route's schema and shows the error state",
+    async (_label, body) => {
+      const view = renderField(answer(200, body));
+      await view.findByText("Couldn't check the receipt file.");
+      expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+      expect(view.queryByText(/In the queue/)).toBeNull();
+    },
+  );
+
+  it("does not poll: its query has no refetch interval and does not refetch on focus", async () => {
+    const view = renderField(
+      answer(200, {
+        state: "pending",
+        reason: "awaiting_render",
+        receiptNumber: 1042,
+        factsVersion: 1,
+      }),
     );
-    const receipt = sheet.indexOf('<DetailField label="Receipt">');
-    const file = sheet.indexOf('<DetailField label="Receipt file">');
-    const importReview = sheet.indexOf('<DetailField label="Import review">');
-    expect(receipt).toBeGreaterThan(-1);
-    expect(file).toBeGreaterThan(receipt);
-    expect(importReview).toBeGreaterThan(file);
-    expect(sheet).toContain(
-      "<ReceiptFileField contributionId={contribution.id} />",
-    );
+    await view.findByText(/In the queue/);
+    const [query] = getQueryClient()
+      .getQueryCache()
+      .getAll()
+      .filter((entry) => entry.queryKey.includes("receipt-file"));
+    expect(query).toBeDefined();
+    expect(query!.options).toMatchObject({ refetchOnWindowFocus: false });
+    expect(
+      (query!.options as { refetchInterval?: unknown }).refetchInterval,
+    ).toBeUndefined();
   });
 
   it("uses the shared Button and Skeleton, and no one-off colors", () => {

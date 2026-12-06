@@ -383,6 +383,7 @@ export function ContributionDetailOverlay({
         detailRevision={detailQuery.data?.revision ?? null}
         stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
         receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
+        receiptFileVisible={detailQuery.data?.receiptFileVisible === true}
         onDecided={onActionSuccess}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}

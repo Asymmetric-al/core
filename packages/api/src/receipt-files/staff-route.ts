@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { receiptFileRenderingOn } from "./render-job";
 import { loadReceiptDeliveryContext } from "../admin/contribution-operations/operations";
 import { resolveContributionCapabilities } from "../admin/contribution-operations/permissions";
 import { assertReceiptSnapshotPdfCapability } from "../admin/contribution-operations/receipt-pdf";
@@ -12,39 +13,22 @@ import {
 } from "../shared/with-operation";
 import { openReceiptFileStream } from "../storage/receipt-file-store";
 
+import type { ReceiptFilePendingReason, ReceiptFileState } from "./staff-state";
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const NOT_FOUND = "Receipt file not found.";
 
-export type ReceiptFilePendingReason =
-  | "awaiting_render"
-  | "renderer_not_configured"
-  | "render_failed"
-  | "template_unknown";
-
 const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
-  awaiting_render: "The receipt file is being made.",
+  awaiting_render:
+    "The receipt file is in the queue: files are made every 30 minutes, ten at a time.",
   renderer_not_configured:
     "The receipt file is not made: PDF rendering is not turned on.",
   render_failed: "The receipt file is not made: rendering failed three times.",
   template_unknown:
     "The receipt file is not made: its template version is not known.",
 };
-
-export type ReceiptFileState =
-  | {
-      state: "ready";
-      receiptNumber: number;
-      factsVersion: number;
-      byteSize: number;
-    }
-  | {
-      state: "pending";
-      reason: ReceiptFilePendingReason;
-      receiptNumber: number;
-      factsVersion: number;
-    };
 
 interface CurrentReceiptFile {
   state: ReceiptFileState;
@@ -77,6 +61,23 @@ function pendingReason(value: unknown): ReceiptFilePendingReason {
   return typeof value === "string" && Object.hasOwn(PENDING_MESSAGES, value)
     ? (value as ReceiptFilePendingReason)
     : "awaiting_render";
+}
+
+export function receiptFileWaitingReason(
+  fileRow: Record<string, unknown> | null,
+  renderingOn: boolean,
+): ReceiptFilePendingReason {
+  const reason =
+    fileRow?.status === "pending"
+      ? pendingReason(fileRow.pending_reason)
+      : "awaiting_render";
+  if (reason === "awaiting_render" && !renderingOn) {
+    return "renderer_not_configured";
+  }
+  if (reason === "renderer_not_configured" && renderingOn) {
+    return "awaiting_render";
+  }
+  return reason;
 }
 
 function positiveNumber(value: unknown): number | null {
@@ -158,10 +159,7 @@ async function loadCurrentReceiptFile({
   return {
     state: {
       state: "pending",
-      reason:
-        fileRow?.status === "pending"
-          ? pendingReason(fileRow.pending_reason)
-          : "awaiting_render",
+      reason: receiptFileWaitingReason(fileRow, receiptFileRenderingOn()),
       receiptNumber,
       factsVersion,
     },

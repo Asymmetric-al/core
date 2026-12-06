@@ -266,18 +266,31 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
 });
 
 describe("AL-2681 P4b whether receipt-file rendering is on", () => {
-  it("is on only with a configured renderer in production mode", () => {
+  it("with the switch on, is on only with a configured renderer in production mode", () => {
+    const env = { RECEIPT_FILE_RENDERING_ENABLED: "true" };
     expect(
-      receiptFileRenderingOn({ configured: false, mode: "production" }),
+      receiptFileRenderingOn({
+        env,
+        runtime: { configured: false, mode: "production" },
+      }),
     ).toBe(false);
-    expect(receiptFileRenderingOn({ configured: true, mode: "test" })).toBe(
-      false,
-    );
-    expect(receiptFileRenderingOn({ configured: true, mode: null })).toBe(
-      false,
-    );
     expect(
-      receiptFileRenderingOn({ configured: true, mode: "production" }),
+      receiptFileRenderingOn({
+        env,
+        runtime: { configured: true, mode: "test" },
+      }),
+    ).toBe(false);
+    expect(
+      receiptFileRenderingOn({
+        env,
+        runtime: { configured: true, mode: null },
+      }),
+    ).toBe(false);
+    expect(
+      receiptFileRenderingOn({
+        env,
+        runtime: { configured: true, mode: "production" },
+      }),
     ).toBe(true);
   });
 });
