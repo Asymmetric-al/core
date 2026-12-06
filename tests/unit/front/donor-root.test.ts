@@ -183,12 +183,13 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     );
   });
 
-  it("an organization's active name keeps its own answer for / without a session read or a Core redirect", async () => {
+  it("an organization's active name keeps its own answer for /, the empty 404 while releases are off, without a session read or a Core redirect", async () => {
     state.userId = USER_D;
     state.rows = [D_A];
     const response = await donor.proxy(donorRequest(ACTIVE, "/", SESSION));
     expect(response.headers.get("location")).toBeNull();
-    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-middleware-next")).toBeNull();
     expect(state.sessionReads).toBe(0);
   });
   it("reads the hermetic E2E bypass session at the root as it does on a protected page: a bypass donor goes to /donor-dashboard, no cookie to /login", async () => {

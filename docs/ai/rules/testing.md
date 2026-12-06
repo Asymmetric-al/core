@@ -118,7 +118,10 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   a demo model stays gone) is fine.
 - When a test must read files, list them with `git ls-files` and a narrow
   pathspec, or name them. Reading every file under `tests/` or the repository
-  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`).
+  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`). To find
+  files by what they contain, one `git grep -l` with source-file pathspecs is
+  allowed: git searches in one native process, and the test reads only the
+  files it lists. What stays forbidden is the test reading a tree file by file.
 - Do not add a test that reads a merged migration's SQL text: CI replays the
   chain and the real-stack suites test the result. Checks that only the text
   can make (`lock_timeout`, `NOT VALID` before `VALIDATE`, rollback order) are
@@ -356,6 +359,27 @@ npx playwright show-report
   `playwright.development-smoke.config.ts` uses its own reporter.
 - `tests/unit/e2e/e2e-flake-guards.test.ts` fails if `waitForTimeout` re-enters
   `tests/e2e/**/*.spec.ts`.
+- With `CORE_SERVE_UNDER_PATHS` off, a choice on the Web Studio organization
+  chooser pushes the page and then loads the document again (with it on, the
+  choice is one document load, which `n2-on-web-studio.spec.ts` proves).
+  `page.waitForURL` can resolve on that push, and a navigation a case sends
+  while the load commits can be lost. Choose with `chooseOrganization` or
+  `chooseNamedOrganization` (`tests/e2e/helpers/web-studio.ts`): they return
+  once the new document has loaded and either answered its own session read,
+  or shown the database failure card or logged or thrown an error that names
+  the Payload database failure. A step that must run between the click and
+  that load goes in their `whileChoosing` option.
+  `tests/unit/e2e/web-studio-organization-choice.test.ts` fails if a spec clicks
+  a chooser option without them, or calls them or `switchOrganization` without
+  `await`.
+- A helper leaves nothing of its own waiting on the page when it returns.
+  Playwright runs the `page.addLocatorHandler` check in every pending action
+  and retrying locator wait, such as `locator.waitFor` and an
+  `expect(locator)` assertion, but not in `isVisible()` or an assertion on a
+  value. Two checks at once can both start the handler: the second run then
+  clicks a dialog the first one closed, or an action waits for a run that
+  never ends. Await every wait a helper starts; to look once, use
+  `isVisible()`.
 
 ## Unit and gate regression guards (required)
 

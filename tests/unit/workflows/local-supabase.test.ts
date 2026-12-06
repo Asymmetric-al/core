@@ -77,6 +77,40 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       'testMatch: ["**/guest-giving.spec.ts"]',
     );
   });
+  it("renders the public pages from their releases with the switch on in the core stack job, after the replay's comparison (AL-2680)", () => {
+    const command = "bun run test:e2e:public-release";
+    const run = step(command);
+    expect(run).toBeDefined();
+    expect(run).toContain("steps.chromium.outcome == 'success'");
+    expect(run).not.toMatch(/PUBLIC_RELEASES_ENABLED/);
+    expect(
+      workflowJobs(
+        loadWorkflowDocument(".github/workflows/local-supabase.yml"),
+      )["local-supabase"]!.steps!.some((s) => s.run === command),
+    ).toBe(true);
+    expect(at("schema-fingerprint.mjs compare")).toBeLessThan(
+      at(`run: ${command}`),
+    );
+    for (const path of [
+      "playwright.public-release.config.ts",
+      "tests/e2e/public-release.spec.ts",
+      "tests/e2e/helpers/public-release.ts",
+      "scripts/e2e/run-public-release.mjs",
+      "apps/donor/app/(public)/**",
+      "apps/donor/lib/public-release-request.ts",
+      "apps/donor/lib/release-admission.ts",
+      "apps/donor/lib/route-policy.ts",
+      "packages/api/src/cms/public/**",
+      "packages/lib/cms/**",
+      "packages/ui/components/public/**",
+    ])
+      expect(workflow).toContain(`- ${path}`);
+    expect(workflow).toContain("test-results/public-release/");
+    expect(
+      readFileSync("playwright.public-release.config.ts", "utf8"),
+    ).toContain('testMatch: ["**/public-release.spec.ts"]');
+  });
+
   it("requires the CRM caller-token suite on the seeded stack", () => {
     expect(
       suites.get(

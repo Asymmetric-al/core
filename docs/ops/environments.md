@@ -308,12 +308,15 @@ Assign these domains to each project's `core-development` environment and point 
 
 ### 5.5 Stripe webhooks (test mode)
 
-Use these Stripe test-mode event destinations, both on the admin app:
+Use these Stripe test-mode event destinations, both on the admin app.
+`<prefix>` is `/admin` when the admin build has `CORE_SERVE_UNDER_PATHS=1`, and
+empty with the switch off (the default; see
+[Serving under paths](./release-job.md#serving-under-paths)):
 
-| App   | Endpoint URL                                                                                                                                                                                                                   |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Admin | `https://development-admin.asymmetric.al/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`, optional until configured) |
-| Admin | `https://development-admin.asymmetric.al/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`, optional until configured)                    |
+| App   | Endpoint URL                                                                                                                                                                                                                           |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin | `https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`, optional until configured) |
+| Admin | `https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`, optional until configured)                    |
 
 The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary was retired in AL-2681 part C-2b; delete it in Stripe.
 
@@ -329,7 +332,7 @@ Preferred protected-development setup:
    parameter:
 
    ```text
-   https://development-admin.asymmetric.al/api/webhooks/stripe-payment-events?x-vercel-protection-bypass=<VERCEL_AUTOMATION_BYPASS_SECRET>
+   https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events?x-vercel-protection-bypass=<VERCEL_AUTOMATION_BYPASS_SECRET>
    ```
 
 3. Do not add `x-vercel-set-bypass-cookie` to Stripe webhook URLs; Stripe
@@ -344,7 +347,7 @@ Preferred protected-development setup:
 5. Verify without exposing secrets:
 
    ```bash
-   curl -i -X POST "https://development-admin.asymmetric.al/api/webhooks/stripe-payment-events" \
+   curl -i -X POST "https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events" \
      -H "content-type: application/json" \
      --data "{}"
    ```
@@ -393,7 +396,7 @@ Set these Vercel variables in the **Production** scope before deploying:
 | `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the snapshot event destination for connected accounts' payment events at `/api/webhooks/stripe-payment-events`; returns `503` while unset                |
 | `TURNSTILE_SECRET_KEY`                 | No                                  | Optional until giving opens | No                        | Secret of this environment's Cloudflare Turnstile key pair; server-only                                                                                                                  |
 | `GUEST_GIVING_ENABLED`                 | No                                  | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                                           |
-| `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits an organization's name by the proxy's one `admit_public_request` read; unset or `false` keeps the verified-name lookup; other values fail the build                        |
+| `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits by one `admit_public_request` read and renders live pages; other values keep the name lookup, 404 page paths and fail validation unless empty or `false`                   |
 | `RECEIPT_FILE_RENDERING_ENABLED`       | `false` until the owner turns it on | No                          | No                        | `true` lets the half-hourly receipt-file job render through the PDF provider when that provider is configured in production mode; unset or `false` renders nothing and calls no provider |
 | `SENTRY_DSN`                           | Yes                                 | Yes                         | Yes                       | Required by protected deployment env validation                                                                                                                                          |
 | `NEXT_PUBLIC_SENTRY_DSN`               | Yes                                 | Yes                         | Yes                       | Public client DSN when browser reporting is enabled                                                                                                                                      |
@@ -418,20 +421,22 @@ Set these Vercel variables in the **Production** scope before deploying:
 | `NEXT_PUBLIC_DONOR_URL`                | Yes                                 | No                          | No                        | `https://donor.asymmetric.al` for Web Studio previews                                                                                                                                    |
 | `DONOR_APP_URL`                        | Yes                                 | No                          | No                        | Server-side donor origin for Web Studio previews                                                                                                                                         |
 
-Production Stripe webhook endpoints:
+Production Stripe webhook endpoints (`<prefix>` as in section 5.5):
 
-| App   | Endpoint URL                                                                                                                                                                            |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin | `https://admin.asymmetric.al/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`) |
-| Admin | `https://admin.asymmetric.al/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`)                    |
+| App   | Endpoint URL                                                                                                                                                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin | `https://admin.asymmetric.al<prefix>/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`) |
+| Admin | `https://admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`)                    |
 
 The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary, with its `payment_intent.*` and `charge.refunded` subscription, was retired in AL-2681 part C-2b; delete it in Stripe. The `/api/webhooks/stripe-connect` destination takes Accounts v2 account events as thin payloads, and its signing secret goes only in `STRIPE_CONNECT_WEBHOOK_SECRET` on the admin app. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
 
-Production Resend webhook endpoint:
+Production Resend webhook endpoint (`<prefix>` as in section 5.5; with a
+prefix, give this address as the workflow's `endpoint`, whose default has
+none):
 
-| App   | Endpoint URL                                            |
-| ----- | ------------------------------------------------------- |
-| Admin | `https://admin.asymmetric.al/api/email/webhooks/resend` |
+| App   | Endpoint URL                                                    |
+| ----- | --------------------------------------------------------------- |
+| Admin | `https://admin.asymmetric.al<prefix>/api/email/webhooks/resend` |
 
 The Resend webhook secret must come from Resend's webhook configuration for the
 endpoint above. Use the guarded manual workflow

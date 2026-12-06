@@ -16,6 +16,7 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
   return {
     id: ROW_ID,
     tenant_id: TENANT_ID,
+    received_via_connection: false,
     resend_email_id: "re_inbound_1",
     from_email: "brand-new-sender@example.com",
     subject: "An unusual subject with attachments!!",
