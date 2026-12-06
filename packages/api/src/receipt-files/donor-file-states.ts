@@ -5,6 +5,7 @@ import type { DonorPortalReceiptFile } from "../donor-portal/model";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const IDS_PER_READ = 100;
+const CLAIM_LEASE_MS = 10 * 60_000;
 
 type ReadResult = {
   data: unknown;
@@ -13,7 +14,7 @@ type ReadResult = {
 
 type CurrentFacts = { id: string; version: number; donorId: string | null };
 
-type LatestFile = { template: number; status: unknown; reason: unknown };
+type LatestFile = { template: number; status: unknown; claimedAt: unknown };
 
 function inGroups<T>(values: readonly T[]): T[][] {
   const groups: T[][] = [];
@@ -49,10 +50,11 @@ async function readByGroups(
   return rows;
 }
 
-function beingMade(file: LatestFile | undefined) {
-  if (!file) return true;
-  if (file.status === "rendering") return true;
-  return file.status === "pending" && file.reason === "awaiting_render";
+function claimIsLive(file: LatestFile | undefined, now: number) {
+  if (file?.status !== "rendering") return false;
+  if (typeof file.claimedAt !== "string") return false;
+  const claimedAt = Date.parse(file.claimedAt);
+  return Number.isFinite(claimedAt) && claimedAt >= now - CLAIM_LEASE_MS;
 }
 
 export async function loadDonorReceiptFiles(
@@ -61,7 +63,7 @@ export async function loadDonorReceiptFiles(
     tenantId: string;
     donorId: string;
     postedGiftIds: readonly string[];
-    renderingOn: boolean;
+    now?: Date;
   },
 ): Promise<Map<string, DonorPortalReceiptFile>> {
   const files = new Map<string, DonorPortalReceiptFile>();
@@ -103,7 +105,7 @@ export async function loadDonorReceiptFiles(
     (ids, from, to) =>
       supabaseAdmin
         .from("gift_receipt_files")
-        .select("facts_id, template_version, status, pending_reason")
+        .select("facts_id, template_version, status, claimed_at")
         .eq("tenant_id", input.tenantId)
         .in("facts_id", ids)
         .order("id")
@@ -120,11 +122,12 @@ export async function loadDonorReceiptFiles(
       latest.set(factsId, {
         template,
         status: row.status,
-        reason: row.pending_reason,
+        claimedAt: row.claimed_at,
       });
     }
   }
 
+  const now = (input.now ?? new Date()).getTime();
   for (const [factsId, giftId] of giftByFactsId) {
     const file = latest.get(factsId);
     if (file?.status === "ready") {
@@ -132,7 +135,7 @@ export async function loadDonorReceiptFiles(
         state: "ready",
         url: `/api/donor/receipt-files/${giftId}`,
       });
-    } else if (input.renderingOn && beingMade(file)) {
+    } else if (claimIsLive(file, now)) {
       files.set(giftId, { state: "pending" });
     }
   }

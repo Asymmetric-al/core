@@ -12,7 +12,6 @@ import {
   type DonorPortalSnapshot,
 } from "./model";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
-import { receiptFileRenderingOn } from "../receipt-files/render-job";
 import { ApiHttpError } from "../shared/http-errors";
 import {
   COUNTED_INTAKE_FILTER,
@@ -493,7 +492,6 @@ export async function getDonorPortalSnapshot(input: {
     tenantId: input.tenantId,
     donorId: donor.id,
     postedGiftIds,
-    renderingOn: postedGiftIds.length > 0 && receiptFileRenderingOn(),
   });
 
   return {

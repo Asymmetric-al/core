@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { loadDonorReceiptFiles } from "../../../../../packages/api/src/receipt-files/donor-file-states";
-import { receiptFileRenderingOn } from "../../../../../packages/api/src/receipt-files/render-job";
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
 const OTHER_TENANT = "00000000-0000-4000-8000-00000000000b";
 const DONOR = "00000000-0000-4000-8000-0000000000a3";
+const NOW = new Date("2026-12-06T12:00:00.000Z");
+const minutesBefore = (minutes: number) =>
+  new Date(NOW.getTime() - minutes * 60_000).toISOString();
 const OTHER_DONOR = "00000000-0000-4000-8000-0000000000b3";
 
 type Row = Record<string, unknown>;
@@ -38,6 +40,7 @@ function file(
     reason?: string;
     template?: number;
     tenantId?: string;
+    claimedAt?: string | null;
   },
 ): Row {
   return {
@@ -47,6 +50,12 @@ function file(
     status: input.status,
     pending_reason:
       input.status === "pending" ? (input.reason ?? "awaiting_render") : null,
+    claimed_at:
+      input.claimedAt !== undefined
+        ? input.claimedAt
+        : input.status === "rendering"
+          ? minutesBefore(2)
+          : null,
   };
 }
 
@@ -122,102 +131,84 @@ function fakeClient(tables: Record<string, Row[]>) {
   };
 }
 
-async function load(
-  tables: Record<string, Row[]>,
-  postedGiftIds: string[],
-  renderingOn: boolean,
-) {
+async function load(tables: Record<string, Row[]>, postedGiftIds: string[]) {
   const client = fakeClient(tables);
   const files = await loadDonorReceiptFiles(client as never, {
     tenantId: TENANT,
     donorId: DONOR,
     postedGiftIds,
-    renderingOn,
+    now: NOW,
   });
   return { files, client };
 }
 
 describe("AL-2681 P4b the donor's stored receipt files for the giving history", () => {
   it("reads nothing for no gifts", async () => {
-    const { files, client } = await load({}, [], true);
+    const { files, client } = await load({}, []);
     expect(files.size).toBe(0);
     expect(client.reads).toEqual([]);
   });
 
-  it("offers a ready file at the donor route, whether or not rendering is on", async () => {
-    for (const renderingOn of [true, false]) {
-      const { files } = await load(
-        {
-          gift_receipt_facts: [facts(1)],
-          gift_receipt_files: [file(1, { status: "ready" })],
-        },
-        [gift(1)],
-        renderingOn,
-      );
-      expect(files.get(gift(1))).toEqual({
-        state: "ready",
-        url: `/api/donor/receipt-files/${gift(1)}`,
-      });
-    }
-  });
-
-  it("(rule 2) while rendering is on, shows 'not ready' only for a file being made: waiting, rendering, or with no row yet", async () => {
+  it("offers a ready file at the donor route", async () => {
     const { files } = await load(
       {
-        gift_receipt_facts: [1, 2, 3, 4, 5, 6].map((n) => facts(n)),
+        gift_receipt_facts: [facts(1)],
+        gift_receipt_files: [file(1, { status: "ready" })],
+      },
+      [gift(1)],
+    );
+    expect(files.get(gift(1))).toEqual({
+      state: "ready",
+      url: `/api/donor/receipt-files/${gift(1)}`,
+    });
+  });
+
+  it("(item 1) shows 'not ready' only for a file whose rendering claim is live: not for a lapsed or unclaimed claim, a waiting, held, failed or unknown-template file, or a gift with no row", async () => {
+    const { files } = await load(
+      {
+        gift_receipt_facts: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) =>
+          facts(n),
+        ),
         gift_receipt_files: [
-          file(1, { status: "pending", reason: "awaiting_render" }),
-          file(2, { status: "rendering" }),
-          file(4, { status: "pending", reason: "renderer_not_configured" }),
-          file(5, { status: "pending", reason: "render_failed" }),
-          file(6, { status: "pending", reason: "template_unknown" }),
+          file(1, { status: "rendering", claimedAt: minutesBefore(2) }),
+          file(2, { status: "rendering", claimedAt: minutesBefore(10) }),
+          file(3, { status: "rendering", claimedAt: minutesBefore(11) }),
+          file(4, { status: "rendering", claimedAt: null }),
+          file(5, { status: "pending", reason: "awaiting_render" }),
+          file(6, { status: "pending", reason: "renderer_not_configured" }),
+          file(7, { status: "pending", reason: "render_failed" }),
+          file(8, { status: "pending", reason: "template_unknown" }),
+          file(10, { status: "ready" }),
         ],
       },
-      [1, 2, 3, 4, 5, 6].map(gift),
-      true,
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(gift),
     );
     expect(Object.fromEntries(files)).toEqual({
       [gift(1)]: { state: "pending" },
       [gift(2)]: { state: "pending" },
-      [gift(3)]: { state: "pending" },
+      [gift(10)]: {
+        state: "ready",
+        url: `/api/donor/receipt-files/${gift(10)}`,
+      },
     });
   });
 
-  it("(rule 2) while rendering is off, the donor sees nothing new: only a ready file is offered", async () => {
-    const { files } = await load(
-      {
-        gift_receipt_facts: [1, 2, 3, 4, 5, 6, 7].map((n) => facts(n)),
-        gift_receipt_files: [
-          file(1, { status: "pending", reason: "awaiting_render" }),
-          file(2, { status: "rendering" }),
-          file(4, { status: "pending", reason: "renderer_not_configured" }),
-          file(5, { status: "pending", reason: "render_failed" }),
-          file(6, { status: "pending", reason: "template_unknown" }),
-          file(7, { status: "ready" }),
-        ],
-      },
-      [1, 2, 3, 4, 5, 6, 7].map(gift),
-      false,
-    );
-    expect([...files.keys()]).toEqual([gift(7)]);
-  });
-
-  it("(rule 1) takes each gift's current facts version first: a ready v1 under a v2 being made is not offered", async () => {
-    for (const renderingOn of [true, false]) {
+  it("(rule 1) takes each gift's current facts version first: a ready v1 under a v2 being made or waiting is not offered", async () => {
+    for (const [status, expected] of [
+      ["rendering", { state: "pending" }],
+      ["pending", undefined],
+    ] as const) {
       const { files } = await load(
         {
           gift_receipt_facts: [facts(1), facts(1, { version: 2 })],
           gift_receipt_files: [
             file(1, { status: "ready" }),
-            file(1, { version: 2, status: "pending" }),
+            file(1, { version: 2, status }),
           ],
         },
         [gift(1)],
-        renderingOn,
       );
-      expect(files.get(gift(1))).toEqual(
-        renderingOn ? { state: "pending" } : undefined,
-      );
+      expect(files.get(gift(1)), status).toEqual(expected);
     }
   });
 
@@ -234,7 +225,6 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
         ],
       },
       [gift(1)],
-      true,
     );
     expect(files.size).toBe(0);
     for (const read of client.reads.filter(
@@ -254,7 +244,6 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
         ],
       },
       [gift(1)],
-      true,
     );
     expect(files.size).toBe(0);
     for (const read of client.reads) {
@@ -263,18 +252,22 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
   });
 
   it("serves the latest template version of the current facts", async () => {
-    const { files } = await load(
-      {
-        gift_receipt_facts: [facts(1)],
-        gift_receipt_files: [
-          file(1, { status: "ready", template: 1 }),
-          file(1, { status: "pending", template: 2 }),
-        ],
-      },
-      [gift(1)],
-      true,
-    );
-    expect(files.get(gift(1))).toEqual({ state: "pending" });
+    for (const [status, expected] of [
+      ["rendering", { state: "pending" }],
+      ["pending", undefined],
+    ] as const) {
+      const { files } = await load(
+        {
+          gift_receipt_facts: [facts(1)],
+          gift_receipt_files: [
+            file(1, { status: "ready", template: 1 }),
+            file(1, { status, template: 2 }),
+          ],
+        },
+        [gift(1)],
+      );
+      expect(files.get(gift(1)), status).toEqual(expected);
+    }
   });
 
   it("(item 2) the database's row limit never leaves out a gift's newest version: of 1,001 versions the newest is another donor's, so this donor is offered nothing", async () => {
@@ -288,23 +281,21 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       receipt_number: 1001,
       donor_id: index === 1000 ? OTHER_DONOR : DONOR,
     }));
-    for (const renderingOn of [true, false]) {
-      const { files } = await load(
-        {
-          gift_receipt_facts: versions,
-          gift_receipt_files: versions.map((row) => ({
-            tenant_id: TENANT,
-            facts_id: row.id,
-            template_version: 1,
-            status: "ready",
-            pending_reason: null,
-          })),
-        },
-        [gift(1)],
-        renderingOn,
-      );
-      expect(files.size, String(renderingOn)).toBe(0);
-    }
+    const { files } = await load(
+      {
+        gift_receipt_facts: versions,
+        gift_receipt_files: versions.map((row) => ({
+          tenant_id: TENANT,
+          facts_id: row.id,
+          template_version: 1,
+          status: "ready",
+          pending_reason: null,
+          claimed_at: null,
+        })),
+      },
+      [gift(1)],
+    );
+    expect(files.size).toBe(0);
   });
 
   it("(item 2) the database's row limit never leaves out a file's newest template: of 1,001 templates the newest is held, so the earlier ready one is not offered", async () => {
@@ -315,15 +306,13 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       template_version: index + 1,
       status: index === 1000 ? "pending" : "ready",
       pending_reason: index === 1000 ? "renderer_not_configured" : null,
+      claimed_at: null,
     }));
-    for (const renderingOn of [true, false]) {
-      const { files } = await load(
-        { gift_receipt_facts: [facts(1)], gift_receipt_files: templates },
-        [gift(1)],
-        renderingOn,
-      );
-      expect(files.size, String(renderingOn)).toBe(0);
-    }
+    const { files } = await load(
+      { gift_receipt_facts: [facts(1)], gift_receipt_files: templates },
+      [gift(1)],
+    );
+    expect(files.size).toBe(0);
   });
 
   it("(item 3) asks one group of 100 gifts after another, never all at once", async () => {
@@ -336,7 +325,6 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
         ),
       },
       ids,
-      true,
     );
     expect(files.size).toBe(250);
     expect(
@@ -355,7 +343,6 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
         ),
       },
       [...ids, ids[0]!],
-      true,
     );
     expect(files.size).toBe(250);
     expect([...new Set(client.reads.map((read) => read.table))].sort()).toEqual(
@@ -366,35 +353,5 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       expect(list.length).toBeGreaterThan(0);
       expect(list.length).toBeLessThanOrEqual(100);
     }
-  });
-});
-
-describe("AL-2681 P4b whether receipt-file rendering is on", () => {
-  it("with the switch on, is on only with a configured renderer in production mode", () => {
-    const env = { RECEIPT_FILE_RENDERING_ENABLED: "true" };
-    expect(
-      receiptFileRenderingOn({
-        env,
-        runtime: { configured: false, mode: "production" },
-      }),
-    ).toBe(false);
-    expect(
-      receiptFileRenderingOn({
-        env,
-        runtime: { configured: true, mode: "test" },
-      }),
-    ).toBe(false);
-    expect(
-      receiptFileRenderingOn({
-        env,
-        runtime: { configured: true, mode: null },
-      }),
-    ).toBe(false);
-    expect(
-      receiptFileRenderingOn({
-        env,
-        runtime: { configured: true, mode: "production" },
-      }),
-    ).toBe(true);
   });
 });
