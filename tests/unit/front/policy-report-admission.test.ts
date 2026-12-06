@@ -310,7 +310,7 @@ describe.each(["off", "on"] as const)(
           { origin: "null", "sec-fetch-site": "same-origin", cookie: COOKIES },
           { "sec-fetch-site": "same-origin", cookie: COOKIES },
           { referer: `${entry.own}/checkout`, cookie: COOKIES },
-        ]) {
+        ] as Record<string, string>[]) {
           state.sessionReads = 0;
           const label = `${mode} ${entry.label} ${JSON.stringify(headers)}`;
           const response = await entry.send(
@@ -334,7 +334,7 @@ describe.each(["off", "on"] as const)(
           { origin: "https://elsewhere.example.test", cookie: COOKIES },
           { "sec-fetch-site": "same-site", cookie: COOKIES },
           { referer: "https://elsewhere.example.test/x", cookie: COOKIES },
-        ]) {
+        ] as Record<string, string>[]) {
           state.sessionReads = 0;
           await expectEmptyRefusal(
             await entry.send(POLICY_REPORT_PATH, report(headers)),
