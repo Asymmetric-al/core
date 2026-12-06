@@ -199,3 +199,16 @@ and W5-R5) changes `account_claim_requests`:
   platform operator is never linked or given a membership, and a soft-deleted
   login has no confirmed address. At most one open claim of one login on one
   donor exists at a time.
+
+## Since WP5's claim, pull request A (AL-2678)
+
+`20261226010000_wp5_claim_a_proof.sql` adds `donor_email_revision_at_issue`,
+the claimed donor's address revision (`public.donors.email_revision`) at the
+token step. The token step writes it beside `donor_email_at_issue`, and the
+redemption compares both, so a donor whose address changed since, even back
+to the same address, is refused. The command role may also update that
+column. Only an address a gift or staff proved (`public.donors.email_source`)
+is claimable. A login's new request in an organization closes its open claims
+there (status `expired`, `resolved_at` set), so a login holds at most one
+open claim in an organization; a start that meets another of the login's
+starts under way records `claim_already_open` and opens nothing.
