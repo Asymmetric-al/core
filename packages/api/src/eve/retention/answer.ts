@@ -66,12 +66,22 @@ export type EveRetentionClearAnswer = z.infer<
   typeof eveRetentionClearAnswerSchema
 >;
 
-const RUN_STEPS = ["notification_records"] as const;
+const RUN_STEPS = [
+  "artifacts",
+  "records",
+  "unowned_records",
+  "notification_records",
+  "launch_manifests",
+] as const;
 
 type RunStep = (typeof RUN_STEPS)[number];
 
 const RUN_STEP_NAMES = {
+  artifacts: "replay artifacts",
+  records: "audit events and run summaries",
+  unowned_records: "records of no organization",
   notification_records: "notification records",
+  launch_manifests: "launch manifests",
 } as const satisfies Record<RunStep, string>;
 
 export function incompleteRunMessage(steps: ReadonlyArray<RunStep>) {
