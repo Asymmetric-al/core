@@ -718,6 +718,7 @@ describe.skipIf(!ADMIN_URL)(
           resend_message_id: r.messageId,
           event_type: "email.clicked",
           bounce_type: null,
+          failure_reason: null,
           bounce_reason: null,
           ...CLEAN,
         });
