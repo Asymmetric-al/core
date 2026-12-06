@@ -207,6 +207,29 @@ describe("a payment account write whose outcome is unknown is never offered agai
         ),
     ],
     [
+      "an onboarding address on a host that is not Stripe's account-link host",
+      async () =>
+        json(onboarding({ onboardingUrl: "https://evil.example/setup/x" })),
+    ],
+    [
+      "an onboarding address on a host that only begins like Stripe's",
+      async () =>
+        json(
+          onboarding({
+            onboardingUrl: "https://connect.stripe.com.evil.example/setup/x",
+          }),
+        ),
+    ],
+    [
+      "an onboarding address that names Stripe's host only as its user",
+      async () =>
+        json(
+          onboarding({
+            onboardingUrl: "https://connect.stripe.com@evil.example/setup/x",
+          }),
+        ),
+    ],
+    [
       "an intent without its intent_id and an expiry that is not text",
       async () =>
         json(
