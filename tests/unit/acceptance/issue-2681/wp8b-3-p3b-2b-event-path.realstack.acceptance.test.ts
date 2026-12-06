@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -152,6 +153,22 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     }
   });
 
+  it("documents a true committed-state check and reloads the inbound schema after commit", async () => {
+    const source = readFileSync(
+      "supabase/migrations/20261221020000_inbound_mail_organization.sql",
+      "utf8",
+    );
+    expect(source.trimEnd()).toMatch(
+      /\nCOMMIT;\s*SELECT (?:pg_catalog\.)?pg_notify\('pgrst', 'reload schema'\);$/,
+    );
+    const probe = source.match(
+      /^-- Recovery:[^\n]*\n((?:-- (?:SELECT|  )[^\n]*\n)+)/m,
+    )?.[1];
+    expect(probe).toBeTruthy();
+    expect((await db.query(probe!.replace(/^-- /gm, ""))).rows).toEqual([
+      { installed: true },
+    ]);
+  });
   it("AL-2681 E2: an administrator reads only the inbound proof for their own connection", async () => {
     const read = async () => {
       authContextMock.mockResolvedValueOnce({
