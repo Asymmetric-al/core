@@ -70,12 +70,14 @@ function outcomeFixtures(db: pg.Client, url: string) {
     return { s, p, id: log!.id, message: String(log!.resend_message_id) };
   };
 
-  return { sides, side, inboundAddress, send, apply, event, receipt };
+  return { sides, side, send, apply, event, receipt };
 }
 describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
-  const { sides, side, inboundAddress, send, apply, event, receipt } =
-    outcomeFixtures(db, ADMIN_URL);
+  const { sides, side, send, apply, event, receipt } = outcomeFixtures(
+    db,
+    ADMIN_URL,
+  );
 
   beforeAll(async () => {
     await db.connect();
@@ -513,11 +515,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const beforeReplay = await deployedStore();
     const replay = await openMailReplay(
       ADMIN_URL,
-      "20261221020000_inbound_mail_organization.sql",
+      "20261221010200_mail_event_outcomes.sql",
     );
     const history = new pg.Client({ connectionString: replay.url });
     try {
       await history.connect();
+      replay.apply("20261221010200_mail_event_outcomes.sql");
       const { receipt, apply, event } = outcomeFixtures(history, replay.url);
       const failed = await receipt(),
         delivered = await receipt(),
