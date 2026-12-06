@@ -117,9 +117,9 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   it("pages two organizations independently, projects provider references and fences a foreign or unauthorized decision", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
-        finance = await staff(db, A, "finance"),
-        foreign = await staff(db, B, "finance"),
-        limited = await staff(db, A, "development");
+        finance = await staff(db, A, "admin"),
+        foreign = await staff(db, B, "admin"),
+        limited = await staff(db, A, "finance");
       const a = await operation(A),
         a2 = await operation(A, true),
         b = await operation(B);
@@ -165,7 +165,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   it("raises the allowance on each new dead letter, never resets attempts, and refuses a partly fitting lease", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "finance"),
+        f = await staff(db, A, "admin"),
         op = await operation(A);
       expect((await resolve(db, f, op.id, "retry")).rows[0]?.r).toMatchObject({
         outcome: "retried",
@@ -201,7 +201,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   it("adopts the signed success once through payment apply and rejects a different tenant's proof", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
-        f = await staff(db, A, "finance"),
+        f = await staff(db, A, "admin"),
         op = await operation(A, true),
         pi = paymentIntent();
       expect(
@@ -235,7 +235,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   it("requires proof to abandon, closes the unpaid intake, and holds repeated later successes on one open contradiction", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "finance"),
+        f = await staff(db, A, "admin"),
         op = await operation(A, true),
         pi = paymentIntent();
       expect((await resolve(db, f, op.id, "abandon")).code).toBe("55000");
@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   it("holds an actual partial capture against the original signed evidence and the staff allocation, without a fee or posting", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
-        f = await staff(db, A, "finance"),
+        f = await staff(db, A, "admin"),
         op = await operation(A, true);
       const paid = await evidence(
           A,
@@ -331,7 +331,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     let f: Staff, id: string;
     try {
       const { A } = await seedTwoTenants(db);
-      f = await staff(db, A, "finance");
+      f = await staff(db, A, "admin");
       id = (await operation(A)).id;
       await db.query("commit");
     } catch (e) {

@@ -1,0 +1,16 @@
+## AL-2681 WP8c2 parked provider work
+
+| Function                                                                                         | Security | EXECUTE grantees (exact)                |
+| ------------------------------------------------------------------------------------------------ | -------- | --------------------------------------- |
+| `private.donation_saga_outbox_provider_rules()`                                                  | INVOKER  | `postgres` (owner)                      |
+| `private.parked_visible_fields()`                                                                | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.parked_work_page(uuid,timestamptz,uuid,integer)`                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.parked_payment_proof(uuid,uuid,text,boolean)`                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.apply_payment_outcome(uuid,uuid,integer)`                                          | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.parked_provider_work(uuid,timestamptz,uuid,integer)`                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.parked_provider_work(timestamptz,uuid,integer)`                                          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.resolve_parked_provider_work(text,uuid,integer,text,text,boolean,uuid,jsonb)`            | INVOKER  | `postgres` (owner), `authenticated`     |
+
+Migration `20270103010000_wp8c2_parked.sql` checks the selected staff assignment and provider-action capability at the database boundary. Only verified exceptional collections enter the held staff-allocation path. Down revokes authenticated execution on both entry points and both wrappers.

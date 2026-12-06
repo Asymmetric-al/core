@@ -1,0 +1,836 @@
+-- Staff decisions on parked provider requests and verified collection evidence.
+-- Index builds take SHARE on donation_saga_outbox, payment_event_cases and stripe_connect_events.
+-- Changing checks takes ACCESS EXCLUSIVE on donation_saga_outbox, staged_gift_holds and payment_event_cases, then SHARE UPDATE EXCLUSIVE
+-- for validation. Foreign keys take SHARE ROW EXCLUSIVE on tenants, donations and stripe_connect_events.
+-- Rebuilding the task-link index takes ACCESS EXCLUSIVE on mission_control_task_links.
+-- New tables take ACCESS EXCLUSIVE. Field classification takes ROW EXCLUSIVE on field_policies.
+-- Runtime locks the evidence event, provider account, operation and intake in order. No provider call.
+-- Down: rollback_20270103010000_wp8c2_parked.sql closes the staff commands and retains the evidence.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+
+CREATE TABLE IF NOT EXISTS public.parked_provider_resolutions (
+ tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+ item_kind text NOT NULL CHECK(item_kind IN ('operation','event_case')), item_id uuid NOT NULL,
+ generation integer NOT NULL CHECK(generation>=0),
+ outcome text NOT NULL CHECK(outcome IN ('retried','adopted','abandoned')),
+ reason text NOT NULL CHECK(char_length(reason) BETWEEN 3 AND 500),
+ actor_user_id uuid NOT NULL, assignment_id uuid NOT NULL, resolved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ source_donation_id uuid, donation_id uuid, evidence_event_id uuid,
+ provider_account_ref text NOT NULL, livemode boolean NOT NULL, payment_object_id text,
+ PRIMARY KEY(tenant_id,item_kind,item_id,generation),
+ FOREIGN KEY(tenant_id,source_donation_id) REFERENCES public.donations(tenant_id,id),
+ FOREIGN KEY(tenant_id,donation_id) REFERENCES public.donations(tenant_id,id),
+ FOREIGN KEY(tenant_id,evidence_event_id,provider_account_ref,livemode)
+ REFERENCES public.stripe_connect_events(tenant_id,id,provider_account_id,livemode),
+ CHECK(outcome<>'adopted' OR (evidence_event_id IS NOT NULL AND donation_id IS NOT NULL AND payment_object_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS parked_work_adopted_object ON public.parked_provider_resolutions
+ (tenant_id,provider_account_ref,livemode,payment_object_id) WHERE outcome='adopted';
+ALTER TABLE public.parked_provider_resolutions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.parked_provider_resolutions FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_guard_isolation ON public.parked_provider_resolutions;
+CREATE POLICY tenant_guard_isolation ON public.parked_provider_resolutions FOR ALL TO tenant_guard
+ USING(tenant_id=(SELECT tenant_guard.current_tenant_id())) WITH CHECK(tenant_id=(SELECT tenant_guard.current_tenant_id()));
+REVOKE ALL ON public.parked_provider_resolutions FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON public.parked_provider_resolutions TO tenant_guard;
+CREATE OR REPLACE TRIGGER parked_decisions_sealed BEFORE UPDATE OR DELETE ON public.parked_provider_resolutions
+ FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+CREATE OR REPLACE TRIGGER parked_decisions_no_truncate BEFORE TRUNCATE ON public.parked_provider_resolutions
+ FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+
+-- Dead-letter tasks are unique per fenced attempt. A newly exhausted allowance
+-- creates new evidence while the earlier task and link remain intact.
+DROP INDEX IF EXISTS public.mission_control_task_links_provider_request_key;
+CREATE UNIQUE INDEX mission_control_task_links_provider_request_key ON public.mission_control_task_links
+ (tenant_id,record_type,record_id,relationship,
+ (CASE WHEN relationship='provider_request_dead_letter' THEN coalesce(metadata->>'attempt','') ELSE '' END))
+ WHERE relationship IN ('provider_request_dead_letter','provider_request_parked');
+
+CREATE INDEX IF NOT EXISTS parked_provider_operation_page ON public.donation_saga_outbox(tenant_id,created_at DESC,id DESC)
+ WHERE kind='provider_request' AND status IN ('parked','dead_letter');
+CREATE INDEX IF NOT EXISTS parked_provider_case_page ON public.payment_event_cases(tenant_id,created_at DESC,id DESC)
+ WHERE resolved_at IS NULL AND kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','operation_contradiction','amount_mismatch');
+CREATE INDEX IF NOT EXISTS parked_work_signed_operation ON public.stripe_connect_events
+ (tenant_id,provider_account_id,livemode,(raw_payload#>>'{data,object,metadata,asym_operation}'),event_created_at DESC,id DESC)
+ WHERE event_type IN ('payment_intent.succeeded','payment_intent.canceled');
+CREATE INDEX IF NOT EXISTS parked_work_signed_object ON public.stripe_connect_events
+ (tenant_id,provider_account_id,livemode,(raw_payload#>>'{data,object,id}'),event_created_at DESC,id DESC)
+ WHERE event_type IN ('payment_intent.succeeded','payment_intent.canceled');
+CREATE UNIQUE INDEX IF NOT EXISTS parked_work_open_contradiction ON public.payment_event_cases(tenant_id,donation_id)
+ WHERE kind='operation_contradiction' AND resolved_at IS NULL;
+
+ALTER TABLE public.payment_event_cases DROP CONSTRAINT payment_event_cases_kind_check,
+ ADD CONSTRAINT payment_event_cases_kind_check CHECK(kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','amount_mismatch','effect_missing_in_core','effect_missing_at_provider','operation_contradiction')) NOT VALID;
+ALTER TABLE public.payment_event_cases VALIDATE CONSTRAINT payment_event_cases_kind_check;
+ALTER TABLE public.payment_event_cases DROP CONSTRAINT payment_event_cases_provenance_check,
+ ADD CONSTRAINT payment_event_cases_provenance_check CHECK ((((provenance = 'event'::text) AND (event_id IS NOT NULL) AND (provider_account_ref IS NULL) AND (livemode IS NULL) AND (provider_object IS NULL) AND (kind = ANY (ARRAY['unmatched_payment'::text, 'paid_after_abandon'::text, 'paid_while_parked'::text, 'operation_contradiction'::text]))) OR ((provenance = 'reconciliation'::text) AND (event_id IS NULL) AND (provider_account_ref IS NOT NULL) AND (livemode IS NOT NULL) AND (provider_object IS NOT NULL) AND (provider_account_ref ~ '^acct_[A-Za-z0-9]+$'::text) AND (livemode = false) AND (jsonb_typeof(provider_object) = 'object'::text) AND (kind = ANY (ARRAY['unmatched_payment'::text, 'amount_mismatch'::text, 'effect_missing_in_core'::text, 'effect_missing_at_provider'::text]))))) NOT VALID;
+ALTER TABLE public.payment_event_cases VALIDATE CONSTRAINT payment_event_cases_provenance_check;
+ALTER TABLE public.donation_saga_outbox DROP CONSTRAINT donation_saga_outbox_park_reason_check,
+ ADD CONSTRAINT donation_saga_outbox_park_reason_check CHECK(kind<>'provider_request' OR
+ (((park_reason IS NULL)=(parked_at IS NULL)) AND (park_reason IS NULL OR park_reason IN ('outcome_unknown','binding_disconnected','dead_letter'))) IS TRUE) NOT VALID;
+ALTER TABLE public.donation_saga_outbox VALIDATE CONSTRAINT donation_saga_outbox_park_reason_check;
+
+CREATE OR REPLACE FUNCTION private.donation_saga_outbox_provider_rules()
+ RETURNS trigger
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_edge BOOLEAN;
+  v_binding_status TEXT;
+  v_intake_reference TEXT;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF (OLD.kind <> 'provider_request') IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_sealed'
+        USING ERRCODE = '23514',
+              DETAIL = 'A provider request is evidence and is never deleted.';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF (NEW.kind = 'provider_request') IS NOT TRUE THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF (NEW.status = 'queued'
+        AND NEW.attempt_count = 0
+        AND NOT NEW.outcome_unknown
+        AND NEW.first_sent_at IS NULL
+        AND NEW.send_deadline IS NULL
+        AND NEW.lease_expires_at IS NULL
+        AND NEW.provider_object_id IS NULL
+        AND NEW.parked_at IS NULL
+        AND NEW.park_reason IS NULL) IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_created_unsent'
+        USING ERRCODE = '23514',
+              DETAIL = 'A provider request is created queued, unsent, unleased, unlinked and known.';
+    END IF;
+    IF NEW.request_kind = 'cancel_payment' THEN
+      SELECT d.stripe_payment_intent_id
+        INTO v_intake_reference
+        FROM public.donations AS d
+       WHERE d.tenant_id = NEW.tenant_id
+         AND d.id = NEW.donation_id;
+      IF (v_intake_reference IS NOT NULL
+          AND (NEW.request_params ->> 'payment_intent') = v_intake_reference) IS NOT TRUE THEN
+        RAISE EXCEPTION 'provider_request_cancel_foreign_object'
+          USING ERRCODE = '23514',
+                DETAIL = 'A cancel names the PaymentIntent its intake recorded.';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF (current_user = 'tenant_guard') IS NOT TRUE THEN
+    RAISE EXCEPTION 'provider_request_guard_only'
+      USING ERRCODE = '42501',
+            DETAIL = 'Only the guard role changes a provider request.';
+  END IF;
+
+  IF (NEW.tenant_id IS NOT DISTINCT FROM OLD.tenant_id
+      AND NEW.donation_id IS NOT DISTINCT FROM OLD.donation_id
+      AND NEW.donor_id IS NOT DISTINCT FROM OLD.donor_id
+      AND NEW.fund_id IS NOT DISTINCT FROM OLD.fund_id
+      AND NEW.missionary_id IS NOT DISTINCT FROM OLD.missionary_id
+      AND NEW.kind IS NOT DISTINCT FROM OLD.kind
+      AND NEW.request_kind IS NOT DISTINCT FROM OLD.request_kind
+      AND NEW.provider_account_ref IS NOT DISTINCT FROM OLD.provider_account_ref
+      AND NEW.livemode IS NOT DISTINCT FROM OLD.livemode
+      AND NEW.idempotency_key IS NOT DISTINCT FROM OLD.idempotency_key
+      AND NEW.request_params::text IS NOT DISTINCT FROM OLD.request_params::text
+      AND NEW.request_digest IS NOT DISTINCT FROM OLD.request_digest
+      AND NEW.amount IS NOT DISTINCT FROM OLD.amount
+      AND NEW.currency IS NOT DISTINCT FROM OLD.currency
+      AND NEW.fee_extras::text IS NOT DISTINCT FROM OLD.fee_extras::text
+      AND NEW.created_at IS NOT DISTINCT FROM OLD.created_at
+      AND (OLD.first_sent_at IS NULL OR NEW.first_sent_at IS NOT DISTINCT FROM OLD.first_sent_at)
+      AND (OLD.send_deadline IS NULL OR NEW.send_deadline IS NOT DISTINCT FROM OLD.send_deadline)
+      AND (OLD.provider_object_id IS NULL OR NEW.provider_object_id IS NOT DISTINCT FROM OLD.provider_object_id)
+      AND NEW.max_attempts >= OLD.max_attempts) IS NOT TRUE THEN
+    RAISE EXCEPTION 'provider_request_frozen'
+      USING ERRCODE = '23514',
+            DETAIL = 'A provider request keeps what it was created with, its send times and its object.';
+  END IF;
+
+  IF (NEW.attempt_count = OLD.attempt_count
+      OR NEW.attempt_count = OLD.attempt_count + 1) IS NOT TRUE THEN
+    RAISE EXCEPTION 'provider_request_attempt_step'
+      USING ERRCODE = '23514',
+            DETAIL = 'A provider request counts its attempts up one claim at a time.';
+  END IF;
+
+  IF NEW.attempt_count = OLD.attempt_count + 1 THEN
+    IF (NEW.status = 'sending') IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_bad_move'
+        USING ERRCODE = '23514',
+              DETAIL = 'A claim moves a provider request to sending.';
+    END IF;
+    IF (OLD.status IN ('queued', 'retry_wait')
+        OR (OLD.status = 'sending' AND OLD.lease_expires_at <= pg_catalog.clock_timestamp())) IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_not_claimable'
+        USING ERRCODE = '55000',
+              DETAIL = 'Only a queued request, a request waiting to retry or an expired lease can be claimed.';
+    END IF;
+    IF OLD.first_sent_at IS NULL THEN
+      NEW.first_sent_at := pg_catalog.clock_timestamp();
+      NEW.send_deadline := NEW.first_sent_at + interval '23 hours';
+    END IF;
+    IF OLD.status = 'sending' THEN
+      NEW.outcome_unknown := true;
+    END IF;
+    IF (pg_catalog.clock_timestamp() < NEW.lease_expires_at
+        AND NEW.lease_expires_at <= NEW.send_deadline) IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_window_passed'
+        USING ERRCODE = '55000',
+              DETAIL = 'A claim needs a live lease that ends inside the send window.';
+    END IF;
+  ELSE
+    v_edge := (OLD.status = 'sending' AND NEW.status IN ('linked', 'refused', 'retry_wait', 'parked', 'dead_letter'))
+      OR (OLD.status = 'retry_wait' AND NEW.status IN ('parked', 'dead_letter'))
+      OR (OLD.status = 'queued' AND NEW.status IN ('abandoned', 'parked'))
+      OR (OLD.status = 'parked' AND NEW.status IN ('adopted', 'abandoned', 'retry_wait'))
+      OR (OLD.status='parked' AND OLD.first_sent_at IS NULL AND NEW.status='queued')
+      OR (OLD.status='dead_letter' AND NEW.status IN ('retry_wait','abandoned','adopted'));
+    IF v_edge IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_bad_move'
+        USING ERRCODE = '23514',
+              DETAIL = pg_catalog.format('No move from %s to %s.', OLD.status, NEW.status);
+    END IF;
+    IF NEW.status = 'parked' AND OLD.status <> 'parked' AND NOT NEW.outcome_unknown THEN
+      SELECT b.status
+        INTO v_binding_status
+        FROM public.donations AS d
+        JOIN public.payment_account_bindings AS b
+          ON b.tenant_id = d.tenant_id
+         AND b.id = d.payment_account_binding_id
+       WHERE d.tenant_id = NEW.tenant_id
+         AND d.id = NEW.donation_id;
+      IF (OLD.status IN ('queued', 'retry_wait')
+          AND NOT OLD.outcome_unknown
+          AND v_binding_status = 'disconnected') IS NOT TRUE THEN
+        RAISE EXCEPTION 'provider_request_bad_move'
+          USING ERRCODE = '23514',
+                DETAIL = 'A known request parks only while its binding is disconnected.';
+      END IF;
+    ELSIF OLD.status = 'queued' AND NEW.status = 'parked' THEN
+      RAISE EXCEPTION 'provider_request_bad_move'
+        USING ERRCODE = '23514',
+              DETAIL = 'An unsent request parks only as known, for a disconnected binding.';
+    END IF;
+  END IF;
+
+  IF OLD.status = 'sending' AND NEW.status IN ('retry_wait', 'refused', 'dead_letter') THEN
+    IF (OLD.lease_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_lease_expired'
+        USING ERRCODE = '55000',
+              DETAIL = 'Only a live lease moves a request out of sending to retry, refused or dead letter.';
+    END IF;
+  END IF;
+
+  IF NEW.status = 'retry_wait' AND OLD.status <> 'retry_wait' THEN
+    IF (GREATEST(NEW.next_attempt_at, pg_catalog.clock_timestamp()) + interval '900 seconds'
+        <= NEW.send_deadline) IS NOT TRUE THEN
+      RAISE EXCEPTION 'provider_request_retry_outside_window'
+        USING ERRCODE = '23514',
+              DETAIL = 'A retry must fall due at least 900 seconds before the send deadline.';
+    END IF;
+  END IF;
+
+  IF (NOT (OLD.outcome_unknown AND NOT NEW.outcome_unknown)
+      OR NEW.status IN ('linked', 'refused', 'adopted', 'abandoned')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'provider_request_unknown_cleared'
+      USING ERRCODE = '23514',
+            DETAIL = 'An unknown outcome is cleared only by an answer or a resolution.';
+  END IF;
+
+  IF NEW.status = 'parked' AND OLD.status <> 'parked' THEN
+    NEW.parked_at := pg_catalog.clock_timestamp();
+    NEW.park_reason := CASE WHEN NEW.outcome_unknown THEN 'outcome_unknown' ELSE 'binding_disconnected' END;
+  ELSIF OLD.status='dead_letter' AND NEW.status IN ('adopted','abandoned') THEN
+    NEW.parked_at:=pg_catalog.clock_timestamp();
+    NEW.park_reason:='dead_letter';
+  ELSIF OLD.status='parked' AND NEW.status IN ('retry_wait','queued') THEN
+    NEW.parked_at := NULL;
+    NEW.park_reason := NULL;
+  ELSIF (NEW.parked_at IS NOT DISTINCT FROM OLD.parked_at
+         AND NEW.park_reason IS NOT DISTINCT FROM OLD.park_reason) IS NOT TRUE THEN
+    RAISE EXCEPTION 'provider_request_frozen'
+      USING ERRCODE = '23514',
+            DETAIL = 'The database alone sets and clears the parking time and reason.';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+-- Only the two established processor fields are eligible. The tenant override
+-- takes precedence, including when it hides a field visible in the baseline.
+CREATE OR REPLACE FUNCTION private.parked_visible_fields() RETURNS text[]
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT coalesce(array_agg(p.field_key) FILTER(WHERE p.visible),'{}') FROM (
+   SELECT f.field_key,bool_and(f.visible) AND count(*) FILTER(WHERE f.tenant_id IS NULL)=1 AS visible
+   FROM public.field_policies f WHERE f.surface='mission_control' AND f.record_type='donations'
+     AND f.field_key IN ('provider_account_ref','stripe_payment_intent_id','amount','currency')
+     AND (f.tenant_id IS NULL OR f.tenant_id=(SELECT authz.current_tenant_id()))
+   GROUP BY f.field_key
+ ) p
+$$;
+REVOKE ALL ON FUNCTION private.parked_visible_fields() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.parked_visible_fields() TO tenant_guard;
+
+-- No request joins or evidence reads occur until the two ordered indexes have
+-- supplied one combined page. The cursor preserves the database timestamp.
+CREATE OR REPLACE FUNCTION private.parked_work_page(p_tenant uuid,p_before timestamptz,p_id uuid,p_limit integer)
+RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ WITH candidates AS MATERIALIZED (
+  (SELECT 'operation' AS kind,o.id,o.created_at FROM public.donation_saga_outbox o
+   WHERE o.tenant_id=p_tenant AND o.kind='provider_request' AND o.status IN ('parked','dead_letter')
+    AND (o.created_at,o.id)<(coalesce(p_before,'infinity'::timestamptz),coalesce(p_id,'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+   ORDER BY o.created_at DESC,o.id DESC LIMIT p_limit+1)
+  UNION ALL
+  (SELECT 'event_case',c.id,c.created_at FROM public.payment_event_cases c
+   WHERE c.tenant_id=p_tenant AND c.resolved_at IS NULL
+    AND c.kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','operation_contradiction','amount_mismatch')
+    AND (c.created_at,c.id)<(coalesce(p_before,'infinity'::timestamptz),coalesce(p_id,'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+   ORDER BY c.created_at DESC,c.id DESC LIMIT p_limit+1)
+  ORDER BY created_at DESC,id DESC LIMIT p_limit+1
+ ), page AS MATERIALIZED (SELECT * FROM candidates ORDER BY created_at DESC,id DESC LIMIT p_limit),
+ visible AS MATERIALIZED (SELECT private.parked_visible_fields() AS fields),
+ items AS (
+  SELECT p.created_at,p.id,jsonb_strip_nulls(jsonb_build_object('id',p.id,'kind',p.kind,'createdAt',p.created_at,
+   'generation',coalesce(o.attempt_count,0),'state',coalesce(o.status,c.kind),'requestKind',o.request_kind,
+   'donationId',coalesce(o.donation_id,c.donation_id),'evidenceEventId',coalesce(c.event_id,proof.id),
+   'amount',CASE WHEN 'amount'=ANY(v.fields) THEN coalesce(o.amount,CASE WHEN e.raw_payload#>>'{data,object,amount_received}' ~ '^[0-9]{1,15}$' THEN (e.raw_payload#>>'{data,object,amount_received}')::bigint END) END,
+   'currency',CASE WHEN 'currency'=ANY(v.fields) THEN coalesce(o.currency,e.raw_payload#>>'{data,object,currency}') END,
+   'account',CASE WHEN 'provider_account_ref'=ANY(v.fields) THEN coalesce(o.provider_account_ref,c.provider_account_ref,e.provider_account_id) END,
+   'paymentObject',CASE WHEN 'stripe_payment_intent_id'=ANY(v.fields) THEN coalesce(d.stripe_payment_intent_id,c.payment_object_id,proof.pi) END)) AS item
+  FROM page p CROSS JOIN visible v
+  LEFT JOIN public.donation_saga_outbox o ON p.kind='operation' AND o.tenant_id=p_tenant AND o.id=p.id
+  LEFT JOIN public.donations d ON d.tenant_id=p_tenant AND d.id=o.donation_id
+  LEFT JOIN public.payment_event_cases c ON p.kind='event_case' AND c.tenant_id=p_tenant AND c.id=p.id
+  LEFT JOIN public.stripe_connect_events e ON e.tenant_id=p_tenant AND e.id=c.event_id
+  LEFT JOIN LATERAL (
+   SELECT s.id,s.raw_payload#>>'{data,object,id}' AS pi FROM public.stripe_connect_events s WHERE s.tenant_id=p_tenant
+    AND s.provider_account_id=coalesce(o.provider_account_ref,c.provider_account_ref)
+    AND s.livemode=coalesce(o.livemode,c.livemode) AND s.event_type IN ('payment_intent.succeeded','payment_intent.canceled')
+    AND ((s.raw_payload#>>'{data,object,metadata,asym_operation}'=o.id::text AND s.raw_payload#>>'{data,object,metadata,asym_intake}'=o.donation_id::text)
+     OR s.raw_payload#>>'{data,object,id}'=coalesce(d.stripe_payment_intent_id,c.payment_object_id))
+   ORDER BY s.event_created_at DESC,s.id DESC LIMIT 1
+  ) proof ON true
+ )
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg(item ORDER BY created_at DESC,id DESC) FROM items),'[]'::jsonb),
+   'next',CASE WHEN (SELECT count(*) FROM candidates)>p_limit THEN
+   (SELECT jsonb_build_object('createdAt',created_at,'id',id) FROM page ORDER BY created_at,id LIMIT 1) END)
+$$;
+REVOKE ALL ON FUNCTION private.parked_work_page(uuid,timestamptz,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.parked_work_page(uuid,timestamptz,uuid,integer) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.parked_payment_proof(p_tenant uuid,p_event uuid,p_account text,p_live boolean)
+RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT e.raw_payload->'data'->'object' FROM public.stripe_connect_events e
+ WHERE e.tenant_id=p_tenant AND e.id=p_event AND e.provider_account_id=p_account AND e.livemode=p_live
+  AND e.event_type IN ('payment_intent.succeeded','payment_intent.canceled')
+  AND e.raw_payload->>'object'='event' AND e.raw_payload->>'id'=e.stripe_event_id
+  AND e.raw_payload->>'type'=e.event_type AND e.raw_payload->>'account'=p_account
+  AND e.raw_payload->'livemode'=to_jsonb(p_live) AND e.raw_payload->'created'=to_jsonb(extract(epoch FROM e.event_created_at)::bigint)
+  AND e.raw_payload#>>'{data,object,object}'='payment_intent'
+  AND e.raw_payload#>>'{data,object,status}'=split_part(e.event_type,'.',2)
+  AND e.raw_payload#>'{data,object,livemode}'=to_jsonb(p_live)
+  AND e.raw_payload#>>'{data,object,id}' ~ '^pi_[A-Za-z0-9]+$'
+  AND jsonb_typeof(e.raw_payload#>'{data,object,amount}')='number' AND e.raw_payload#>>'{data,object,amount}' ~ '^[1-9][0-9]{0,14}$'
+  AND jsonb_typeof(e.raw_payload#>'{data,object,amount_received}')='number' AND e.raw_payload#>>'{data,object,amount_received}' ~ '^(0|[1-9][0-9]{0,14})$'
+  AND e.raw_payload#>>'{data,object,currency}' ~ '^[a-z]{3}$'
+  AND jsonb_typeof(e.raw_payload#>'{data,object,metadata}')='object'
+$$;
+REVOKE ALL ON FUNCTION private.parked_payment_proof(uuid,uuid,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.parked_payment_proof(uuid,uuid,text,boolean) TO tenant_guard;
+
+ALTER TABLE public.staged_gift_holds DROP CONSTRAINT staged_gift_holds_reason_check,
+ ADD CONSTRAINT staged_gift_holds_reason_check CHECK(reason IN ('name_mismatch','possible_duplicate','restricted_worker',
+ 'large_gift','threshold_currency_unknown','auto_post_failed','dispute_review','provider_adoption_review')) NOT VALID;
+ALTER TABLE public.staged_gift_holds VALIDATE CONSTRAINT staged_gift_holds_reason_check;
+
+GRANT SELECT(created_at),UPDATE(max_attempts) ON public.donation_saga_outbox TO tenant_guard;
+GRANT UPDATE(resolution,resolution_reason,resolved_by,resolved_assignment_id,resolved_at,resolution_details)
+ ON public.payment_repair_cases,public.payment_event_cases TO tenant_guard;
+GRANT INSERT(id,tenant_id,legal_entity_id,payment_account_binding_id,provider_account_ref,livemode,amount,currency,status,is_anonymous)
+ ON public.donations TO tenant_guard;
+GRANT INSERT(tenant_id,donation_id,legal_entity_id,line_number,fund_id,missionary_id,is_fee_cover,amount) ON public.donation_intake_lines TO tenant_guard;
+
+-- Exception path for a signed collection which cannot pass checkout's exact
+-- amount match. The recorded intake and event remain immutable. No donor or
+-- fee line is inferred and the hold requires a separate staff review.
+CREATE OR REPLACE FUNCTION private.parked_held_collection(p_tenant uuid,p_source uuid,p_binding uuid,p_event uuid,p_object jsonb,p_lines jsonb)
+RETURNS uuid LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+DECLARE b record; existing uuid; actual bigint; target uuid:=pg_catalog.gen_random_uuid(); stage uuid;
+ line jsonb; n integer:=0; cents bigint; total bigint:=0; fund uuid; worker uuid; pi text:=p_object->>'id'; event_name text;
+BEGIN
+ SELECT id,legal_entity_id,provider_account_ref,livemode INTO STRICT b FROM public.payment_account_bindings
+  WHERE tenant_id=p_tenant AND id=p_binding;
+ actual:=(p_object->>'amount_received')::bigint;
+ IF jsonb_typeof(p_lines) IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Staff allocations required' USING ERRCODE='22023'; END IF;
+ IF jsonb_array_length(p_lines) NOT BETWEEN 1 AND 100 OR actual<=0 THEN RAISE EXCEPTION 'Invalid staff allocation' USING ERRCODE='22023'; END IF;
+ SELECT d.id INTO existing FROM public.donations d WHERE d.tenant_id=p_tenant AND d.intake_format='line_based'
+   AND d.provider_account_ref=b.provider_account_ref AND d.livemode=b.livemode AND d.stripe_payment_intent_id=pi FOR NO KEY UPDATE;
+ IF existing IS NOT NULL AND existing IS DISTINCT FROM p_source THEN RAISE EXCEPTION 'Collection already has an intake' USING ERRCODE='55000'; END IF;
+ IF EXISTS (SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=p_tenant AND s.donation_id=p_source)
+ OR EXISTS (SELECT 1 FROM public.payment_observations o WHERE o.tenant_id=p_tenant AND o.provider_account_ref=b.provider_account_ref
+     AND o.livemode=b.livemode AND o.payment_object_id=pi AND o.effect_kind='succeeded') THEN
+   RAISE EXCEPTION 'Collection already accounted for' USING ERRCODE='55000';
+ END IF;
+ INSERT INTO public.donations(id,tenant_id,legal_entity_id,payment_account_binding_id,provider_account_ref,livemode,amount,currency,status,is_anonymous)
+ VALUES(target,p_tenant,b.legal_entity_id,b.id,b.provider_account_ref,b.livemode,actual,p_object->>'currency','pending',true);
+ FOR line IN SELECT value FROM pg_catalog.jsonb_array_elements(p_lines) LOOP
+   IF (jsonb_typeof(line)='object' AND line-ARRAY['fund_id','missionary_id','amount']='{}'::jsonb
+     AND jsonb_typeof(line->'amount')='number' AND line->>'amount' ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
+     RAISE EXCEPTION 'Invalid staff allocation' USING ERRCODE='22023'; END IF;
+   fund:=(line->>'fund_id')::uuid; worker:=(line->>'missionary_id')::uuid; cents:=(line->>'amount')::bigint;
+   IF num_nonnulls(fund,worker)<>1 OR (fund IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.funds f WHERE f.id=fund
+    AND f.tenant_id=p_tenant AND f.legal_entity_id=b.legal_entity_id AND f.is_active AND NOT f.is_reserved_fee_cover AND f.currency=p_object->>'currency'))
+    OR (worker IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.missionaries m WHERE m.id=worker AND m.tenant_id=p_tenant AND m.legal_entity_id=b.legal_entity_id)) THEN
+     RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE='22023'; END IF;
+   n:=n+1;total:=total+cents;
+   INSERT INTO public.donation_intake_lines(tenant_id,donation_id,legal_entity_id,line_number,fund_id,missionary_id,is_fee_cover,amount)
+   VALUES(p_tenant,target,b.legal_entity_id,n,fund,worker,false,cents);
+ END LOOP;
+ IF total<>actual THEN RAISE EXCEPTION 'Allocations must equal the collected amount' USING ERRCODE='22023'; END IF;
+ SELECT e.stripe_event_id INTO STRICT event_name FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant AND e.id=p_event;
+ -- A prior binding on the original intake stays sealed. The resolution links
+ -- that evidence to the held collection even when the reference cannot move.
+ UPDATE public.donations d SET status='completed',stripe_payment_intent_id=CASE WHEN existing IS NULL THEN pi END
+ WHERE d.tenant_id=p_tenant AND d.id=target;
+ INSERT INTO public.payment_observations(tenant_id,donation_id,event_id,provider_account_ref,livemode,payment_object_id,effect_kind,provider_created_at,amount,currency)
+ SELECT p_tenant,coalesce(existing,target),e.id,b.provider_account_ref,b.livemode,pi,'succeeded',e.event_created_at,actual,p_object->>'currency'
+ FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant AND e.id=p_event;
+ INSERT INTO public.staged_gifts(tenant_id,donation_id,legal_entity_id,amount,currency,status,donor_match_status,allocation_status,review_reason,stripe_payment_intent_id,stripe_event_id)
+ VALUES(p_tenant,target,b.legal_entity_id,actual,p_object->>'currency','needs_review','needs_review','needs_review','held',pi,event_name) RETURNING id INTO stage;
+ INSERT INTO public.staged_gift_allocations(tenant_id,staged_gift_id,legal_entity_id,line_number,fund_id,missionary_id,is_fee_cover,amount)
+ SELECT p_tenant,stage,b.legal_entity_id,l.line_number,l.fund_id,l.missionary_id,false,l.amount FROM public.donation_intake_lines l WHERE l.tenant_id=p_tenant AND l.donation_id=target;
+ INSERT INTO public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details)
+ VALUES(p_tenant,stage,target,b.legal_entity_id,'provider_adoption_review',jsonb_build_object('event_id',p_event));
+ RETURN target;
+END $$;
+REVOKE ALL ON FUNCTION private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+CREATE OR REPLACE FUNCTION tenant_guard.parked_provider_work(p_tenant_id uuid,p_before timestamptz,p_id uuid,p_limit integer)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ctx tenant_guard.command_context;
+BEGIN
+ ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.use_provider_actions');
+ IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.use_provider_actions');
+ IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 50 OR (p_before IS NULL)<>(p_id IS NULL) THEN
+  RAISE EXCEPTION 'Invalid page' USING ERRCODE='22023'; END IF;
+ RETURN private.parked_work_page(ctx.tenant_id,p_before,p_id,p_limit);
+END $$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.resolve_parked_provider_work(
+ p_tenant_id uuid,p_kind text,p_id uuid,p_generation integer,p_action text,p_reason text,p_confirmed boolean,p_event uuid,p_lines jsonb)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+ ctx tenant_guard.command_context; op record; ec record; intake record; prior record; obj jsonb; applied jsonb;
+ v_account text; v_mode boolean; v_source uuid; v_target uuid; v_binding uuid; v_proof uuid; pi text; v_decision text;
+ reason text; stage uuid; v_unchanged boolean; v_prior_case uuid; v_live_binding text;
+BEGIN
+ ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.use_provider_actions');
+ IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.use_provider_actions');
+ reason:=private.confirm_contribution_change(p_reason,p_confirmed);
+ IF p_generation IS NULL OR p_generation<0 OR p_id IS NULL OR p_action IS NULL OR p_action NOT IN ('adopt','abandon','retry')
+  OR p_kind IS NULL OR p_kind NOT IN ('operation','event_case') THEN RAISE EXCEPTION 'Invalid decision' USING ERRCODE='22023'; END IF;
+ v_decision:=CASE p_action WHEN 'adopt' THEN 'adopted' WHEN 'abandon' THEN 'abandoned' ELSE 'retried' END;
+ IF p_kind='operation' THEN
+   SELECT o.provider_account_ref,o.livemode INTO v_account,v_mode FROM public.donation_saga_outbox o
+    WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.kind='provider_request';
+   IF NOT FOUND THEN RAISE EXCEPTION 'Item unavailable' USING ERRCODE='P0002'; END IF;
+   v_proof:=p_event;
+ ELSE
+   SELECT c.kind,c.event_id,c.provenance,c.payment_object_id,c.donation_id,coalesce(c.provider_account_ref,e.provider_account_id) acc,
+     coalesce(c.livemode,e.livemode) live INTO ec FROM public.payment_event_cases c
+     LEFT JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id AND e.id=c.event_id
+    WHERE c.tenant_id=p_tenant_id AND c.id=p_id AND c.kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','amount_mismatch','operation_contradiction');
+   IF NOT FOUND THEN RAISE EXCEPTION 'Item unavailable' USING ERRCODE='P0002'; END IF;
+   IF p_event IS NOT NULL AND ec.event_id IS NOT NULL AND p_event<>ec.event_id THEN RAISE EXCEPTION 'Evidence unavailable' USING ERRCODE='P0002'; END IF;
+   v_account:=ec.acc;v_mode:=ec.live;v_proof:=coalesce(ec.event_id,p_event);v_source:=ec.donation_id;
+ END IF;
+ IF v_proof IS NOT NULL THEN
+   PERFORM e.id FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.id=v_proof
+    AND e.provider_account_id=v_account AND e.livemode=v_mode FOR NO KEY UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Evidence unavailable' USING ERRCODE='P0002'; END IF;
+ END IF;
+ PERFORM a.id FROM public.payment_provider_accounts a WHERE a.tenant_id=p_tenant_id AND a.provider_account_id=v_account AND a.livemode=v_mode FOR NO KEY UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Account unavailable' USING ERRCODE='P0002'; END IF;
+ IF p_kind='operation' THEN
+   SELECT o.id,o.status,o.request_kind,o.donation_id,o.attempt_count,o.max_attempts,o.outcome_unknown,o.park_reason,o.first_sent_at,o.send_deadline
+    INTO STRICT op FROM public.donation_saga_outbox o WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.kind='provider_request' FOR NO KEY UPDATE;
+   v_source:=op.donation_id;
+ ELSE
+   PERFORM c.id FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id FOR NO KEY UPDATE;
+ END IF;
+ SELECT r.outcome,r.donation_id,r.evidence_event_id INTO prior FROM public.parked_provider_resolutions r
+  WHERE r.tenant_id=p_tenant_id AND r.item_kind=p_kind AND r.item_id=p_id AND r.generation=p_generation;
+ IF FOUND THEN
+   IF prior.outcome<>v_decision OR prior.evidence_event_id IS DISTINCT FROM v_proof THEN RAISE EXCEPTION 'Item already decided' USING ERRCODE='55000'; END IF;
+   RETURN jsonb_build_object('outcome',prior.outcome,'donationId',prior.donation_id,'replayed',true);
+ END IF;
+ IF p_kind='operation' THEN
+   IF op.status NOT IN ('parked','dead_letter') OR op.attempt_count<>p_generation THEN RAISE EXCEPTION 'Item changed' USING ERRCODE='55000'; END IF;
+   SELECT c.id INTO v_prior_case FROM public.payment_repair_cases c WHERE c.tenant_id=p_tenant_id AND c.operation_id=op.id AND c.resolved_at IS NULL FOR NO KEY UPDATE;
+ ELSIF p_generation<>0 OR p_action<>'adopt' OR EXISTS(SELECT 1 FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id AND c.resolved_at IS NOT NULL) THEN
+   RAISE EXCEPTION 'Case is unavailable for this v_decision' USING ERRCODE='55000';
+ END IF;
+ SELECT d.id,d.status,d.amount,d.currency,d.stripe_payment_intent_id,d.payment_account_binding_id,d.legal_entity_id,d.abandoned_by
+ INTO intake FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_source AND d.provider_account_ref=v_account AND d.livemode=v_mode FOR NO KEY UPDATE;
+ IF v_source IS NOT NULL AND NOT FOUND THEN RAISE EXCEPTION 'Intake unavailable' USING ERRCODE='P0002'; END IF;
+ IF v_source IS NULL THEN
+   SELECT b.id INTO v_binding FROM public.payment_account_bindings b WHERE b.tenant_id=p_tenant_id AND b.provider_account_ref=v_account AND b.livemode=v_mode ORDER BY b.version DESC,b.id LIMIT 1;
+ ELSE v_binding:=intake.payment_account_binding_id; END IF;
+ SELECT b.status INTO v_live_binding FROM public.payment_account_bindings b WHERE b.id=v_binding AND b.tenant_id=p_tenant_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Binding unavailable' USING ERRCODE='P0002'; END IF;
+ IF v_proof IS NOT NULL THEN
+   obj:=private.parked_payment_proof(p_tenant_id,v_proof,v_account,v_mode);pi:=obj->>'id';
+   IF obj IS NULL THEN RAISE EXCEPTION 'Verified payment evidence required' USING ERRCODE='55000'; END IF;
+   IF p_kind='operation' THEN
+     IF ((obj#>>'{metadata,asym_operation}'=p_id::text AND obj#>>'{metadata,asym_intake}'=v_source::text)
+       OR (intake.stripe_payment_intent_id=pi AND (obj#>>'{metadata,asym_operation}' IS NULL OR obj#>>'{metadata,asym_operation}'=p_id::text))) IS NOT TRUE THEN
+       RAISE EXCEPTION 'Evidence does not identify this operation' USING ERRCODE='55000'; END IF;
+   ELSIF ec.payment_object_id IS DISTINCT FROM pi THEN RAISE EXCEPTION 'Evidence does not identify this case' USING ERRCODE='55000'; END IF;
+ END IF;
+ v_target:=v_source;
+ IF p_action IN ('retry','abandon') THEN
+   IF EXISTS (SELECT 1 FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.provider_account_id=v_account
+     AND e.livemode=v_mode AND e.event_type='payment_intent.succeeded'
+     AND ((e.raw_payload#>>'{data,object,metadata,asym_operation}'=p_id::text AND e.raw_payload#>>'{data,object,metadata,asym_intake}'=v_source::text)
+      OR e.raw_payload#>>'{data,object,id}'=intake.stripe_payment_intent_id)
+     AND private.parked_payment_proof(p_tenant_id,e.id,v_account,v_mode) IS NOT NULL) AND op.request_kind='create_payment' THEN
+      RAISE EXCEPTION 'Collection already reported' USING ERRCODE='55000';
+   END IF;
+ END IF;
+ IF p_action='retry' THEN
+   IF v_live_binding='disconnected' OR (op.first_sent_at IS NOT NULL AND clock_timestamp()+interval '900 seconds'>op.send_deadline) THEN
+     RAISE EXCEPTION 'A full lease must fit on the original v_binding' USING ERRCODE='55000'; END IF;
+   UPDATE public.donation_saga_outbox o SET status=CASE WHEN op.first_sent_at IS NULL THEN 'queued' ELSE 'retry_wait' END,
+    max_attempts=greatest(o.max_attempts,o.attempt_count+1),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+ ELSIF p_action='abandon' THEN
+   IF NOT ((op.status='dead_letter' AND NOT op.outcome_unknown) OR (op.first_sent_at IS NULL AND NOT op.outcome_unknown)
+     OR (op.request_kind='create_payment' AND obj->>'status'='canceled' AND (obj->>'amount_received')::bigint=0)) IS TRUE THEN
+      RAISE EXCEPTION 'Nonperformance proof required' USING ERRCODE='55000'; END IF;
+   UPDATE public.donation_saga_outbox o SET status='abandoned',outcome_unknown=false,updated_at=clock_timestamp() WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+   IF op.request_kind='create_payment' THEN
+     IF intake.status NOT IN ('pending','failed','processing') OR EXISTS(SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=p_tenant_id AND s.donation_id=v_source) THEN
+       RAISE EXCEPTION 'Only an unpaid intake can be closed' USING ERRCODE='55000'; END IF;
+     IF intake.status='processing' THEN UPDATE public.donations d SET status='failed' WHERE d.tenant_id=p_tenant_id AND d.id=v_source; END IF;
+     UPDATE public.donations d SET status='abandoned',abandoned_by='staff',updated_at=clock_timestamp() WHERE d.tenant_id=p_tenant_id AND d.id=v_source;
+   END IF;
+ ELSE
+   IF (obj->>'status'='succeeded' AND (obj->>'amount_received')::bigint>0) IS NOT TRUE THEN RAISE EXCEPTION 'Collection proof required' USING ERRCODE='55000'; END IF;
+   IF p_kind='operation' AND op.request_kind<>'create_payment' THEN RAISE EXCEPTION 'Evidence must prove a collection' USING ERRCODE='55000'; END IF;
+   IF EXISTS(SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=p_tenant_id AND r.outcome='adopted'
+    AND r.provider_account_ref=v_account AND r.livemode=v_mode AND r.payment_object_id=pi) THEN RAISE EXCEPTION 'Collection already adopted' USING ERRCODE='55000'; END IF;
+   IF p_kind='event_case' AND EXISTS(SELECT 1 FROM public.donation_saga_outbox o WHERE o.tenant_id=p_tenant_id
+    AND o.id::text=obj#>>'{metadata,asym_operation}' AND o.status IN ('parked','dead_letter')) THEN RAISE EXCEPTION 'Resolve the linked operation' USING ERRCODE='55000'; END IF;
+   v_unchanged:=p_kind='operation' AND intake.status IN ('pending','processing','failed') AND intake.amount=(obj->>'amount')::bigint
+    AND intake.amount=(obj->>'amount_received')::bigint AND intake.currency=obj->>'currency'
+    AND (intake.stripe_payment_intent_id IS NULL OR intake.stripe_payment_intent_id=pi)
+    AND NOT EXISTS(SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant_id AND l.record_type='stripe_connect_event'
+     AND l.record_id=v_proof::text AND l.relationship='payment_contradiction');
+   IF p_kind='operation' THEN
+     UPDATE public.donation_saga_outbox o SET status='adopted',provider_object_id=pi,outcome_unknown=false,updated_at=clock_timestamp()
+      WHERE o.tenant_id=p_tenant_id AND o.id=p_id;
+   END IF;
+   IF v_unchanged THEN
+     IF p_lines IS NOT NULL THEN RAISE EXCEPTION 'Use the sealed checkout allocations' USING ERRCODE='22023'; END IF;
+     UPDATE public.donations d SET stripe_payment_intent_id=pi WHERE d.tenant_id=p_tenant_id AND d.id=v_source;
+     applied:=tenant_guard.money_apply_payment_event(v_proof);
+     IF applied->>'outcome' IS DISTINCT FROM 'applied' OR NOT EXISTS(SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=p_tenant_id AND s.donation_id=v_source) THEN
+       RAISE EXCEPTION 'Collection could not be applied' USING ERRCODE='55000'; END IF;
+   ELSE
+     v_target:=private.parked_held_collection(p_tenant_id,v_source,v_binding,v_proof,obj,p_lines);
+     IF v_source IS NOT NULL AND intake.status IN ('pending','processing','failed') THEN
+       IF intake.status='processing' THEN UPDATE public.donations d SET status='failed' WHERE d.tenant_id=p_tenant_id AND d.id=v_source; END IF;
+       UPDATE public.donations d SET status='abandoned',abandoned_by='staff',updated_at=clock_timestamp() WHERE d.tenant_id=p_tenant_id AND d.id=v_source;
+     END IF;
+   END IF;
+ END IF;
+ INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,generation,outcome,reason,actor_user_id,assignment_id,
+  source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
+ VALUES(p_tenant_id,p_kind,p_id,p_generation,v_decision,reason,ctx.actor_id,ctx.assignment_id,v_source,v_target,v_proof,v_account,v_mode,coalesce(pi,intake.stripe_payment_intent_id));
+ IF v_prior_case IS NOT NULL THEN
+   UPDATE public.payment_repair_cases c SET resolution=v_decision,resolution_reason=reason,resolved_by=ctx.actor_id,resolved_assignment_id=ctx.assignment_id,
+    resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('evidence_event_id',v_proof,'donation_id',v_target)
+    WHERE c.id=v_prior_case AND c.tenant_id=p_tenant_id AND c.resolved_at IS NULL;
+ ELSIF p_kind='event_case' THEN
+   UPDATE public.payment_event_cases c SET resolution='adopted',resolution_reason=reason,resolved_by=ctx.actor_id,resolved_assignment_id=ctx.assignment_id,
+    resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('evidence_event_id',v_proof,'donation_id',v_target)
+    WHERE c.id=p_id AND c.tenant_id=p_tenant_id AND c.resolved_at IS NULL;
+ END IF;
+ INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
+ VALUES(p_tenant_id,ctx.actor_id,'parked_provider_work_resolved',p_kind,p_id::text,jsonb_build_object('outcome',v_decision,'generation',p_generation,'assignment_id',ctx.assignment_id));
+ RETURN jsonb_build_object('outcome',v_decision,'donationId',v_target,'replayed',false);
+END $$;
+REVOKE ALL ON FUNCTION tenant_guard.parked_provider_work(uuid,timestamptz,uuid,integer),
+ tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.parked_provider_work(uuid,timestamptz,uuid,integer),
+ tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb) TO authenticated;
+CREATE OR REPLACE FUNCTION tenant_guard.apply_payment_outcome(p_tenant_id uuid, p_event_id uuid, p_attempt integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_event RECORD;
+  v_found BOOLEAN;
+  v_account RECORD;
+  v_now TIMESTAMPTZ;
+  v_result JSONB;
+  v_case_id UUID;
+  v_task_id UUID;
+  abandoned record; proof jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF (pg_catalog.current_setting('transaction_isolation') = 'read committed') IS NOT TRUE THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001',
+            DETAIL = 'The worker entry runs only at READ COMMITTED.';
+  END IF;
+
+  SELECT e.id, e.tenant_id, e.stripe_event_id, e.event_type, e.livemode, e.provider_account_id,
+         e.event_created_at, e.raw_payload, e.processing_status, e.process_attempts,
+         e.max_attempts, e.lease_expires_at, e.processing_outcome
+    INTO v_event
+    FROM public.stripe_connect_events AS e
+   WHERE e.id = p_event_id
+     FOR NO KEY UPDATE;
+  v_found := FOUND;
+
+  IF NOT v_found THEN
+    RAISE EXCEPTION 'not_found'
+      USING ERRCODE = '42501',
+            DETAIL = 'No payment event with this id in the entered tenant.';
+  END IF;
+
+  SELECT a.id, a.sync_lease_event_id
+    INTO v_account
+    FROM public.payment_provider_accounts AS a
+   WHERE a.tenant_id = p_tenant_id
+     AND a.provider_account_id = v_event.provider_account_id
+     AND a.livemode = v_event.livemode
+     FOR NO KEY UPDATE;
+  v_found := FOUND;
+
+  IF NOT v_found THEN
+    RAISE EXCEPTION 'not_found'
+      USING ERRCODE = '42501',
+            DETAIL = 'No payment provider account for this event in the entered tenant.';
+  END IF;
+
+  IF p_attempt IS DISTINCT FROM v_event.process_attempts THEN
+    RAISE EXCEPTION 'stale_attempt'
+      USING ERRCODE = '55000',
+            DETAIL = pg_catalog.format('Attempt %s is not the current attempt %s.', p_attempt, v_event.process_attempts);
+  END IF;
+
+  IF (v_event.processing_status = 'processed' OR (v_event.processing_status='dead_letter' AND v_event.processing_outcome->>'outcome'='operation_contradiction'))
+     AND (v_event.processing_outcome ->> 'attempt') = p_attempt::TEXT THEN
+    RETURN v_event.processing_outcome
+      || pg_catalog.jsonb_build_object(
+           'replayed', true,
+           'event_id', p_event_id,
+           'tenant_id', tenant_guard.current_tenant_id()
+         );
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+
+  IF (v_event.processing_status = 'processing'
+      AND v_event.lease_expires_at > v_now
+      AND v_account.sync_lease_event_id = p_event_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'lease_lost'
+      USING ERRCODE = '55000',
+            DETAIL = 'The attempt no longer holds a live event lease and its account''s sync lease.';
+  END IF;
+
+  IF v_event.event_type='payment_intent.succeeded' THEN
+    proof:=private.parked_payment_proof(p_tenant_id,p_event_id,v_event.provider_account_id,v_event.livemode);
+    IF proof IS NOT NULL AND (proof->>'amount_received')::bigint>0 THEN
+      SELECT r.source_donation_id,d.legal_entity_id INTO abandoned FROM public.parked_provider_resolutions r
+      JOIN public.donations d ON d.tenant_id=r.tenant_id AND d.id=r.source_donation_id
+      JOIN public.donation_saga_outbox o ON o.tenant_id=r.tenant_id AND o.id=r.item_id AND o.request_kind='create_payment'
+      WHERE r.tenant_id=p_tenant_id AND r.item_kind='operation' AND r.outcome='abandoned'
+        AND r.provider_account_ref=v_event.provider_account_id AND r.livemode=v_event.livemode
+        AND ((r.item_id::text=proof#>>'{metadata,asym_operation}' AND r.source_donation_id::text=proof#>>'{metadata,asym_intake}')
+          OR r.payment_object_id=proof->>'id')
+      LIMIT 1;
+      IF FOUND THEN
+        INSERT INTO public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id)
+        VALUES(p_tenant_id,'operation_contradiction',p_event_id,proof->>'id',abandoned.source_donation_id,abandoned.legal_entity_id)
+        ON CONFLICT (tenant_id,donation_id) WHERE kind='operation_contradiction' AND resolved_at IS NULL DO NOTHING
+        RETURNING id INTO v_case_id;
+        IF v_case_id IS NULL THEN
+          SELECT c.id INTO STRICT v_case_id FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id
+           AND c.donation_id=abandoned.source_donation_id AND c.kind='operation_contradiction' AND c.resolved_at IS NULL;
+        END IF;
+        v_result:=jsonb_build_object('outcome','operation_contradiction','case_id',v_case_id,'attempt',p_attempt);
+        UPDATE public.stripe_connect_events e SET processing_status='dead_letter',dead_letter_at=v_now,lease_expires_at=NULL,
+         processing_outcome=v_result,updated_at=v_now WHERE e.tenant_id=p_tenant_id AND e.id=p_event_id;
+        UPDATE public.payment_provider_accounts a SET sync_lease_event_id=NULL,sync_lease_expires_at=NULL,updated_at=v_now
+         WHERE a.tenant_id=p_tenant_id AND a.id=v_account.id;
+        RETURN v_result;
+      END IF;
+    END IF;
+  END IF;
+
+  v_result := tenant_guard.money_apply_payment_event(p_event_id);
+
+  IF (v_result ->> 'outcome') = 'unmatched' THEN
+    IF v_event.process_attempts < v_event.max_attempts THEN
+      RETURN v_result
+        || pg_catalog.jsonb_build_object(
+             'attempt', p_attempt,
+             'replayed', false,
+             'event_id', p_event_id,
+             'tenant_id', tenant_guard.current_tenant_id()
+           );
+    END IF;
+
+    INSERT INTO public.payment_event_cases (tenant_id, kind, event_id, payment_object_id)
+    VALUES (p_tenant_id, 'unmatched_payment', p_event_id, v_result ->> 'payment_object_id')
+    RETURNING id INTO v_case_id;
+
+    INSERT INTO public.mission_control_tasks (
+      tenant_id,
+      title,
+      description,
+      status,
+      urgency,
+      source_module,
+      issue_type,
+      created_by_kind
+    )
+    VALUES (
+      p_tenant_id,
+      'Unmatched payment parked',
+      pg_catalog.format(
+        'Payment event %s (Stripe event %s, %s, account %s, livemode %s) on PaymentIntent %s matched no intake or request after attempt %s of %s (%s). Case %s holds it; no money row was changed.',
+        p_event_id, v_event.stripe_event_id, v_event.event_type, v_event.provider_account_id,
+        v_event.livemode, v_result ->> 'payment_object_id', v_event.process_attempts,
+        v_event.max_attempts, v_result ->> 'reason', v_case_id
+      ),
+      'open',
+      'high',
+      'payments',
+      'payment_unmatched',
+      'system'
+    )
+    RETURNING id INTO v_task_id;
+
+    INSERT INTO public.mission_control_task_links (
+      tenant_id,
+      task_id,
+      record_type,
+      record_id,
+      relationship,
+      metadata
+    )
+    VALUES (
+      p_tenant_id,
+      v_task_id,
+      'payment_event_case',
+      v_case_id::TEXT,
+      'payment_event_case_opened',
+      pg_catalog.jsonb_build_object(
+        'kind', 'unmatched_payment',
+        'event_id', p_event_id,
+        'payment_object_id', v_result ->> 'payment_object_id',
+        'reason', v_result ->> 'reason'
+      )
+    );
+
+    v_result := pg_catalog.jsonb_build_object(
+      'outcome', 'parked',
+      'reason', v_result ->> 'reason',
+      'effect', v_result ->> 'effect',
+      'payment_object_id', v_result ->> 'payment_object_id',
+      'case_id', v_case_id,
+      'task_id', v_task_id
+    );
+  END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+
+  UPDATE public.stripe_connect_events
+     SET processing_status = 'processed',
+         processed_at = v_now,
+         lease_expires_at = NULL,
+         processing_outcome = v_result || pg_catalog.jsonb_build_object('attempt', p_attempt),
+         updated_at = v_now
+   WHERE id = p_event_id;
+
+  UPDATE public.payment_provider_accounts
+     SET sync_lease_event_id = NULL,
+         sync_lease_expires_at = NULL,
+         updated_at = v_now
+   WHERE id = v_account.id;
+
+  RETURN v_result
+    || pg_catalog.jsonb_build_object(
+         'attempt', p_attempt,
+         'replayed', false,
+         'event_id', p_event_id,
+         'tenant_id', tenant_guard.current_tenant_id()
+       );
+END;
+$function$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION public.parked_provider_work(p_before timestamptz DEFAULT NULL,p_id uuid DEFAULT NULL,p_limit integer DEFAULT 50)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_requested_tenant uuid:=authz.request_tenant_id();
+BEGIN
+ IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ RETURN tenant_guard.parked_provider_work(v_requested_tenant,p_before,p_id,p_limit);
+END $$;
+REVOKE ALL ON FUNCTION public.parked_provider_work(timestamptz,uuid,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.parked_provider_work(timestamptz,uuid,integer) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.resolve_parked_provider_work(p_kind text,p_id uuid,p_generation integer,p_action text,p_reason text,p_confirmed boolean,p_event uuid DEFAULT NULL,p_lines jsonb DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+DECLARE v_requested_tenant uuid:=authz.request_tenant_id();
+BEGIN
+ IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ RETURN tenant_guard.resolve_parked_provider_work(v_requested_tenant,p_kind,p_id,p_generation,p_action,p_reason,p_confirmed,p_event,p_lines);
+END $$;
+REVOKE ALL ON FUNCTION public.resolve_parked_provider_work(text,uuid,integer,text,text,boolean,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.resolve_parked_provider_work(text,uuid,integer,text,text,boolean,uuid,jsonb) TO authenticated;
+INSERT INTO public.field_policies(record_type,field_key,surface,visible,editable,exportable,sensitivity_category)
+SELECT 'parked_provider_resolutions',field_key,surface,shown AND surface='mission_control',false,false,category::public.field_sensitivity_category
+FROM (VALUES
+ ('tenant_id','internal',true),
+ ('item_kind','internal',true),
+ ('item_id','internal',true),
+ ('generation','internal',true),
+ ('outcome','care',true),
+ ('reason','care',true),
+ ('actor_user_id','security',true),
+ ('assignment_id','security',true),
+ ('resolved_at','security',true),
+ ('source_donation_id','internal',true),
+ ('donation_id','internal',true),
+ ('evidence_event_id','internal',true),
+ ('provider_account_ref','financial',false),
+ ('livemode','internal',true),
+ ('payment_object_id','financial',false)
+) fields(field_key,category,shown) CROSS JOIN unnest(ARRAY['mission_control','donor','missionary','public','export']) surface
+ON CONFLICT DO NOTHING;
+NOTIFY pgrst,'reload schema';
+COMMIT;
