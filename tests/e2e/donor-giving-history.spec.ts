@@ -35,6 +35,15 @@ test.describe("Donor giving history (live query)", () => {
               gift,
               {
                 ...gift,
+                id: "reversed",
+                designation: { ...gift.designation, name: "Reversed gift" },
+                status: "Reversed",
+                reversedAmountCents: 8000,
+                refundedAmountCents: 0,
+                receiptUrl: null,
+              },
+              {
+                ...gift,
                 id: "void-import",
                 amount: 0,
                 amountCents: 0,
@@ -59,6 +68,13 @@ test.describe("Donor giving history (live query)", () => {
     ).toBeVisible();
     await expect(
       card.getByText("$12.00 refunded", { exact: true }),
+    ).toBeVisible();
+    const reversed = page.getByRole("article", {
+      name: "Gift to Reversed gift",
+    });
+    await expect(reversed.getByText("Reversed", { exact: true })).toBeVisible();
+    await expect(
+      reversed.getByText("$80.00 reversed", { exact: true }),
     ).toBeVisible();
     const voided = page.getByRole("article", { name: "Gift to Imported gift" });
     await expect(voided.getByText("Voided", { exact: true })).toBeVisible();
