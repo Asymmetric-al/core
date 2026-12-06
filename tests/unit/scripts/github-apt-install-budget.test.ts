@@ -97,6 +97,45 @@ describeLinux.each(installCases)(
       });
     });
 
+    it("ends, by its id, the package process its first try left holding the lock, before the repair and the second try start (PR 3028 review C2)", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        lockHolder: "first-install",
+      });
+
+      expect({
+        status: result.status,
+        holderRunning: result.holderRunning,
+        namesTheProcessItEnded: result.stderr.includes(`${result.holder}`),
+        lockRefused: /Could not get lock|frontend lock was locked/.test(
+          result.stderr,
+        ),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 0,
+        holderRunning: false,
+        namesTheProcessItEnded: true,
+        lockRefused: false,
+        installCount: 2,
+      });
+    });
+
+    it("leaves alone a package process it did not start, though it holds the lock (PR 3028 review C2)", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        lockHolder: "not-started-here",
+      });
+
+      expect({
+        failed: result.status !== 0,
+        holderRunning: result.holderRunning,
+      }).toEqual({ failed: true, holderRunning: true });
+    });
+
     it("attempts apt-get install -f after refresh even when dpkg --configure -a exits non-zero on a half-unpacked dependency chain", () => {
       const result = aptFixture().run({
         script,

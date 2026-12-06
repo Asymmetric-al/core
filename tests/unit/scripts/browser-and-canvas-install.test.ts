@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
@@ -19,7 +19,12 @@ import {
   workflowJobs,
   type WorkflowStep,
 } from "../helpers/workflow-yaml";
-import { aptFixture, runnerImageAptFiles } from "./support/github-apt-fixture";
+import {
+  aptFixture,
+  endLockHolder,
+  lockHolderRunning,
+  runnerImageAptFiles,
+} from "./support/github-apt-fixture";
 
 const scratch: string[] = [];
 function fixture() {
@@ -323,6 +328,77 @@ exit "$2"`,
         readFileSync(join(root, "apt.calls"), "utf8").trim().split("\n"),
       ).toEqual(expectedCalls);
       expect(result.stderr).toMatch(reported);
+    },
+  );
+
+  it.each([
+    ["it started, it ends by its id before", "started", 0, false],
+    ["it did not start, it leaves running, and", "foreign", 100, true],
+  ] as const)(
+    "when its first Chromium try leaves a package process holding the lock that %s the final try (PR 3028 review C2)",
+    (_case, holderKind, status, holderStillRunning) => {
+      const { root, command, run } = fixture();
+      mkdirSync(join(root, "scripts/github"), { recursive: true });
+      writeFileSync(
+        join(root, "scripts/github/prepare-apt.sh"),
+        'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls',
+      );
+      const lockCheck = `holder=""
+[ -f holder ] && read -r holder < holder
+if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
+  echo "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process $holder (apt-get)" >&2
+  exit 100
+fi
+`;
+      command("sudo", 'exec "$@"');
+      command("dpkg", `${lockCheck}echo "dpkg $*" >> apt.calls`);
+      command("apt-get", `${lockCheck}echo "$*" >> apt.calls`);
+      command(
+        "bunx",
+        `echo browser >> attempts
+if [ "$(wc -l < attempts)" -eq 1 ]; then
+  if [ ${holderKind} = started ]; then
+    /usr/bin/sleep 30 > /dev/null 2>&1 < /dev/null &
+    echo "$!" > holder
+    /usr/bin/sleep 1
+  fi
+  exit 1
+fi
+${lockCheck}exit 0`,
+      );
+      if (holderKind === "foreign") {
+        const foreign = spawn("/usr/bin/sleep", ["30"], {
+          detached: true,
+          stdio: "ignore",
+        });
+        foreign.unref();
+        writeFileSync(join(root, "holder"), `${foreign.pid}\n`);
+      }
+      let holder: number | undefined;
+      try {
+        const result = run("install-chromium.sh");
+        holder = Number.parseInt(readFileSync(join(root, "holder"), "utf8"));
+        expect(
+          {
+            status: result.status,
+            attempts: readFileSync(join(root, "attempts"), "utf8")
+              .trim()
+              .split("\n").length,
+            holderRunning: lockHolderRunning(holder),
+            namesTheProcessItEnded: result.stderr.includes(
+              `ending package processes this step started that are still running (${holder})`,
+            ),
+          },
+          result.stderr,
+        ).toEqual({
+          status,
+          attempts: 2,
+          holderRunning: holderStillRunning,
+          namesTheProcessItEnded: !holderStillRunning,
+        });
+      } finally {
+        endLockHolder(holder);
+      }
     },
   );
 
