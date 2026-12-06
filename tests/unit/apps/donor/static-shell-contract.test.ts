@@ -115,6 +115,14 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source).toMatch(/redirect\("\/no-access"\)/);
   });
 
+  it("uses the document-aware link from the claim page to the portal", () => {
+    const page = read("apps/donor/app/auth/claim/page.tsx");
+    expect(page).toMatch(
+      /import \{ TenantLink(?: as Link)? \} from "@asym\/auth\/tenant-navigation"/,
+    );
+    expect(page).toMatch(/<(?:TenantLink|Link)\s+href="\/donor-dashboard"/);
+  });
+
   it("gives every live Navbar consumer a real main skip target", () => {
     const solid = read("apps/donor/app/(public)/(solid)/layout.tsx");
     const dashboard = read(

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const held = vi.hoisted(() => ({ roles: [] as string[] }));
+const held = vi.hoisted(() => ({ roles: [] as string[], operator: false }));
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: held.operator, error: null }),
     auth: {
       exchangeCodeForSession: async () => ({ error: null }),
       getUser: async () => ({
@@ -34,13 +35,21 @@ function callback(path: string): Request {
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   held.roles = [];
+  held.operator = false;
 });
 
 describe("the donor app's sign-in callback landing", () => {
-  it("a person with no live membership lands on /no-access", async () => {
+  it("an unassigned giver lands on the claim page", async () => {
     const response = await GET(callback("/auth/callback?code=abc"));
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("/no-access");
+    expect(response.headers.get("location")).toBe("/auth/claim");
+  });
+
+  it("keeps an unassigned operator outside the claim redirect", async () => {
+    held.operator = true;
+    expect(
+      (await GET(callback("/auth/callback?code=abc"))).headers.get("location"),
+    ).toBe("/no-access");
   });
 
   it.each([["staff"], ["missionary"]])(

@@ -69,6 +69,30 @@ function expectCoreRedirect(response: Response, location: string) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 
+it("hands claim over to a fixed Core path with only a verified entry Site", async () => {
+  const href = handOff.websiteAccountHref({
+    host: A_NAME,
+    siteId: SITE_A,
+    to: "claim",
+    env: { NEXT_PUBLIC_DONOR_URL: "https://" + CORE },
+  });
+  expect(href).toBe(`https://${CORE}/auth/hand-off?site=${SITE_A}&to=claim`);
+  const response = await handOff.handOffGET(
+    get(CORE, handOffPath(SITE_A, RETURN, "claim")),
+  );
+  expectCoreRedirect(response, "/auth/claim");
+  expect(
+    await handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
+  ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+  const missing = await handOff.handOffGET(
+    get(CORE, handOffPath(SITE_B, RETURN, "claim")),
+  );
+  expect(entryCookie(missing)).toBeNull();
+  expect(
+    (await handOff.handOffGET(get(A_NAME, "/auth/hand-off?to=claim"))).status,
+  ).toBe(404);
+});
+
 describe("the return URL is checked raw, before parsing", () => {
   it.each([
     RETURN,

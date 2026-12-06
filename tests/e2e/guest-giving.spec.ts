@@ -657,7 +657,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByText(WORDS.lostConnection)).toHaveCount(0);
     await page.reload();
     await expect(page.getByText(WORDS.received)).toBeVisible();
-    await expect(page.getByText(WORDS.claim)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: WORDS.claim })).toHaveAttribute(
+      "href",
+      `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
+    );
     expect(
       await page.evaluate(
         () =>
@@ -846,7 +849,15 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.reload();
     await expect(page.getByText(WORDS.received)).toBeVisible();
     await expect(page.getByLabel("Email")).toHaveCount(0);
-    await expect(page.getByText(WORDS.claim)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: WORDS.claim })).toHaveAttribute(
+      "href",
+      `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
+    );
+    await page.getByRole("link", { name: WORDS.claim }).click();
+    await expect(page).toHaveURL(core() + "/auth/claim");
+    await expect(
+      page.getByRole("link", { name: "Sign in", exact: true }),
+    ).toBeVisible();
   });
 
   test("the website's Give signed in carries the gift through Core's hand-off and sign-in to Core's checkout, which gives as the account in the designation's organization and offers the guest gift back on the website; the organization's home still answers sign-in with 404 and no session (AL-2671 N5 part 2 PR 2, invariant 1 and carry item 3)", async ({
@@ -921,6 +932,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         await page.getByRole("button", { name: /^Give \$/ }).click();
         await expect(page.getByText(WORDS.received)).toBeVisible();
         expect(posts).toHaveLength(1);
+        await expect(
+          page.getByRole("link", { name: WORDS.claim }),
+        ).toHaveAttribute("href", "/auth/claim");
         expect(posts[0]).toMatchObject({
           mode: "signed_in",
           contact: { email },
