@@ -481,7 +481,7 @@ describe("prerender diagnostics after a failed CI build", () => {
   });
 });
 
-describe("the build command a release runs on Vercel refuses PUBLIC_RELEASES_ENABLED before its first step and cache lookup, whatever SKIP_ENV_VALIDATION says (PR 3028 review B1, note 13)", () => {
+describe("the build command a release runs on Vercel never ends on PUBLIC_RELEASES_ENABLED, so a release cannot stop half way on it after the database job (PR 3028 review B1, note 13)", () => {
   const roots: string[] = [];
   afterEach(() => {
     for (const root of roots.splice(0))
@@ -507,27 +507,15 @@ describe("the build command a release runs on Vercel refuses PUBLIC_RELEASES_ENA
         },
       },
     );
-    return { status: result.status, out: `${result.stdout}${result.stderr}` };
+    return `${result.stdout}${result.stderr}`;
   };
 
-  it.each(["", "yes", "TRUE", "true "])(
-    "%j stops `bun run build:donor` with the variable named, before any step starts",
+  it.skipIf(process.platform === "win32").each(["", "yes", "True", "true"])(
+    "%j goes on to the first step of `bun run build:donor`, and nothing names the variable or its value",
     (value) => {
-      const build = vercelDonorBuild(value);
-      expect(build.status, build.out).toBe(1);
-      expect(build.out).toContain(
-        "PUBLIC_RELEASES_ENABLED must be true or false, or unset.",
-      );
-      expect(build.out).not.toContain("==> CI build:");
-    },
-  );
-
-  it.skipIf(process.platform === "win32")(
-    "true passes the check, and the build goes on to its first step",
-    () => {
-      const build = vercelDonorBuild("true");
-      expect(build.out).toContain("==> CI build: shared packages");
-      expect(build.out).not.toContain("PUBLIC_RELEASES_ENABLED");
+      const out = vercelDonorBuild(value);
+      expect(out).toContain("==> CI build: shared packages");
+      expect(out).not.toContain("PUBLIC_RELEASES_ENABLED");
     },
   );
 });

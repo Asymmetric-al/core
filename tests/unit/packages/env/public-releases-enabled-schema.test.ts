@@ -31,7 +31,7 @@ async function refusalLog(value: string): Promise<string> {
   return text;
 }
 
-describe("PUBLIC_RELEASES_ENABLED is unset, true or false, and nothing else builds (docs/ops/environments.md, the donor table)", () => {
+describe("where validation runs, PUBLIC_RELEASES_ENABLED reads as every other boolean setting does: an empty value is unset, and a value other than true or false fails, naming the variable (PR 3028 review B1)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -53,18 +53,17 @@ describe("PUBLIC_RELEASES_ENABLED is unset, true or false, and nothing else buil
     expect(serverEnv.PUBLIC_RELEASES_ENABLED).toBe(expected);
   });
 
-  it("a value that is present but empty stops the build and names the variable, instead of reading as unset and silently turning release admission off", async () => {
-    expect(await refusalLog("")).toContain(
-      "PUBLIC_RELEASES_ENABLED must be true or false",
-    );
+  it("an empty value reads as unset, so as false, and does not fail", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { serverEnv } = await loadWith({ PUBLIC_RELEASES_ENABLED: "" });
+    expect(serverEnv.PUBLIC_RELEASES_ENABLED).toBe(false);
+    expect(logged).not.toHaveBeenCalled();
   });
 
-  it.each(["yes", "TRUE", "1", " true", "true "])(
-    "%j stops the build and names the variable",
+  it.each(["yes", "True", "TRUE", "1", " true", "true "])(
+    "%j fails and names the variable",
     async (value) => {
-      expect(await refusalLog(value)).toContain(
-        "PUBLIC_RELEASES_ENABLED must be true or false",
-      );
+      expect(await refusalLog(value)).toContain("PUBLIC_RELEASES_ENABLED");
     },
   );
 
