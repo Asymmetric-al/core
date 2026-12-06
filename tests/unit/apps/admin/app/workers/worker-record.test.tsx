@@ -10,7 +10,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+} from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkerRecord } from "../../../../../../apps/admin/features/mission-control/workers/worker-record";
 import {
@@ -1376,6 +1379,38 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     await waitFor(() => expect(restrictButton(dialog).disabled).toBe(false));
     expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();
     expect(posts).toHaveLength(1);
+  });
+
+  it("while a security change's outcome is unknown, the record says Not confirmed for its level, alias, Do not publish and badges instead of the old values, until the worker is read again (red: the old level shown as current)", async () => {
+    const valueOf = (label: string) =>
+      screen.getByText(label, { selector: "dt" }).nextElementSibling
+        ?.textContent;
+    const read = answerPostsWith({ status: 502, body: null });
+    show();
+    await screen.findByText("Level", { selector: "dt" });
+    const level = valueOf("Level");
+    expect(level).toBe("Sensitive");
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    fillReason(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Do not publish" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
+    await within(dialog).findByText("Change may have been saved");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    expect(valueOf("Level")).toBe(NOT_CONFIRMED);
+    expect(valueOf("Public alias")).toBe(NOT_CONFIRMED);
+    expect(valueOf("Do not publish")).toBe(NOT_CONFIRMED);
+    expect(screen.queryByText("Security level unreviewed")).toBeNull();
+    expect(valueOf("Login")).toBe("Linked");
+
+    read.release();
+    await waitFor(() => expect(valueOf("Level")).toBe(level));
+    expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
   });
 
   it("an invitation whose outcome is unknown holds Create invitation only: Restrict stays available while the worker is read again (red: the invitation's hold held every change to the worker)", async () => {

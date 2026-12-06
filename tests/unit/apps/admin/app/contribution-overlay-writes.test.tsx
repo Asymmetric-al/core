@@ -1,16 +1,33 @@
 /** @vitest-environment jsdom */
 
+import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
-import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
-import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
-import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
+import {
+  ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
+  contributionDetailQueryKey,
+} from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+import { UnknownOutcomeError } from "../../../../../apps/admin/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+} from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import {
+  forgetUnconfirmedWrites,
+  useRereadAfterUnknown,
+} from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
@@ -202,6 +219,87 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       "disabled",
       false,
     );
+  });
+
+  it("while an approval's outcome is unknown, the gift's status says Not confirmed instead of its old status, until the gift is read again (red: the old status shown as current)", async () => {
+    const routes = stubRoutes(async () => Response.json({ ok: true }));
+    const view = renderOverlay();
+    const statusRow = () => within(view.getByText("Amount").parentElement!);
+    await view.findByText("Amount");
+    expect(
+      statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      await view.findByRole("button", { name: /approve and post/i }),
+    );
+
+    expect(
+      await waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
+    ).toBeTruthy();
+    expect(
+      statusRow().queryByText(SHARED_PAYMENT_STATUS_LABELS.completed),
+    ).toBeNull();
+
+    routes.reread.open();
+    await waitFor(() =>
+      expect(
+        statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
+      ).toBeTruthy(),
+    );
+    expect(statusRow().queryByText(NOT_CONFIRMED)).toBeNull();
+  });
+
+  it("while a refund's outcome is unknown, the refunded figure says Not confirmed instead of the old figure (red: the old figure shown as current)", async () => {
+    const answer = detailAnswer();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          ...answer,
+          contribution: {
+            ...answer.contribution,
+            shared: {
+              ...answer.contribution.shared,
+              refundedAmountCents: 5_000,
+            },
+          },
+        }),
+      ),
+    );
+    function RefundHeldElsewhere() {
+      const reread = useRereadAfterUnknown(
+        contributionDetailQueryKey(DONATION_ID),
+        { refetch: () => new Promise<never>(() => {}) },
+      );
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            reread.afterWriteError(new UnknownOutcomeError(UNKNOWN), "refund")
+          }
+        >
+          Hold a refund
+        </button>
+      );
+    }
+    const view = render(
+      <QueryProvider>
+        <ContributionDetailOverlay
+          donationId={DONATION_ID}
+          sourceSurface="contribution_hub"
+          onClose={vi.fn()}
+        />
+        <RefundHeldElsewhere />
+      </QueryProvider>,
+    );
+    expect(await view.findByText("Refunded $50.00")).toBeTruthy();
+
+    fireEvent.click(view.getByText("Hold a refund"));
+
+    expect(await view.findByText(`Refunded: ${NOT_CONFIRMED}`)).toBeTruthy();
+    expect(view.queryByText("Refunded $50.00")).toBeNull();
+    expect(view.getByText("Refund may have been sent")).toBeTruthy();
   });
 
   it("says an approval whose answer cannot be read may have been made", async () => {
