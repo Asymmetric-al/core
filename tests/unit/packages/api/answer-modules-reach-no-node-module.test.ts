@@ -127,9 +127,22 @@ function exportTarget(value: unknown): string | null {
   return null;
 }
 
-function workspaceOf(specifier: string) {
+const VENDORED_IN_SCOPE = new Set(["@asym/pdf-template-schema"]);
+
+function packageOf(specifier: string) {
   const [scope, name] = specifier.split("/");
-  return workspacePackages.get(`${scope}/${name}`);
+  return `${scope}/${name}`;
+}
+
+function workspaceOf(specifier: string) {
+  return workspacePackages.get(packageOf(specifier));
+}
+
+function leafPackage(specifier: string) {
+  return (
+    !specifier.startsWith("@asym/") ||
+    VENDORED_IN_SCOPE.has(packageOf(specifier))
+  );
 }
 
 function resolveWorkspace(specifier: string): string | null {
@@ -185,7 +198,9 @@ function step(from: string, specifier: string): Step {
       ? resolveAppAlias(from, specifier)
       : workspaceOf(specifier)
         ? resolveWorkspace(specifier)
-        : undefined;
+        : leafPackage(specifier)
+          ? undefined
+          : null;
   if (target === undefined && specifier !== NOT_A_LITERAL) {
     return { kind: "leaf" };
   }
