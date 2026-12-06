@@ -9,7 +9,7 @@
 -- takes ROW EXCLUSIVE on field_policies. No financial history is rewritten.
 -- Recovery probe: SELECT to_regclass('public.posted_gift_successors') IS NOT NULL;
 -- Down: remove future callers first and revoke execution of the private writer
--- from tenant_guard. Keep the audit, all versions, both views, current receipt
+-- from tenant_guard. Keep the audit, all versions, the effective projections, current receipt
 -- checks and read functions. An older reader cannot reconstruct a successor.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -106,6 +106,15 @@ REVOKE ALL ON FUNCTION private.serialize_receipt_fact_version() FROM PUBLIC,anon
 CREATE TRIGGER gift_receipt_facts_serialize_version BEFORE INSERT ON public.gift_receipt_facts
  FOR EACH ROW EXECUTE FUNCTION private.serialize_receipt_fact_version();
 
+CREATE FUNCTION private.safe_receipt_designation(p_tenant uuid,p_worker uuid,p_label text) RETURNS text
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+  SELECT CASE WHEN p.security_level IN ('standard','sensitive') AND NOT p.do_not_publish THEN p_label
+              ELSE private.worker_public_name_for(m.tenant_id,m.id) END
+    FROM public.missionaries m JOIN public.parties p ON p.tenant_id=m.tenant_id AND p.id=m.party_id
+   WHERE m.tenant_id=p_tenant AND m.id=p_worker
+$$;
+REVOKE ALL ON FUNCTION private.safe_receipt_designation(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
 CREATE FUNCTION private.posted_receipt_claim_current(p_tenant uuid,p_facts uuid) RETURNS boolean
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
   SELECT EXISTS (
@@ -115,13 +124,13 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
          WHERE newer.tenant_id=f.tenant_id AND newer.posted_gift_id=f.posted_gift_id AND newer.facts_version>f.facts_version)
        AND NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(f.lines_snapshot) l
          WHERE l->>'missionary_id' IS NOT NULL AND (l->>'label' IS NULL OR (l->>'label') IS DISTINCT FROM
-           private.worker_public_name_for(f.tenant_id,(l->>'missionary_id')::uuid)))
+           private.safe_receipt_designation(f.tenant_id,(l->>'missionary_id')::uuid,l->>'label')))
   )
 $$;
 REVOKE ALL ON FUNCTION private.posted_receipt_claim_current(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 
 CREATE VIEW private.posted_gift_revision_state AS
- SELECT g.tenant_id, g.id AS posted_gift_id, last_change.id AS successor_id,
+ SELECT g.tenant_id, g.id AS posted_gift_id, last_change.id AS successor_id, facts.id AS current_facts_id,
         greatest(coalesce(last_change.revision,0), coalesce(facts.facts_version,1)-1) AS revision,
         coalesce(visibility.is_anonymous,g.is_anonymous) AS is_anonymous,
         coalesce(last_change.action='imported_void',false) OR coalesce(facts.fact_reason='void',false) AS is_void
@@ -131,7 +140,7 @@ CREATE VIEW private.posted_gift_revision_state AS
    LEFT JOIN LATERAL (SELECT s.is_anonymous FROM public.posted_gift_successors s
      WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id AND s.action='anonymity_correction'
      ORDER BY s.revision DESC LIMIT 1) visibility ON true
-   LEFT JOIN LATERAL (SELECT f.facts_version,f.fact_reason FROM public.gift_receipt_facts f
+   LEFT JOIN LATERAL (SELECT f.id,f.facts_version,f.fact_reason FROM public.gift_receipt_facts f
      WHERE f.tenant_id=g.tenant_id AND f.posted_gift_id=g.id ORDER BY f.facts_version DESC LIMIT 1) facts ON true;
 REVOKE ALL ON private.posted_gift_revision_state FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 
@@ -253,7 +262,7 @@ SELECT r.tenant_id,
        r.posted_gift_line_id,
        r.line_number,
        CASE WHEN r.missionary_id IS NULL THEN r.designation
-            WHEN r.designation IS NOT NULL THEN private.worker_public_name_for(r.tenant_id,r.missionary_id) END AS designation,
+            WHEN r.designation IS NOT NULL THEN private.safe_receipt_designation(r.tenant_id,r.missionary_id,r.designation) END AS designation,
        state.is_anonymous,
        state.is_void,
        state.successor_id,
@@ -657,7 +666,9 @@ BEGIN
   IF v_locked IS NULL OR EXISTS (
     SELECT 1 FROM public.posted_gifts g
     JOIN private.posted_gift_revision_state state ON state.tenant_id=g.tenant_id AND state.posted_gift_id=g.id
-    WHERE g.tenant_id=p_tenant_id AND g.donation_id=p_donation_id AND state.revision>0
+    WHERE g.tenant_id=p_tenant_id AND g.donation_id=p_donation_id AND (
+      state.revision>0 OR (state.current_facts_id IS NOT NULL AND
+        NOT private.posted_receipt_claim_current(g.tenant_id,state.current_facts_id)))
   ) THEN
     RETURN false;
   END IF;
@@ -750,7 +761,14 @@ BEGIN
   IF p_command IS NULL OR p_revision IS NULL OR p_revision < 0 OR jsonb_typeof(p_proposal) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'Invalid correction request.' USING ERRCODE='22023';
   END IF;
+  IF gift.donation_id IS NOT NULL THEN
+    PERFORM 1 FROM public.donations d WHERE d.tenant_id=ctx.tenant_id AND d.id=gift.donation_id FOR NO KEY UPDATE;
+  END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_gift::text,2681));
+  IF p_action='designation_correction' AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string' THEN
+    label := pg_catalog.btrim(p_proposal->>'designation', E' \t\n\r\u000B\f\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF');
+    p_proposal := pg_catalog.jsonb_set(p_proposal,'{designation}',pg_catalog.to_jsonb(label));
+  END IF;
   digest := sha256(convert_to(jsonb_build_array(p_revision,p_action,p_proposal,reason,ctx.actor_id,ctx.assignment_id)::text,'UTF8'));
   SELECT s.* INTO replay FROM public.posted_gift_successors s
    WHERE s.tenant_id=ctx.tenant_id AND s.posted_gift_id=p_gift AND s.command_id=p_command;
@@ -803,7 +821,6 @@ BEGIN
         RAISE EXCEPTION 'Choose a different fund for a positive allocation.' USING ERRCODE='22023';
       END IF;
     WHEN 'designation_correction' THEN
-      label := btrim(p_proposal->>'designation');
       IF (p_proposal - ARRAY['designation','lineId']='{}'::jsonb AND jsonb_typeof(p_proposal->'designation')='string'
           AND length(label) BETWEEN 1 AND 200) IS NOT TRUE THEN
         RAISE EXCEPTION 'Invalid designation.' USING ERRCODE='22023';
@@ -846,8 +863,8 @@ BEGIN
         (snapshot - 'restriction_class') || jsonb_build_object('fund_id',target.id,'missionary_id',v.missionary_id,
           'label',CASE WHEN v.missionary_id IS NULL THEN target.name ELSE private.worker_public_name_for(ctx.tenant_id,v.missionary_id) END)
           || CASE WHEN target.fund_kind='organization' THEN jsonb_build_object('restriction_class',target.restriction_class) ELSE '{}'::jsonb END
-       WHEN v.posted_gift_line_id=line.posted_gift_line_id AND label IS NOT NULL AND v.missionary_id IS NULL THEN
-         jsonb_set(snapshot,'{label}',to_jsonb(label))
+       WHEN v.posted_gift_line_id=line.posted_gift_line_id AND label IS NOT NULL THEN
+         snapshot || jsonb_build_object('label',v.designation)
        ELSE snapshot END) || jsonb_build_object('amount_cents',CASE WHEN p_action='imported_void' THEN 0
          ELSE coalesce(v.effective_amount_cents,(snapshot->>'amount_cents')::bigint) END)
        ORDER BY n)

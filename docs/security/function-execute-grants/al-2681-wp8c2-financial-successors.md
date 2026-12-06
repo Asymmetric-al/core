@@ -4,6 +4,7 @@
 | --------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
 | `private.append_posted_gift_successor(uuid, integer, uuid, text, jsonb, text, boolean)` | INVOKER  | `postgres` (owner)                  |
 | `private.serialize_receipt_fact_version()`                                              | DEFINER  | `postgres` (owner)                  |
+| `private.safe_receipt_designation(uuid, uuid, text)`                                    | INVOKER  | `postgres` (owner)                  |
 | `private.posted_receipt_claim_current(uuid, uuid)`                                      | INVOKER  | `postgres` (owner)                  |
 | `public.posted_gift_effective_lines_for_staff(uuid, uuid, uuid, date, date)`            | DEFINER  | `postgres` (owner), `authenticated` |
 | `public.posted_gift_anonymity_for_staff(uuid[])`                                        | DEFINER  | `postgres` (owner), `authenticated` |
