@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, type Page, type Route } from "@playwright/test";
-import type pg from "pg";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
 import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";
+
+import type pg from "pg";
 
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
