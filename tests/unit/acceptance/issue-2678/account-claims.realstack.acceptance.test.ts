@@ -292,7 +292,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await linked(id.UCL)).toEqual({ links: "0", memberships: "0" });
     });
 
-    it("the issued token is stored as its 32-byte SHA-256 only and lives 24 hours", async () => {
+    it("the issued token is stored as its 32-byte SHA-256 only and lives one hour, the longest a claim's link may live (24 hours before WP5 claim B)", async () => {
       const [claim] = await claimOf(id.UCL);
       const t = token();
       await db.query("savepoint s");
@@ -313,14 +313,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(Buffer.from(row.token_sha256)).toEqual(digest(t));
         expect([row.len, row.hours, row.donor_email_at_issue]).toEqual([
           32,
-          "24",
+          "1",
           email("UCL"),
         ]);
         expect(row.whole).not.toContain(t);
         expect(
           (await db.query("select private.account_claim_token_lifetime() l"))
             .rows,
-        ).toEqual([{ l: { hours: 24 } }]);
+        ).toEqual([{ l: { hours: 1 } }]);
         expect(
           await issue(claim.id, token()),
           "one token per claim",
