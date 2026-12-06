@@ -67,8 +67,9 @@ const TARGET_ENUMS = [
 
 const databases: string[] = [];
 
-function psql(url: string, sql: string) {
+function psql(url: string, sql: string, role?: string) {
   const { connection, env } = psqlConnection(url);
+  if (role) env.PGOPTIONS = `-c role=${role}`;
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
@@ -299,8 +300,9 @@ describe.skipIf(!ADMIN_URL)(
       const db = clone("guard6");
       expect(migratePayload(db.url).ok).toBe(true);
       psql(
-        withRole(db.url, "cms_owner"),
+        db.url,
         `DELETE FROM cms.payload_migrations WHERE name = '${SIXTH}';`,
+        "cms_owner",
       );
       const again = migratePayload(db.url);
       expect(again.ok).toBe(false);
