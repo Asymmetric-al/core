@@ -198,6 +198,24 @@ describe("#2255 forward migration text", () => {
         ),
       );
     const PROOF_MIGRATION = /^\d{14}_wp5_claim_a_proof\.sql$/;
+    const CLAIM_LINK_MIGRATION = /^\d{14}_wp5_claim_b_link\.sql$/;
+    const claimLinkFiles = readdirSync(DIR).filter((f) =>
+      CLAIM_LINK_MIGRATION.test(f),
+    );
+    expect(claimLinkFiles).toHaveLength(1);
+    const claimLink = code(sqlFile(path.join(DIR, claimLinkFiles[0]!)));
+    const tableDdl = claimLink
+      .replace(/\s+/g, " ")
+      .match(
+        /\b(?:CREATE|DROP|ALTER) (?:(?:GLOBAL|LOCAL|TEMP(?:ORARY)?|UNLOGGED|FOREIGN) )*TABLE\b[^;]*/gi,
+      );
+    expect(tableDdl).toEqual([
+      "ALTER TABLE public.email_send_logs DROP CONSTRAINT email_send_logs_purpose_check, DROP CONSTRAINT email_send_logs_gateway_record_check",
+      expect.stringMatching(
+        /^ALTER TABLE public\.email_send_logs ADD CONSTRAINT email_send_logs_purpose_check CHECK \(.+\), ADD CONSTRAINT email_send_logs_gateway_record_check CHECK \(.+\)$/,
+      ),
+    ]);
+    expect(claimLink).not.toMatch(/\blegacy_account_invitations\b/i);
     const proof = code(
       readFileSync(
         path.join(
@@ -239,7 +257,8 @@ describe("#2255 forward migration text", () => {
           !CLAIM_MIGRATION.test(f) &&
           !PARTY_LOCK_MIGRATION.test(f) &&
           !CLAIM_ORDER_MIGRATION.test(f) &&
-          !PROOF_MIGRATION.test(f),
+          !PROOF_MIGRATION.test(f) &&
+          !CLAIM_LINK_MIGRATION.test(f),
       )
       .filter((f) => !HELPER_MIGRATION.test(f))
       .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));
