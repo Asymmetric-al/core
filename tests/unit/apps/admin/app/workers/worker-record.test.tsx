@@ -648,7 +648,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       ).length;
     const before = reads();
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+    const alert = await within(dialog).findByRole("alert");
+    expect(within(alert).getByText("Change may have been saved")).toBeTruthy();
+    expect(within(alert).getByText(text)).toBeTruthy();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
     expect(document.body.textContent).not.toContain(
       "Something went wrong. Nothing was changed.",
@@ -1240,4 +1242,134 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       described.map((idref) => document.getElementById(idref)?.textContent),
     ).toContain("Choose what to change.");
   });
+});
+
+describe("AL-2674: a worker's command reads its route's answer through the routes' schema", () => {
+  const UNKNOWN =
+    "The change may have been saved. Reload this worker before trying again.";
+  const FAILURE = "Something went wrong. Nothing was changed.";
+
+  function answerPostsWith(
+    reply: { status: number; body: unknown },
+    { gateReads = true } = {},
+  ) {
+    let release = () => {};
+    let gate = Promise.resolve();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        if (gateReads)
+          gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        return respond(reply);
+      }
+      await gate;
+      return respond({ status: 200, body: { worker: current } });
+    });
+    return { release: () => release() };
+  }
+
+  async function restrict() {
+    show();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    fillReason(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Do not publish" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
+    return dialog;
+  }
+
+  const restrictButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole("button", {
+      name: "Restrict",
+    }) as HTMLButtonElement;
+
+  it.each([
+    [
+      "the route's own unknown answer",
+      {
+        status: 500,
+        body: { error: UNKNOWN, code: "OUTCOME_UNKNOWN", requestId: "r" },
+      },
+    ],
+    ["a 500 the screen cannot read", { status: 500, body: { message: "x" } }],
+    ["a 502 with no body", { status: 502, body: null }],
+    [
+      "a 500 with a code the screen does not know",
+      { status: 500, body: { error: "Detail", code: "MYSTERY" } },
+    ],
+    [
+      "a 2xx naming another worker",
+      {
+        status: 200,
+        body: {
+          worker: worker({
+            assignmentId: "00000000-0000-4000-8000-00000000c0c2",
+          }),
+        },
+      },
+    ],
+  ])(
+    "after %s, says the change may have been saved in title and body and holds Restrict until the worker is read again, even when the dialog is reopened",
+    async (_case, reply) => {
+      const read = answerPostsWith(reply);
+      const dialog = await restrict();
+      const alert = await within(dialog).findByRole("alert");
+      expect(
+        within(alert).getByText("Change may have been saved"),
+      ).toBeTruthy();
+      expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+      expect(document.body.textContent).not.toContain(FAILURE);
+      expect(document.body.textContent).not.toContain("Detail");
+      await waitFor(() => expect(restrictButton(dialog).disabled).toBe(true));
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const reopened = await openDialog(/Restrict Worker Kestrel/);
+      expect(restrictButton(reopened).disabled).toBe(true);
+      expect(
+        within(within(reopened).getByRole("alert")).getByText(UNKNOWN),
+      ).toBeTruthy();
+
+      read.release();
+      await waitFor(() =>
+        expect(restrictButton(reopened).disabled).toBe(false),
+      );
+      expect(posts).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [
+      "a busy refusal",
+      {
+        status: 503,
+        body: { error: "Mission Control is busy. Try again.", code: "RETRY" },
+      },
+      "Mission Control is busy. Try again.",
+    ],
+    [
+      "the route saying nothing was changed",
+      { status: 500, body: { error: FAILURE } },
+      FAILURE,
+    ],
+    [
+      "a refusal whose code the screen does not know",
+      { status: 400, body: { error: "Private detail", code: "MYSTERY" } },
+      FAILURE,
+    ],
+  ])(
+    "after %s, says what the route refused and leaves Restrict available",
+    async (_case, reply, words) => {
+      answerPostsWith(reply, { gateReads: false });
+      const dialog = await restrict();
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toBe(words);
+      expect(document.body.textContent).not.toContain("Private detail");
+      expect(restrictButton(dialog).disabled).toBe(false);
+    },
+  );
 });

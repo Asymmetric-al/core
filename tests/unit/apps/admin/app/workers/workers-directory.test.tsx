@@ -801,3 +801,69 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     expect(posted).toEqual([]);
   });
 });
+
+describe("AL-2674: Add worker reads its route's answer through the routes' schema", () => {
+  const UNKNOWN =
+    "The change may have been saved. Reload this worker before trying again.";
+
+  it.each([
+    ["a 500 the screen cannot read", { status: 500, body: { message: "x" } }],
+    [
+      "the route's own unknown answer",
+      {
+        status: 500,
+        body: { error: UNKNOWN, code: "OUTCOME_UNKNOWN", requestId: "r" },
+      },
+    ],
+  ])(
+    "after %s, says the worker may have been added in title and body and holds Add worker until the list is read again",
+    async (_case, answer) => {
+      state.caps = ["safety.restrict_publication"];
+      let posted = 0;
+      let release = () => {};
+      let gate = Promise.resolve();
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          posted += 1;
+          gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return reply(answer.status, answer.body);
+        }
+        if (String(url).endsWith("/api/admin/workers/legal-entities"))
+          return reply(200, { legalEntities: [ENTITY_ONE] });
+        await gate;
+        return reply(200, { workers: [] });
+      });
+      show();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Add worker" }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.change(within(dialog).getByLabelText("Display name"), {
+        target: { value: "Worker Heron" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Legal name"), {
+        target: { value: "Legal Heron" },
+      });
+      fireEvent.change(within(dialog).getByLabelText("Reason"), {
+        target: { value: "New field worker" },
+      });
+      await within(dialog).findByText(ENTITY_ONE.name);
+      const submit = within(dialog).getByRole("button", {
+        name: "Add worker",
+      }) as HTMLButtonElement;
+      fireEvent.click(submit);
+
+      const alert = await within(dialog).findByRole("alert");
+      expect(
+        within(alert).getByText("Worker may have been added"),
+      ).toBeTruthy();
+      expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+      await waitFor(() => expect(submit.disabled).toBe(true));
+      release();
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      expect(posted).toBe(1);
+    },
+  );
+});
