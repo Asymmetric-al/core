@@ -118,7 +118,10 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   a demo model stays gone) is fine.
 - When a test must read files, list them with `git ls-files` and a narrow
   pathspec, or name them. Reading every file under `tests/` or the repository
-  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`).
+  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`). To find
+  files by what they contain, one `git grep -l` with source-file pathspecs is
+  allowed: git searches in one native process, and the test reads only the
+  files it lists. What stays forbidden is the test reading a tree file by file.
 - Do not add a test that reads a merged migration's SQL text: CI replays the
   chain and the real-stack suites test the result. Checks that only the text
   can make (`lock_timeout`, `NOT VALID` before `VALIDATE`, rollback order) are

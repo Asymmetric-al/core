@@ -23,10 +23,12 @@ function createReadClient(input: {
 
   const runsQuery = {
     select: vi.fn(),
+    eq: vi.fn(),
     order: vi.fn(),
     limit: vi.fn().mockResolvedValue({ data: input.runs ?? [], error: null }),
   };
   runsQuery.select.mockReturnValue(runsQuery);
+  runsQuery.eq.mockReturnValue(runsQuery);
   runsQuery.order.mockReturnValue(runsQuery);
 
   const client = {
@@ -37,6 +39,8 @@ function createReadClient(input: {
 
   return { client, runsQuery, stateQuery };
 }
+
+const TENANT = "00000000-0000-4000-8000-00000000000a";
 
 const persistedState = {
   release_enabled: false,
@@ -68,7 +72,10 @@ describe("Eve governance store", () => {
   it("projects a missing singleton as visibly fail-closed", async () => {
     const { client } = createReadClient({ state: null });
 
-    const view = await loadEveGovernanceAdminView({ supabaseAdmin: client });
+    const view = await loadEveGovernanceAdminView({
+      supabaseAdmin: client,
+      tenantId: TENANT,
+    });
 
     expect(view.system).toEqual(
       expect.objectContaining({
@@ -82,6 +89,22 @@ describe("Eve governance store", () => {
       Array.from({ length: 8 }, () => true),
     );
     expect(view.recentRuns).toEqual([]);
+  });
+
+  it("the view reads only the runs of the caller's organization, newest first", async () => {
+    const { client, runsQuery } = createReadClient({ state: persistedState });
+
+    await loadEveGovernanceAdminView({
+      supabaseAdmin: client,
+      tenantId: TENANT,
+    });
+
+    expect(runsQuery.eq).toHaveBeenCalledTimes(1);
+    expect(runsQuery.eq).toHaveBeenCalledWith("tenant_id", TENANT);
+    expect(runsQuery.order).toHaveBeenCalledWith("updated_at", {
+      ascending: false,
+    });
+    expect(runsQuery.limit).toHaveBeenCalledWith(20);
   });
 
   it("upserts decision summaries by run id", async () => {
