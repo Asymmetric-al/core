@@ -2,12 +2,9 @@ import { siteConfig } from "@asym/config/site";
 
 import type { Metadata } from "next";
 
-const SITE_URL = siteConfig.url;
-
 export function createMetadata({
   title,
   description,
-  path = "",
   image,
   noIndex = false,
   type = "website",
@@ -17,7 +14,6 @@ export function createMetadata({
 }: {
   title: string;
   description: string;
-  path?: string;
   image?: string;
   noIndex?: boolean;
   type?: "website" | "article";
@@ -25,19 +21,14 @@ export function createMetadata({
   modifiedTime?: string;
   authors?: string[];
 }): Metadata {
-  const url = `${SITE_URL}${path}`;
   const ogImage = image || siteConfig.ogImage;
 
   return {
     title,
     description,
-    alternates: {
-      canonical: url,
-    },
     openGraph: {
       title,
       description,
-      url,
       siteName: siteConfig.name,
       locale: siteConfig.locale,
       type,
@@ -76,27 +67,23 @@ export const pageMetadata = {
     title: "Privacy Policy",
     description:
       "Review the donor application's privacy policy for account, payment, donation, and technical data handling.",
-    path: "/privacy",
   }),
 
   terms: createMetadata({
     title: "Terms of Service",
     description:
       "Review the donor application terms of service covering platform use, accounts, and donation-related transactions.",
-    path: "/terms",
   }),
 
   cookies: createMetadata({
     title: "Cookie Policy",
     description:
       "Review the donor application cookie policy, including essential-cookie defaults and the present consent scope.",
-    path: "/cookies",
   }),
 
   checkout: createMetadata({
     title: "Complete Your Donation",
     description: "Review the recipient and amount before completing your gift.",
-    path: "/checkout",
     noIndex: true,
   }),
 };
