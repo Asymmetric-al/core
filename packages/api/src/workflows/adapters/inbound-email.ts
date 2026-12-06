@@ -29,6 +29,7 @@ export interface InboundEmailRow {
   id: string;
   tenant_id: string;
   resend_email_id: string;
+  received_via_connection: boolean;
   from_email: string;
   subject: string | null;
   to_recipients: string[];
@@ -50,7 +51,7 @@ export interface InboundEmailRow {
 }
 
 const INBOUND_COLUMNS =
-  "id, tenant_id, resend_email_id, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, conversation_id, support_message_id";
+  "id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, conversation_id, support_message_id";
 
 export async function loadInboundEmailForWorkflow(
   client: InboundWorkflowClient,
@@ -102,7 +103,21 @@ export interface InboundProviderClient {
     error?: string | null;
     data?: unknown[] | null;
   }>;
-  apiKey: string;
+  apiKey: string | undefined;
+  tenantKey?: (tenantId: string) => Promise<string>;
+}
+
+async function inboundKey(
+  provider: InboundProviderClient,
+  row: InboundEmailRow,
+) {
+  if (row.received_via_connection) {
+    if (!provider.tenantKey)
+      throw new Error("inbound_email_connection_unavailable");
+    return provider.tenantKey(row.tenant_id);
+  }
+  if (!provider.apiKey) throw new Error("inbound_email_provider_unconfigured");
+  return provider.apiKey;
 }
 
 export interface RetrieveInboundBodyResult {
@@ -138,7 +153,7 @@ export async function retrieveInboundBody(
   >;
   try {
     received = await provider.fetchReceivedEmail(
-      provider.apiKey,
+      await inboundKey(provider, row),
       row.resend_email_id,
     );
   } catch (error) {
@@ -240,7 +255,7 @@ export async function listInboundAttachments(
   let listed: Awaited<ReturnType<InboundProviderClient["fetchAttachments"]>>;
   try {
     listed = await provider.fetchAttachments(
-      provider.apiKey,
+      await inboundKey(provider, row),
       row.resend_email_id,
     );
   } catch (error) {

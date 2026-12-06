@@ -13,13 +13,13 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "ilike" | "is" | "in";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "isNotNull" | "in";
   col: string;
   val: unknown;
 };
 type Write =
   | { kind: "insert"; row: Row }
-  | { kind: "upsert"; row: Row; onConflict: string }
+  | { kind: "upsert"; row: Row; onConflict: string; ignoreDuplicates?: boolean }
   | { kind: "update"; row: Row };
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -37,10 +37,18 @@ function param(value: unknown) {
 
 function whereOf(filters: Filter[], values: unknown[]) {
   const where = filters.map((f) => {
+    if (f.op === "isNotNull") return `${ident(f.col)} IS NOT NULL`;
     if (f.op === "is") return `${ident(f.col)} IS NULL`;
     values.push(f.val);
     if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
-    const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
+    const op =
+      f.op === "eq"
+        ? "="
+        : f.op === "neq"
+          ? "<>"
+          : f.op === "lte"
+            ? "<="
+            : "ILIKE";
     return `${ident(f.col)} ${op} $${values.length}`;
   });
   return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
@@ -90,21 +98,35 @@ export function serviceClient(url: string) {
     const filters: Filter[] = [];
     let cols = "*";
     let limit: number | null = null;
-    let order: { col: string; ascending: boolean } | null = null;
+    const orders: { col: string; ascending: boolean }[] = [];
     let write: Write | null = null;
-    const execWrite = async (w: Write) => {
+    type ReadMode = "many" | "single" | "maybeSingle";
+    const selectResult = (rows: Row[], mode: ReadMode) => {
+      if (mode === "many") return { data: rows, error: null };
+      if (rows.length === 1) return { data: rows[0], error: null };
+      if (rows.length === 0 && mode === "maybeSingle")
+        return { data: null, error: null };
+      return {
+        data: null,
+        error: {
+          code: "PGRST116",
+          message: "JSON object requested, multiple (or no) rows returned",
+        },
+      };
+    };
+    const execWrite = async (w: Write, mode?: ReadMode) => {
+      const projection = mode ? " RETURNING " + cols : "";
       try {
-        await run(async (c) => {
+        const result = await run(async (c) => {
           const keys = Object.keys(w.row).map(ident);
           const values = keys.map((k) => param(w.row[k]));
           if (w.kind === "update") {
             const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
             const where = whereOf(filters, values);
-            await c.query(
-              `UPDATE public.${ident(table)} SET ${sets} ${where}`,
+            return c.query(
+              `UPDATE public.${ident(table)} SET ${sets} ${where}${projection}`,
               values,
             );
-            return;
           }
           const slots = keys.map((_, i) => `$${i + 1}`).join(", ");
           const conflict =
@@ -112,45 +134,44 @@ export function serviceClient(url: string) {
               ? ` ON CONFLICT (${w.onConflict
                   .split(",")
                   .map((col) => ident(col.trim()))
-                  .join(", ")}) DO UPDATE SET ${keys
-                  .map((k) => `${k} = EXCLUDED.${k}`)
-                  .join(", ")}`
+                  .join(", ")}) ${
+                  w.ignoreDuplicates
+                    ? "DO NOTHING"
+                    : `DO UPDATE SET ${keys
+                        .map((k) => `${k} = EXCLUDED.${k}`)
+                        .join(", ")}`
+                }`
               : "";
-          await c.query(
-            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}`,
+          return c.query(
+            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}${projection}`,
             values,
           );
         });
-        return { data: null, error: null };
+        return mode
+          ? selectResult(result.rows, mode)
+          : { data: null, error: null };
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
     };
-    const exec = async (mode: "many" | "single" | "maybeSingle") => {
+    const exec = async (mode: ReadMode) => {
       try {
         const rows = await run(async (c) => {
           const values: unknown[] = [];
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
             whereOf(filters, values),
-            order
-              ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
+            orders.length
+              ? "ORDER BY " +
+                orders
+                  .map((o) => ident(o.col) + (o.ascending ? " ASC" : " DESC"))
+                  .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
           ].join(" ");
           return (await c.query(sql, values)).rows as Row[];
         });
-        if (mode === "many") return { data: rows, error: null };
-        if (rows.length === 1) return { data: rows[0], error: null };
-        if (rows.length === 0 && mode === "maybeSingle")
-          return { data: null, error: null };
-        return {
-          data: null,
-          error: {
-            code: "PGRST116",
-            message: "JSON object requested, multiple (or no) rows returned",
-          },
-        };
+        return selectResult(rows, mode);
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
@@ -160,15 +181,18 @@ export function serviceClient(url: string) {
         write = { kind: "insert", row };
         return chain;
       },
-      upsert(row: Row, options: { onConflict: string }) {
-        write = { kind: "upsert", row, onConflict: options.onConflict };
+      upsert(
+        row: Row,
+        options: { onConflict: string; ignoreDuplicates?: boolean },
+      ) {
+        write = { kind: "upsert", row, ...options };
         return chain;
       },
       update(row: Row) {
         write = { kind: "update", row };
         return chain;
       },
-      select(expr: string) {
+      select(expr = "*") {
         cols =
           expr.trim() === "*"
             ? "*"
@@ -182,12 +206,22 @@ export function serviceClient(url: string) {
         filters.push({ op: "eq", col, val });
         return chain;
       },
+      lte(col: string, val: unknown) {
+        filters.push({ op: "lte", col, val });
+        return chain;
+      },
       neq(col: string, val: unknown) {
         filters.push({ op: "neq", col, val });
         return chain;
       },
       ilike(col: string, val: unknown) {
         filters.push({ op: "ilike", col, val });
+        return chain;
+      },
+      not(col: string, op: "is", val: null) {
+        if (op !== "is" || val !== null)
+          throw new Error("Unsupported negation");
+        filters.push({ op: "isNotNull", col, val });
         return chain;
       },
       is(col: string, val: null) {
@@ -199,15 +233,16 @@ export function serviceClient(url: string) {
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
-        order = { col, ascending: options?.ascending ?? true };
+        orders.push({ col, ascending: options?.ascending ?? true });
         return chain;
       },
       limit(n: number) {
         limit = n;
         return chain;
       },
-      single: () => exec("single"),
-      maybeSingle: () => exec("maybeSingle"),
+      single: () => (write ? execWrite(write, "single") : exec("single")),
+      maybeSingle: () =>
+        write ? execWrite(write, "maybeSingle") : exec("maybeSingle"),
       then<A, B>(
         resolve: (value: { data: unknown; error: unknown }) => A,
         reject?: (reason: unknown) => B,
