@@ -31,10 +31,16 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
+const NOT_A_LITERAL = "a specifier that is not a literal";
+
 function runtimeSpecifiers(file: string): string[] {
+  return specifiersIn(file, readFileSync(file, "utf8"));
+}
+
+function specifiersIn(file: string, text: string): string[] {
   const source = ts.createSourceFile(
     file,
-    readFileSync(file, "utf8"),
+    text,
     ts.ScriptTarget.Latest,
     false,
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
@@ -163,34 +169,100 @@ function forbiddenReaches(entry: string): string[] {
   return reaches;
 }
 
-function answerModulesTheAppsImport(): string[] {
-  const specifiers = new Set<string>();
-  for (const file of sourceFiles(APPS)) {
+function answerEntries(files: string[]): string[] {
+  const entries = new Set<string>();
+  for (const file of files) {
     for (const specifier of runtimeSpecifiers(file)) {
-      if (specifier.startsWith("@asym/") && ANSWER_MODULE.test(specifier)) {
-        specifiers.add(specifier);
+      if (!specifier.startsWith("@asym/") || !ANSWER_MODULE.test(specifier)) {
+        continue;
       }
+      const next = step(file, specifier);
+      entries.add(
+        next.kind === "file"
+          ? relative(ROOT, next.path)
+          : `${relative(ROOT, file)} → ${specifier}`,
+      );
     }
   }
-  return [...specifiers].sort();
+  return [...entries].sort();
 }
 
-describe("the answer modules the apps import reach no Node module", () => {
-  const answers = answerModulesTheAppsImport();
+const ADMIN = join(APPS, "admin");
+const ROUTE_ANSWER = join(ADMIN, "features/mission-control/route-answer.ts");
+
+describe("the import guard follows every way a module is loaded at run time", () => {
+  it.each([
+    ["a static import", `import { a } from "node:fs";`, ["node:fs"]],
+    ["a side-effect import", `import "server-only";`, ["server-only"]],
+    ["a re-export", `export { a } from "node:fs";`, ["node:fs"]],
+    ["a dynamic import", `await import("node:fs");`, ["node:fs"]],
+    [
+      "a dynamic import inside a function",
+      `export function load() { return import("./x"); }`,
+      ["./x"],
+    ],
+    ["a require", `const fs = require("node:fs");`, ["node:fs"]],
+    [
+      "an import-equals require",
+      `import fs = require("node:fs");`,
+      ["node:fs"],
+    ],
+    ["a dynamic import of no literal", `await import(name);`, [NOT_A_LITERAL]],
+    ["a require of no literal", `require(name);`, [NOT_A_LITERAL]],
+  ])("follows %s", (_, text, expected) => {
+    expect(specifiersIn("module.ts", text)).toEqual(expected);
+  });
+
+  it.each([
+    ["a type-only import", `import type { A } from "node:fs";`],
+    ["a type-only re-export", `export type { A } from "node:fs";`],
+    ["an import type", `type Fs = typeof import("node:fs");`],
+  ])("leaves %s, which is erased", (_, text) => {
+    expect(specifiersIn("module.ts", text)).toEqual([]);
+  });
+
+  it("reports a specifier that is not a literal as unresolved", () => {
+    expect(step(ROUTE_ANSWER, NOT_A_LITERAL)).toEqual({ kind: "unresolved" });
+  });
+
+  it("follows the app's own @/ alias to its file", () => {
+    expect(
+      step(
+        join(ADMIN, "app/page.tsx"),
+        "@/features/mission-control/route-answer",
+      ),
+    ).toEqual({ kind: "file", path: ROUTE_ANSWER });
+  });
+
+  it("finds an answer module an app file names by relative path", () => {
+    expect(
+      answerEntries([
+        join(ADMIN, "features/mission-control/use-reread-after-unknown.ts"),
+      ]),
+    ).toEqual([relative(ROOT, ROUTE_ANSWER)]);
+  });
+});
+
+describe("the answer modules the apps import, by package, by the app's @/ alias or by relative path, through a static import, re-export, dynamic import or require, reach no Node module through any of those", () => {
+  const answers = answerEntries(sourceFiles(APPS));
 
   it("finds the answer modules the screens read through", () => {
-    expect(answers).toContain("@asym/api/eve/launch-readiness/answer");
-    expect(answers).toContain("@asym/api/admin/payment-accounts/answer");
-    expect(answers).toContain("@asym/api/email/resend-answers");
+    expect(answers).toContain(
+      "packages/api/src/eve/launch-readiness/answer.ts",
+    );
+    expect(answers).toContain(
+      "packages/api/src/admin/payment-accounts/answer.ts",
+    );
+    expect(answers).toContain("packages/api/src/email/resend-answers.ts");
+    expect(answers).toContain(relative(ROOT, ROUTE_ANSWER));
   });
 
   it.each(answers)(
-    "%s reaches neither a node: module nor server-only through a runtime import",
-    (specifier) => {
-      const entry = resolveWorkspace(specifier);
-      const path = entry ? resolveFile(entry) : null;
-      expect(path, `${specifier} resolves to a file`).not.toBeNull();
-      expect(forbiddenReaches(path!)).toEqual([]);
+    "%s resolves and reaches neither a node: module nor server-only",
+    (entry) => {
+      const path = join(ROOT, entry);
+      expect(existsSync(path), `${entry} resolves to a file`).toBe(true);
+      expect(forbiddenReaches(path)).toEqual([]);
     },
   );
 });
