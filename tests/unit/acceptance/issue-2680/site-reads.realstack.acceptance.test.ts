@@ -15,14 +15,12 @@ import {
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 import { claimSql } from "../issue-2676/site-fixture";
-import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const SITE_READ = "public.read_public_site(text)";
-const WEBSITE_HOST = "public.organization_website_host()";
 
 const MENU_A = {
   label: "Main",
@@ -54,7 +52,7 @@ const FREED_NOTICE =
 type Answer<T> = { rows: T[] } | { code: string };
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2680 WP7 4e part 2: the Site's own name and menu, the organization's website address and the freed page names (real database, rolled back)",
+  "AL-2680 WP7 4e part 2: the Site's own name and menu and the freed page names (real database, rolled back)",
   { timeout: 120_000 },
   () => {
     const id = fixtureIds();
@@ -67,7 +65,6 @@ describe.skipIf(!ADMIN_URL)(
       unknown: `unknown.${id.TA}.example.org`,
     };
     const sites = { a: "", a2: randomUUID(), b: "" };
-    const both = { user: randomUUID(), a: randomUUID(), b: randomUUID() };
     const hidden = {
       restrictedParty: randomUUID(),
       restricted: randomUUID(),
@@ -94,30 +91,6 @@ describe.skipIf(!ADMIN_URL)(
         return (await db.query(sql, params)).rows as T[];
       });
 
-    const asPerson = <T>(
-      user: string,
-      headers: Record<string, string>,
-      sql: string,
-    ) =>
-      attempt<T>(async () => {
-        const session = await fixtureSessionId(db, "authenticated", user);
-        await db.query("set local role authenticated");
-        await db.query(
-          `select set_config('request.jwt.claims', $1, true),
-                  set_config('request.jwt.claim.sub', '', true),
-                  set_config('request.headers', $2, true)`,
-          [
-            JSON.stringify({
-              session_id: session,
-              sub: user,
-              role: "authenticated",
-            }),
-            JSON.stringify(headers),
-          ],
-        );
-        return (await db.query(sql)).rows as T[];
-      });
-
     const after = async <T>(
       change: string[],
       read: () => Promise<T>,
@@ -140,12 +113,6 @@ describe.skipIf(!ADMIN_URL)(
       asAnon<{ name: string; navigation: unknown }>(
         "select * from public.read_public_site($1)",
         [host],
-      );
-    const website = (user: string, headers: Record<string, string>) =>
-      asPerson<{ host: string }>(
-        user,
-        headers,
-        "select * from public.organization_website_host()",
       );
     const pagePath = async (slug: string) =>
       (
@@ -219,16 +186,6 @@ describe.skipIf(!ADMIN_URL)(
       sites.a2 = await placeSite(id.TA, "A second", hosts.a2, sites.a2);
       sites.b = await placeSite(id.TB, "Mission B", hosts.b);
 
-      await db.query(
-        "insert into auth.users (id, email, email_confirmed_at) values ($1::uuid, 'acc2680-site-' || $1::text || '@example.test', now())",
-        [both.user],
-      );
-      await db.query(
-        `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active, revoked_at) values
-           ($1, $3, $4, 'donor', null, true, null),
-           ($2, $3, $5, 'donor', null, true, null)`,
-        [both.a, both.b, both.user, id.TA, id.TB],
-      );
       await db.query(
         `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish) values
            ($1, $3, 'Restricted person', 'Alias restricted', 'restricted', 'manual', false),
@@ -395,112 +352,8 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    describe("the organization's website address, to a signed-in person of that organization", () => {
-      it("is a postgres-owned STABLE definer with an empty search path, no argument and one column, executable by authenticated alone", async () => {
-        expect(await shape(WEBSITE_HOST)).toEqual([
-          {
-            owner: "postgres",
-            volatility: "s",
-            definer: true,
-            config: ['search_path=""'],
-            names: ["host"],
-            modes: ["t"],
-            arguments: "",
-            anon: false,
-            authenticated: true,
-            service_role: false,
-            public: false,
-          },
-        ]);
-      });
-
-      it("refuses anon", async () => {
-        expect(
-          await asAnon("select * from public.organization_website_host()"),
-        ).toEqual({ code: "42501" });
-      });
-
-      it("answers a donor the default Site's address of the organization the request names, on that person's one live membership there", async () => {
-        expect(await website(id.UMR, { "x-asym-tenant": id.TA })).toEqual({
-          rows: [{ host: hosts.a }],
-        });
-      });
-
-      it("answers staff the same address", async () => {
-        expect(
-          await website(id.UST, {
-            "x-asym-tenant": id.TA,
-            "x-asym-assignment": id.mST,
-          }),
-        ).toEqual({ rows: [{ host: hosts.a }] });
-      });
-
-      it("answers a person of two organizations the address of the one the request names, and nothing when it names no organization", async () => {
-        expect(await website(both.user, { "x-asym-tenant": id.TA })).toEqual({
-          rows: [{ host: hosts.a }],
-        });
-        expect(await website(both.user, { "x-asym-tenant": id.TB })).toEqual({
-          rows: [{ host: hosts.b }],
-        });
-        expect(
-          await website(both.user, {
-            "x-asym-tenant": id.TB,
-            "x-asym-assignment": both.b,
-          }),
-        ).toEqual({ rows: [{ host: hosts.b }] });
-        expect(
-          await website(both.user, { "x-asym-assignment": both.b }),
-        ).toEqual({ rows: [] });
-        expect(await website(both.user, {})).toEqual({ rows: [] });
-      });
-
-      it("never answers organization A's address to a person of B alone, whether the request names A or one of A's membership rows", async () => {
-        expect(await website(id.UMBO, { "x-asym-tenant": id.TA })).toEqual({
-          rows: [],
-        });
-        expect(
-          await website(id.UMBO, {
-            "x-asym-tenant": id.TA,
-            "x-asym-assignment": id.mMRD,
-          }),
-        ).toEqual({ rows: [] });
-        expect(await website(id.UMBO, { "x-asym-tenant": id.TB })).toEqual({
-          rows: [{ host: hosts.b }],
-        });
-      });
-
-      it.each([
-        [
-          "the default Site's name is no longer active",
-          () =>
-            `update public.site_domains set activation_proved_at = null, activation_proved_by = null where host = '${hosts.a}'`,
-        ],
-        [
-          "the organization is suspended",
-          () =>
-            `update public.tenants set status = 'suspended' where id = '${id.TA}'`,
-        ],
-        [
-          "the default Site has no address",
-          () =>
-            `update public.sites set primary_domain = null where id = '${sites.a}'`,
-        ],
-      ])(
-        "answers nothing once %s, and never another Site's address instead",
-        async (_, change) => {
-          expect(
-            await after(
-              [change()],
-              () => website(id.UMR, { "x-asym-tenant": id.TA }),
-              true,
-            ),
-          ).toEqual({ rows: [] });
-        },
-      );
-    });
-
     describe("the field policies", () => {
-      it("makes sites.name visible on the public surface and sites.primary_domain on the donor surface, five rows each, categories unchanged", async () => {
+      it("makes sites.name visible on the public surface, its five rows otherwise as they were, and keeps sites.primary_domain on Mission Control alone", async () => {
         const { rows } = await db.query<{
           field_key: string;
           surface: string;
@@ -526,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
           "name public": "contact v--",
           "name export": "contact ---",
           "primary_domain mission_control": "internal v--",
-          "primary_domain donor": "internal v--",
+          "primary_domain donor": "internal ---",
           "primary_domain missionary": "internal ---",
           "primary_domain public": "internal ---",
           "primary_domain export": "internal ---",
@@ -546,10 +399,10 @@ describe.skipIf(!ADMIN_URL)(
           rows
             .map((r) => `${r.record_type}.${r.field_key} ${r.surface}`)
             .sort(),
-        ).toEqual(["sites.name public", "sites.primary_domain donor"]);
+        ).toEqual(["sites.name public"]);
       });
 
-      it("anon holds no privilege on the tables the two reads read", async () => {
+      it("anon holds no privilege on the tables the read reads", async () => {
         const { rows } = await db.query(
           `select c.relname, p.privilege
              from pg_catalog.pg_roles as r
@@ -655,7 +508,7 @@ describe.skipIf(!ADMIN_URL)(
             text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm),
             (m) => m[1]!,
           );
-          expect(drops).toHaveLength(2);
+          expect(drops).toHaveLength(1);
           const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
             .exec(text)?.[1]
             ?.replace(/\n--\s+/g, " ");
@@ -671,7 +524,6 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(statement);
 
           expect(await shape(SITE_READ)).toEqual([]);
-          expect(await shape(WEBSITE_HOST)).toEqual([]);
           expect(await pagePath("give")).toBeNull();
           expect(await pagePath("donate")).toBeNull();
           const shown = await db.query(

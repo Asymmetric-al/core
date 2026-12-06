@@ -3785,7 +3785,7 @@
         "nullable": true,
         "category": "internal",
         "mission_control": "v--",
-        "donor": "v--",
+        "donor": "---",
         "missionary": "---",
         "public": "---",
         "export": "---"

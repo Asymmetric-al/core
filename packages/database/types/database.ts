@@ -193,10 +193,6 @@ export interface SiteFunctions {
     Args: { p_host: string };
     Returns: { name: string; navigation: unknown }[];
   };
-  organization_website_host: {
-    Args: Record<string, never>;
-    Returns: { host: string }[];
-  };
   tenant_site_settings: {
     Args: { p_tenant_id: string };
     Returns: {

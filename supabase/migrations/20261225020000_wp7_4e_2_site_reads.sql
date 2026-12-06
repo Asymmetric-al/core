@@ -1,6 +1,5 @@
 -- WP7 piece 4e, part 2 (AL-2680): the Site's own name and menu on its public
--- pages, the organization's website address for a signed-in person, and the
--- page names give (one segment) and donate set free.
+-- pages, and the page names give (one segment) and donate set free.
 --
 -- 1. public.read_public_site(p_host): for the home page that
 --    public.admit_public_request answers for that name, that page's Site's
@@ -14,20 +13,11 @@
 --    be shown removes the menu, never the name. Read by the donor app's
 --    public layout with the anonymous key, so it is on
 --    docs/security/anon-definer-allowlist.json.
--- 2. public.organization_website_host(): for a signed-in person, the primary
---    name of the default Site of the organization the request acts in
---    (authz.current_tenant_id(): the membership row x-asym-assignment names,
---    or the caller's one live row in the x-asym-tenant organization; a
---    person of two organizations who names neither gets nothing), only while
---    admit_public_request(name, NULL) answers for that organization. Never
---    another organization's, never another Site's. authenticated alone may
---    call it.
--- 3. The field policy of sites.name: visible on the public surface (the
---    Site's name in its own header); and of sites.primary_domain: visible on
---    the donor surface (the website address in the donor portal). Categories,
---    editable and exportable do not change. The step updates the ten baseline
---    rows the chain seeded and stops if any is not as the manifest records it.
--- 4. private.normalize_site_page_path, replaced on top of
+-- 2. The field policy of sites.name: visible on the public surface (the
+--    Site's name in its own header). Its category, editable and exportable do
+--    not change. The step checks the five baseline rows the chain seeded and
+--    stops if any is not as the manifest records it.
+-- 3. private.normalize_site_page_path, replaced on top of
 --    20261223050000_wp7_restriction_rescreen_linear.sql: give is a page name
 --    as one segment (give/x stays refused) and donate is a page name;
 --    missionaries, workers, funds, projects and care stay reserved. It is
@@ -35,34 +25,33 @@
 --    defines (20261202011100, 20261213020000 and 20261223050000 define it
 --    too); admission, publication and the link parser
 --    (private.extract_core_links_from_body) call it, so all three follow.
--- 5. A NOTICE counting the live page heads at /give or under /donate, which
+-- 4. A NOTICE counting the live page heads at /give or under /donate, which
 --    admission now answers when servable, and those under /give/, which stay
 --    refused. Neither is changed.
--- 6. A check, not a change: anon, and every role anon is a member of, holds
---    no privilege on the tables the two reads read.
+-- 5. A check, not a change: anon, and every role anon is a member of, holds
+--    no privilege on the tables the read reads.
 --
 -- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION (catalog only);
--- step 3 writes 10 rows of public.field_policies (ROW EXCLUSIVE). Both reads
--- are callable from the moment this migration commits, whatever
+-- step 2 writes one row of public.field_policies (ROW EXCLUSIVE). The read is
+-- callable from the moment this migration commits, whatever
 -- PUBLIC_RELEASES_ENABLED says; the reload after COMMIT makes the Data API
--- see them at once.
+-- see it at once.
 --
 -- The way back (no rollback file ships), in this order:
 -- 1. Deploy the donor and admin apps as they were before this piece, the
 --    donor app with PUBLIC_RELEASES_ENABLED unset or false. The donor app
---    calls neither read; Web Studio refuses give and donate as Page names
+--    never calls the read; Web Studio refuses give and donate as Page names
 --    again, as step 2's path rule does.
 -- 2. By hand, in one transaction (BEGIN; SET LOCAL lock_timeout = '5s'; ...
 --    COMMIT; then SELECT pg_notify('pgrst', 'reload schema');):
---   DROP FUNCTION public.organization_website_host();
 --   DROP FUNCTION public.read_public_site(text);
 --   UPDATE public.field_policies SET visible = (surface = 'mission_control')
 --    WHERE tenant_id IS NULL AND record_type = 'sites'
---      AND field_key IN ('name', 'primary_domain');
+--      AND field_key = 'name';
 --    then run the CREATE OR REPLACE FUNCTION private.normalize_site_page_path
 --    statement of 20261223050000_wp7_restriction_rescreen_linear.sql as it
 --    stands. A page published at /give or under /donate in between stays live
---    and is no longer admitted (step 5's NOTICE counted them).
+--    and is no longer admitted (step 4's NOTICE counted them).
 --    The repository does not change: step 3 applies the file again.
 --    The drops leave the ledger row: supabase_migrations.schema_migrations
 --    still records 20261225020000. From here until step 3's dispatch,
@@ -123,29 +112,6 @@ REVOKE ALL ON FUNCTION public.read_public_site(text)
 GRANT EXECUTE ON FUNCTION public.read_public_site(text)
   TO anon, authenticated, service_role;
 
-CREATE FUNCTION public.organization_website_host()
-RETURNS TABLE (host text)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT s.primary_domain
-    FROM public.sites AS s
-    JOIN public.site_domains AS d
-      ON d.tenant_id = s.tenant_id
-     AND d.site_id = s.id
-     AND d.host = s.primary_domain
-   WHERE s.tenant_id = authz.current_tenant_id()
-     AND s.is_default
-     AND EXISTS (
-           SELECT 1
-             FROM public.admit_public_request(s.primary_domain, NULL) AS a
-            WHERE a.tenant_id = s.tenant_id
-         );
-$$;
-ALTER FUNCTION public.organization_website_host() OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.organization_website_host()
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.organization_website_host()
-  TO authenticated;
-
 DO $policy$
 DECLARE
   v_rows bigint;
@@ -154,26 +120,21 @@ BEGIN
      SET visible = true
    WHERE tenant_id IS NULL
      AND record_type = 'sites'
-     AND ((field_key = 'name' AND surface = 'public')
-       OR (field_key = 'primary_domain' AND surface = 'donor'));
+     AND field_key = 'name'
+     AND surface = 'public';
   SELECT pg_catalog.count(*)
     INTO v_rows
     FROM public.field_policies AS p
    WHERE p.tenant_id IS NULL
      AND p.record_type = 'sites'
-     AND p.field_key IN ('name', 'primary_domain')
+     AND p.field_key = 'name'
      AND p.surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
-     AND p.sensitivity_category::text
-         = CASE p.field_key WHEN 'name' THEN 'contact' ELSE 'internal' END
-     AND p.visible = (
-           p.surface = 'mission_control'
-           OR (p.field_key = 'name' AND p.surface = 'public')
-           OR (p.field_key = 'primary_domain' AND p.surface = 'donor')
-         )
+     AND p.sensitivity_category::text = 'contact'
+     AND p.visible = (p.surface IN ('mission_control', 'public'))
      AND p.editable IS FALSE
      AND p.exportable IS FALSE;
-  IF v_rows <> 10 THEN
-    RAISE EXCEPTION 'Site name and address field policy: % of 10 baseline rows are as the manifest records', v_rows;
+  IF v_rows <> 5 THEN
+    RAISE EXCEPTION 'Site name field policy: % of 5 baseline rows are as the manifest records', v_rows;
   END IF;
 END
 $policy$;
@@ -283,7 +244,7 @@ BEGIN
        )
      );
   IF v_held IS NOT NULL THEN
-    RAISE EXCEPTION 'AL-2680 4e part 2: anon reaches a table beneath the Site reads: %', v_held
+    RAISE EXCEPTION 'AL-2680 4e part 2: anon reaches a table beneath the Site read: %', v_held
       USING ERRCODE = '23514';
   END IF;
 END

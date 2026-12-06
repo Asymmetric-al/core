@@ -550,7 +550,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ]);
     }));
 
-  it("projects exactly five public fields of the claimed-name record and derives only is_home (D-18: AL-2676: since WP3b part 2 the one other field shown off Mission Control is donor_portal_hosts.primary_domain on the public surface, ruling Q1; D-18: AL-2680: since WP7 4e part 2 two more, each visible on one surface and never editable or exportable: sites.name on the public surface, the Site's own name in its public header, and sites.primary_domain on the donor surface, the organization's website address in the donor portal)", async () => {
+  it("projects exactly five public fields of the claimed-name record and derives only is_home (D-18: AL-2676: since WP3b part 2 the one other field shown off Mission Control is donor_portal_hosts.primary_domain on the public surface, ruling Q1; D-18: AL-2680: since WP7 4e part 2 one more, never editable or exportable: sites.name on the public surface, the Site's own name in its public header)", async () => {
     const fields = await db.query(
       "select field_key from public.field_policies where record_type='site_domains' and surface='public' and visible order by 1",
     );
@@ -577,7 +577,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     const invisible = await db.query(
       "select count(*)::int as n from public.field_policies where record_type in ('sites','donor_portal_hosts','donor_account_brands') and surface<>'mission_control' and (visible or editable or exportable)",
     );
-    expect(invisible.rows[0]!.n).toBe(3);
+    expect(invisible.rows[0]!.n).toBe(2);
     const shown = await db.query(
       "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type in ('sites','donor_portal_hosts','donor_account_brands') and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
     );
@@ -594,14 +594,6 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         record_type: "sites",
         field_key: "name",
         surface: "public",
-        visible: true,
-        editable: false,
-        exportable: false,
-      },
-      {
-        record_type: "sites",
-        field_key: "primary_domain",
-        surface: "donor",
         visible: true,
         editable: false,
         exportable: false,
