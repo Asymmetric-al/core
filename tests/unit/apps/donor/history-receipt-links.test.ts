@@ -24,7 +24,10 @@ describe("donor history receipt/statement links", () => {
   it("wires the Receipt control to the donation's receipt route as a real download, and shows none for a gift with no receipt link (D-18, AL-2681 fix round F6: a line-based gift has none until WP8b receipts it)", () => {
     // A download of the row's receiptUrl (not an inert button).
     expect(source).toMatch(/useOwnApiDownload\(\)/);
-    expect(source).toMatch(/const receiptUrl = tx\.receiptUrl;/);
+    // AL-2681 P4b: a paid gift's ready stored file, which the server names, comes first.
+    expect(source).toMatch(
+      /const receiptUrl = storedFile\?\.url \?\? tx\.receiptUrl;/,
+    );
     expect(source).toMatch(/if \(tx\.status !== "Paid" \|\| !receiptUrl\)/);
     expect(source).toMatch(/download\(receiptUrl\)/);
     expect(source).toMatch(/aria-label=\{receiptLabel\(tx\)\}/);
