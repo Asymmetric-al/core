@@ -1,4 +1,4 @@
-## AL-2681 refund events and receipt corrections
+## AL-2681 WP8c2 refund events and receipt corrections
 
 | Function                                                                                          | Security | EXECUTE grantees (exact)                           |
 | ------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------- |

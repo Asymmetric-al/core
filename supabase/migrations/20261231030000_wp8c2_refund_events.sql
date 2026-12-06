@@ -791,14 +791,14 @@ END $$;
 CREATE FUNCTION tenant_guard.reduce_deferred_refund(p_tenant_id uuid,p_event_id uuid,p_attempt integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE e record; obj jsonb; items jsonb; item jsonb; pi text; intake uuid; stage uuid; result text;
-  review boolean; wait_again boolean; partial boolean; task uuid; known bigint; observed bigint; prepost_failure boolean;
+  review boolean; wait_again boolean; partial boolean; task uuid; known bigint; observed bigint;
 BEGIN
  PERFORM tenant_guard.enter(p_tenant_id);
  SELECT s.id,s.provider_account_id,s.livemode,s.processing_status,s.process_attempts,s.processing_outcome,
    s.next_attempt_at,s.raw_payload,s.event_created_at,s.event_type INTO e FROM public.stripe_connect_events s
  WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id FOR NO KEY UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Refund event unavailable' USING ERRCODE='42501'; END IF;
- review:=false; wait_again:=false; partial:=false; observed:=0; prepost_failure:=false;
+ review:=false; wait_again:=false; partial:=false; observed:=0;
  IF (p_attempt=e.process_attempts AND (e.processing_outcome->>'refund_attempt')::int=p_attempt) IS NOT TRUE THEN
    RAISE EXCEPTION 'Refund attempt changed' USING ERRCODE='55000'; END IF;
  IF e.processing_status='processed' THEN RETURN e.processing_outcome; END IF;
@@ -841,8 +841,6 @@ BEGIN
      partial:=partial OR result='confirmed';
      IF result='confirmed' THEN observed:=observed+(item->>'amount')::bigint;
      ELSIF result='reinstated' THEN observed:=observed-(item->>'amount')::bigint; END IF;
-     prepost_failure:=prepost_failure OR (result='reinstated' AND NOT EXISTS (
-       SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.donation_id=intake));
    END LOOP;
    IF e.event_type='charge.refunded' THEN
      SELECT COALESCE(sum(f.amount),0) INTO known FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id
@@ -862,8 +860,10 @@ BEGIN
      WHEN wait_again THEN 'waiting_for_evidence' ELSE 'applied' END),
    next_attempt_at=pg_catalog.clock_timestamp()+interval '30 minutes',updated_at=pg_catalog.clock_timestamp()
  WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id;
- IF NOT prepost_failure AND NOT wait_again AND NOT review AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
-     WHERE f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.state='pending') AND NOT EXISTS (
+ IF NOT wait_again AND NOT review AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
+     WHERE f.tenant_id=p_tenant_id AND f.donation_id=intake AND
+       (f.state='pending' OR (f.state='failed' AND NOT EXISTS (SELECT 1 FROM public.posted_gifts g
+         WHERE g.tenant_id=f.tenant_id AND g.donation_id=f.donation_id)))) AND NOT EXISTS (
    SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s ON s.id::text=l.record_id AND s.tenant_id=l.tenant_id
    WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.processing_status='deferred'
  ) THEN
