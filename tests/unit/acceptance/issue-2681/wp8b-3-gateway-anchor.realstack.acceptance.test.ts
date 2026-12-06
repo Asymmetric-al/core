@@ -66,9 +66,9 @@ describe.skipIf(!ADMIN_URL)(
     async function call(
       fn: string,
       args: unknown[],
-      expectedOrganization?: string,
+      expectedOrganization = a.tenant,
     ) {
-      if (expectedOrganization !== undefined)
+      if (fn.endsWith("_anchored") || fn === "mail_prepare_test_request")
         args = [expectedOrganization, ...args];
       await db.query("SAVEPOINT rpc");
       try {
@@ -103,10 +103,11 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
     const open = (s: MailSide, patch: Record<string, unknown> = {}) =>
-      call("mail_delivery_open_anchored", [
-        s.gift,
-        { ...request(s), ...patch },
-      ]);
+      call(
+        "mail_delivery_open_anchored",
+        [s.gift, { ...request(s), ...patch }],
+        s.tenant,
+      );
     const claim = (id: string, source: string) =>
       call("mail_delivery_claim_anchored", [
         id,
@@ -816,10 +817,10 @@ describe.skipIf(!ADMIN_URL)(
         await notice.query("SET LOCAL ROLE service_role");
         await notice.query("SET LOCAL statement_timeout='15s'");
         opened = notice
-          .query("SELECT public.mail_delivery_open_anchored($1,$2) AS result", [
-            event.id,
-            req,
-          ])
+          .query(
+            "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS result",
+            [side.tenant, event.id, req],
+          )
           .then(
             (r) => r.rows[0].result,
             (error: Error) => error,
@@ -894,6 +895,7 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email') RETURNING id",
           [side.tenant, side.donation],
         );
+        const receiptTenant = side.tenant;
         const req = {
           ...request(side),
           consent: { allowed: false, reason: "suppressed" },
@@ -918,8 +920,8 @@ describe.skipIf(!ADMIN_URL)(
               await c.query("SET LOCAL statement_timeout='12s'");
               await c.query("SET LOCAL ROLE service_role");
               const { rows } = await c.query(
-                "SELECT public.mail_delivery_open_anchored($1,$2) AS record",
-                [r.source_id, r],
+                "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS record",
+                [receiptTenant, r.source_id, r],
               );
               await c.query("COMMIT");
               return rows[0].record;
