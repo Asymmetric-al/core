@@ -214,9 +214,16 @@ describe.skipIf(!ADMIN_URL)(
             "42501",
           );
         }
-        expect((await asCaller(db, finance, readPage, [null], null)).ok).toBe(
-          false,
+        expect((await asCaller(db, finance, readPage, [null], null)).code).toBe(
+          "42501",
         );
+        expect(
+          (
+            await asCaller(db, finance, readPage, [null], {
+              "x-asym-tenant": finance.tenant,
+            })
+          ).code,
+        ).toBe("42501");
       });
     });
 
@@ -225,7 +232,7 @@ describe.skipIf(!ADMIN_URL)(
       "suspended organization",
       "absent assignment",
     ] as const)(
-      "matches the auto-posting settings command for an %s",
+      "matches the auto-posting settings command for %s",
       async (state) =>
         inTx(db, async () => {
           const caller = await staff(db, fx.A, "admin");
