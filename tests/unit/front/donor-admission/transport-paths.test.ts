@@ -158,6 +158,8 @@ describe("on: Next.js App Router transport paths", () => {
     for (const path of [
       "/about-us%2ersc",
       "/privacy%2Ersc",
+      "/%69ndex.rsc",
+      "/%69ndex.segments/_tree.segment.rsc",
       "/about-us%2esegments/_tree.segment.rsc",
       "/about-us.segments/_tree%2esegment.rsc",
       "/about-us.segments/_tree.segment%2ersc",

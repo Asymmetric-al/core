@@ -350,6 +350,22 @@ test("transport URLs keep the published index prefix and encoded suffixes are re
   }
 });
 
+test("the reserved index address cannot serve a legacy page or a soft not-found", async () => {
+  const legacy = "Legacy page at the transport address";
+  await publishPlainPage(db, world, "/index", legacy);
+  for (const path of ["/index", "/%69ndex", "/index.rsc", "/%69ndex.rsc"]) {
+    const answer = await rawGet(world.host, path);
+    expect.soft(answer.body.includes(legacy), path).toBe(false);
+    if (path === "/index.rsc") {
+      expect.soft(answer.status, path).toBe(200);
+      expect.soft(answer.body.includes(WORDS.homeHeadline), path).toBe(true);
+    } else {
+      expect.soft(answer.status, path).toBe(404);
+      expect.soft(answer.body.length, path).toBe(0);
+    }
+  }
+});
+
 test("a release read that finds no row runs the real cacheLife of a miss and shows not found, and keeps nothing: the next request after the row is back is served", async ({
   page,
 }) => {

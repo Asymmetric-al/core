@@ -56,6 +56,21 @@ async function measure(headCount: number) {
 describe.skipIf(!ADMIN_URL)(
   "a worker restriction re-screens live Site heads",
   () => {
+    it("reserves the exact index page and preserves its children", async () => {
+      const db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      try {
+        expect(
+          (
+            await db.query(
+              "select private.normalize_site_page_path('index') as exact, private.normalize_site_page_path('index/team') as child",
+            )
+          ).rows,
+        ).toEqual([{ exact: null, child: "/index/team" }]);
+      } finally {
+        await db.end();
+      }
+    });
     it("scales from 27 to 108 heads within six times the smaller run and four seconds", async () => {
       const small = await measure(27);
       const large = await measure(108);
