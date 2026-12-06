@@ -1,4 +1,4 @@
-## Functions added or dropped by AL-2681 (the Eve human commands, pull request B)
+## Functions added, replaced or dropped by AL-2681 (the Eve human commands, pull request B)
 
 | Function                                                                                       | Security | EXECUTE grantees (exact)                |
 | ---------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
@@ -8,6 +8,8 @@
 | `public.set_eve_notification_recipient(uuid, boolean, boolean, uuid)`                          | INVOKER  | `postgres` (owner), `authenticated`     |
 | `private.eve_governance_version()`                                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_notification_recipient_eligible(uuid, uuid)`                                      | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.complete_eve_replay_artifact(uuid, uuid, text, bigint, text)`                    | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.abandon_eve_replay_artifact(uuid, uuid)`                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
 Migration `20261224020000_eve_notification_settings_commands.sql` makes saving
 an Eve notification channel or recipient a human command under `eve.manage`.
@@ -40,6 +42,18 @@ caller uses: the retention run deletes run summaries through
 `public.expire_eve_unowned_retention_records` (a definer) and the guard
 command `expire_eve_run_summary`. `tenant_guard` gains the column grants
 listed in `docs/security/tenant-guard.md`.
+
+The same migration replaces in place, with owner, signature and grants kept,
+two retention commands of `20261224010000` (its lines 406-511), so that an
+abandon never leaves a file that no retention run will remove.
+`tenant_guard.abandon_eve_replay_artifact` no longer deletes the pending row:
+it brings the row's expiry to now and records the abandon, and the next
+retention run removes the file the upload may have left and marks the row
+expired. `tenant_guard.complete_eve_replay_artifact` and the abandon act only
+on a pending row whose expiry has not come, so an abandoned artifact can be
+neither completed nor abandoned again; a hold still refuses the abandon.
+`tenant_guard` gains `UPDATE` of `expires_at` on `public.eve_replay_artifacts`
+and loses the `DELETE` there that only the replaced abandon used.
 
 Migration `20261224030000_eve_monitor_decision_organization.sql` replaces the
 trigger function `private.derive_eve_run_summary_tenant()` with its owner,

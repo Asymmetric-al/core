@@ -57,10 +57,32 @@
 --    use (packages/api/src/eve/governance/store.ts), and loses DELETE, which no
 --    caller uses: the retention run deletes run summaries as a definer or
 --    under the guard.
+-- 7. An abandon never leaves a file that no retention run will remove.
+--    tenant_guard.complete_eve_replay_artifact(tenant, artifact, type, size,
+--    sha256) and tenant_guard.abandon_eve_replay_artifact(tenant, artifact)
+--    of 20261224010000 (its lines 406-511) are replaced in place, their
+--    owner, signatures and grants kept. Abandon no longer deletes the pending
+--    row: it brings the row's expiry to now and writes its artifact.abandoned
+--    record, so the next retention run lists it, is handed its Storage path,
+--    removes the file if the upload left one, and marks the row expired
+--    (20261223010000's lister, claim and finalize). Both commands act only
+--    on a pending row whose expiry has not come, so after an abandon the
+--    artifact can be neither completed nor abandoned again, and the download
+--    serves only an available artifact before its expiry
+--    (packages/api/src/eve/retention/control.ts). An active hold of the
+--    organization on the artifact or its category still refuses the abandon
+--    (eve_replay_artifact_held) with nothing changed. The guard gains UPDATE
+--    (expires_at) on public.eve_replay_artifacts and loses the DELETE there
+--    that only the replaced abandon used; public.abandon_eve_replay_artifact's
+--    comment says what it does now.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
 --   - ACCESS EXCLUSIVE and SHARE UPDATE EXCLUSIVE on the two private helpers
 --     and the two public wrappers, whose owner or comment is set
+--   - SHARE UPDATE EXCLUSIVE on public.abandon_eve_replay_artifact, whose
+--     comment is set; no lock on tenant_guard.complete_eve_replay_artifact
+--     and tenant_guard.abandon_eve_replay_artifact, whose CREATE OR REPLACE
+--     rewrites their catalog rows only
 --   - ACCESS SHARE on public.eve_governance_state, public.profiles and
 --     authz.memberships, which the new SQL-language bodies are checked
 --     against
@@ -88,7 +110,10 @@
 -- UPDATE and DELETE on the two configuration tables, and DELETE beside its
 -- SELECT, INSERT and UPDATE on public.eve_run_summaries. A replay without
 -- the hosted default privileges held no DELETE on these three tables; there
--- the Down grants it. As written:
+-- the Down grants it. It restores complete_eve_replay_artifact and
+-- abandon_eve_replay_artifact of 20261224010000 as they were, with their
+-- grants and the abandon's comment; an artifact abandoned meanwhile keeps its
+-- row, due, and the retention run still removes it. As written:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.set_eve_notification_channel(text, boolean, boolean, text, boolean, uuid);
@@ -96,7 +121,23 @@
 --   SET LOCAL ROLE tenant_guard;
 --   DROP FUNCTION tenant_guard.set_eve_notification_channel(uuid, text, boolean, boolean, text, boolean, uuid);
 --   DROP FUNCTION tenant_guard.set_eve_notification_recipient(uuid, uuid, boolean, boolean, uuid);
+--   DROP FUNCTION tenant_guard.complete_eve_replay_artifact(uuid, uuid, text, bigint, text);
+--   DROP FUNCTION tenant_guard.abandon_eve_replay_artifact(uuid, uuid);
 --   RESET ROLE;
+--   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+--   SET LOCAL ROLE tenant_guard;
+--   <20261224010000_eve_retention_human_commands.sql lines 406-511, verbatim:
+--     complete_eve_replay_artifact and abandon_eve_replay_artifact as they were>
+--   REVOKE ALL ON FUNCTION tenant_guard.complete_eve_replay_artifact(UUID, UUID, TEXT, BIGINT, TEXT),
+--     tenant_guard.abandon_eve_replay_artifact(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION tenant_guard.complete_eve_replay_artifact(UUID, UUID, TEXT, BIGINT, TEXT),
+--     tenant_guard.abandon_eve_replay_artifact(UUID, UUID) TO authenticated;
+--   RESET ROLE;
+--   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+--   <20261224010000_eve_retention_human_commands.sql lines 789-792, verbatim: the
+--     abandon's comment>
+--   REVOKE UPDATE (expires_at) ON TABLE public.eve_replay_artifacts FROM tenant_guard;
+--   GRANT DELETE ON TABLE public.eve_replay_artifacts TO tenant_guard;
 --   DROP FUNCTION private.eve_notification_recipient_eligible(uuid, uuid);
 --   DROP FUNCTION private.eve_governance_version();
 --   REVOKE SELECT (minimum_severity, rich_detail_enabled),
@@ -453,6 +494,138 @@ GRANT SELECT ON TABLE
   public.eve_notification_recipient_configs
   TO service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.eve_run_summaries TO service_role;
+
+-- 7. An abandon never leaves a file that no retention run will remove.
+GRANT UPDATE (expires_at) ON TABLE public.eve_replay_artifacts TO tenant_guard;
+REVOKE DELETE ON TABLE public.eve_replay_artifacts FROM tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.complete_eve_replay_artifact(
+  p_tenant_id UUID,
+  p_artifact_id UUID,
+  p_content_type TEXT,
+  p_byte_size BIGINT,
+  p_sha256 TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_actor UUID;
+  v_kind TEXT;
+  v_type TEXT;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
+  v_actor := private.caller_profile_id();
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
+  END IF;
+  IF p_content_type IS NULL OR p_byte_size IS NULL OR p_sha256 IS NULL THEN
+    RAISE EXCEPTION 'invalid_eve_replay_artifact_upload' USING ERRCODE = '22023';
+  END IF;
+  -- A pending artifact whose expiry has come, an abandoned one among them, is
+  -- the retention run's: it is not completed.
+  SELECT artifact.artifact_kind INTO v_kind
+    FROM public.eve_replay_artifacts AS artifact
+   WHERE artifact.id = p_artifact_id
+     AND artifact.tenant_id = v_ctx.tenant_id
+     AND artifact.owner_profile_id = v_actor
+     AND artifact.status = 'upload_pending'
+     AND artifact.expires_at > pg_catalog.clock_timestamp()
+     FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_replay_artifact'; END IF;
+  v_type := CASE v_kind WHEN 'debug' THEN 'text/plain' ELSE 'application/json' END;
+  IF p_content_type <> v_type THEN
+    RAISE EXCEPTION 'invalid_eve_replay_artifact_upload' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.eve_replay_artifacts AS artifact SET
+      content_type = p_content_type, byte_size = p_byte_size,
+      sha256 = pg_catalog.lower(p_sha256), status = 'available',
+      uploaded_at = pg_catalog.now(), updated_at = pg_catalog.now()
+   WHERE artifact.id = p_artifact_id
+     AND artifact.tenant_id = v_ctx.tenant_id;
+  INSERT INTO public.eve_retention_lifecycle_events (
+    tenant_id, actor_profile_id, action, target_type, target_id, detail
+  ) VALUES (
+    v_ctx.tenant_id, v_actor, 'artifact.uploaded', 'artifact', p_artifact_id::TEXT,
+    pg_catalog.jsonb_build_object('byteSize', p_byte_size, 'contentType', p_content_type)
+  );
+  RETURN pg_catalog.jsonb_build_object('artifactId', p_artifact_id, 'completed', true);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.abandon_eve_replay_artifact(
+  p_tenant_id UUID,
+  p_artifact_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_actor UUID;
+  v_category TEXT;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
+  v_actor := private.caller_profile_id();
+  IF v_actor IS NULL THEN
+    RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
+  END IF;
+  -- The row lock orders abandon with set_eve_retention_hold, which locks the
+  -- artifact rows a hold would keep before it inserts the hold, with complete
+  -- and with the retention run's claim.
+  SELECT artifact.category INTO v_category
+    FROM public.eve_replay_artifacts AS artifact
+   WHERE artifact.id = p_artifact_id
+     AND artifact.tenant_id = v_ctx.tenant_id
+     AND artifact.owner_profile_id = v_actor
+     AND artifact.status = 'upload_pending'
+     AND artifact.expires_at > pg_catalog.clock_timestamp()
+     FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_replay_artifact'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.eve_retention_holds AS hold
+     WHERE hold.tenant_id = v_ctx.tenant_id
+       AND hold.status = 'active'
+       AND ((hold.scope_type = 'artifact' AND hold.target_id = p_artifact_id::TEXT)
+         OR (hold.scope_type = 'category' AND hold.target_id = v_category))
+  ) THEN
+    RAISE EXCEPTION 'eve_replay_artifact_held';
+  END IF;
+  -- The row stays, due now: the next retention run removes the file the
+  -- upload may have left and marks the row expired.
+  UPDATE public.eve_replay_artifacts AS artifact
+     SET expires_at = pg_catalog.now(), updated_at = pg_catalog.now()
+   WHERE artifact.id = p_artifact_id
+     AND artifact.tenant_id = v_ctx.tenant_id;
+  INSERT INTO public.eve_retention_lifecycle_events (
+    tenant_id, actor_profile_id, action, target_type, target_id, detail
+  ) VALUES (
+    v_ctx.tenant_id, v_actor, 'artifact.abandoned', 'artifact', p_artifact_id::TEXT,
+    pg_catalog.jsonb_build_object('category', v_category)
+  );
+  RETURN pg_catalog.jsonb_build_object('artifactId', p_artifact_id, 'abandoned', true);
+END;
+$$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+COMMENT ON FUNCTION public.abandon_eve_replay_artifact(UUID) IS
+  'Eve human command (eve.manage): abandons only a pending artifact of the '
+  'request''s organization that the caller registered and could still '
+  'complete, and that no hold keeps: its expiry comes to now, so it can no '
+  'longer be completed and the next retention run removes its file and marks '
+  'it expired; records the abandon (AL-2681).';
 
 COMMIT;
 
