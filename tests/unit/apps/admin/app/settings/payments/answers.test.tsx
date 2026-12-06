@@ -136,10 +136,12 @@ const onboardingIntent = {
   replayed: false,
 };
 
+const V2_ACCOUNT_LINK = "https://accounts.stripe.com/r/acct_test123#alu_test";
+
 const onboarding = (overrides: Record<string, unknown> = {}) => ({
   intent: onboardingIntent,
   providerAccountId: "acct_test123",
-  onboardingUrl: "https://connect.stripe.com/setup/test-link",
+  onboardingUrl: V2_ACCOUNT_LINK,
   expiresAt: "2026-12-05T00:15:00.000Z",
   requestId: "request-2",
   ...overrides,
@@ -310,19 +312,23 @@ describe("a payment account write whose outcome is unknown is never offered agai
     ).toBe(false);
   });
 
-  it("navigates to the https address of an onboarding answer as the route sends it", async () => {
-    mocks.ownApiFetch
-      .mockResolvedValueOnce(json(accounts([entity])))
-      .mockResolvedValueOnce(json(onboarding(), 201));
-    render(<PaymentAccountsPage />);
-    await startOnboarding();
+  it.each([
+    ["v2, which the route calls", V2_ACCOUNT_LINK],
+    ["v1", "https://connect.stripe.com/setup/c/acct_test123/test-link"],
+  ])(
+    "navigates to an account link on the host Stripe documents for %s, as the route sends it",
+    async (_, onboardingUrl) => {
+      mocks.ownApiFetch
+        .mockResolvedValueOnce(json(accounts([entity])))
+        .mockResolvedValueOnce(json(onboarding({ onboardingUrl }), 201));
+      render(<PaymentAccountsPage />);
+      await startOnboarding();
 
-    await waitFor(() =>
-      expect(mocks.loadDocument).toHaveBeenCalledWith(
-        "https://connect.stripe.com/setup/test-link",
-      ),
-    );
-  });
+      await waitFor(() =>
+        expect(mocks.loadDocument).toHaveBeenCalledWith(onboardingUrl),
+      );
+    },
+  );
 
   const taxIdUnknown: Array<[string, Answer]> = [
     ["an answer cut off", async () => cutOff('{"result":')],

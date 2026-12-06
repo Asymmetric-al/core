@@ -57,7 +57,10 @@ const onboardingIntent = z.object({
 export const paymentOnboardingAnswerSchema = z.object({
   intent: onboardingIntent,
   providerAccountId: z.string(),
-  onboardingUrl: z.url({ protocol: /^https$/ }),
+  onboardingUrl: z.url({
+    protocol: /^https$/,
+    hostname: /^(?:accounts|connect)\.stripe\.com$/,
+  }),
   expiresAt: z.string(),
   requestId: z.string(),
 });
