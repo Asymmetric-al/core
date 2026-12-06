@@ -131,7 +131,7 @@ export function EmailStudioPreviewDialog({
               )}
             >
               <iframe
-                sandbox="allow-same-origin"
+                sandbox=""
                 srcDoc={html}
                 title="Email preview"
                 className={cn(

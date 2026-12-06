@@ -10,6 +10,7 @@ import {
   askGivingConfig,
   openGiving,
   type GivingConfigDeps,
+  type GivingConfigRpc,
   type GivingTarget,
 } from "./config-handler";
 
@@ -28,20 +29,41 @@ export async function acceptedGivingTargets(
   if (!asked || some.length === 0) return new Set();
   const open = openGiving(deps);
   if (!open) return new Set();
-  const takes = async (these: readonly GivingTarget[]) =>
-    (await withinPublicReadDeadline((signal) =>
-      askGivingConfig(open, {
-        host: asked,
-        targets: these,
-        surface: "website",
-        sourceSiteId: null,
-        signal,
-      }),
-    )) !== null;
-  if (some.length > 1 && (await takes(some)))
-    return new Set(some.map(targetId));
-  const answers = await Promise.all(some.map((target) => takes([target])));
-  return new Set(some.filter((_, index) => answers[index]).map(targetId));
+  const ask = (these: readonly GivingTarget[]) =>
+    withinPublicReadDeadline(async (signal) => {
+      let refused = false;
+      const config = await askGivingConfig(
+        {
+          ...open,
+          rpc: async (...call: Parameters<GivingConfigRpc>) => {
+            const answer = await open.rpc(...call);
+            refused =
+              !answer.error &&
+              Array.isArray(answer.data) &&
+              answer.data.length === 0;
+            return answer;
+          },
+        },
+        {
+          host: asked,
+          targets: these,
+          surface: "website",
+          sourceSiteId: null,
+          signal,
+        },
+      );
+      if (config !== null) return { taken: true };
+      return refused ? { taken: false } : null;
+    });
+  if (some.length > 1) {
+    const together = await ask(some);
+    if (together === null) return new Set();
+    if (together.taken) return new Set(some.map(targetId));
+  }
+  const answers = await Promise.all(some.map((target) => ask([target])));
+  return new Set(
+    some.filter((_, index) => answers[index]?.taken).map(targetId),
+  );
 }
 
 export async function givableOrganizationFunds(

@@ -136,7 +136,7 @@ const RESERVED_ON_CORE = [
   "/give/monthly",
   "/Give/monthly",
   "/home/x",
-  "/donate/x",
+  "/missionaries",
   "/missionaries/x",
   "/maplibre",
   "/sign/example",
@@ -162,6 +162,9 @@ const UNRESOLVABLE = [
 ];
 
 const CATCH_ALL_ONLY_ON_CORE = [
+  "/give",
+  "/donate",
+  "/donate/x",
   "/about",
   "/faq",
   "/financials",
