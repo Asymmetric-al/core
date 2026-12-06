@@ -413,6 +413,30 @@ export async function getDonorPortalSnapshot(input: {
   const extraPostedLines = postedGiftLines.filter(
     (line) => !line.donation_id || !knownDonationIds.has(line.donation_id),
   );
+  const extraIntakeIds = [
+    ...new Set(
+      extraPostedLines.flatMap((line) =>
+        line.donation_id ? [line.donation_id] : [],
+      ),
+    ),
+  ];
+  const postedRefundsByIntake = new Map<string, number>();
+  for (let from = 0; from < extraIntakeIds.length; from += 100) {
+    const balances = await input.supabaseAdmin
+      .from("donations")
+      .select("id,refund_amount")
+      .eq("tenant_id", input.tenantId)
+      .in("id", extraIntakeIds.slice(from, from + 100));
+    for (const row of assertArrayResult(
+      balances,
+      "Unable to load returned gift amounts",
+    )) {
+      postedRefundsByIntake.set(
+        row.id,
+        Math.max(0, Number(row.refund_amount ?? 0)),
+      );
+    }
+  }
   const extraFundIds = [
     ...new Set(
       extraPostedLines.flatMap((line) => (line.fund_id ? [line.fund_id] : [])),
@@ -481,6 +505,7 @@ export async function getDonorPortalSnapshot(input: {
       lifetime,
       donationsComplete,
       postedGiftLines,
+      postedRefundsByIntake,
       postedDesignations: { fundsById, workersById },
     }),
     donationsComplete,

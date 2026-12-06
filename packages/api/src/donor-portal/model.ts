@@ -466,6 +466,7 @@ export function buildDonorPortalSnapshot(input: {
   lifetime?: { givenCents: number; giftCount: number };
   donationsComplete?: boolean;
   postedGiftLines?: PostedEffectiveLineForTenant[];
+  postedRefundsByIntake?: ReadonlyMap<string, number>;
   postedDesignations?: {
     fundsById?: ReadonlyMap<string, string>;
     workersById?: ReadonlyMap<string, string>;
@@ -505,7 +506,11 @@ export function buildDonorPortalSnapshot(input: {
       postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
       continue;
     }
-    if (effectiveCents <= 0 && !first.recorded_outside_asym) continue;
+    const refundedCents = first.donation_id
+      ? (input.postedRefundsByIntake?.get(first.donation_id) ?? 0)
+      : 0;
+    if (effectiveCents <= 0 && !first.recorded_outside_asym && !refundedCents)
+      continue;
     const primaryLine =
       lines.find((line) => line.effective_amount_cents > 0) ?? first;
     const date = first.gift_date.includes("T")
@@ -544,12 +549,17 @@ export function buildDonorPortalSnapshot(input: {
     importedPostedDonations.push({
       id: postedGiftId,
       date,
-      amountCents: effectiveCents,
-      amount: centsToDollars(effectiveCents),
-      refundedAmountCents: 0,
-      refundedAmount: 0,
+      amountCents: effectiveCents + refundedCents,
+      amount: centsToDollars(effectiveCents + refundedCents),
+      refundedAmountCents: refundedCents,
+      refundedAmount: centsToDollars(refundedCents),
       currency: normalizeCurrency(first.currency),
-      status: effectiveCents === 0 ? "Voided" : "Paid",
+      status:
+        effectiveCents > 0
+          ? "Paid"
+          : first.recorded_outside_asym
+            ? "Voided"
+            : "Refunded",
       type: "One-Time",
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
