@@ -147,13 +147,23 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows).toHaveLength(5);
 
       expect(result).toMatchObject({
+        artifacts: {
+          failed: 1,
+          failures: [
+            {
+              artifactId: failingA,
+              reason: "Storage did not remove the artifact's object.",
+            },
+          ],
+          remaining: true,
+        },
         records: { failed: 0, remaining: false },
         unowned: {
           auditEvents: expect.any(Number),
           runSummaries: expect.any(Number),
           referenced: expect.any(Number),
         },
-        failedSteps: [],
+        failedSteps: ["artifacts"],
       });
       expect(result.unowned!.auditEvents).toBeGreaterThanOrEqual(1);
       expect(result.unowned!.runSummaries).toBeGreaterThanOrEqual(1);
