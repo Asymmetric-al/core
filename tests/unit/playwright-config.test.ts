@@ -12,6 +12,7 @@ describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's spe
     "**/donor-giving-history.spec.ts",
     "**/mc-contributions-live-query.spec.ts",
     "**/n2-on-*.spec.ts",
+    "**/public-release.spec.ts",
   ];
 
   const donorOnlyProjectIgnores = [
