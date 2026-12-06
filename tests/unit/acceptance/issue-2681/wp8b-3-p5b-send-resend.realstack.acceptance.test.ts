@@ -199,10 +199,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
-    files.objects.delete("gift-files/" + gift.key);
+    const key = "gift-files/" + gift.key;
+    const bytes = files.objects.get(key)!;
+    files.objects.delete(key);
     await expect(send()).rejects.toMatchObject({
       status: 409,
-      code: "receipt_file_not_ready",
+      code: "receipt_awaiting_safe_reissue",
     });
     expect(sink.calls).toHaveLength(1);
     expect(
@@ -213,6 +215,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rows,
     ).toEqual([{ status: "submitting" }]);
+    files.objects.set(key, bytes);
+    expect((await send()).status).toBe("sent");
+    expect(sink.calls).toHaveLength(2);
+    expect(sink.calls[1]!.options).toEqual(sink.calls[0]!.options);
   });
   it.each(["staff", "schedule"])(
     "recovers an old unanswered receipt via %s without a PDF or a second acceptance",
