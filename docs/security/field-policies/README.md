@@ -176,10 +176,10 @@ Thus `notes`, `status`, `title`, and `type` are **care** across this baseline,
 including financial status and donor workflow/job-title columns. This deliberate
 restriction avoids weakening care meanings; it may reduce future positive
 projections until an owner reviews the underlying model. Email/phone remain
-contact and avatar URLs public consistently across records. The five reviewed
+contact and avatar URLs public consistently across records. The seven reviewed
 exceptions are `site_domains.tenant_id`, `donor_portal_hosts.primary_domain`,
-`currency_metadata.code`, `site_releases.id` and
-`site_release_heads.release_id`.
+`currency_metadata.code`, `site_releases.id`,
+`site_release_heads.release_id`, `missionaries.id` and `funds.id`.
 The first: the anonymous verified-host resolver
 returns this public identifier (plan §5.4, coordinator ruling 2026-11-21).
 Other `tenant_id` columns stay internal. The census rejects stale exceptions.
@@ -227,6 +227,21 @@ only column of its name: `public.read_public_release(p_host text, p_path
 text, p_release_id uuid)` returns it for the release admission answers, and it
 is the page the public website shows.
 
+The sixth and seventh are `missionaries.id` and `funds.id` (WP7 piece 4e part
+1, AL-2680): (1) both are category `public`, visible on the public surface and
+Mission Control, with editable and exportable unchanged; (2) their anonymous
+readers are `public.read_public_worker_frame` and
+`public.read_public_project_frame` (each `(p_host text, p_path text,
+p_release_id uuid)`), which return the subject of the release admission answers
+and nothing else; `public.list_public_organization_funds` already returned an
+organization fund's ID; (3) the ID is public because a public page's Give link
+carries it to `/checkout`, and `public.checkout_giving_config` already accepts
+it from anyone; it opens no read to `anon`, which holds no grant on either
+table; (4) the floor stays `internal`: every other `id` stays internal, and no
+other column follows without its own review; (5) the reviewer is the
+coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
+(`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
+
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;
 provider errors and profile auth identity/role are security. Member-care content,
@@ -271,6 +286,21 @@ Phase 7, artifacts/rendering to Phase 18, and delivery to Phase 17. Later famili
 and acknowledgment/notification document classes must ship their own owner
 census and scope qualification; none is fabricated here. The manifest carries
 this disposition in `reserved_record_types`.
+
+## Derived public frames
+
+`public_worker_frames` and `public_project_frames` classify what the two frame
+reads return beyond a physical column (WP7 piece 4e part 1, AL-2680), each
+visible on the public surface alone, never editable or exportable.
+`public_worker_frames.name` is `contact`: the worker's alias, else the approved
+profile's display name, never the Party's display name or the legal name.
+`public_worker_frames.updates` is `public`: at most three approved, published,
+public posts that are not withheld, each its title, text and date created; the
+page renders the text as plain paragraphs, never a link, image or embed.
+`public_project_frames.name` is `contact`: the fund's name, or for a restricted
+or high-risk worker's fund that worker's alias or `Project`. The other fields
+are physical columns already classified: `missionaries.id`, `funds.id`,
+`ministry_profile_revisions.tagline` and `.story`, and `funds.public_note`.
 
 ## Derived CRM report groups
 
