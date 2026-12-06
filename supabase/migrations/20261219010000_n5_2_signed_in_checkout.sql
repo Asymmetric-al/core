@@ -23,7 +23,7 @@
 -- 2. private.take_intake_attempt_for(tenant, scope, address, key, user): the
 --    intake limiter's body, moved out of public.take_intake_attempt
 --    unchanged; the scope is the address bucket's prefix ('guest:<Site>' or
---    'account:<organization>'), so every stored digest still matches.
+--    'account:<organization>'), so every stored bucket digest still matches.
 -- 3. private.giving_config_for(tenant, targets, source Site): the config
 --    read's body, moved out of public.checkout_giving_config unchanged.
 --    These three are SECURITY DEFINER, owned by postgres, with an empty
@@ -57,7 +57,8 @@
 --    without a control character goes on as null and is refused 22023
 --    client_key_invalid), so the same key sent by another login is another
 --    key in the request lookup, the limiter's exemption, the advisory lock
---    and the repeat check's row. A guest key is unchanged.
+--    and the repeat check's row. A guest's key is 'guest:' and its SHA-256
+--    (7), so no text either sends is the other's key.
 -- 5. public.signed_in_gift_for_fund(fund, step, request) and
 --    public.signed_in_gift_for_worker(worker, step, request): SECURITY
 --    INVOKER worker wrappers with an empty search path and no tenant
@@ -77,7 +78,15 @@
 --    surface but website (42501 host_not_admitted) before it reads the host;
 --    public.take_intake_attempt and public.checkout_giving_config admit the
 --    website surface only. The host wrappers public.check_signed_in_repeat_
---    gift and public.begin_checked_line_gift are dropped.
+--    gift and public.begin_checked_line_gift are dropped. A guest's key is
+--    'guest:' and the SHA-256 in hex of the client's key: public.take_
+--    intake_attempt passes that text to the limiter in place of a valid key,
+--    and tenant_guard.begin_line_gift digests that text for a website gift
+--    (its key check is unchanged and comes first). So a guest's key and a
+--    signed-in key (4) are never the same key in the request lookup, the
+--    limiter's exemption or the advisory lock. A guest's retry of an
+--    attempt begun before this file has another digest and answers as an
+--    unused key.
 -- 8. public.record_domain_check (20261201040100) waits at most 5 seconds for
 --    each lock it takes (SET lock_timeout = '5s' on the function, its body
 --    unchanged). The service's record bound is 60 seconds, so a record held
@@ -513,7 +522,9 @@ BEGIN
   END IF;
 
   RETURN private.take_intake_attempt_for(
-    v_tenant, 'guest:' || v_site::TEXT, p_address, p_client_key, p_user_id
+    v_tenant, 'guest:' || v_site::TEXT, p_address,
+    'guest:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_client_key, 'UTF8')), 'hex'),
+    p_user_id
   );
 END;
 $$;
@@ -676,6 +687,30 @@ DECLARE
         USING ERRCODE = '42501',
               DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization.';
     END IF;$new$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_signature
+     AND p.prosecdef
+     AND p.proowner = 'tenant_guard'::regrole;
+  IF (pg_catalog.length(v_definition) - pg_catalog.length(pg_catalog.replace(v_definition, v_old, '')))
+     / pg_catalog.length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'n5_2_pr2: % does not hold the replaced text exactly once', v_signature;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_old, v_new);
+END
+$replace$;
+
+DO $replace$
+DECLARE
+  v_signature CONSTANT regprocedure := 'tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)';
+  v_old CONSTANT text := $old$  v_key_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_client_key, 'UTF8')), 'hex');$old$;
+  v_new CONSTANT text := $new$  v_key_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+    CASE WHEN p_entry_surface = 'website'
+         THEN 'guest:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_client_key, 'UTF8')), 'hex')
+         ELSE p_client_key
+    END, 'UTF8')), 'hex');$new$;
   v_definition text;
 BEGIN
   SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
