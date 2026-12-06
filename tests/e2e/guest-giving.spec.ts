@@ -4,7 +4,6 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
-  test,
   type Locator,
   type Page,
   type Request,
@@ -12,6 +11,7 @@ import {
 } from "@playwright/test";
 import pg from "pg";
 
+import { test } from "./helpers/content-policy";
 import {
   createGivingWorld,
   GUEST_GIVING_PORTS,
