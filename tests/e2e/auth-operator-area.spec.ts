@@ -38,11 +38,7 @@ const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const UNLISTED_ORIGIN = `http://127.0.0.1:${ADMIN_PORT}`;
-const AREA_ONLY = [
-  "cdn-cache-control",
-  "vercel-cdn-cache-control",
-  "referrer-policy",
-] as const;
+const AREA_ONLY = ["cdn-cache-control", "vercel-cdn-cache-control"] as const;
 const VERIFIED = "Your session is verified with a second factor.";
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
 const VOLATILE_HEADERS = new Set([
@@ -408,6 +404,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       expect(response.status, path).toBe(404);
       expect(await response.text(), path).toBe("");
       expect(response.headers.get("cache-control"), path).toBe("no-store");
+      expect(response.headers.get("referrer-policy"), path).toBe(
+        "strict-origin-when-cross-origin",
+      );
       for (const name of AREA_ONLY) {
         expect(response.headers.get(name), `${path} ${name}`).toBeNull();
       }
@@ -427,6 +426,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(area.status()).toBe(404);
     expect(await area.text()).toBe("");
     expect(area.headers()["cache-control"]).toBe("no-store");
+    expect(area.headers()["referrer-policy"]).toBe(
+      "strict-origin-when-cross-origin",
+    );
     for (const name of AREA_ONLY) expect(area.headers()[name]).toBeUndefined();
     expect(unknown.status()).toBe(404);
     expect(await unknown.text()).toBe("");

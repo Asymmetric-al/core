@@ -35,6 +35,12 @@ vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   },
 }));
 
+vi.mock("@asym/auth/tenant-navigation", () => ({
+  TenantLink: ({ href, ...props }: { href: string; children: ReactNode }) => (
+    <a href={href} data-loads-policy-pages-as-documents="" {...props} />
+  ),
+}));
+
 const { SupportOurMinistry } =
   await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
@@ -111,6 +117,18 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     expect(
       screen.getByRole("link", { name: "Give to Building Fund" }),
     ).toBeTruthy();
+  });
+
+  it("links each fund into checkout by the link that loads checkout as its own document (AL-2671 N6 part 3b, fix round)", async () => {
+    state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
+
+    await renderSection();
+
+    expect(
+      screen
+        .getByRole("link", { name: "Give to General Fund" })
+        .hasAttribute("data-loads-policy-pages-as-documents"),
+    ).toBe(true);
   });
 
   it("renders only the safe fields: a description or any other field on a row never reaches the page", async () => {
