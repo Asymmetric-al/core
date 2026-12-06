@@ -1149,6 +1149,46 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: mine.donation_id,
           });
         }));
+
+      it("a guest's attempt stored before the deploy, under the bare SHA-256 of its key, is answered on its retry as an unused key: counted by the guest limit, begun as a new guest gift that replays on its own retry, and the stored attempt is untouched", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const key = randomUUID();
+          const lines = [{ fund: w.A.fund, amount: 2500 }];
+          const contact = guestContact();
+          const stored = answer(
+            await guestBegin(w.siteA.host, key, lines, contact),
+          );
+          expect(stored.outcome).toBe("created");
+          const storedId = stored.donation_id as string;
+          await role(db, null);
+          await db.query("SET LOCAL session_replication_role = replica");
+          await db.query(
+            "UPDATE public.donation_intake_requests SET key_digest = $2 WHERE donation_id = $1",
+            [storedId, createHash("sha256").update(key, "utf8").digest("hex")],
+          );
+          await db.query("SET LOCAL session_replication_role = origin");
+          const storedKey = await keyRow(storedId);
+          const storedGift = await giftRow(db, storedId);
+          const counted = (await writes(db, [w.A.tenant])).attempts;
+          expect(answer(await guestLimit(w.siteA.host, key))).toMatchObject({
+            admitted: true,
+          });
+          expect((await writes(db, [w.A.tenant])).attempts).toBe(counted + 1);
+          const retry = answer(
+            await guestBegin(w.siteA.host, key, lines, contact),
+          );
+          expect(retry.outcome).toBe("created");
+          expect(retry.donation_id).not.toBe(storedId);
+          expect(
+            answer(await guestBegin(w.siteA.host, key, lines, contact)),
+          ).toMatchObject({
+            outcome: "replayed",
+            donation_id: retry.donation_id,
+          });
+          expect(await keyRow(storedId)).toEqual(storedKey);
+          expect(await giftRow(db, storedId)).toEqual(storedGift);
+        }));
     });
 
     describe("N1: a closed or hidden fund refuses a new gift and still replays the first giver's committed one", () => {
