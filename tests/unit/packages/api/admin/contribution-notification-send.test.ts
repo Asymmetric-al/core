@@ -140,6 +140,10 @@ describe("sendContributionCorrectionNotification", () => {
     });
     expect(JSON.stringify(gateway.world.logs[0])).not.toContain("@");
     const options = sendEmail.mock.calls[0]![1];
+    expect(options.to).toEqual({
+      email: baseInput.recipient.email,
+      name: baseInput.recipient.name,
+    });
     expect(options.tags).toEqual([{ name: "asym_record", value: "1" }]);
     expect(options.customArgs).toBeUndefined();
     const logged = logNotificationEvent.mock.calls[0]![0];

@@ -70,7 +70,11 @@ const TIMESTAMPTZ = 1184;
 const restTypes = {
   getTypeParser: ((oid: number, format?: "text" | "binary") =>
     oid === TIMESTAMPTZ
-      ? (value: string) => new Date(value).toISOString()
+      ? (value: string) => {
+          const iso = new Date(value).toISOString();
+          const microseconds = value.match(/\.[0-9]{3}([0-9]{1,3})/)?.[1];
+          return microseconds ? iso.slice(0, -1) + microseconds + "Z" : iso;
+        }
       : oid === INT8 || oid === NUMERIC
         ? (value: string) => Number(value)
         : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
@@ -276,20 +280,29 @@ export function serviceClient(url: string) {
     const args = entries
       .map(([key], index) => `${ident(key)} => $${index + 1}`)
       .join(", ");
-    const values = entries.map(([, value]) =>
-      value !== null && typeof value === "object"
-        ? JSON.stringify(value)
-        : value,
-    );
     try {
       const data = await run(async (c) => {
-        const setReturning = (
-          await c.query(
-            "SELECT bool_or(p.proretset) AS set FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = $1",
-            [name],
-          )
-        ).rows[0]?.set as boolean | null;
-        if (setReturning)
+        const { rows: signatures } = await c.query<{
+          returns_set: boolean;
+          array_args: string[];
+        }>(
+          `SELECT p.proretset AS returns_set, ARRAY(
+              SELECT p.proargnames[arg.position] FROM unnest(p.proargtypes) WITH ORDINALITY AS arg(type_id,position)
+              JOIN pg_type t ON t.oid=arg.type_id WHERE t.typcategory='A'
+            ) AS array_args
+            FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='public' AND p.proname=$1
+              AND $2::text[] <@ coalesce(p.proargnames,'{}'::text[])`,
+          [name, Object.keys(params)],
+        );
+        const values = entries.map(([key, value]) =>
+          value !== null &&
+          typeof value === "object" &&
+          !signatures.some((sig) => sig.array_args.includes(key))
+            ? JSON.stringify(value)
+            : value,
+        );
+        if (signatures.some((sig) => sig.returns_set))
           return (
             await c.query(
               `SELECT * FROM public.${ident(name)}(${args})`,

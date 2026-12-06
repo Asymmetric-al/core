@@ -21,7 +21,11 @@ import {
   removeMailSides,
   type MailSide,
 } from "./wp8b-3-p3-harness";
-import { deliverMail } from "../../../../packages/api/src/email/gateway";
+import {
+  deliverMail,
+  requestDigest,
+  type MailSubmission,
+} from "../../../../packages/api/src/email/gateway";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -480,10 +484,10 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.membership_invitations(tenant_id,email,role,purpose,delivery_mode,selector,verifier_digest,invited_by,reason,expires_at) VALUES($1,$2,'missionary','member_invite','email',replace(gen_random_uuid()::text,'-',''),decode(repeat('00',32),'hex'),$3,'test',now()+interval '1 day')",
         [a.tenant, a.email, user],
       );
-      const link = async (kind: string) =>
+      const link = async (kind: string, email = a.email) =>
         id(
           "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')",
-          [a.tenant, kind, user, a.email],
+          [a.tenant, kind, user, email],
         );
       const recovery = await link("recovery");
       const {
@@ -506,14 +510,14 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([{ invitation: false, link: false }]);
       const current = await link("address_change_current"),
-        fresh = await link("address_change_new");
+        fresh = await link("address_change_new", "new@example.test");
       const changed = await id(
         "INSERT INTO private.login_address_changes(tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,current_recorded_at,new_recorded_at,recorded_at,finished_at,status) VALUES($1,$2,$3,'new@example.test',0,$4,$5,now(),now(),now(),now(),'applied')",
         [a.tenant, user, a.email, current, fresh],
       );
       const stableKeys: Partial<Record<string, string>> = {
         receipt: `donation-receipt/${a.tenant}/${a.donation}/${a.gift}`,
-        updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}`,
+        updated_receipt: `contribution-receipt-snapshot/${a.tenant}/${snapshot}/email`,
         correction_notice: `correction-notification/${a.tenant}/${audit}/${a.donor}/amount/default`,
         approval_notice: `approval-notification/${a.tenant}/approval`,
         operator_notification: "notice",
@@ -611,6 +615,103 @@ describe.skipIf(!ADMIN_URL)(
             "auth_address_changed",
           ].includes(purpose),
         };
+        await db.query("SAVEPOINT caller_cutover");
+        const email =
+          purpose === "auth_address_change_new" ? "new@example.test" : a.email;
+        const content = { subject: purpose, text: purpose, html: purpose };
+        const submission: MailSubmission = {
+          tenantId: a.tenant,
+          purpose,
+          source: { kind, id: source },
+          stagedGiftId: req.staged_gift_id,
+          recipient: {
+            kind: recipientKind,
+            id: who,
+            email,
+            name: null,
+            donorId: recipientKind === "donor" ? who : null,
+          },
+          submissionKey: req.submission_key,
+          followUp: req.follow_up,
+          metadata: {},
+          content: () => content,
+        };
+        const recorder = provider();
+        const deliver = (tenantId: string, id: string) =>
+          deliverMail(
+            {
+              rpc: async (fn, args) => ({
+                data: await call(fn, args),
+                error: null,
+              }),
+            },
+            { ...submission, tenantId, source: { kind, id } },
+            {
+              readSender: async (tenant) => {
+                expect(tenant).toBe(tenantId);
+                return SENDER;
+              },
+              evaluateConsent: async (input) => {
+                expect(input).toMatchObject({ tenantId, email });
+                return {
+                  allowed: true,
+                  reason: null,
+                  suppression_type: null,
+                  flags: {
+                    donor_found: recipientKind === "donor",
+                    do_not_email: false,
+                    do_not_contact: false,
+                  },
+                  suppressions: [],
+                  message_type: "transactional",
+                  rule_version: "fixture",
+                };
+              },
+              sendEmail: recorder.send,
+            },
+          );
+        const before = await ledger();
+        await expect(deliver(b.tenant, source), purpose).rejects.toMatchObject(
+          denied,
+        );
+        await expect(
+          deliver(b.tenant, randomUUID()),
+          purpose,
+        ).rejects.toMatchObject(denied);
+        expect(await ledger()).toEqual(before);
+        expect(recorder.calls).toHaveLength(0);
+        const prior = stableKeys[purpose]
+          ? await call("mail_delivery_open", [
+              a.tenant,
+              {
+                ...req,
+                request_digest: requestDigest(submission, SENDER, content),
+              },
+            ])
+          : null;
+        const sent = await deliver(a.tenant, source);
+        expect(sent, purpose).toMatchObject({
+          status: "sent",
+          called: true,
+          created: prior === null,
+        });
+        if (prior) expect(sent.recordId).toBe(prior.id);
+        expect(await deliver(a.tenant, source)).toMatchObject({
+          status: "sent",
+          called: false,
+          recordId: sent.recordId,
+        });
+        expect(recorder.calls.map((c) => c.options)).toMatchObject([
+          { to: { email }, idempotencyKey: req.submission_key },
+        ]);
+        expect(await ledger()).toContainEqual({
+          id: sent.recordId,
+          tenant_id: a.tenant,
+          status: "sent",
+          resend_message_id: sent.messageId,
+        });
+        await db.query("ROLLBACK TO SAVEPOINT caller_cutover");
+        await db.query("RELEASE SAVEPOINT caller_cutover");
         await expect(
           call("mail_delivery_open_anchored", [
             source,
