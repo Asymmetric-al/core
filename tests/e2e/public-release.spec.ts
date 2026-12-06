@@ -356,7 +356,7 @@ test("the reserved index address cannot serve a legacy page or a soft not-found"
   for (const path of ["/index", "/%69ndex", "/index.rsc", "/%69ndex.rsc"]) {
     const answer = await rawGet(world.host, path);
     expect.soft(answer.body.includes(legacy), path).toBe(false);
-    if (path === "/index.rsc") {
+    if (path === "/index" || path === "/index.rsc") {
       expect.soft(answer.status, path).toBe(200);
       expect.soft(answer.body.includes(WORDS.homeHeadline), path).toBe(true);
     } else {

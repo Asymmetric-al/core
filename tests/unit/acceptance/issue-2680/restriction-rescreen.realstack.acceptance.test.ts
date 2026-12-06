@@ -10,7 +10,9 @@ import {
   liveHeads,
   restrictWorker,
   seedReleaseWorld,
+  withdrawPath,
 } from "../../../e2e/helpers/public-release";
+import { insertRelease } from "./public-admission-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -68,6 +70,58 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ exact: null, child: "/index/team" }]);
       } finally {
+        await db.end();
+      }
+    });
+    it("screens a literal index link against the home head's worker in publication and restriction", async () => {
+      const db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      const giving = await createGivingWorld(db, journeyAccounts());
+      const world = await seedReleaseWorld(db, giving, 0);
+      try {
+        const worker = (
+          await db.query(
+            "select ministry_assignment_id from public.site_releases where id = $1",
+            [world.releases.restrict],
+          )
+        ).rows[0].ministry_assignment_id;
+        await withdrawPath(db, world, "/");
+        await insertRelease(db, world, {
+          tenant: world.tenant,
+          site: world.site,
+          kind: "page",
+          path: "/",
+          subject: { kind: "missionary", worker },
+        });
+        const body = { href: "/index" };
+        const linker = await insertRelease(db, world, {
+          tenant: world.tenant,
+          site: world.site,
+          kind: "page",
+          path: "/read-home",
+          reach: "link_only",
+          body,
+        });
+        expect(
+          (
+            await db.query(
+              "select t.worker_ids from private.extract_core_links_from_body($1, $3::jsonb) l cross join lateral private.resolve_referenced_page_targets($1, $2, 'en', l.page_paths) t",
+              [world.tenant, world.site, JSON.stringify(body)],
+            )
+          ).rows,
+        ).toEqual([{ worker_ids: [worker] }]);
+        await restrictWorker(db, world);
+        expect(
+          (
+            await db.query(
+              "select h.withdrawal_cause from public.site_release_heads h join public.site_releases r using (tenant_id,doc_id) where r.id=$1",
+              [linker],
+            )
+          ).rows,
+        ).toEqual([{ withdrawal_cause: "worker_restriction" }]);
+      } finally {
+        await removeGivingWorld(db, giving);
+        await db.query("delete from auth.users where id=$1", [world.user]);
         await db.end();
       }
     });
