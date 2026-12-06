@@ -75,5 +75,11 @@ export async function storedMailChange(
      VALUES ($1,$2,$3,$4,0,$5,$6,now(),now(),now(),now(),'applied') RETURNING id`,
     [tenant, user, oldEmail, newEmail, current.id, fresh.id],
   );
+  const landed = await db.query(
+    "UPDATE public.protected_action_links SET status='landed' WHERE id=ANY($1::uuid[]) RETURNING id",
+    [[current.id, fresh.id]],
+  );
+  if (landed.rowCount !== 2)
+    throw new Error("Address-change fixture did not finish both links");
   return { id: result.rows[0]!.id, current, fresh };
 }
