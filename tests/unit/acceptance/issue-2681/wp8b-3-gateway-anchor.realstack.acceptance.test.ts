@@ -290,6 +290,20 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(testDelivery.rowCount).toBe(1);
       const before = await ledger();
+      const reopenTest = () =>
+        call("mail_delivery_open_anchored", [
+          test,
+          {
+            ...request(a),
+            purpose: "test_send",
+            source_kind: "test_request",
+            source_id: test,
+            staged_gift_id: null,
+            recipient_kind: "typed",
+            recipient_id: user,
+            submission_key: "test_send/" + test,
+          },
+        ]);
       await db.query("SAVEPOINT sender_setting");
       expect(
         (
@@ -299,9 +313,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await expect(claim(testDelivery.rows[0].id, test)).rejects.toMatchObject(
-        denied,
-      );
+      await expect(reopenTest()).rejects.toMatchObject(denied);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       expect(
         (
@@ -311,10 +323,28 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await expect(claim(testDelivery.rows[0].id, test)).rejects.toMatchObject(
-        denied,
-      );
+      await expect(reopenTest()).rejects.toMatchObject(denied);
       expect(await ledger()).toEqual(before);
+      await db.query("ROLLBACK TO SAVEPOINT sender_setting");
+      const lease = await claim(testDelivery.rows[0].id, test);
+      expect(lease.claimed).toBe(true);
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.tenant_email_settings WHERE id=$1 RETURNING id",
+            [setting],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        await settle(testDelivery.rows[0].id, test, lease.claimed_at),
+      ).toMatchObject({ status: "sent", message_id: "provider-message" });
+      expect(
+        (await ledger()).find((row) => row.id === testDelivery.rows[0].id),
+      ).toMatchObject({
+        status: "sent",
+        resend_message_id: "provider-message",
+      });
     });
     it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
       const {
