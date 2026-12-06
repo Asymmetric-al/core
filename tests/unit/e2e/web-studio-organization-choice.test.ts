@@ -32,11 +32,13 @@ function fakeChooserPage() {
   const failureCard = new Promise<void>((resolve) => {
     showCard = resolve;
   });
+  let lookHeld: Promise<void> | undefined;
   const locator = {
     or: () => locator,
     first: () => locator,
     waitFor: () => tracked(failureCard),
-    isVisible: () => tracked(Promise.resolve(cardShown)),
+    isVisible: () =>
+      tracked((lookHeld ?? Promise.resolve()).then(() => cardShown)),
   };
   const page = {
     on: (name: string, listener: (...args: unknown[]) => void) => {
@@ -83,6 +85,16 @@ function fakeChooserPage() {
     showFailureCard() {
       cardShown = true;
       showCard();
+    },
+    holdLooks() {
+      let release!: () => void;
+      lookHeld = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        lookHeld = undefined;
+        release();
+      };
     },
     report(text: string) {
       events.emit("console", { text: () => text });
@@ -343,6 +355,25 @@ describe("chooseOrganization", () => {
     expect(String(choice.error)).toMatch(
       /did not load again.*no load, no session read/,
     );
+  });
+
+  it("leaves no look of its own in flight when its time runs out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const chooser = fakeChooserPage();
+    const releaseLook = chooser.holdLooks();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    await flush();
+    vi.advanceTimersByTime(90_000);
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    releaseLook();
+    await flush();
+    expect(String(choice.error)).toMatch(/did not load again.*no session read/);
+    expect(chooser.pendingCalls()).toBe(0);
   });
 });
 
