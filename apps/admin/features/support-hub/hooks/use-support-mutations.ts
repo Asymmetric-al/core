@@ -30,11 +30,11 @@ import {
   supportTeamWriteAnswer,
 } from "@asym/api/admin/support-hub/answers";
 import {
-  matchQuery,
   notifyManager,
   useMutation,
   useQueryClient,
   type Query,
+  type QueryCache,
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
@@ -165,20 +165,23 @@ type SupportHolds = ReturnType<
 
 const watchedClients = new WeakSet<QueryClient>();
 
-function shows(read: SupportRead, query: Query) {
-  return read.shownBy.some((queryKey) =>
-    matchQuery({ queryKey, exact: true }, query),
-  );
+function shownViews(cache: QueryCache, read: SupportRead): Query[] {
+  return read.shownBy.flatMap((queryKey) => {
+    const query = cache.find({ queryKey, exact: true });
+    return query && !query.isDisabled() ? [query] : [];
+  });
 }
 
 function watchShownReads(
   queryClient: QueryClient,
-  reads: Pick<SupportHolds, "readStarted" | "readApplied">,
+  reads: Pick<SupportHolds, "readStarted" | "releaseByChoice">,
 ) {
   if (watchedClients.has(queryClient)) return;
   watchedClients.add(queryClient);
+  const cache = queryClient.getQueryCache();
   const started = new Map<string, number>();
-  queryClient.getQueryCache().subscribe((event) => {
+  const shown = new Map<string, number>();
+  cache.subscribe((event) => {
     if (event.type !== "updated" || heldReads.size === 0) return;
     const { action, query } = event;
     if (action.type === "fetch") {
@@ -193,19 +196,22 @@ function watchShownReads(
     const ticket = started.get(query.queryHash);
     started.delete(query.queryHash);
     if (ticket === undefined) return;
-    const older = Array.from(heldReads).filter(
-      ([, held]) => held.since < ticket,
-    );
-    if (
-      older.length === 0 ||
-      !older.every(([, held]) => shows(held.read, query))
-    ) {
-      return;
-    }
-    const answered = new Set(older.map(([thing]) => thing));
-    notifyManager.schedule(() =>
-      reads.readApplied(ticket, { isSuccess: true, data: answered }),
-    );
+    shown.set(query.queryHash, ticket);
+    const answered = Array.from(heldReads).filter(([, held]) => {
+      const views = shownViews(cache, held.read);
+      return (
+        views.includes(query) &&
+        views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
+      );
+    });
+    if (answered.length === 0) return;
+    notifyManager.schedule(() => {
+      for (const [thing, held] of answered) {
+        if (heldReads.get(thing) !== held) continue;
+        heldReads.delete(thing);
+        reads.releaseByChoice(thing);
+      }
+    });
   });
 }
 
@@ -293,10 +299,7 @@ async function readHeld(
   const refetches = new Map<string, Promise<boolean>>();
   const directReads = new Map<string, Promise<boolean>>();
   const readOf = (read: SupportRead): Promise<boolean> => {
-    const shown = read.shownBy.flatMap((queryKey) => {
-      const query = cache.find({ queryKey, exact: true });
-      return query && !query.isDisabled() ? [query] : [];
-    });
+    const shown = shownViews(cache, read);
     if (shown.length === 0) {
       const direct =
         directReads.get(read.path) ??

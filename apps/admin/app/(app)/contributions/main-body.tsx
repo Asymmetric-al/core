@@ -991,8 +991,18 @@ export function ContributionsMainBody({
     string | null
   >(null);
   const isBulkReceiptSubmittingRef = useRef(false);
+  const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
 
   const summary = useMemo(() => summarizeContributions(data), [data]);
+
+  const closeBulkReceiptDialog = useCallback(() => {
+    bulkReceiptOpenedForRef.current = null;
+    setBulkReceiptProcessedCount(null);
+    setIncludeBulkReceiptResends(false);
+    setBulkReceiptBatchLock(null);
+    setBulkReceiptHeldMessage(null);
+    setPendingBulkReceiptRows([]);
+  }, []);
 
   const handleBulkReceipt = useCallback(
     (rows: Contribution[], excludedCount: number) => {
@@ -1000,8 +1010,19 @@ export function ContributionsMainBody({
         return;
       }
       const held = heldBulkReceipt;
+      bulkReceiptOpenedForRef.current = held;
       setBulkReceiptProcessedCount(null);
       if (held) {
+        const settled = () => {
+          if (bulkReceiptOpenedForRef.current !== held) return;
+          if (heldBulkReceipt !== held) {
+            closeBulkReceiptDialog();
+            return;
+          }
+          setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
+          setBulkReceiptHeldMessage(held.message);
+        };
+        void held.running?.then(settled, settled);
         setIncludeBulkReceiptResends(held.includeResends);
         setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
         setBulkReceiptHeldMessage(held.message);
@@ -1015,7 +1036,7 @@ export function ContributionsMainBody({
       setPendingExcludedCount(excludedCount);
       setPendingBulkReceiptRows(rows);
     },
-    [],
+    [closeBulkReceiptDialog],
   );
 
   /**
@@ -1065,17 +1086,18 @@ export function ContributionsMainBody({
   const handleBulkReceiptDialogOpenChange = useCallback(
     (open: boolean) => {
       if (!open && !isBulkReceiptSubmitting) {
-        setBulkReceiptProcessedCount(null);
-        setIncludeBulkReceiptResends(false);
-        setBulkReceiptBatchLock(null);
-        setBulkReceiptHeldMessage(null);
-        setPendingBulkReceiptRows([]);
+        closeBulkReceiptDialog();
       }
     },
-    [isBulkReceiptSubmitting],
+    [closeBulkReceiptDialog, isBulkReceiptSubmitting],
   );
 
   const submitBulkReceipt = useCallback(async () => {
+    const openedFor = bulkReceiptOpenedForRef.current;
+    if (openedFor && heldBulkReceipt !== openedFor) {
+      if (!isBulkReceiptSubmittingRef.current) closeBulkReceiptDialog();
+      return;
+    }
     // Send only gifts the server would receipt; the dialog listed the rest
     // as skipped, and sending them would only fail and open follow-up tasks.
     // Gifts that already have a receipt go only when the admin opted in.
@@ -1108,14 +1130,12 @@ export function ContributionsMainBody({
       showProgress: null,
     });
     batch.showProgress = setBulkReceiptProcessedCount;
+    bulkReceiptOpenedForRef.current = batch;
     isBulkReceiptSubmittingRef.current = true;
     setIsBulkReceiptSubmitting(true);
     try {
       await sendHeldBulkReceipt(batch);
-      setBulkReceiptHeldMessage(null);
-      setBulkReceiptProcessedCount(null);
-      setBulkReceiptBatchLock(null);
-      setPendingBulkReceiptRows([]);
+      closeBulkReceiptDialog();
       setRowSelection({});
       onBulkReceiptSuccess?.();
     } catch {
@@ -1124,6 +1144,7 @@ export function ContributionsMainBody({
       // creating a second persisted batch.
       setPendingBulkReceiptRows(selectedRows);
       const kept = heldBulkReceipt === batch;
+      if (!kept) bulkReceiptOpenedForRef.current = null;
       setBulkReceiptBatchLock(
         kept ? (batch.continuation ? "saved" : "held") : null,
       );
@@ -1133,6 +1154,7 @@ export function ContributionsMainBody({
       setIsBulkReceiptSubmitting(false);
     }
   }, [
+    closeBulkReceiptDialog,
     pendingBulkReceiptRows,
     pendingExcludedCount,
     includeBulkReceiptResends,
