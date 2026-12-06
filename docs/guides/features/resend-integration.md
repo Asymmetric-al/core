@@ -445,6 +445,21 @@ it is answered `200` with `ignored: true` and nothing is stored.
   failure answers `503` with `webhook_persistence_failed` and a correlation id;
   database context is logged server-side only.
 
+### Release check for inbound mail
+
+Before promoting the application, run this read-only query as the database owner after migration `20261221020000` commits.
+
+```sql
+SELECT pg_catalog.count(*) AS unproved_senders
+FROM public.tenant_email_settings AS s
+WHERE s.is_connected AND (
+  s.inbound_domain_proven IS NULL OR
+  pg_catalog.lower(s.inbound_domain_proven) IS DISTINCT FROM private.mail_inbound_domain(s.default_from_email)
+);
+```
+
+A positive count stops promotion. Have the affected administrators reconnect with a key that can verify their sender domain, then repeat the query and promote when the count is zero.
+
 ### Recover held replies
 
 Open **Settings → Email delivery**. A connected sender shows either the proved

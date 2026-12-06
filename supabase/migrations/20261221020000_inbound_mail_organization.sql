@@ -12,6 +12,8 @@
 -- SELECT count(*) FROM public.tenant_email_settings AS s
 -- WHERE s.is_connected AND (s.inbound_domain_proven IS NULL OR
 --   lower(s.inbound_domain_proven) IS DISTINCT FROM private.mail_inbound_domain(s.default_from_email));
+-- If the count is above zero, stop promotion, have the affected administrators reconnect
+-- with a key that can verify the sender domain, and rerun the query until it returns zero.
 -- Down: deploy the earlier webhook, restore public.mail_inbound_store(jsonb)
 -- from 20261221010200 with CREATE OR REPLACE, then drop
 -- private.mail_inbound_domain(text) and the received_via_connection column on
