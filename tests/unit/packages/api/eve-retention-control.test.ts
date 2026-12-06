@@ -21,14 +21,35 @@ const superAdminAuth = {
 } as AuthenticatedContext;
 
 describe("Eve retention controls", () => {
-  it("redacts content before uploading it to the verified private path", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: "2027-01-01T00:00:00.000Z",
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: null, error: null });
+  const ARTIFACT = "00000000-0000-4000-8000-0000000000a1";
+  const PENDING_PATH = `${auth.tenantId}/${auth.profileId}/${ARTIFACT}.json`;
+  const EXPIRES = "2027-01-01T00:00:00.000Z";
+  type Reply = { data: unknown; error: Record<string, unknown> | null };
+
+  function callerRpc(...replies: Reply[]) {
+    const rpc = vi.fn();
+    for (const reply of replies) rpc.mockResolvedValueOnce(reply);
+    return rpc;
+  }
+  const prepared = (storagePath = PENDING_PATH): Reply => ({
+    data: { artifactId: ARTIFACT, storagePath, expiresAt: EXPIRES },
+    error: null,
+  });
+  const completed: Reply = {
+    data: { artifactId: ARTIFACT, completed: true },
+    error: null,
+  };
+  const abandoned: Reply = {
+    data: { artifactId: ARTIFACT, abandoned: true },
+    error: null,
+  };
+  const checkFailed: Reply = {
+    data: null,
+    error: { code: "23514", message: "violates check constraint" },
+  };
+
+  it("redacts content before uploading it to the private path the database chose, and names no organization or actor", async () => {
+    const rpc = callerRpc(prepared(), completed);
     const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
     const remove = vi.fn();
     const storageFrom = vi.fn(() => ({ upload, remove }));
@@ -36,7 +57,6 @@ describe("Eve retention controls", () => {
       await import("../../../../packages/api/src/eve/retention/control");
     const result = await storeEveReplayArtifact({
       artifactKind: "replay",
-      auth,
       content: JSON.stringify({
         email: "admin@example.com",
         detail: "Bearer secret",
@@ -50,18 +70,23 @@ describe("Eve retention controls", () => {
         ],
       }),
       redactedSummary: "Failure for admin@example.com with Bearer secret",
+      sessionClient: { rpc } as never,
       supabaseAdmin: {
-        rpc,
         storage: { from: storageFrom },
       } as unknown as AdminSupabaseClient,
     });
+    expect(rpc.mock.calls[0]?.[0]).toBe("prepare_eve_replay_artifact");
     const params = rpc.mock.calls[0]?.[1] as Record<string, unknown>;
-    expect(params.p_storage_path).toMatch(
-      new RegExp(`^${auth.tenantId}/${auth.profileId}/[0-9a-f-]{36}\\.json$`),
-    );
+    expect(Object.keys(params).sort()).toEqual([
+      "p_artifact_kind",
+      "p_redacted_summary",
+      "p_run_id",
+    ]);
+    expect(params).toMatchObject({ p_artifact_kind: "replay", p_run_id: null });
     expect(params.p_redacted_summary).toContain("[redacted-email]");
     expect(params.p_redacted_summary).not.toContain("admin@example.com");
     expect(storageFrom).toHaveBeenCalledWith("eve-replay-artifacts");
+    expect(upload.mock.calls[0]?.[0]).toBe(PENDING_PATH);
     const uploadedBody = upload.mock.calls[0]?.[1] as string;
     expect(uploadedBody).not.toContain("admin@example.com");
     expect(uploadedBody).not.toContain("Bearer secret");
@@ -75,28 +100,26 @@ describe("Eve retention controls", () => {
       ],
     });
     expect(result.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(rpc).toHaveBeenNthCalledWith(
-      2,
-      "complete_eve_replay_artifact",
-      expect.objectContaining({ p_sha256: result.sha256 }),
-    );
+    expect(rpc).toHaveBeenNthCalledWith(2, "complete_eve_replay_artifact", {
+      p_artifact_id: ARTIFACT,
+      p_content_type: "application/json",
+      p_byte_size: result.byteSize,
+      p_sha256: result.sha256,
+    });
+    expect(result).toMatchObject({ artifactId: ARTIFACT, expiresAt: EXPIRES });
   });
 
   it("redacts labeled prompt, response, and transcript text in debug artifacts", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: "2027-01-01T00:00:00.000Z",
-        error: null,
-      })
-      .mockResolvedValueOnce({ data: null, error: null });
+    const rpc = callerRpc(
+      prepared(PENDING_PATH.replace(/\.json$/, ".txt")),
+      completed,
+    );
     const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
     await storeEveReplayArtifact({
       artifactKind: "debug",
-      auth,
       content: [
         "status: failed",
         "prompt:",
@@ -109,8 +132,8 @@ describe("Eve retention controls", () => {
         "Assistant: private transcript reply",
       ].join("\n"),
       redactedSummary: "Safe debug artifact",
+      sessionClient: { rpc } as never,
       supabaseAdmin: {
-        rpc,
         storage: { from: () => ({ upload }) },
       } as unknown as AdminSupabaseClient,
     });
@@ -124,6 +147,11 @@ describe("Eve retention controls", () => {
     expect(uploadedBody).not.toContain("private transcript continuation");
     expect(uploadedBody).not.toContain("private transcript reply");
     expect(uploadedBody.match(/\[redacted\]/g)).toHaveLength(4);
+    expect(rpc).toHaveBeenNthCalledWith(
+      2,
+      "complete_eve_replay_artifact",
+      expect.objectContaining({ p_content_type: "text/plain" }),
+    );
   });
 
   it("rejects gateway telemetry bodies before registering or uploading them", async () => {
@@ -135,11 +163,10 @@ describe("Eve retention controls", () => {
     await expect(
       storeEveReplayArtifact({
         artifactKind: "gateway_telemetry",
-        auth,
         content: JSON.stringify({ prompt: "private prompt" }),
         redactedSummary: "Gateway telemetry",
+        sessionClient: { rpc } as never,
         supabaseAdmin: {
-          rpc,
           storage: { from: () => ({ upload }) },
         } as unknown as AdminSupabaseClient,
       }),
@@ -149,9 +176,9 @@ describe("Eve retention controls", () => {
   });
 
   it("rejects replay artifacts associated with a run owned by another profile", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const rpc = callerRpc({
       data: null,
-      error: { message: "eve_replay_run_owner_mismatch" },
+      error: { code: "P0001", message: "eve_replay_run_owner_mismatch" },
     });
     const upload = vi.fn();
     const { storeEveReplayArtifact } =
@@ -160,16 +187,20 @@ describe("Eve retention controls", () => {
     await expect(
       storeEveReplayArtifact({
         artifactKind: "replay",
-        auth,
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Safe replay artifact",
         runId: "00000000-0000-4000-8000-000000000003",
+        sessionClient: { rpc } as never,
         supabaseAdmin: {
-          rpc,
           storage: { from: () => ({ upload }) },
         } as unknown as AdminSupabaseClient,
       }),
     ).rejects.toMatchObject({ status: 403 });
+    expect(rpc).toHaveBeenCalledWith("prepare_eve_replay_artifact", {
+      p_run_id: "00000000-0000-4000-8000-000000000003",
+      p_artifact_kind: "replay",
+      p_redacted_summary: "Safe replay artifact",
+    });
     expect(upload).not.toHaveBeenCalled();
   });
 
@@ -182,11 +213,10 @@ describe("Eve retention controls", () => {
     await expect(
       storeEveReplayArtifact({
         artifactKind: "debug",
-        auth,
         content: "é".repeat(2_500_001),
         redactedSummary: "Oversized debug artifact",
+        sessionClient: { rpc } as never,
         supabaseAdmin: {
-          rpc,
           storage: { from: () => ({ upload }) },
         } as unknown as AdminSupabaseClient,
       }),
@@ -195,86 +225,360 @@ describe("Eve retention controls", () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it("uploads nothing when the database's answer to prepare lacks the artifact's id or path", async () => {
+    const rpc = callerRpc({ data: { expiresAt: EXPIRES }, error: null });
+    const upload = vi.fn();
+    const { storeEveReplayArtifact } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      storeEveReplayArtifact({
+        artifactKind: "replay",
+        content: JSON.stringify({ status: "failed" }),
+        redactedSummary: "Replay artifact",
+        sessionClient: { rpc } as never,
+        supabaseAdmin: {
+          storage: { from: () => ({ upload }) },
+        } as unknown as AdminSupabaseClient,
+      }),
+    ).rejects.toThrow("eve_retention_mutation_failed");
+    expect(upload).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledOnce();
+  });
+
+  it("abandons the pending artifact through the caller's own command when the upload fails, and says the upload failed", async () => {
+    const rpc = callerRpc(prepared(), abandoned);
+    const upload = vi.fn().mockResolvedValue({
+      data: null,
+      error: { message: "storage unavailable" },
+    });
+    const { storeEveReplayArtifact } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      storeEveReplayArtifact({
+        artifactKind: "replay",
+        content: JSON.stringify({ status: "failed" }),
+        redactedSummary: "Replay artifact",
+        sessionClient: { rpc } as never,
+        supabaseAdmin: {
+          storage: { from: () => ({ upload }) },
+        } as unknown as AdminSupabaseClient,
+      }),
+    ).rejects.toThrow("storage unavailable");
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc).toHaveBeenNthCalledWith(2, "abandon_eve_replay_artifact", {
+      p_artifact_id: ARTIFACT,
+    });
+  });
+
   it("keeps pending metadata when completion and Storage cleanup both fail", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: "2027-01-01T00:00:00.000Z",
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: null,
-        error: { message: "violates check constraint" },
-      });
+    const rpc = callerRpc(prepared(), checkFailed);
     const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
     const remove = vi.fn().mockResolvedValue({
       data: null,
       error: { message: "storage unavailable" },
     });
-    const from = vi.fn();
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
     await expect(
       storeEveReplayArtifact({
         artifactKind: "replay",
-        auth,
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Failed replay artifact",
+        sessionClient: { rpc } as never,
         supabaseAdmin: {
-          from,
-          rpc,
           storage: { from: () => ({ upload, remove }) },
         } as unknown as AdminSupabaseClient,
       }),
     ).rejects.toThrow("eve_replay_artifact_storage_cleanup_failed");
 
-    expect(remove).toHaveBeenCalledOnce();
-    expect(from).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith([PENDING_PATH]);
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
 
-  it("removes pending metadata only after failed completion cleanup succeeds", async () => {
-    const rpc = vi
-      .fn()
-      .mockResolvedValueOnce({
-        data: "2027-01-01T00:00:00.000Z",
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: null,
-        error: { message: "violates check constraint" },
-      });
+  it("abandons pending metadata through the caller's own command only after failed completion cleanup succeeds", async () => {
+    const rpc = callerRpc(prepared(), checkFailed, abandoned);
     const upload = vi.fn().mockResolvedValue({ data: {}, error: null });
     const remove = vi.fn().mockResolvedValue({ data: [], error: null });
-    const eq = vi.fn();
-    const pendingDelete = { delete: vi.fn(), eq };
-    pendingDelete.delete.mockReturnValue(pendingDelete);
-    eq.mockReturnValueOnce(pendingDelete);
-    eq.mockReturnValueOnce(pendingDelete);
-    eq.mockReturnValueOnce(pendingDelete);
-    eq.mockResolvedValueOnce({ data: null, error: null });
-    const from = vi.fn(() => pendingDelete);
     const { storeEveReplayArtifact } =
       await import("../../../../packages/api/src/eve/retention/control");
 
     await expect(
       storeEveReplayArtifact({
         artifactKind: "replay",
-        auth,
         content: JSON.stringify({ status: "failed" }),
         redactedSummary: "Failed replay artifact",
+        sessionClient: { rpc } as never,
         supabaseAdmin: {
-          from,
-          rpc,
           storage: { from: () => ({ upload, remove }) },
         } as unknown as AdminSupabaseClient,
       }),
     ).rejects.toMatchObject({ status: 400 });
 
-    expect(remove).toHaveBeenCalledOnce();
-    expect(from).toHaveBeenCalledWith("eve_replay_artifacts");
-    expect(pendingDelete.delete).toHaveBeenCalledOnce();
-    expect(eq).toHaveBeenNthCalledWith(4, "status", "upload_pending");
+    expect(remove).toHaveBeenCalledWith([PENDING_PATH]);
+    expect(rpc).toHaveBeenCalledTimes(3);
+    expect(rpc).toHaveBeenNthCalledWith(3, "abandon_eve_replay_artifact", {
+      p_artifact_id: ARTIFACT,
+    });
+  });
+
+  it("sets and clears a hold through the caller's own commands, naming the hold and no organization or actor", async () => {
+    const HOLD = "00000000-0000-4000-8000-0000000000b1";
+    const RUN = "00000000-0000-4000-8000-0000000000c1";
+    const rpc = callerRpc(
+      { data: { holdId: HOLD }, error: null },
+      { data: { holdId: HOLD, cleared: true }, error: null },
+    );
+    const { clearEveRetentionHold, setEveRetentionHold } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      setEveRetentionHold({
+        holdType: "legal",
+        reason: "Kept for review",
+        scopeType: "run_summary",
+        sessionClient: { rpc } as never,
+        targetId: RUN,
+      }),
+    ).resolves.toBe(HOLD);
+    await clearEveRetentionHold({
+      holdId: HOLD,
+      reason: "Review finished",
+      sessionClient: { rpc } as never,
+    });
+    expect(rpc.mock.calls).toEqual([
+      [
+        "set_eve_retention_hold",
+        {
+          p_hold_type: "legal",
+          p_scope_type: "run_summary",
+          p_target_id: RUN,
+          p_reason: "Kept for review",
+        },
+      ],
+      [
+        "clear_eve_retention_hold",
+        { p_hold_id: HOLD, p_reason: "Review finished" },
+      ],
+    ]);
+  });
+
+  it.each([
+    ["an expired staff session", 401, "42501", "SESSION_EXPIRED"],
+    ["a missing fresh proof", 403, "42501", "FRESH_PROOF_REQUIRED"],
+    ["a missing capability", 403, "42501", undefined],
+    ["a request with no organization", 403, "22004", undefined],
+  ])(
+    "a hold command refused for %s answers %i and writes nothing more",
+    async (_name, status, code, hint) => {
+      const rpc = callerRpc({
+        data: null,
+        error: { code, hint, message: "refused" },
+      });
+      const { setEveRetentionHold } =
+        await import("../../../../packages/api/src/eve/retention/control");
+
+      const refusal = await setEveRetentionHold({
+        holdType: "legal",
+        reason: "Kept",
+        scopeType: "category",
+        sessionClient: { rpc } as never,
+        targetId: "audit_record",
+      }).catch((error: unknown) => error);
+      expect(refusal).toMatchObject({ status });
+      if (hint) expect(refusal).toMatchObject({ code: hint });
+      if (hint === "FRESH_PROOF_REQUIRED")
+        expect(refusal).toMatchObject({
+          headers: expect.objectContaining({
+            "x-asym-fresh-proof": "required",
+          }),
+        });
+      expect(rpc).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["missing_eve_retention_hold", 404, "P0002"],
+    ["duplicate key value violates unique constraint", 409, "23505"],
+    ["invalid_eve_retention_scope", 400, "22023"],
+  ])("a hold command answered %s answers %i", async (message, status, code) => {
+    const rpc = callerRpc({ data: null, error: { code, message } });
+    const { clearEveRetentionHold } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      clearEveRetentionHold({
+        holdId: "00000000-0000-4000-8000-0000000000b1",
+        reason: "Done",
+        sessionClient: { rpc } as never,
+      }),
+    ).rejects.toMatchObject({ status });
+  });
+
+  const ROUTE_BOUNDARIES = [
+    "@asym/auth/context",
+    "@asym/database/supabase/admin",
+    "@asym/database/supabase/server",
+    "@asym/lib/audit/logger",
+  ] as const;
+
+  async function retentionRoute(input: {
+    auth: () => AuthenticatedContext;
+    serviceKey: unknown;
+    sessionClient: unknown;
+  }) {
+    vi.resetModules();
+    const createClient = vi.fn(
+      async (..._args: unknown[]) => input.sessionClient,
+    );
+    vi.doMock("@asym/auth/context", async () => {
+      const actual =
+        await vi.importActual<typeof import("@asym/auth/context")>(
+          "@asym/auth/context",
+        );
+      return {
+        ...actual,
+        getAuthContext: vi.fn(async () => input.auth()),
+      } satisfies typeof actual;
+    });
+    vi.doMock("@asym/database/supabase/admin", async () => {
+      const actual = await vi.importActual<
+        typeof import("@asym/database/supabase/admin")
+      >("@asym/database/supabase/admin");
+      return {
+        ...actual,
+        getAdminClient: () => ({
+          client: input.serviceKey as AdminSupabaseClient,
+          error: null,
+        }),
+      } satisfies typeof actual;
+    });
+    vi.doMock("@asym/database/supabase/server", async () => {
+      const actual = await vi.importActual<
+        typeof import("@asym/database/supabase/server")
+      >("@asym/database/supabase/server");
+      return {
+        ...actual,
+        createClient: createClient as unknown as typeof actual.createClient,
+      } satisfies typeof actual;
+    });
+    vi.doMock("@asym/lib/audit/logger", async () => {
+      const actual = await vi.importActual<
+        typeof import("@asym/lib/audit/logger")
+      >("@asym/lib/audit/logger");
+      return {
+        ...actual,
+        createAuditLogger: vi.fn(
+          () => ({}) as ReturnType<typeof actual.createAuditLogger>,
+        ),
+      } satisfies typeof actual;
+    });
+    const { POST } =
+      await import("../../../../packages/api/src/eve/retention/route");
+    return { POST, createClient };
+  }
+
+  function unmockRetentionRoute() {
+    for (const specifier of ROUTE_BOUNDARIES) vi.doUnmock(specifier);
+    vi.resetModules();
+  }
+
+  function retentionRequest(body: unknown, session: boolean) {
+    return new Request("http://localhost/api/admin/eve/retention", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(session ? { cookie: "sb-127-auth-token=session" } : {}),
+      },
+      body: JSON.stringify(body),
+    }) as never;
+  }
+
+  const administrator = {
+    ...auth,
+    memberships: [
+      {
+        tenantId: auth.tenantId,
+        role: "staff",
+        staffRole: "development",
+        isActive: true,
+        isTenantAdmin: true,
+      },
+    ],
+    assignment: { tenantId: auth.tenantId, assignmentId: "asg-1" },
+  } as unknown as AuthenticatedContext;
+
+  const untouchableServiceKey = new Proxy(
+    {},
+    {
+      get: (_target, key) => {
+        throw new Error(`service-key client used: ${String(key)}`);
+      },
+    },
+  );
+
+  it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session or no assignment before any command", async () => {
+    let current: AuthenticatedContext = administrator;
+    const sessionClient = {
+      rpc: vi.fn(async () => ({ data: { holdId: "hold-1" }, error: null })),
+    };
+    try {
+      const { POST, createClient } = await retentionRoute({
+        auth: () => current,
+        serviceKey: untouchableServiceKey,
+        sessionClient,
+      });
+      const send = (session: boolean) =>
+        POST(
+          retentionRequest(
+            {
+              action: "set_hold",
+              holdType: "legal",
+              scopeType: "category",
+              targetId: "audit_record",
+              reason: "Kept for review",
+            },
+            session,
+          ),
+        );
+
+      const noSession = await send(false);
+      expect(noSession.status).toBe(401);
+      expect(await noSession.json()).toMatchObject({
+        code: "SESSION_REQUIRED",
+      });
+
+      current = {
+        ...administrator,
+        assignment: null,
+      } as unknown as AuthenticatedContext;
+      expect((await send(true)).status).toBe(403);
+      expect(createClient).not.toHaveBeenCalled();
+      expect(sessionClient.rpc).not.toHaveBeenCalled();
+
+      current = administrator;
+      const held = await send(true);
+      expect(held.status).toBe(200);
+      expect(await held.json()).toMatchObject({ result: { holdId: "hold-1" } });
+      expect(createClient).toHaveBeenCalledOnce();
+      expect(createClient.mock.calls[0]?.[0]).toEqual({
+        tenantId: auth.tenantId,
+        assignmentId: "asg-1",
+      });
+      expect(sessionClient.rpc).toHaveBeenCalledExactlyOnceWith(
+        "set_eve_retention_hold",
+        {
+          p_hold_type: "legal",
+          p_scope_type: "category",
+          p_target_id: "audit_record",
+          p_reason: "Kept for review",
+        },
+      );
+    } finally {
+      unmockRetentionRoute();
+    }
   });
 
   const T = auth.tenantId;
@@ -871,69 +1175,59 @@ describe("Eve retention controls", () => {
   });
 
   it("item 2: the route answers a run with a failed step as an error the operator sees, with the result", async () => {
-    vi.resetModules();
-    vi.doMock("../../../../packages/api/src/shared/with-operation", () => ({
-      withPlatformOperation:
-        (handler: (context: Record<string, unknown>) => Promise<Response>) =>
-        (request: Request) =>
-          handler({
-            auth: superAdminAuth,
-            request,
-            requestId: "req-1",
-            supabaseAdmin: {},
-            isPlatformOperator: async () => true,
-          }),
-    }));
-    vi.doMock("../../../../packages/api/src/eve/retention/control", () => ({
-      clearEveRetentionHold: vi.fn(),
-      createEveReplayDownload: vi.fn(),
-      setEveRetentionHold: vi.fn(),
-      storeEveReplayArtifact: vi.fn(),
-      runEveRetentionExpiry: vi.fn(async () => ({
-        claimedArtifacts: 0,
-        expiredArtifacts: 0,
-        releasedArtifacts: 0,
-        artifacts: { listed: 0, skipped: 0, failed: 0, remaining: false },
-        records: {
-          listed: 0,
-          expired: 0,
-          referenced: 0,
-          skipped: 0,
-          failed: 0,
-          remaining: false,
-        },
-        unowned: { auditEvents: 0, runSummaries: 0, referenced: 0 },
-        notificationRecords: null,
-        launchManifests: 4,
-        failedSteps: ["notification_records"],
-      })),
-    }));
+    const operator = {
+      ...administrator,
+      role: "super_admin",
+    } as unknown as AuthenticatedContext;
+    const sessionClient = {
+      rpc: vi.fn(async (name: string) =>
+        name === "platform_operator_session"
+          ? { data: { operator_id: operator.userId }, error: null }
+          : { data: null, error: { message: `unexpected ${name}` } },
+      ),
+    };
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_notification_records: () => [{ id: "n1", tenant_id: T }],
+      expire_eve_notification_record: () =>
+        Object.assign(
+          new Error(
+            "permission denied for function expire_eve_notification_record",
+          ),
+          { code: "42501" },
+        ),
+    });
     try {
-      const { POST } =
-        await import("../../../../packages/api/src/eve/retention/route");
+      const { POST } = await retentionRoute({
+        auth: () => operator,
+        serviceKey: {
+          rpc,
+          storage: {
+            from: () => ({ remove: async () => ({ data: [], error: null }) }),
+          },
+        },
+        sessionClient,
+      });
 
       const response = await POST(
-        new Request("https://admin.example.test/api/admin/eve/retention", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "run_expiry", limit: 100 }),
-        }) as never,
+        retentionRequest({ action: "run_expiry", limit: 100 }, true),
       );
 
+      expect(sessionClient.rpc).toHaveBeenCalledExactlyOnceWith(
+        "platform_operator_session",
+      );
       expect(response.status).toBe(500);
       const body = (await response.json()) as Record<string, unknown>;
       expect(body).toMatchObject({
         error: expect.stringContaining("notification"),
         result: { launchManifests: 4, failedSteps: ["notification_records"] },
-        requestId: "req-1",
+        requestId: expect.any(String),
       });
       expect(
         eveRetentionIncompleteRunAnswerSchema.safeParse(body).success,
       ).toBe(true);
     } finally {
-      vi.doUnmock("../../../../packages/api/src/shared/with-operation");
-      vi.doUnmock("../../../../packages/api/src/eve/retention/control");
-      vi.resetModules();
+      unmockRetentionRoute();
     }
   });
 

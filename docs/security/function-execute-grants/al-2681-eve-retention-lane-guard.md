@@ -80,6 +80,9 @@ privileges it already held, the wrappers and lists read: on
 `retention_category` and `expires_at`; on `public.eve_replay_artifacts`, `id`,
 `tenant_id`, `category`, `status`, `expires_at` and `deletion_started_at`; on
 `public.eve_retention_holds`, `tenant_id`, `status`, `scope_type` and
-`target_id`; on `public.eve_engineering_findings`, `id` and `tenant_id`.
+`target_id`; on `public.eve_engineering_findings`, `id` and `tenant_id`;
+and, for `public.expired_eve_retention_records`, `audit_id` on
+`public.eve_launch_manifests` and `public.eve_launch_reviews`, and
+`activation_audit_id` and `close_audit_id` on `public.eve_launch_records`.
 `tenant_guard` gains the column grants and the `tenant_guard_isolation`
 policies listed in `docs/security/tenant-guard.md`.
