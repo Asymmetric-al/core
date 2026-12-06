@@ -28,7 +28,7 @@ const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 stored receipt");
 type Row = Record<string, unknown>;
 
 function fakeClient(input: {
-  printedWorker?: string;
+  printedWorker?: string | null;
   tables: Record<string, Row[]>;
   objects?: Record<string, Uint8Array>;
 }) {
@@ -54,13 +54,20 @@ function fakeClient(input: {
         return {
           info: async () => ({
             data: {
-              metadata: input.printedWorker
-                ? {
-                    receiptProjection: createHash("sha256")
-                      .update(JSON.stringify([[1, input.printedWorker]]))
-                      .digest("hex"),
-                  }
-                : {},
+              metadata:
+                input.printedWorker !== undefined
+                  ? {
+                      receiptProjection: createHash("sha256")
+                        .update(
+                          JSON.stringify(
+                            input.printedWorker === null
+                              ? []
+                              : [[1, input.printedWorker]],
+                          ),
+                        )
+                        .digest("hex"),
+                    }
+                  : {},
             },
             error: null,
           }),
@@ -226,6 +233,40 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       "contributions.manage_receipts",
     );
   });
+
+  it.each([
+    ["fund_id", "720b11ba-4287-cd78-10b8-4470f0de5ef4", 200],
+    ["missionary_id", "21000000-0000-0000-0000-000000000001", 200],
+    ["fund_id", "malformed-fund", 409],
+    ["missionary_id", "malformed-worker", 409],
+  ] as const)(
+    "checks the stored PDF for %s %s and returns %i",
+    async (field, id, status) => {
+      const { GET_RECEIPT_FILE_PDF } = await routes();
+      const tables: Record<string, Row[]> = baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+      ]);
+      tables.gift_receipt_facts![0]!.lines_snapshot = [
+        { line_number: 1, [field]: id },
+      ];
+      tables.funds = [{ tenant_id: TENANT_A, id, missionary_id: null }];
+      tables.missionaries = [
+        { tenant_id: TENANT_A, id, party_id: null, worker_public_name: null },
+      ];
+      const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+      const client = fakeClient({
+        tables,
+        objects: { [key]: PDF_BYTES },
+        printedWorker: field === "fund_id" ? null : "Project",
+      });
+      const response = await call(GET_RECEIPT_FILE_PDF, {
+        client,
+        contributionId: DONATION,
+      });
+      expect(response.status).toBe(status);
+      expect(client.downloads).toEqual(status === 200 ? [key] : []);
+    },
+  );
 
   it("withholds an older worker-fund PDF when its rendered name cannot be proved safe", async () => {
     const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
