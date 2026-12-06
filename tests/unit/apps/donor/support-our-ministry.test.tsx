@@ -9,8 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   funds: [] as unknown[],
   hosts: [] as string[],
-  accepted: null as Set<string> | null,
-  asked: [] as unknown[][],
 }));
 
 vi.mock("next/link", () => ({
@@ -30,20 +28,10 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@asym/api/donate/public-organization-funds", () => ({
-  listPublicOrganizationFundsForHost: async (host: string) => {
+vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
+  givableOrganizationFunds: async (host: string) => {
     state.hosts.push(host);
     return state.funds;
-  },
-}));
-
-vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
-  acceptedGivingTargets: async (
-    host: string,
-    targets: Array<{ fund_id: string }>,
-  ) => {
-    state.asked.push([host, targets]);
-    return state.accepted ?? new Set(targets.map((target) => target.fund_id));
   },
 }));
 
@@ -57,8 +45,6 @@ const BUILDING = "aaaaaaaa-0000-4000-8000-000000000002";
 beforeEach(() => {
   state.funds = [];
   state.hosts = [];
-  state.accepted = null;
-  state.asked = [];
 });
 
 afterEach(() => {
@@ -71,7 +57,7 @@ async function renderSection(host = HOST) {
   return render(<>{node}</>);
 }
 
-describe("AL-2681 PR 2: Support our ministry lists the organization's own listed funds (D-18, AL-2680 WP7 4e: on the home page, given the admitted name, each offered only where checkout takes the gift)", () => {
+describe("AL-2681 PR 2: Support our ministry lists the organization's own listed funds (D-18, AL-2680 WP7 4e: on the home page, given the admitted name, each offered only where checkout takes the gift; D-18, AL-2680 fix round: through givableOrganizationFunds, which reads no list with giving closed, asks about twelve funds at most and bounds every read by the public read deadline, as tests/unit/packages/api/donate/giving-accepted.test.ts holds; the anchor is the page's)", () => {
   it("shows each fund the host's reader returns, in its order, with its name, its public note and a link to give to it by id", async () => {
     state.funds = [
       {
@@ -89,7 +75,7 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     const section = screen.getByRole("region", {
       name: "Support our ministry",
     });
-    expect(section.id).toBe("support-our-ministry");
+    expect(section.id).toBe("");
     const list = within(section).getByRole("list");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -117,34 +103,14 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
   });
 
-  it("asks checkout's own rule about every fund at once, for the admitted name", async () => {
-    state.funds = [
-      { id: GENERAL, name: "General Fund", publicNote: null },
-      { id: BUILDING, name: "Building Fund", publicNote: null },
-    ];
+  it("asks once, for the admitted name, which funds checkout takes a gift to now, and draws exactly those", async () => {
+    state.funds = [{ id: BUILDING, name: "Building Fund", publicNote: null }];
     await renderSection();
-    expect(state.asked).toEqual([
-      [HOST, [{ fund_id: GENERAL }, { fund_id: BUILDING }]],
-    ]);
-  });
-
-  it("leaves out a fund checkout would not take a gift to now", async () => {
-    state.funds = [
-      { id: GENERAL, name: "General Fund", publicNote: null },
-      { id: BUILDING, name: "Building Fund", publicNote: null },
-    ];
-    state.accepted = new Set([BUILDING]);
-    await renderSection();
+    expect(state.hosts).toEqual([HOST]);
     expect(screen.queryByText("General Fund")).toBeNull();
     expect(
       screen.getByRole("link", { name: "Give to Building Fund" }),
     ).toBeTruthy();
-  });
-
-  it("is left out when checkout would take a gift to none of them: guest giving closed, or no payment account", async () => {
-    state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
-    state.accepted = new Set();
-    expect(await SupportOurMinistry({ host: HOST })).toBeNull();
   });
 
   it("renders only the safe fields: a description or any other field on a row never reaches the page", async () => {
@@ -166,12 +132,11 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     expect(text).not.toContain("purpose_restricted");
   });
 
-  it("is left out, asking checkout nothing, when the reader returns no fund: every fund hidden or closed, a host of no organization, or a failed read", async () => {
+  it("is left out when no fund can be given to now: guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read", async () => {
     state.funds = [];
 
     expect(await SupportOurMinistry({ host: HOST })).toBeNull();
     expect(state.hosts).toEqual([HOST]);
-    expect(state.asked).toEqual([]);
   });
 
   it("is left out without asking for funds when there is no host", async () => {

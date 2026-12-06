@@ -1,10 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createGivingConfigHandler,
   type GivingConfigDeps,
+  type GivingConfigRpc,
 } from "../../../../../packages/api/src/donate/guest/config-handler";
-import { acceptedGivingTargets } from "../../../../../packages/api/src/donate/guest/giving-accepted";
+import {
+  acceptedGivingTargets,
+  givableOrganizationFunds,
+} from "../../../../../packages/api/src/donate/guest/giving-accepted";
+
+import type { PublicOrganizationFundsRpc } from "../../../../../packages/api/src/donate/public-organization-funds";
 
 const HOST = "give.example.test";
 const FUND_A = "11111111-1111-4111-8111-111111111111";
@@ -12,17 +19,22 @@ const FUND_B = "22222222-2222-4222-8222-222222222222";
 const WORKER = "33333333-3333-4333-8333-333333333333";
 const ROW = { connected_account_id: "acct_alpha1", way_back_host: null };
 
-type Args = { p_targets: Array<Record<string, string>> };
+type Args = Parameters<GivingConfigRpc>[1];
+type Answer = Awaited<ReturnType<GivingConfigRpc>>;
+
+const fundId = (index: number) =>
+  `44444444-4444-4444-8444-${String(index).padStart(12, "0")}`;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function deps(
-  answer: (args: Args) => { data: unknown; error: unknown } = () => ({
-    data: [ROW],
-    error: null,
-  }),
+  answer: (args: Args) => Answer = () => ({ data: [ROW], error: null }),
   over: Partial<GivingConfigDeps> = {},
 ) {
-  const rpc = vi.fn(async (_fn: string, args: Args) => answer(args));
-  const built = vi.fn(() => rpc as never);
+  const rpc = vi.fn<GivingConfigRpc>(async (_fn, args) => answer(args));
+  const built = vi.fn<GivingConfigDeps["rpc"]>(() => rpc);
   return {
     rpc,
     built,
@@ -42,12 +54,16 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
       acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps),
     ).resolves.toEqual(new Set([FUND_A]));
     expect(s.rpc).toHaveBeenCalledTimes(1);
-    expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
-      p_host: HOST,
-      p_targets: [{ fund_id: FUND_A }],
-      p_surface: "website",
-      p_source_site: null,
-    });
+    expect(s.rpc).toHaveBeenCalledWith(
+      "checkout_giving_config",
+      {
+        p_host: HOST,
+        p_targets: [{ fund_id: FUND_A }],
+        p_surface: "website",
+        p_source_site: null,
+      },
+      expect.any(AbortSignal),
+    );
   });
 
   it("answers a worker by the worker ID", async () => {
@@ -89,6 +105,35 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
       [{ fund_id: FUND_A }],
       [{ fund_id: FUND_B }],
     ]);
+  });
+
+  it("asks about twelve targets at most, together and then alone, however many it is given, and offers Give to none past them", async () => {
+    const s = deps((args) => ({
+      data: args.p_targets.length === 1 ? [ROW] : [],
+      error: null,
+    }));
+    const targets = Array.from({ length: 30 }, (_, index) => ({
+      fund_id: fundId(index),
+    }));
+    const accepted = await acceptedGivingTargets(HOST, targets, s.deps);
+    expect([...accepted]).toEqual(targets.slice(0, 12).map((t) => t.fund_id));
+    expect(s.rpc).toHaveBeenCalledTimes(13);
+    expect(s.rpc.mock.calls[0]![1].p_targets).toHaveLength(12);
+  });
+
+  it("offers no Give when checkout's read does not answer within the public read deadline, and aborts it", async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const s = deps();
+    s.rpc.mockImplementation((_fn, _args, signal) => {
+      if (signal) signals.push(signal);
+      return new Promise<never>(() => undefined);
+    });
+    const outcome = acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps);
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
+    await expect(outcome).resolves.toEqual(new Set());
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
   });
 
   it.each<[string, ReturnType<typeof deps>]>([
@@ -168,5 +213,65 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
       );
       expect(accepted.has(FUND_A)).toBe(response.status === 200);
     }
+  });
+});
+
+describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of reads, each within the public read deadline", () => {
+  function funds(rows: unknown[] | (() => Promise<never>)) {
+    const rpc = vi.fn<PublicOrganizationFundsRpc>(async () =>
+      typeof rows === "function" ? rows() : { data: rows, error: null },
+    );
+    return { rpc, get: () => rpc };
+  }
+
+  const row = (index: number) => ({
+    id: fundId(index),
+    name: `Fund ${String(index).padStart(2, "0")}`,
+    public_note: null,
+  });
+
+  it("with guest giving closed, reads no fund list and asks checkout nothing", async () => {
+    const giving = deps(undefined, { enabled: () => false });
+    const list = funds([row(1)]);
+    await expect(
+      givableOrganizationFunds(HOST, { giving: giving.deps, funds: list.get }),
+    ).resolves.toEqual([]);
+    expect(list.rpc).not.toHaveBeenCalled();
+    expect(giving.rpc).not.toHaveBeenCalled();
+  });
+
+  it("shows the first twelve listed funds checkout takes, in the list's order, with fourteen reads at most however many funds there are", async () => {
+    const giving = deps((args) => ({
+      data:
+        args.p_targets.length === 1 && args.p_targets[0]!.fund_id !== fundId(3)
+          ? [ROW]
+          : [],
+      error: null,
+    }));
+    const list = funds(Array.from({ length: 40 }, (_, index) => row(index)));
+    const shown = await givableOrganizationFunds(HOST, {
+      giving: giving.deps,
+      funds: list.get,
+    });
+    expect(shown.map((fund) => fund.id)).toEqual(
+      Array.from({ length: 12 }, (_, index) => fundId(index)).filter(
+        (id) => id !== fundId(3),
+      ),
+    );
+    expect(list.rpc).toHaveBeenCalledTimes(1);
+    expect(list.rpc.mock.calls.length + giving.rpc.mock.calls.length).toBe(14);
+  });
+
+  it("shows nothing, and asks checkout nothing, when the fund list does not answer within the public read deadline", async () => {
+    vi.useFakeTimers();
+    const giving = deps();
+    const list = funds(() => new Promise<never>(() => undefined));
+    const outcome = givableOrganizationFunds(HOST, {
+      giving: giving.deps,
+      funds: list.get,
+    });
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
+    await expect(outcome).resolves.toEqual([]);
+    expect(giving.rpc).not.toHaveBeenCalled();
   });
 });
