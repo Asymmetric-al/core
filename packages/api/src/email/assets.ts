@@ -14,16 +14,21 @@ import {
   toErrorResponse,
 } from "../shared/http-errors";
 import {
+  extensionForImageType,
   IMAGE_TOO_LARGE,
+  isProfileImageType,
+  matchesImageSignature,
   MAX_PROFILE_IMAGE_BYTES,
   readForm,
+  type ProfileImageType,
 } from "../upload/image";
-const ALLOWED_IMAGE_TYPES = new Set([
+
+const ALLOWED_IMAGE_TYPES: readonly ProfileImageType[] = [
   "image/png",
   "image/jpeg",
   "image/webp",
   "image/gif",
-]);
+];
 const SUPABASE_EMAIL_ASSETS_BUCKET = "email-assets";
 
 async function requireAdminContext(
@@ -34,47 +39,67 @@ async function requireAdminContext(
   return auth as AuthenticatedContext;
 }
 
-function getExtension(file: File): string {
-  const explicit = file.name.split(".").pop()?.toLowerCase();
-  if (explicit && /^[a-z0-9]{2,5}$/.test(explicit)) {
-    return explicit === "jpeg" ? "jpg" : explicit;
-  }
+type VerifiedImageFile = {
+  file: File;
+  contentType: ProfileImageType;
+  extension: string;
+};
 
-  switch (file.type) {
-    case "image/png":
-      return "png";
-    case "image/jpeg":
-      return "jpg";
-    case "image/webp":
-      return "webp";
-    case "image/gif":
-      return "gif";
-    default:
-      return "bin";
+function detectImageType(bytes: Uint8Array): ProfileImageType | null {
+  for (const candidate of ALLOWED_IMAGE_TYPES) {
+    if (matchesImageSignature(bytes, candidate)) {
+      return candidate;
+    }
   }
+  return null;
 }
 
-function validateImageFile(value: FormDataEntryValue | null): File {
+function explicitExtensionOf(filename: string): string | null {
+  const dot = filename.lastIndexOf(".");
+  if (dot <= 0 || dot === filename.length - 1) return null;
+  const raw = filename.slice(dot + 1).toLowerCase();
+  return raw === "jpeg" ? "jpg" : raw;
+}
+
+async function validateImageFile(
+  value: FormDataEntryValue | null,
+): Promise<VerifiedImageFile> {
   if (!(value instanceof File)) {
     throw new ApiHttpError(400, "Image file is required.");
   }
-  if (!ALLOWED_IMAGE_TYPES.has(value.type)) {
+  if (!isProfileImageType(value.type)) {
     throw new ApiHttpError(415, "Unsupported image type.");
   }
   if (value.size > MAX_PROFILE_IMAGE_BYTES) {
     throw new ApiHttpError(413, IMAGE_TOO_LARGE);
   }
-  return value;
+  const head = new Uint8Array(await value.slice(0, 12).arrayBuffer());
+  const detectedType = detectImageType(head);
+  if (!detectedType || detectedType !== value.type) {
+    throw new ApiHttpError(415, "Image content does not match its type.");
+  }
+  const extension = extensionForImageType(detectedType);
+  const explicitExtension = explicitExtensionOf(value.name);
+  if (explicitExtension !== null && explicitExtension !== extension) {
+    throw new ApiHttpError(
+      415,
+      "Image filename extension does not match its content.",
+    );
+  }
+  return {
+    file: value,
+    contentType: detectedType,
+    extension,
+  };
 }
 
 function getTenantAssetPath(input: {
   tenantId: string;
   templateId: string | null;
-  file: File;
+  extension: string;
 }): string {
   const templateSegment = input.templateId || "draft";
-  const extension = getExtension(input.file);
-  return `email-assets/${input.tenantId}/${templateSegment}/${crypto.randomUUID()}.${extension}`;
+  return `email-assets/${input.tenantId}/${templateSegment}/${crypto.randomUUID()}.${input.extension}`;
 }
 
 function isCloudinaryEnabled() {
@@ -143,7 +168,7 @@ async function uploadToCloudinary(input: {
 async function uploadToSupabaseStorage(input: {
   ctx: AuthenticatedContext;
   templateId: string | null;
-  file: File;
+  verified: VerifiedImageFile;
 }) {
   const { client, error } = getAdminClient();
   if (!client) {
@@ -153,12 +178,12 @@ async function uploadToSupabaseStorage(input: {
   const path = getTenantAssetPath({
     tenantId: input.ctx.tenantId,
     templateId: input.templateId,
-    file: input.file,
+    extension: input.verified.extension,
   });
   const { error: uploadError } = await client.storage
     .from(SUPABASE_EMAIL_ASSETS_BUCKET)
-    .upload(path, input.file, {
-      contentType: input.file.type,
+    .upload(path, input.verified.file, {
+      contentType: input.verified.contentType,
       upsert: false,
     });
 
@@ -181,15 +206,15 @@ export async function POST(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
     const formData = await readForm(request);
-    const file = validateImageFile(formData.get("file"));
+    const verified = await validateImageFile(formData.get("file"));
     const templateIdValue = formData.get("templateId");
     const templateId =
       typeof templateIdValue === "string" && templateIdValue.trim()
         ? templateIdValue.trim()
         : null;
     const uploaded = isCloudinaryEnabled()
-      ? await uploadToCloudinary({ ctx, templateId, file })
-      : await uploadToSupabaseStorage({ ctx, templateId, file });
+      ? await uploadToCloudinary({ ctx, templateId, file: verified.file })
+      : await uploadToSupabaseStorage({ ctx, templateId, verified });
 
     return NextResponse.json(
       {
@@ -197,8 +222,8 @@ export async function POST(request: NextRequest) {
         url: uploaded.url,
         asset: {
           ...uploaded,
-          contentType: file.type,
-          size: file.size,
+          contentType: verified.contentType,
+          size: verified.file.size,
         },
       },
       { status: 201 },

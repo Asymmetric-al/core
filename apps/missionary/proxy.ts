@@ -6,6 +6,7 @@ import {
   frontRefusal,
   MISSIONARY_EXEMPT_PATHS,
   rebaseLocation,
+  refuseServiceWorker,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
@@ -50,6 +51,8 @@ const authProxy = createAuthMiddleware({
 });
 
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&

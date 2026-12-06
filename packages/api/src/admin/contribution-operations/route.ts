@@ -474,9 +474,10 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
 
       return new NextResponse(Buffer.from(rendered.pdf), {
         headers: {
-          "cache-control": "no-store",
+          "cache-control": "private, no-store",
           "content-disposition": `attachment; filename="${safeFilename}"`,
           "content-type": rendered.contentType,
+          "x-content-type-options": "nosniff",
         },
       });
     } catch (error) {

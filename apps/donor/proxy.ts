@@ -6,6 +6,7 @@ import {
 import {
   frontNotFound,
   routeToDashboard,
+  refuseServiceWorker,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import {
@@ -180,6 +181,8 @@ function applicationNotFound(
 }
 
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
   }

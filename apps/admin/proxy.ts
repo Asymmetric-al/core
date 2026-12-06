@@ -9,6 +9,7 @@ import {
   rebaseLocation,
   STAFF_EXEMPT_PATHS,
   STAFF_READ_ONLY_EXEMPT_PREFIXES,
+  refuseServiceWorker,
   withoutFrontHeaders,
 } from "@asym/auth/front";
 import { answerAdmittedRedirect } from "@asym/auth/legacy-redirects";
@@ -69,6 +70,8 @@ const authProxy = createAuthMiddleware({
 });
 
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) return frontNotFound();
   if (
     isOrganizationNameRequest(request, process.env) &&

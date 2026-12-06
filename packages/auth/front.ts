@@ -419,6 +419,17 @@ export function frontRefusal(): NextResponse {
   });
 }
 
+export function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export async function admitExemptRequest(
   request: NextRequest,
   pathname: string,

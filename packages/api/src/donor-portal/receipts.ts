@@ -74,8 +74,10 @@ export async function GET(
       }),
       {
         headers: {
+          "cache-control": "private, no-store",
           "content-disposition": `attachment; filename="donation-receipt-${donation.id}.txt"`,
           "content-type": "text/plain; charset=utf-8",
+          "x-content-type-options": "nosniff",
         },
       },
     );

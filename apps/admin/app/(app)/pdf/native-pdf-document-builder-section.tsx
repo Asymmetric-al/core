@@ -84,7 +84,7 @@ export function NativePdfDocumentBuilderSection({
             title="Native PDF authoring preview"
             // The print document is static markup plus inline CSS (no
             // scripts), so the same sandbox as the email preview applies.
-            sandbox="allow-same-origin"
+            sandbox=""
             srcDoc={preview.html}
             className="min-h-0 w-full flex-1 bg-card"
           />

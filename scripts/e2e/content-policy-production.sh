@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -27,22 +27,33 @@ cleanup() {
 trap cleanup EXIT
 
 wait_for() {
+  local url="$1"
+  local pid="${2:-}"
   for _ in $(seq 1 300); do
-    curl -s -o /dev/null --max-time 30 "$1" && return 0
+    if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+      echo "Process ${pid} exited before answering at ${url}" >&2
+      return 1
+    fi
+    if curl -s -o /dev/null --max-time 30 "$url"; then
+      return 0
+    fi
     sleep 1
   done
-  echo "Nothing answered at $1" >&2
+  echo "Nothing answered at $url" >&2
   return 1
 }
 
 SUPABASE_STUB_PORT="$stub_port"   SUPABASE_STUB_AVATAR_URL="http://127.0.0.1:${stub_port}/storage/v1/object/public/profiles/avatars/content-policy-proof.png"   setsid node tests/e2e/fixtures/supabase-stub.mjs &
-pids+=("$!")
-wait_for "http://127.0.0.1:${stub_port}/" || exit 1
+supabase_stub_pid="$!"
+pids+=("$supabase_stub_pid")
+wait_for "http://127.0.0.1:${stub_port}/" "$supabase_stub_pid"
 
 CONTENT_POLICY_ERROR_PORT="$error_port" setsid node tests/e2e/fixtures/error-ingest-stub.mjs &
-pids+=("$!")
-wait_for "http://127.0.0.1:${error_port}/received" || exit 1
+error_stub_pid="$!"
+pids+=("$error_stub_pid")
+wait_for "http://127.0.0.1:${error_port}/received" "$error_stub_pid"
 
+export CORE_SERVE_UNDER_PATHS=0
 export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:${stub_port}"
 export NEXT_PUBLIC_SUPABASE_ANON_KEY=stub-anon-key
 export E2E_SUPABASE_STUB_URL="http://127.0.0.1:${stub_port}"
@@ -72,23 +83,26 @@ for app in "${apps[@]}"; do
   esac
   echo "==> ${app}: production build against the Supabase stub"
   rm -rf "apps/${app}/.next" packages/eve-runtime/.eve
-  node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" build || {
+  if ! node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" build; then
     status=1
     continue
-  }
+  fi
   NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first" \
     setsid node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" start -- \
     --port "$port" --hostname localhost &
   server=$!
   pids+=("$server")
-  wait_for "http://localhost:${port}${ready}" || {
+  if ! wait_for "http://localhost:${port}${ready}" "$server"; then
+    kill -TERM -- "-$server" 2>/dev/null || true
     status=1
     continue
-  }
-  env "${base_var}=http://localhost:${port}" \
+  fi
+  if ! env "${base_var}=http://localhost:${port}" \
     node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test \
     -c "playwright.${app}.config.ts" tests/e2e/content-policy.spec.ts \
-    --project="${app}-boneyard" --retries=0 --workers=1 "$@" || status=1
+    --project="${app}-boneyard" --retries=0 --workers=1 "$@"; then
+    status=1
+  fi
   kill -TERM -- "-$server" 2>/dev/null || true
 done
 exit "$status"
