@@ -112,11 +112,11 @@ const S_PATHS: Record<string, string> = {
     "admin/contribution-operations/operations.ts",
   contribution_receipt_snapshots:
     "admin/contribution-operations/operations.ts admin/contribution-operations/receipt-pdf.ts",
-  email_events: "email/webhooks/resend.ts",
   email_inbound_messages:
     "workflows/adapters/inbound-routing.ts workflows/summaries.ts",
-  email_send_logs: "email/webhooks/resend.ts giving/receipts.ts",
-  email_suppressions: "email/consent.ts email/webhooks/resend.ts",
+  email_send_logs:
+    "admin/contributions/replay.ts admin/contribution-operations/correction-requests.ts",
+  email_suppressions: "email/consent.ts",
   email_template_system_bindings:
     "admin/contribution-operations/notifications/store.ts",
   email_template_versions: "email/template-store.ts",
@@ -175,7 +175,7 @@ export const D = words(`
   contribution_operation_prompt_settings
   contribution_operation_user_preferences crm_table_preference_audit_events
   currency_rate_snapshots donor_merge_audit
-  donor_merge_redirects email_suppression_groups eve_notification_attempts
+  donor_merge_redirects email_events email_suppression_groups eve_notification_attempts
   eve_policy_permission_grants eve_policy_tracer_artifacts
   mission_control_automation_previews mission_control_automation_rule_versions
   mission_control_automation_test_runs mission_control_task_comments

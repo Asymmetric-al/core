@@ -647,6 +647,14 @@ describe.skipIf(!ADMIN_URL)(
       const fresh = await issue(await staff());
       const pressed = await issue(await staff());
       const { link: landed, mine } = await redeemedAndSealed(who);
+      const opener = await staff();
+      const { link: opened, mine: openedMine } =
+        await redeemedAndSealed(opener);
+      await open(opened, openedMine, CORE, ["recovery"]);
+      expect(
+        await confirm(opened, openedMine, CORE, ["recovery", opener.user]),
+        "opened before the move",
+      ).toEqual({ status: "opened" });
       const refused = { status: "refused" };
       for (const link of [fresh, pressed])
         expect((await stored(link)).status, "live before the move").toBe(
@@ -671,7 +679,7 @@ describe.skipIf(!ADMIN_URL)(
         [moved],
       );
       try {
-        for (const link of [fresh, pressed, landed])
+        for (const link of [fresh, pressed, landed, opened])
           expect(await origin(link.selector), "no name answers it").toEqual([]);
         expect(await redeem(fresh, CORE, landing())).toEqual(refused);
         expect(await press(pressed, landing())).toEqual(refused);
@@ -686,14 +694,22 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           await consume(landed, mine, CORE, ["recovery", who.user]),
         ).toEqual(refused);
+        expect(
+          await consume(opened, openedMine, CORE, ["recovery", opener.user]),
+          "a landing opened before the move is not used during it",
+        ).toEqual(refused);
       } finally {
         await admin.query(
           "update private.core_surface_hosts set host = $1 where surface = 'staff'",
           [core.staff],
         );
       }
-      for (const link of [fresh, pressed, landed])
+      for (const link of [fresh, pressed, landed, opened])
         expect(await origin(link.selector)).toHaveLength(1);
+      expect(
+        await consume(opened, openedMine, CORE, ["recovery", opener.user]),
+        "the landing opened before the move is used once the name is back",
+      ).toEqual({ status: "landed" });
       expect(await read(landed, mine, CORE)).toMatchObject({
         status: "live",
         state: "redeemed",
