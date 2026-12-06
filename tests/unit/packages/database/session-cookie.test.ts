@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { createServerClient } from "@supabase/ssr";
@@ -47,6 +54,10 @@ import {
   createClient as createRequestClient,
   readSessionSignal,
 } from "../../../../packages/database/supabase/server";
+import {
+  collectBrowserClientViolationsFromSource,
+  collectTypeScriptFiles,
+} from "../../../../scripts/verify/data-boundary-check.mjs";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const PROJECT = "https://abcdefghijklmnopqrst.supabase.co";
@@ -592,18 +603,68 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     expect(missing).toEqual([]);
   });
 
-  it("no product module makes a browser database client (AL-2671 N6 part 3a)", () => {
-    const makers = sources.filter((file) => {
-      const text = readFileSync(path.join(ROOT, file), "utf8");
-      return (
-        /\bcreateBrowserClient\b/.test(text) ||
-        /["']@asym\/database\/supabase(?:\/client)?["']/.test(text) ||
-        (/^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/.test(
-          text,
-        ) &&
-          /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["']@supabase\//m.test(text))
-      );
-    });
-    expect(makers).toEqual([]);
+  it("no file under apps or packages makes a browser database client, in any form the data-boundary gate follows (the pin relies on the gate's file walk and its patterns for every form; AL-2671 N6 part 3a)", () => {
+    expect(browserClientMakers(ROOT)).toEqual([]);
+  });
+});
+
+function browserClientMakers(root: string): string[] {
+  return ["apps", "packages"]
+    .flatMap((directory) =>
+      existsSync(path.join(root, directory))
+        ? collectTypeScriptFiles(path.join(root, directory), root)
+        : [],
+    )
+    .map((file) => path.relative(root, file).split(path.sep).join("/"))
+    .filter(
+      (file) =>
+        collectBrowserClientViolationsFromSource(
+          file,
+          readFileSync(path.join(root, file), "utf8"),
+        ).length > 0,
+    )
+    .sort();
+}
+
+describe("the browser client pin reads every file the data-boundary gate reads (AL-2671 N6 part 3a, fix round)", () => {
+  const MAKER = 'export const client = createBrowserClient("url", "key");\n';
+  const repository = (
+    tracked: Record<string, string>,
+    untracked: Record<string, string> = {},
+  ) => {
+    const root = mkdtempSync(path.join(tmpdir(), "browser-client-pin-"));
+    const write = (files: Record<string, string>) => {
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      }
+    };
+    write(tracked);
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["add", "-A"], { cwd: root });
+    write(untracked);
+    return root;
+  };
+
+  it.each([".js", ".jsx", ".cts", ".cjs"])(
+    "finds a browser database client made in a %s product file",
+    (extension) => {
+      const file = `apps/admin/lib/maker${extension}`;
+      expect(browserClientMakers(repository({ [file]: MAKER }))).toEqual([
+        file,
+      ]);
+    },
+  );
+
+  it("finds one made in a product file under a directory named tests", () => {
+    const file = "apps/donor/app/tests/page.tsx";
+    expect(browserClientMakers(repository({ [file]: MAKER }))).toEqual([file]);
+  });
+
+  it("finds one made in a file not yet tracked", () => {
+    const file = "packages/lib/maker.ts";
+    expect(browserClientMakers(repository({}, { [file]: MAKER }))).toEqual([
+      file,
+    ]);
   });
 });

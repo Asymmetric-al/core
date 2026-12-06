@@ -20,14 +20,20 @@
 
 ## 3. The words
 
-- [x] 3.1 Update the three `platform-boundaries` requirements this change
-      names, with a new contract section for the first; the other two keep
+- [x] 3.1 Update the five `platform-boundaries` requirements this change
+      names, with a new contract section for the first; the other four keep
       their bodies inline.
 - [x] 3.2 Update every document that named the browser collections, hooks or
       client as an approved path: the root `AGENTS.md`,
-      `packages/database/AGENTS.md`, the data-access boundary guide, the client
-      usage matrix, the backend and frontend rulebooks, the TanStack guide and
-      inventory, and the Supabase auth skill with its mirrors.
+      `packages/database/AGENTS.md`, the three apps' `AGENTS.md`,
+      `packages/README.md`, `docs/README.md`, the architecture overview, the
+      data-access boundary guide, the client usage matrix, the backend and
+      frontend rulebooks, the TanStack guide and inventory, the environment
+      variable audit, the Supabase auth, App Router and app architecture
+      skills with their mirrors, the comments that named the browser client,
+      and the collection registry's kinds and notes. Each states the one rule
+      (page code reaches data only through its own app's API) and the one
+      exception (Storage on the project's own host, by path).
 
 ## 4. Verification
 

@@ -38,7 +38,7 @@ The DB, React and Query bindings resolve one physical 0.15.2 runtime without an 
 2. **TanStack Query — server and non-collection fetch state.**
    Fetching, retries, cache invalidation, and optimistic mutation flows for server read models and non-collection async state belong here. Query keys must be serializable and must include every table-state input that affects the response (pagination, sorting, filters) **plus** the `manual*` mode flags, so server-mode and client-mode results never collide in the cache.
 
-3. **TanStack DB — browser table state and local reactive working sets.**
+3. **TanStack DB — table rows from the app's own API, and local reactive working sets.**
    Browser-visible table rows reach the page through the app's own API, in route-backed collections and `@asym/database/hooks`. Collection joins, live queries, and optimistic staging also belong here when multiple surfaces share the same data. A single-screen dataset may stay on plain Query.
 
 4. **TanStack Table — view state.**

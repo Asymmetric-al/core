@@ -33,9 +33,16 @@ The requirements must say what is true after that change.
   Realtime Postgres Changes. A view that should follow other people's writes
   refetches through the app's own route. The publication exclusions are
   unchanged.
-- No other requirement changes. The collection registry requirement still
-  holds: the registry lists the route-backed, server-only and server-read
-  entries that remain.
+- **Server Read Helpers Do Not Weaken Command Boundaries:** `queryOnce` runs
+  only in the server helper `querySupabaseCollectionOnce`, named as the one
+  remaining caller of the Supabase TanStack DB adapter, kept until the pull
+  request that retires the adapter. No scenario starts from a browser
+  collection query any more.
+- **Collection Registry Documents Data Ownership And Exclusions:** the kinds
+  are the ones that exist (route-backed, derived, server read helper,
+  server-only, legacy temporary); no kind describes a browser that reads a
+  table, and the registry records that no entry syncs Realtime. In the
+  local-only scenario such a collection becomes route-backed or goes.
 
 ## Capabilities
 
@@ -45,7 +52,7 @@ None.
 
 ### Modified Capabilities
 
-- `platform-boundaries`: the three requirements above.
+- `platform-boundaries`: the five requirements above.
 
 ## Impact
 
@@ -56,7 +63,9 @@ None.
 - Words in the same pull request: the root `AGENTS.md` data ownership line,
   `packages/database/AGENTS.md`, the data-access boundary guide, the client
   usage matrix, the backend and frontend rulebooks, the TanStack integration
-  guide and inventory, and the Supabase auth skill.
+  guide and inventory, the three apps' `AGENTS.md`, the architecture overview,
+  the environment variable audit, and the Supabase auth, App Router and app
+  architecture skills.
 - No database, route, API or runtime behavior changes: nothing reached the
   deleted modules.
 

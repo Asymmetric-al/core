@@ -6451,8 +6451,8 @@
       "sourcePath": "SKILL.md",
       "rawSkillHash": "0e13161f7f5b43d6dcd3d0f991f2d854abe01779d97fe7b53dfd5b4cca07354b",
       "lockHash": "0e13161f7f5b43d6dcd3d0f991f2d854abe01779d97fe7b53dfd5b4cca07354b",
-      "entrypointHash": "b3b6924d79bf0b685c5d50525612885a17c8afb1f3f83a2a1792dfd144bc96bc",
-      "treeHash": "764549ae8ded5c8a12db82a63bb104b9fa19876d9aa077573d6f04f545d62ccd",
+      "entrypointHash": "feefb12d9c858064590bb66af5966a6b5bf7cd5a0cc55e58ccc0dbfbdabe8e86",
+      "treeHash": "9aa4d040584cc5393df0a91219d6b9812a4df1a894697d6b51d3ba28dce784bf",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6507,8 +6507,8 @@
       "sourcePath": "docs/ai/skills/nextjs-app-router/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "ce22119640d0ad1077ea7029fbd3a705e80841f08563954774a59e4e92f86302",
-      "treeHash": "063e20f8740540414b8a621e41d41f4eaa44b81555a2dc01d115ab0d442596e0",
+      "entrypointHash": "2e04cc49c061c72b88b72d04e288ebe87c58fd973e77ac0662d913219d06bc55",
+      "treeHash": "f16bebb1af934e85cf2dcb556489f520eb95e1e6fcf60ac761eeffe4f77d7802",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -6543,8 +6543,8 @@
       "sourcePath": "docs/ai/skills/nextjs-supabase-auth/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "b119e492733ce231dcad0d9454c68a3ce8daa7680163fc8a514b5c1fe4527a03",
-      "treeHash": "3a8eeb19dfd166c21e0ed4d84507f1c841198e24e109ca7d5ed8875020b7f321",
+      "entrypointHash": "6fb2783b8c81fab28a41994b7342bc558514c8b3214d0a37e435b4e7b5945945",
+      "treeHash": "2d62f2c8fd1823545cf642e3fc9154591c092e5e202d040293511d94f8e48837",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",

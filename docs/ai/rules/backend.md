@@ -85,8 +85,8 @@ Use this before changing server actions, route handlers, database access, or mig
 
 - [ ] Request-session server code uses `@asym/database/supabase/server`
 - [ ] New tenant data access from no-JWT or privileged server code goes through `withTenant` (`docs/security/tenant-guard.md`), not a new service-role admin-client site: those sites are frozen in `docs/security/service-role-client-allowlist.json` (`bun run verify:service-role-clients`), and adding one needs a security ruling. Existing allowlisted admin-client code (which bypasses RLS) authenticates and authorizes the caller first and scopes every query by tenant
-- [ ] Client table reads use `@asym/database/hooks` or approved collections
-- [ ] Browser Supabase client usage is limited to approved auth/storage helpers
+- [ ] Page code reaches data only through its own app's API: `@asym/database/hooks` and route-backed collections over `ownApiFetch`
+- [ ] No product module makes a browser database client; the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued
 - [ ] Inputs validated with Zod
 - [ ] RLS assumptions maintained
 - [ ] No service role key in client code
@@ -114,7 +114,7 @@ export async function myAction() {
 
 ### No client-side client
 
-There is no browser database client. Page code reads and writes through its own app's API with `@asym/database/hooks` and `ownApiFetch` (`@asym/database/own-api`); see the [client usage matrix](../../guides/architecture/db-client-usage-matrix.md).
+There is no browser database client. Page code reads and writes through its own app's API with `@asym/database/hooks` and `ownApiFetch` (`@asym/database/own-api`); the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued. See the [client usage matrix](../../guides/architecture/db-client-usage-matrix.md).
 
 ```ts
 import { ownApiFetch } from "@asym/database/own-api";

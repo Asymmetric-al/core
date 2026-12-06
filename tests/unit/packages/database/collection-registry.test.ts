@@ -1,14 +1,31 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { collectionRegistry } from "../../../../packages/database/collections";
 
 describe("collection registry", () => {
-  it("lists no browser table or local-only collection: the apps read table rows through their own routes (AL-2671 N6 part 3a)", () => {
-    expect(
-      collectionRegistry.filter(
-        (entry) =>
-          entry.kind === "supabase-table" || entry.kind === "local-only",
+  it("has no kind for a browser table or local-only collection: the apps read table rows through their own routes (AL-2671 N6 part 3a)", () => {
+    const source = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/database/collections/registry.ts",
       ),
+      "utf8",
+    );
+
+    expect(source).not.toContain('"supabase-table"');
+    expect(source).not.toContain('"local-only"');
+  });
+
+  it("promises no table a browser collection later (AL-2671 N6 part 3a, fix round)", () => {
+    expect(
+      collectionRegistry
+        .filter((entry) =>
+          /before browser collection|live query composition/i.test(entry.notes),
+        )
+        .map((entry) => entry.name),
     ).toEqual([]);
   });
 
@@ -40,7 +57,7 @@ describe("collection registry", () => {
     expect(supportHub?.notes).toContain("route + adapter");
   });
 
-  it("marks unsafe requested tables as server-only until RLS and redaction are resolved", () => {
+  it("keeps the requested tables server-only: page code reaches them only through its own app's API", () => {
     const serverOnlyTables = collectionRegistry
       .filter((entry) => entry.kind === "server-only")
       .map((entry) => entry.tableName)

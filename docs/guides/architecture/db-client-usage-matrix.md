@@ -8,7 +8,9 @@ exceptions are in the [data-access boundary](./data-access-boundary.md).
 - Browser: there is no browser database client. Page code reaches data through
   its own app's API, with `ownApiFetch` from `@asym/database/own-api` and the
   hooks and route-backed collections in `@asym/database/hooks` and
-  `@asym/database/collections` that call it.
+  `@asym/database/collections` that call it. The one exception is Storage on
+  the project's own host, by path: a public object, or an upload to a signed
+  address the app's own route issued.
 - Server (request-cookie) client: `@asym/database/supabase/server`
 - Service-role admin client: `getAdminClient` / `createAdminClient` from
   `@asym/database/supabase/admin` (server only)

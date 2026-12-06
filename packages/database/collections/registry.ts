@@ -1,16 +1,14 @@
 "use client";
 
 export type CollectionRegistryKind =
-  | "supabase-table"
   | "derived"
   | "server-read-helper"
   | "route-backed"
-  | "local-only"
   | "legacy-temporary"
   | "server-only";
 
 export type CollectionMutationPolicy =
-  "collection-crud" | "server-command" | "read-only" | "local-only";
+  "collection-crud" | "server-command" | "read-only";
 
 export interface CollectionRegistryEntry {
   name: string;
@@ -48,7 +46,7 @@ export const collectionRegistry = [
     rls: "demo-review-required",
     mutationPolicy: "server-command",
     notes:
-      "Per-donor preferences need ownership RLS before browser collection writes are allowed.",
+      "Per-donor preferences stay server-only; page code reaches them only through its own app's API.",
   },
   {
     name: "followerRequests",
@@ -70,7 +68,7 @@ export const collectionRegistry = [
     rls: "demo-review-required",
     mutationPolicy: "server-command",
     notes:
-      "Missionary task workflows can contain donor context and need role-scoped RLS before browser collections.",
+      "Missionary task workflows can contain donor context; they stay server-only, and page code reaches them only through its own app's API.",
   },
   {
     name: "pdfTemplates",
@@ -99,7 +97,7 @@ export const collectionRegistry = [
     rls: "not-applicable",
     mutationPolicy: "read-only",
     notes:
-      "Currently derived from donor portal API; migrate to live query composition or keep as server read model for receipts/payment redaction.",
+      "Reads `/api/donor/portal`, the donor portal's server read model, which keeps receipts and payment details redacted.",
   },
   {
     name: "supportHubCollections",
