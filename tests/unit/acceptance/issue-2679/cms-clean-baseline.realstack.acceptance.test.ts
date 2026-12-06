@@ -11,6 +11,7 @@ import {
   type CmsStack,
   type Doc,
 } from "./cms-harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { runCatalogGates } from "../../../../scripts/release/catalog-gates.mjs";
 import {
   captureFingerprint,
@@ -66,11 +67,13 @@ const TARGET_ENUMS = [
 
 const databases: string[] = [];
 
-function psql(url: string, sql: string) {
+function psql(url: string, sql: string, role?: string) {
+  const { connection, env } = psqlConnection(url);
+  if (role) env.PGOPTIONS = `-c role=${role}`;
   const result = spawnSync(
     "psql",
-    [url, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-    { input: sql, encoding: "utf8", shell: false },
+    [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+    { input: sql, encoding: "utf8", env, shell: false },
   );
   if (result.status !== 0) throw new Error(`psql failed: ${result.stderr}`);
   return result.stdout.trim();
@@ -297,8 +300,9 @@ describe.skipIf(!ADMIN_URL)(
       const db = clone("guard6");
       expect(migratePayload(db.url).ok).toBe(true);
       psql(
-        withRole(db.url, "cms_owner"),
+        db.url,
         `DELETE FROM cms.payload_migrations WHERE name = '${SIXTH}';`,
+        "cms_owner",
       );
       const again = migratePayload(db.url);
       expect(again.ok).toBe(false);
