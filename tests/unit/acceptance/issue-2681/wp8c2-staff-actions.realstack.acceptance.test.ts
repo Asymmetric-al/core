@@ -458,6 +458,21 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(0);
+      const queue = await asCaller(
+        db,
+        f.admin,
+        "select public.parked_provider_work(null,null,50) r",
+        [],
+      );
+      const parked = queue.rows[0].r.items.find(
+        (v: { id: string }) => v.id === next,
+      );
+      expect(parked).toMatchObject({
+        requestKind: "refund",
+        refundCanRetry: false,
+        refundCanAbandon: false,
+      });
+      expect(parked.evidenceEventId).toBeUndefined();
       expect((await refund(f.other, f.gift, 1)).code).toBe("22023");
     }));
   it("refuses an unpaid intake and an open dispute before reserving anything", () =>
@@ -465,14 +480,18 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const f = await fixture();
       await enable(f.A.tenant);
       await setPolicy(f.admin, "one_approver");
-      await signed(
-        f,
-        "dispute",
-        "du_" + randomUUID().replaceAll("-", ""),
-        "needs_response",
-        1000,
-      );
+      const dispute = "du_" + randomUUID().replaceAll("-", "");
+      await signed(f, "dispute", dispute, "needs_response", 1000);
       expect((await refund(f.admin, f.gift, 1)).code).toBe("55000");
+      await signed(f, "dispute", dispute, "won", 1000);
+      expect(
+        (
+          await db.query(
+            "select id from public.gift_disputes where tenant_id=$1 and status='open'",
+            [f.A.tenant],
+          )
+        ).rowCount,
+      ).toBe(0);
       await replica(
         db,
         "update public.donations set status='pending' where id=$1",

@@ -703,6 +703,44 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         given_cents: 5500,
       });
     }));
+  it("uses the remaining fee when correcting the gift and zeroes the fee after a full refund", () =>
+    inTx(db, async () => {
+      const f = await fixture([9900, 100], true, true);
+      const gift = (
+        await db.query(
+          "select id from public.posted_gifts where donation_id=$1",
+          [f.donation],
+        )
+      ).rows[0].id;
+      const lines = async () =>
+        (
+          await db.query(
+            "select amount::int cents from public.line_based_gift_lines($1,array[$2::uuid]) order by line_number",
+            [f.A.tenant, f.donation],
+          )
+        ).rows;
+      await db.query("savepoint before_refund");
+      await drain((await event(f.A, f.pi, 10000)).event);
+      expect(await lines()).toEqual([{ cents: 0 }, { cents: 0 }]);
+      await db.query("rollback to savepoint before_refund");
+      await drain((await event(f.A, f.pi, 1000)).event);
+      expect(await lines()).toEqual([{ cents: 8910 }, { cents: 90 }]);
+      const policy = await asCaller(
+        db,
+        f.admin,
+        "select public.set_contribution_approval_policy('one_approver','{}','{}','Reviewed policy',true) r",
+        [],
+      );
+      expect(policy.ok, policy.message).toBe(true);
+      const corrected = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,1,$2,'amount_correction',$3,'Reviewed net gift',true) r",
+        [gift, randomUUID(), { amountCents: 95 }],
+      );
+      expect(corrected.ok, corrected.message).toBe(true);
+      expect(await lines()).toEqual([{ cents: 5 }, { cents: 90 }]);
+    }));
   it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
     inTx(db, async () => {
       const f = await fixture([10000], true);

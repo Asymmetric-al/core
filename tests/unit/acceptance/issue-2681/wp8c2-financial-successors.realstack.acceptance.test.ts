@@ -402,6 +402,21 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         ).code,
       ).toBe("22023");
     }));
+  it("keeps a positive historic gift-level residual on its original designated line", () =>
+    inTx(db, async () => {
+      await db.query(
+        "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,posted_gift_line_id,amount_delta_cents) values ($1,$2,$3,'usd','correction_delta','historic-adjustment',NULL,200),($1,$2,$3,'usd','refund_reversal','historic-refund',$4,-1000)",
+        [fx.A.tenant, original.id, fx.A.entity, original.line],
+      );
+      expect(
+        (
+          await db.query(
+            "select effective_amount_cents::int cents from private.posted_gift_current_lines where posted_gift_id=$1",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([{ cents: 200 }]);
+    }));
   it("distributes the final cent using the exact quotient", () =>
     inTx(db, async () => {
       const id = randomUUID();
