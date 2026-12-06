@@ -1,10 +1,14 @@
-/** Substrings seen in Next / Payload error surfaces when Postgres is unreachable. */
-export const PAYLOAD_DB_FAILURE_MARKERS = [
+export const PAYLOAD_DB_FAILURE_NAMES = [
   "cannot connect to Postgres",
   "payloadInitError",
+  "Payload database configuration",
+] as const;
+
+/** Substrings seen in Next / Payload error surfaces when Postgres is unreachable. */
+export const PAYLOAD_DB_FAILURE_MARKERS = [
+  ...PAYLOAD_DB_FAILURE_NAMES,
   "ECONNREFUSED",
   "ENETUNREACH",
-  "Payload database configuration",
 ] as const;
 
 export function textMatchesPayloadDbFailure(text: string): boolean {

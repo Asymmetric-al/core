@@ -144,22 +144,24 @@ start_app() {
 
   # Mission Control and the missionary workspace serve every signed-in page
   # through their proxy's rewrite of the tenant address (AL-2675, record
-  # D-19). On a server bound to a loopback IP literal, Next compares that
-  # rewrite, which it has normalized to localhost, with the literal and sends
-  # it out of the server, and the proxy answers 500. Those apps bind the
-  # loopback name instead, resolved IPv4 first so the server still answers on
-  # 127.0.0.1, where the workflow's probes and Playwright reach it. Any other
-  # loopback literal (::1, 127.0.0.2) is refused: `localhost` cannot be made
-  # to answer there on every runner (Ubuntu's /etc/hosts gives it no IPv6
-  # address), and bound by the literal the proxy would answer 500.
+  # D-19), and the donor app rewrites a mistyped address on Core's names to
+  # its not-found page (AL-2680). On a server bound to a loopback IP literal,
+  # Next compares that rewrite, which it has normalized to localhost, with the
+  # literal and sends it out of the server, and the request answers 500. These
+  # apps bind the loopback name instead, resolved IPv4 first so the server
+  # still answers on 127.0.0.1, where the workflow's probes and Playwright
+  # reach it. Any other loopback literal (::1, 127.0.0.2) is refused:
+  # `localhost` cannot be made to answer there on every runner (Ubuntu's
+  # /etc/hosts gives it no IPv6 address), and bound by the literal the proxy
+  # would answer 500.
   local listen_host="$host"
   local node_options="${NODE_OPTIONS:-}"
-  if [[ "$APP" == "admin" || "$APP" == "missionary" ]]; then
+  if [[ "$APP" == "admin" || "$APP" == "donor" || "$APP" == "missionary" ]]; then
     if [[ "$host" == "127.0.0.1" || "$host" == "localhost" ]]; then
       listen_host="localhost"
       node_options="${node_options:+${node_options} }--dns-result-order=ipv4first"
     elif is_loopback_ip_literal "$host"; then
-      echo "Refusing to start ${APP} on ${host}: Next.js sends the proxy's tenant-address rewrite out of a server bound to a loopback IP literal, and the proxy answers 500 (record D-19); use 127.0.0.1 or localhost." >&2
+      echo "Refusing to start ${APP} on ${host}: Next.js sends the proxy's rewrite to its own origin out of a server bound to a loopback IP literal, and the proxy answers 500 (record D-19); use 127.0.0.1 or localhost." >&2
       exit 1
     fi
   fi

@@ -5,7 +5,7 @@
 | `public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)`   | DEFINER  | `postgres` (owner), `service_role` |
 | `public.apply_eve_model_budget_override(uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)` | DEFINER  | `postgres` (owner), `service_role` |
 
-`20261218050000_eve_grants_apply_once.sql` adds the two functions beside
+`20261223070000_eve_grants_apply_once.sql` adds the two functions beside
 `public.create_eve_budget_emergency_override` and
 `public.create_eve_model_budget_override`, which the build before it still
 calls and which stay unchanged. Each new function takes the grant's identity,

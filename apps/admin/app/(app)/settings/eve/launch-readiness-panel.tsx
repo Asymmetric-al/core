@@ -2,7 +2,7 @@
 
 import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
 import { eveLaunchReadinessAnswerSchema } from "@asym/api/eve/launch-readiness/answer";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import {
@@ -76,7 +76,7 @@ const READINESS_PATH = "/api/admin/eve/launch-readiness";
 function loadReadiness(): Promise<LaunchReadinessResponse> {
   return readRoute(
     () =>
-      backgroundApiFetch(READINESS_PATH, {
+      ownApiFetch(READINESS_PATH, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),

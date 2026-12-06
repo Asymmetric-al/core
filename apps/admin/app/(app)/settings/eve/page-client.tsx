@@ -11,7 +11,7 @@ import {
   type EveGovernanceAdminView,
   type EveKillSwitchKey,
 } from "@asym/api/eve/governance/types";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   MetricCard,
@@ -147,7 +147,7 @@ const GOVERNANCE_PATH = "/api/admin/eve/governance";
 function loadEveGovernance(): Promise<EveGovernanceResponse> {
   return readRoute(
     () =>
-      backgroundApiFetch(GOVERNANCE_PATH, {
+      ownApiFetch(GOVERNANCE_PATH, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),

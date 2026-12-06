@@ -2,6 +2,7 @@ import {
   passwordRecoverySecondsLeft,
   passwordRecoveryStartedAt,
 } from "./password-recovery";
+import { providerDidNotAnswer } from "./provider-answer";
 
 interface ClaimsReader {
   auth: {
@@ -17,20 +18,6 @@ export class RecoveryWindowUnreadableError extends Error {
     super("The provider could not be reached to read the recovery window.");
     this.name = "RecoveryWindowUnreadableError";
   }
-}
-
-function providerDidNotAnswer(error: unknown): boolean {
-  const { name, status } = (error ?? {}) as {
-    name?: unknown;
-    status?: unknown;
-  };
-  return (
-    name === "AuthRetryableFetchError" ||
-    typeof status !== "number" ||
-    status === 0 ||
-    status === 429 ||
-    status >= 500
-  );
 }
 
 const KEY_SET_PATH = /\/\.well-known\/jwks\.json(?:[?#]|$)/;

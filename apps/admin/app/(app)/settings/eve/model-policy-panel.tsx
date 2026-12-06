@@ -9,7 +9,7 @@ import {
   eveModelPolicyAnswerSchema,
   eveModelPolicyReceiptSchema,
 } from "@asym/api/eve/model-policy/answer";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   Alert,
@@ -134,7 +134,7 @@ const MODEL_POLICY_PATH = "/api/admin/eve/model-policy";
 function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
   return readRoute(
     () =>
-      backgroundApiFetch(MODEL_POLICY_PATH, {
+      ownApiFetch(MODEL_POLICY_PATH, {
         credentials: "same-origin",
         headers: { accept: "application/json" },
       }),

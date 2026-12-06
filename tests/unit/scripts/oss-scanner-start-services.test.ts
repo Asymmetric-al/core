@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -6,10 +7,11 @@ import { describe, expect, it } from "vitest";
  * Council round 1, A19 (record D-19). The OSS scanner's harness started
  * every app with `--hostname 127.0.0.1`. Mission Control and the missionary
  * workspace serve every signed-in page through their proxy's rewrite of the
- * tenant address; bound to a loopback IP literal, Next sends that rewrite out
- * of the server and the proxy answers 500. They bind the loopback name,
- * resolved IPv4 first, as `scripts/github/e2e-dev-server.sh` does, so the
- * harness still reaches them on 127.0.0.1.
+ * tenant address, and the donor app rewrites a mistyped address on Core's
+ * names to its not-found page (AL-2680); bound to a loopback IP literal, Next
+ * sends that rewrite out of the server and the proxy answers 500. They bind
+ * the loopback name, resolved IPv4 first, as `scripts/github/e2e-dev-server.sh`
+ * does, so the harness still reaches them on 127.0.0.1.
  *
  * The script runs only as root inside the scanner image at /src, so this
  * reads its launch from the source rather than running it.
@@ -17,9 +19,9 @@ import { describe, expect, it } from "vitest";
 const SCRIPT = readFileSync(".oss-scanner/start-services.sh", "utf8");
 
 describe("the OSS scanner's app servers", () => {
-  it("bind Mission Control and the missionary workspace by the loopback name, IPv4 first", () => {
+  it("bind Mission Control, the donor app and the missionary workspace by the loopback name, IPv4 first", () => {
     expect(SCRIPT).toMatch(
-      /case "\$app" in admin\|missionary\) host=localhost ;; \*\) host=127\.0\.0\.1 ;; esac/,
+      /case "\$app" in admin\|donor\|missionary\) host=localhost ;; \*\) host=127\.0\.0\.1 ;; esac/,
     );
     expect(SCRIPT).toContain(
       'export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first"',
@@ -30,5 +32,17 @@ describe("the OSS scanner's app servers", () => {
 
   it("still probes every app on 127.0.0.1", () => {
     expect(SCRIPT).toContain('"http://127.0.0.1:$port/api/health"');
+  });
+
+  it("stays executable, as its README runs it directly", () => {
+    expect(
+      execFileSync(
+        "git",
+        ["ls-files", "-s", ".oss-scanner/start-services.sh"],
+        {
+          encoding: "utf8",
+        },
+      ),
+    ).toMatch(/^100755 /);
   });
 });
