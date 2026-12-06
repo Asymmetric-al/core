@@ -1,6 +1,8 @@
 -- Apply before switching callers. The deployed build continues to use the four original
 -- service-only commands. This file sends nothing and rewrites no delivery history.
 -- On a timeout the transaction rolls back. Dispatch Release anew from production.
+-- An active organization administrator's staff membership authorizes a test request,
+-- and opening the delivery checks the stored request, membership and recipient profile.
 -- Receipts and correction notices lock the donation before its gift, correction or snapshot.
 -- Down: before caller cutover, run these statements in one transaction. Afterwards
 -- restore the prior application first. Keep test requests referenced by production
@@ -255,8 +257,8 @@ BEGIN
     PERFORM 1 FROM private.mail_test_requests r
       JOIN authz.memberships m ON (m.id,m.tenant_id)=(r.membership_id,r.tenant_id)
       JOIN public.profiles p ON p.user_id=m.user_id
-      JOIN public.tenant_email_settings setting ON setting.tenant_id=r.tenant_id
-      WHERE m.is_active AND m.revoked_at IS NULL AND m.role='staff' AND m.is_tenant_admin AND r.id=p_id AND r.tenant_id=p_tenant_id AND p.id=v_recipient FOR SHARE OF r,m,p,setting;
+      WHERE m.is_active AND m.revoked_at IS NULL AND m.role='staff' AND m.is_tenant_admin
+        AND r.id=p_id AND r.tenant_id=p_tenant_id AND p.id=v_recipient FOR SHARE OF r,m,p;
   ELSIF (v_purpose,v_kind,p_request->>'recipient_kind') = ('auth_invitation','auth_request','typed') THEN
     PERFORM 1 FROM public.membership_invitations i JOIN public.profiles p ON p.user_id=i.invited_by
       WHERE i.id=p_id AND i.tenant_id=p_tenant_id AND p.id=v_recipient AND i.delivery_mode='email' FOR SHARE OF i,p;
@@ -308,9 +310,13 @@ DECLARE
   v_id uuid;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
-  PERFORM 1 FROM authz.memberships m JOIN public.tenant_email_settings s ON s.tenant_id=m.tenant_id
+  PERFORM 1 FROM authz.memberships m
     WHERE m.id=p_membership_id AND m.tenant_id=p_tenant_id AND m.role='staff' AND m.is_tenant_admin
-      AND m.is_active AND m.revoked_at IS NULL AND s.id=p_settings_id FOR SHARE OF m;
+      AND m.is_active AND m.revoked_at IS NULL
+      AND (p_settings_id IS NULL OR EXISTS (
+        SELECT 1 FROM public.tenant_email_settings s WHERE s.tenant_id=m.tenant_id AND s.id=p_settings_id
+      ))
+    FOR SHARE OF m;
   IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   IF p_request_id IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   INSERT INTO private.mail_test_requests (id,tenant_id,membership_id)
