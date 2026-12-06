@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "D-18, AL-2681: the worker proves the stored source before calling the existing open, claim, settle and repair commands. Their receipt projection, correction, donation refund and mail-error checks run in the entered organization."
+    "D-18, AL-2681: open and repair check their linked sources. Claim and settle use the stored delivery and source ID. The existing delivery commands, receipt projection, correction, refund and mail-error checks run for the organization read from that anchor."
   ],
   "entries": [
     "private.mail_error_needs_scrub(text) EXECUTE",
