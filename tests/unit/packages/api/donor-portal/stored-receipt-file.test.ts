@@ -180,7 +180,11 @@ function fakeAdmin(input: {
   postedLines: Row[];
   tables: Record<string, Row[]>;
 }) {
-  const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
+  const reads: Array<{
+    table: string;
+    filters: Record<string, unknown>;
+    lists: Record<string, unknown[]>;
+  }> = [];
   const client = {
     rpc: (fn: string) => {
       if (fn === "posted_gift_effective_lines_for_tenant") {
@@ -202,7 +206,9 @@ function fakeAdmin(input: {
     },
     from(table: string) {
       const filters: Record<string, unknown> = {};
-      reads.push({ table, filters });
+      const lists: Record<string, unknown[]> = {};
+      reads.push({ table, filters, lists });
+      let span: [number, number] | null = null;
       let rows: Row[] | null = input.tables[table]
         ? [...input.tables[table]!]
         : null;
@@ -222,7 +228,10 @@ function fakeAdmin(input: {
         if (table === "donations") {
           return { data: input.donations, error: null };
         }
-        return { data: rows, error: null };
+        return {
+          data: span && rows ? rows.slice(span[0], span[1] + 1) : rows,
+          error: null,
+        };
       };
       const query: Row = {
         select: () => query,
@@ -232,12 +241,17 @@ function fakeAdmin(input: {
           return query;
         },
         in: (column: string, values: unknown[]) => {
+          lists[column] = values;
           rows =
             rows?.filter((entry) => values.includes(entry[column])) ?? null;
           return query;
         },
         or: () => query,
         order: () => query,
+        range: (from: number, to: number) => {
+          span = [from, to];
+          return query;
+        },
         limit: () => query,
         single: () => Promise.resolve(answer()),
         maybeSingle: () => Promise.resolve(answer()),

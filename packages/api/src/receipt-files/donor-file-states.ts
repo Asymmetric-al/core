@@ -1,4 +1,5 @@
 import { asString, isRecord } from "../shared/json-coerce";
+import { readAllPages } from "../shared/read-all-pages";
 
 import type { DonorPortalReceiptFile } from "../donor-portal/model";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -22,9 +23,30 @@ function inGroups<T>(values: readonly T[]): T[][] {
   return groups;
 }
 
-function rowsOf(result: ReadResult, message: string) {
-  if (result.error) throw new Error(result.error.message || message);
-  return Array.isArray(result.data) ? result.data.filter(isRecord) : [];
+type GroupRead = (
+  ids: string[],
+  from: number,
+  to: number,
+) => PromiseLike<ReadResult>;
+
+async function readByGroups(
+  ids: readonly string[],
+  read: GroupRead,
+  message: string,
+) {
+  const groups = await Promise.all(
+    inGroups(ids).map((group) =>
+      readAllPages<unknown>(async (from, to) => {
+        const result = await read(group, from, to);
+        if (result.error) throw new Error(result.error.message || message);
+        return {
+          data: Array.isArray(result.data) ? result.data : [],
+          error: null,
+        };
+      }),
+    ),
+  );
+  return groups.flat().filter(isRecord);
 }
 
 function beingMade(file: LatestFile | undefined) {
@@ -46,27 +68,27 @@ export async function loadDonorReceiptFiles(
   const giftIds = [...new Set(input.postedGiftIds)];
   if (giftIds.length === 0) return files;
 
-  const factsReads = await Promise.all(
-    inGroups(giftIds).map(
-      async (ids) =>
-        (await supabaseAdmin
-          .from("gift_receipt_facts")
-          .select("id, posted_gift_id, facts_version, donor_id")
-          .eq("tenant_id", input.tenantId)
-          .in("posted_gift_id", ids)) as unknown as ReadResult,
-    ),
+  const factsRows = await readByGroups(
+    giftIds,
+    (ids, from, to) =>
+      supabaseAdmin
+        .from("gift_receipt_facts")
+        .select("id, posted_gift_id, facts_version, donor_id")
+        .eq("tenant_id", input.tenantId)
+        .in("posted_gift_id", ids)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<ReadResult>,
+    "Unable to load the receipt facts",
   );
   const current = new Map<string, CurrentFacts>();
-  for (const read of factsReads) {
-    for (const row of rowsOf(read, "Unable to load the receipt facts")) {
-      const giftId = asString(row.posted_gift_id);
-      const id = asString(row.id);
-      const version = Number(row.facts_version);
-      if (!giftId || !id || !Number.isFinite(version)) continue;
-      const seen = current.get(giftId);
-      if (!seen || version > seen.version) {
-        current.set(giftId, { id, version, donorId: asString(row.donor_id) });
-      }
+  for (const row of factsRows) {
+    const giftId = asString(row.posted_gift_id);
+    const id = asString(row.id);
+    const version = Number(row.facts_version);
+    if (!giftId || !id || !Number.isFinite(version)) continue;
+    const seen = current.get(giftId);
+    if (!seen || version > seen.version) {
+      current.set(giftId, { id, version, donorId: asString(row.donor_id) });
     }
   }
 
@@ -76,30 +98,30 @@ export async function loadDonorReceiptFiles(
   }
   if (giftByFactsId.size === 0) return files;
 
-  const fileReads = await Promise.all(
-    inGroups([...giftByFactsId.keys()]).map(
-      async (ids) =>
-        (await supabaseAdmin
-          .from("gift_receipt_files")
-          .select("facts_id, template_version, status, pending_reason")
-          .eq("tenant_id", input.tenantId)
-          .in("facts_id", ids)) as unknown as ReadResult,
-    ),
+  const fileRows = await readByGroups(
+    [...giftByFactsId.keys()],
+    (ids, from, to) =>
+      supabaseAdmin
+        .from("gift_receipt_files")
+        .select("facts_id, template_version, status, pending_reason")
+        .eq("tenant_id", input.tenantId)
+        .in("facts_id", ids)
+        .order("id")
+        .range(from, to) as unknown as PromiseLike<ReadResult>,
+    "Unable to load the receipt files",
   );
   const latest = new Map<string, LatestFile>();
-  for (const read of fileReads) {
-    for (const row of rowsOf(read, "Unable to load the receipt files")) {
-      const factsId = asString(row.facts_id);
-      const template = Number(row.template_version);
-      if (!factsId || !Number.isFinite(template)) continue;
-      const seen = latest.get(factsId);
-      if (!seen || template > seen.template) {
-        latest.set(factsId, {
-          template,
-          status: row.status,
-          reason: row.pending_reason,
-        });
-      }
+  for (const row of fileRows) {
+    const factsId = asString(row.facts_id);
+    const template = Number(row.template_version);
+    if (!factsId || !Number.isFinite(template)) continue;
+    const seen = latest.get(factsId);
+    if (!seen || template > seen.template) {
+      latest.set(factsId, {
+        template,
+        status: row.status,
+        reason: row.pending_reason,
+      });
     }
   }
 
