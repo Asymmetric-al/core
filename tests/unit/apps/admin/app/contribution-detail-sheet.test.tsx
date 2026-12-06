@@ -878,6 +878,8 @@ describe("ContributionDetailSheet pending action focus", () => {
           adjustmentId: "current",
           snapshotId: null,
           emailAllowed: true,
+          hasCurrentDelivery: false,
+          canPreparePdf: true,
         }}
         receiptAttempt={{ id: "earlier", status: "failed" }}
       />,

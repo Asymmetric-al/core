@@ -36,7 +36,6 @@ import {
   receiptRecipientDonorId,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../giving/receipts";
-import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 import { isCountedIntake, loadGiftHolds } from "../../shared/line-based-gifts";
@@ -1649,7 +1648,11 @@ export function currentLegacyReceiptAdjustment(detail: ContributionDetail) {
   if (
     detail.isLineBasedGift ||
     !detail.stagedGift ||
-    !needsCorrectedReceiptFile(detail.adjustments)
+    !detail.adjustments.some(
+      (row) =>
+        row.status === "applied" &&
+        computeReceiptAffectedFields(row.effectiveValues).length > 0,
+    )
   )
     return null;
   const applied = detail.adjustments.filter((row) => row.status === "applied");
@@ -1658,6 +1661,15 @@ export function currentLegacyReceiptAdjustment(detail: ContributionDetail) {
       (a, b) =>
         b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
     )[0] ?? null
+  );
+}
+
+export function currentLegacyReceiptEligible(detail: ContributionDetail) {
+  return (
+    detail.shared.receiptStatus === "sent" ||
+    (isCompletedContributionPaymentStatus(detail.effective.paymentStatus) &&
+      detail.stagedGift?.status !== "refunded" &&
+      detail.shared.refundedAmountCents < detail.effective.amountCents)
   );
 }
 
@@ -1686,11 +1698,7 @@ export async function deliverCurrentLegacyReceipt(input: {
       "The gift changed. Reload its current receipt before continuing.",
     );
   }
-  if (
-    !isCompletedContributionPaymentStatus(detail.effective.paymentStatus) ||
-    detail.stagedGift.status === "refunded" ||
-    detail.shared.refundedAmountCents >= detail.effective.amountCents
-  ) {
+  if (!currentLegacyReceiptEligible(detail)) {
     throw new ApiHttpError(
       409,
       "The current receipt is unavailable until the gift is completed and eligible.",
@@ -1760,7 +1768,8 @@ export async function deliverCurrentLegacyReceipt(input: {
   });
   if (
     latest?.purpose === "updated_receipt" &&
-    currentSnapshot?.id === latest.source_id &&
+    currentSnapshot &&
+    currentSnapshot.id === latest.source_id &&
     input.resendOf
   ) {
     const sent = await sendUpdatedReceiptSnapshotEmail({
@@ -1777,7 +1786,11 @@ export async function deliverCurrentLegacyReceipt(input: {
           snapshotId: currentSnapshot.id,
         }),
     });
-    return emailReceiptOutcome(delivery, sent.status, currentSnapshot.id);
+    return emailReceiptOutcome(
+      { ...delivery, confirmed: selection },
+      sent.status,
+      currentSnapshot.id,
+    );
   }
   return runReceiptDelivery(delivery);
 }

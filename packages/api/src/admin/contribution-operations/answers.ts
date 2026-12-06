@@ -334,6 +334,8 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
         adjustmentId: z.guid(),
         snapshotId: z.guid().nullable(),
         emailAllowed: z.boolean(),
+        hasCurrentDelivery: z.boolean().optional(),
+        canPreparePdf: z.boolean(),
       })
       .nullish(),
     receiptAttempt: z.object({ id: z.guid(), status: z.string() }).nullish(),

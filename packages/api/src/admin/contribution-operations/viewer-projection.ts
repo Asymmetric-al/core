@@ -105,6 +105,8 @@ export type ViewerProjectedContributionDetail = Omit<
     adjustmentId: string;
     snapshotId: string | null;
     emailAllowed: boolean;
+    hasCurrentDelivery?: boolean;
+    canPreparePdf: boolean;
   } | null;
   receiptAttempt?: { id: string; status: string } | null;
 };

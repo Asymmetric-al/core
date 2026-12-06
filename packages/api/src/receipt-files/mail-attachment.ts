@@ -158,7 +158,7 @@ export async function receiptMailPayload(
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
     );
-    if ((submission.takeUp || !nextAttempt) && !(active && fileRequired)) {
+    if ((!submission.followUp || !nextAttempt) && !(active && fileRequired)) {
       return { existingKey: existing.idempotency_key };
     }
   }

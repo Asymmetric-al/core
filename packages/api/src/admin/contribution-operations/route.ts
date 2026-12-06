@@ -23,6 +23,7 @@ import {
 import { createContributionActionDependencies } from "./dependencies";
 import {
   currentLegacyReceiptAdjustment,
+  currentLegacyReceiptEligible,
   loadReceiptDeliveryContext,
 } from "./operations";
 import {
@@ -214,21 +215,30 @@ export const GET = withPlatformOperation(
         policy: receiptContext.policy,
         viewerCapabilities,
       });
-      const snapshot =
-        legacy && pdfVisible
+      const manages = viewerCapabilities.includes(
+        "contributions.manage_receipts",
+      );
+      const canEmail =
+        manages &&
+        viewerCapabilities.some(
+          (cap) => cap === receiptContext.policy.emailCapability,
+        );
+      const snapshots =
+        legacy && (pdfVisible || manages)
           ? await supabaseAdmin
               .from("contribution_receipt_snapshots")
-              .select("id")
+              .select("id,kind")
               .eq("tenant_id", auth.tenantId)
               .eq("donation_id", contributionId)
               .eq("adjustment_id", legacy.id)
               .in("kind", ["email", "pdf"])
               .order("created_at", { ascending: false })
-              .limit(1)
-              .maybeSingle()
+              .limit(2)
           : null;
-      if (snapshot?.error)
-        throw new Error("Could not read the current receipt snapshot.");
+      if (snapshots?.error)
+        throw new Error("Could not read the current receipt snapshots.");
+      const currentSnapshots = snapshots?.data ?? [];
+      const eligible = currentLegacyReceiptEligible(detail);
       const contribution = {
         ...projected,
         correctionRequests,
@@ -237,24 +247,29 @@ export const GET = withPlatformOperation(
           detail.isLineBasedGift &&
           needsCorrectedReceiptFile(detail.adjustments),
         legacyReceipt:
-          legacy &&
-          (pdfVisible ||
-            viewerCapabilities.includes(receiptContext.policy.emailCapability))
+          legacy && (pdfVisible || canEmail)
             ? {
                 adjustmentId: legacy.id,
-                snapshotId: snapshot?.data?.id ?? null,
-                emailAllowed: viewerCapabilities.includes(
-                  receiptContext.policy.emailCapability,
-                ),
+                snapshotId: pdfVisible
+                  ? ((
+                      currentSnapshots.find((s) => s.kind === "pdf") ??
+                      currentSnapshots[0]
+                    )?.id ?? null)
+                  : null,
+                hasCurrentDelivery: manages
+                  ? Boolean(
+                      attempt?.purpose === "updated_receipt" &&
+                      currentSnapshots.some((s) => s.id === attempt.source_id),
+                    )
+                  : undefined,
+                emailAllowed: eligible && canEmail,
+                canPreparePdf: eligible && manages && pdfVisible,
               }
             : null,
         receiptAttempt: attempt
           ? { id: attempt.id, status: attempt.status }
           : null,
-        receiptFileVisible: holdsReceiptSnapshotPdfCapability({
-          policy: receiptContext.policy,
-          viewerCapabilities,
-        }),
+        receiptFileVisible: pdfVisible,
       };
 
       return NextResponse.json({

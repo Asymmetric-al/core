@@ -1,6 +1,9 @@
 "use client";
 
-import { contributionActionName } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  contributionActionName,
+  receiptDeliveryIsResolved,
+} from "@asym/api/admin/contribution-operations/catalog";
 import {
   CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
   CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
@@ -297,6 +300,8 @@ interface ContributionDetailSheetProps {
     adjustmentId: string;
     snapshotId: string | null;
     emailAllowed: boolean;
+    hasCurrentDelivery?: boolean;
+    canPreparePdf: boolean;
   } | null;
   onPrepareLegacyPdf?: (
     stagedGiftId: string,
@@ -718,7 +723,9 @@ export function ContributionDetailSheet({
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
           handleCopyTxn={handleCopyTxn}
           canSendReceipt={
-            canSendReceipt && (legacyReceipt?.emailAllowed ?? true)
+            legacyReceipt
+              ? Boolean(onSendReceipt && legacyReceipt.emailAllowed)
+              : canSendReceipt
           }
           legacyReceipt={legacyReceipt}
           receiptAttempt={receiptAttempt}
@@ -760,7 +767,7 @@ export function ContributionDetailSheet({
           receiptFileVisible={receiptFileVisible}
           legacyReceipt={legacyReceipt}
           prepareLegacyPdf={
-            canSendReceipt &&
+            legacyReceipt?.canPreparePdf &&
             onPrepareLegacyPdf &&
             stagedGiftId &&
             legacyReceipt &&
@@ -915,7 +922,7 @@ const RECEIPT_ATTEMPT_LABELS: Readonly<Record<string, string>> = {
   bounced: "Bounced",
   complained: "Reported as spam",
   unknown:
-    "Delivery unknown. Review the earlier attempt before sending another copy.",
+    "Delivery unknown. Resend is unavailable until the mail provider confirms the outcome.",
   failed: "Delivery failed",
   not_sent: "Not sent",
   suppressed: "Blocked by contact preferences or suppression",
@@ -979,6 +986,13 @@ function ContributionDetailsGrid({
             />
           )}
         </DetailField>
+
+        {legacyReceipt?.hasCurrentDelivery === false &&
+          !unconfirmed.receipt && (
+            <DetailField label="Current correction">
+              No email delivery is recorded for the current correction.
+            </DetailField>
+          )}
 
         {receiptAttempt && !unconfirmed.receipt && (
           <DetailField label="Email delivery">
@@ -1653,14 +1667,7 @@ function ContributionActionsSection({
               correctedReceiptPending ||
               Boolean(
                 receiptAttempt &&
-                ![
-                  "sent",
-                  "bounced",
-                  "complained",
-                  "failed",
-                  "suppressed",
-                  "not_sent",
-                ].includes(receiptAttempt.status),
+                !receiptDeliveryIsResolved(receiptAttempt.status),
               )
             }
             isActionPending={receiptUnavailable}
