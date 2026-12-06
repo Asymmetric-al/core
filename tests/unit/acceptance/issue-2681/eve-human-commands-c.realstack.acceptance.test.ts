@@ -23,6 +23,7 @@ import {
 import { Replay } from "../issue-2674/privileges-harness";
 import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
+import { eveLaunchManifestDocumentSchema } from "../../../../packages/api/src/eve/launch-readiness/schema";
 import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
@@ -921,6 +922,36 @@ describe.skipIf(!ADMIN_URL)(
             code: "22023",
             message: "eve_launch_manifest_hash_mismatch",
           });
+          expect(await launchState(A)).toEqual(before);
+        }));
+
+      it("text longer than the server's limit in UTF-16 code units, and a runbook path carrying a compact token, are refused (22023), writing nothing", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const target = await readyGovernance();
+          const before = await launchState(A);
+          const wideSummary = document(target);
+          wideSummary.composition[0]!.evidence.summary = "\u{1F600}".repeat(
+            251,
+          );
+          const wideOwner = document(target);
+          wideOwner.runbooks[0]!.owner = "\u{1F600}".repeat(251);
+          const widePath = document(target);
+          widePath.runbooks[0]!.path = "\u{1F600}".repeat(151);
+          const tokenPath = document(target);
+          tokenPath.runbooks[0]!.path = `${tokenPath.runbooks[0]!.path}?t=${compactToken()}`;
+          for (const doc of [wideSummary, wideOwner, widePath, tokenPath]) {
+            expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
+              false,
+            );
+            expect(await createManifest(adminA, target, { doc })).toMatchObject(
+              {
+                ok: false,
+                code: "22023",
+                message: "invalid_eve_launch_manifest",
+              },
+            );
+          }
           expect(await launchState(A)).toEqual(before);
         }));
 

@@ -368,6 +368,18 @@ describe("Eve final launch readiness", () => {
     ).toBe(false);
   });
 
+  it("rejects a runbook path that carries a compact token", () => {
+    const tokenPath = validManifest();
+    tokenPath.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${[
+      "eyJ" + "a".repeat(12),
+      "b".repeat(12),
+      "c".repeat(12),
+    ].join(".")}`;
+    expect(eveLaunchManifestDocumentSchema.safeParse(tokenPath).success).toBe(
+      false,
+    );
+  });
+
   it("resolves only a configured target bound to the active evaluated model policy", () => {
     vi.stubEnv("EVE_LAUNCH_DEPLOYMENT_ID", target.deploymentId);
     vi.stubEnv("EVE_LAUNCH_ENVIRONMENT", target.environment);
