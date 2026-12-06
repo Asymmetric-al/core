@@ -8,9 +8,9 @@
 -- ACCESS SHARE. Routine DDL and grants lock catalog objects. Classification
 -- takes ROW EXCLUSIVE on field_policies. No financial history is rewritten.
 -- Recovery probe: SELECT to_regclass('public.posted_gift_successors') IS NOT NULL;
--- Down: remove future callers first and revoke execution of the private writer
--- from tenant_guard. Keep the audit, all versions, the effective projections, current receipt
--- checks and read functions. An older reader cannot reconstruct a successor.
+-- Down: disable staff execution and detach any later callers. Drop only
+-- private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean).
+-- Retain the ledger, current-version readers and receipt holds after any write.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -83,6 +83,9 @@ BEGIN
   IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN
     RETURN NEW; -- Existing initial inserts retain their unique/ON CONFLICT behavior.
   END IF;
+  IF NEW.facts_version <> COALESCE(prior.facts_version,0)+1 THEN
+    RAISE EXCEPTION 'Receipt version changed.' USING ERRCODE='40001';
+  END IF;
   IF prior.fact_reason='void' OR (NEW.fact_reason='void' AND NEW.total_amount_cents<>0) THEN
     RAISE EXCEPTION 'Invalid void receipt revision.' USING ERRCODE='23514';
   END IF;
@@ -93,9 +96,6 @@ BEGIN
           IS DISTINCT FROM (SELECT pg_catalog.jsonb_agg(l - 'label' ORDER BY n) FROM pg_catalog.jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY a(l,n))
   ) THEN
     RAISE EXCEPTION 'A restricted reissue preserves the gift and its money.' USING ERRCODE='23514';
-  END IF;
-  IF NEW.facts_version <> COALESCE(prior.facts_version,0)+1 THEN
-    RAISE EXCEPTION 'Receipt version changed.' USING ERRCODE='40001';
   END IF;
   IF prior.id IS NOT NULL AND (NEW.receipt_number<>prior.receipt_number OR NEW.fact_reason='initial') THEN
     RAISE EXCEPTION 'Invalid successor receipt.' USING ERRCODE='23514';
