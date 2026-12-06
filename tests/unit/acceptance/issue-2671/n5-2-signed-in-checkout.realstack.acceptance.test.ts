@@ -1081,6 +1081,58 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe("22023 target_not_found");
           }
         }));
+
+      it("a giver's own committed key, sent with a closed or hidden fund it was not begun at, answers 22023 target_not_found at limit, check and begin, as a fund that does not exist does", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          await role(db, null);
+          const fund = (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+               VALUES ($1, $2, 'Other fund', 'listed') RETURNING id`,
+              [w.A.tenant, w.A.entity],
+            )
+          ).rows[0].id as string;
+          const key = randomUUID();
+          answer(
+            await step(db, { fund: w.A.fund }, "begin", {
+              giver: g,
+              key,
+              lines: [{ fund: w.A.fund, amount: 2500 }],
+            }),
+          );
+          const absent = randomUUID();
+          for (const name of ["limit", "check", "begin"])
+            expect(
+              said(
+                await step(db, { fund: absent }, name, {
+                  giver: g,
+                  key,
+                  lines: [{ fund: absent, amount: 2500 }],
+                }),
+              ),
+              `absent ${name}`,
+            ).toBe("22023 target_not_found");
+          for (const change of [
+            "UPDATE public.funds SET is_active = false WHERE id = $1",
+            "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = $1",
+          ]) {
+            await role(db, null);
+            await db.query(change, [fund]);
+            for (const name of ["limit", "check", "begin"])
+              expect(
+                said(
+                  await step(db, { fund }, name, {
+                    giver: g,
+                    key,
+                    lines: [{ fund, amount: 2500 }],
+                  }),
+                ),
+                `${change} ${name}`,
+              ).toBe("22023 target_not_found");
+          }
+        }));
     });
   },
 );
