@@ -4664,4 +4664,57 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     expect(await screen.findByText(NO_ACCOUNT_UNCONFIRMED)).toBeTruthy();
     expect(guestLinks()).toEqual([]);
   });
+
+  const heldKey = () =>
+    (
+      JSON.parse(
+        window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE) ?? "{}",
+      ) as { key?: string }
+    ).key;
+
+  it("PR 3 rule 4, T-7APznH: while this tab holds this login's payment for this designation, the load's config request carries that payment's key", async () => {
+    plantHeld(`user:${userIdOf(DANA)}`);
+    render(<CheckoutPageClient {...core()} />);
+    await waitFor(() => expect(configCalls()).toHaveLength(1));
+    expect(configCalls()[0]!.body).toMatchObject({ key: "earlier-key" });
+  });
+
+  it("PR 3 rule 4, T-7APznH: the press's recheck of a held payment carries that payment's key", async () => {
+    await lostOnCore();
+    const key = heldKey();
+    expect(key).toEqual(expect.any(String));
+    calls = [];
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(configCalls()).toHaveLength(1));
+    expect(configCalls()[0]!.body).toMatchObject({ key });
+  });
+
+  it("PR 3 rule 4: another login's held payment, a held payment for another designation, and a tab that holds none send no key with the config request", async () => {
+    for (const plant of [
+      () => plantHeld(`user:${userIdOf("other@example.test")}`),
+      () => {
+        plantHeld(`user:${userIdOf(DANA)}`);
+        const stored = JSON.parse(
+          window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)!,
+        ) as Record<string, unknown>;
+        window.sessionStorage.setItem(
+          GIFT_PAYMENT_STORAGE,
+          JSON.stringify({
+            ...stored,
+            target: { kind: "fund", id: "another-fund" },
+          }),
+        );
+      },
+      () => undefined,
+    ]) {
+      cleanup();
+      newPage();
+      window.sessionStorage.clear();
+      calls = [];
+      plant();
+      render(<CheckoutPageClient {...core()} />);
+      await waitFor(() => expect(configCalls()).toHaveLength(1));
+      expect(configCalls()[0]!.body).not.toHaveProperty("key");
+    }
+  });
 });

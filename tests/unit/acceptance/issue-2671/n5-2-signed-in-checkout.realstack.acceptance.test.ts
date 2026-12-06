@@ -1086,7 +1086,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("N1: a closed or hidden fund refuses a new gift and still replays the first giver's committed one", () => {
-      it("after the fund closes, and after it is hidden, the first giver's exact replay gets its stored gift through limit, check and begin; a new key, another giver, config and guest_way answer 22023 target_not_found", () =>
+      it("after the fund closes, and after it is hidden, the first giver's exact replay gets its stored gift through limit, check and begin; a new key, another giver and guest_way answer 22023 target_not_found", () =>
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A]);
@@ -1133,7 +1133,6 @@ describe.skipIf(!ADMIN_URL)(
               [g, randomUUID(), "check"],
               [other, key, "begin"],
               [other, key, "limit"],
-              [g, key, "config"],
               [g, key, "guest_way"],
             ] as const)
               expect(
@@ -1147,6 +1146,84 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${name}`,
               ).toBe("22023 target_not_found");
+          }
+        }));
+
+      it("config answers for the login's own held key on a closed or hidden fund, as the replay does; a new key, another login's key and the key at a fund it was not begun at answer 22023 target_not_found, and another closed fund among the targets answers nothing", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const other = await giver(db, [w.A]);
+          await role(db, null);
+          const [fund, otherFund] = (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+               VALUES ($1, $2, 'Closing fund', 'listed'), ($1, $2, 'Other closing fund', 'listed')
+               RETURNING id`,
+              [w.A.tenant, w.A.entity],
+            )
+          ).rows.map((row) => row.id as string);
+          const anchor: Anchor = { fund: fund! };
+          const key = randomUUID();
+          answer(
+            await step(db, anchor, "begin", {
+              giver: g,
+              key,
+              lines: [{ fund: fund!, amount: 2500 }],
+            }),
+          );
+          const live = answer(
+            await step(db, anchor, "config", {
+              giver: g,
+              key,
+              targets: [anchor],
+            }),
+          );
+          expect(live).toMatchObject({
+            connected_account_id: expect.any(String),
+            recipient_name: "Closing fund",
+          });
+          for (const change of [
+            "UPDATE public.funds SET is_active = false WHERE id = ANY($1::uuid[])",
+            "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = ANY($1::uuid[])",
+          ]) {
+            await role(db, null);
+            await db.query(change, [[fund, otherFund]]);
+            expect(
+              answer(
+                await step(db, anchor, "config", {
+                  giver: g,
+                  key,
+                  targets: [anchor],
+                }),
+              ),
+              change,
+            ).toEqual(live);
+            for (const [who, k, at, label] of [
+              [g, randomUUID(), anchor, "a new key"],
+              [other, key, anchor, "another login's"],
+              [g, key, { fund: otherFund! }, "at another fund"],
+            ] as const)
+              expect(
+                said(
+                  await step(db, at, "config", {
+                    giver: who,
+                    key: k,
+                    targets: [at],
+                  }),
+                ),
+                `${change} ${label}`,
+              ).toBe("22023 target_not_found");
+            expect(
+              answer(
+                await step(db, anchor, "config", {
+                  giver: g,
+                  key,
+                  targets: [anchor, { fund: otherFund! }],
+                }),
+              ),
+              `${change} with another closed fund`,
+            ).toBeNull();
           }
         }));
 
