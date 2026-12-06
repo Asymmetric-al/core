@@ -11,6 +11,7 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
+import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
 import {
@@ -39,7 +40,10 @@ vi.mock("@asym/database/supabase/admin", () => {
       client ??= createClient(
         process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
         process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
+        {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { fetch: (...args) => globalThis.fetch(...args) },
+        },
       );
       return { client, error: null };
     },
@@ -481,6 +485,87 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         graphql: ["Multiple donor records for this account"],
         hook: null,
       });
+    });
+    it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
+      const year = 2007;
+      const who = "linked";
+      const ids = await db.query(
+        "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,100,'usd','completed',$3::date FROM generate_series(1,1001) RETURNING id",
+        [TA, k.dLA, "2007-02-01"],
+      );
+      const sorted = ids.rows.map((row) => row.id as string).sort();
+      const first = sorted[0]!,
+        last = sorted.at(-1)!;
+      const late = (
+        await db.query(
+          "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,100,'usd','processing','2007-12-31') RETURNING id",
+          [TA, k.dLA],
+        )
+      ).rows[0].id;
+      const transport = globalThis.fetch;
+      let committed = false;
+      const watch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (...args) => {
+          const result = await transport(...args);
+          const path = new URL(
+            args[0] instanceof Request ? args[0].url : String(args[0]),
+          ).pathname;
+          if (
+            !committed &&
+            [
+              "/rest/v1/donations",
+              "/rest/v1/rpc/donor_annual_activity",
+            ].includes(path) &&
+            result.ok
+          ) {
+            committed = true;
+            await db.query("BEGIN");
+            try {
+              expect(
+                (
+                  await db.query(
+                    "UPDATE public.donations SET refund_amount=50 WHERE id=ANY($1::uuid[]) RETURNING id",
+                    [[first, last]],
+                  )
+                ).rowCount,
+              ).toBe(2);
+              expect(
+                (
+                  await db.query(
+                    "UPDATE public.donations SET status='completed',completed_at=now() WHERE id=$1 RETURNING id",
+                    [late],
+                  )
+                ).rowCount,
+              ).toBe(1);
+              await db.query("COMMIT");
+            } catch (error) {
+              await db.query("ROLLBACK");
+              throw error;
+            }
+          }
+          return result;
+        });
+      try {
+        s.auth = auth(who, TA);
+        const response = await annualExport(
+          request("/api/donor/statements/2007", who) as never,
+          { params: Promise.resolve({ year: String(year) }) },
+        );
+        expect(response.status).toBe(200);
+        expect(committed).toBe(true);
+        const body = await response.text();
+        expect(body).toContain("Gift count: 1001");
+        expect(body).toContain("USD\t$1,001.00\t$0.00");
+        expect(body).not.toContain(late);
+        for (const id of [first, last]) expect(body).toContain(id);
+      } finally {
+        watch.mockRestore();
+        await db.query(
+          "DELETE FROM public.donations WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+          [TA, [...sorted, late]],
+        );
+      }
     });
   },
 );
