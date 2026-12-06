@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -68,6 +70,7 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
+  adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
 }) {
@@ -103,6 +106,56 @@ function buildAdmin(options?: {
     return answer ?? { data: null, error: { code: "42883", message: name } };
   });
 
+  const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
+  const key = "tenant-1/file.pdf";
+  const receiptTables = strictTableClient({
+    email_send_logs: logs,
+    posted_gifts: [
+      {
+        tenant_id: gift.tenantId,
+        id: "posted",
+        donation_id: gift.donationId,
+        staged_gift_id: gift.id,
+      },
+    ],
+    gift_receipt_facts: [
+      {
+        tenant_id: gift.tenantId,
+        id: "facts",
+        posted_gift_id: "posted",
+        donor_id: gift.donorId,
+        receipt_number: 1,
+        facts_version: 1,
+        lines_snapshot: [{ line_number: 1 }],
+      },
+    ],
+    gift_receipt_files: [
+      {
+        tenant_id: gift.tenantId,
+        id: "file",
+        facts_id: "facts",
+        status: "ready",
+        storage_key: key,
+        template_version: 1,
+        sha256: createHash("sha256").update(pdf).digest("hex"),
+        byte_size: pdf.length,
+      },
+    ],
+  });
+  const storage = {
+    from: (bucket: string) => ({
+      info: async (object: string) => ({
+        data:
+          bucket === "gift-files" && object === key ? { metadata: {} } : null,
+        error: null,
+      }),
+      download: async (object: string) => ({
+        data:
+          bucket === "gift-files" && object === key ? new Blob([pdf]) : null,
+        error: null,
+      }),
+    }),
+  };
   const from = vi.fn((table: string) => {
     if (table === "donors") {
       const chain: Record<string, unknown> = {};
@@ -138,14 +191,16 @@ function buildAdmin(options?: {
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn(() => chain);
-      chain.order = vi.fn(() => settle({ data: [], error: null }));
+      chain.order = vi.fn(() =>
+        settle({ data: options?.adjustments ?? [], error: null }),
+      );
       return chain;
     }
-    throw new Error(`Unexpected table: ${table}`);
+    return receiptTables.from(table);
   });
 
   return {
-    client: { from, rpc } as never,
+    client: { from, rpc, storage } as never,
     logs,
     gift: giftRow,
   };
@@ -357,6 +412,43 @@ describe("sendStagedGiftReceipt consent gate", () => {
     );
     expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
+  });
+
+  it("does not send the original PDF for a corrected designation when payment completes again", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue({
+      ...gift,
+      status: "posted",
+      intakeFormat: "line_based",
+    });
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "wrong-file",
+      correlationId: "recorded",
+      recipientCount: 1,
+    });
+    const admin = buildAdmin({
+      adjustments: [
+        {
+          status: "applied",
+          effective_values: { fundId: "replacement-fund" },
+          created_at: "2026-05-01T00:00:00Z",
+        },
+        {
+          status: "applied",
+          effective_values: { paymentStatus: "completed" },
+          created_at: "2026-05-02T00:00:00Z",
+        },
+      ],
+    });
+    await expect(
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      }),
+    ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {
