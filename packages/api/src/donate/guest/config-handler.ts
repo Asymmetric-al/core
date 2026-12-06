@@ -9,6 +9,7 @@ export type GivingConfigRpc = (
     p_surface: "website" | "donor_account";
     p_source_site: string | null;
   },
+  signal?: AbortSignal,
 ) => Promise<{
   data: unknown;
   error: { code?: string; message: string } | null;
@@ -101,16 +102,20 @@ export async function askGivingConfig(
     targets: readonly GivingTarget[];
     surface: "website" | "donor_account";
     sourceSiteId: string | null;
+    signal?: AbortSignal;
   },
 ): Promise<GivingConfig | null> {
+  const args = {
+    p_host: question.host,
+    p_targets: [...question.targets],
+    p_surface: question.surface,
+    p_source_site: question.sourceSiteId,
+  };
   let answer: Awaited<ReturnType<GivingConfigRpc>>;
   try {
-    answer = await open.rpc("checkout_giving_config", {
-      p_host: question.host,
-      p_targets: [...question.targets],
-      p_surface: question.surface,
-      p_source_site: question.sourceSiteId,
-    });
+    answer = await (question.signal
+      ? open.rpc("checkout_giving_config", args, question.signal)
+      : open.rpc("checkout_giving_config", args));
   } catch {
     return null;
   }

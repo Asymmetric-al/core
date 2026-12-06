@@ -11,8 +11,11 @@ export const givingConfigDeps: GivingConfigDeps = {
   rpc: () => {
     const client = createAnonymousClient();
     if (!client) return null;
-    const rpc: GivingConfigRpc = async (fn, args) => {
-      const { data, error } = await client.rpc(fn, args);
+    const rpc: GivingConfigRpc = async (fn, args, signal) => {
+      const request = client.rpc(fn, args);
+      const { data, error } = await (signal
+        ? request.abortSignal(signal)
+        : request);
       return { data, error };
     };
     return rpc;

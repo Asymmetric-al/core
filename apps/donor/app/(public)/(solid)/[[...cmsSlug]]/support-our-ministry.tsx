@@ -1,5 +1,4 @@
-import { acceptedGivingTargets } from "@asym/api/donate/guest/giving-accepted";
-import { listPublicOrganizationFundsForHost } from "@asym/api/donate/public-organization-funds";
+import { givableOrganizationFunds } from "@asym/api/donate/guest/giving-accepted";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
@@ -9,18 +8,11 @@ export async function SupportOurMinistry({ host }: { host: string }) {
   const asked = host.trim();
   if (!asked) return null;
 
-  const listed = await listPublicOrganizationFundsForHost(asked);
-  if (listed.length === 0) return null;
-  const accepted = await acceptedGivingTargets(
-    asked,
-    listed.map((fund) => ({ fund_id: fund.id })),
-  );
-  const funds = listed.filter((fund) => accepted.has(fund.id));
+  const funds = await givableOrganizationFunds(asked);
   if (funds.length === 0) return null;
 
   return (
     <section
-      id="support-our-ministry"
       aria-labelledby="support-our-ministry-heading"
       className="border-t border-border bg-background py-16"
     >

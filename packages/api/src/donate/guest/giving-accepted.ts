@@ -1,3 +1,10 @@
+import { withinPublicReadDeadline } from "@asym/auth/release-admission";
+
+import {
+  listPublicOrganizationFundsForHost,
+  type PublicOrganizationFund,
+  type PublicOrganizationFundsRpc,
+} from "../public-organization-funds";
 import { givingConfigDeps } from "./config-deps";
 import {
   askGivingConfig,
@@ -6,7 +13,7 @@ import {
   type GivingTarget,
 } from "./config-handler";
 
-const MOST_TOGETHER = 99;
+export const MOST_ASKED = 12;
 
 const targetId = (target: GivingTarget) =>
   "fund_id" in target ? target.fund_id : target.missionary_id;
@@ -17,22 +24,45 @@ export async function acceptedGivingTargets(
   deps: GivingConfigDeps = givingConfigDeps,
 ): Promise<Set<string>> {
   const asked = host.trim();
-  if (!asked || targets.length === 0) return new Set();
+  const some = targets.slice(0, MOST_ASKED);
+  if (!asked || some.length === 0) return new Set();
   const open = openGiving(deps);
   if (!open) return new Set();
-  const takes = async (some: readonly GivingTarget[]) =>
-    (await askGivingConfig(open, {
-      host: asked,
-      targets: some,
-      surface: "website",
-      sourceSiteId: null,
-    })) !== null;
-  if (
-    targets.length > 1 &&
-    targets.length <= MOST_TOGETHER &&
-    (await takes(targets))
-  )
-    return new Set(targets.map(targetId));
-  const answers = await Promise.all(targets.map((target) => takes([target])));
-  return new Set(targets.filter((_, index) => answers[index]).map(targetId));
+  const takes = async (these: readonly GivingTarget[]) =>
+    (await withinPublicReadDeadline((signal) =>
+      askGivingConfig(open, {
+        host: asked,
+        targets: these,
+        surface: "website",
+        sourceSiteId: null,
+        signal,
+      }),
+    )) !== null;
+  if (some.length > 1 && (await takes(some)))
+    return new Set(some.map(targetId));
+  const answers = await Promise.all(some.map((target) => takes([target])));
+  return new Set(some.filter((_, index) => answers[index]).map(targetId));
+}
+
+export async function givableOrganizationFunds(
+  host: string,
+  deps: {
+    giving?: GivingConfigDeps;
+    funds?: () => PublicOrganizationFundsRpc | null;
+  } = {},
+): Promise<PublicOrganizationFund[]> {
+  const asked = host.trim();
+  const giving = deps.giving ?? givingConfigDeps;
+  if (!asked || !openGiving(giving)) return [];
+  const listed = await withinPublicReadDeadline((signal) =>
+    listPublicOrganizationFundsForHost(asked, deps.funds, signal),
+  );
+  const shown = (listed ?? []).slice(0, MOST_ASKED);
+  if (shown.length === 0) return [];
+  const accepted = await acceptedGivingTargets(
+    asked,
+    shown.map((fund) => ({ fund_id: fund.id })),
+    giving,
+  );
+  return shown.filter((fund) => accepted.has(fund.id));
 }
