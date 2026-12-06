@@ -125,10 +125,15 @@ read in Mission Control and the missionary app, and an upload from the donor
 app's sign-in page and from its protected-link doorway, which sends no
 referrer) and pass only when the page saw that violation, of that directive
 and that blocked origin, its report reached the route and got `204` on the
-origin evidence the browser sent, and no other violation happened. Each app also sends the route every refusal a report can meet over
-HTTP. The giving spec runs under the same fixture, so both levels of the
-giving proof fail on a violation. `docs/ai/rules/testing.md` has the
-commands.
+origin evidence the browser sent, and no other violation happened. Each app
+also sends the route, over HTTP, a report of another media type (`415`), from
+another origin and with a bearer and no origin (`403`), over the limit (`413`)
+and by another method (`405`). The handler's two `400`s are pinned in unit
+tests only. No real request can draw the one for a body it cannot read: the
+read fails only when the client's connection breaks in the middle of the body,
+and then no answer reaches the client. The giving spec runs under the same
+fixture, so both levels of the giving proof fail on a violation.
+`docs/ai/rules/testing.md` has the commands.
 
 Not driven yet: the image and upload components that need the media upload
 API, which the Supabase stub does not serve (the update uploader and the Web

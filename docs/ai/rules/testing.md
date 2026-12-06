@@ -169,10 +169,11 @@ both levels of the giving proof fail on a violation. `contentPolicy.take()`
 drains what was seen, for a test that causes a violation on purpose; such a
 test counts only the violation it meant, by its directive and its blocked
 origin (`sortViolations` in `tests/e2e/helpers/policy-violation.ts`), and
-fails on any other. A failure prints each address without its query or
-fragment. `contentPolicy.reportEvidence()` gives the `Origin`,
-`Sec-Fetch-Site` and `Referer` each report carried, as far as Playwright sees
-them.
+fails on any other. The fixture keeps each address without its query or
+fragment from the moment it records it (`violationLog`), so neither what
+`take()` returns nor any failure holds one. `contentPolicy.reportEvidence()`
+gives the `Origin`, `Sec-Fetch-Site` and `Referer` each report carried, as far
+as Playwright sees them.
 
 `tests/e2e/content-policy.spec.ts` runs the policy's flows on production
 builds of the three apps:
