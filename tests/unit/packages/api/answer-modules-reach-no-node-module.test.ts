@@ -102,8 +102,10 @@ function resolveAppAlias(from: string, specifier: string): string | null {
 }
 
 const workspacePackages = new Map(
-  readdirSync(PACKAGES)
-    .map((entry) => join(PACKAGES, entry))
+  [PACKAGES, join(ROOT, "tooling")]
+    .flatMap((parent) =>
+      readdirSync(parent).map((entry) => join(parent, entry)),
+    )
     .filter((directory) => existsSync(join(directory, "package.json")))
     .map((directory) => {
       const manifest = JSON.parse(
@@ -125,10 +127,15 @@ function exportTarget(value: unknown): string | null {
   return null;
 }
 
+function workspaceOf(specifier: string) {
+  const [scope, name] = specifier.split("/");
+  return workspacePackages.get(`${scope}/${name}`);
+}
+
 function resolveWorkspace(specifier: string): string | null {
-  const [scope, name, ...rest] = specifier.split("/");
-  const workspace = workspacePackages.get(`${scope}/${name}`);
+  const workspace = workspaceOf(specifier);
   if (!workspace) return null;
+  const rest = specifier.split("/").slice(2);
   const subpath = rest.length ? `./${rest.join("/")}` : ".";
   const exact = exportTarget(workspace.exports[subpath]);
   if (exact) return join(workspace.directory, exact);
@@ -176,7 +183,7 @@ function step(from: string, specifier: string): Step {
     ? resolve(dirname(from), specifier)
     : specifier.startsWith("@/")
       ? resolveAppAlias(from, specifier)
-      : specifier.startsWith("@asym/")
+      : workspaceOf(specifier)
         ? resolveWorkspace(specifier)
         : undefined;
   if (target === undefined && specifier !== NOT_A_LITERAL) {
