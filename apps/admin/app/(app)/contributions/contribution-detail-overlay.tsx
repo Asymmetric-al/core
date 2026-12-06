@@ -379,6 +379,9 @@ export function ContributionDetailOverlay({
         providerProof={detailQuery.data?.providerProof ?? null}
         crmPostState={detailQuery.data?.crm ?? null}
         recurring={detailQuery.data?.recurring}
+        postedChangeIntakeId={
+          detailQuery.data?.canReviewPostedChanges ? validDonationId : null
+        }
         correctionRequests={detailQuery.data?.correctionRequests}
         detailRevision={detailQuery.data?.revision ?? null}
         stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}

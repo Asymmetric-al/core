@@ -20,6 +20,8 @@ import {
   type Staff,
 } from "./wp8a-rest1-harness";
 
+import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
+
 const requestSql =
   "SELECT public.request_contribution_change($1,$2,$3,$4,$5,$6,$7) AS answer";
 const decideSql =
@@ -387,12 +389,14 @@ describe.skipIf(!ADMIN_URL)(
         const first = answer(await decision(admin, r.id));
         expect(first.status).toBe("approved");
         await right.query("BEGIN");
+        const rivalPid = await pidOf(right);
         const rival = asCaller(right, second, decideSql, [
           r.id,
           "reject",
           "Different decision",
           true,
         ]);
+        expect(await blockedBy(db, rivalPid)).toBe(true);
         await db.query("COMMIT");
         const returned = answer(await rival);
         await right.query("COMMIT");
