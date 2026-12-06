@@ -66,7 +66,9 @@ export interface ContributionReceiptDeliveryView {
   defaultChoice: ReceiptDeliveryChoice | null;
   deferReasonRequired: boolean;
   requireDeliveryAction: boolean;
-  donor: ReceiptDeliveryDonorContext;
+  donor: Omit<ReceiptDeliveryDonorContext, "doNotContact"> & {
+    doNotContact?: boolean;
+  };
   approverChoosesFor?: ContributionActionType[];
 }
 

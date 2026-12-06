@@ -90,7 +90,7 @@ export function computeReceiptAffectedFields(
 export interface ReceiptDeliveryDonorContext {
   email: string | null;
   doNotEmail: boolean;
-  doNotContact?: boolean;
+  doNotContact: boolean;
 }
 
 export interface ReceiptDeliveryOption {

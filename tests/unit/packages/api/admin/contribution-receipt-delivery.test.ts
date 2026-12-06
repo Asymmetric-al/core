@@ -63,7 +63,11 @@ describe("admin/contribution-operations/receipt-delivery", () => {
 
     const optedOut = evaluateReceiptDeliveryOptions({
       policy,
-      donor: { email: "donor@example.com", doNotEmail: true },
+      donor: {
+        email: "donor@example.com",
+        doNotEmail: true,
+        doNotContact: false,
+      },
       actorCapabilities: [MANAGE_RECEIPTS],
     });
     const emailOption = optedOut.options.find(
@@ -75,7 +79,7 @@ describe("admin/contribution-operations/receipt-delivery", () => {
 
     const noEmail = evaluateReceiptDeliveryOptions({
       policy,
-      donor: { email: null, doNotEmail: false },
+      donor: { email: null, doNotEmail: false, doNotContact: false },
       actorCapabilities: [MANAGE_RECEIPTS],
     });
     expect(
@@ -85,7 +89,11 @@ describe("admin/contribution-operations/receipt-delivery", () => {
 
     const allowed = evaluateReceiptDeliveryOptions({
       policy,
-      donor: { email: "donor@example.com", doNotEmail: false },
+      donor: {
+        email: "donor@example.com",
+        doNotEmail: false,
+        doNotContact: false,
+      },
       actorCapabilities: [MANAGE_RECEIPTS],
     });
     expect(
@@ -141,7 +149,11 @@ describe("admin/contribution-operations/receipt-delivery", () => {
     expect(() =>
       validateReceiptDeliverySelection({
         policy,
-        donor: { email: "donor@example.com", doNotEmail: false },
+        donor: {
+          email: "donor@example.com",
+          doNotEmail: false,
+          doNotContact: false,
+        },
         actorCapabilities: [],
         selection: { choice: "email" },
       }),
@@ -154,7 +166,11 @@ describe("admin/contribution-operations/receipt-delivery", () => {
       allow_defer: true,
       require_delivery_action: true,
     });
-    const donor = { email: "donor@example.com", doNotEmail: false };
+    const donor = {
+      email: "donor@example.com",
+      doNotEmail: false,
+      doNotContact: false,
+    };
 
     const evaluated = evaluateReceiptDeliveryOptions({
       policy,
@@ -198,7 +214,7 @@ describe("admin/contribution-operations/receipt-delivery", () => {
 
     const evaluated = evaluateReceiptDeliveryOptions({
       policy,
-      donor: { email: null, doNotEmail: false },
+      donor: { email: null, doNotEmail: false, doNotContact: false },
       actorCapabilities: [],
     });
 
