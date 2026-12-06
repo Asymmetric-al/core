@@ -908,7 +908,34 @@ describe("decideContributionCorrectionRequest", () => {
     let receiptSent = false;
 
     const base = createStub(state);
+    const attempts = [
+      {
+        id: "parent",
+        resend_of: null,
+        status: "failed",
+        requested_at: "2026-01-01",
+      },
+      {
+        id: "retry",
+        resend_of: "parent",
+        status: "sent",
+        requested_at: "2026-01-01",
+      },
+    ];
     const clientWithReceipts = {
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        expect(name).toBe("correction_receipt_latest_attempt");
+        expect(args).toEqual({
+          p_tenant_id: TENANT_ID,
+          p_snapshot_id: "snap-k7",
+        });
+        return {
+          data: attempts.filter(
+            (attempt) => !attempts.some((row) => row.resend_of === attempt.id),
+          ),
+          error: null,
+        };
+      },
       from(table: string) {
         if (table === "contribution_receipt_snapshots") {
           return {
@@ -945,7 +972,7 @@ describe("decideContributionCorrectionRequest", () => {
               return this;
             },
             maybeSingle: async () => ({
-              data: receiptSent ? { status: "sent" } : null,
+              data: receiptSent ? attempts[0] : null,
               error: null,
             }),
           };

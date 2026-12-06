@@ -353,6 +353,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT outcome,last_send_status FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
           [s.tenant, s.donation, adjustment],
         );
+        const read = await db.query(
+          "SELECT status FROM public.correction_receipt_latest_attempt($1,$2)",
+          [s.tenant, snapshotId],
+        );
+        expect(read.rows).toEqual([{ status: "bounced" }]);
         expect(claim.rows[0]).toEqual({
           outcome: "existing_terminal",
           last_send_status: "bounced",
