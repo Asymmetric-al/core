@@ -68,8 +68,12 @@ const EXPECTED: Record<App, Record<string, string>> = {
       .replace("worker-src blob:", "worker-src blob: 'self'"),
   },
   donor: {
-    base: BASE("", "/api/csp-report"),
+    base: BASE("", "/api/csp-report").replace(
+      "worker-src blob:",
+      "worker-src 'none'",
+    ),
     "/checkout": BASE("", "/api/csp-report")
+      .replace("worker-src blob:", "worker-src 'none'")
       .replace(
         "script-src 'self' 'unsafe-inline'",
         "script-src 'self' 'unsafe-inline' https://js.stripe.com https://*.js.stripe.com https://challenges.cloudflare.com",
@@ -439,7 +443,7 @@ describe.each(["off", "on"] as const)(
           "img-src 'self' data: blob: https://abcdefghijklmnop.supabase.co/storage/v1/object/public/",
           "connect-src 'self'",
           "frame-src 'none'",
-          "worker-src blob:",
+          "worker-src 'none'",
           "report-uri /api/csp-report",
         ].join("; "),
         "x-content-type-options": "nosniff",

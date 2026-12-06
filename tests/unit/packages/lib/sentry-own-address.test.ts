@@ -6,21 +6,12 @@ import {
   ERROR_TUNNEL_PATH,
   getSentryCompatibilityOptions,
   isSignInScreen,
-  signInPausedReplay,
 } from "../../../../packages/lib/monitoring/sentry-policy";
-
-import type { replayIntegration } from "@sentry/nextjs";
-
-type RecordingHook = NonNullable<
-  NonNullable<
-    Parameters<typeof replayIntegration>[0]
-  >["beforeAddRecordingEvent"]
->;
-type RecordingEvent = Parameters<RecordingHook>[0];
 
 const sdk = vi.hoisted(() => ({
   inits: [] as Array<Record<string, unknown>>,
   replays: [] as Array<{ name: string; options: Record<string, unknown> }>,
+  installed: [] as string[],
 }));
 
 vi.mock("@sentry/nextjs", () => ({
@@ -39,6 +30,9 @@ vi.mock("@sentry/nextjs", () => ({
     sdk.replays.push(replay);
     return replay;
   },
+  addIntegration: (integration: { name: string }) => {
+    sdk.installed.push(integration.name);
+  },
   browserSessionIntegration: () => ({ name: "BrowserSession" }),
   captureRouterTransitionStart: () => undefined,
 }));
@@ -55,6 +49,7 @@ const originalUrl = window.location.href;
 beforeEach(() => {
   sdk.inits.length = 0;
   sdk.replays.length = 0;
+  sdk.installed.length = 0;
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "https://public@example.invalid/1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
 });
@@ -102,17 +97,16 @@ describe("each app sends its errors to its own address (AL-2671 N6 part 3c)", ()
   });
 
   it.each(["admin", "missionary"] as const)(
-    "%s records replays paused on its sign-in screens",
+    "%s leaves Replay out of its first integrations and adds it once a page that is not a sign-in screen is shown",
     async (app) => {
-      const options = await initOptions(app);
-      expect(integrationNames(options)).toContain("Replay");
-      expect(sdk.replays).toHaveLength(1);
       window.history.replaceState({}, "", "/login");
-      const hook = sdk.replays[0]!.options.beforeAddRecordingEvent as (
-        event: unknown,
-      ) => unknown;
-      expect(hook({ type: 3, timestamp: 1, data: {} })).toBeNull();
+      const options = await initOptions(app);
+      expect(integrationNames(options)).not.toContain("Replay");
+      expect(sdk.replays).toHaveLength(1);
       expect(options.replaysOnErrorSampleRate).toBe(1);
+      expect(sdk.installed).toEqual([]);
+      window.history.pushState({}, "", "/donors");
+      await vi.waitFor(() => expect(sdk.installed).toEqual(["Replay"]));
     },
   );
 });
@@ -129,6 +123,15 @@ describe("which screens are sign-in screens", () => {
     "/auth/link/selector-1",
     "/operator",
     "/operator/x",
+    "/%6fperator",
+    "/%6Fperator/x",
+    "/operator/%E0%A4%A",
+    "/%6cogin",
+    "/l%6fgin/",
+    "/%72egister",
+    "/forgot-password/%72eset",
+    "/%69nvite/selector-1",
+    "/%61uth/callback",
   ])("%s is one", (pathname) => {
     expect(isSignInScreen(pathname)).toBe(true);
   });
@@ -142,6 +145,10 @@ describe("which screens are sign-in screens", () => {
     "/x/login",
     "/invite",
     "/operators",
+    "/%6fperators",
+    "/x/%6cogin",
+    "/%6coginx",
+    "/%2Flogin",
     "/00000000-0000-4000-8000-000000000001/donors",
   ])("%s is not", (pathname) => {
     expect(isSignInScreen(pathname)).toBe(false);
@@ -150,83 +157,9 @@ describe("which screens are sign-in screens", () => {
   it("reads the address under the app's base path", () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     expect(isSignInScreen("/admin/login")).toBe(true);
+    expect(isSignInScreen("/admin/%6fperator")).toBe(true);
+    expect(isSignInScreen("/admin/%6cogin/")).toBe(true);
     expect(isSignInScreen("/admin/donors")).toBe(false);
-  });
-});
-
-function fakeReplay(mode: "session" | "buffer" | undefined) {
-  const calls: string[] = [];
-  let hook: ((event: RecordingEvent) => unknown) | undefined;
-  signInPausedReplay((options) => {
-    hook = options.beforeAddRecordingEvent as typeof hook;
-    return {
-      getRecordingMode: () => mode,
-      start: () => {
-        calls.push("start");
-      },
-      startBuffering: () => {
-        calls.push("startBuffering");
-      },
-      stop: async () => {
-        calls.push("stop");
-      },
-    };
-  });
-  const record = (text: string) =>
-    hook!({
-      type: 3,
-      timestamp: 1,
-      data: { source: 0, text },
-    } as unknown as RecordingEvent);
-  return { calls, record };
-}
-
-describe("a replay paused on sign-in screens", () => {
-  it.each([
-    ["session", ["stop", "start"]],
-    ["buffer", ["stop", "startBuffering"]],
-  ] as const)(
-    "records nothing on a sign-in screen and, sampled for %s, starts again from a fresh snapshot after it",
-    async (mode, restart) => {
-      window.history.replaceState({}, "", "/login");
-      const { calls, record } = fakeReplay(mode);
-      expect(record("the sign-in form")).toBeNull();
-      expect(record("a typed address")).toBeNull();
-      expect(calls).toEqual([]);
-
-      window.history.replaceState({}, "", "/donors");
-      expect(record("the first change after sign-in")).toBeNull();
-      expect(record("a change before the restart")).toBeNull();
-      await vi.waitFor(() => expect(calls).toEqual(restart));
-      expect(record("the fresh snapshot")).toEqual({
-        type: 3,
-        timestamp: 1,
-        data: { source: 0, text: "the fresh snapshot" },
-      });
-      expect(calls).toEqual(restart);
-    },
-  );
-
-  it("restarts nothing for a session that was not sampled", async () => {
-    window.history.replaceState({}, "", "/login");
-    const { calls, record } = fakeReplay(undefined);
-    expect(record("the sign-in form")).toBeNull();
-    window.history.replaceState({}, "", "/donors");
-    record("after");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(calls).toEqual([]);
-  });
-
-  it("records a page that is not a sign-in screen as before, scrubbed", async () => {
-    window.history.replaceState({}, "", "/donors");
-    const { calls, record } = fakeReplay("session");
-    expect(record("/invite/selector-1#verifier-secret")).toEqual({
-      type: 3,
-      timestamp: 1,
-      data: { source: 0, text: "/invite/selector-1" },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(calls).toEqual([]);
   });
 });
 
@@ -253,5 +186,40 @@ describe("the server traces no request to the tunnel", () => {
     expect(
       beforeSendTransaction({ type: "transaction", transaction }, {}),
     ).toEqual({ type: "transaction", transaction });
+  });
+
+  function proxyTransaction(target?: string) {
+    return {
+      type: "transaction" as const,
+      transaction: "middleware POST",
+      contexts: {
+        trace: {
+          trace_id: "0123456789abcdef0123456789abcdef",
+          span_id: "0123456789abcdef",
+          data: target === undefined ? {} : { "http.target": target },
+        },
+      },
+    };
+  }
+
+  it.each(["/admin/api/monitoring", "/missionary/api/monitoring"])(
+    "drops the front's proxy transaction that hands %s to its dashboard",
+    (target) => {
+      const { beforeSendTransaction } = getSentryCompatibilityOptions();
+      expect(beforeSendTransaction(proxyTransaction(target), {})).toBeNull();
+    },
+  );
+
+  it.each([
+    "/admin/api/monitoring/x",
+    "/admin/donors",
+    "/api/csp-report",
+    "/x/admin/api/monitoring",
+    undefined,
+  ])("keeps the front's proxy transaction for %s", (target) => {
+    const { beforeSendTransaction } = getSentryCompatibilityOptions();
+    expect(beforeSendTransaction(proxyTransaction(target), {})).toEqual(
+      proxyTransaction(target),
+    );
   });
 });

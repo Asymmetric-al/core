@@ -29,11 +29,74 @@ const upstream = vi.hoisted(() => ({
     Response | Promise<Response>,
 }));
 
+type NameState = "admitted" | "ready" | "gone" | "unavailable";
+
+const names = vi.hoisted(() => ({
+  state: {} as Record<string, NameState>,
+  asked: [] as Array<{ fn: string; host: string; path?: string | null }>,
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://example.supabase.co",
+    key: "anon-key",
+    keyType: "anon",
+  }),
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    rpc: (fn: string, args: { p_host: string; p_path?: string | null }) => ({
+      abortSignal: async () => {
+        names.asked.push(
+          fn === "admit_public_request"
+            ? { fn, host: args.p_host, path: args.p_path }
+            : { fn, host: args.p_host },
+        );
+        const state = names.state[args.p_host] ?? "gone";
+        if (state === "unavailable") {
+          return { data: null, error: { message: "lookup failed" } };
+        }
+        if (state === "gone") return { data: [], error: null };
+        if (fn === "admit_public_request") {
+          return state === "admitted"
+            ? {
+                data: [
+                  {
+                    tenant_id: "00000000-0000-4000-8000-000000000001",
+                    release_id: null,
+                    listed: null,
+                  },
+                ],
+                error: null,
+              }
+            : { data: [], error: null };
+        }
+        return {
+          data: [
+            {
+              tenant_id: "00000000-0000-4000-8000-000000000001",
+              site_id: "00000000-0000-4000-8000-000000000011",
+              generation: 1,
+              surfaces: ["website"],
+              state: state === "admitted" ? "active" : "ready",
+              is_home: false,
+            },
+          ],
+          error: null,
+        };
+      },
+    }),
+  }),
+}));
+
 let log: ReturnType<typeof vi.spyOn>;
 let warn: ReturnType<typeof vi.spyOn>;
 let error: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  names.state = { "give.example.org": "admitted" };
+  names.asked.length = 0;
   upstream.calls.length = 0;
   upstream.answer = () => new Response('{"id":"x"}', { status: 200 });
   vi.stubGlobal(
@@ -46,6 +109,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "");
   log = vi.spyOn(console, "log").mockImplementation(() => undefined);
   warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   error = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -296,6 +360,71 @@ describe("what the error tunnel answers from the project", () => {
   });
 });
 
+describe.each([
+  ["off", ""],
+  ["on", "1"],
+])("the donor tunnel with routing %s", (_mode, routing) => {
+  const CORE_DONOR = "https://give.asymmetric.al";
+
+  beforeEach(() => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
+  });
+
+  it("forwards from a Core name with no name lookup", async () => {
+    const response = await tunnel.POST(
+      post(envelope(), { origin: CORE_DONOR }, `${CORE_DONOR}/api/monitoring`),
+    );
+    await expectEmpty(response, 200);
+    expect(upstream.calls).toHaveLength(1);
+    expect(names.asked).toEqual([]);
+  });
+
+  it.each([
+    ["the website lookup", "", "resolve_verified_host", {}],
+    [
+      "the public release admission",
+      "true",
+      "admit_public_request",
+      { path: null },
+    ],
+  ])(
+    "forwards from an admitted website name, asking %s about that name",
+    async (_label, releases, fn, extra) => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      await expectEmpty(await tunnel.POST(post(envelope())), 200);
+      expect(upstream.calls).toHaveLength(1);
+      expect(names.asked).toEqual([{ fn, host: "give.example.org", ...extra }]);
+    },
+  );
+
+  it.each([
+    ["a name the organization no longer holds", "gone", ""],
+    ["a name that is not live yet", "ready", ""],
+    ["a name whose lookup fails", "unavailable", ""],
+    ["a name the organization no longer holds, by release", "gone", "true"],
+    ["a name whose admission fails, by release", "unavailable", "true"],
+  ] as const)(
+    "refuses %s with 403, no body and nothing forwarded",
+    async (_label, state, releases) => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      names.state = { "give.example.org": state };
+      await expectEmpty(await tunnel.POST(post(envelope())), 403);
+      expect(upstream.calls).toEqual([]);
+    },
+  );
+
+  it("asks no name about a request from another origin", async () => {
+    await expectEmpty(
+      await tunnel.POST(
+        post(envelope(), { origin: "https://elsewhere.example.test" }),
+      ),
+      403,
+    );
+    expect(names.asked).toEqual([]);
+    expect(upstream.calls).toEqual([]);
+  });
+});
+
 describe("the error tunnel of a dashboard with routing on", () => {
   const FRONT = "https://one.asymmetric.al";
   const ADMIN = "https://admin-internal.asymmetric.al";
@@ -308,9 +437,12 @@ describe("the error tunnel of a dashboard with routing on", () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     vi.stubEnv("FRONT_STAMP_KEY", key);
     vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
+    vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
   });
 
   const admin = () => createErrorTunnel("admin");
+  const MISSIONARY = "https://missionary-internal.asymmetric.al";
+  const OPERATIONS = "https://ops.asymmetric.al";
 
   function fromFront(headers: Record<string, string>) {
     return post(envelope(), headers, `${ADMIN}/admin/api/monitoring`, "/admin");
@@ -360,8 +492,94 @@ describe("the error tunnel of a dashboard with routing on", () => {
     expect(upstream.calls).toEqual([]);
   });
 
-  it("admits a page served on its own name, such as the operations sign-in", async () => {
-    await expectEmpty(await admin().POST(fromFront({ origin: ADMIN })), 200);
+  it("admits the front's origin when the front speaks HTTPS and the dashboard is reached over HTTP", async () => {
+    const stamp = await signFrontStamp(FRONT, "/admin", key);
+    const headers = {
+      origin: FRONT,
+      [FRONT_ORIGIN_HEADER]: FRONT,
+      [FRONT_STAMP_HEADER]: stamp,
+    };
+    const overHttp = "http://admin-internal.asymmetric.al/admin/api/monitoring";
+    await expectEmpty(
+      await admin().POST(post(envelope(), headers, overHttp, "/admin")),
+      200,
+    );
+    await expectEmpty(
+      await admin().POST(
+        post(
+          envelope(),
+          { ...headers, origin: "http://one.asymmetric.al" },
+          overHttp,
+          "/admin",
+        ),
+      ),
+      403,
+    );
+    expect(upstream.calls.map((call) => call.url)).toEqual([ENDPOINT]);
+  });
+
+  it.each([
+    ["admin", ADMIN, "/admin"],
+    ["missionary", MISSIONARY, "/missionary"],
+  ] as const)(
+    "refuses an unstamped request on the %s dashboard's own name with 403 and nothing forwarded",
+    async (app, host, base) => {
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      const response = await createErrorTunnel(app).POST(
+        post(
+          envelope(),
+          { origin: host, host: new URL(host).host },
+          `${host}${base}/api/monitoring`,
+          base,
+        ),
+      );
+      await expectEmpty(response, 403);
+      expect(upstream.calls).toEqual([]);
+    },
+  );
+
+  function onOperationsName(
+    base: string,
+    headers: Record<string, string> = { origin: OPERATIONS },
+  ) {
+    return post(
+      envelope(),
+      { host: "ops.asymmetric.al", ...headers },
+      `${OPERATIONS}${base}/api/monitoring`,
+      base,
+    );
+  }
+
+  it("admits an unstamped request on an operations name from that name's own page, on admin only", async () => {
+    await expectEmpty(await admin().POST(onOperationsName("/admin")), 200);
+    expect(upstream.calls).toHaveLength(1);
+    vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+    await expectEmpty(
+      await createErrorTunnel("missionary").POST(
+        onOperationsName("/missionary"),
+      ),
+      403,
+    );
+    expect(upstream.calls).toHaveLength(1);
+  });
+
+  it("refuses an operations name with another origin, or with a front header, and a name that is not one", async () => {
+    for (const request of [
+      onOperationsName("/admin", { origin: "https://elsewhere.example.test" }),
+      onOperationsName("/admin", {
+        origin: OPERATIONS,
+        [FRONT_ORIGIN_HEADER]: OPERATIONS,
+      }),
+      post(
+        envelope(),
+        { host: "ops2.asymmetric.al", origin: "https://ops2.asymmetric.al" },
+        "https://ops2.asymmetric.al/admin/api/monitoring",
+        "/admin",
+      ),
+    ]) {
+      await expectEmpty(await admin().POST(request), 403);
+    }
+    expect(upstream.calls).toEqual([]);
   });
 });
 

@@ -19,6 +19,7 @@ vi.mock("@sentry/nextjs", () => ({
   init,
   replayIntegration,
   browserSessionIntegration,
+  addIntegration: vi.fn(),
   captureRouterTransitionStart: vi.fn(),
 }));
 
