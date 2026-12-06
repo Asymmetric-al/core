@@ -16,6 +16,13 @@ const WORKER_CEDAR = "00000000-0000-4000-8000-0000000000d1";
 const WORKER_HIDDEN = "00000000-0000-4000-8000-0000000000d2";
 const WORKER_MISSING = "00000000-0000-4000-8000-0000000000d3";
 const WORKER_RILEY = "00000000-0000-4000-8000-0000000000d4";
+const FUND_QUIET = "00000000-0000-4000-8000-0000000000c6";
+const WORKER_QUIET = "00000000-0000-4000-8000-0000000000d5";
+const PARTY_CEDAR = "00000000-0000-4000-8000-0000000000f1";
+const PARTY_HIDDEN = "00000000-0000-4000-8000-0000000000f2";
+const PARTY_RILEY = "00000000-0000-4000-8000-0000000000f4";
+const PARTY_QUIET = "00000000-0000-4000-8000-0000000000f5";
+const ALIAS = "Field partner";
 
 type Row = Record<string, unknown>;
 
@@ -110,11 +117,59 @@ const TABLES: Record<string, Row[]> = {
       tenant_id: "00000000-0000-4000-8000-0000000000a2",
       missionary_id: WORKER_CEDAR,
     },
+    { id: FUND_QUIET, tenant_id: TENANT, missionary_id: WORKER_QUIET },
   ],
   missionaries: [
-    { id: WORKER_CEDAR, tenant_id: TENANT, worker_public_name: "Cedar" },
-    { id: WORKER_HIDDEN, tenant_id: TENANT, worker_public_name: "  " },
-    { id: WORKER_RILEY, tenant_id: TENANT, worker_public_name: "Riley" },
+    {
+      id: WORKER_CEDAR,
+      tenant_id: TENANT,
+      party_id: PARTY_CEDAR,
+      worker_public_name: "Cedar",
+    },
+    {
+      id: WORKER_HIDDEN,
+      tenant_id: TENANT,
+      party_id: PARTY_HIDDEN,
+      worker_public_name: "  ",
+    },
+    {
+      id: WORKER_RILEY,
+      tenant_id: TENANT,
+      party_id: PARTY_RILEY,
+      worker_public_name: "Riley",
+    },
+    {
+      id: WORKER_QUIET,
+      tenant_id: TENANT,
+      party_id: PARTY_QUIET,
+      worker_public_name: ALIAS,
+    },
+  ],
+  parties: [
+    {
+      id: PARTY_CEDAR,
+      tenant_id: TENANT,
+      security_level: "standard",
+      do_not_publish: false,
+    },
+    {
+      id: PARTY_HIDDEN,
+      tenant_id: TENANT,
+      security_level: "restricted",
+      do_not_publish: false,
+    },
+    {
+      id: PARTY_RILEY,
+      tenant_id: TENANT,
+      security_level: "standard",
+      do_not_publish: false,
+    },
+    {
+      id: PARTY_QUIET,
+      tenant_id: TENANT,
+      security_level: "restricted",
+      do_not_publish: true,
+    },
   ],
 };
 
@@ -163,6 +218,34 @@ describe("AL-2681 P4a ruling 17g: the snapshot PDF's worker-fund cell", () => {
     expect(html).not.toContain("Missing Person Fund");
   });
 
+  it("prints a restricted, do-not-publish worker with an alias as Project in both the Fund and the Missionary cell, and a worker line whose worker is not found as Project; a publishable worker reads as before", async () => {
+    const { rows, html } = await renderRows({
+      ...TABLES,
+      contribution_receipt_snapshots: [
+        {
+          ...TABLES.contribution_receipt_snapshots![0]!,
+          content: {
+            ...CONTENT,
+            designationLines: [
+              line("quiet-fund", FUND_QUIET, "Quiet Person Fund", null),
+              line("quiet-worker", null, "General", WORKER_QUIET),
+              line("missing-worker", null, "General", WORKER_MISSING),
+              line("open-worker", FUND_ORG, "Clean Water", WORKER_RILEY),
+            ],
+          },
+        },
+      ],
+    });
+    expect(rows).toEqual([
+      ["Project", "—"],
+      ["General", "Project"],
+      ["General", "Project"],
+      ["Clean Water", "Riley"],
+    ]);
+    expect(html).not.toContain(ALIAS);
+    expect(html).not.toContain("Quiet Person Fund");
+  });
+
   it("looks funds up in the snapshot's organization only, by id and owner", async () => {
     const { reads } = await renderRows(TABLES);
     const fundReads = reads.filter((read) => read.table === "funds");
@@ -176,6 +259,11 @@ describe("AL-2681 P4a ruling 17g: the snapshot PDF's worker-fund cell", () => {
     for (const read of reads.filter(
       (entry) => entry.table === "missionaries",
     )) {
+      expect(read.filters.tenant_id).toBe(TENANT);
+    }
+    const partyReads = reads.filter((read) => read.table === "parties");
+    expect(partyReads.length).toBeGreaterThan(0);
+    for (const read of partyReads) {
       expect(read.filters.tenant_id).toBe(TENANT);
     }
   });

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
@@ -209,6 +210,10 @@ async function call(
 }
 
 describe("AL-2681 P4a staff receipt-file route", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("holds the receipts capability the default tenant policy names", async () => {
     const { resolveContributionCapabilities } =
       await import("../../../../../packages/api/src/admin/contribution-operations/permissions");
@@ -255,7 +260,8 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     }
   });
 
-  it("(b) takes the gift's current facts version first: v1 ready, v2 pending gives pending and 409, never v1's file", async () => {
+  it("(b) takes the gift's current facts version first: v1 ready, v2 pending gives pending and 409, never v1's file; with rendering off it reads renderer_not_configured", async () => {
+    vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
     const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
     const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
     const tables = withVersionTwo(
@@ -272,7 +278,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     expect(state.status).toBe(200);
     expect(await state.json()).toEqual({
       state: "pending",
-      reason: "awaiting_render",
+      reason: "renderer_not_configured",
       receiptNumber: 1042,
       factsVersion: 2,
     });
@@ -283,11 +289,40 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       contributionId: DONATION,
     });
     expect(pdf.status).toBe(409);
-    expect(await pdf.json()).toMatchObject({ code: "awaiting_render" });
+    expect(await pdf.json()).toMatchObject({ code: "renderer_not_configured" });
     expect(client.downloads).toEqual([]);
   });
 
-  it("(b) a current version with no file row yet, or one being rendered, is pending and awaiting its render", async () => {
+  it("(note 2) the waiting reason: with rendering off, a missing row, a lease or a file awaiting its render read renderer_not_configured; with it on, they and a held file await the render; a parked file keeps its reason", async () => {
+    const { receiptFileWaitingReason } = await routes();
+    const rows = [
+      null,
+      { status: "rendering", pending_reason: null },
+      { status: "pending", pending_reason: "awaiting_render" },
+      { status: "pending", pending_reason: "renderer_not_configured" },
+      { status: "pending", pending_reason: "render_failed" },
+      { status: "pending", pending_reason: "template_unknown" },
+    ];
+    expect(rows.map((row) => receiptFileWaitingReason(row, false))).toEqual([
+      "renderer_not_configured",
+      "renderer_not_configured",
+      "renderer_not_configured",
+      "renderer_not_configured",
+      "render_failed",
+      "template_unknown",
+    ]);
+    expect(rows.map((row) => receiptFileWaitingReason(row, true))).toEqual([
+      "awaiting_render",
+      "awaiting_render",
+      "awaiting_render",
+      "awaiting_render",
+      "render_failed",
+      "template_unknown",
+    ]);
+  });
+
+  it("(note 2) with rendering off, a current version with no file row yet, or a lease nobody holds, reads renderer_not_configured, never being made", async () => {
+    vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
     const { GET_RECEIPT_FILE_STATE } = await routes();
     for (const files of [
       [fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" })],
@@ -302,7 +337,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       });
       expect(await state.json()).toEqual({
         state: "pending",
-        reason: "awaiting_render",
+        reason: "renderer_not_configured",
         receiptNumber: 1042,
         factsVersion: 2,
       });

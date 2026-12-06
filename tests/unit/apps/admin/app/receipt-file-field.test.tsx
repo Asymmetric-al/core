@@ -88,7 +88,9 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       factsVersion: 1,
     });
     const view = renderField(fetchMock);
-    await view.findByText("Being made; ready within 30 minutes.");
+    await view.findByText(
+      "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
+    );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(STATE_URL);
@@ -111,7 +113,10 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   });
 
   it.each([
-    ["awaiting_render", "Being made; ready within 30 minutes."],
+    [
+      "awaiting_render",
+      "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
+    ],
     [
       "renderer_not_configured",
       "Not made: PDF rendering is not turned on yet.",
@@ -158,7 +163,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     await view.findByText("Couldn't check the receipt file.");
   });
 
-  it("is added to the gift detail sheet after Receipt, moving nothing", () => {
+  it("is added to the gift detail sheet after Receipt, moving nothing, only when the server says the viewer may download receipt files, and does not poll", () => {
     const sheet = readRepoFile(
       "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx",
     );
@@ -171,6 +176,19 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     expect(sheet).toContain(
       "<ReceiptFileField contributionId={contribution.id} />",
     );
+    expect(sheet).toMatch(
+      /\{receiptFileVisible && \(\s*<DetailField label="Receipt file">\s*<ReceiptFileField contributionId=\{contribution\.id\} \/>/,
+    );
+    expect(
+      readRepoFile(
+        "apps/admin/app/(app)/contributions/contribution-detail-overlay.tsx",
+      ),
+    ).toContain(
+      "receiptFileVisible={detailQuery.data?.receiptFileVisible === true}",
+    );
+    expect(
+      readRepoFile("apps/admin/app/(app)/contributions/receipt-file-field.tsx"),
+    ).not.toContain("refetchInterval");
   });
 
   it("uses the shared Button and Skeleton, and no one-off colors", () => {

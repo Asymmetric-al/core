@@ -1817,3 +1817,27 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(view.queryByText("Parent gift record")).toBeNull();
   });
 });
+
+describe("ContributionDetailSheet receipt file field (note 9)", () => {
+  const receiptFileTerms = (view: ReturnType<typeof render>) =>
+    view.queryAllByText("Receipt file").filter((node) => node.tagName === "DT");
+
+  it("shows the Receipt file field only when the server says the viewer may download receipt files", () => {
+    const contribution = boneyardContributionsFixture[0]!;
+
+    const hidden = render(
+      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+    );
+    expect(receiptFileTerms(hidden)).toHaveLength(0);
+    cleanup();
+
+    const shown = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        receiptFileVisible
+      />,
+    );
+    expect(receiptFileTerms(shown)).toHaveLength(1);
+  });
+});

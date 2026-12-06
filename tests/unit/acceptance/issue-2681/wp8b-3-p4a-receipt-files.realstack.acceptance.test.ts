@@ -25,6 +25,10 @@ import {
   type Side,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import {
+  receiptFileTemplate,
+  type ReceiptFileInput,
+} from "../../../../packages/api/src/receipt-files/template";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -257,6 +261,90 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const r = (a: Attempt) => a.rows[0]?.r as Record<string, unknown>;
+
+    async function partyOf(workerId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          "SELECT party_id FROM public.missionaries WHERE id = $1",
+          [workerId],
+        )
+      ).rows[0].party_id as string;
+    }
+
+    async function frozenWorker(side: Side, displayName: string) {
+      await role(db, null);
+      const party = randomUUID();
+      await db.query(
+        `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
+           VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
+        [party, side.tenant, displayName],
+      );
+      const id = (
+        await db.query(
+          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+           VALUES ($1, $2, $3) RETURNING id`,
+          [side.tenant, side.entity, party],
+        )
+      ).rows[0].id as string;
+      await workerFund(side, id);
+      return { id, party };
+    }
+
+    async function withhold(
+      party: string,
+      alias: string,
+      doNotPublish: boolean,
+    ) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.parties SET security_level = 'restricted', public_alias = $2, do_not_publish = $3 WHERE id = $1",
+        [party, alias, doNotPublish],
+      );
+    }
+
+    async function snapshotsOf(giftId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT f.facts_version, f.lines_snapshot
+             FROM public.gift_receipt_facts AS f
+             JOIN public.posted_gifts AS p ON p.tenant_id = f.tenant_id AND p.id = f.posted_gift_id
+            WHERE p.staged_gift_id = $1
+            ORDER BY f.facts_version`,
+          [giftId],
+        )
+      ).rows as Array<{
+        facts_version: number;
+        lines_snapshot: Array<Record<string, unknown>>;
+      }>;
+    }
+
+    async function olderVersion(factsId: string, lines: unknown[]) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.gift_receipt_facts (
+           tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number, facts_version,
+           fact_reason, donor_legal_name, donor_address, issuer_legal_name, issuer_country_code,
+           issuer_tax_id, currency, gift_date, total_amount_cents, tax_deductible_amount_cents,
+           lines_snapshot)
+         SELECT tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number, 2,
+                'correction', donor_legal_name, donor_address, issuer_legal_name, issuer_country_code,
+                issuer_tax_id, currency, gift_date, total_amount_cents, tax_deductible_amount_cents,
+                $2::jsonb
+           FROM public.gift_receipt_facts WHERE id = $1`,
+        [factsId, JSON.stringify(lines)],
+      );
+    }
+
+    function printed(row: Claimed) {
+      const template = receiptFileTemplate(row.template_version);
+      expect(template).not.toBe(null);
+      return template!({
+        facts: row.facts,
+        lines: row.lines,
+      } as unknown as ReceiptFileInput).html;
+    }
 
     it("(a) approval by hand, as finance staff under the guard: the posting succeeds and exactly one pending file row exists for its facts, keyed by its own ids", () =>
       inTx(db, async () => {
@@ -608,6 +696,109 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         expect(JSON.stringify(claimed)).not.toContain(FREE_TEXT);
+      }));
+
+    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are", () =>
+      inTx(db, async () => {
+        const { fx, financeA, w, own, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [
+            { fund: own, amount: 2500 },
+            { missionary: w, amount: 1500 },
+            { fund: general, amount: 1000 },
+          ],
+        });
+        await approved(financeA, id);
+        const [facts] = await factsOf(id);
+        await olderVersion(facts!.id, [
+          {
+            line_number: 1,
+            amount_cents: 2500,
+            is_fee_cover: false,
+            fund_id: own,
+            missionary_id: null,
+            label: FREE_TEXT,
+          },
+          {
+            line_number: 2,
+            amount_cents: 1500,
+            is_fee_cover: false,
+            fund_id: null,
+            missionary_id: w,
+            label: ALIAS,
+          },
+          {
+            line_number: 3,
+            amount_cents: 1000,
+            is_fee_cover: false,
+            fund_id: general,
+            missionary_id: null,
+            label: "General Fund",
+          },
+        ]);
+        const frozen = await snapshotsOf(id);
+        await withhold(await partyOf(w), ALIAS, true);
+        await first(fx.A.tenant);
+
+        const [c] = await claim(25, fx.A.tenant);
+        expect(c!.facts).toMatchObject({ facts_version: 2 });
+        expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
+          ["worker", null],
+          ["worker", null],
+          ["organization", "General Fund"],
+        ]);
+        const html = printed(c!);
+        expect(html).toContain("Project");
+        for (const withheld of [ALIAS, FREE_TEXT, "Rest1 worker"]) {
+          expect(html).not.toContain(withheld);
+        }
+        expect(await snapshotsOf(id)).toEqual(frozen);
+      }));
+
+    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before", () =>
+      inTx(db, async () => {
+        const { fx, financeA } = await world();
+        const quiet = await frozenWorker(fx.A, "Frozen Quiet");
+        const hidden = await frozenWorker(fx.A, "Frozen Hidden");
+        const open = await frozenWorker(fx.A, "Frozen Open");
+        const id = await paidGift(fx.A, {
+          lines: [
+            { missionary: quiet.id, amount: 1500 },
+            { missionary: hidden.id, amount: 1000 },
+            { missionary: open.id, amount: 500 },
+          ],
+        });
+        await approved(financeA, id);
+        const frozen = await snapshotsOf(id);
+        expect(
+          frozen[0]!.lines_snapshot.map((l) => [l.missionary_id, l.label]),
+        ).toEqual([
+          [quiet.id, "Frozen Quiet"],
+          [hidden.id, "Frozen Hidden"],
+          [open.id, "Frozen Open"],
+        ]);
+        await withhold(quiet.party, "Quiet partner", false);
+        await withhold(hidden.party, "Hidden partner", true);
+        await first(fx.A.tenant);
+
+        const [c] = await claim(25, fx.A.tenant);
+        expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
+          ["worker", "Quiet partner"],
+          ["worker", null],
+          ["worker", "Frozen Open"],
+        ]);
+        const html = printed(c!);
+        expect(html).toContain("Quiet partner");
+        expect(html).toContain("Project");
+        expect(html).toContain("Frozen Open");
+        for (const withheld of [
+          "Frozen Quiet",
+          "Frozen Hidden",
+          "Hidden partner",
+        ]) {
+          expect(html).not.toContain(withheld);
+        }
+        expect(await snapshotsOf(id)).toEqual(frozen);
       }));
 
     it("hold: with no production renderer, waiting files read renderer_not_configured and nothing is claimed; once a renderer runs they are claimed", () =>
