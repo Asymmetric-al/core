@@ -352,6 +352,28 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       expect(t.rpc).not.toHaveBeenCalled();
     });
 
+    it("on Core's name, a config body for the website surface, or with no surface, answers 503 without reading a session or calling anything (note N7)", async () => {
+      for (const body of [{ targets, surface: "website" }, { targets }]) {
+        const t = config(
+          {
+            config: ok({
+              connected_account_id: "acct_alpha1",
+              way_back_host: ORGANIZATION,
+              recipient_name: "Hope Missions",
+            }),
+          },
+          ACTOR,
+        );
+        const response = await t.handler(
+          post(CORE, "/api/donate/config", body),
+        );
+        expect(response.status, JSON.stringify(body)).toBe(503);
+        expect(await response.json()).toEqual({ error: "giving_unavailable" });
+        expect(t.resolveActor).not.toHaveBeenCalled();
+        expect(t.rpc).not.toHaveBeenCalled();
+      }
+    });
+
     it("on Core's name, config answers the designation's organization through the first target's wrapper, with the session's actor", async () => {
       const t = config(
         {
