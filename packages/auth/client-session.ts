@@ -269,8 +269,11 @@ export async function signOutClientSession(
     signingOutUserId != null &&
     queryCacheUserId != null &&
     queryCacheUserId !== signingOutUserId;
+  const sessionCookieCleared = signingOutSignal !== null && liveSignal === null;
   const foreignCleanupOwner =
-    cleanedOwners.length > 0 && !cleanedOwners.some(Boolean);
+    !sessionCookieCleared &&
+    cleanedOwners.length > 0 &&
+    !cleanedOwners.some(Boolean);
   const replacedByAnotherSession =
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
@@ -280,7 +283,10 @@ export async function signOutClientSession(
       owner: signingOutSignal,
       liveOwner: liveSignal,
       userId: signingOutUserId ?? null,
-      explicitSignOut: false,
+      explicitSignOut:
+        !liveSessionReplaced &&
+        !switchedToDifferentKnownUser &&
+        liveSignal === null,
     });
     return { ok: true, redirected: false };
   }
