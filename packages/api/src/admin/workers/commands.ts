@@ -42,7 +42,7 @@ import { visitorAddress } from "../../auth/sign-in-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { withOperation } from "../../shared/with-operation";
 
-import type { WorkerRefusal } from "./envelopes";
+import type { WorkerInvitation, WorkerRefusal } from "./envelopes";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { z } from "zod";
 
@@ -358,7 +358,7 @@ export const POST_INVITE = withWorkersWrite(
         sender: ready.sender,
       });
       return NextResponse.json(
-        { invitation, ...deliveryOf(outcome) },
+        { invitation, ...deliveryOf(outcome) } satisfies WorkerInvitation,
         { status: 201, headers: INVITATION_HEADERS },
       );
     },

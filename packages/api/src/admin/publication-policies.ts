@@ -8,7 +8,10 @@ import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
-import type { ModerationReceipt } from "./moderation-answers";
+import type {
+  ModerationReceipt,
+  PublicationPoliciesAnswer,
+} from "./moderation-answers";
 
 interface PolicyRead {
   select(columns: string): PolicyRead;
@@ -17,7 +20,7 @@ interface PolicyRead {
     column: string,
     options: { ascending: boolean },
   ): PromiseLike<{
-    data: unknown[] | null;
+    data: PublicationPoliciesAnswer["policies"] | null;
     error: { message?: string } | null;
   }>;
 }
@@ -44,7 +47,7 @@ export const GET = withOperation(
         { status: 500 },
       );
     return NextResponse.json(
-      { policies: data ?? [] },
+      { policies: data ?? [] } satisfies PublicationPoliciesAnswer,
       { headers: { "Cache-Control": "private, no-store" } },
     );
   },

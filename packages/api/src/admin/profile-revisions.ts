@@ -46,7 +46,7 @@ export const GET = withOperation(
     const page = rows.slice(0, pageSize);
     if (page.length === 0) {
       return NextResponse.json(
-        { revisions: [], hasMore: false },
+        { revisions: [], hasMore: false } satisfies ProfileRevisionsAnswer,
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
