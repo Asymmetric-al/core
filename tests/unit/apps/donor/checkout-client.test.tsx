@@ -4123,12 +4123,10 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     expect(guestLinks()).toEqual([]);
   });
 
-  it("T-7APzm8: a held payment's recheck refused 403 withholds 'Give as a guest instead' above the card as well as in the notice", async () => {
+  it("T-7APzm8, PR 3 rule 2: while this tab's earlier payment may exist the ready form offers no 'Give as a guest instead', and a held payment's recheck refused 403 withholds it in the notice too", async () => {
     withWayBack();
     await lostOnCore();
-    expect(
-      screen.getByRole("link", { name: "Give as a guest instead" }),
-    ).toBeTruthy();
+    expect(guestLinks()).toEqual([]);
     configAnswer = noAccount;
     fireEvent.click(giveButton());
     await waitFor(() =>
@@ -4256,6 +4254,65 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
       expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull(),
     );
     expect(screen.getByText("Give signed in").tagName).toBe("SPAN");
+  });
+
+  async function readyOnCore() {
+    withWayBack();
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+  }
+
+  const CHARGED_NOTHING =
+    /Nothing was charged|wasn't charged|haven't been charged/;
+
+  it("PR 3 rule 2: a ready signed-in form already open drops 'Give as a guest instead' once another tab hands out this login's payment for this designation", async () => {
+    await readyOnCore();
+    expect(
+      screen.getByRole("link", { name: "Give as a guest instead" }),
+    ).toBeTruthy();
+    fromAnotherTab(`login:${DANA}|fund:${FUND}`);
+    await waitFor(() => expect(guestLinks()).toEqual([]));
+  });
+
+  it("PR 3 rule 2: a 403 no_donor_account already on screen turns cautious and drops every guest link once another tab hands out this login's payment for this designation", async () => {
+    await readyOnCore();
+    donateAnswers = [noAccount];
+    fireEvent.click(giveButton());
+    expect(
+      await screen.findByRole("link", {
+        name: `Give as a guest on ${WEBSITE}`,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(CHARGED_NOTHING);
+    fromAnotherTab(`login:${DANA}|fund:${FUND}`);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(
+        NO_ACCOUNT_UNCONFIRMED,
+      ),
+    );
+    expect(screen.getByRole("alert").textContent).not.toMatch(CHARGED_NOTHING);
+    expect(guestLinks()).toEqual([]);
+  });
+
+  it("PR 3 rule 2: any other intake refusal already on screen stops saying nothing was charged once another tab hands out this login's payment for this designation", async () => {
+    await readyOnCore();
+    donateAnswers = [
+      { status: 429, body: { error: "too_many_requests", bucket: "person" } },
+    ];
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(CHARGED_NOTHING),
+    );
+    fromAnotherTab(`login:${DANA}|fund:${FUND}`);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        CHECKOUT_WORDS.unconfirmed,
+      ),
+    );
+    expect(guestLinks()).toEqual([]);
   });
 
   function gate() {
