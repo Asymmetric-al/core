@@ -159,7 +159,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("stops and reports both repairs when dpkg --configure -a and apt-get install -f both fail", () => {
+    it("reports both repairs when dpkg --configure -a and apt-get install -f both fail, still makes the second install as Chromium does, and exits with its status (PR 3028 review, note 12)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -180,7 +180,26 @@ describeLinux.each(installCases)(
         status: 100,
         ranAptFixBroken: true,
         reportsBothRepairStatuses: true,
-        installCount: 1,
+        installCount: 2,
+      });
+    });
+
+    it("after an install fails on the official archive, refreshes on the runner image mirror the repository already trusts, and installs from it (PR 3028 review, note 12)", () => {
+      const result = aptFixture(runnerImageAptFiles).run({
+        script,
+        unreachableHosts: [],
+        installStatuses: [100, 0],
+      });
+
+      expect({
+        status: result.status,
+        installUris: result.installUris,
+      }).toEqual({
+        status: 0,
+        installUris: [
+          "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+          "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+        ],
       });
     });
 
@@ -229,7 +248,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("stops and names apt-get install -f if broken-package repair fails before retry", () => {
+    it("names apt-get install -f when broken-package repair fails, and still makes the second install as Chromium does (PR 3028 review, note 12)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -244,9 +263,9 @@ describeLinux.each(installCases)(
           call.startsWith(`apt-get install -y ${packages}`),
         ).length,
       }).toEqual({
-        status: 100,
+        status: 0,
         namesRepair: true,
-        installCount: 1,
+        installCount: 2,
       });
     });
 
