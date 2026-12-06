@@ -6,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   seedTwoTenants,
+  worker,
   type Side,
 } from "./wp8a-rest2a-harness";
 import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
@@ -13,6 +14,7 @@ import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   accepted,
   mailDeps,
+  mailGift,
   noAnswer,
   provider,
   serviceClient,
@@ -20,6 +22,8 @@ import {
 import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
+  buildUpdatedDonationReceiptEmail,
+  sendUpdatedReceiptSnapshotEmail,
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
@@ -404,5 +408,179 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).toBe(1);
     await expect(send(copy.sendLogId!)).rejects.toThrow(/review/i);
     expect(sink.calls).toHaveLength(3);
+  });
+  it("withholds legacy correction mail when its saved fund name no longer has publication evidence", async () => {
+    const gift = await posted(world.A);
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const mail = mailDeps(replay.url, sink.send);
+    const snapshotId = randomUUID();
+    const content = {
+      version: 1 as const,
+      donationId: gift.donationId,
+      donorName: "Donor",
+      giftDate: "2026-05-01",
+      currencyCode: "USD",
+      effective: {
+        amountCents: 2500,
+        fundId: world.A.fund,
+        missionaryId: null,
+        paymentStatus: "completed",
+      },
+      designationLines: [
+        {
+          id: "line",
+          amountCents: 2500,
+          fundId: world.A.fund,
+          fundName: "Former private fund name",
+          missionaryId: null,
+          missionaryName: null,
+          memo: null,
+        },
+      ],
+      affectedFields: ["designation"],
+      adjustmentId: null,
+      generatedAt: new Date().toISOString(),
+    };
+    expect(
+      (
+        await db.query(
+          "INSERT INTO public.contribution_receipt_snapshots(id,tenant_id,donation_id,kind,content) VALUES ($1,$2,$3,'email',$4)",
+          [snapshotId, gift.tenantId, gift.donationId, content],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await expect(
+      sendUpdatedReceiptSnapshotEmail({
+        ...gift,
+        snapshotId,
+        content,
+        supabaseAdmin: store as never,
+        mail,
+      }),
+    ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sink.calls).toHaveLength(0);
+    const { submission } = await rebuildStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: store as never,
+    });
+    const { idempotencyKey, html, text, subject } =
+      buildUpdatedDonationReceiptEmail({
+        tenantId: gift.tenantId,
+        snapshotId,
+        content,
+      });
+    const opened = await deliverMail(
+      store,
+      {
+        ...submission!,
+        purpose: "updated_receipt",
+        receiptPayload: undefined,
+        source: { kind: "receipt_snapshot", id: snapshotId },
+        metadata: {
+          donationId: gift.donationId,
+          receiptSnapshotId: snapshotId,
+        },
+        submissionKey: idempotencyKey,
+        content: () => ({ html, text, subject }),
+      },
+      mail,
+    );
+    expect(opened.status).toBe("submitting");
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_send_logs SET claimed_at=now()-interval '11 minutes' WHERE id=$1",
+          [opened.recordId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await expect(
+      sendUpdatedReceiptSnapshotEmail({
+        ...gift,
+        snapshotId,
+        content,
+        supabaseAdmin: store as never,
+        mail,
+      }),
+    ).rejects.toMatchObject({ code: "receipt_awaiting_safe_reissue" });
+    expect(sink.calls).toHaveLength(1);
+  });
+
+  it("sends a legacy-header HTML correction with current public names, preserving its financial snapshot", async () => {
+    const postedGift = await posted(world.A);
+    const legacy = await mailGift(db, {
+      tenant: world.A.tenant,
+      donor: postedGift.donorId,
+    });
+    const restricted = await worker(db, world.A, "restricted");
+    expect(
+      (
+        await db.query(
+          "UPDATE public.parties SET do_not_publish=true WHERE id=(SELECT party_id FROM public.missionaries WHERE id=$1 AND tenant_id=$2) RETURNING id",
+          [restricted, world.A.tenant],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const snapshotId = randomUUID();
+    const content = {
+      version: 1 as const,
+      donationId: legacy.donation,
+      donorName: "Donor",
+      giftDate: "2026-05-01",
+      currencyCode: "USD",
+      effective: {
+        amountCents: 2500,
+        fundId: world.A.fund,
+        missionaryId: restricted,
+        paymentStatus: "completed",
+      },
+      designationLines: [
+        {
+          id: "line",
+          amountCents: 2500,
+          fundId: world.A.fund,
+          fundName: "Staff-only fund label",
+          missionaryId: restricted,
+          missionaryName: "Withdrawn name",
+          memo: null,
+        },
+      ],
+      affectedFields: ["designation"],
+      adjustmentId: null,
+      generatedAt: new Date().toISOString(),
+    };
+    await db.query(
+      "INSERT INTO public.contribution_receipt_snapshots(id,tenant_id,donation_id,kind,content) VALUES($1,$2,$3,'email',$4)",
+      [snapshotId, world.A.tenant, legacy.donation, content],
+    );
+    const sink = provider();
+    const sent = await sendUpdatedReceiptSnapshotEmail({
+      tenantId: world.A.tenant,
+      stagedGiftId: legacy.gift,
+      snapshotId,
+      content,
+      supabaseAdmin: client() as never,
+      mail: mailDeps(replay.url, sink.send),
+    });
+    expect(sent.status).toBe("sent");
+    expect(sink.calls).toHaveLength(1);
+    expect(sink.calls[0]!.options.attachments).toBeUndefined();
+    for (const body of [
+      sink.calls[0]!.options.html,
+      sink.calls[0]!.options.text,
+    ]) {
+      expect(body).toContain("$25.00");
+      expect(body).toContain("Project");
+      expect(body).not.toMatch(/Staff-only fund label|Withdrawn name/);
+    }
+    expect(
+      (
+        await db.query(
+          "SELECT content FROM public.contribution_receipt_snapshots WHERE tenant_id=$1 AND id=$2",
+          [world.A.tenant, snapshotId],
+        )
+      ).rows[0].content,
+    ).toEqual(content);
   });
 });
