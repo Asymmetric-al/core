@@ -83,8 +83,7 @@ the same organization, manifest and operator, requires its target to be the
 manifest's, and evaluates the stored document again, so an evidence item
 that has expired since stops it. `public.is_eve_launch_safe_text` is
 replaced in place, with its marks, owner and grants kept, to refuse a compact
-JSON web token too and to count its length in UTF-16 code units as the
-server's schema does (the manifest check applies it to a runbook path as
+JSON web token too (the manifest check applies it to a runbook path as
 well), and `tenant_guard` may now execute it (on a database
 replayed with the hosted default privileges, `service_role` keeps the
 EXECUTE it already held). `private.eve_launch_manifest_tenant` and
