@@ -8,8 +8,6 @@ import { useAskAgainWhile } from "./use-ask-again-while";
 import { useAuth } from "./use-auth";
 import { fetchJsonResult } from "../http/fetch-result";
 
-import type { ownApiFetch } from "@asym/database/own-api";
-
 // Local type definitions (should match missionary app types)
 export type TaskStatus =
   "not_started" | "in_progress" | "waiting" | "completed" | "deferred";
@@ -159,49 +157,45 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
     };
   }, []);
 
-  const readTasks = useCallback(
-    async (transport?: typeof ownApiFetch) => {
-      const requestId = ++requestSequence.current;
-      if (!profile?.id) {
-        setLoading(false);
-        return;
-      }
-
-      setLoading(true);
-      setError(null);
-
-      const params = new URLSearchParams();
-      if (donorId) params.set("donorId", donorId);
-      const result = await fetchJsonResult<{ tasks: Task[] }>(
-        `/api/missionary/tasks?${params}`,
-        {
-          credentials: "same-origin",
-          headers: {
-            Accept: "application/json",
-          },
-          method: "GET",
-        },
-        transport,
-      );
-
-      if (!mountedRef.current || requestId !== requestSequence.current) {
-        return;
-      }
-
-      if (!result.ok) {
-        setError(result.error.message);
-        const refused = isWorkerRecordNotSetUpError(result.error);
-        setNotSetUp((earlier) => earlier || refused);
-        console.error("Tasks fetch error:", result.error);
-      } else {
-        setNotSetUp(false);
-        setTasks(result.data.tasks);
-        initialFetchDone.current = true;
-      }
+  const readTasks = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+    if (!profile?.id) {
       setLoading(false);
-    },
-    [profile?.id, donorId],
-  );
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    const params = new URLSearchParams();
+    if (donorId) params.set("donorId", donorId);
+    const result = await fetchJsonResult<{ tasks: Task[] }>(
+      `/api/missionary/tasks?${params}`,
+      {
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json",
+        },
+        method: "GET",
+      },
+    );
+
+    if (!mountedRef.current || requestId !== requestSequence.current) {
+      return;
+    }
+
+    if (!result.ok) {
+      setError(result.error.message);
+      const refused = isWorkerRecordNotSetUpError(result.error);
+      setNotSetUp((earlier) => earlier || refused);
+      console.error("Tasks fetch error:", result.error);
+    } else {
+      setNotSetUp(false);
+      setTasks(result.data.tasks);
+      initialFetchDone.current = true;
+    }
+    setLoading(false);
+  }, [profile?.id, donorId]);
 
   const fetchTasks = useCallback(() => readTasks(), [readTasks]);
 

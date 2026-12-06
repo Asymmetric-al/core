@@ -2,7 +2,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { backgroundApiFetch } from "@asym/database/own-api";
 import { useAskAgainWhile } from "../../../../packages/lib/hooks/use-ask-again-while";
 
 afterEach(() => {
@@ -35,7 +34,7 @@ it("WP7 1e fix round F6: no second ask starts while the first is still under way
   expect(ask).toHaveBeenCalledTimes(2);
 });
 
-it("supplies background transport on the timer, on focus and on visibility", async () => {
+it("asks on the timer, on focus and on visibility", async () => {
   vi.useFakeTimers();
   const ask = vi.fn();
   renderHook(() => useAskAgainWhile(true, ask, 25));
@@ -48,9 +47,5 @@ it("supplies background transport on the timer, on focus and on visibility", asy
   await act(async () => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  expect(ask.mock.calls).toEqual([
-    [backgroundApiFetch],
-    [backgroundApiFetch],
-    [backgroundApiFetch],
-  ]);
+  expect(ask).toHaveBeenCalledTimes(3);
 });
