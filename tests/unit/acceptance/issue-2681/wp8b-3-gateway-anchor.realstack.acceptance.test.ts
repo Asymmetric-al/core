@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
         submission_key: "receipt/" + s.gift,
         consent: { allowed: true },
         sender_ready: true,
-        request_digest: "recorded",
+        request_digest: "a".repeat(64),
       };
     }
     const open = (s: MailSide, patch: Record<string, unknown> = {}) =>
@@ -80,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
       call("mail_delivery_claim_anchored", [
         id,
         source,
-        "recorded",
+        "a".repeat(64),
         null,
         null,
         null,
@@ -163,9 +163,28 @@ describe.skipIf(!ADMIN_URL)(
       );
       const link = async (kind: string) =>
         id(
-          "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '1 day','issued')",
+          "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')",
           [a.tenant, kind, user, a.email],
         );
+      const {
+        rows: [selectors],
+      } = await db.query(
+        "SELECT i.selector AS invitation,l.selector AS link FROM public.membership_invitations i CROSS JOIN public.protected_action_links l WHERE i.id=$1 AND l.id=$2",
+        [invitation, await link("recovery")],
+      );
+      expect(
+        await call("mail_link_source_id", ["invitation", selectors.invitation]),
+      ).toBe(invitation);
+      expect(
+        await call("mail_link_source_id", ["registration", selectors.link]),
+      ).toBeNull();
+      expect(
+        (
+          await db.query(
+            "SELECT has_column_privilege('service_role','public.membership_invitations','id','SELECT') AS invitation,has_column_privilege('service_role','public.protected_action_links','id','SELECT') AS link",
+          )
+        ).rows,
+      ).toEqual([{ invitation: false, link: false }]);
       const current = await link("address_change_current"),
         fresh = await link("address_change_new");
       const changed = await id(
@@ -231,7 +250,8 @@ describe.skipIf(!ADMIN_URL)(
         const refused = {
           ...request(a),
           purpose,
-          source_kind: "membership",
+          source_kind: "auth_request",
+          metadata: { anchor_kind: "membership" },
           source_id: membership,
           recipient_id: user,
           recipient_kind: recipientKind,
