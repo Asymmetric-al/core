@@ -49,7 +49,9 @@
 --    post refuses a staged gift with no donor (staged_gift_donor_required),
 --    so the gift waits for staff, who relink it; nothing else about the
 --    gift changes. Guest gifts, and every signed-in gift whose donor is
---    found through the login, settle as before. The address fallback checks
+--    found through the login, settle as before, as does a gift whose login
+--    has no confirmed address: it matches on the typed address, as a
+--    guest's does. The address fallback checks
 --    the current confirmed Auth address and locks the candidate Party before
 --    reading ownership again. Two exact text replacements, made as
 --    postgres (the function's owner; it is SECURITY INVOKER), each required
@@ -229,7 +231,7 @@ DECLARE
   v_signature CONSTANT regprocedure := 'tenant_guard.money_apply_payment_event(uuid)';
   v_old CONSTANT text := $old$          IF v_donor_id IS NOT NULL THEN
             v_via := 'email_match';$old$;
-  v_new CONSTANT text := $new$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL THEN
+  v_new CONSTANT text := $new$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL AND v_contact.actor_email_confirmed THEN
             -- Invitation writers take the Party before updating any ownership row.
             PERFORM 1 FROM public.parties AS p
               JOIN public.donors AS d ON d.tenant_id = p.tenant_id AND d.party_id = p.id
@@ -237,12 +239,14 @@ DECLARE
                FOR UPDATE OF p;
           END IF;
           IF v_contact.actor_user_id IS NOT NULL
+             AND v_contact.actor_email_confirmed
              AND private.login_confirmed_email(v_contact.actor_user_id) IS DISTINCT FROM v_norm_email THEN
             v_donor_id := NULL;
             v_donor_name := NULL;
             v_via := 'address_changed';
           ELSIF v_donor_id IS NOT NULL
              AND v_contact.actor_user_id IS NOT NULL
+             AND v_contact.actor_email_confirmed
              AND EXISTS (
                    SELECT 1
                      FROM public.donors AS d
@@ -494,7 +498,7 @@ COMMIT;
 --   body text := pg_catalog.pg_get_functiondef(f);
 -- BEGIN
 --   body := pg_catalog.replace(body, $after$        v_attribution_held := v_donor_id IS NULL OR pg_catalog.jsonb_path_exists($after$, $before$        v_attribution_held := pg_catalog.jsonb_path_exists($before$);
---   body := pg_catalog.replace(body, $after$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL THEN
+--   body := pg_catalog.replace(body, $after$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL AND v_contact.actor_email_confirmed THEN
 --             -- Invitation writers take the Party before updating any ownership row.
 --             PERFORM 1 FROM public.parties AS p
 --               JOIN public.donors AS d ON d.tenant_id = p.tenant_id AND d.party_id = p.id
@@ -502,12 +506,14 @@ COMMIT;
 --                FOR UPDATE OF p;
 --           END IF;
 --           IF v_contact.actor_user_id IS NOT NULL
+--              AND v_contact.actor_email_confirmed
 --              AND private.login_confirmed_email(v_contact.actor_user_id) IS DISTINCT FROM v_norm_email THEN
 --             v_donor_id := NULL;
 --             v_donor_name := NULL;
 --             v_via := 'address_changed';
 --           ELSIF v_donor_id IS NOT NULL
 --              AND v_contact.actor_user_id IS NOT NULL
+--              AND v_contact.actor_email_confirmed
 --              AND EXISTS (
 --                    SELECT 1
 --                      FROM public.donors AS d
