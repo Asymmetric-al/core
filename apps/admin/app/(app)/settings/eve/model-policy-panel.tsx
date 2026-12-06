@@ -622,17 +622,17 @@ function EveModelPolicyOverrideCard({
   const [showErrors, setShowErrors] = useState(false);
   const scopeIdRef = useRef<HTMLInputElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
-  const scopeIdMissing = !overrideScopeId.trim();
-  const reasonMissing = !overrideReason.trim();
-  const scopeIdError =
-    showErrors && scopeIdMissing ? "Enter a scope identifier." : undefined;
-  const reasonError =
-    showErrors && reasonMissing ? "Enter a reason." : undefined;
   const resending = unresolved.some(
     (grant) =>
       grant.scopeType === overrideScopeType &&
       grant.scopeId === overrideScopeId,
   );
+  const scopeIdMissing = !overrideScopeId.trim();
+  const reasonMissing = !resending && !overrideReason.trim();
+  const scopeIdError =
+    showErrors && scopeIdMissing ? "Enter a scope identifier." : undefined;
+  const reasonError =
+    showErrors && reasonMissing ? "Enter a reason." : undefined;
   const review = () => {
     if (isPending) return;
     if (scopeIdMissing || reasonMissing) {
