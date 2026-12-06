@@ -81,7 +81,12 @@ import {
   type MailSide,
 } from "./wp8b-3-p3-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
-import { isBareMailbox } from "../../../../packages/api/src/email/address";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { inboundMailboxSpellings } from "../../../fixtures/email-mailboxes";
+import {
+  extractEmailAddress,
+  isBareMailbox,
+} from "../../../../packages/api/src/email/address";
 import {
   evaluateEmailConsentRecord,
   suppressionKey,
@@ -487,6 +492,73 @@ it.runIf(ADMIN_URL)(
   },
 );
 
+it.runIf(ADMIN_URL)(
+  "resolves the complete mailbox corpus despite a contradictory received_for",
+  async () => {
+    const migration = "20261221020000_inbound_mail_organization.sql";
+    const replay = await openMailReplay(ADMIN_URL, migration);
+    const db = new pg.Client({ connectionString: replay.url });
+    try {
+      replay.apply(migration);
+      await db.connect();
+      const owner = randomUUID(),
+        other = randomUUID(),
+        otherDomain = "contradiction.example";
+      await db.query(
+        "INSERT INTO public.tenants(id,name,slug) SELECT id,'Envelope',id::text FROM unnest($1::uuid[]) id",
+        [[owner, other]],
+      );
+      await db.query(
+        "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,'team@example.org','example.org'),($2,true,$3,$4)",
+        [owner, other, "team@" + otherDomain, otherDomain],
+      );
+      const client = serviceClient(replay.url);
+      const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
+      for (const [i, raw] of inboundMailboxSpellings.entries()) {
+        const matched = extractEmailAddress(raw)?.split("@")[1] ?? null;
+        const domain = matched ?? "example.org";
+        await db.query(
+          "UPDATE public.tenant_email_settings SET default_from_email=$2,inbound_domain_proven=$3 WHERE tenant_id=$1",
+          [owner, "team@" + domain, domain],
+        );
+        const id = randomUUID();
+        const result = await client.rpc("mail_inbound_store", {
+          p_message: {
+            event_id: randomUUID(),
+            resend_email_id: id,
+            [fields[i % 3]!]: [raw],
+            received_for: "reply@" + otherDomain,
+          },
+        });
+        const label = JSON.stringify(raw);
+        if (typeof raw === "string" && raw.includes("\0")) {
+          expect(result.error?.code, label).toBe("22P05");
+        } else {
+          expect(result.error, label).toBeNull();
+          expect(result.data, label).toMatchObject(
+            matched
+              ? { stored: true, tenant_id: owner }
+              : { held: true, cause: "inbound_no_organization" },
+          );
+        }
+        const stored = await db.query(
+          "SELECT tenant_id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+          [id],
+        );
+        expect(stored.rows, label).toEqual(
+          matched ? [{ tenant_id: owner }] : [],
+        );
+      }
+    } finally {
+      try {
+        await db.end();
+      } finally {
+        await replay.close();
+      }
+    }
+  },
+  240_000,
+);
 it.runIf(ADMIN_URL)(
   "a suppression rewrite preserves the base reader's mailbox comparison",
   async () => {
@@ -1864,6 +1936,35 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("holds a new message when the earlier caller's organization conflicts with domain proof", async () => {
+      const owner = await side("EnvelopeOwner"),
+        other = await side("Caller");
+      const domain = domainOf(),
+        id = message(),
+        signed = eventId();
+      await settle(owner, domain, domain);
+      const result = await serviceClient(ADMIN_URL).rpc("mail_inbound_store", {
+        p_message: {
+          event_id: signed,
+          resend_email_id: id,
+          to_recipients: ["help@" + domain],
+          tenant_id: other.tenant,
+        },
+      });
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({
+        held: true,
+        cause: "inbound_other_organization",
+        duplicate: false,
+      });
+      expect(await inboundRows(id)).toEqual([]);
+      expect(await holdsOf("provider_event_id", signed)).toEqual([
+        expect.objectContaining({
+          message_id: id,
+          cause: "inbound_other_organization",
+        }),
+      ]);
+    });
     it("AL-2681 E1: a disconnected owner receives its stored message after the ledger recovers", async () => {
       const owner = await side("LedgerRetry");
       const domain = domainOf();
