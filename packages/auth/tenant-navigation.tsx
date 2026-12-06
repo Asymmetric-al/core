@@ -74,6 +74,11 @@ function loadedPathname(): string | undefined {
   }
 }
 
+function addressPathname(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return appPathname(window.location.pathname);
+}
+
 const SegmentContext = createContext<{
   documentSegment: string | null | undefined;
   segmentOf: (pathname: string) => string | null;
@@ -178,7 +183,7 @@ export function DocumentPolicyBoundary({
   children: ReactNode;
 }) {
   const outer = useContext(SegmentContext);
-  const loaded = useMemo(() => loadedPathname(), []);
+  const loaded = useMemo(() => loadedPathname() ?? addressPathname(), []);
   const documentPage =
     loaded === undefined ? undefined : policyPageOf(pages, loaded);
   const value = useMemo(() => {

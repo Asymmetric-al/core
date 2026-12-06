@@ -1,9 +1,9 @@
 import { listPublicOrganizationFundsForHost } from "@asym/api/donate/public-organization-funds";
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
 import { headers } from "next/headers";
-import Link from "next/link";
 
 export async function SupportOurMinistry() {
   const host = (await headers()).get("host")?.trim() ?? "";
@@ -41,7 +41,7 @@ export async function SupportOurMinistry() {
                       {fund.publicNote}
                     </p>
                   ) : null}
-                  <Link
+                  <TenantLink
                     href={`/checkout?fund_id=${encodeURIComponent(fund.id)}`}
                     aria-label={`Give to ${fund.name}`}
                     className={cn(
@@ -50,7 +50,7 @@ export async function SupportOurMinistry() {
                     )}
                   >
                     Give
-                  </Link>
+                  </TenantLink>
                 </CardContent>
               </Card>
             </li>
