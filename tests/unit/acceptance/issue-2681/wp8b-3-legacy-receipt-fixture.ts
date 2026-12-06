@@ -8,8 +8,6 @@ import {
   receiptAnswer,
 } from "../../../../packages/api/src/giving/receipts";
 
-/** Producer used on legacy-header and pre-file-schema gifts. The older build opens
- * an HTML/text request with the same database clock, consent, anchors and key. */
 export async function sendPriorBuildReceipt(
   input: Parameters<typeof prepareStagedGiftReceipt>[0] & {
     mail: MailDependencies;
