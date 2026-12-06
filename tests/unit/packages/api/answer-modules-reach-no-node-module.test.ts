@@ -281,17 +281,24 @@ describe("the import guard follows every way a module is loaded at run time", ()
   });
 
   it.each([
-    ["an installed package", "zod"],
+    ["an installed package outside the workspace's scope", "zod"],
     [
-      "an installed package in the workspace's scope",
+      "the vendored package of the workspace's scope it names",
       "@asym/pdf-template-schema",
     ],
-  ])(
-    "leaves %s, as it leaves any package that is not the workspace's",
-    (_, specifier) => {
-      expect(step(ROUTE_ANSWER, specifier)).toEqual({ kind: "leaf" });
-    },
-  );
+  ])("leaves %s", (_, specifier) => {
+    expect(step(ROUTE_ANSWER, specifier)).toEqual({ kind: "leaf" });
+  });
+
+  it.each([
+    ["a misspelt workspace package", "@asym/apl/email/resend-answers"],
+    [
+      "a package of the workspace's scope that it neither finds nor names",
+      "@asym/pdf-renderer",
+    ],
+  ])("reports %s as unresolved, never as a leaf", (_, specifier) => {
+    expect(step(ROUTE_ANSWER, specifier)).toEqual({ kind: "unresolved" });
+  });
 
   it("follows the app's own @/ alias to its file", () => {
     expect(
