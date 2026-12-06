@@ -1,4 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
+
+import { donorPortalLinkRedirect } from "../../../packages/api/src/auth/donor-portal-admission";
+
 const state = vi.hoisted(() => ({
   lookup: vi.fn(),
   client: vi.fn(),
@@ -10,7 +13,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("../../../packages/api/src/shared/queries", () => ({
   findOwnDonor: state.lookup,
 }));
-import { donorPortalLinkRedirect } from "../../../packages/api/src/auth/donor-portal-admission";
+
 const scope = {
   userId: "giver",
   tenantId: "org",

@@ -1,4 +1,5 @@
 export const CHECKOUT_WORDS = {
+  claimOffer: "Verify your email to claim your giving history.",
   unavailable: "Giving here is unavailable right now. Nothing was charged.",
   unavailableUnconfirmed:
     "Giving here is unavailable right now, and we could not confirm what happened to your payment. Check your card or bank statement before you give again.",

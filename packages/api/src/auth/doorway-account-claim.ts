@@ -104,22 +104,21 @@ async function redeem(
 async function spendLanding(
   context: DoorwayContext,
   recipientUserId: string,
-): Promise<Response | null> {
+): Promise<void> {
   const key = landingKey(context);
-  let confirmed: boolean;
+  let confirmed = false;
   try {
     confirmed = await confirmProtectedLanding(key, KIND, recipientUserId);
   } catch {
-    return doorwayUnavailable(claimPath());
+    console.error(`[auth] ${KIND}_landing_not_confirmed`);
   }
-  if (!confirmed) return refused(context);
   let used = false;
   try {
     used = await consumeProtectedLanding(key, KIND, recipientUserId);
   } catch {
     used = false;
   }
-  if (!used) {
+  if (confirmed && !used) {
     console.error(`[auth] ${KIND}_landing_not_consumed`);
     try {
       await advanceLoginLinkEpoch(recipientUserId);
@@ -127,7 +126,6 @@ async function spendLanding(
       console.error(`[auth] ${KIND}_epoch_not_advanced`);
     }
   }
-  return null;
 }
 
 async function claim(
@@ -147,8 +145,7 @@ async function claim(
   const outcome = await redeem(context, supabase, token);
   if (outcome === "unavailable") return doorwayUnavailable(claimPath());
   if (outcome === "refused") return refused(context);
-  const stop = await spendLanding(context, route.recipientUserId);
-  if (stop) return stop;
+  await spendLanding(context, route.recipientUserId);
   return doorwayRedirect(defaultHome(context.surface), [
     clearLanding(context.path),
     sharedOriginChanged(),

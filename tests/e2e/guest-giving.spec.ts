@@ -1564,6 +1564,16 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         (url) => url.origin === core() && url.pathname === "/login",
       );
       await signInOnCore(page, email, password, "/auth/claim");
+      await page.goto(core() + "/donor-dashboard");
+      await expect(page).toHaveURL(core() + "/auth/claim");
+      await joinAsDonor(db, loginId, world.tenants.A);
+      await page.goto(core() + "/donor-dashboard");
+      await expect(page).toHaveURL(core() + "/auth/claim");
+      const removed = await db.query(
+        "DELETE FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2 AND role = 'donor'",
+        [loginId, world.tenants.A],
+      );
+      expect(removed.rowCount).toBe(1);
       await expect(
         page.getByRole("heading", { name: "Add your giving history" }),
       ).toBeVisible();
@@ -1615,6 +1625,9 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         [world.tenants.A, email],
       );
       expect(linked.rows[0]).toEqual({ claims: ["verified"], donor: true });
+      await expect(
+        page.getByRole("navigation", { name: "Donor workspace" }),
+      ).toBeVisible();
 
       const replay = await page.context().newPage();
       expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
@@ -1625,6 +1638,28 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
           hasText: "Your giving history is already on your account.",
         }),
       ).toBeVisible();
+
+      const portalDocuments: string[] = [];
+      page.on("request", (request) => {
+        if (
+          request.isNavigationRequest() &&
+          request.frame() === page.mainFrame() &&
+          new URL(request.url()).pathname === "/donor-dashboard"
+        )
+          portalDocuments.push(request.url());
+      });
+      await page.getByRole("link", { name: "Go to your giving" }).click();
+      await expect(
+        page.getByRole("navigation", { name: "Donor workspace" }),
+      ).toBeVisible();
+      expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
+      await joinAsDonor(db, loginId, world.tenants.B);
+      const dualOrgPage = await page.context().newPage();
+      await dualOrgPage.goto(core() + "/donor-dashboard", {
+        waitUntil: "commit",
+      });
+      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await dualOrgPage.close();
 
       const elsewhere = await browser.newContext();
       try {

@@ -8,7 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card } from "@asym/ui/components/shadcn/card";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
@@ -21,7 +21,6 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
-import Link from "next/link";
 import {
   useEffect,
   useMemo,
@@ -339,7 +338,15 @@ function FinalView(props: {
   outcome: Outcome;
   wayBack: WayBack;
   onAgain: () => void;
+  client: CheckoutPageClientProps;
 }) {
+  const { surface, siteId, accountOrigin } = props.client;
+  const claimHref =
+    surface === "donor_account"
+      ? "/auth/claim"
+      : siteId && accountOrigin
+        ? `${accountOrigin}/auth/hand-off?${new URLSearchParams({ site: siteId, to: "claim" })}`
+        : null;
   const announced = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = announced.current;
@@ -355,6 +362,25 @@ function FinalView(props: {
           <AlertDescription>{props.outcome.notice.text}</AlertDescription>
         </Alert>
       </div>
+      {props.outcome.known ? (
+        <Alert role="note">
+          <AlertDescription>
+            {claimHref ? (
+              <a
+                href={claimHref}
+                className={buttonVariants({
+                  variant: "link",
+                  className: "h-auto whitespace-normal p-0",
+                })}
+              >
+                {CHECKOUT_WORDS.claimOffer}
+              </a>
+            ) : (
+              CHECKOUT_WORDS.claimOffer
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         {props.outcome.known ? (
           <Button type="button" variant="outline" onClick={props.onAgain}>
@@ -837,6 +863,7 @@ function GiveForm(props: {
   if (shown?.final) {
     return (
       <FinalView
+        client={props.client}
         outcome={shown}
         wayBack={props.wayBack}
         onAgain={() => {
@@ -975,9 +1002,9 @@ function GiveForm(props: {
             {shown.signIn ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {props.signInHref ? (
-                  <Link className="text-sm underline" href={props.signInHref}>
+                  <a className="text-sm underline" href={props.signInHref}>
                     Sign in again
-                  </Link>
+                  </a>
                 ) : null}
                 {guestButton}
               </div>
@@ -1290,9 +1317,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     props.accountLinks &&
     signInFirst &&
     (config.state === "ready" || config.state === "sign_in") ? (
-      <Link className="self-start text-sm underline" href={signInHref}>
+      <a className="self-start text-sm underline" href={signInHref}>
         Sign in to give from your account
-      </Link>
+      </a>
     ) : null;
   const configPending = config.state === "loading";
   const showDetails = !formFinal && !heldReading;
@@ -1375,7 +1402,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               </div>
             )
           ) : held?.final ? (
-            <FinalView outcome={held} wayBack={wayBack} onAgain={startAgain} />
+            <FinalView
+              client={props}
+              outcome={held}
+              wayBack={wayBack}
+              onAgain={startAgain}
+            />
           ) : (
             <>
               {showDetails ? (

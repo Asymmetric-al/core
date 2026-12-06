@@ -124,6 +124,15 @@ describe("apps/donor/proxy (auth middleware)", () => {
     }
   });
 
+  it("refuses the claim page on an organization website before reading a session", async () => {
+    const response = await invokeDonorProxy(
+      "https://hope-mission.example/auth/claim",
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(mockedGetUser).not.toHaveBeenCalled();
+  });
+
   it("redirects unauthenticated protected routes to login with next param", async () => {
     mockedGetSupabasePublicConfig.mockReturnValue({
       url: "https://example.supabase.co",

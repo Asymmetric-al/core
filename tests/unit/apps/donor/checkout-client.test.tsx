@@ -820,6 +820,9 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
       stripe.intents.set(SECRET, { status });
       fireEvent.click(giveButton());
       expect(await screen.findByText(sentence)).toBeTruthy();
+      expect(Boolean(screen.queryByText(CHECKOUT_WORDS.claimOffer))).toBe(
+        status === "succeeded",
+      );
       expect(
         screen.queryByText(/already started with different details/),
       ).toBeNull();

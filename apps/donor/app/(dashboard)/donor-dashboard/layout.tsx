@@ -1,8 +1,15 @@
+import {
+  donorPortalLinkRedirect,
+  unassignedDonorRedirect,
+} from "@asym/api/auth/donor-portal-admission";
 import { getAuthContext, hasAnyContextRole } from "@asym/auth/context";
 import { PortalDocument } from "@asym/auth/portal-document";
 import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { readPortalDocumentScope } from "@asym/auth/tenant-server";
+import {
+  readPortalDocumentScope,
+  readServerNameTenantState,
+} from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site-client";
 import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
@@ -111,6 +118,14 @@ async function DonorPortalDocument({
     "/login?next=/donor-dashboard",
   );
 
+  if (
+    authRedirectPath === "/no-access" &&
+    authContext.assignmentDenial === "no_assignment" &&
+    !authContext.scopeRefused &&
+    (await readServerNameTenantState()).kind === "off"
+  ) {
+    redirect(await unassignedDonorRedirect());
+  }
   if (authRedirectPath) {
     redirect(authRedirectPath);
   }
@@ -123,6 +138,9 @@ async function DonorPortalDocument({
   if (!scope) {
     redirect("/no-access");
   }
+
+  const linkRedirect = await donorPortalLinkRedirect(scope);
+  if (linkRedirect) redirect(linkRedirect);
 
   return (
     <PortalDocument scope={scope}>

@@ -206,11 +206,13 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     async (failure) => {
       if (failure === "expired") h.confirm.mockResolvedValue(false);
       else h.confirm.mockRejectedValue(new Error("unavailable"));
+      h.consume.mockResolvedValue(false);
       const response = await producer().act(context(), form({ step: "claim" }));
       expect(response.status).toBe(303);
       expect(response.headers.get("location")).toBe("/donor-dashboard");
       expect(clearsLanding(response)).toBe(true);
       expect(h.consume).toHaveBeenCalledOnce();
+      expect(h.advance).not.toHaveBeenCalled();
     },
   );
 

@@ -1,4 +1,5 @@
 import { readClaimPageState } from "@asym/api/auth/account-claim";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -10,7 +11,6 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { headers } from "next/headers";
-import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 
