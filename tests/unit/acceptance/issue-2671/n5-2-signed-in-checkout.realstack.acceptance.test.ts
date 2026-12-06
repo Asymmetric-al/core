@@ -869,6 +869,44 @@ describe.skipIf(!ADMIN_URL)(
           expect([unowned, typedDonor]).not.toContain(onNew.donor);
         }));
 
+      it("two sessions: settlement waits for the Party writer and records the paid gift without a donor", () =>
+        twoSessions(db, ADMIN_URL, async (writer, settlement, w) => {
+          const g = await committedGiver(db, [w.A]);
+          const other = await committedGiver(db, [w.A]);
+          await db.query("BEGIN");
+          const donor = await existingDonor(db, w.A, {
+            name: "Signed Giver",
+            email: g.email,
+          });
+          const gift = answer(
+            await step(db, { fund: w.A.fund }, "begin", {
+              giver: g,
+              lines: lines(w.A.fund),
+            }),
+          );
+          await db.query("COMMIT");
+          const pid = await pidOf(settlement);
+          await writer.query("BEGIN");
+          const locked = await writer.query(
+            "SELECT p.id FROM public.parties p JOIN public.donors d ON d.party_id=p.id WHERE d.id=$1 FOR UPDATE OF p",
+            [donor],
+          );
+          expect(locked.rowCount).toBe(1);
+          await linkDonorToLogin(writer, w.A, donor, other.user, "link");
+          await settlement.query("BEGIN");
+          const result = settledDonor(settlement, w.A, gift);
+          try {
+            expect(await blockedBy(db, pid)).toBe(true);
+          } finally {
+            await writer.query("COMMIT");
+            await result.finally(() => settlement.query("ROLLBACK"));
+          }
+          expect(await result).toMatchObject({
+            outcome: "applied",
+            donor: null,
+          });
+        }));
+
       it("a gift begun on the donor the login's own address names, whose donor staff link to another login before settlement, is posted to no donor and waits for staff", () =>
         inTx(db, async () => {
           const w = await world(db);

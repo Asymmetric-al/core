@@ -340,6 +340,7 @@ type Answer = { status: number; body: unknown };
 let calls: Call[] = [];
 let donateAnswers: Answer[] = [];
 let configAnswer: Answer;
+let sessionUser: string | null;
 let configGate: Promise<void> | null;
 let donateGate: Promise<void> | null;
 let verified: Set<string>;
@@ -365,6 +366,7 @@ function props(
     over.signedInEmail && over.signedInUserId === undefined
       ? { signedInUserId: userIdOf(over.signedInEmail) }
       : {};
+  sessionUser = over.signedInUserId ?? login.signedInUserId ?? null;
   return {
     ...login,
     link: {
@@ -477,6 +479,10 @@ beforeEach(() => {
         unknown
       >;
       calls.push({ url, body });
+      if (url === "/api/auth/session")
+        return Response.json({
+          user: sessionUser ? { id: sessionUser } : null,
+        });
       if (url === "/api/checkout/config") {
         if (configGate) await configGate;
         if (configAnswer.status === 0) throw new TypeError("Failed to fetch");
@@ -4145,20 +4151,42 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
 
   const quiet = () => new Promise((resolve) => setTimeout(resolve, 120));
 
-  it("A1: after the amount is changed in place, an unknown earlier payment of this login for this designation keeps a 403 no_donor_account cautious, with no guest link anywhere", async () => {
-    withWayBack();
+  it("keeps a changed amount from opening a second signed-in gift", async () => {
     await lostOnCore();
     typeInto(screen.getByLabelText("Amount (USD)"), "30.00");
-    donateAnswers = [noAccount];
-    await waitFor(() => expect(giveButton().textContent).toBe("Give $30.00"));
     fireEvent.click(giveButton());
+    await screen.findByText(CHECKOUT_WORDS.earlierUnconfirmed);
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("keeps a separate tab from starting another amount for the same designation", async () => {
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    fromAnotherTab(DANA_SCOPE);
+    fireEvent.click(giveButton());
+    await screen.findByText(CHECKOUT_WORDS.earlierUnconfirmed);
+    expect(donates()).toHaveLength(0);
+  });
+
+  it("checks the live server session before confirmation", async () => {
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    sessionUser = null;
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(donates()).toHaveLength(1));
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toMatch(
-        NO_ACCOUNT_UNCONFIRMED,
-      ),
+      expect(giveButton().getAttribute("aria-busy")).toBe("false"),
     );
-    expect(donates()).toHaveLength(2);
-    expect(guestLinks()).toEqual([]);
+    expect(stripe.confirms).toHaveLength(0);
+  });
+
+  it("uses the same cautious notice with an unknown session and empty storage", async () => {
+    render(
+      <CheckoutPageClient
+        {...core({ signedInEmail: null, sessionUnavailable: true })}
+      />,
+    );
+    await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed);
   });
 
   it("T-7APzm8, PR 3 rule 2: while this tab's earlier payment may exist the ready form offers no 'Give as a guest instead', and a held payment's recheck refused 403 withholds it in the notice too", async () => {
@@ -4570,9 +4598,26 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
 
   it("PR 3 rule 8: a held payment stored in the old form under this login's address is read, and kept under the login itself", async () => {
     plantHeld(`login:${DANA}`);
+    configAnswer = {
+      status: 200,
+      body: {
+        ...(READY.body as object),
+        verifiedHeldKey: "earlier-key",
+        actorUserId: userIdOf(DANA),
+      },
+    };
     render(<CheckoutPageClient {...core()} />);
     await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
     expect(heldOwner()).toBe(`user:${userIdOf(DANA)}`);
+  });
+
+  it("keeps a legacy payment unread for a new account with the same email", async () => {
+    plantHeld(`login:${DANA}`);
+    render(<CheckoutPageClient {...core({ signedInUserId: "new-user" })} />);
+    await screen.findByTestId("payment-element");
+    expect(configCalls()[0]?.body.key).toBe("earlier-key");
+    expect(heldOwner()).toBe(`login:${DANA}`);
+    expect(stripe.retrieved).toEqual([]);
   });
 
   const DANA_SCOPE = `user:${userIdOf(DANA)}|fund:${FUND}`;

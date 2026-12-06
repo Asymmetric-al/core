@@ -138,6 +138,24 @@ function config(
 }
 
 describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designation", () => {
+  it("giving disabled answers before resolving the session actor", async () => {
+    const resolveActor = vi.fn(async () => ACTOR);
+    const handler = createGivingConfigHandler({
+      enabled: () => false,
+      publishableKey: () => undefined,
+      rpc: () => null,
+      resolveActor,
+    });
+    const response = await handler(
+      post(CORE, "/api/checkout/config", {
+        surface: "donor_account",
+        targets: [{ fundId: FUND }],
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(resolveActor).not.toHaveBeenCalled();
+  });
+
   describe("intake", () => {
     it("on Core's name, nobody signed in answers 401 before any call, for a known or an absent designation", async () => {
       for (const fund of [FUND, "99999999-9999-4999-8999-999999999999"]) {

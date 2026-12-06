@@ -1643,6 +1643,7 @@ async function expectRecordedPaid(
   answers: Array<Promise<IntakeAnswer>>,
   account: string,
   gifts: number,
+  expectedCents?: number,
 ) {
   const received = await Promise.all(answers);
   for (const answer of received)
@@ -1668,7 +1669,7 @@ async function expectRecordedPaid(
           provider_account_ref: account,
           paid_on: account,
           livemode: false,
-          amount,
+          amount: expectedCents ?? amount,
           currency: "usd",
         },
       ]);
@@ -1943,7 +1944,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
         { fundId: world.funds.A1, amountCents: 1700 },
       ]);
       expect((await Promise.all(answers))[0]?.amountCents).toBe(1700);
-      await expectRecordedPaid(answers, world.accounts.A1, 1);
+      await expectRecordedPaid(answers, world.accounts.A1, 1, 1700);
     });
   });
 
