@@ -822,6 +822,53 @@ describe("round 2 of the reporter's notes", () => {
     expect(h.reloadDocument).toHaveBeenCalledTimes(1);
   });
 
+  it("a tab mounted before the device clock moved times another tab's renewal by its own clock, and leaves at the deadline it was told", async () => {
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(10 * MINUTE);
+    vi.setSystemTime(Date.now() - 30 * MINUTE);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STAFF_ACTIVITY_SENT_KEY,
+          newValue: JSON.stringify({
+            at: Date.now(),
+            deadlines: {
+              idleEndsAt: at(70),
+              endsAt: at(600),
+              checkedAt: at(10),
+            },
+          }),
+        }),
+      );
+    });
+    await advance(35 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+    await advance(25 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sign-out that fails after the deadline does not bring the warning back over the ended session", async () => {
+    let refuse: (result: { ok: false }) => void = () => {};
+    h.signOutOnServer.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+    );
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(55 * MINUTE);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(6 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    await act(async () => refuse({ ok: false }));
+    await advance(0);
+    expect(await closed()).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your session has ended",
+    );
+  });
+
   it("says the session has ended, and stays so, when the page does not leave at the deadline", async () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(61 * MINUTE);
