@@ -677,6 +677,7 @@ function GiveForm(props: {
         account,
         publishableKey: props.config.publishableKey,
         target: props.client.link.target,
+        mode: props.mode,
       });
       if (account !== props.config.account) {
         const replayed = await readHeld({

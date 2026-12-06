@@ -2,6 +2,7 @@
 
 import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
 import { readBrowserSessionSignal } from "@asym/database/document-session";
+import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
 
@@ -64,6 +65,7 @@ export function registerSessionChangeCleanup(cleanup: () => void) {
 
 export function runSessionChangeCleanups() {
   markSharedBrowserSessionChange();
+  clearScopedBrowserStorage({ reloadClaims: "crossing" });
   for (const cleanup of [...sessionChangeCleanup]) cleanup();
 }
 
@@ -97,6 +99,7 @@ function isolateQueryCacheForUser(
 
   if (signedOutFromKnownOrUnknownUser || switchedAuthenticatedUser) {
     clearClientQueryCache(logger);
+    clearScopedBrowserStorage({ reloadClaims: "crossing" });
   }
 }
 
@@ -220,6 +223,7 @@ export async function signOutClientSession(
     return { ok: false, message, redirected: false };
   }
 
+  clearScopedBrowserStorage({ reloadClaims: "all" });
   const cleanedOwners = cleanups
     .map((cleanup) => cleanup())
     .filter((owned) => typeof owned === "boolean");

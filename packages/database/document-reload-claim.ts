@@ -33,10 +33,11 @@ import { reloadDocument } from "./document-reload";
 export type DocumentReloadCause = "crossing" | "refused";
 
 /** This tab's memory of the reloads it tried, by cause: each address, and when. */
-const RELOAD_CLAIMS: Record<DocumentReloadCause, string> = {
+export const DOCUMENT_RELOAD_CLAIM_KEYS: Record<DocumentReloadCause, string> = {
   crossing: "asym:document-reload",
   refused: "asym:document-reload-refused",
 };
+const RELOAD_CLAIMS = DOCUMENT_RELOAD_CLAIM_KEYS;
 /** How long a reload of an address counts as the one already tried. */
 export const RELOAD_CLAIM_MS = 30_000;
 

@@ -662,11 +662,11 @@ window.unlayer.createEditor = (options) => {
     );
     await expect(nativeFrame).toBeVisible();
     await expect(nativeFrame).toHaveAttribute("sandbox", "");
-    await expect(
-      page
-        .frameLocator('iframe[title="Native PDF authoring preview"]')
-        .locator("body"),
-    ).toContainText(/[A-Za-z]{4,}/);
+    const nativeBody = page
+      .frameLocator('iframe[title="Native PDF authoring preview"]')
+      .locator("body");
+    await expect(nativeBody.getByText("Donation Receipt")).toBeVisible();
+    await expect(nativeBody.getByText("Gift Summary")).toBeVisible();
   });
 
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
@@ -888,10 +888,18 @@ test.describe("the donor app on its production build", () => {
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
     request,
   }) => {
+    const extraStaticPaths =
+      process.env.CORE_SERVE_UNDER_PATHS === "1"
+        ? [
+            "/maplibre/maplibre-gl-worker.mjs",
+            "/admin/_next/static/chunks/proof.js",
+            "/missionary/_next/static/chunks/proof.js",
+          ]
+        : ["/maplibre/maplibre-gl-worker.mjs"];
     await refusesServiceWorkerRequests(
       request,
       "/login",
-      ["/maplibre/maplibre-gl-worker.mjs"],
+      extraStaticPaths,
       "/home",
     );
   });

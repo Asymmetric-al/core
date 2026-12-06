@@ -15,6 +15,7 @@ import {
   requestDocumentReload,
 } from "./document-reload-claim";
 import { readBrowserSessionSignal } from "./document-session";
+import { clearScopedBrowserStorage } from "./document-storage";
 import { ScopeReloadNotice } from "./scope-reload-notice";
 
 import type { ReactNode } from "react";
@@ -215,6 +216,7 @@ function sessionBaseline(
 }
 
 function notifyScopeRetired(): void {
+  clearScopedBrowserStorage({ reloadClaims: "crossing" });
   fixedScopeListeners.forEach((listener) => listener());
   if (retiredListeners.size === 0) {
     requestDocumentReload("refused");
@@ -337,32 +339,27 @@ export function SessionDocument({
   signal: string | null | undefined;
   children: ReactNode;
 }) {
-  if (typeof window !== "undefined") {
-    if (!fixedScope && !sessionBound) {
-      sessionBound = true;
-      fixedSessionUser =
-        signal === undefined ? readBrowserSessionSignal() : signal;
-      watchSessionPerson();
-    }
-    if (
-      !retired &&
-      (sessionChanged() ||
-        (signal !== undefined && signal !== fixedSessionUser))
-    ) {
-      retired = true;
-      queueMicrotask(notifyScopeRetired);
-    }
+  if (typeof window !== "undefined" && !fixedScope && !sessionBound) {
+    sessionBound = true;
+    fixedSessionUser =
+      signal === undefined ? readBrowserSessionSignal() : signal;
+    watchSessionPerson();
   }
   const isRetired = useSyncExternalStore(
     subscribeRetired,
     readRetired,
     readNotRetired,
   );
-  return isRetired || (typeof window !== "undefined" && retired) ? (
-    <ScopeReloadNotice cause="refused" />
-  ) : (
-    children
-  );
+  useEffect(() => {
+    if (
+      !retired &&
+      (sessionChanged() ||
+        (signal !== undefined && signal !== fixedSessionUser))
+    ) {
+      retireDocumentScope();
+    }
+  }, [signal]);
+  return isRetired ? <ScopeReloadNotice cause="refused" /> : children;
 }
 
 export function BrowserSessionDocument({ children }: { children: ReactNode }) {

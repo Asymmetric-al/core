@@ -17,6 +17,7 @@ type StoredKey = {
   handedOut: boolean;
   known: boolean;
   target: string | null;
+  mode?: "guest" | "signed_in";
 };
 
 type KeyRead =
@@ -28,6 +29,7 @@ type Claim = {
   key: string;
   name: string;
   target: string | null;
+  mode?: "guest" | "signed_in";
   settling: boolean;
   released: boolean;
   signals: Set<AbortSignal>;
@@ -63,6 +65,7 @@ export type StoredPayment = {
   account: string;
   publishableKey: string;
   target: { kind: "fund" | "missionary"; id: string } | null;
+  mode?: "guest" | "signed_in";
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -151,6 +154,9 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
       handedOut: value.handedOut === true,
       known: value.known === true,
       target: typeof value.target === "string" ? value.target : null,
+      ...(value.mode === "guest" || value.mode === "signed_in"
+        ? { mode: value.mode }
+        : {}),
     },
   };
 }
@@ -226,8 +232,18 @@ function keptKey(tab: StorageLike | null, digest: string): string | null {
     : null;
 }
 
-function keepKey(tab: StorageLike | null, key: string, digest: string) {
-  write(tab, GIFT_PAYMENT_STORAGE, { key, digest, [KEPT_KEY]: true });
+function keepKey(
+  tab: StorageLike | null,
+  key: string,
+  digest: string,
+  mode?: "guest" | "signed_in",
+) {
+  write(tab, GIFT_PAYMENT_STORAGE, {
+    key,
+    digest,
+    [KEPT_KEY]: true,
+    ...(mode ? { mode } : {}),
+  });
 }
 
 function dropKeptKey(tab: StorageLike | null, key: string) {
@@ -340,6 +356,7 @@ export function createGiftBook(
       handedOut: false,
       known: false,
       target: null,
+      mode: inputs.mode,
     };
     if (found.state === "missing" && write(shared, name, entry)) {
       const back = readKey(shared, name);
@@ -385,7 +402,7 @@ export function createGiftBook(
     bind(claimed, given.signal);
     if (claimed.released) return { state: "busy" };
     try {
-      return claimFrom(claimed, shared, digest, target, given);
+      return claimFrom(claimed, shared, digest, target, given, inputs.mode);
     } catch (error) {
       claimed.release();
       throw error;
@@ -398,6 +415,7 @@ export function createGiftBook(
     digest: string,
     target: string | null,
     given: { tab?: StorageLike | null; now?: number; newKey?: () => string },
+    mode: "guest" | "signed_in",
   ): GiftClaim {
     const { name } = claimed;
     const tab = given.tab ?? null;
@@ -410,7 +428,7 @@ export function createGiftBook(
       claimed.release();
       if (keep) {
         unresolved.set(name, keep);
-        keepKey(tab, keep, digest);
+        keepKey(tab, keep, digest, mode);
       } else if (tabPayment) forgetPayment(tab);
       return { state: "unstorable", mayHavePayment };
     };
@@ -440,6 +458,7 @@ export function createGiftBook(
       handedOut: Boolean(kept),
       known: false,
       target,
+      mode,
     };
     if (!write(shared, name, entry)) return refuse(Boolean(kept), kept || null);
     const back = readKey(shared, name);
@@ -449,6 +468,7 @@ export function createGiftBook(
     dropKeptKey(tab, key);
     claimed.key = key;
     claimed.target = target;
+    claimed.mode = mode;
     return { state: "held", key, reused: Boolean(kept), digest };
   }
 
@@ -476,6 +496,7 @@ export function createGiftBook(
         handedOut: false,
         known: false,
         target: held.target,
+        ...(held.mode ? { mode: held.mode } : {}),
       };
     } else return false;
     if (!write(shared, held.name, { ...base, handedOut: true })) return false;
@@ -681,5 +702,35 @@ export function safeStorage(kind: "local" | "session"): ListedStorage | null {
     return kind === "local" ? window.localStorage : window.sessionStorage;
   } catch {
     return null;
+  }
+}
+
+export function clearSignedInCheckoutStorage(
+  shared: ListedStorage | null = safeStorage("local"),
+  tab: StorageLike | null = safeStorage("session"),
+): void {
+  const removedKeys = new Set<string>();
+  const listed = listKeys(shared);
+  if (shared && listed) {
+    for (const [name, entry] of listed.entries) {
+      if (entry.mode === "signed_in") {
+        removedKeys.add(entry.key);
+        try {
+          shared.removeItem(name);
+        } catch {
+          continue;
+        }
+      }
+    }
+  }
+  if (tab) {
+    const held = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
+    if (
+      held &&
+      (held.mode === "signed_in" ||
+        (typeof held.key === "string" && removedKeys.has(held.key)))
+    ) {
+      forgetPayment(tab);
+    }
   }
 }

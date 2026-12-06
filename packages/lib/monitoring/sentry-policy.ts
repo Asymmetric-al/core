@@ -176,6 +176,12 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
   return {
     block: [...SIGN_IN_DOM_BLOCK_SELECTORS],
     beforeAddRecordingEvent(event) {
+      const win = (
+        globalThis as { window?: { location?: { pathname?: string } } }
+      ).window;
+      if (win?.location?.pathname && isSignInScreen(win.location.pathname)) {
+        return null;
+      }
       return scrubInviteFragmentsDeep(event);
     },
   };
@@ -215,6 +221,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   let stopping: Promise<void> | null = null;
   let checkQueued = false;
 
+  let verifyHaltedQueued = false;
   const halt = () => {
     if (!installed || replay.getRecordingMode() === undefined) return;
     const stopped: Promise<void> = replay.stop({ flush: false }).then(
@@ -224,6 +231,25 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     stopping = stopped;
     void stopped.then(() => {
       if (stopping === stopped) stopping = null;
+      if (
+        isSignInScreen(win.location.pathname) &&
+        replay.getRecordingMode() !== undefined
+      ) {
+        halt();
+        return;
+      }
+      if (!verifyHaltedQueued && isSignInScreen(win.location.pathname)) {
+        verifyHaltedQueued = true;
+        win.setTimeout(() => {
+          verifyHaltedQueued = false;
+          if (
+            isSignInScreen(win.location.pathname) &&
+            replay.getRecordingMode() !== undefined
+          ) {
+            halt();
+          }
+        }, 0);
+      }
     });
   };
 
