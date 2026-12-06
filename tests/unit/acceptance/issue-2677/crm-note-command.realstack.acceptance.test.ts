@@ -22,10 +22,10 @@ import {
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
-  TENANT_RLS_CATALOG_SQL,
   SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 const ARGS = "uuid,uuid,text,text,text,text,text,text,uuid";
@@ -569,10 +569,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
   it("passes the catalog gate's command checks, and variants of it fail them", async () => {
     const judge = async () => {
-      const result = await db.query({
-        text: TENANT_RLS_CATALOG_SQL,
-        rowMode: "array",
-      });
+      const result = await queryTenantRlsCatalog(db, { rowMode: "array" });
       return evaluateTenantRlsCatalog(
         JSON.parse(result.rows[0][0]),
         list(TENANT_RLS_EXCEPTIONS_PATH),
