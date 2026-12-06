@@ -1,0 +1,90 @@
+import pg from "pg";
+import { expect, it } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  accepted,
+  mailDeps,
+  mailSide,
+  provider,
+  serviceClient,
+} from "./wp8b-3-p3-harness";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies the local database",
+  () => expect(ADMIN_URL).toBeTruthy(),
+);
+it.runIf(ADMIN_URL)(
+  "upgrades historical corrections using dated receipt evidence, leaving unknown decisions unresolved",
+  async () => {
+    const migration = "20261227010000_receipt_claim_decision.sql";
+    const replay = await openMailReplay(ADMIN_URL, migration);
+    const db = new pg.Client({ connectionString: replay.url });
+    try {
+      await db.connect();
+      const late = await mailSide(db, "LaterReceipt"),
+        early = await mailSide(db, "EarlierReceipt"),
+        absent = await mailSide(db, "AbsentReceipt");
+      const correct = async (
+        gift: typeof late,
+        values: Record<string, unknown>,
+        type: string,
+      ) =>
+        (
+          await db.query(
+            `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,$3,$4::jsonb,'Adjusted',NULL,'api','rev','historic-key')`,
+            [gift.tenant, gift.donation, type, JSON.stringify(values)],
+          )
+        ).rows[0].adjustment_id;
+      const recorder = provider([accepted(), accepted()]);
+      const send = (gift: typeof late) =>
+        sendStagedGiftReceipt({
+          supabaseAdmin: serviceClient(replay.url) as never,
+          tenantId: gift.tenant,
+          stagedGiftId: gift.gift,
+          mail: mailDeps(replay.url, recorder.send),
+        });
+      await db.query(
+        "UPDATE public.donations SET status='processing' WHERE id=$1",
+        [late.donation],
+      );
+      const first = await correct(
+        late,
+        { paymentStatus: "completed" },
+        "payment_state_correction",
+      );
+      await send(late);
+      await send(early);
+      const second = await correct(
+        early,
+        { amountCents: 1800 },
+        "amount_correction",
+      );
+      const third = await correct(
+        absent,
+        { amountCents: 1800 },
+        "amount_correction",
+      );
+      replay.apply(migration);
+      const decisions = await db.query(
+        "SELECT id,receipt_decision FROM public.contribution_adjustments WHERE id=ANY($1::uuid[])",
+        [[first, second, third]],
+      );
+      expect(
+        Object.fromEntries(
+          decisions.rows.map((row) => [row.id, row.receipt_decision]),
+        ),
+      ).toEqual({ [first]: "not_due", [second]: "follow_up", [third]: null });
+      expect(recorder.calls).toHaveLength(2);
+    } finally {
+      try {
+        await db.end();
+      } finally {
+        await replay.close();
+      }
+    }
+  },
+  240000,
+);
