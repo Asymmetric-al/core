@@ -73,9 +73,15 @@ CREATE OR REPLACE FUNCTION private.available_dispute_cents(
      FROM public.posted_gifts g WHERE g.tenant_id=p_tenant AND g.donation_id=p_donation),d.amount))
    -coalesce(r.pending,0)-coalesce(q.reserved,0)-coalesce(a.claimed,0))::bigint
  FROM public.donations d
- CROSS JOIN LATERAL (SELECT sum(f.amount) FILTER(WHERE f.state='confirmed') AS confirmed,
-     sum(f.amount) FILTER(WHERE f.state='pending' AND f.refund_id IS DISTINCT FROM p_refund) AS pending
-   FROM private.gift_refunds f WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id) r
+ CROSS JOIN LATERAL (SELECT sum(f.amount) FILTER(WHERE f.state='confirmed' OR seen.in_donation) AS confirmed,
+     sum(f.amount) FILTER(WHERE f.state='pending' AND NOT seen.in_donation AND f.refund_id IS DISTINCT FROM p_refund) AS pending
+   FROM private.gift_refunds f
+   -- A late pending event can describe a refund already applied to the donation.
+   CROSS JOIN LATERAL (SELECT (f.state='pending' AND d.refund_amount>0 AND f.refund_id=ANY(d.stripe_refund_ids)
+     AND EXISTS(SELECT 1 FROM public.contribution_refund_attempts ra
+       WHERE ra.tenant_id=f.tenant_id AND ra.donation_id=f.donation_id AND ra.provider_reference_id=f.refund_id
+         AND ra.requested_amount=f.amount AND ra.provider_outcome->>'status'='local_update_failed')) IS TRUE AS in_donation) seen
+   WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id) r
  CROSS JOIN LATERAL (SELECT sum(c.amount_cents) FILTER(WHERE c.status='lost') AS lost,
      sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved
    FROM public.gift_disputes c WHERE c.tenant_id=d.tenant_id AND c.donation_id=d.id) q
