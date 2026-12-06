@@ -211,7 +211,7 @@ function ParkedItem({
   saved: (action: Action) => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
-  const actions: Action[] = [];
+  const actions: Action[] = item.kind === "event" ? ["retry"] : [];
   if (item.kind === "operation" && item.evidenceStatus !== "succeeded")
     actions.push("retry", "abandon");
   if (
@@ -228,6 +228,9 @@ function ParkedItem({
         {stateLabel[item.state] ?? "Payment review"} ·{" "}
         {new Date(item.createdAt).toLocaleString()}
       </p>
+      {item.kind === "event" && (
+        <p>Inbound payment event · Attempt {item.generation}</p>
+      )}
       {item.requestKind && (
         <p>
           {item.requestKind === "create_payment"

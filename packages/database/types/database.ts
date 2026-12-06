@@ -379,7 +379,7 @@ export interface Donation {
 
 export interface ParkedProviderResolution {
   tenant_id: string;
-  item_kind: "operation" | "event_case";
+  item_kind: "operation" | "event_case" | "event";
   item_id: string;
   generation: number;
   outcome: "retried" | "abandoned" | "adopted";

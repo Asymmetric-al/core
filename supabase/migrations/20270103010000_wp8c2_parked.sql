@@ -11,7 +11,7 @@ SET LOCAL lock_timeout='5s';
 
 CREATE TABLE IF NOT EXISTS public.parked_provider_resolutions (
  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
- item_kind text NOT NULL CHECK(item_kind IN ('operation','event_case')), item_id uuid NOT NULL,
+ item_kind text NOT NULL CHECK(item_kind IN ('operation','event_case','event')), item_id uuid NOT NULL,
  generation integer NOT NULL CHECK(generation>=0),
  outcome text NOT NULL CHECK(outcome IN ('retried','adopted','abandoned')),
  reason text NOT NULL CHECK(char_length(reason) BETWEEN 3 AND 500),
@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS public.parked_provider_resolutions (
  REFERENCES public.stripe_connect_events(tenant_id,id,provider_account_id,livemode),
  CHECK(outcome<>'adopted' OR (evidence_event_id IS NOT NULL AND donation_id IS NOT NULL AND payment_object_id IS NOT NULL))
 );
+ALTER TABLE public.parked_provider_resolutions DROP CONSTRAINT parked_provider_resolutions_item_kind_check,
+ ADD CONSTRAINT parked_provider_resolutions_item_kind_check CHECK(item_kind IN ('operation','event_case','event'));
 CREATE UNIQUE INDEX IF NOT EXISTS parked_work_adopted_object ON public.parked_provider_resolutions
  (tenant_id,provider_account_ref,livemode,payment_object_id) WHERE outcome='adopted';
 ALTER TABLE public.parked_provider_resolutions ENABLE ROW LEVEL SECURITY;
@@ -51,6 +53,8 @@ CREATE INDEX IF NOT EXISTS parked_provider_operation_page ON public.donation_sag
  WHERE kind='provider_request' AND status IN ('parked','dead_letter');
 CREATE INDEX IF NOT EXISTS parked_provider_case_page ON public.payment_event_cases(tenant_id,created_at DESC,id DESC)
  WHERE resolved_at IS NULL AND kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','operation_contradiction','amount_mismatch');
+CREATE INDEX IF NOT EXISTS parked_provider_event_page ON public.stripe_connect_events(tenant_id,received_at DESC,id DESC)
+ WHERE processing_status='dead_letter' AND processing_outcome->>'outcome' IS DISTINCT FROM 'operation_contradiction' AND (event_type LIKE 'payment_intent.%' OR event_type LIKE 'refund.%' OR event_type LIKE 'charge.refund%' OR event_type LIKE 'charge.dispute.%');
 CREATE INDEX IF NOT EXISTS parked_work_signed_operation ON public.stripe_connect_events
  (tenant_id,provider_account_id,livemode,(raw_payload#>>'{data,object,metadata,asym_operation}'),event_created_at DESC,id DESC)
  WHERE event_type IN ('payment_intent.succeeded','payment_intent.canceled');
@@ -314,7 +318,7 @@ $$;
 REVOKE ALL ON FUNCTION private.parked_checkout_matches(uuid,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.parked_checkout_matches(uuid,uuid,uuid,jsonb) TO tenant_guard;
 
--- No request joins or evidence reads occur until the two ordered indexes have
+-- No request joins or evidence reads occur until the ordered indexes have
 -- supplied one combined page. The cursor preserves the database timestamp.
 CREATE OR REPLACE FUNCTION private.parked_work_page(p_tenant uuid,p_before timestamptz,p_id uuid,p_limit integer)
 RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
@@ -329,12 +333,16 @@ RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_pa
     AND c.kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','operation_contradiction','amount_mismatch')
     AND (c.created_at,c.id)<(coalesce(p_before,'infinity'::timestamptz),coalesce(p_id,'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
    ORDER BY c.created_at DESC,c.id DESC LIMIT p_limit+1)
+  UNION ALL
+  (SELECT 'event',e.id,e.received_at FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant AND e.processing_status='dead_letter' AND e.processing_outcome->>'outcome' IS DISTINCT FROM 'operation_contradiction' AND (e.event_type LIKE 'payment_intent.%' OR e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'charge.dispute.%')
+    AND (e.received_at,e.id)<(coalesce(p_before,'infinity'::timestamptz),coalesce(p_id,'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid))
+   ORDER BY e.received_at DESC,e.id DESC LIMIT p_limit+1)
   ORDER BY created_at DESC,id DESC LIMIT p_limit+1
  ), page AS MATERIALIZED (SELECT * FROM candidates ORDER BY created_at DESC,id DESC LIMIT p_limit),
  visible AS MATERIALIZED (SELECT private.parked_visible_fields() AS fields),
  items AS (
   SELECT p.created_at,p.id,jsonb_strip_nulls(jsonb_build_object('id',p.id,'kind',p.kind,'createdAt',p.created_at,
-   'generation',coalesce(o.attempt_count,0),'state',coalesce(o.status,c.kind),'requestKind',o.request_kind,
+   'generation',coalesce(o.attempt_count,CASE WHEN p.kind='event' THEN e.process_attempts END,0),'state',coalesce(o.status,c.kind,e.processing_status),'requestKind',o.request_kind,
    'donationId',coalesce(o.donation_id,c.donation_id),'evidenceEventId',CASE WHEN verified.obj IS NOT NULL THEN coalesce(c.event_id,proof.id) END,
    'evidenceStatus',verified.obj->>'status',
    'collectedAmount',CASE WHEN 'amount'=ANY(v.fields) AND verified.obj->>'status'='succeeded' THEN (verified.obj->>'amount_received')::bigint END,
@@ -348,7 +356,7 @@ RETURNS jsonb LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_pa
   LEFT JOIN public.donation_saga_outbox o ON p.kind='operation' AND o.tenant_id=p_tenant AND o.id=p.id
   LEFT JOIN public.donations d ON d.tenant_id=p_tenant AND d.id=o.donation_id
   LEFT JOIN public.payment_event_cases c ON p.kind='event_case' AND c.tenant_id=p_tenant AND c.id=p.id
-  LEFT JOIN public.stripe_connect_events e ON e.tenant_id=p_tenant AND e.id=c.event_id
+  LEFT JOIN public.stripe_connect_events e ON e.tenant_id=p_tenant AND e.id=CASE WHEN p.kind='event' THEN p.id ELSE c.event_id END
   LEFT JOIN LATERAL (
    SELECT s.id,s.raw_payload#>>'{data,object,id}' AS pi FROM public.stripe_connect_events s WHERE s.tenant_id=p_tenant
     AND s.provider_account_id=coalesce(o.provider_account_ref,c.provider_account_ref)
@@ -372,6 +380,7 @@ ALTER TABLE public.staged_gift_holds DROP CONSTRAINT staged_gift_holds_reason_ch
  'large_gift','threshold_currency_unknown','auto_post_failed','dispute_review','provider_adoption_review')) NOT VALID;
 ALTER TABLE public.staged_gift_holds VALIDATE CONSTRAINT staged_gift_holds_reason_check;
 
+GRANT UPDATE(max_attempts) ON public.stripe_connect_events TO tenant_guard;
 GRANT SELECT(created_at),UPDATE(max_attempts) ON public.donation_saga_outbox TO tenant_guard;
 GRANT UPDATE(resolution,resolution_reason,resolved_by,resolved_assignment_id,resolved_at,resolution_details)
  ON public.payment_repair_cases,public.payment_event_cases TO tenant_guard;
@@ -453,7 +462,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.resolve_parked_provider_work(
  p_tenant_id uuid,p_kind text,p_id uuid,p_generation integer,p_action text,p_reason text,p_confirmed boolean,p_event uuid,p_lines jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE
- ctx tenant_guard.command_context; op record; ec record; intake record; prior record; obj jsonb; applied jsonb;
+ ctx tenant_guard.command_context; op record; ec record; inbound record; intake record; prior record; obj jsonb; applied jsonb;
  v_account text; v_mode boolean; v_source uuid; v_target uuid; v_binding uuid; v_proof uuid; pi text; v_decision text;
  reason text; stage uuid; v_unchanged boolean; v_prior_case uuid; v_live_binding text; v_entity uuid;
 BEGIN
@@ -462,8 +471,30 @@ BEGIN
  PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.use_provider_actions');
  reason:=private.confirm_contribution_change(p_reason,p_confirmed);
  IF p_generation IS NULL OR p_generation<0 OR p_id IS NULL OR p_action IS NULL OR p_action NOT IN ('adopt','abandon','retry')
-  OR p_kind IS NULL OR p_kind NOT IN ('operation','event_case') THEN RAISE EXCEPTION 'Invalid decision' USING ERRCODE='22023'; END IF;
+  OR p_kind IS NULL OR p_kind NOT IN ('operation','event_case','event') THEN RAISE EXCEPTION 'Invalid decision' USING ERRCODE='22023'; END IF;
  v_decision:=CASE p_action WHEN 'adopt' THEN 'adopted' WHEN 'abandon' THEN 'abandoned' ELSE 'retried' END;
+ IF p_kind='event' THEN
+   SELECT e.id,e.provider_account_id,e.livemode,e.processing_status,e.process_attempts,e.processing_outcome INTO inbound
+   FROM public.stripe_connect_events e WHERE e.tenant_id=p_tenant_id AND e.id=p_id AND (e.event_type LIKE 'payment_intent.%' OR e.event_type LIKE 'refund.%' OR e.event_type LIKE 'charge.refund%' OR e.event_type LIKE 'charge.dispute.%') FOR NO KEY UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Event unavailable' USING ERRCODE='P0002'; END IF;
+   IF p_action<>'retry' OR p_event IS NOT NULL OR p_lines IS NOT NULL THEN RAISE EXCEPTION 'Only a retry is available' USING ERRCODE='22023'; END IF;
+   IF EXISTS(SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=p_tenant_id AND r.item_kind='event'
+      AND r.item_id=p_id AND r.generation=p_generation AND r.outcome='retried') THEN
+     RETURN jsonb_build_object('outcome','retried','replayed',true);
+   END IF;
+   IF inbound.processing_status<>'dead_letter' OR inbound.process_attempts<>p_generation OR inbound.processing_outcome->>'outcome'='operation_contradiction' THEN
+     RAISE EXCEPTION 'Event is unavailable for retry' USING ERRCODE='55000';
+   END IF;
+   UPDATE public.stripe_connect_events e SET processing_status='failed',dead_letter_at=NULL,
+      max_attempts=greatest(e.max_attempts,e.process_attempts+1),next_attempt_at=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE e.id=p_id AND e.tenant_id=p_tenant_id;
+   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,generation,outcome,reason,actor_user_id,assignment_id,
+     evidence_event_id,provider_account_ref,livemode)
+   VALUES(p_tenant_id,p_kind,p_id,p_generation,'retried',reason,ctx.actor_id,ctx.assignment_id,p_id,inbound.provider_account_id,inbound.livemode);
+   INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
+   VALUES(p_tenant_id,ctx.actor_id,'parked_provider_work_resolved',p_kind,p_id::text,jsonb_build_object('outcome','retried','generation',p_generation,'assignment_id',ctx.assignment_id));
+   RETURN jsonb_build_object('outcome','retried','replayed',false);
+ END IF;
  IF p_kind='operation' THEN
    SELECT o.provider_account_ref,o.livemode INTO v_account,v_mode FROM public.donation_saga_outbox o
     WHERE o.tenant_id=p_tenant_id AND o.id=p_id AND o.kind='provider_request';
@@ -690,13 +721,23 @@ BEGIN
           OR r.payment_object_id=proof->>'id')
       LIMIT 1;
       IF FOUND THEN
-        INSERT INTO public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id)
-        VALUES(p_tenant_id,'operation_contradiction',p_event_id,proof->>'id',abandoned.source_donation_id,abandoned.legal_entity_id)
-        ON CONFLICT (tenant_id,donation_id) WHERE kind='operation_contradiction' AND resolved_at IS NULL DO NOTHING
-        RETURNING id INTO v_case_id;
-        IF v_case_id IS NULL THEN
-          SELECT c.id INTO STRICT v_case_id FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id
-           AND c.donation_id=abandoned.source_donation_id AND c.kind='operation_contradiction' AND c.resolved_at IS NULL;
+        SELECT c.id INTO v_case_id FROM public.parked_provider_resolutions r
+          JOIN public.payment_event_cases c ON c.tenant_id=r.tenant_id AND c.id=r.item_id AND c.kind='operation_contradiction'
+          JOIN public.stripe_connect_events prev ON prev.tenant_id=r.tenant_id AND prev.id=r.evidence_event_id
+         WHERE r.tenant_id=p_tenant_id AND r.item_kind='event_case' AND r.outcome='adopted'
+           AND r.source_donation_id=abandoned.source_donation_id AND r.payment_object_id=proof->>'id'
+           AND r.provider_account_ref=v_event.provider_account_id AND r.livemode=v_event.livemode
+           AND prev.raw_payload#>'{data,object,amount_received}'=proof->'amount_received'
+           AND prev.raw_payload#>'{data,object,currency}'=proof->'currency';
+        IF NOT FOUND THEN
+          INSERT INTO public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id)
+          VALUES(p_tenant_id,'operation_contradiction',p_event_id,proof->>'id',abandoned.source_donation_id,abandoned.legal_entity_id)
+          ON CONFLICT (tenant_id,donation_id) WHERE kind='operation_contradiction' AND resolved_at IS NULL DO NOTHING
+          RETURNING id INTO v_case_id;
+          IF v_case_id IS NULL THEN
+            SELECT c.id INTO STRICT v_case_id FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id
+             AND c.donation_id=abandoned.source_donation_id AND c.kind='operation_contradiction' AND c.resolved_at IS NULL;
+          END IF;
         END IF;
         v_result:=jsonb_build_object('outcome','operation_contradiction','case_id',v_case_id,'attempt',p_attempt);
         UPDATE public.stripe_connect_events e SET processing_status='dead_letter',dead_letter_at=v_now,lease_expires_at=NULL,

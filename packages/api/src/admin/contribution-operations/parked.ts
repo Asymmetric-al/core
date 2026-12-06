@@ -29,7 +29,7 @@ const allocation = z.union([
 ]);
 const decision = z
   .strictObject({
-    kind: z.enum(["operation", "event_case"]),
+    kind: z.enum(["operation", "event_case", "event"]),
     id: z.guid(),
     generation: z.number().int().nonnegative(),
     action: z.enum(["adopt", "retry", "abandon"]),
