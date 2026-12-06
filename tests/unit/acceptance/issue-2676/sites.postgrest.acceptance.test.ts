@@ -329,7 +329,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const lookup = await rpc("resolve_verified_host", anon!, anon!, {
         p_host: host,
       });
-      expect(await lookup.json()).not.toMatchObject([{ is_home: true }]);
+      expect(lookup.status).toBe(200);
+      expect(await lookup.json()).toMatchObject([
+        { tenant_id: tenant, site_id: site, is_home: false },
+      ]);
     });
   },
 );

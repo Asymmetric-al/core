@@ -16,6 +16,7 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "./link-seal";
+import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
 import {
   deliverAuthMail,
@@ -157,13 +158,17 @@ export async function mailInvitationLink(
       );
       if (login === "unavailable") return "unavailable";
       const { selector, verifier } = newLinkSecrets();
+      const link = {
+        selector,
+        verifierDigest: verifierDigest(selector, verifier),
+      };
       const issued = await issueInvitationLink({
         surface,
         recipientUserId: login?.userId ?? null,
         recipientEmail: delivery.email,
         invitationSelector: delivery.invitation.selector,
         selector,
-        verifierDigest: verifierDigest(selector, verifier),
+        verifierDigest: link.verifierDigest,
         sealedCredential: sealWithVerifier(
           JSON.stringify({
             selector: delivery.invitation.selector,
@@ -188,20 +193,27 @@ export async function mailInvitationLink(
           ? APP_BASE_PATHS.admin
           : APP_BASE_PATHS.missionary;
       const url = `${linkOrigin(issued.host)}${base}/auth/link/${selector}#v1.${verifier}`;
-      if (
-        !(await extendLinkIssuanceLease(
-          delivery.email,
-          lease,
-          SEND_LEASE_SECONDS,
-        ))
-      )
-        return "unavailable";
-      const mailed = await deliverAuthMail(
-        request,
-        invitationMail(delivery.sender.fromName, url, delivery.role),
-      );
-      if (mailed.status === "sent") return "sent";
-      return refusedFor(mailed);
+      let asked = false;
+      try {
+        if (
+          !(await extendLinkIssuanceLease(
+            delivery.email,
+            lease,
+            SEND_LEASE_SECONDS,
+          ))
+        )
+          return "unavailable";
+        asked = true;
+        const mailed = await deliverAuthMail(
+          request,
+          invitationMail(delivery.sender.fromName, url, delivery.role),
+        );
+        if (mailed.status === "sent") return "sent";
+        if (mailNotSent(mailed)) await endUnsentLink(link, "invitation");
+        return refusedFor(mailed);
+      } finally {
+        if (!asked) await endUnsentLink(link, "invitation");
+      }
     } finally {
       try {
         await releaseLinkIssuanceLease(delivery.email, lease);

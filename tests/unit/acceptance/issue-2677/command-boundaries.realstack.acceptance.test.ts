@@ -8,10 +8,10 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
-  TENANT_RLS_CATALOG_SQL,
   SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 const list = (path: string) => JSON.parse(readFileSync(path, "utf8"));
@@ -29,10 +29,7 @@ it.skipIf(!ADMIN_URL)(
     const helper = `tenant_guard.wp4a1_helper_${suffix}`;
     const wrapper = `public.wp4a1_wrapper_${suffix}`;
     const judge = async () => {
-      const result = await db.query({
-        text: TENANT_RLS_CATALOG_SQL,
-        rowMode: "array",
-      });
+      const result = await queryTenantRlsCatalog(db, { rowMode: "array" });
       return evaluateTenantRlsCatalog(
         JSON.parse(result.rows[0][0]),
         list(TENANT_RLS_EXCEPTIONS_PATH),
