@@ -25,7 +25,8 @@ type ReceiptFileFieldState =
   | { state: "forbidden" };
 
 const PENDING_LINES: Readonly<Record<string, string>> = {
-  awaiting_render: "Being made; ready within 30 minutes.",
+  awaiting_render:
+    "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
   renderer_not_configured: "Not made: PDF rendering is not turned on yet.",
   render_failed:
     "Not made: rendering failed three times and will not retry on its own.",

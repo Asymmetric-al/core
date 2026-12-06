@@ -24,6 +24,7 @@ import {
 import { resolveViewerProviderDashboardMode } from "./provider-dashboard";
 import {
   assertReceiptSnapshotPdfCapability,
+  holdsReceiptSnapshotPdfCapability,
   renderContributionReceiptSnapshotPdf,
 } from "./receipt-pdf";
 import { requireRefundProof } from "./refund-proof";
@@ -170,29 +171,33 @@ export const GET = withPlatformOperation(
 
       // Delivery context matters once a receipt was sent or is still due: a
       // correction replaces it, and no receipt due means none to replace.
-      let receiptDelivery: ContributionReceiptDeliveryView | null = null;
-      if (
+      const takesReceiptDelivery =
         correctionReplacesReceipt(detail.shared.receiptStatus) &&
-        giftTakesCorrectedReceipt(detail)
-      ) {
-        const receiptContext = await loadReceiptDeliveryContext({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-          donorId: detail.donor?.id ?? null,
-        });
-        receiptDelivery = buildContributionReceiptDeliveryView({
-          policy: receiptContext.policy,
-          donor: receiptContext.donor,
-          viewerCapabilities,
-          receiptStatus: detail.shared.receiptStatus,
-          approvalPolicy,
-        });
-      }
+        giftTakesCorrectedReceipt(detail);
+      const receiptContext = await loadReceiptDeliveryContext({
+        supabaseAdmin,
+        tenantId: auth.tenantId,
+        donorId: takesReceiptDelivery ? (detail.donor?.id ?? null) : null,
+      });
+      const receiptDelivery: ContributionReceiptDeliveryView | null =
+        takesReceiptDelivery
+          ? buildContributionReceiptDeliveryView({
+              policy: receiptContext.policy,
+              donor: receiptContext.donor,
+              viewerCapabilities,
+              receiptStatus: detail.shared.receiptStatus,
+              approvalPolicy,
+            })
+          : null;
 
       const contribution = {
         ...projected,
         correctionRequests,
         receiptDelivery,
+        receiptFileVisible: holdsReceiptSnapshotPdfCapability({
+          policy: receiptContext.policy,
+          viewerCapabilities,
+        }),
       };
 
       return NextResponse.json({ contribution, requestId });

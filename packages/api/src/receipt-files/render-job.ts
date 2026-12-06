@@ -16,6 +16,26 @@ import {
 import type { DocRaptorClient } from "@asym/docraptor-client";
 
 export const RECEIPT_FILE_JOB_LIMIT = 10;
+export const RECEIPT_FILE_JOB_BUDGET_MS = 180_000;
+
+type RenderingEnv = Record<string, string | undefined>;
+type PdfRuntime = { configured: boolean; mode?: string | null };
+
+export function receiptFileRenderingOn(
+  options: { env?: RenderingEnv; runtime?: PdfRuntime } = {},
+): boolean {
+  if ((options.env ?? process.env).RECEIPT_FILE_RENDERING_ENABLED !== "true") {
+    return false;
+  }
+  const runtime = options.runtime ?? resolvePdfStudioDocRaptorRuntime();
+  if (!runtime.configured) return false;
+  try {
+    assertProductionReceiptRenderMode(runtime.mode ?? null);
+  } catch {
+    return false;
+  }
+  return true;
+}
 
 export interface ReceiptRenderer {
   render(input: {
@@ -102,15 +122,12 @@ function isPdf(bytes: Uint8Array): boolean {
 
 export async function resolveProductionReceiptRenderer(
   options: {
-    runtime?: { configured: boolean; mode?: string | null };
+    env?: RenderingEnv;
+    runtime?: PdfRuntime;
     getClient?: () => Promise<DocRaptorClient | null | undefined>;
   } = {},
 ): Promise<ReceiptRenderer | null> {
-  const runtime = options.runtime ?? resolvePdfStudioDocRaptorRuntime();
-  if (!runtime.configured) return null;
-  try {
-    assertProductionReceiptRenderMode(runtime.mode ?? null);
-  } catch {
+  if (!receiptFileRenderingOn({ env: options.env, runtime: options.runtime })) {
     return null;
   }
   const client = await (options.getClient ?? getPdfStudioDocRaptorClient)();
@@ -158,10 +175,71 @@ async function giveBack(
   }).catch(() => null);
 }
 
+type FileOutcome = "ready" | "failed" | "skipped";
+
+async function makeFile(
+  client: ReceiptFileJobClient,
+  renderer: ReceiptRenderer,
+  value: unknown,
+): Promise<FileOutcome> {
+  const file = claimedFile(value);
+  if (!file) return "skipped";
+
+  try {
+    let bytes: Uint8Array | null;
+    if (file.stored) {
+      bytes = await readReceiptFile(client, file.storageKey);
+    } else {
+      const template = receiptFileTemplate(file.templateVersion);
+      if (!template) {
+        await giveBack(client, file, "template_unknown");
+        return "failed";
+      }
+      const { html, title } = template(file.input);
+      const rendered = await renderer.render({
+        html,
+        title,
+        fileId: file.id,
+        tenantId: file.tenantId,
+      });
+      if (!isPdf(rendered)) {
+        throw new Error("The renderer did not return a PDF.");
+      }
+      await storeReceiptFileIfAbsent(client, file.storageKey, rendered);
+      bytes = await readReceiptFile(client, file.storageKey);
+    }
+    if (!bytes) {
+      throw new Error("No object is stored at the file's key.");
+    }
+
+    const finished = await call(client, "gift_receipt_file_finish", {
+      p_file_id: file.id,
+      p_claim_token: file.claimToken,
+      p_sha256: receiptFileSha256(bytes),
+      p_byte_size: bytes.byteLength,
+    });
+    if (finished.outcome === "ready" || finished.outcome === "already_ready") {
+      return "ready";
+    }
+    if (
+      finished.outcome === "stale_claim" ||
+      finished.outcome === "not_found"
+    ) {
+      return "skipped";
+    }
+    throw new Error(`gift_receipt_file_finish: ${String(finished.outcome)}`);
+  } catch {
+    await giveBack(client, file, "render_failed");
+    return "failed";
+  }
+}
+
 export async function runReceiptFileJob(input: {
   client: ReceiptFileJobClient;
   resolveRenderer: () => Promise<ReceiptRenderer | null>;
   limit?: number;
+  budgetMs?: number;
+  now?: () => number;
 }): Promise<ReceiptFileJobResult> {
   const { client } = input;
   const renderer = await input.resolveRenderer();
@@ -173,77 +251,26 @@ export async function runReceiptFileJob(input: {
     };
   }
 
-  const claim = await call(client, "gift_receipt_file_claim", {
-    p_limit: input.limit ?? RECEIPT_FILE_JOB_LIMIT,
-  });
-  const rows = Array.isArray(claim.rows) ? claim.rows : [];
+  const now = input.now ?? Date.now;
+  const limit = input.limit ?? RECEIPT_FILE_JOB_LIMIT;
+  const deadline = now() + (input.budgetMs ?? RECEIPT_FILE_JOB_BUDGET_MS);
   const result = {
     outcome: "ran" as const,
-    claimed: rows.length,
+    claimed: 0,
     ready: 0,
     failed: 0,
     skipped: 0,
   };
 
-  for (const value of rows) {
-    const file = claimedFile(value);
-    if (!file) {
-      result.skipped += 1;
-      continue;
-    }
-
-    let bytes: Uint8Array | null;
-    try {
-      if (file.stored) {
-        bytes = await readReceiptFile(client, file.storageKey);
-      } else {
-        const template = receiptFileTemplate(file.templateVersion);
-        if (!template) {
-          await giveBack(client, file, "template_unknown");
-          result.failed += 1;
-          continue;
-        }
-        const { html, title } = template(file.input);
-        const rendered = await renderer.render({
-          html,
-          title,
-          fileId: file.id,
-          tenantId: file.tenantId,
-        });
-        if (!isPdf(rendered)) {
-          throw new Error("The renderer did not return a PDF.");
-        }
-        await storeReceiptFileIfAbsent(client, file.storageKey, rendered);
-        bytes = await readReceiptFile(client, file.storageKey);
-      }
-      if (!bytes) {
-        throw new Error("No object is stored at the file's key.");
-      }
-
-      const finished = await call(client, "gift_receipt_file_finish", {
-        p_file_id: file.id,
-        p_claim_token: file.claimToken,
-        p_sha256: receiptFileSha256(bytes),
-        p_byte_size: bytes.byteLength,
-      });
-      if (
-        finished.outcome === "ready" ||
-        finished.outcome === "already_ready"
-      ) {
-        result.ready += 1;
-      } else if (
-        finished.outcome === "stale_claim" ||
-        finished.outcome === "not_found"
-      ) {
-        result.skipped += 1;
-      } else {
-        throw new Error(
-          `gift_receipt_file_finish: ${String(finished.outcome)}`,
-        );
-      }
-    } catch {
-      await giveBack(client, file, "render_failed");
-      result.failed += 1;
+  while (result.claimed < limit && now() < deadline) {
+    const claim = await call(client, "gift_receipt_file_claim", {
+      p_limit: 1,
+    });
+    const rows = Array.isArray(claim.rows) ? claim.rows : [];
+    if (rows.length === 0) break;
+    result.claimed += rows.length;
+    for (const value of rows) {
+      result[await makeFile(client, renderer, value)] += 1;
     }
   }
 

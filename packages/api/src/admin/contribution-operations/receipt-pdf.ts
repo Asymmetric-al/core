@@ -1,8 +1,5 @@
 import { parseReceiptSnapshotContent } from "./receipt-delivery";
-import {
-  HIDDEN_WORKER_FUND_NAME,
-  loadWorkerPublicNames,
-} from "./worker-public-names";
+import { loadWorkerReceiptNames } from "./worker-public-names";
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
@@ -139,11 +136,18 @@ export function buildUpdatedReceiptHtml(content: ReceiptSnapshotContentV1): {
  * `contributions.manage_receipts`); the viewer's resolved capabilities must
  * include it (ADR-CD-024).
  */
+export function holdsReceiptSnapshotPdfCapability(input: {
+  policy: TenantReceiptDeliveryPolicy;
+  viewerCapabilities: readonly string[];
+}): boolean {
+  return input.viewerCapabilities.includes(input.policy.pdfCapability);
+}
+
 export function assertReceiptSnapshotPdfCapability(input: {
   policy: TenantReceiptDeliveryPolicy;
   viewerCapabilities: string[];
 }): void {
-  if (!input.viewerCapabilities.includes(input.policy.pdfCapability)) {
+  if (!holdsReceiptSnapshotPdfCapability(input)) {
     throw new ApiHttpError(
       403,
       `Forbidden: requires ${input.policy.pdfCapability}`,
@@ -297,7 +301,7 @@ export async function renderContributionReceiptSnapshotPdf(input: {
     input.tenantId,
     content.designationLines.map((line) => line.fundId),
   );
-  const names = await loadWorkerPublicNames(
+  const receiptName = await loadWorkerReceiptNames(
     input.supabaseAdmin,
     input.tenantId,
     [
@@ -311,11 +315,9 @@ export async function renderContributionReceiptSnapshotPdf(input: {
       const owner = line.fundId ? fundOwners.get(line.fundId) : undefined;
       return {
         ...line,
-        fundName: owner
-          ? names.get(owner)?.trim() || HIDDEN_WORKER_FUND_NAME
-          : line.fundName,
+        fundName: owner ? receiptName(owner) : line.fundName,
         missionaryName: line.missionaryId
-          ? (names.get(line.missionaryId) ?? null)
+          ? receiptName(line.missionaryId)
           : null,
       };
     }),

@@ -156,7 +156,7 @@ function fakeClient(options: {
             storageCalls.push({ op: "download", bucket, key });
             const found = objects.get(key);
             return found
-              ? { data: new Blob([found]), error: null }
+              ? { data: new Blob([new Uint8Array(found)]), error: null }
               : {
                   data: null,
                   error: { statusCode: "404", message: "Object not found" },

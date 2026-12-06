@@ -344,6 +344,7 @@ interface ContributionDetailSheetProps {
   stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptFileVisible?: boolean;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
 }
@@ -545,6 +546,7 @@ export function ContributionDetailSheet({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
+  receiptFileVisible = false,
   onDecided,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
@@ -689,6 +691,7 @@ export function ContributionDetailSheet({
           contribution={contribution}
           designations={designations}
           crmPostStateHasSignal={crmPostStateHasSignal}
+          receiptFileVisible={receiptFileVisible}
         />
 
         {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
@@ -808,11 +811,13 @@ function ContributionDetailsGrid({
   contribution,
   designations,
   crmPostStateHasSignal,
+  receiptFileVisible,
 }: {
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
   contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
   crmPostStateHasSignal: boolean;
+  receiptFileVisible: boolean;
 }) {
   return (
     <SheetSection title="Details">
@@ -844,9 +849,11 @@ function ContributionDetailsGrid({
           />
         </DetailField>
 
-        <DetailField label="Receipt file">
-          <ReceiptFileField contributionId={contribution.id} />
-        </DetailField>
+        {receiptFileVisible && (
+          <DetailField label="Receipt file">
+            <ReceiptFileField contributionId={contribution.id} />
+          </DetailField>
+        )}
 
         {contribution.stagedGiftStatus && (
           <DetailField label="Import review">

@@ -71,7 +71,10 @@ function fakeClient(input: {
                 downloads.push(`${bucket}/${key}`);
                 const bytes = input.objects?.[`${bucket}/${key}`];
                 return bytes
-                  ? { data: new Blob([bytes]).stream(), error: null }
+                  ? {
+                      data: new Blob([new Uint8Array(bytes)]).stream(),
+                      error: null,
+                    }
                   : {
                       data: null,
                       error: { statusCode: "404", message: "Object not found" },
