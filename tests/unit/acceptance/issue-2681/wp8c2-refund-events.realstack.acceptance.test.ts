@@ -530,12 +530,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           ]);
           expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
           await refund();
-          expect
-            .soft((await recordsOf(db, f.A.tenant))[0])
-            .toMatchObject({
-              status: "not_sent",
-              error_code: "receipt_superseded",
-            });
+          expect.soft((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
+            status: "not_sent",
+            error_code: "receipt_superseded",
+          });
         }
       } finally {
         gate.resolve();
