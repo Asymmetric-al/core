@@ -55,6 +55,7 @@ function timeOf(value: string | null | undefined): number | null {
 }
 
 const STAFF_ACTIVITY_SENDING_KEY = "asym-staff-activity-sending";
+const STAFF_ACKNOWLEDGED_KEY = "asym-staff-end-acknowledged";
 
 type Renewal = { at: number; deadlines: StaffDeadlines | null };
 
@@ -322,7 +323,11 @@ export function StaffIdleLimit({
         timer = window.setTimeout(evaluate, warnAt - at);
         return;
       }
-      if (absolute && acknowledged.current === deadline) {
+      if (
+        absolute &&
+        (acknowledged.current === deadline ||
+          stored(STAFF_ACKNOWLEDGED_KEY) === String(deadline))
+      ) {
         setWarning(null);
         timer = window.setTimeout(evaluate, deadline - at);
         return;
@@ -379,8 +384,10 @@ export function StaffIdleLimit({
 
   const keep = useCallback(() => {
     if (signingOut.current || !warning) return;
-    if (warning.kind === "absolute") acknowledged.current = warning.endsAt;
-    else void signal(true);
+    if (warning.kind === "absolute") {
+      acknowledged.current = warning.endsAt;
+      stored(STAFF_ACKNOWLEDGED_KEY, String(warning.endsAt));
+    } else void signal(true);
     setSignOutFailed(null);
     setWarning(null);
   }, [signal, warning]);
