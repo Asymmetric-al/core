@@ -44,9 +44,9 @@ DECLARE
   v_event TEXT := NULLIF(p_message->>'event_id', '');
   v_legacy TEXT := COALESCE(NULLIF(p_message->>'legacy_event_id', ''), v_event);
   v_received TIMESTAMPTZ := COALESCE(NULLIF(p_message->>'received_at', '')::TIMESTAMPTZ, pg_catalog.clock_timestamp());
-  v_to TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(p_message->'to_recipients'));
-  v_cc TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(p_message->'cc_recipients'));
-  v_bcc TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(p_message->'bcc_recipients'));
+  v_to TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(NULLIF(p_message->'to_recipients', 'null'::jsonb)));
+  v_cc TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(NULLIF(p_message->'cc_recipients', 'null'::jsonb)));
+  v_bcc TEXT[] := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(NULLIF(p_message->'bcc_recipients', 'null'::jsonb)));
   v_owner UUID;
   v_id UUID;
   v_recovery UUID := NULLIF(p_message->>'recovery_tenant_id', '')::UUID;

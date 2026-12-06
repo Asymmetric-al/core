@@ -34,7 +34,7 @@ export async function recoverInboundReplies(
           id: mail.id,
           from: mail.from,
           subject: mail.subject,
-          to: mail.to,
+          to: mail.to ?? [],
           cc: mail.cc ?? [],
           bcc: mail.bcc ?? [],
           receivedAt: mail.created_at,
