@@ -1,5 +1,6 @@
 import { Badge } from "@asym/ui/components/shadcn/badge";
 
+import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
 import { LEVEL_LABELS, isUnreviewed, type Worker } from "./workers-api";
 
 export const REASON_GUIDANCE =
@@ -17,12 +18,21 @@ const LEVEL_VARIANTS = {
 
 export function WorkerBadges({
   worker,
+  unconfirmed = false,
 }: {
   worker: Pick<
     Worker,
     "securityLevel" | "securityLevelSource" | "doNotPublish"
   >;
+  unconfirmed?: boolean;
 }) {
+  if (unconfirmed) {
+    return (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="outline">{NOT_CONFIRMED}</Badge>
+      </span>
+    );
+  }
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <Badge variant={LEVEL_VARIANTS[worker.securityLevel]}>

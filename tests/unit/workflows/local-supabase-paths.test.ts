@@ -41,7 +41,6 @@ describe("the local Supabase workflow's path filter", () => {
     "packages/database/document-scope.tsx",
     "packages/database/own-api.ts",
     "packages/database/request-scope-headers.ts",
-    "packages/database/supabase/client.ts",
     "packages/database/supabase/server.ts",
     "packages/api/src/shared/request-session-client.ts",
   ])("starts the journeys when %s changes", (file) => {
@@ -188,7 +187,6 @@ describe("the local Supabase workflow's path filter", () => {
     "packages/api/src/feed-preferences/**",
     "packages/api/src/reads/**",
     "packages/api/src/shared/queries.ts",
-    "packages/lib/hooks/use-donor-record.ts",
   ])(
     "starts the own-donor proof when %s, the suite or a reader it drives, changes (AL-2678 WP5 rest)",
     (file) => {
@@ -371,7 +369,6 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
     "packages/database/session-cookie.ts",
     "packages/database/document-session.ts",
     "packages/database/supabase/server.ts",
-    "packages/database/supabase/client.ts",
     "packages/api/src/operator/**",
     "apps/admin/app/api/operator/**",
     "apps/*/app/api/auth/**",
@@ -379,4 +376,12 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
   ])("starts the journeys when %s changes", (file) => {
     expect(paths).toContain(file);
   });
+});
+
+it.each([
+  "apps/admin/src/cms/collections/pages.ts",
+  "apps/admin/src/cms-ui/editor.tsx",
+  "tests/e2e/helpers/cms-local-login.ts",
+])("runs the seeded CMS browser job for changes to %s alone", (file) => {
+  expect(paths.some((pattern) => matchesPattern(pattern, file))).toBe(true);
 });

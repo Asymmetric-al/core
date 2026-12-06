@@ -56,6 +56,7 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 | `care.access`                            | care          | Plan 5.4 (AL-2675)                   |
 | `imports.commit`                         | imports       | Plan 5.4 (AL-2675)                   |
 | `partners.add`                           | partners      | D-16 ruling on Add Partner (AL-2678) |
+| `eve.manage`                             | eve           | Eve human commands (AL-2681)         |
 
 ## Bundles
 
@@ -79,6 +80,10 @@ reproduces today's incumbent tiers (3 / 6 / 9 / 11 atoms).
 | `permissions_proposer`  | `permissions_viewer` + `permissions.propose_widening`                                                                                                     |
 | `permissions_approver`  | `permissions_proposer` + `permissions.approve_widening`; held by no subject until Phase 12                                                                |
 | `missionary_partners`   | `partners.add`; held by `member:missionary` alone, never by a staff subject or `tenant_admin`                                                             |
+
+`tenant_administration` also holds `eve.manage` (AL-2681, the Eve human
+commands): storing and abandoning Eve replay artifacts and setting or clearing
+Eve retention holds in the organization.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
 sub-role is an edit to its bundle. Mobilizer and hr hold the same atoms today:

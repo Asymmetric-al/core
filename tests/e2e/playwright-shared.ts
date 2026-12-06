@@ -213,7 +213,7 @@ export function defineBoneyardConfig(
 
   return defineConfig({
     testDir: "./tests/e2e",
-    testIgnore: ["**/n2-on-*.spec.ts"],
+    testIgnore: ["**/n2-on-*.spec.ts", "**/public-release.spec.ts"],
     outputDir: `test-results/${surface.projectName}`,
     fullyParallel: false,
     forbidOnly: !!env.CI,

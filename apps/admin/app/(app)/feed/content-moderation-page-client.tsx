@@ -46,6 +46,7 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@asym/ui/components/shadcn/tabs";
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState, type ReactNode } from "react";
 
 import { ProfileReviewList } from "./profile-review-list";
@@ -56,11 +57,18 @@ import {
 import {
   authorName,
   ModerationNotice,
+  readModeration,
   useModerationFeed,
+  useModerationScope,
   type ModerationPost,
   type ModerationPostsResponse,
+  type ModerationRead,
   type PublicationMode,
 } from "./use-moderation-feed";
+
+import { UnknownOutcomeError } from "@/features/mission-control/route-answer";
+import { READ_FAILED_TOO } from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 const REVIEW_STATES: Record<
   string,
@@ -225,12 +233,16 @@ function Posts({
     );
   const values = (key: "visibility" | "post_type", label: string) => [
     { value: "all", label },
-    ...[...new Set(data.posts.map((post) => post[key]).filter(Boolean))].map(
-      (value) => ({
-        value,
-        label: staffLabel(value, "Unavailable"),
-      }),
-    ),
+    ...[
+      ...new Set(
+        data.posts
+          .map((post) => post[key])
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ].map((value) => ({
+      value,
+      label: staffLabel(value, "Unavailable"),
+    })),
   ];
   return (
     <div className="flex flex-col gap-4">
@@ -304,9 +316,11 @@ function Posts({
                       <Badge variant="destructive-subtle">Withheld</Badge>
                     ) : null}
                     <Badge
-                      variant={POST_STATUSES[post.status]?.variant ?? "outline"}
+                      variant={
+                        POST_STATUSES[post.status ?? ""]?.variant ?? "outline"
+                      }
                     >
-                      {POST_STATUSES[post.status]?.label ??
+                      {POST_STATUSES[post.status ?? ""]?.label ??
                         staffLabel(post.status, "Status unavailable")}
                     </Badge>
                     <Badge variant="outline">
@@ -392,11 +406,22 @@ function Posts({
   );
 }
 
+type Notice = { text: string; times: number };
+
 export default function ContentModerationPage() {
   const id = useId();
-  const [notices, setNotices] = useState<
-    ReadonlyMap<string, { text: string; times: number }>
-  >(() => new Map());
+  const queryClient = useQueryClient();
+  const scope = useModerationScope();
+  const decisions = useRereadAfterUnknown<ModerationRead>(
+    [...scope, "decisions"],
+    { refetch: () => readModeration(queryClient, scope) },
+  );
+  const [notices, setNotices] = useState<ReadonlyMap<string, Notice>>(
+    () => new Map(),
+  );
+  const [deferred, setDeferred] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [actions] = useState(() => {
     const sent = new Map<string, number>();
     const reported = new Map<string, number>();
@@ -409,20 +434,23 @@ export default function ContentModerationPage() {
           times: (current.get(key)?.times ?? 0) + 1,
         }),
       );
+    const defer = () => setDeferred(new Set(pending.keys()));
     return {
       dialogVisibility: (id: string, visible: boolean) => {
         if (visible) dialogs.add(id);
         else if (dialogs.delete(id) && dialogs.size === 0) {
           for (const [key, text] of pending) announce(key, text);
           pending.clear();
+          defer();
         }
       },
       announce: (key: string, text: string) => {
-        if (dialogs.size > 0) pending.set(key, text);
-        else announce(key, text);
+        if (dialogs.size === 0) return announce(key, text);
+        pending.set(key, text);
+        defer();
       },
       settle: (key: string) => {
-        pending.delete(key);
+        if (pending.delete(key)) defer();
         setNotices((current) => {
           if (!current.has(key)) return current;
           const next = new Map(current);
@@ -444,25 +472,57 @@ export default function ContentModerationPage() {
       },
     };
   });
+  const shown = new Map(notices);
+  for (const [key, write] of Object.entries(decisions.holds))
+    if (!shown.has(key) && !deferred.has(key))
+      shown.set(key, { text: write.message, times: 0 });
   return (
-    <ModerationNotice value={actions}>
+    <ModerationNotice
+      value={{
+        unconfirmed: (key, text, shows) => {
+          actions.announce(key, text);
+          decisions.afterWriteError(new UnknownOutcomeError(text), key, shows);
+        },
+        settle: actions.settle,
+        held: decisions.held,
+        dialogVisibility: actions.dialogVisibility,
+        begin: actions.begin,
+      }}
+    >
       <ModerationQueuePage
-        notice={[...notices].map(([key, notice], index) => (
-          <Alert key={`${key}:${notice.times}`} variant="warning">
-            <AlertTitle>Not confirmed</AlertTitle>
-            <AlertDescription>
-              <p id={`${id}-notice-${index}`}>{notice.text}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-describedby={`${id}-notice-${index}`}
-                onClick={() => actions.settle(key)}
-              >
-                Dismiss
-              </Button>
-            </AlertDescription>
-          </Alert>
-        ))}
+        notice={[...shown].map(([key, notice], index) => {
+          const held = decisions.held(key);
+          return (
+            <Alert key={`${key}:${notice.times}`} variant="warning">
+              <AlertTitle>Not confirmed</AlertTitle>
+              <AlertDescription>
+                <p id={`${id}-notice-${index}`}>{notice.text}</p>
+                {held && decisions.readFailed ? <p>{READ_FAILED_TOO}</p> : null}
+                {held ? (
+                  decisions.readFailed ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-describedby={`${id}-notice-${index}`}
+                      onClick={decisions.readAgain}
+                    >
+                      Read again
+                    </Button>
+                  ) : null
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-describedby={`${id}-notice-${index}`}
+                    onClick={() => actions.settle(key)}
+                  >
+                    Dismiss
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          );
+        })}
       />
     </ModerationNotice>
   );

@@ -26,9 +26,6 @@ vi.mock("sonner", () => ({
 }));
 
 // The real uploader renders its trigger; only its storage client is stubbed.
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth: {}, storage: {} }),
-}));
 
 // The live preview's give button reads the router.
 vi.mock("next/navigation", async (importOriginal) => ({

@@ -1,0 +1,82 @@
+/** @vitest-environment jsdom */
+
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { fullContributionDetail } from "./contribution-detail-fixture";
+import { useContributionDetail } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+
+vi.mock("@asym/database/hooks", () => ({
+  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
+  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
+  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
+    "admin",
+    "mission-control",
+    "needs-attention",
+  ],
+}));
+
+const DONATION_ID = "00000000-0000-4000-8000-0000000000d1";
+const fetchMock = vi.fn<typeof fetch>();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  cleanup();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+});
+
+function renderDetailHook() {
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(QueryProvider, null, children);
+  return renderHook(() => useContributionDetail(DONATION_ID), { wrapper });
+}
+
+describe("The contribution detail reads its route's answer through its schema", () => {
+  it("reads a whole detail", async () => {
+    const contribution = fullContributionDetail(DONATION_ID);
+    fetchMock.mockResolvedValue(
+      Response.json({ contribution, requestId: "req-1" }),
+    );
+    const { result } = renderDetailHook();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(contribution);
+  });
+
+  it.each([
+    ["of the wrong shape", { contribution: { id: DONATION_ID } }],
+    [
+      "with a payment status the screen does not know",
+      {
+        contribution: {
+          ...fullContributionDetail(DONATION_ID),
+          shared: {
+            ...fullContributionDetail(DONATION_ID).shared,
+            paymentStatus: "settled",
+          },
+        },
+        requestId: "req-1",
+      },
+    ],
+  ])(
+    "says the contribution couldn't be read, with no amount, when its answer is %s",
+    async (_case, body) => {
+      fetchMock.mockImplementation(async () => Response.json(body));
+      const { result } = renderDetailHook();
+      await waitFor(() => expect(result.current.isError).toBe(true), {
+        timeout: 12_000,
+      });
+      expect(result.current.error?.message).toBe(
+        "The contribution couldn’t be read.",
+      );
+      expect(result.current.data).toBeUndefined();
+    },
+    15_000,
+  );
+});

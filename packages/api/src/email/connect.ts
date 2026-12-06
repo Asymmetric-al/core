@@ -13,10 +13,8 @@ import {
 } from "@asym/email";
 import {
   type ConnectResendRequest,
-  type ConnectResendResponse,
   type DeliverabilityWarning,
   type DomainAuthentication,
-  type ResendConnectionStateResponse,
   type ResendInboundProof,
 } from "@asym/email/types";
 import { type NextRequest, NextResponse } from "next/server";
@@ -24,6 +22,10 @@ import { z } from "zod";
 
 import { extractEmailAddress } from "./address";
 import { encryptResendApiKey } from "./crypto";
+import {
+  type ResendConnectAnswer,
+  type ResendConnectionStateAnswer,
+} from "./resend-answers";
 import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
@@ -168,7 +170,7 @@ export async function GET(request: NextRequest) {
           sendReady: false,
           persisted: false,
           warnings: [getStorageUnavailableWarning()],
-        } satisfies ResendConnectionStateResponse,
+        } satisfies ResendConnectionStateAnswer,
         { status: 200 },
       );
     }
@@ -180,7 +182,7 @@ export async function GET(request: NextRequest) {
           connected: false,
           sendReady: false,
           persisted: true,
-        } satisfies ResendConnectionStateResponse,
+        } satisfies ResendConnectionStateAnswer,
         { status: 200 },
       );
     }
@@ -195,7 +197,7 @@ export async function GET(request: NextRequest) {
           defaultFromName: storedSettings.default_from_name,
           replyToEmail: storedSettings.reply_to_email,
           persisted: true,
-        } satisfies ResendConnectionStateResponse,
+        } satisfies ResendConnectionStateAnswer,
         { status: 200 },
       );
     }
@@ -220,7 +222,7 @@ export async function GET(request: NextRequest) {
           replyToEmail: storedSettings.reply_to_email,
           warnings: [getRevalidationRequiredWarning(), ...recoveryWarnings],
           persisted: true,
-        } satisfies ResendConnectionStateResponse,
+        } satisfies ResendConnectionStateAnswer,
         { status: 200 },
       );
     }
@@ -241,7 +243,7 @@ export async function GET(request: NextRequest) {
         deliverabilityScore: validationSnapshot.deliverabilityScore,
         warnings: [...validationSnapshot.warnings, ...recoveryWarnings],
         persisted: true,
-      } satisfies ResendConnectionStateResponse,
+      } satisfies ResendConnectionStateAnswer,
       { status: 200 },
     );
   } catch (error) {
@@ -266,7 +268,7 @@ export async function POST(request: NextRequest) {
           success: false,
           sendReady: false,
           error: validation.error ?? "Failed to validate Resend API key",
-        } satisfies ConnectResendResponse,
+        } satisfies ResendConnectAnswer,
         { status: statusFromResendCode(validation.errorCode) },
       );
     }
@@ -281,7 +283,7 @@ export async function POST(request: NextRequest) {
           sendReady: false,
           error: blockingWarning.message,
           warnings: validation.warnings,
-        } satisfies ConnectResendResponse,
+        } satisfies ResendConnectAnswer,
         { status: 422 },
       );
     }
@@ -339,7 +341,7 @@ export async function POST(request: NextRequest) {
         deliverabilityScore: validationSnapshot.deliverabilityScore,
         warnings,
         persisted,
-      } satisfies ConnectResendResponse,
+      } satisfies ResendConnectAnswer,
       { status: 200 },
     );
   } catch (error) {
@@ -368,7 +370,7 @@ export async function DELETE(request: NextRequest) {
         connected: false,
         sendReady: false,
         persisted,
-      } satisfies ResendConnectionStateResponse,
+      } satisfies ResendConnectionStateAnswer,
       { status: 200 },
     );
   } catch (error) {
