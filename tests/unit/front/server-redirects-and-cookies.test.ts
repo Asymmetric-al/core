@@ -306,9 +306,9 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         {
           method: "POST",
           headers: {
-            host: "one.example.test",
-            "x-asym-front-origin": "https://one.example.test",
-            origin: "https://one.example.test",
+            host: "one.asymmetric.al",
+            "x-asym-front-origin": "https://one.asymmetric.al",
+            origin: "https://one.asymmetric.al",
           },
         },
       ),
@@ -321,9 +321,9 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         {
           method: "POST",
           headers: {
-            host: "one.example.test",
-            "x-asym-front-origin": "https://one.example.test",
-            origin: "https://two.example.test",
+            host: "one.asymmetric.al",
+            "x-asym-front-origin": "https://one.asymmetric.al",
+            origin: "https://two.asymmetric.al",
           },
         },
       ),
@@ -339,20 +339,20 @@ describe("Item 6h: Web Studio API and sign-out origin checks use requestOrigin w
         },
       }),
     );
-    expect(invalidHost.status).toBe(403);
+    expect(invalidHost.status).toBe(404);
   });
 
   it("ignores a forged x-asym-front-origin header when switch is OFF and derives origin from Host", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
-    const forged = new Request("https://admin.example.test/api/auth/signout", {
+    const forged = new Request("https://admin.asymmetric.al/api/auth/signout", {
       method: "POST",
       headers: {
-        host: "admin.example.test",
+        host: "admin.asymmetric.al",
         origin: "https://evil.example",
         "x-asym-front-origin": "https://evil.example",
       },
     });
-    expect(requestOrigin(forged)).toBe("https://admin.example.test");
+    expect(requestOrigin(forged)).toBe("https://admin.asymmetric.al");
     expect(trustedMutationSource(forged)).toBe(false);
     expect(isSameOriginWrite(forged)).toBe(false);
     expect((await sharedSignOut(forged)).status).toBe(403);
@@ -372,11 +372,11 @@ describe("Item 7: Web Studio cookie path and clearing across all three sign-outs
     );
 
     const donorOrMissionaryRes = await sharedSignOut(
-      new Request("https://one.example.test/api/auth/signout", {
+      new Request("https://one.asymmetric.al/api/auth/signout", {
         method: "POST",
         headers: {
-          host: "one.example.test",
-          origin: "https://one.example.test",
+          host: "one.asymmetric.al",
+          origin: "https://one.asymmetric.al",
         },
       }),
     );
@@ -396,9 +396,9 @@ describe("Item 7: Web Studio cookie path and clearing across all three sign-outs
         {
           method: "POST",
           headers: {
-            host: "one.example.test",
-            "x-asym-front-origin": "https://one.example.test",
-            origin: "https://one.example.test",
+            host: "one.asymmetric.al",
+            "x-asym-front-origin": "https://one.asymmetric.al",
+            origin: "https://one.asymmetric.al",
           },
         },
       ),

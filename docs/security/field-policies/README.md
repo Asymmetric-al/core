@@ -221,7 +221,11 @@ ruling accepting the release ID to `anon`, 2026-12-05; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
 `site_releases.reach` is category `public` with the same flags, with no
 exception: it is the only column of its name, and the same read returns
-`listed`, whether the release's reach is `listed`.
+`listed`, whether the release's reach is `listed`. `site_releases.body`
+(WP7 piece 4d) is category `public` with the same flags and no exception, the
+only column of its name: `public.read_public_release(p_host text, p_path
+text, p_release_id uuid)` returns it for the release admission answers, and it
+is the page the public website shows.
 
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;

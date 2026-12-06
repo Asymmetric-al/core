@@ -1,4 +1,7 @@
 import { createRequire } from "node:module";
+
+import { serveUnderPathsBuildEnv } from "../../../scripts/release/serve-under-paths.mjs";
+
 const root = process.cwd();
 const databaseRequire = createRequire(root + "/packages/database/package.json");
 const outdir = process.argv[2];
@@ -11,7 +14,15 @@ const result = await Bun.build({
   outdir,
   target: "browser",
   format: "iife",
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    ...Object.fromEntries(
+      Object.entries(serveUnderPathsBuildEnv("admin", {})).map(
+        ([name, value]) => [`process.env.${name}`, JSON.stringify(value)],
+      ),
+    ),
+    "process.env": "{}",
+  },
   plugins: [
     {
       name: "isolated-gift-boundaries",

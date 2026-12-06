@@ -1,9 +1,16 @@
-import { sanitizePublicCmsHref } from "./public-page";
+import { Fragment } from "react";
+
+import { readPublicLinkAddress } from "../payments/checkout-designations";
 
 import type { ReactNode } from "react";
 
 type LexicalNode = {
+  checked?: unknown;
   children?: unknown;
+  listType?: unknown;
+  start?: unknown;
+  value?: unknown;
+  fields?: unknown;
   format?: unknown;
   tag?: unknown;
   text?: unknown;
@@ -64,22 +71,69 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
       return renderInlineText(node, key);
     case "linebreak":
       return <br key={key} />;
-    case "link":
+    case "tab":
       return (
-        // One rule for every stored link: the blocks' parse step uses the
-        // same function. A link it refuses goes nowhere.
-        <a key={key} href={sanitizePublicCmsHref(node.url) ?? "#"}>
-          {renderChildren(node, key)}
-        </a>
+        <span key={key} className="whitespace-pre">
+          {"\t"}
+        </span>
       );
+    case "horizontalrule":
+      return <hr key={key} />;
+    case "link":
+      return renderLink(node, key);
     case "heading":
       return renderHeading(node, key);
+    case "list":
+      if (node.listType === "number" || node.tag === "ol") {
+        return (
+          <ol
+            key={key}
+            start={typeof node.start === "number" ? node.start : undefined}
+          >
+            {renderChildren(node, key)}
+          </ol>
+        );
+      }
+      if (node.listType === "check") {
+        return (
+          <ul key={key}>
+            {getChildren(node).map((child, index) => {
+              const itemKey = `${key}-${index}`;
+              if (
+                child.type !== "listitem" ||
+                typeof child.checked !== "boolean"
+              ) {
+                return renderLexicalNode(child, itemKey);
+              }
+              return (
+                <li key={itemKey}>
+                  <input
+                    type="checkbox"
+                    checked={child.checked}
+                    disabled
+                    aria-labelledby={itemKey}
+                  />
+                  <div id={itemKey}>{renderChildren(child, itemKey)}</div>
+                </li>
+              );
+            })}
+          </ul>
+        );
+      }
+      return <ul key={key}>{renderChildren(node, key)}</ul>;
     case "ul":
       return <ul key={key}>{renderChildren(node, key)}</ul>;
     case "ol":
       return <ol key={key}>{renderChildren(node, key)}</ol>;
     case "listitem":
-      return <li key={key}>{renderChildren(node, key)}</li>;
+      return (
+        <li
+          key={key}
+          value={typeof node.value === "number" ? node.value : undefined}
+        >
+          {renderChildren(node, key)}
+        </li>
+      );
     case "quote":
       return <blockquote key={key}>{renderChildren(node, key)}</blockquote>;
     case "paragraph":
@@ -89,6 +143,25 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
         <div key={key}>{renderChildren(node, key)}</div>
       ) : null;
   }
+}
+
+function renderLink(node: LexicalNode, key: string) {
+  const fields: { url?: unknown; newTab?: unknown } = isLexicalNode(node.fields)
+    ? node.fields
+    : {};
+  const href = readPublicLinkAddress(fields.url ?? node.url);
+  if (href === null) {
+    return <Fragment key={key}>{renderChildren(node, key)}</Fragment>;
+  }
+  return fields.newTab === true ? (
+    <a key={key} href={href} target="_blank" rel="noopener noreferrer">
+      {renderChildren(node, key)}
+    </a>
+  ) : (
+    <a key={key} href={href}>
+      {renderChildren(node, key)}
+    </a>
+  );
 }
 
 function renderHeading(node: LexicalNode, key: string) {
