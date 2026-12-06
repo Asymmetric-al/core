@@ -265,6 +265,29 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
     return { ...result, eventId: e.id };
   }
+  it("lists a due staff refund for the deployed worker under its existing role", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const result = await refund(f.admin, f.gift, 500);
+      expect(result.ok, result.message).toBe(true);
+      const operation = result.rows[0].r.id;
+      await replica(
+        db,
+        "update public.donation_saga_outbox set next_attempt_at=clock_timestamp()-interval '3 minutes' where id=$1",
+        [operation],
+      );
+      await role(db, "service_role");
+      expect(
+        (
+          await db.query(
+            "select kind, detail from public.money_due_work(25) where id=$1",
+            [operation],
+          )
+        ).rows,
+      ).toEqual([{ kind: "refund_operation", detail: "refund" }]);
+    }));
   it("keeps a linked refund reserved until signed settlement even if the webhook beats the worker report", () =>
     inTx(db, async () => {
       const f = await fixture();
