@@ -62,9 +62,7 @@ describe("Eve generated output data-boundary scope", () => {
       });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(file);
-      expect(result.stderr).toContain(
-        "Browser Supabase data-boundary violations",
-      );
+      expect(result.stderr).toContain("Raw Supabase client imports detected");
     },
   );
 

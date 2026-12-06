@@ -21,19 +21,9 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const auth = vi.hoisted(() => ({
-  signInWithPassword: vi.fn(),
-  updateUser: vi.fn(),
-  replace: vi.fn(),
-  refresh: vi.fn(),
-}));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: { ...auth, getUser: async () => ({ data: { user: null } }) },
-  }),
-}));
+const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: auth.replace, refresh: auth.refresh }),
+  useRouter: () => router,
 }));
 
 let unregister: (() => void) | null = null;
@@ -41,7 +31,7 @@ const navigationsAtCleanup: number[] = [];
 
 function watchCleanups() {
   unregister = registerSessionChangeCleanup(() => {
-    navigationsAtCleanup.push(auth.replace.mock.calls.length);
+    navigationsAtCleanup.push(router.replace.mock.calls.length);
   });
 }
 
@@ -91,10 +81,9 @@ describe("a change of person or organization runs the session-change cleanups wh
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       try {
         document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
-        auth.signInWithPassword.mockResolvedValueOnce({ error: null });
         renderLogin(false, app);
         signInWithPassword();
-        await waitFor(() => expect(auth.replace).toHaveBeenCalled());
+        await waitFor(() => expect(router.replace).toHaveBeenCalled());
         expect(document.cookie).toContain("asym_clipboard_reset=1");
       } finally {
         document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
@@ -117,11 +106,10 @@ describe("a change of person or organization runs the session-change cleanups wh
   });
 
   it("runs them when a password sign-in succeeds, before the page moves on", async () => {
-    auth.signInWithPassword.mockResolvedValueOnce({ error: null });
     watchCleanups();
     renderLogin(false);
     signInWithPassword();
-    await waitFor(() => expect(auth.replace).toHaveBeenCalled());
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
     expect(navigationsAtCleanup).toEqual([0]);
   });
 
@@ -148,12 +136,11 @@ describe("a change of person or organization runs the session-change cleanups wh
     watchCleanups();
     renderLogin(true);
     fireEvent.click(screen.getByRole("button", { name: "Demo access" }));
-    await waitFor(() => expect(auth.replace).toHaveBeenCalled());
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
     expect(navigationsAtCleanup).toEqual([0]);
   });
 
   it("runs them when a new password is saved, before the page moves on", async () => {
-    auth.updateUser.mockResolvedValueOnce({ data: {}, error: null });
     watchCleanups();
     render(
       <ResetPasswordScreen
@@ -168,7 +155,7 @@ describe("a change of person or organization runs the session-change cleanups wh
       target: { value: "long enough phrase" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save new password" }));
-    await waitFor(() => expect(auth.replace).toHaveBeenCalled());
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
     expect(navigationsAtCleanup).toEqual([0]);
   });
 
