@@ -247,7 +247,6 @@ export function serviceClient(url: string) {
   return { from, rpc };
 }
 
-/** Historical migrations predate the receipt clock RPC. Supply their database time explicitly. */
 export function receiptClockClient(
   url: string,
   readClock: () => Promise<string>,
