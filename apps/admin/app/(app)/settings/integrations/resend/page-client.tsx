@@ -41,9 +41,16 @@ import {
 } from "@/features/mission-control/route-answer";
 import { writeTestSend } from "@/features/mission-control/test-send-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
-import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import {
+  useRereadAfterUnknown,
+  type ReadSource,
+} from "@/features/mission-control/use-reread-after-unknown";
 
 const CONNECTION_KEY = ["admin", "email", "resend-connection"] as const;
+const TEST_SEND_KEY = ["admin", "email", "resend-test-send"] as const;
+const TEST_SENDS_ARE_NEVER_READ: ReadSource = {
+  refetch: async () => ({ isSuccess: false }),
+};
 const UNREAD_SETTINGS = unreadAnswer("Email delivery settings");
 const UNKNOWN_CONNECT =
   "Resend may have been connected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
@@ -140,6 +147,10 @@ export default function ResendSettingsPage() {
   const [showTestDialog, setShowTestDialog] = useState(false);
   const [testStatus, setTestStatus] = useState<TestEmailStatus>("idle");
   const [testError, setTestError] = useState<string | null>(null);
+  const testSend = useRereadAfterUnknown(
+    TEST_SEND_KEY,
+    TEST_SENDS_ARE_NEVER_READ,
+  );
   const [connection, setConnection] = useState<ConnectionState>({
     status: "disconnected",
     sendReady: false,
@@ -317,8 +328,13 @@ export default function ResendSettingsPage() {
           description: `Check ${value.testEmail} for the test email`,
         });
       } catch (caught) {
+        if (isUnknownOutcome(caught)) {
+          testSend.afterWriteError(caught);
+          setTestStatus("idle");
+          return;
+        }
         setTestError(failureText(caught, "Failed to send test email"));
-        setTestStatus(isUnknownOutcome(caught) ? "unknown" : "error");
+        setTestStatus("error");
       }
     },
   });
@@ -397,13 +413,13 @@ export default function ResendSettingsPage() {
 
     if (open) {
       testForm.reset({ testEmail: "" });
-      if (testStatus === "unknown") return;
       setTestStatus("idle");
       setTestError(null);
     }
   };
 
   const handleSendAnother = () => {
+    testSend.releaseByChoice();
     setTestStatus("idle");
     setTestError(null);
   };
@@ -499,8 +515,8 @@ export default function ResendSettingsPage() {
           fromEmail={String(connectForm.getFieldValue("fromEmail") ?? "")}
           fromName={String(connectForm.getFieldValue("fromName") ?? "")}
           open={showTestDialog}
-          testError={testError}
-          testStatus={testStatus}
+          testError={testSend.write?.message ?? testError}
+          testStatus={testSend.unavailable ? "unknown" : testStatus}
           onOpenChange={handleTestDialogOpenChange}
           onSendAnother={handleSendAnother}
         />
