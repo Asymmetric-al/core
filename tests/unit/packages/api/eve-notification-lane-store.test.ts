@@ -9,7 +9,6 @@ import {
   ensureEveNotificationChannelsForFinding,
   expireEveNotificationRecords,
 } from "../../../../packages/api/src/eve/notifications/store";
-
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
