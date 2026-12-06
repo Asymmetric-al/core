@@ -386,7 +386,15 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
           stripe_payment_intent_id: "pi_privateReference",
         }),
       ),
+      postedRefundsByIntake: new Map([["outside-page", 10000]]),
       postedGiftLines: [
+        {
+          ...posted,
+          donation_id: "outside-page",
+          posted_gift_id: "older-refund",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+        },
         {
           ...posted,
           donation_id: null,
@@ -415,26 +423,27 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       built.donations.map((gift) => [gift.id, gift]),
     );
     expect
-      .soft(byId.import)
-      .toMatchObject({
-        status: "Voided",
-        amountCents: 0,
-        refundedAmountCents: 0,
-      });
-    expect
-      .soft(byId["intake-0"])
-      .toMatchObject({
-        status: "Paid",
-        amountCents: 10000,
-        refundedAmountCents: 4000,
-      });
-    expect
-      .soft(byId["intake-1"])
+      .soft(byId["older-refund"])
       .toMatchObject({
         status: "Refunded",
         amountCents: 10000,
         refundedAmountCents: 10000,
       });
+    expect.soft(byId.import).toMatchObject({
+      status: "Voided",
+      amountCents: 0,
+      refundedAmountCents: 0,
+    });
+    expect.soft(byId["intake-0"]).toMatchObject({
+      status: "Paid",
+      amountCents: 10000,
+      refundedAmountCents: 4000,
+    });
+    expect.soft(byId["intake-1"]).toMatchObject({
+      status: "Refunded",
+      amountCents: 10000,
+      refundedAmountCents: 10000,
+    });
     expect(built.summary).toMatchObject({
       yearToDateCents: 6000,
       lifetimeGivenCents: 6000,
