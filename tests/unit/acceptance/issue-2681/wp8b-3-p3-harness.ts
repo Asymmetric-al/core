@@ -90,6 +90,7 @@ export function serviceClient(url: string) {
   const from = (table: string) => {
     const filters: Filter[] = [];
     let cols = "*";
+    let counted = false;
     let limit: number | null = null;
     let offset = 0;
     let order: { col: string; ascending: boolean } | null = null;
@@ -130,20 +131,30 @@ export function serviceClient(url: string) {
     };
     const exec = async (mode: "many" | "single" | "maybeSingle") => {
       try {
-        const rows = await run(async (c) => {
+        const { rows, count } = await run(async (c) => {
           const values: unknown[] = [];
+          const where = whereOf(filters, values);
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
-            whereOf(filters, values),
+            where,
             order
               ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
-          return (await c.query(sql, values)).rows as Row[];
+          const found = (await c.query(sql, values)).rows as Row[];
+          if (!counted) return { rows: found, count: undefined };
+          const total = await c.query(
+            `SELECT count(*) AS n FROM public.${ident(table)} ${where}`,
+            values,
+          );
+          return { rows: found, count: Number(total.rows[0].n) };
         });
-        if (mode === "many") return { data: rows, error: null };
+        if (mode === "many")
+          return count === undefined
+            ? { data: rows, error: null }
+            : { data: rows, count, error: null };
         if (rows.length === 1) return { data: rows[0], error: null };
         if (rows.length === 0 && mode === "maybeSingle")
           return { data: null, error: null };
@@ -171,7 +182,8 @@ export function serviceClient(url: string) {
         write = { kind: "update", row };
         return chain;
       },
-      select(expr: string) {
+      select(expr: string, options?: { count?: "exact" }) {
+        counted = options?.count === "exact";
         cols =
           expr.trim() === "*"
             ? "*"

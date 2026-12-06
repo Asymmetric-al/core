@@ -635,6 +635,50 @@ describe("Eve retention controls", () => {
     });
   });
 
+  it("the retention view asks each query of an organization's table for the caller's organization alone, the lifecycle list and the expired count among them", async () => {
+    const queries: Array<{ table: string; calls: Array<[string, unknown[]]> }> =
+      [];
+    const from = vi.fn((table: string) => {
+      const query = { table, calls: [] as Array<[string, unknown[]]> };
+      queries.push(query);
+      const builder: Record<string, unknown> = {};
+      for (const method of ["select", "eq", "neq", "order", "limit"]) {
+        builder[method] = (...args: unknown[]) => {
+          query.calls.push([method, args]);
+          return builder;
+        };
+      }
+      builder.then = (resolve: (value: unknown) => unknown) =>
+        resolve({ data: [], count: 0, error: null });
+      return builder;
+    });
+    const { loadEveRetentionAdminView } =
+      await import("../../../../packages/api/src/eve/retention/store");
+
+    await loadEveRetentionAdminView({
+      supabaseAdmin: { from } as unknown as AdminSupabaseClient,
+      tenantId: T,
+      ownerProfileId: auth.profileId,
+    });
+
+    const tenantFilters = (calls: Array<[string, unknown[]]>) =>
+      calls.filter(
+        ([method, args]) => method === "eq" && args[0] === "tenant_id",
+      );
+    const owned = queries.filter(
+      (query) => query.table !== "eve_retention_categories",
+    );
+    expect(owned.map((query) => query.table).sort()).toEqual([
+      "eve_replay_artifacts",
+      "eve_retention_holds",
+      "eve_retention_lifecycle_events",
+      "eve_retention_lifecycle_events",
+    ]);
+    for (const query of owned) {
+      expect(tenantFilters(query.calls)).toEqual([["eq", ["tenant_id", T]]]);
+    }
+  });
+
   it("item 2: the route answers a run with a failed step as an error the operator sees, with the result", async () => {
     vi.resetModules();
     vi.doMock("../../../../packages/api/src/shared/with-operation", () => ({

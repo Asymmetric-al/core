@@ -144,6 +144,23 @@ export async function lifecycleOf(db: pg.Client, targets: string[]) {
   ).rows as Array<Record<string, unknown>>;
 }
 
+export async function lifecycleEvent(
+  db: pg.Client,
+  tenant: string | null,
+  action: "artifact.expired" | "hold.set" | "records.expired",
+  createdIn: number,
+): Promise<string> {
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO public.eve_retention_lifecycle_events
+       (id, tenant_id, action, target_type, target_id, created_at)
+     VALUES ($1, $2, $3, 'retention_lane_fixture', $5,
+        now() + make_interval(secs => $4::double precision))`,
+    [id, tenant, action, createdIn, id],
+  );
+  return id;
+}
+
 export async function unownedLifecycleCount(db: pg.Client): Promise<number> {
   return Number(
     (
@@ -281,7 +298,11 @@ export function dedupeFor(seed: string) {
 export async function removeRetentionOrgs(
   db: pg.Client,
   orgs: Array<{ tenant: string; profile: string; users?: string[] }>,
-  extra: { auditEvents?: string[]; runSummaries?: string[] } = {},
+  extra: {
+    auditEvents?: string[];
+    runSummaries?: string[];
+    lifecycleEvents?: string[];
+  } = {},
 ) {
   const tenants = orgs.map((org) => org.tenant);
   const profiles = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
@@ -295,6 +316,10 @@ export async function removeRetentionOrgs(
     await db.query(
       "DELETE FROM public.eve_run_summaries WHERE id = ANY($1::uuid[]) OR initiated_by_profile_id = ANY($2::uuid[])",
       [extra.runSummaries ?? [], profiles],
+    );
+    await db.query(
+      "DELETE FROM public.eve_retention_lifecycle_events WHERE id = ANY($1::uuid[])",
+      [extra.lifecycleEvents ?? []],
     );
     for (const table of [
       "eve_launch_manifests",
