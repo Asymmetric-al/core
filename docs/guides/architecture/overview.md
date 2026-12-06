@@ -220,6 +220,19 @@ left as it is: the page's `200` and `noindex` are sent before its body is read,
 the body says not found, and the next request gets the true `404` from
 admission; the cure would make every page wait for its read.
 
+A worker's page and a project's page (a release whose `subject_kind` is
+`missionary` or `project`) also draw that release's frame
+(`[[...cmsSlug]]/release-frames.tsx`), and `/` draws the organization's own
+funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own.
+They read on every request and are never cached: `read_public_worker_frame` and
+`read_public_project_frame` (`packages/api/src/cms/public/frames.ts`) run
+admission again and answer only for the admitted release, so a restriction, a
+withdrawal or an inactive Site shows on the next request. A frame carries no
+goal or amount, and an update's text is drawn as plain paragraphs. Give links
+to `/checkout` by the worker's or fund's ID, and only where checkout's own read
+(`acceptedGivingTargets`, `packages/api/src/donate/guest/giving-accepted.ts`,
+the config route's rule) would take the gift now.
+
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
 build without `.` or `..` segments (nor an empty one); with the switch on,

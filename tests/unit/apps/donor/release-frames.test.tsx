@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen, within } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ReactNode } from "react";
 
 const HOST = "site-a.example.org";
 const R1 = "00000000-0000-4000-8000-0000000000a1";

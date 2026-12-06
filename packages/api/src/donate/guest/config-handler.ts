@@ -65,22 +65,72 @@ const shownName = (name: string | null | undefined) =>
 const unavailable = () =>
   Response.json({ error: "giving_unavailable" }, { status: 503 });
 
+export type GivingTarget = { fund_id: string } | { missionary_id: string };
+
+export type OpenGiving = { publishableKey: string; rpc: GivingConfigRpc };
+
+export type GivingConfig = {
+  publishableKey: string;
+  connectedAccountId: string;
+  wayBackHost: string | null;
+  recipientName: string | null;
+};
+
+export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
+  let enabled: boolean;
+  let publishableKey: string | undefined;
+  let rpc: GivingConfigRpc | null;
+  try {
+    enabled = deps.enabled();
+    publishableKey = enabled ? deps.publishableKey()?.trim() : undefined;
+    rpc = enabled ? deps.rpc() : null;
+  } catch {
+    return null;
+  }
+  if (!enabled) return null;
+  if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey))
+    return null;
+  if (!rpc) return null;
+  return { publishableKey, rpc };
+}
+
+export async function askGivingConfig(
+  open: OpenGiving,
+  question: {
+    host: string;
+    targets: readonly GivingTarget[];
+    surface: "website" | "donor_account";
+    sourceSiteId: string | null;
+  },
+): Promise<GivingConfig | null> {
+  let answer: Awaited<ReturnType<GivingConfigRpc>>;
+  try {
+    answer = await open.rpc("checkout_giving_config", {
+      p_host: question.host,
+      p_targets: [...question.targets],
+      p_surface: question.surface,
+      p_source_site: question.sourceSiteId,
+    });
+  } catch {
+    return null;
+  }
+  if (answer.error) return null;
+  const rows = rowsSchema.safeParse(answer.data);
+  if (!rows.success) return null;
+
+  const [row] = rows.data;
+  return {
+    publishableKey: open.publishableKey,
+    connectedAccountId: row.connected_account_id,
+    wayBackHost: row.way_back_host,
+    recipientName: shownName(row.recipient_name),
+  };
+}
+
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
-    let enabled: boolean;
-    let publishableKey: string | undefined;
-    let rpc: GivingConfigRpc | null;
-    try {
-      enabled = deps.enabled();
-      publishableKey = enabled ? deps.publishableKey()?.trim() : undefined;
-      rpc = enabled ? deps.rpc() : null;
-    } catch {
-      return unavailable();
-    }
-    if (!enabled) return unavailable();
-    if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey))
-      return unavailable();
-    if (!rpc) return unavailable();
+    const open = openGiving(deps);
+    if (!open) return unavailable();
     const host = request.headers.get("host")?.trim();
     if (!host) return unavailable();
 
@@ -98,34 +148,19 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     )
       return unavailable();
 
-    let answer: Awaited<ReturnType<GivingConfigRpc>>;
-    try {
-      answer = await rpc("checkout_giving_config", {
-        p_host: host,
-        p_targets: parsed.data.targets.map((target): Record<string, string> =>
-          target.fundId
-            ? { fund_id: target.fundId }
-            : { missionary_id: target.missionaryId ?? "" },
-        ),
-        p_surface: parsed.data.surface,
-        p_source_site:
-          parsed.data.sourceSiteId && UUID.test(parsed.data.sourceSiteId)
-            ? parsed.data.sourceSiteId
-            : null,
-      });
-    } catch {
-      return unavailable();
-    }
-    if (answer.error) return unavailable();
-    const rows = rowsSchema.safeParse(answer.data);
-    if (!rows.success) return unavailable();
-
-    const [row] = rows.data;
-    return Response.json({
-      publishableKey,
-      connectedAccountId: row.connected_account_id,
-      wayBackHost: row.way_back_host,
-      recipientName: shownName(row.recipient_name),
+    const config = await askGivingConfig(open, {
+      host,
+      targets: parsed.data.targets.map((target): GivingTarget =>
+        target.fundId
+          ? { fund_id: target.fundId }
+          : { missionary_id: target.missionaryId ?? "" },
+      ),
+      surface: parsed.data.surface,
+      sourceSiteId:
+        parsed.data.sourceSiteId && UUID.test(parsed.data.sourceSiteId)
+          ? parsed.data.sourceSiteId
+          : null,
     });
+    return config ? Response.json(config) : unavailable();
   };
 }
