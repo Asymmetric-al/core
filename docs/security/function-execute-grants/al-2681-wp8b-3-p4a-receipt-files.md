@@ -21,6 +21,8 @@ current-version rows with `FOR UPDATE SKIP LOCKED` and returns their frozen
 inputs; `finish` marks a claimed row ready only when its token matches and an
 object is stored at the row's own key, keeping the first hash for good; `fail`
 gives a claim back; `hold` marks waiting rows `renderer_not_configured`. None
-takes a storage key or an organization from its caller. Each revokes `PUBLIC`,
+takes a storage key or an organization from its caller; the job that calls
+them is a service-role site admitted by coordinator ruling W8-R43, and the
+staff route that reads the table by W8-R44. Each revokes `PUBLIC`,
 `anon`, `authenticated`, `service_role` and `tenant_guard` by name before
 granting.
