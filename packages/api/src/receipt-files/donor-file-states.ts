@@ -34,19 +34,19 @@ async function readByGroups(
   read: GroupRead,
   message: string,
 ) {
-  const groups = await Promise.all(
-    inGroups(ids).map((group) =>
-      readAllPages<unknown>(async (from, to) => {
-        const result = await read(group, from, to);
-        if (result.error) throw new Error(result.error.message || message);
-        return {
-          data: Array.isArray(result.data) ? result.data : [],
-          error: null,
-        };
-      }),
-    ),
-  );
-  return groups.flat().filter(isRecord);
+  const rows: Record<string, unknown>[] = [];
+  for (const group of inGroups(ids)) {
+    const page = await readAllPages<unknown>(async (from, to) => {
+      const result = await read(group, from, to);
+      if (result.error) throw new Error(result.error.message || message);
+      return {
+        data: Array.isArray(result.data) ? result.data : [],
+        error: null,
+      };
+    });
+    rows.push(...page.filter(isRecord));
+  }
+  return rows;
 }
 
 function beingMade(file: LatestFile | undefined) {

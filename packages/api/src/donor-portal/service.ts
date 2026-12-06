@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   buildDonorPortalSnapshot,
+  postedGiftIdsShown,
   isSettledDonationStatus,
   type DonorPortalDonationRow,
   type DonorPortalDonorRow,
@@ -473,9 +474,21 @@ export async function getDonorPortalSnapshot(input: {
     );
   }
 
-  const postedGiftIds = [
-    ...new Set(postedGiftLines.map((line) => line.posted_gift_id)),
-  ];
+  const snapshotInput = {
+    profile,
+    donor,
+    donations,
+    pledges,
+    feedPreferences: preferencesResult.data,
+    lifetime,
+    donationsComplete,
+    postedGiftLines,
+    postedDesignations: { fundsById, workersById },
+  };
+  const postedGiftIds = postedGiftIdsShown(
+    buildDonorPortalSnapshot(snapshotInput).donations,
+    postedGiftLines,
+  );
   const receiptFiles = await loadDonorReceiptFiles(input.supabaseAdmin, {
     tenantId: input.tenantId,
     donorId: donor.id,
@@ -484,18 +497,7 @@ export async function getDonorPortalSnapshot(input: {
   });
 
   return {
-    ...buildDonorPortalSnapshot({
-      profile,
-      donor,
-      donations,
-      pledges,
-      feedPreferences: preferencesResult.data,
-      lifetime,
-      donationsComplete,
-      postedGiftLines,
-      postedDesignations: { fundsById, workersById },
-      receiptFiles,
-    }),
+    ...buildDonorPortalSnapshot({ ...snapshotInput, receiptFiles }),
     donationsComplete,
     recurringGiftsComplete,
   };

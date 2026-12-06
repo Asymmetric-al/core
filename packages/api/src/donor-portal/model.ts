@@ -463,6 +463,24 @@ function storedReceiptFile(
   return receiptFile ? { receiptFile } : {};
 }
 
+export function postedGiftIdsShown(
+  donations: readonly DonorPortalDonation[],
+  postedGiftLines: readonly PostedEffectiveLineForTenant[],
+): string[] {
+  const shown = new Set(donations.map((donation) => donation.id));
+  return [
+    ...new Set(
+      postedGiftLines
+        .filter(
+          (line) =>
+            shown.has(line.posted_gift_id) ||
+            Boolean(line.donation_id && shown.has(line.donation_id)),
+        )
+        .map((line) => line.posted_gift_id),
+    ),
+  ];
+}
+
 export function buildDonorPortalSnapshot(input: {
   profile: DonorPortalProfileRow;
   donor: DonorPortalDonorRow;
