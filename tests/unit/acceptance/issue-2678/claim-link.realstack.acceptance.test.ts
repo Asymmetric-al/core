@@ -211,6 +211,109 @@ describe.skipIf(!ADMIN_URL)(
         expect((await redeem("U", issued.token)).rows).toEqual(LINKED);
       }));
 
+    it("issues for the newly confirmed address when it changes across the claim lock", () =>
+      savepoint(async () => {
+        const oldEmail = mail("U");
+        const newEmail = mail("U-moved");
+        await login("U", oldEmail);
+        await giverDonor("before-move", "TA", oldEmail);
+        await start("U");
+        const first = await issue("STA", "U");
+        expect(first.answer).toMatchObject({ issued: true, email: oldEmail });
+
+        await giverDonor("other-site", "TB", oldEmail);
+        expect((await start("U", "TB")).rows).toEqual(RECEIVED);
+        const other = await issue("STB", "U");
+        expect(other.answer).toMatchObject({ issued: true, email: oldEmail });
+
+        await db.query("update auth.users set email = $2 where id = $1", [
+          id.U,
+          newEmail,
+        ]);
+        await giverDonor("after-move", "TA", newEmail);
+        expect((await start("U")).rows).toEqual(RECEIVED);
+        const pending = (await claims("U")).filter(
+          (c) => c.status === "pending",
+        );
+        expect(pending).toHaveLength(1);
+        await db.query(
+          "select set_config('test.claim_address_before_lock', $1, true)",
+          [oldEmail],
+        );
+        await db.query(`
+          create or replace function private.login_confirmed_email(p_user_id uuid)
+          returns text language sql stable security definer set search_path = '' as $fixture$
+            select case when exists (
+              select 1 from public.account_claim_requests c
+               where c.requested_by = u.id and c.status = 'pending'
+                 and c.token_sha256 is null and c.xmax = '0'::xid
+            ) then current_setting('test.claim_address_before_lock')
+              else public.normalize_email(u.email) end
+              from auth.users u
+             where u.id = p_user_id and u.email_confirmed_at is not null
+               and to_jsonb(u)->>'deleted_at' is null
+          $fixture$`);
+        const second = await issue("STA", "U");
+        expect(second.code).toBeNull();
+        expect(second.answer).toMatchObject({ issued: true, email: newEmail });
+        const links = await linksOf("U");
+        expect(links).toHaveLength(3);
+        expect(links.find((l) => l.selector === other.selector)).toMatchObject({
+          tenant_id: id.TB,
+          status: "issued",
+          sealed_credential: other.sealed,
+        });
+        expect(links.find((l) => l.selector === first.selector)).toMatchObject({
+          email: oldEmail,
+          status: "replaced",
+          sealed_credential: null,
+        });
+        expect(links.find((l) => l.selector === second.selector)).toMatchObject(
+          {
+            email: newEmail,
+            status: "issued",
+          },
+        );
+        expect(
+          (await claims("U")).find((c) => c.id === pending[0].id)?.token_sha256,
+        ).toEqual(sha256(second.token));
+      }));
+
+    it("rolls back the token when its issuer cannot attest the locked delivery address", () =>
+      savepoint(async () => {
+        await login("U");
+        await giverDonor("dU", "TA", mail("U"));
+        expect((await start("U")).rows).toEqual(RECEIVED);
+        await db.query(`
+          grant create on schema tenant_guard to tenant_guard;
+          set local role tenant_guard;
+          create or replace function tenant_guard.issue_account_claim_token(
+            p_tenant_id uuid, p_claim_id uuid, p_token_sha256 bytea
+          ) returns jsonb language plpgsql volatile parallel unsafe security definer
+          set search_path = '' as $fixture$
+          begin
+            update public.account_claim_requests
+               set token_sha256 = p_token_sha256, token_expires_at = now() + interval '1 hour',
+                   donor_email_at_issue = email_normalized, donor_email_revision_at_issue = 1
+             where tenant_id = p_tenant_id and id = p_claim_id;
+            if not found then raise exception 'missing fixture claim'; end if;
+            return jsonb_build_object('issued', true, 'email', null);
+          end
+          $fixture$;
+          reset role;
+        `);
+        const issued = await issue("STA", "U");
+        expect(issued.code).toBe("23514");
+        expect(await claims("U")).toEqual([
+          expect.objectContaining({
+            status: "pending",
+            token_sha256: null,
+            token_expires_at: null,
+          }),
+        ]);
+        expect(await linksOf("U")).toEqual([]);
+      }));
+
     it("ending an unsent link expires only its own pending claim and leaves a retry usable", () =>
       savepoint(async () => {
         await login("U");
