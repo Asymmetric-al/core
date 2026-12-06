@@ -160,8 +160,9 @@
 --     public.is_eve_launch_safe_text, whose CREATE OR REPLACE rewrites its
 --     catalog row only
 --   - ACCESS EXCLUSIVE on the new private.eve_launch_runtime_attestations,
---     which no other session can see yet, and SHARE ROW EXCLUSIVE on
---     public.tenants for its foreign key, which holds writes to
+--     which no other session can see yet, and SHARE ROW EXCLUSIVE and
+--     ACCESS SHARE on public.tenants for its foreign key (ON DELETE
+--     RESTRICT, as the catalog gate requires), which hold writes to
 --     organizations, not reads, until the migration commits; no row is read
 --   - ACCESS SHARE on public.eve_governance_state,
 --     public.eve_policy_permission_grants and public.eve_retention_holds,
@@ -867,7 +868,7 @@ GRANT EXECUTE ON FUNCTION private.eve_launch_manifest_check(JSONB, TIMESTAMPTZ) 
 -- activation command alone.
 CREATE TABLE private.eve_launch_runtime_attestations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE CASCADE,
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   manifest_id UUID NOT NULL,
   operator_id UUID NOT NULL,
   target JSONB NOT NULL,
