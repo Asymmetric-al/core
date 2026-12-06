@@ -805,7 +805,7 @@ describe.skipIf(!ADMIN_URL)(
         "mail_prepare_test_request",
       ];
       const { rows } = await db.query(
-        `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,
+        `SELECT n.nspname AS schema,p.proname AS name,pg_get_userbyid(p.proowner) AS owner,p.prosecdef AS definer,p.proconfig AS settings,
         ARRAY(SELECT CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee)::text END
           FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.privilege_type='EXECUTE' ORDER BY 1) AS grantees
         FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','tenant_guard') AND p.proname=ANY($1::text[]) ORDER BY 1,2`,
@@ -818,6 +818,7 @@ describe.skipIf(!ADMIN_URL)(
             name,
             owner: schema === "public" ? "postgres" : "tenant_guard",
             definer: schema === "tenant_guard",
+            settings: ['search_path=""'],
             grantees:
               schema === "public"
                 ? ["postgres", "service_role"]
@@ -877,15 +878,36 @@ describe.skipIf(!ADMIN_URL)(
       expect(await invite(issuer)).toMatchObject({ created: true });
     });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
-      const result = await open(a);
-      expect(result.created).toBe(true);
-      expect(
+      const scope = async () =>
         (
           await db.query(
-            "SELECT current_setting('app.mail_receipt_gift',true) AS scope",
+            "SELECT nullif(current_setting('app.mail_receipt_gift',true),'') AS gift",
           )
-        ).rows[0].scope ?? "",
-      ).toBe("");
+        ).rows[0].gift;
+      const result = await open(a);
+      expect(result.created).toBe(true);
+      expect(await scope()).toBeNull();
+      const lease = await claim(result.id, a.gift);
+      expect(lease.claimed).toBe(true);
+      expect(await scope()).toBeNull();
+      expect(await settle(result.id, a.gift, lease.claimed_at)).toMatchObject({
+        status: "sent",
+      });
+      expect(await scope()).toBeNull();
+      await repair(a.gift, a.gift);
+      expect(await scope()).toBeNull();
+
+      await db.query("SET LOCAL ROLE service_role");
+      await db.query(
+        `DO $test$ BEGIN
+          PERFORM public.mail_delivery_repair_anchored('${a.tenant}', '${a.gift}', 'unsupported', '${a.gift}');
+          RAISE EXCEPTION 'expected the worker to refuse after setting the gift';
+        EXCEPTION WHEN insufficient_privilege THEN
+          IF SQLERRM <> 'mail_anchor_not_found' THEN RAISE; END IF;
+        END $test$`,
+      );
+      expect(await scope()).toBeNull();
+      await db.query("RESET ROLE");
       await db.query("SET LOCAL ROLE tenant_guard");
       expect(
         (
