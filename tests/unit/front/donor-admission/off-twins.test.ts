@@ -102,7 +102,7 @@ describe.each([
   ["unset", undefined],
   ["0", "0"],
 ] as const)(
-  "off (switch %s): donor proxy is byte-for-byte today with no lookup client",
+  "off (switch %s): Core donor routes preserve their session boundaries with no lookup client",
   (_label, value) => {
     beforeEach(() => {
       state.offMode = true;
@@ -208,9 +208,10 @@ describe.each([
       expect(state.lookups).toEqual([]);
     });
 
-    it("keeps today's answers on requests the on branch refuses or rewrites, including no host (/admin/x and /%61dmin/x moved to reserved-addresses.test.ts: a reserved first segment no donor route serves now answers 404 in both modes, N3 rest PR 1 F2)", async () => {
+    it("passes a valid login transport and refuses unresolvable paths before reading the session", async () => {
       state.userId = null;
-      for (const path of ["/a%5clogin", "/login.segments/_tree.segment"]) {
+      {
+        const path = "/login.segments/_tree.segment";
         state.sessionReads = 0;
         const res = await donorModule.proxy(
           donorRequest(CORE, path, { headers: { [NAME]: TB } }),
@@ -227,16 +228,14 @@ describe.each([
       }
 
       state.sessionReads = 0;
-      const encodedApi = await donorModule.proxy(
-        donorRequest(CORE, "/api/health%2F", { headers: { [NAME]: TB } }),
-      );
-      expect(encodedApi.status).toBe(200);
-      expect(encodedApi.headers.get("x-middleware-next")).toBe("1");
-      expect(encodedApi.headers.get("x-middleware-rewrite")).toBeNull();
-      expect(encodedApi.headers.get("cache-control")).not.toBe("no-store");
-      expect(forwarded(encodedApi, "x-asym-pathname")).toBe("/api/health%2F");
-      expect(forwarded(encodedApi, "x-asym-role-class")).toBe("donor");
-      expect(forwarded(encodedApi, NAME)).toBeNull();
+      for (const path of ["/a%5clogin", "/api/health%2F"]) {
+        await expectRefused(
+          await donorModule.proxy(
+            donorRequest(CORE, path, { headers: { [NAME]: TB } }),
+          ),
+          path,
+        );
+      }
       expect(state.sessionReads).toBe(0);
       expect(state.lookupClients).toBe(0);
 

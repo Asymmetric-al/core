@@ -16,6 +16,8 @@ import {
   matchesGlob,
   readChangedFiles,
   selectInstantNavigation,
+  selectStaffIdleLimit,
+  STAFF_IDLE_LIMIT_INPUTS,
 } from "../../../scripts/verify/instant-navigation-scope.mjs";
 
 const BASE = "a".repeat(40);
@@ -187,6 +189,85 @@ describe("instant-navigation selection", () => {
   });
 });
 
+describe("staff idle limit selection", () => {
+  it.each([
+    ["push", undefined],
+    ["workflow_dispatch", undefined],
+    ["pull_request", "production"],
+  ])("always runs the spec for %s into %s", (event, baseRef) => {
+    expect(
+      selectStaffIdleLimit({ event, baseRef, changedFiles: ["README.md"] }).run,
+    ).toBe(true);
+  });
+
+  it.each([null, []])(
+    "runs the spec when the change set is %j",
+    (changedFiles) => {
+      expect(selectStaffIdleLimit({ ...PR, changedFiles }).run).toBe(true);
+    },
+  );
+
+  it.each([
+    "apps/admin/app/(app)/settings/page.tsx",
+    "apps/admin/proxy.ts",
+    "apps/donor/proxy.ts",
+    "apps/missionary/proxy.ts",
+    "packages/ui/components/staff-idle-limit.tsx",
+    "packages/ui/components/staff-idle-limit-from-request.tsx",
+    "packages/database/session-activity.ts",
+    "packages/auth/middleware.ts",
+    "packages/api/src/auth/activity.ts",
+    "tests/e2e/staff-idle-limit.spec.ts",
+    "tests/e2e/fixtures/supabase-stub.mjs",
+    "scripts/e2e/run-staff-idle-limit.mjs",
+    "playwright.admin.config.ts",
+    "package.json",
+    "bun.lock",
+    ".github/workflows/ci-integration.yml",
+  ])("runs the spec when %s changes", (file) => {
+    const selection = selectStaffIdleLimit({
+      ...PR,
+      changedFiles: ["docs/ci.md", file],
+    });
+    expect(selection.run).toBe(true);
+    expect(selection.reason).toContain(file);
+  });
+
+  it("skips the spec when only a donor or missionary screen, a migration or a document changes", () => {
+    const selection = selectStaffIdleLimit({
+      ...PR,
+      changedFiles: [
+        "docs/ci.md",
+        "apps/donor/app/(public)/workers/page.tsx",
+        "apps/missionary/app/feed/page.tsx",
+        "supabase/migrations/20261118000000_x.sql",
+        "openspec/changes/x/proposal.md",
+      ],
+    });
+    expect(selection.run).toBe(false);
+    expect(selection.reason).toMatch(/no changed file/);
+  });
+
+  it("runs the spec for a Mission Control screen without the donor build and guards", () => {
+    const changedFiles = ["apps/admin/app/(app)/settings/page.tsx"];
+    expect(selectStaffIdleLimit({ ...PR, changedFiles }).run).toBe(true);
+    expect(selectInstantNavigation({ ...PR, changedFiles }).run).toBe(false);
+  });
+
+  it("does not run the spec for a donor screen the guards cover", () => {
+    const changedFiles = ["apps/donor/app/(public)/workers/page.tsx"];
+    expect(selectInstantNavigation({ ...PR, changedFiles }).run).toBe(true);
+    expect(selectStaffIdleLimit({ ...PR, changedFiles }).run).toBe(false);
+  });
+
+  it("names its inputs explicitly", () => {
+    expect(STAFF_IDLE_LIMIT_INPUTS).toContain("apps/admin/**");
+    expect(STAFF_IDLE_LIMIT_INPUTS).toContain("apps/*/proxy.ts");
+    expect(STAFF_IDLE_LIMIT_INPUTS).toContain("packages/**");
+    expect(STAFF_IDLE_LIMIT_INPUTS).not.toContain("apps/donor/**");
+  });
+});
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const SCOPE_SCRIPT = "scripts/verify/instant-navigation-scope.mjs";
 
@@ -257,10 +338,12 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
   let docsOnly: ReturnType<typeof repositoryWithChange>;
   let donor: ReturnType<typeof repositoryWithChange>;
   let donorUnicode: ReturnType<typeof repositoryWithChange>;
+  let admin: ReturnType<typeof repositoryWithChange>;
   beforeAll(() => {
     root = mkdtempSync(path.join(os.tmpdir(), "instant-navigation-scope-cli-"));
     docsOnly = repositoryWithChange(root, ["docs/notes.md"]);
     donor = repositoryWithChange(root, ["apps/donor/app/page.tsx"]);
+    admin = repositoryWithChange(root, ["apps/admin/app/(app)/page.tsx"]);
     donorUnicode = repositoryWithChange(root, [
       "apps/donor/app/(public)/café/page.tsx",
     ]);
@@ -278,14 +361,20 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
   });
 
   it.each([
-    ["a production pull request", () => pullRequest("production", docsOnly)],
+    [
+      "a production pull request",
+      () => pullRequest("production", docsOnly),
+      "run=true\nidle=true\n",
+    ],
     [
       "a production push",
       () => ({ GITHUB_EVENT_NAME: "push", GITHUB_BASE_REF: "" }),
+      "run=true\nidle=true\n",
     ],
     [
       "a manual dispatch",
       () => ({ GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_BASE_REF: "" }),
+      "run=true\nidle=true\n",
     ],
     [
       "a develop pull request without SHAs",
@@ -295,16 +384,14 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
         CI_BASE_SHA: "",
         CI_HEAD_SHA: "",
       }),
+      "run=true\nidle=true\n",
     ],
     [
       "a develop pull request whose SHAs are not in the checkout",
       () => pullRequest("develop", { base: BASE, head: HEAD }),
+      "run=true\nidle=true\n",
     ],
-    [
-      "a develop pull request that changes donor",
-      () => pullRequest("develop", donor),
-    ],
-  ])("writes run=true for %s", (_label, vars) => {
+  ])("writes both decisions for %s", (_label, vars, expected) => {
     const { result, written } = runInstantNavigationCli(
       root,
       docsOnly.repo,
@@ -313,7 +400,32 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/^instant-nav scope: /);
-    expect(written).toBe("run=true\n");
+    expect(result.stdout).toMatch(/\nstaff idle limit scope: /);
+    expect(written).toBe(expected);
+  });
+
+  it.each([
+    [
+      "a donor screen runs the guards but not the idle limit spec",
+      () => donor,
+      "run=true\nidle=false\n",
+    ],
+    [
+      "a Mission Control screen runs the idle limit spec but not the guards",
+      () => admin,
+      "run=false\nidle=true\n",
+    ],
+  ])("on a develop pull request, %s", (_label, change, expected) => {
+    const { result, written } = runInstantNavigationCli(
+      root,
+      change().repo,
+      path.join(REPO_ROOT, SCOPE_SCRIPT),
+      pullRequest("develop", change()),
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(/^instant-nav scope: /);
+    expect(result.stdout).toMatch(/\nstaff idle limit scope: /);
+    expect(written).toBe(expected);
   });
 
   it("matches a changed donor path with a non-ASCII name (review round 6, c1.3)", () => {
@@ -332,10 +444,10 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain("café/page.tsx changed");
-    expect(written).toBe("run=true\n");
+    expect(written).toBe("run=true\nidle=false\n");
   });
 
-  it("writes run=false only for a develop pull request that cannot affect the guards", () => {
+  it("writes run=false and idle=false only for a develop pull request that can affect neither", () => {
     const { result, written } = runInstantNavigationCli(
       root,
       docsOnly.repo,
@@ -344,7 +456,7 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toMatch(/no changed file can affect/);
-    expect(written).toBe("run=false\n");
+    expect(written).toBe("run=false\nidle=false\n");
   });
 
   it("writes its output when started by the workflow's relative path from the repository root", () => {
@@ -359,7 +471,7 @@ describe("the instant-nav scope CLI as the workflow runs it", () => {
         vars,
       );
       expect(result.status, result.stderr).toBe(0);
-      expect(written).toBe("run=true\n");
+      expect(written).toBe("run=true\nidle=true\n");
     }
   });
 });

@@ -268,4 +268,12 @@ describe("stored links", () => {
   ])("keeps %s", (_label, href) => {
     expect(actionsFor(href)).toEqual([href, href]);
   });
+
+  it.each([
+    ["https: with no host", "https:team"],
+    ["https: with no host and a dot", "https:./team"],
+    ["https: with one slash", "https:/team"],
+  ])("writes %s as the root address the parse step judged", (_label, href) => {
+    expect(actionsFor(href)).toEqual(["/team", "/team"]);
+  });
 });

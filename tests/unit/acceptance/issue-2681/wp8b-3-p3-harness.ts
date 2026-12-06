@@ -13,7 +13,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "lte" | "ilike" | "is" | "isNotNull" | "in";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
@@ -37,8 +37,8 @@ function param(value: unknown) {
 
 function whereOf(filters: Filter[], values: unknown[]) {
   const where = filters.map((f) => {
-    if (f.op === "isNotNull") return `${ident(f.col)} IS NOT NULL`;
     if (f.op === "is") return `${ident(f.col)} IS NULL`;
+    if (f.op === "notnull") return `${ident(f.col)} IS NOT NULL`;
     values.push(f.val);
     if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
     const op =
@@ -98,6 +98,7 @@ export function serviceClient(url: string) {
     const filters: Filter[] = [];
     let cols = "*";
     let limit: number | null = null;
+    let offset = 0;
     const orders: { col: string; ascending: boolean }[] = [];
     let write: Write | null = null;
     type ReadMode = "many" | "single" | "maybeSingle";
@@ -168,6 +169,7 @@ export function serviceClient(url: string) {
                   .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
+            offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
           return (await c.query(sql, values)).rows as Row[];
         });
@@ -218,14 +220,19 @@ export function serviceClient(url: string) {
         filters.push({ op: "ilike", col, val });
         return chain;
       },
-      not(col: string, op: "is", val: null) {
-        if (op !== "is" || val !== null)
-          throw new Error("Unsupported negation");
-        filters.push({ op: "isNotNull", col, val });
-        return chain;
-      },
       is(col: string, val: null) {
         filters.push({ op: "is", col, val });
+        return chain;
+      },
+      not(col: string, operator: "is", val: null) {
+        if (operator !== "is" || val !== null)
+          throw new Error(`Unsupported not filter: ${operator}`);
+        filters.push({ op: "notnull", col, val });
+        return chain;
+      },
+      range(from: number, to: number) {
+        offset = from;
+        limit = to - from + 1;
         return chain;
       },
       in(col: string, val: unknown[]) {
@@ -264,15 +271,29 @@ export function serviceClient(url: string) {
         : value,
     );
     try {
-      const data = await run(
-        async (c) =>
+      const data = await run(async (c) => {
+        const setReturning = (
+          await c.query(
+            "SELECT bool_or(p.proretset) AS set FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = $1",
+            [name],
+          )
+        ).rows[0]?.set as boolean | null;
+        if (setReturning)
+          return (
+            await c.query(
+              `SELECT * FROM public.${ident(name)}(${args})`,
+              values,
+            )
+          ).rows;
+        return (
           (
             await c.query(
               `SELECT public.${ident(name)}(${args}) AS res`,
               values,
             )
-          ).rows[0]?.res ?? null,
-      );
+          ).rows[0]?.res ?? null
+        );
+      });
       return { data, error: null };
     } catch (error) {
       return { data: null, error: errorOf(error) };
