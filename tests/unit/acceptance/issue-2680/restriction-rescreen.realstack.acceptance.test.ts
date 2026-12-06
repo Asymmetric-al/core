@@ -55,6 +55,24 @@ async function measure(headCount: number) {
   }
 }
 
+async function restrictionTimings(run = measure) {
+  return { small: await run(27), large: await run(108) };
+}
+
+it("discards the warmup and tolerates one scheduler stall per size while distinguishing quadratic growth", async () => {
+  for (const large of [400, 1600]) {
+    const samples = new Map([
+      [27, [900, 100, 9000, 100]],
+      [108, [12000, 8000, large, large]],
+    ]);
+    const result = await restrictionTimings(async (size) =>
+      samples.get(size)!.shift()!,
+    );
+    expect(result).toEqual({ small: 100, large });
+    expect(result.large <= 6 * result.small).toBe(large === 400);
+  }
+});
+
 describe.skipIf(!ADMIN_URL)(
   "a worker restriction re-screens live Site heads",
   () => {
@@ -126,8 +144,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
     it("scales from 27 to 108 heads within six times the smaller run and four seconds", async () => {
-      const small = await measure(27);
-      const large = await measure(108);
+      const { small, large } = await restrictionTimings();
       const measured = `27 heads: ${small.toFixed(1)} ms, 108 heads: ${large.toFixed(1)} ms`;
       console.info(measured);
       expect.soft(small, measured).toBeLessThanOrEqual(2_000);
