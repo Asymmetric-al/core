@@ -18,10 +18,13 @@
 -- from 20261221010200 with CREATE OR REPLACE, then drop
 -- private.mail_inbound_domain(text) and the received_via_connection column on
 -- public.email_inbound_messages after draining recovery work. Owners and
--- dispatch history survive. Earlier settings readers ignore recovery notices.
+-- dispatch history survive. Restore the prior service_role table grant from 20260426100000. Earlier settings readers ignore recovery notices.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE postgres;
+
+REVOKE ALL ON TABLE public.email_inbound_messages FROM service_role;
+GRANT SELECT, UPDATE ON TABLE public.email_inbound_messages TO service_role;
 
 ALTER TABLE public.email_inbound_messages ADD COLUMN received_via_connection BOOLEAN NOT NULL DEFAULT false;
 
