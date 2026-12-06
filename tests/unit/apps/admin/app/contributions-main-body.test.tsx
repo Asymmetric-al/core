@@ -1093,6 +1093,52 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     ).toEqual(["11111111-1111-4111-8111-111111111111"]);
   });
 
+  it("ignores a Send pressed after the batch finishes but before the retired dialog leaves the screen, so it never makes a second batch (red: the press made a new token)", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    let answerCreate: (value: unknown) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerCreate = resolve;
+          }),
+      )
+      .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const rows = [makeContribution()];
+    const view = renderMainBody(rows);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    const again = renderMainBody(rows);
+    fireEvent.click(again.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const send = await again.findByRole("button", { name: "Send receipts" });
+    await act(async () => {
+      answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
+      await vi.waitFor(() =>
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+      );
+      expect(send.isConnected).toBe(true);
+      send.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
+    ).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+
   it("keeps a saved batch through closing the dialog after one of its steps is refused, so the next send continues that batch (red: a second batch)", async () => {
     const fetchMock = vi
       .fn()
