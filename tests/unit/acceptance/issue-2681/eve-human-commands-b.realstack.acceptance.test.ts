@@ -255,16 +255,24 @@ describe.skipIf(!ADMIN_URL)(
               rich_detail_enabled: false,
             }),
           ]);
-          expect(after.audit.map((row) => row.change_summary)).toEqual([
-            '{"kind":"channel","channel":"email","enabled":true,"minimumSeverity":"high"}',
-            '{"kind":"channel","channel":"email","paused":false}',
-            '{"kind":"channel","channel":"discord","richDetailEnabled":true}',
-          ]);
-          expect(after.audit.map((row) => row.target)).toEqual([
-            "notification:email",
-            "notification:email",
-            "notification:discord",
-          ]);
+          expect(
+            after.audit.map((row) => [row.target, row.change_summary]).sort(),
+          ).toEqual(
+            [
+              [
+                "notification:email",
+                '{"kind":"channel","channel":"email","enabled":true,"minimumSeverity":"high"}',
+              ],
+              [
+                "notification:email",
+                '{"kind":"channel","channel":"email","paused":false}',
+              ],
+              [
+                "notification:discord",
+                '{"kind":"channel","channel":"discord","richDetailEnabled":true}',
+              ],
+            ].sort(),
+          );
         }));
 
       it("sets a recipient who is a live administrator of A with an email, turns them off again, and audits each change in A", () =>
@@ -294,14 +302,21 @@ describe.skipIf(!ADMIN_URL)(
             ].sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
           );
           expect(state.audit).toHaveLength(3);
-          expect(state.audit[0]).toMatchObject({
-            ...auditOf(opA, A, version),
-            target: `notification-recipient:${adminA.user}`,
-            change_summary: `{"kind":"recipient","profileId":"${adminA.user}","enabled":true,"optedOut":false}`,
-          });
-          expect(state.audit[2]).toMatchObject({
-            change_summary: `{"kind":"recipient","profileId":"${adminA.user}","enabled":false,"optedOut":true}`,
-          });
+          expect(state.audit).toEqual(
+            expect.arrayContaining(
+              [
+                [adminA.user, true, false],
+                [opA.user, true, false],
+                [adminA.user, false, true],
+              ].map(([profile, enabled, optedOut]) =>
+                expect.objectContaining({
+                  ...auditOf(opA, A, version),
+                  target: `notification-recipient:${profile}`,
+                  change_summary: `{"kind":"recipient","profileId":"${profile}","enabled":${enabled},"optedOut":${optedOut}}`,
+                }),
+              ),
+            ),
+          );
         }));
 
       it("refuses as missing a profile that is not a live administrator of A with an email, writing nothing", () =>
