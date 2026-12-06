@@ -316,6 +316,15 @@ function heldKeyFor(
     : null;
 }
 
+function returnHostFor(
+  surface: CheckoutSurface,
+  returnUrl: string | null,
+): string | null {
+  if (surface !== "donor_account" || !returnUrl || !URL.canParse(returnUrl))
+    return null;
+  return new URL(returnUrl).host || null;
+}
+
 type GivingRefusal = ReturnType<typeof readRefusal>;
 
 function askGiving(
@@ -323,6 +332,7 @@ function askGiving(
   surface: CheckoutSurface,
   sourceSiteId: string | null,
   heldKey: string | null,
+  returnHost: string | null = null,
 ): Promise<Response> {
   return ownApiFetch("/api/checkout/config", {
     method: "POST",
@@ -336,6 +346,7 @@ function askGiving(
       surface,
       ...(sourceSiteId ? { sourceSiteId } : {}),
       ...(heldKey ? { key: heldKey } : {}),
+      ...(returnHost ? { returnHost } : {}),
     }),
   });
 }
@@ -1265,6 +1276,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       props.surface,
       sourceSiteId,
       heldKeyFor(link.target, props.surface, owner),
+      returnHostFor(props.surface, link.returnUrl),
     )
       .then(readConfigAnswer)
       .then((answer) => {
@@ -1280,6 +1292,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     };
   }, [
     link.target,
+    link.returnUrl,
     sourceSiteId,
     props.surface,
     signedOutOnCore,

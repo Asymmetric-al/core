@@ -1,6 +1,7 @@
 -- N5 part 2, PR 3 (AL-2671): a signed-in gift is never posted to a donor
--- that another login owns at settlement, and the config step answers for the
--- login's own held payment on a fund that has closed or been hidden.
+-- that another login owns at settlement, the config step answers for the
+-- login's own held payment on a fund that has closed or been hidden, and a
+-- giver who began on an active alias of a Site is sent back to it.
 --
 -- 1. The config step for a held payment. A login whose gift began on a fund
 --    that has since closed or been hidden replays its limit, check, begin and
@@ -9,20 +10,29 @@
 --    tenant_guard.signed_in_gift now lets config through the closed-fund
 --    pass on the same terms: only when the login's own key already began a
 --    gift whose first line is that fund. Its config read then asks
---    private.giving_config_for(tenant, targets, source Site, held fund), new
---    here, which admits that one fund whatever its state (never the reserved
---    fee-cover fund) and every other target as before, so another closed or
---    hidden target still answers nothing. The three-argument form now calls
---    it with no held fund, so the guest config and every config on a live
---    designation answer exactly as before. The new function is SECURITY
---    DEFINER, owner postgres, empty search path and executable by
+--    private.giving_config_for(tenant, targets, source Site, held fund,
+--    return host), new here, which admits that one fund whatever its state
+--    (never the reserved fee-cover fund) and every other target as before,
+--    so another closed or hidden target still answers nothing. The
+--    three-argument form now calls it with no held fund and no return host,
+--    so the guest config answers exactly as before. The new function is
+--    SECURITY DEFINER, owner postgres, empty search path and executable by
 --    tenant_guard alone; nothing new is granted to anon or authenticated.
 --    tenant_guard.signed_in_gift is changed by two exact text replacements,
 --    made as tenant_guard, its owner, under GRANT CREATE ON SCHEMA
 --    tenant_guard TO tenant_guard, each required to match once; its
 --    signature, owner and grants are unchanged.
 --
--- 2. tenant_guard.money_apply_payment_event: the intake admits a signed-in
+-- 2. The way back from a signed-in config. The page on Core sends the host
+--    of the public page the giver began on, and the guard passes it, as
+--    return_host, to the new config read. Its way back is that host when it
+--    is an active name of the source Site serving the website, and
+--    otherwise, as before, the Site's primary name when that is active, so a
+--    giver who began on an alias returns to it. Any other text names no
+--    way back of its own: another Site's name, another organization's, a
+--    name not yet active or no name all answer as before.
+--
+-- 3. tenant_guard.money_apply_payment_event: the intake admits a signed-in
 --    gift only when private.own_giving_record (20261223060000) finds that
 --    settlement will reach the gift's donor through the login, or through
 --    the login's own confirmed address on a donor no other login owns.
@@ -51,9 +61,10 @@
 -- are created by 20261223060000 and replaced by no migration before this one.
 --
 -- Between this migration and the deploy, the build before it sends no key
--- with its config request, so on a closed or hidden fund its config still
--- answers target_not_found, as before; on a live designation, and for
--- guests, every config answers as before. It settles through the same
+-- and no return host with its config request, so on a closed or hidden fund
+-- its config still answers target_not_found and its way back is still the
+-- Site's primary name, as before; for guests every config answers as
+-- before. It settles through the same
 -- function: the settlement change applies to every settlement from the
 -- migration on, whichever build began the gift.
 --
@@ -66,7 +77,7 @@
 -- exists, rolling back and changing nothing. This file has committed when
 -- this read-only check is true:
 --   SELECT pg_catalog.to_regprocedure(
---     'private.giving_config_for(uuid,jsonb,uuid,uuid)') IS NOT NULL
+--     'private.giving_config_for(uuid,jsonb,uuid,uuid,text)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20261223080000.
@@ -79,7 +90,8 @@
 --      REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard.
 --   2. As postgres, re-run verbatim, as CREATE OR REPLACE,
 --      private.giving_config_for(uuid, jsonb, uuid) from 20261223060000,
---      then DROP FUNCTION private.giving_config_for(uuid, jsonb, uuid, uuid).
+--      then DROP FUNCTION private.giving_config_for(uuid, jsonb, uuid, uuid,
+--      text).
 --   3. As postgres, re-run verbatim the CREATE OR REPLACE of
 --      tenant_guard.money_apply_payment_event from 20261206020000.
 --   4. SELECT pg_notify('pgrst', 'reload schema');
@@ -92,7 +104,8 @@ CREATE FUNCTION private.giving_config_for(
   p_tenant_id UUID,
   p_targets JSONB,
   p_source_site UUID,
-  p_held_fund UUID
+  p_held_fund UUID,
+  p_return_host TEXT
 )
 RETURNS TABLE(connected_account_id TEXT, way_back_host TEXT, recipient_name TEXT)
 LANGUAGE sql
@@ -140,20 +153,22 @@ AS $$
        AND pg_catalog.count(DISTINCT r.entity) = 1
   ),
   way_back AS (
-    SELECT s.primary_domain
+    SELECT d.host
       FROM public.sites AS s
       JOIN public.site_domains AS d
         ON d.tenant_id = s.tenant_id
        AND d.site_id = s.id
-       AND d.host = s.primary_domain
+       AND (d.host = s.primary_domain OR d.host = p_return_host)
        AND d.state = 'active'
        AND 'website' = ANY (d.surfaces)
      WHERE s.tenant_id = p_tenant_id
        AND s.id = p_source_site
        AND s.status = 'active'
+     ORDER BY (d.host = p_return_host) IS TRUE DESC
+     LIMIT 1
   )
   SELECT b.provider_account_ref,
-         (SELECT w.primary_domain FROM way_back AS w LIMIT 1),
+         (SELECT w.host FROM way_back AS w LIMIT 1),
          (SELECT CASE
                    WHEN r.worker IS NOT NULL
                    THEN private.worker_published_name(p_tenant_id, r.worker)
@@ -170,9 +185,9 @@ AS $$
      AND b.status = 'active';
 $$;
 
-REVOKE ALL ON FUNCTION private.giving_config_for(UUID, JSONB, UUID, UUID)
+REVOKE ALL ON FUNCTION private.giving_config_for(UUID, JSONB, UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.giving_config_for(UUID, JSONB, UUID, UUID) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.giving_config_for(UUID, JSONB, UUID, UUID, TEXT) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.giving_config_for(p_tenant_id UUID, p_targets JSONB, p_source_site UUID)
 RETURNS TABLE(connected_account_id TEXT, way_back_host TEXT, recipient_name TEXT)
@@ -182,7 +197,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   SELECT c.connected_account_id, c.way_back_host, c.recipient_name
-    FROM private.giving_config_for(p_tenant_id, p_targets, p_source_site, NULL::UUID) AS c;
+    FROM private.giving_config_for(p_tenant_id, p_targets, p_source_site, NULL::UUID, NULL::TEXT) AS c;
 $$;
 
 DO $replace$
@@ -282,7 +297,8 @@ DECLARE
   v_signature CONSTANT regprocedure := 'tenant_guard.signed_in_gift(uuid,jsonb,text,jsonb)';
   v_old CONSTANT text := $old$FROM private.giving_config_for(p_tenant_id, p_request -> 'targets', v_site) AS c;$old$;
   v_new CONSTANT text := $new$FROM private.giving_config_for(
-             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN v_fund END
+             p_tenant_id, p_request -> 'targets', v_site, CASE WHEN v_live IS NOT TRUE THEN v_fund END,
+             p_request ->> 'return_host'
            ) AS c;$new$;
   v_definition text;
 BEGIN
