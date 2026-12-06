@@ -1,15 +1,12 @@
 "use client";
 
+import { supportAutomationRulesAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportAutomationRule } from "../types";
-
-interface AutomationRulesResponse {
-  automationRules: SupportAutomationRule[];
-}
 
 interface UseSupportAutomationRulesReturn {
   data: SupportAutomationRule[];
@@ -29,8 +26,9 @@ export function useSupportAutomationRules(): UseSupportAutomationRulesReturn {
     queryKey: supportHubQueryKeys.automationRules,
     queryFn: async () =>
       (
-        await supportApiGet<AutomationRulesResponse>(
+        await supportApiGet(
           "/api/admin/support/automation-rules",
+          supportAutomationRulesAnswer,
         )
       ).automationRules,
     ...supportApiQueryDefaults,

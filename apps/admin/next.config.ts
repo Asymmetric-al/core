@@ -71,7 +71,12 @@ export const nextConfig: NextConfig & {
     ];
   },
   async redirects() {
-    return underPaths.basePath ? [] : legacyRedirects;
+    return underPaths.basePath
+      ? []
+      : legacyRedirects.map((rule) => ({
+          ...rule,
+          missing: [{ type: "header" as const, key: "service-worker" }],
+        }));
   },
   ...(underPaths.basePath ? { skipTrailingSlashRedirect: true } : {}),
   reactCompiler: {
