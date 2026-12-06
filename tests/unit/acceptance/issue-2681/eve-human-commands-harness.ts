@@ -155,11 +155,9 @@ export async function asHumanInTx(
     [ctx.claims, ctx.headers],
   );
   await client.query("SET LOCAL ROLE authenticated");
-  try {
-    return await client.query(sql, params);
-  } finally {
-    await client.query("RESET ROLE");
-  }
+  const result = await client.query(sql, params);
+  await client.query("RESET ROLE");
+  return result;
 }
 
 export async function asHumanCommitted(
