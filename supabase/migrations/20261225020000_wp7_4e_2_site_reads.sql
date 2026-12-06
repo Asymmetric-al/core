@@ -37,14 +37,17 @@
 --    names a home is checked against that home: the live English home of
 --    the Site the link's host names (a name of the same organization), or of
 --    the linking Site for a link with no host. A linker is withdrawn, as
---    20261223050000 withdraws one, only when that home is live and
---    admission's release rule refuses it (private.site_release_servable on
---    the home's subject and stored references, at the home's own reach); an
---    open home withdraws nothing, and a link to a name that serves no Site
---    is left alone. A NOTICE counts the linkers withdrawn. A page that
---    20261223050000 withdrew although the home its link names is open stays
---    withdrawn: Web Studio shows it as withdrawn automatically, and staff
---    publish it again.
+--    20261223050000 withdraws one, when that home is live and admission's
+--    release rule refuses it (private.site_release_servable on the home's
+--    subject and stored references, at the home's own reach), and a listed
+--    page or a menu also when the rule refuses that home at listed reach: a
+--    listed linker never leads to a home only a link may reach, such as a
+--    restricted worker's. A link-only page linking to an open link-only home
+--    stays live, and a link to a name that serves no Site, to an outside
+--    site or to a Core name is left alone. A NOTICE counts the linkers
+--    withdrawn. A page that 20261223050000 withdrew although the home its
+--    link names is open stays withdrawn: Web Studio shows it as withdrawn
+--    automatically, and staff publish it again.
 --
 -- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION (catalog only);
 -- step 2 writes one row of public.field_policies (ROW EXCLUSIVE). Step 6
@@ -326,7 +329,13 @@ BEGIN
              r.referenced_worker_ids || r.ministry_assignment_id,
              r.referenced_fund_ids || r.fund_id,
              r.reach
-           ) AS open
+           ) AS open_home,
+           private.site_release_servable(
+             r.tenant_id,
+             r.referenced_worker_ids || r.ministry_assignment_id,
+             r.referenced_fund_ids || r.fund_id,
+             'listed'
+           ) AS open_listed
       FROM public.site_release_heads AS h
       JOIN public.site_releases AS r
         ON r.tenant_id = h.tenant_id
@@ -338,7 +347,8 @@ BEGIN
   ),
   links AS MATERIALIZED (
     SELECT h.tenant_id, h.id AS head_id, h.release_id, h.site_id, link.href,
-           pg_temp.wp7_4e_2_link_host(link.href) AS host
+           pg_temp.wp7_4e_2_link_host(link.href) AS host,
+           CASE WHEN h.doc_kind = 'navigation' THEN 'listed' ELSE r.reach END AS linker_reach
       FROM public.site_release_heads AS h
       JOIN public.site_releases AS r
         ON r.tenant_id = h.tenant_id
@@ -352,7 +362,7 @@ BEGIN
      WHERE h.status = 'live'
   ),
   home_links AS (
-    SELECT l.tenant_id, l.head_id, l.release_id,
+    SELECT l.tenant_id, l.head_id, l.release_id, l.linker_reach,
            CASE
              WHEN l.host IS NULL THEN l.site_id
              ELSE (
@@ -374,7 +384,8 @@ BEGIN
       JOIN homes AS home
         ON home.tenant_id = hl.tenant_id
        AND home.site_id = hl.target_site
-     WHERE NOT home.open
+     WHERE (NOT home.open_home
+            OR (hl.linker_reach = 'listed' AND NOT home.open_listed))
        AND home.head_id <> hl.head_id
   )
   UPDATE public.site_release_heads AS h
@@ -387,7 +398,7 @@ BEGIN
      AND h.id = f.head_id
      AND h.release_id = f.release_id;
   GET DIAGNOSTICS v_withdrawn = ROW_COUNT;
-  RAISE NOTICE '% live pages and menus linking to a home that admission refuses are withdrawn.', v_withdrawn;
+  RAISE NOTICE '% live pages and menus linking to a home that admission refuses, or that a listed page or menu may not lead to, are withdrawn.', v_withdrawn;
 END
 $home_links$;
 
