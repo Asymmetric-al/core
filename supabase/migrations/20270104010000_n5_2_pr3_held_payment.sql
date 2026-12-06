@@ -37,13 +37,12 @@
 --    gift only when private.own_giving_record (20261223060000) finds that
 --    settlement will reach the gift's donor through the login, or through
 --    the login's own confirmed address on a donor no other login owns.
---    Settlement asked nothing again: a signed-in giver with no Party was
---    matched by address alone (v_via 'email_match'), so a donor that staff
---    linked to another login between the intake and the settlement got the
---    gift. Now, for a gift with an actor, an address match whose donor is by
---    then another login's (its donor row's profile, an account link to its
---    Party, or a worker row on its Party, each naming another user: the
---    owner test of private.own_giving_record) is not used. The staged gift
+--    The claim-proof migration refuses settlement if another login now owns
+--    the donor matched by address. This migration preserves the successful
+--    payment and leaves attribution to staff. For a confirmed actor, it
+--    checks the matched donor's profile, the account link to the donor's
+--    Party, and the worker row on that Party under lock. If any names
+--    another login, the staged gift
 --    gets no donor, its donor match waits for review (needs_review), the
 --    donation names no donor, and the audit row says 'another_login'. Auto
 --    post refuses a staged gift with no donor (staged_gift_donor_required),
@@ -60,9 +59,9 @@
 -- Earlier migrations that replace a function this file replaces:
 -- tenant_guard.money_apply_payment_event is created by 20261126170400 and
 -- replaced by 20261127030300, 20261127050000,
--- 20261201000100 and 20261206020000, whose definition this file edits.
--- private.giving_config_for(uuid, jsonb, uuid) and tenant_guard.signed_in_gift
--- are created by 20261223060000 and replaced by no migration before this one.
+-- 20261201000100, 20261206020000 and 20261226010000 (claim proof).
+-- 20261223060000 supplies private.giving_config_for(uuid, jsonb, uuid);
+-- 20261226010000 also replaces tenant_guard.signed_in_gift.
 --
 -- Between this migration and the deploy, the build before it sends no key
 -- and no return host with its config request, so on a closed or hidden fund
@@ -229,7 +228,36 @@ $$;
 DO $replace$
 DECLARE
   v_signature CONSTANT regprocedure := 'tenant_guard.money_apply_payment_event(uuid)';
-  v_old CONSTANT text := $old$          IF v_donor_id IS NOT NULL THEN
+  v_old CONSTANT text := $old$          IF v_donor_id IS NOT NULL
+             AND v_contact.actor_user_id IS NOT NULL
+             AND EXISTS (
+               SELECT 1
+                 FROM public.donors AS d
+                WHERE d.tenant_id = v_intake.tenant_id
+                  AND d.id = v_donor_id
+                  AND ((d.profile_id IS NOT NULL AND d.profile_id <> v_contact.actor_user_id)
+                       OR EXISTS (
+                            SELECT 1
+                              FROM public.account_links AS al
+                             WHERE al.tenant_id = v_intake.tenant_id
+                               AND al.party_id = d.party_id
+                               AND al.user_id <> v_contact.actor_user_id
+                          )
+                       OR EXISTS (
+                            SELECT 1
+                              FROM public.missionaries AS m
+                             WHERE m.tenant_id = v_intake.tenant_id
+                               AND m.party_id = d.party_id
+                               AND m.profile_id IS NOT NULL
+                               AND m.profile_id <> v_contact.actor_user_id
+                          ))
+             ) THEN
+            RAISE EXCEPTION 'giver_record_taken'
+              USING ERRCODE = '21000',
+                    DETAIL = 'A signed-in gift''s address names a giving record another login holds.';
+          END IF;
+
+          IF v_donor_id IS NOT NULL THEN
             v_via := 'email_match';$old$;
   v_new CONSTANT text := $new$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL AND v_contact.actor_email_confirmed THEN
             -- Invitation writers take the Party before updating any ownership row.
@@ -496,9 +524,7 @@ COMMIT;
 -- DECLARE
 --   f regprocedure := 'tenant_guard.money_apply_payment_event(uuid)';
 --   body text := pg_catalog.pg_get_functiondef(f);
--- BEGIN
---   body := pg_catalog.replace(body, $after$        v_attribution_held := v_donor_id IS NULL OR pg_catalog.jsonb_path_exists($after$, $before$        v_attribution_held := pg_catalog.jsonb_path_exists($before$);
---   body := pg_catalog.replace(body, $after$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL AND v_contact.actor_email_confirmed THEN
+--   v_held_match CONSTANT text := $after$          IF v_donor_id IS NOT NULL AND v_contact.actor_user_id IS NOT NULL AND v_contact.actor_email_confirmed THEN
 --             -- Invitation writers take the Party before updating any ownership row.
 --             PERFORM 1 FROM public.parties AS p
 --               JOIN public.donors AS d ON d.tenant_id = p.tenant_id AND d.party_id = p.id
@@ -540,7 +566,42 @@ COMMIT;
 --             v_donor_name := NULL;
 --             v_via := 'another_login';
 --           ELSIF v_donor_id IS NOT NULL THEN
---             v_via := 'email_match';$after$, $before$          IF v_donor_id IS NOT NULL THEN
+--             v_via := 'email_match';$after$;
+-- BEGIN
+--   body := pg_catalog.replace(body, $after$        v_attribution_held := v_donor_id IS NULL OR pg_catalog.jsonb_path_exists($after$, $before$        v_attribution_held := pg_catalog.jsonb_path_exists($before$);
+--   IF (pg_catalog.length(body) - pg_catalog.length(pg_catalog.replace(body, v_held_match, '')))
+--        / pg_catalog.length(v_held_match) <> 1 THEN
+--     RAISE EXCEPTION 'n5_2_pr3 Down: % does not hold the held-payment match exactly once', f;
+--   END IF;
+--   body := pg_catalog.replace(body, v_held_match, $before$          IF v_donor_id IS NOT NULL
+--              AND v_contact.actor_user_id IS NOT NULL
+--              AND EXISTS (
+--                SELECT 1
+--                  FROM public.donors AS d
+--                 WHERE d.tenant_id = v_intake.tenant_id
+--                   AND d.id = v_donor_id
+--                   AND ((d.profile_id IS NOT NULL AND d.profile_id <> v_contact.actor_user_id)
+--                        OR EXISTS (
+--                             SELECT 1
+--                               FROM public.account_links AS al
+--                              WHERE al.tenant_id = v_intake.tenant_id
+--                                AND al.party_id = d.party_id
+--                                AND al.user_id <> v_contact.actor_user_id
+--                           )
+--                        OR EXISTS (
+--                             SELECT 1
+--                               FROM public.missionaries AS m
+--                              WHERE m.tenant_id = v_intake.tenant_id
+--                                AND m.party_id = d.party_id
+--                                AND m.profile_id IS NOT NULL
+--                                AND m.profile_id <> v_contact.actor_user_id
+--                           ))
+--              ) THEN
+--             RAISE EXCEPTION 'giver_record_taken'
+--               USING ERRCODE = '21000',
+--                     DETAIL = 'A signed-in gift''s address names a giving record another login holds.';
+--           END IF;$before$ || E'\n\n' ||
+--     $before$          IF v_donor_id IS NOT NULL THEN
 --             v_via := 'email_match';$before$);
 --   EXECUTE body;
 -- END
