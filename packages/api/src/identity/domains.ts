@@ -1,4 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
 
 export interface DomainWorkerRpcClient {
   rpc(
@@ -38,11 +39,16 @@ export interface DomainCheckObservationInput {
   evidence: Record<string, unknown>;
 }
 
-export interface RecordDomainCheckAnswer {
-  recorded: boolean;
-  tenant_id: string;
-  domain: Record<string, unknown>;
-}
+const recordAnswerSchema = z.union([
+  z.object({
+    recorded: z.literal(true),
+    tenant_id: z.string(),
+    domain: z.record(z.string(), z.unknown()),
+  }),
+  z.looseObject({ recorded: z.literal(false) }),
+]);
+
+export type RecordDomainCheckAnswer = z.infer<typeof recordAnswerSchema>;
 
 function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
   if (client) return client;
@@ -82,6 +88,56 @@ export async function claimVerifiedDomain(
   return data as ClaimVerifiedDomainAnswer;
 }
 
+export async function issueDomainCheckStart(
+  client?: DomainWorkerRpcClient,
+): Promise<string> {
+  const admin = resolveAdmin(client);
+  const { data, error } = await admin.rpc("issue_domain_check_start");
+  if (error) {
+    throw new DomainWorkerCommandError(
+      typeof error.code === "string" ? error.code : null,
+      error.message ?? "The database did not issue a check start.",
+    );
+  }
+  if (typeof data !== "string" || !isDatabaseTimestamp(data)) {
+    throw new DomainWorkerCommandError(null, "Invalid check start answer.");
+  }
+  return data;
+}
+
+const DATABASE_TIMESTAMP =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|[+-](\d{2})(?::?(\d{2}))?)$/;
+
+const DATABASE_OFFSET_HOURS_MAX = 15;
+
+function isDatabaseTimestamp(text: string): boolean {
+  const parts = DATABASE_TIMESTAMP.exec(text);
+  if (!parts) return false;
+  const [
+    year = 0,
+    month = 0,
+    day = 0,
+    hour = 0,
+    minute = 0,
+    second = 0,
+    offsetHours = 0,
+    offsetMinutes = 0,
+  ] = parts.slice(1).map((part) => Number(part ?? 0));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return (
+    year >= 1 &&
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59 &&
+    offsetHours <= DATABASE_OFFSET_HOURS_MAX &&
+    offsetMinutes <= 59
+  );
+}
+
 export async function recordDomainCheck(
   input: {
     generation: number;
@@ -112,8 +168,9 @@ export async function recordDomainCheck(
       error.message ?? "Domain check write failed.",
     );
   }
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
+  const answer = recordAnswerSchema.safeParse(data);
+  if (!answer.success) {
     throw new DomainWorkerCommandError(null, "Invalid check answer.");
   }
-  return data as RecordDomainCheckAnswer;
+  return answer.data;
 }

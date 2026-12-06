@@ -18,6 +18,11 @@ function buildClient(handlers: Record<string, () => TableResult>) {
   const calls: Record<string, { eq: unknown[][]; ilike: unknown[][] }> = {};
 
   const client = {
+    rpc: vi.fn(async (name: string, args: { raw?: unknown }) =>
+      name === "normalize_email" || name === "mail_suppression_key"
+        ? { data: String(args.raw).trim().toLowerCase(), error: null }
+        : { data: null, error: { message: `unexpected ${name}` } },
+    ),
     from: vi.fn((table: string) => {
       if (!handlers[table]) {
         throw new Error(`Unexpected table in mock: ${table}`);
@@ -293,10 +298,11 @@ describe("evaluateEmailConsent", () => {
       "email",
       "ada\\_lovelace@example.com",
     ]);
-    expect(calls.email_suppressions.ilike).toContainEqual([
+    expect(calls.email_suppressions?.eq).toContainEqual([
       "email",
-      "ada\\_lovelace@example.com",
+      "ada_lovelace@example.com",
     ]);
+    expect(calls.email_suppressions?.ilike).toEqual([]);
   });
 
   it("fails closed (throws) when the donor consent lookup errors", async () => {
