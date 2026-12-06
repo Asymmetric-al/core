@@ -147,7 +147,8 @@ BEGIN
              updated_at = pg_catalog.clock_timestamp()
        WHERE g.tenant_id = p_tenant_id
          AND g.id = v_row.staged_gift_id
-         AND g.receipt_status IS DISTINCT FROM 'sent';
+         AND g.receipt_status IS DISTINCT FROM 'sent'
+         AND g.last_error_code IS DISTINCT FROM 'email.failed';
     END IF;
     RETURN pg_catalog.jsonb_build_object(
       'id', v_row.id, 'claimed', false, 'refused', true,
