@@ -57,10 +57,20 @@ export const eveModelPolicyAnswerSchema = z.object({
         "rollback",
         "override_budget",
       ]),
+      overrideId: z.string().optional(),
       policyId: z.string().optional(),
     })
     .optional(),
   requestId: z.string(),
 });
+
+export function eveModelBudgetOverrideReceiptSchema(overrideId: string) {
+  return eveModelPolicyAnswerSchema.extend({
+    mutation: z.object({
+      action: z.literal("override_budget"),
+      overrideId: z.literal(overrideId),
+    }),
+  });
+}
 
 export type EveModelPolicyAnswer = z.infer<typeof eveModelPolicyAnswerSchema>;

@@ -31,6 +31,7 @@ const budget = z.object({
   maxOutputTokens: z.number(),
   maxRequests: z.number(),
   maxUsdMicros: z.number(),
+  overrideIds: z.array(z.string()),
   scopeId: z.string(),
   scopeType: z.enum(EVE_BUDGET_SCOPE_TYPES),
   usedInputTokens: z.number(),
@@ -90,6 +91,15 @@ export const eveApprovalBudgetAnswerSchema = z.object({
     .optional(),
   requestId: z.string(),
 });
+
+export function eveBudgetOverrideReceiptSchema(overrideId: string) {
+  return eveApprovalBudgetAnswerSchema.extend({
+    mutation: z.object({
+      action: z.literal("override_budget"),
+      result: z.object({ overrideId: z.literal(overrideId) }),
+    }),
+  });
+}
 
 export type EveApprovalBudgetAnswer = z.infer<
   typeof eveApprovalBudgetAnswerSchema

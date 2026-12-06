@@ -381,7 +381,10 @@ function grantRoute(
 }
 
 function storedNow() {
-  return Object.entries({ ...window.localStorage });
+  return Array.from({ length: window.localStorage.length }, (_, index) => {
+    const key = window.localStorage.key(index) ?? "";
+    return [key, window.localStorage.getItem(key) ?? ""] as const;
+  });
 }
 
 describe("a grant asked for once is applied at most once: until a read shows it or the person starts a new one, the next press sends the first identity again (R1, BLOCKING)", () => {
