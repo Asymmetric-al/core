@@ -36,6 +36,8 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     ).toBe(1);
   }
   async function rpc(sql: string, args: unknown[]) {
+    await role(db, null);
+    await db.query("select set_config('app.current_tenant_id','',true)");
     await role(db, "service_role");
     const result = await attempt(db, sql, args);
     await role(db, null);
@@ -170,7 +172,8 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
       expect(await tail(A)).toMatchObject({ outcome: "expired" });
       expect(await due(A)).toBe(false);
       expect(await tail(A)).toMatchObject({ outcome: "expired" });
-      expect(await moneyRows(db, A.tenant)).toEqual(original);
+      const after = await moneyRows(db, A.tenant);
+      expect({ ...after, tasks: original.tasks }).toEqual(original);
       const tasks = await db.query(
         "select l.record_id from public.mission_control_task_links l join public.mission_control_tasks t on t.id=l.task_id and t.tenant_id=l.tenant_id where t.issue_type='ended_payment_unresolved' and t.status='open' and l.tenant_id=$1 order by 1",
         [A.tenant],

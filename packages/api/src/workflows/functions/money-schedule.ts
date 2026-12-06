@@ -30,8 +30,13 @@ export function accountReaderFor(secretKey: string): AccountReader {
   };
 }
 
-type PaymentIntentLister = {
+type ConnectedPaymentIntents = {
   paymentIntents: {
+    retrieve(
+      id: string,
+      params: { expand: string[] },
+      options: { stripeAccount: string },
+    ): Promise<Record<string, unknown>>;
     list(
       params: Record<string, unknown>,
       options: { stripeAccount: string },
@@ -67,8 +72,16 @@ export function paymentReaderFor(secretKey: string): PaymentReader {
   const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
-  }) as unknown as PaymentIntentLister;
+  }) as unknown as ConnectedPaymentIntents;
   return {
+    retrieve: async (accountId, intentId) =>
+      providerPayment(
+        await stripe.paymentIntents.retrieve(
+          intentId,
+          { expand: ["latest_charge"] },
+          { stripeAccount: accountId },
+        ),
+      ),
     list: async (accountId, page) => {
       const listed = await stripe.paymentIntents.list(
         {
