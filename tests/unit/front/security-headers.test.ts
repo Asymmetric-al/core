@@ -196,6 +196,20 @@ describe("the one header list", () => {
     expect(policy).toContain("connect-src 'self';");
   });
 
+  it("refuses a wildcard in a configured host before it writes a policy (AL-2671 N6 part 3b, fix round)", () => {
+    for (const env of [
+      { ...ENV, NEXT_PUBLIC_SUPABASE_URL: "https://*.supabase.co" },
+      {
+        ...ENV,
+        NEXT_PUBLIC_SENTRY_DSN:
+          "https://key@*.ingest.us.sentry.io/4500000000000001",
+      },
+    ]) {
+      expect(() => contentPolicy("admin", { env })).toThrow(/wildcard/);
+      expect(() => securityHeaderRules("donor", { env })).toThrow(/wildcard/);
+    }
+  });
+
   it("admits eval only in development, where React's debugging needs it", () => {
     expect(
       contentPolicy("donor", { env: { ...ENV, NODE_ENV: "development" } }),
