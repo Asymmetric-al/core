@@ -1,0 +1,218 @@
+/** @vitest-environment jsdom */
+
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  correctionRequestRecord,
+  decisionAnswer,
+} from "./contribution-action-answer-fixture";
+// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
+import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
+
+// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
+import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
+
+vi.mock("@asym/database/hooks", () => ({
+  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
+  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
+  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
+    "admin",
+    "mission-control",
+    "needs-attention",
+  ],
+}));
+
+vi.mock("sonner", () => ({
+  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
+}));
+
+const REQUEST_ID = "req-1";
+const UNKNOWN =
+  "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+const DONOR_RELINK_REFUSAL =
+  "Approving a donor relink request through the correction decision endpoint is not supported until database-enforced relink approvals ship.";
+
+const request: ContributionCorrectionRequestView = {
+  id: REQUEST_ID,
+  actionType: "amount_correction",
+  status: "pending",
+  reason: "Donor reported the wrong amount",
+  requestedByProfileId: "profile-9",
+  requestedByName: "Joel Ramirez",
+  createdAt: "2026-06-30T12:00:00.000Z",
+  proposedChange: [{ label: "Amount", from: "$1,000.00", to: "$1,500.00" }],
+  receiptDeliveryProposal: null,
+  receiptAffectedFields: [],
+  viewerCanDecide: true,
+};
+
+function panel(detailReadAt: number) {
+  return (
+    <QueryProvider>
+      <CorrectionApprovalPanel
+        correctionRequests={[request]}
+        detailReadAt={detailReadAt}
+      />
+    </QueryProvider>
+  );
+}
+
+function answerDecision(answer: () => Promise<Response>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => answer()),
+  );
+}
+
+function buttons(view: ReturnType<typeof render>) {
+  const card = view.getByTestId(`correction-request-${REQUEST_ID}`);
+  return {
+    approve: within(card).getByRole("button", { name: "Approve" }),
+    reject: within(card).getByRole("button", { name: "Reject" }),
+  };
+}
+
+beforeEach(() => {
+  vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.success).mockClear();
+});
+
+afterEach(() => {
+  cleanup();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("A correction decision reads its route's answer (rule A)", () => {
+  it.each([
+    ["a 2xx of the wrong shape", async () => Response.json({ ok: true })],
+    [
+      "a 2xx whose request is still pending, so no receipt of the decision",
+      async () =>
+        Response.json(decisionAnswer({ id: REQUEST_ID, status: "pending" })),
+    ],
+    [
+      "a 2xx for another request",
+      async () =>
+        Response.json(decisionAnswer({ id: "req-other", status: "approved" })),
+    ],
+    [
+      "a 2xx whose request status the screen does not know",
+      async () =>
+        Response.json({
+          ...decisionAnswer({ id: REQUEST_ID, status: "approved" }),
+          request: {
+            ...correctionRequestRecord({ id: REQUEST_ID, status: "approved" }),
+            status: "escalated",
+          },
+        }),
+    ],
+    [
+      "a 5xx",
+      async () =>
+        Response.json(
+          { error: "Internal error", requestId: "req-5xx" },
+          { status: 500 },
+        ),
+    ],
+    [
+      "a request that threw after it was sent",
+      async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    ],
+  ])(
+    "says an approval answered by %s may have been made, reads the gift again and holds both decisions until a newer read",
+    async (_case, answer) => {
+      answerDecision(answer);
+      const invalidate = vi.spyOn(getQueryClient(), "invalidateQueries");
+      const view = render(panel(1));
+
+      fireEvent.click(buttons(view).approve);
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Correction may have been approved",
+          { description: UNKNOWN },
+        ),
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(invalidate).toHaveBeenCalledWith(
+        { queryKey: ["admin", "contribution-detail"] },
+        expect.anything(),
+      );
+      await waitFor(() =>
+        expect(buttons(view).approve).toHaveProperty("disabled", true),
+      );
+      expect(buttons(view).reject).toHaveProperty("disabled", true);
+
+      view.rerender(panel(2));
+
+      expect(buttons(view).approve).toHaveProperty("disabled", false);
+      expect(buttons(view).reject).toHaveProperty("disabled", false);
+    },
+  );
+
+  it("says a rejection whose answer cannot be read may have been made", async () => {
+    answerDecision(async () => Response.json({ ok: true }));
+    const view = render(panel(1));
+    fireEvent.change(view.getByLabelText("Decision reason"), {
+      target: { value: "Wrong gift" },
+    });
+
+    fireEvent.click(buttons(view).reject);
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Correction may have been rejected",
+        { description: UNKNOWN },
+      ),
+    );
+  });
+
+  it.each([
+    ["a refusal", 409, "This correction request was already rejected."],
+    ["the donor relink refusal", 501, DONOR_RELINK_REFUSAL],
+  ])(
+    "reports %s in the route's words and leaves the decisions available",
+    async (_case, status, words) => {
+      answerDecision(async () =>
+        Response.json({ error: words, requestId: "req-refused" }, { status }),
+      );
+      const view = render(panel(1));
+
+      fireEvent.click(buttons(view).approve);
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(words));
+      await waitFor(() =>
+        expect(buttons(view).approve).toHaveProperty("disabled", false),
+      );
+    },
+  );
+
+  it("records an approval whose answer is its receipt", async () => {
+    answerDecision(async () =>
+      Response.json(decisionAnswer({ id: REQUEST_ID, status: "approved" })),
+    );
+    const view = render(panel(1));
+
+    fireEvent.click(buttons(view).approve);
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Correction request approved.",
+      ),
+    );
+    expect(view.getByTestId("correction-decision-result")).toBeTruthy();
+  });
+});
