@@ -1,9 +1,9 @@
 /**
  * The two request headers that name what a request acts under (plan 5.1,
  * 5.2; AL-2675), owned here because every sender sits in or above this
- * package: the own-API fetch wrapper, the browser client and the server's
- * session clients. `@asym/auth/request-headers` re-exports them with the
- * rules for who may set each.
+ * package: the own-API fetch wrapper and the server's session clients.
+ * `@asym/auth/request-headers` re-exports them with the rules for who may set
+ * each.
  *
  * - `x-asym-tenant`: the tenant.
  * - `x-asym-assignment`: the membership row (`authz.memberships.id`).
@@ -18,8 +18,8 @@ export const SCOPE_GENERATION_HEADER = "x-asym-scope-generation";
 /**
  * The response header by which the server says it refused the tenant or
  * assignment a request proposed: the resolver's own refusal, not any other
- * 401 or 403. The own-API wrapper and the browser client retire the document
- * on it (plan 5.2; AL-2675, JB1). Its value is the resolver's reason.
+ * 401 or 403. The own-API wrapper retires the document on it (plan 5.2;
+ * AL-2675, JB1). Its value is the resolver's reason.
  */
 export const SCOPE_REFUSED_HEADER = "x-asym-scope-refused";
 

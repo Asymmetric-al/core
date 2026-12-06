@@ -85,7 +85,7 @@ const eslintConfig = defineConfig([
           {
             group: ["@supabase/*"],
             message:
-              "Client-side surfaces must consume Supabase via @asym/database wrappers, not @supabase/* directly.",
+              "Client-side surfaces must not import @supabase/*: page code reaches data through its own app's API (@asym/database/hooks).",
           },
         ],
         extraPaths: [

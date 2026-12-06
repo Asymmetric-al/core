@@ -95,14 +95,18 @@ implementation task.
 
 ### Browser data and state management
 
-- **Browser-visible Supabase table data:** TanStack DB Supabase collections via
-  `@asym/database/hooks` are the default. Use live queries for joins, filters,
+- **Browser-visible data:** page code reaches data only through its own
+  app's API: `@asym/database/hooks` and route-backed TanStack DB collections,
+  which call the app's `/api` routes through `ownApiFetch`. No product module
+  makes a browser database client. The one exception is Storage on the
+  project's own host, by path: a public object, or an upload to a signed
+  address the app's own route issued. Use live queries for joins, filters,
   feeds, lists, dashboards, and tables when practical.
 - **Server read models / non-collection async state:** TanStack Query v5
   (`useQuery`, `useMutation`). Use array keys (e.g., `['users', id]`).
-  Invalidate queries on mutation success when Realtime is not the sync path.
-- **Simple RLS-authorized single-table writes:** use collection mutations when
-  optimistic UI makes sense.
+  Invalidate queries on mutation success; no browser subscribes to Realtime.
+- **Simple single-table writes the app's own route authorizes:** use
+  collection mutations when optimistic UI makes sense.
 - **Privileged writes:** use Server Actions, `packages/api`, or thin route
   handlers for payments, receipts, email, webhooks, audit, role changes,
   reporting, RPC counters, and multi-table workflows.
@@ -147,8 +151,8 @@ This is current behaviour. Under the owner's decision of 21 November 2026 (OpenS
 2. For Tiptap / rich text editor work, apply `docs/ai/skills/tiptap/SKILL.md`.
 3. Reuse shared primitives from `@asym/ui` before creating new UI.
 4. Keep Tailwind usage token-based and consistent with Maia/Zinc.
-5. Use `@asym/database/hooks` for browser-visible Supabase table data.
-6. Use TanStack Query for server read models and non-collection async data; invalidate on mutations when Realtime is not the sync path.
+5. Use `@asym/database/hooks` for browser-visible data; they call the app's own API.
+6. Use TanStack Query for server read models and non-collection async data; invalidate on mutations.
 7. If adding a shadcn component, use `--cwd packages/ui` and verify exports.
 8. If shadcn/studio MCP is used, switch to `docs/ai/rules/shadcn-studio-mcp.md`.
 
@@ -161,7 +165,7 @@ This is current behaviour. Under the owner's decision of 21 November 2026 (OpenS
 - [ ] Shared controls reuse `@asym/ui` first; any UI SDK use has a stated benefit and lives in a `packages/ui` wrapper
 - [ ] No new `radix-ui`/`@radix-ui/*` imports without a reviewed need; Base UI components compose with `render`, not `asChild`
 - [ ] Tailwind uses tokens (no arbitrary values)
-- [ ] Browser table reads go through `@asym/database/hooks` or collection exports
+- [ ] Page code reaches data only through its own app's API (`@asym/database/hooks`, route-backed collections); the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued
 - [ ] TanStack Query used for server read models or non-collection async data
 - [ ] Privileged mutations stay server-command owned
 - [ ] Complex client forms use TanStack Form + Zod

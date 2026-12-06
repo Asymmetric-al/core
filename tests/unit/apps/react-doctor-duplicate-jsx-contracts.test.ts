@@ -65,12 +65,9 @@ describe("duplicate JSX extraction contracts", () => {
     ]);
   });
 
-  it("shares metric tiles and highlights across missionary and sales metrics cards", () => {
+  it("builds the missionary metrics card from the shared metric tiles and highlights", () => {
     const missionary = readRepoFile(
       "packages/ui/components/shadcn-studio/blocks/chart-missionary-metrics.tsx",
-    );
-    const sales = readRepoFile(
-      "packages/ui/components/shadcn-studio/blocks/chart-sales-metrics.tsx",
     );
     const parts = readRepoFile(
       "packages/ui/components/shadcn-studio/blocks/metrics-card-parts.tsx",
@@ -78,13 +75,10 @@ describe("duplicate JSX extraction contracts", () => {
 
     expect(parts).toContain("export function MetricTileGrid");
     expect(parts).toContain("export function MetricHighlightPair");
-
-    for (const source of [missionary, sales]) {
-      expect(source).toContain(
-        'from "@asym/ui/components/shadcn-studio/blocks/metrics-card-parts"',
-      );
-      expect(source).toContain("<MetricTileGrid");
-      expect(source).toContain("<MetricHighlightPair");
-    }
+    expect(missionary).toContain(
+      'from "@asym/ui/components/shadcn-studio/blocks/metrics-card-parts"',
+    );
+    expect(missionary).toContain("<MetricTileGrid");
+    expect(missionary).toContain("<MetricHighlightPair");
   });
 });
