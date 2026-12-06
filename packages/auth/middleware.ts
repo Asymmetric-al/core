@@ -447,15 +447,19 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const bearer =
       isApi || isStudioApi || isEve ? getUserBearerToken(request) : null;
     const answersApi = isApi || (isEve && bearer !== null);
-    if (bearer) {
-      const state = await readBearerStaffSession(bearer, null, activity);
-      if (state.state !== "active" && state.state !== "unrestricted") {
-        const status = state.state === "unavailable" ? 503 : 401;
-        return NextResponse.json(
-          { error: "Staff session unavailable." },
-          { status, headers: SESSION_CACHE_HEADERS },
-        );
-      }
+    const refuseBearer = async () => {
+      if (!bearer) return null;
+      const { state } = await readBearerStaffSession(bearer, null, activity);
+      if (state === "active" || state === "unrestricted") return null;
+      const status = state === "unavailable" ? 503 : 401;
+      return NextResponse.json(
+        { error: "Staff session unavailable." },
+        { status, headers: SESSION_CACHE_HEADERS },
+      );
+    };
+    if (!carriesSession) {
+      const refused = await refuseBearer();
+      if (refused) return refused;
     }
     if (answersApi && !carriesSession) {
       if (address) return new NextResponse(null, { status: 404 });
@@ -511,6 +515,8 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       !nameAddress;
 
     if (!url || !key) {
+      const refused = await refuseBearer();
+      if (refused) return refused;
       if (options.rootRedirect && atRoot) {
         return rootRedirectResponse(
           request,
@@ -624,6 +630,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           supabaseResponse.headers.set(name, value);
         });
       }
+    }
+    if (carriesSession) {
+      const refused = await refuseBearer();
+      if (refused) return refused;
     }
     if (doorway) return applyProtectedActionHeaders(supabaseResponse);
     if (answersApi || isStudioApi) return supabaseResponse;
