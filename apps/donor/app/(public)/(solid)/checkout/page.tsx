@@ -40,6 +40,7 @@ function serviceFailed(error: { name?: string; status?: number } | null) {
   if (error.name === "AuthUnknownError") return true;
   return (
     typeof error.status !== "number" ||
+    error.status === 429 ||
     error.status === 0 ||
     error.status >= 500
   );

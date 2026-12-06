@@ -47,7 +47,7 @@ test.describe("Donation flow", () => {
     expect(donateApiRequests).toHaveLength(0);
   });
 
-  test("with giving off, checkout on Core's name offers no payment: its config answers 503 before it reads anyone, and a synthetic demo session, which is no verified sign-in, is asked to sign in and makes no donate post", async ({
+  test("with giving off, checkout on Core's name offers no payment: its config answers 503, and a synthetic demo session, which is no verified sign-in, is asked to sign in and makes no donate post", async ({
     page,
   }) => {
     const session = await installDemoSessionInBrowser(page, "donor");

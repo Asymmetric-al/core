@@ -200,6 +200,7 @@ describe("AL-2671 N5 part 2 PR 3 rule 9 (T-7ARWeh): on Core's donor name a read 
       "the auth service cannot be reached",
       failed("AuthRetryableFetchError", 0),
     ],
+    ["the auth service rate limits the read", failed("AuthApiError", 429)],
     ["the auth service fails", failed("AuthApiError", 502)],
     ["the read throws", { throws: true }],
   ])(

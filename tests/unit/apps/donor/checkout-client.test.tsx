@@ -1862,9 +1862,8 @@ describe("AL-2681 part C item 48: the donor sees who receives the gift before pa
 });
 
 describe("AL-2681 part C item 52: the cautious sentence only where a payment may exist", () => {
-  const NOT_STARTED =
-    "Your payment didn't start, and your card wasn't charged. Please try again.";
-  const notStarted = { status: 503, body: { error: "payment_not_started" } };
+  const NOT_STARTED = CHECKOUT_WORDS.challenge;
+  const notStarted = { status: 400, body: { error: "challenge_failed" } };
 
   it("this tab's own Give did not start; Give again with the same details does not start either: it says so again, never 'could not confirm'", async () => {
     donateAnswers = [notStarted, notStarted];
@@ -1996,7 +1995,7 @@ describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off l
 describe("AL-2681 part C fix round 2: a page confirms a payment only when it holds the gift's claim and has stored the gift's record", () => {
   function storageThat(
     kind: "localStorage" | "sessionStorage",
-    refuse: (write: number) => boolean,
+    refuse: (write: number, marker: Record<string, unknown>) => boolean,
   ) {
     const store = new Map<string, string>();
     let writes = 0;
@@ -2004,7 +2003,7 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
       getItem: (k: string) => store.get(k) ?? null,
       setItem: (k: string, v: string) => {
         writes += 1;
-        if (refuse(writes))
+        if (refuse(writes, JSON.parse(v) as Record<string, unknown>))
           throw new DOMException(
             "The quota has been exceeded.",
             "QuotaExceededError",
@@ -2052,6 +2051,21 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     }
   });
 
+  it("stops before the intake when the in-flight marker cannot be saved", async () => {
+    const local = storageThat(
+      "localStorage",
+      (_, entry) => entry.sending === true,
+    );
+    try {
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await screen.findByText(NOT_STORED);
+      expect(donates()).toEqual([]);
+    } finally {
+      local.restore();
+    }
+  });
+
   it("finding 2: a browser without the Web Locks API takes no payment and says what to do", async () => {
     Reflect.deleteProperty(navigator, "locks");
     render(<CheckoutPageClient {...props()} />);
@@ -2062,11 +2076,20 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   });
 
   it("finding 2 and S3: the mark refused: no payment is taken and no client secret is kept; after a reload the page sends the same key and confirms that one payment once", async () => {
-    const local = storageThat("localStorage", (write) => write === 4);
+    let refuse = true;
+    const local = storageThat("localStorage", (_, entry) => {
+      if (entry.handedOut && refuse) {
+        refuse = false;
+        return true;
+      }
+      return false;
+    });
     try {
       const first = render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
-      expect((await alerted()).textContent).toBe(NOT_STORED);
+      expect((await alerted()).textContent).toBe(
+        `${CHECKOUT_WORDS.notStoredAttempt} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+      );
       expect(stripe.confirms).toEqual([]);
       expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
       first.unmount();
@@ -2154,7 +2177,10 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   });
 
   it("S4: the outcome's write refused after a payment was received: another tab still says we could not confirm", async () => {
-    const local = storageThat("localStorage", (write) => write === 5);
+    const local = storageThat(
+      "localStorage",
+      (_, entry) => entry.known === true,
+    );
     try {
       const first = render(<CheckoutPageClient {...props()} />);
       await fillAndGive();
@@ -2489,7 +2515,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     expect(donates()).toEqual([]);
   });
 
-  it("item 68: an intake answering another account for a new key marks nothing and keeps no payment: a later failed read says nothing was charged", async () => {
+  it("item 68: an intake answering another account for a new key keeps the attempt unresolved when a later read fails", async () => {
     donateAnswers = [created(SECRET, "acct_moved")];
     const first = render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
@@ -2499,7 +2525,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     newPage();
     configAnswer = { status: 0, body: null };
     render(<CheckoutPageClient {...props()} />);
-    expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+    expect(await screen.findByText(UNCONFIRMED)).toBeTruthy();
   });
 
   it("item 69: the form's alert region is on the page before any message, and the message is put into it", async () => {
@@ -2509,7 +2535,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     const region = screen.getByRole("alert");
     expect(region.textContent).toBe("");
     fireEvent.click(giveButton());
-    await waitFor(() => expect(region.textContent).toBe(NOT_STARTED));
+    await waitFor(() => expect(region.textContent).toBe(UNCONFIRMED_ONLY));
     expect(screen.getByRole("alert")).toBe(region);
   });
 
@@ -3102,7 +3128,10 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
         sourceSiteId: null,
       },
       window.localStorage,
-      { tab: null },
+      {
+        tab: null,
+        target: `user:${userIdOf("dana@example.test")}|fund:${FUND}`,
+      },
     );
     expect(claimed).toEqual({ state: "busy" });
     expect(claimWords({ state: "busy" })).toBe(CHECKOUT_WORDS.openElsewhere);
@@ -4171,6 +4200,9 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
   it("checks the live server session before confirmation", async () => {
     render(<CheckoutPageClient {...core()} />);
     await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
     sessionUser = null;
     fireEvent.click(giveButton());
     await waitFor(() => expect(donates()).toHaveLength(1));
@@ -4178,6 +4210,19 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
       expect(giveButton().getAttribute("aria-busy")).toBe("false"),
     );
     expect(stripe.confirms).toHaveLength(0);
+  });
+
+  it("keeps confirmation under the tab lock while waiting for the server session", async () => {
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/session") newPage();
+      return original(url, init);
+    });
+    render(<CheckoutPageClient {...core()} />);
+    await giveIn(true);
+    await screen.findByText(CHECKOUT_WORDS.lostConnection);
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toEqual([]);
   });
 
   it("uses the same cautious notice with an unknown session and empty storage", async () => {
@@ -4618,6 +4663,51 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     expect(configCalls()[0]?.body.key).toBe("earlier-key");
     expect(heldOwner()).toBe(`login:${DANA}`);
     expect(stripe.retrieved).toEqual([]);
+  });
+
+  it("a shared held key reaches config after the tab with its secret closes", async () => {
+    plantHandedOut(DANA_SCOPE);
+    render(<CheckoutPageClient {...core()} />);
+    await waitFor(() =>
+      expect(configCalls()[0]?.body.key).toBe("another-tab-key"),
+    );
+  });
+
+  it("rechecks the server after the payment library loads for a held read", async () => {
+    plantHeld(`user:${userIdOf(DANA)}`);
+    const load = gate();
+    stripe.loadGate = load.shut;
+    render(<CheckoutPageClient {...core()} />);
+    await waitFor(() => expect(stripe.loads.length).toBeGreaterThan(1));
+    sessionUser = null;
+    load.open();
+    await screen.findByText(CHECKOUT_WORDS.lostConnection);
+    expect(stripe.retrieved).toEqual([]);
+  });
+
+  it("sends the admitted guest Site and alias to config and avoids returning to checkout", async () => {
+    withWayBack();
+    const page = website();
+    render(
+      <CheckoutPageClient
+        {...page}
+        link={{
+          ...page.link,
+          returnUrl: `https://${WEBSITE}/checkout?amount=25`,
+        }}
+      />,
+    );
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(configCalls()[0]?.body).toMatchObject({
+      sourceSiteId: SITE,
+      returnHost: WEBSITE,
+    });
+    expect(
+      screen
+        .getByRole("link", { name: `Back to ${WEBSITE}` })
+        .getAttribute("href"),
+    ).toBe(`https://${WEBSITE}`);
   });
 
   const DANA_SCOPE = `user:${userIdOf(DANA)}|fund:${FUND}`;

@@ -200,6 +200,19 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ).way_back_host;
           expect(await way(alias)).toBe(alias);
+          await role(db, "anon");
+          expect(
+            (
+              await db.query(
+                "SELECT way_back_host FROM public.checkout_giving_config($1,$2,'website',$3)",
+                [
+                  alias,
+                  JSON.stringify([{ fund_id: w.A.fund }]),
+                  w.siteA.siteId,
+                ],
+              )
+            ).rows,
+          ).toEqual([{ way_back_host: alias }]);
           expect(await way(w.siteA.host)).toBe(w.siteA.host);
           for (const other of [
             notActive,
@@ -869,6 +882,32 @@ describe.skipIf(!ADMIN_URL)(
           expect([unowned, typedDonor]).not.toContain(onNew.donor);
         }));
 
+      it("holds attribution when the confirmed address changes between intake and settlement", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          await existingDonor(db, w.A, {
+            name: "Signed Giver",
+            email: g.email,
+          });
+          const gift = answer(
+            await step(db, { fund: w.A.fund }, "begin", {
+              giver: g,
+              lines: lines(w.A.fund),
+            }),
+          );
+          await role(db, null);
+          const changed = await db.query(
+            "UPDATE auth.users SET email=$2 WHERE id=$1 RETURNING id",
+            [g.user, uniqueEmail("changed")],
+          );
+          expect(changed.rowCount).toBe(1);
+          expect(await settledDonor(db, w.A, gift)).toMatchObject({
+            outcome: "applied",
+            donor: null,
+          });
+        }));
+
       it("two sessions: settlement waits for the Party writer and records the paid gift without a donor", () =>
         twoSessions(db, ADMIN_URL, async (writer, settlement, w) => {
           const g = await committedGiver(db, [w.A]);
@@ -1249,6 +1288,16 @@ describe.skipIf(!ADMIN_URL)(
           const first = answer(
             await step(db, anchor, "begin", { giver: g, key, lines }),
           );
+          const checkKey = async (who: typeof g) =>
+            answer(
+              await step(db, anchor, "config", {
+                giver: who,
+                key,
+                targets: [anchor],
+              }),
+            ).verified_held_key;
+          expect(await checkKey(g)).toBe(key);
+          expect(await checkKey(other)).toBeUndefined();
           for (const change of [
             "UPDATE public.funds SET is_active = false WHERE id = $1",
             "UPDATE public.funds SET is_active = true, public_visibility = 'hidden' WHERE id = $1",

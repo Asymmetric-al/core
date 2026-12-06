@@ -142,8 +142,8 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
     const resolveActor = vi.fn(async () => ACTOR);
     const handler = createGivingConfigHandler({
       enabled: () => false,
-      publishableKey: () => undefined,
-      rpc: () => null,
+      publishableKey: () => "pk_test_abc123",
+      rpc: () => vi.fn(async () => ({ data: null, error: null })),
       resolveActor,
     });
     const response = await handler(

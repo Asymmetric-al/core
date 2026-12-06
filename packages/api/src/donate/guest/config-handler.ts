@@ -62,6 +62,7 @@ const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
   way_back_host: z.string().min(1).max(300).nullable(),
   recipient_name: z.string().nullish(),
+  verified_held_key: z.string().optional(),
 });
 
 const rowsSchema = z.tuple([configRowSchema]);
@@ -120,12 +121,18 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         ? parsed.data.sourceSiteId
         : null;
 
-    const answered = (row: ConfigRow) =>
+    const answered = (row: ConfigRow, actor?: GuestActor) =>
       Response.json({
         publishableKey,
         connectedAccountId: row.connected_account_id,
         wayBackHost: row.way_back_host,
         recipientName: shownName(row.recipient_name),
+        ...(actor && row.verified_held_key
+          ? {
+              verifiedHeldKey: row.verified_held_key,
+              actorUserId: actor.user_id,
+            }
+          : {}),
       });
 
     if (isOrganizationNameRequest(request)) {
@@ -194,6 +201,6 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       return noDonorAccount(await step("guest_way"));
     if (answer.error) return unavailable();
     const row = configRowSchema.safeParse(answer.data);
-    return row.success ? answered(row.data) : unavailable();
+    return row.success ? answered(row.data, actor) : unavailable();
   };
 }
