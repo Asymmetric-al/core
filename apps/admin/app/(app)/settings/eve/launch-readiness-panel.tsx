@@ -1,9 +1,9 @@
 "use client";
 
 import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { eveLaunchReadinessAnswerSchema } from "@asym/api/eve/launch-readiness/answer";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import {
   AlertDialog,
@@ -43,16 +43,25 @@ import { EVE_GOVERNANCE_QUERY_KEY } from "./query-keys";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 import type {
-  EveLaunchAdminView,
   EveLaunchManifestDocument,
   EveLaunchPermission,
 } from "@asym/api/eve/launch-readiness";
+import type { EveLaunchReadinessAnswer } from "@asym/api/eve/launch-readiness/answer";
 import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 
-interface LaunchReadinessResponse extends EveLaunchAdminView {
-  governance: EveGovernanceSnapshot | null;
-  requestId: string;
-}
+import {
+  isUnknownOutcome,
+  readRoute,
+  unreadAnswer,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+
+type LaunchReadinessResponse = EveLaunchReadinessAnswer;
 
 const QUERY_KEY = ["admin", "eve", "launch-readiness"] as const;
 const COMPLETE_CANARY_RESULTS = Object.fromEntries(
@@ -62,46 +71,37 @@ const FAILED_CANARY_RESULTS = Object.fromEntries(
   EVE_LAUNCH_CANARY_IDS.map((id) => [id, false]),
 );
 
-async function loadReadiness(
-  fetcher = ownApiFetch,
-): Promise<LaunchReadinessResponse> {
-  const response = await fetcher("/api/admin/eve/launch-readiness", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  const { ok, body } = await readJsonBody<
-    LaunchReadinessResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(
-      body && "error" in body
-        ? body.error
-        : "Could not load Eve launch readiness.",
-    );
-  }
-  return body as LaunchReadinessResponse;
+const READINESS_PATH = "/api/admin/eve/launch-readiness";
+
+function loadReadiness(): Promise<LaunchReadinessResponse> {
+  return readRoute(
+    () =>
+      ownApiFetch(READINESS_PATH, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveLaunchReadinessAnswerSchema,
+    {
+      refused: "Could not load Eve launch readiness.",
+      unread: unreadAnswer("Eve launch readiness"),
+    },
+  );
 }
 
-async function mutateReadiness(
+function mutateReadiness(
   body: Record<string, unknown>,
 ): Promise<LaunchReadinessResponse> {
-  const response = await ownApiFetch("/api/admin/eve/launch-readiness", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const { ok, body: result } = await readJsonBody<
-    LaunchReadinessResponse | { error?: string }
-  >(response);
-  if (!ok) {
-    throw new Error(
-      result && "error" in result
-        ? result.error
-        : "Eve launch operation failed.",
-    );
-  }
-  return result as LaunchReadinessResponse;
+  return writeRoute(
+    () =>
+      ownApiFetch(READINESS_PATH, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    eveLaunchReadinessAnswerSchema,
+    { refused: "Eve launch operation failed." },
+  );
 }
 
 function launchStatusVariant(status: string) {
@@ -124,10 +124,12 @@ function LaunchReadinessStatusGrid({
   isLoading,
   manifest,
   runtimeTarget,
+  unconfirmed,
 }: {
   isLoading: boolean;
   manifest: LaunchManifest | undefined;
   runtimeTarget: LaunchReadinessResponse["runtimeTarget"];
+  unconfirmed: boolean;
 }) {
   if (isLoading) {
     return <Skeleton className="h-44" />;
@@ -145,9 +147,17 @@ function LaunchReadinessStatusGrid({
         <p className="text-xs text-muted-foreground">Latest manifest</p>
         <Badge
           className="mt-2"
-          variant={manifest ? launchStatusVariant(manifest.status) : "outline"}
+          variant={
+            manifest && !unconfirmed
+              ? launchStatusVariant(manifest.status)
+              : "outline"
+          }
         >
-          {manifest ? formatLaunchStatus(manifest.status) : "None"}
+          {unconfirmed
+            ? NOT_CONFIRMED
+            : manifest
+              ? formatLaunchStatus(manifest.status)
+              : "None"}
         </Badge>
       </div>
     </div>
@@ -391,6 +401,7 @@ function LaunchReleaseControlsSection({
   manifest,
   onMutate,
   runtimeTarget,
+  unconfirmed,
 }: {
   canActivate: boolean;
   explanation: string;
@@ -399,6 +410,7 @@ function LaunchReleaseControlsSection({
   manifest: LaunchManifest | undefined;
   onMutate: (body: Record<string, unknown>) => void;
   runtimeTarget: LaunchReadinessResponse["runtimeTarget"];
+  unconfirmed: boolean;
 }) {
   const activateUnavailable =
     isPending ||
@@ -427,6 +439,12 @@ function LaunchReleaseControlsSection({
         Activation needs approved evidence that matches this deployment.
         Emergency off stops Eve at once.
       </p>
+      {unconfirmed ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Whether Eve’s release is on is not confirmed until what is stored has
+          been read.
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         <AlertDialog>
           <AlertDialogTrigger
@@ -469,7 +487,7 @@ function LaunchReleaseControlsSection({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        {governance?.releaseEnabled ? (
+        {governance?.releaseEnabled && !unconfirmed ? (
           <Button
             size="sm"
             variant="outline"
@@ -503,7 +521,7 @@ function LaunchReleaseControlsSection({
         >
           Emergency off
         </Button>
-        {governance?.emergencyOff ? (
+        {governance?.emergencyOff && !unconfirmed ? (
           <Button
             size="sm"
             variant="outline"
@@ -600,10 +618,11 @@ export function EveLaunchReadinessPanel() {
   const manifestRef = useRef<HTMLTextAreaElement>(null);
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => loadReadiness(backgroundApiFetch),
+    queryFn: loadReadiness,
     refetchInterval: 15_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: mutateReadiness,
     async onSuccess(data) {
@@ -615,7 +634,17 @@ export function EveLaunchReadinessPanel() {
         queryKey: EVE_GOVERNANCE_QUERY_KEY,
       });
     },
+    onError(error) {
+      reread.afterWriteError(error);
+      if (isUnknownOutcome(error)) {
+        void queryClient.invalidateQueries({
+          queryKey: EVE_GOVERNANCE_QUERY_KEY,
+        });
+      }
+    },
   });
+  const busy = mutation.isPending || reread.unavailable;
+  const refused = reread.settledError(mutation.error);
   const governance = query.data?.governance;
   const manifest = query.data?.manifests[0];
   const launch = query.data?.latestLaunch;
@@ -627,7 +656,7 @@ export function EveLaunchReadinessPanel() {
   };
 
   const submitManifest = () => {
-    if (mutation.isPending) return;
+    if (busy) return;
     if (manifestJson.trim().length === 0) {
       rejectManifest("Paste the signed-off launch evidence.");
       return;
@@ -675,10 +704,16 @@ export function EveLaunchReadinessPanel() {
             Updating launch readiness…
           </p>
         ) : null}
-        {query.isError || mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title="Launch change not confirmed"
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {query.error || refused ? (
           <Alert variant="destructive">
             <AlertDescription>
-              {query.error?.message ?? mutation.error?.message}
+              {query.error?.message ?? refused?.message}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -686,11 +721,12 @@ export function EveLaunchReadinessPanel() {
           isLoading={query.isLoading}
           manifest={manifest}
           runtimeTarget={query.data?.runtimeTarget}
+          unconfirmed={reread.unavailable}
         />
 
         <LaunchManifestImportSection
           error={manifestError}
-          isPending={mutation.isPending}
+          isPending={busy}
           manifestJson={manifestJson}
           manifestRef={manifestRef}
           onManifestJsonChange={(value) => {
@@ -706,7 +742,7 @@ export function EveLaunchReadinessPanel() {
           <LaunchIndependentReviewSection
             canReview={Boolean(query.data?.canReview)}
             explanation={explanation}
-            isPending={mutation.isPending}
+            isPending={busy}
             manifest={manifest}
             onReview={({ decision, reviewerRole }) =>
               mutation.mutate({
@@ -722,7 +758,7 @@ export function EveLaunchReadinessPanel() {
 
         <LaunchPermissionsSection
           explanation={explanation}
-          isPending={mutation.isPending}
+          isPending={busy}
           profileId={profileId}
           onProfileIdChange={setProfileId}
           onSetPermission={setPermission}
@@ -732,17 +768,18 @@ export function EveLaunchReadinessPanel() {
           governance={governance}
           canActivate={Boolean(query.data?.canActivate)}
           explanation={explanation}
-          isPending={mutation.isPending}
+          isPending={busy}
           manifest={manifest}
           onMutate={(body) => mutation.mutate(body)}
           runtimeTarget={query.data?.runtimeTarget}
+          unconfirmed={reread.unavailable}
         />
 
-        {launch?.status === "active" ? (
+        {launch?.status === "active" && !reread.unavailable ? (
           <LaunchCanarySection
             explanation={explanation}
             formatDateTime={formatDateTime}
-            isPending={mutation.isPending}
+            isPending={busy}
             launch={launch}
             onMutate={(body) => mutation.mutate(body)}
           />

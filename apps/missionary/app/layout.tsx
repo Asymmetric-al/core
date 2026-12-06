@@ -14,6 +14,7 @@ import { MotionProvider } from "@asym/lib/motion-provider";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
+import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { fontVariables } from "@asym/ui/fonts";
 import { SessionRetainedDraftProvider } from "@asym/ui/hooks";
 import { ThemeProvider } from "@asym/ui/lib/theme-provider";
@@ -92,6 +93,7 @@ async function MissionaryWorkspace({
   // fixes (AL-2675; council round 1, A13).
   return (
     <TenantDocument scope={scope}>
+      <StaffIdleLimitFromRequest appName="Missionary Dashboard" />
       <MissionaryWorkspaceChrome>{children}</MissionaryWorkspaceChrome>
     </TenantDocument>
   );

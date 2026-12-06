@@ -75,6 +75,13 @@ assigned by the program's gap check (issue #2711).
   out of every `develop` required check and gate job (production's `e2e-gate`
   still needs it), and its dead `continue-on-error` expression is removed so a
   failure shows as a red check.
+- **The staff idle limit spec on develop pull requests (AL-2671).** The same
+  job builds Mission Control against the Supabase stub and runs the staff idle
+  limit spec. The decision step writes a second output for it, from Mission
+  Control, every app's proxy and the shared inputs, so a pull request that
+  changes only a Mission Control screen runs the spec without the donor build
+  and guards, and one that changes only a donor screen runs the guards without
+  the spec.
 - **A running dev server keeps its lock.** The Playwright dev-server launcher
   and the CI build script stop deleting `.next/dev/lock`. At the installed
   Next.js version the lock is released by the operating system when its
@@ -109,7 +116,9 @@ assigned by the program's gap check (issue #2711).
 
 - `development-build-policy`: adds one exception to routine conditional
   compilation, one donor production build for the `instant()` guards in a
-  non-required job on develop pull requests. The capability is introduced by
+  non-required job on develop pull requests, and AL-2671 adds a second in the
+  same job, one Mission Control production build for the staff idle limit
+  spec, each on its own change-set decision. The capability is introduced by
   the active change `reduce-development-builds` and is not yet in
   `openspec/specs`, so the delta is an ADDED requirement that names the
   scenario it qualifies (see `design.md`). It explicitly supersedes one

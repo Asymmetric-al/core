@@ -115,6 +115,16 @@ test("signed in, no page script can read the session: the cookie is HttpOnly, Sa
       expect(cookie.domain.startsWith("."), cookie.name).toBe(false);
       expect(cookie.secure, cookie.name).toBe(false);
     }
+    const here = new URL(baseURL);
+    const otherHost = new URL(baseURL);
+    otherHost.hostname =
+      here.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    const sentTo = async (origin: string) =>
+      (await page.context().cookies(origin))
+        .map((cookie) => cookie.name)
+        .filter((name) => SESSION.test(name) || name === "asym-session");
+    expect((await sentTo(here.origin)).length).toBeGreaterThan(0);
+    expect(await sentTo(otherHost.origin)).toEqual([]);
     const signal = jar.find((cookie) => cookie.name === "asym-session");
     expect(signal?.httpOnly).toBe(false);
     expect(signal?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -330,7 +340,7 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
   }
 });
 
-test("a background Eve poll expires an unattended staff session", async ({
+test("an Eve poll expires an unattended staff session", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -358,18 +368,15 @@ test("a background Eve poll expires an unattended staff session", async ({
     );
     await signIn(page, email);
     await expect(page).toHaveURL(new URL(TENANT_HOME, baseURL).href);
-    const marked = page.waitForRequest(
-      (req) =>
-        new URL(req.url()).pathname.endsWith("/api/admin/eve/governance") &&
-        req.headers()["x-asym-background"] === "1",
+    const polled = page.waitForRequest((req) =>
+      new URL(req.url()).pathname.endsWith("/api/admin/eve/governance"),
     );
     await page.goto(TENANT_HOME + "/settings/eve");
-    await marked;
+    await polled;
     await page.waitForLoadState("networkidle");
     const expired = page.waitForResponse(
       (res) =>
         new URL(res.url()).pathname.includes("/api/admin/eve/") &&
-        res.request().headers()["x-asym-background"] === "1" &&
         res.status() === 401,
     );
     await withOwner(env, async (db) => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   BROWSER_INSTALL,
@@ -178,6 +178,32 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
 const mailJobs = ["local-supabase-auth-mail-a", "local-supabase-auth-mail-b"];
 const jobs = loadWorkflowJobs(".github/workflows/local-supabase.yml");
 const mailStep = "Run the auth email round trips";
+
+it("runs the seeded CMS journey once on the existing three app servers", async () => {
+  const spec = "tests/e2e/cms-local-happy-path.spec.ts";
+  const owners = mailJobs.flatMap((id) =>
+    jobs[id]!.steps!.filter((step) => step.run?.split(/\s+/).includes(spec)),
+  );
+  expect(owners).toHaveLength(1);
+  expect(owners[0]?.env?.CMS_LOCAL_STRICT).toBe("1");
+  vi.stubEnv("CMS_LOCAL_STRICT", "1");
+  try {
+    vi.resetModules();
+    const { default: config } =
+      await import("../../../playwright.auth-mail.config");
+    const pattern = "**/cms-local-happy-path.spec.ts";
+    expect(config.testMatch).toContain(pattern);
+    expect(
+      config.projects
+        ?.filter((project) => ![project.testIgnore].flat().includes(pattern))
+        .map((project) => project.name),
+    ).toEqual(["auth-mail-admin"]);
+    expect(config.webServer).toHaveLength(3);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  }
+});
 
 it("assigns every configured mail spec once to two independent jobs", () => {
   expect(steps.some((s) => s.name === mailStep)).toBe(false);

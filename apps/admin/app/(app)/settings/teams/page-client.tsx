@@ -1,7 +1,12 @@
 "use client";
 
 import {
-  readCreatedMembershipInvitation,
+  invitationRevokeAnswerSchema,
+  memberRoleChangeAnswerSchema,
+  membershipRevokeAnswerSchema,
+} from "@asym/api/admin/members/command-answers";
+import {
+  readableCreatedMembershipInvitationSchema,
   type InvitationAnswerReason,
 } from "@asym/api/admin/members/invitation-answer";
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
@@ -73,6 +78,7 @@ import {
   loadPendingInvitations,
   loadStaffAccounts,
   memberRowKey,
+  readRouteRefusal,
   routeErrorText,
   staffName,
   staffRoleLabel,
@@ -87,6 +93,49 @@ import {
   notMailedSentence,
   notMailedTitle,
 } from "@/features/mission-control/invitation-not-mailed";
+import {
+  isUnknownOutcome,
+  RefusedWrite,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type UnconfirmedWrite,
+} from "@/features/mission-control/use-reread-after-unknown";
+
+const MEMBERS_QUERY_KEY = ["admin", "members-directory"] as const;
+const INVITATIONS_QUERY_KEY = ["admin", "member-invitations"] as const;
+
+interface AfterUnknownWrite {
+  held: UnconfirmedWrite | undefined;
+  readFailed: boolean;
+  onReadAgain: () => void;
+  onUnknown: (error: Error, thing?: string) => void;
+}
+
+function ReadAfterWriteFailed({
+  readFailed,
+  onReadAgain,
+}: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
+  if (!readFailed) return null;
+  return (
+    <>
+      <p>{READ_FAILED_TOO}</p>
+      <Button type="button" variant="outline" size="sm" onClick={onReadAgain}>
+        Read again
+      </Button>
+    </>
+  );
+}
+
+function writeFailure(caught: unknown, fallback: string): Error {
+  return caught instanceof Error ? caught : new Error(fallback);
+}
 
 function isStaffSubrole(
   value: string | null | undefined,
@@ -121,7 +170,7 @@ type CreatedInviteBanner = {
 };
 
 const ANSWER_UNREAD =
-  "The invitation may have been created, but its answer couldn’t be read. Reload this page and check Pending invitations before you invite again.";
+  "The invitation may have been created, but its answer couldn’t be read. Pending invitations are being read again: check them before you invite again.";
 
 export default function TeamsPage() {
   const mc = useMC();
@@ -150,19 +199,38 @@ function MembersDirectory({
   const queryClient = useQueryClient();
 
   const people = useQuery({
-    queryKey: ["admin", "members-directory"],
+    queryKey: MEMBERS_QUERY_KEY,
     queryFn: ({ signal }) => loadStaffAccounts(signal),
     staleTime: 60_000,
     retry: false,
   });
 
   const invitations = useQuery({
-    queryKey: ["admin", "member-invitations"],
+    queryKey: INVITATIONS_QUERY_KEY,
     enabled: canManage,
     queryFn: ({ signal }) => loadPendingInvitations(signal),
     staleTime: 30_000,
     retry: false,
   });
+  const peopleReread = useRereadAfterUnknown(MEMBERS_QUERY_KEY, people);
+  const invitationsReread = useRereadAfterUnknown(
+    INVITATIONS_QUERY_KEY,
+    invitations,
+  );
+  const afterMembersWrite: AfterUnknownWrite = {
+    held: peopleReread.write,
+    readFailed: peopleReread.readFailed,
+    onReadAgain: peopleReread.readAgain,
+    onUnknown: peopleReread.afterWriteError,
+  };
+  const afterInvitationsWrite: AfterUnknownWrite = {
+    held: invitationsReread.write,
+    readFailed: invitationsReread.readFailed,
+    onReadAgain: invitationsReread.readAgain,
+    onUnknown: invitationsReread.afterWriteError,
+  };
+  const memberHolds = peopleReread.holds;
+  const membersHeld = peopleReread.unavailable;
 
   const [search, setSearch] = useState("");
   const [sorting, setSorting] = useState<SortingState>([
@@ -174,10 +242,16 @@ function MembersDirectory({
   });
 
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [roleTarget, setRoleTarget] = useState<StaffAccount | null>(null);
+  const [roleTargetKey, setRoleTargetKey] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<StaffAccount | null>(null);
   const [revokeInviteTarget, setRevokeInviteTarget] =
     useState<PendingInvitation | null>(null);
+  const roleTarget =
+    (people.data ?? []).find(
+      (account) => memberRowKey(account) === roleTargetKey,
+    ) ?? null;
+  const memberDialogOpen = roleTarget !== null || revokeTarget !== null;
+  const invitationDialogOpen = inviteOpen || revokeInviteTarget !== null;
 
   const headingId = useId();
   const invitationsHeadingId = useId();
@@ -202,13 +276,9 @@ function MembersDirectory({
   );
 
   const refreshAll = async () => {
-    await queryClient.invalidateQueries({
-      queryKey: ["admin", "members-directory"],
-    });
+    await queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
     if (canManage) {
-      await queryClient.invalidateQueries({
-        queryKey: ["admin", "member-invitations"],
-      });
+      await queryClient.invalidateQueries({ queryKey: INVITATIONS_QUERY_KEY });
     }
   };
 
@@ -249,6 +319,8 @@ function MembersDirectory({
           const account = row.original;
           const isAdmin =
             Boolean(account.is_tenant_admin) || account.role === "admin";
+          if (Object.hasOwn(memberHolds, account.membership_id ?? ""))
+            return <Badge variant="outline">{NOT_CONFIRMED}</Badge>;
           return (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>{staffRoleLabel(account)}</span>
@@ -290,7 +362,8 @@ function MembersDirectory({
                   variant="outline"
                   size="sm"
                   aria-label={`Change role for ${name}`}
-                  onClick={() => setRoleTarget(account)}
+                  disabled={membersHeld}
+                  onClick={() => setRoleTargetKey(memberRowKey(account))}
                 >
                   Change role
                 </Button>
@@ -300,7 +373,8 @@ function MembersDirectory({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setRoleTarget(account)}
+                  disabled={membersHeld}
+                  onClick={() => setRoleTargetKey(memberRowKey(account))}
                 >
                   Give up admin
                 </Button>
@@ -311,6 +385,7 @@ function MembersDirectory({
                   variant="outline"
                   size="sm"
                   aria-label={`Revoke ${name}`}
+                  disabled={membersHeld}
                   onClick={() => setRevokeTarget(account)}
                 >
                   Revoke
@@ -322,7 +397,7 @@ function MembersDirectory({
         meta: { headerTitle: "Actions" },
       },
     ];
-  }, [canManage, isCurrentRow, isOwnRow]);
+  }, [canManage, isCurrentRow, isOwnRow, memberHolds, membersHeld]);
 
   const rows = (people.data ?? []).filter((account) =>
     `${staffName(account)} ${account.email ?? ""} ${staffRoleLabel(account)} ${account.staff_role ? staffSubroleLabel(account.staff_role) : ""}`
@@ -368,6 +443,14 @@ function MembersDirectory({
               ? "Active staff and missionary memberships in this organization."
               : "Active staff and missionary memberships in this organization. Only administrators can invite members or change roles."}
           </p>
+          {memberDialogOpen ? null : (
+            <UnconfirmedWriteAlert
+              title="Member change not confirmed"
+              write={peopleReread.write}
+              readFailed={peopleReread.readFailed}
+              onReadAgain={people.isError ? undefined : peopleReread.readAgain}
+            />
+          )}
           {people.isError ? (
             <Alert variant="destructive">
               <AlertTitle>Could not load members</AlertTitle>
@@ -379,7 +462,7 @@ function MembersDirectory({
                   variant="outline"
                   size="sm"
                   disabled={people.isFetching}
-                  onClick={() => void people.refetch()}
+                  onClick={peopleReread.readAgain}
                 >
                   Retry
                 </Button>
@@ -438,10 +521,16 @@ function MembersDirectory({
                         {original.email || "No email on file"}
                       </ItemDescription>
                       <ItemDescription>
-                        {staffRoleLabel(original)}
-                        {isAdmin && original.staff_role
-                          ? ` · ${staffSubroleLabel(original.staff_role)}`
-                          : ""}
+                        {Object.hasOwn(
+                          memberHolds,
+                          original.membership_id ?? "",
+                        )
+                          ? NOT_CONFIRMED
+                          : `${staffRoleLabel(original)}${
+                              isAdmin && original.staff_role
+                                ? ` · ${staffSubroleLabel(original.staff_role)}`
+                                : ""
+                            }`}
                       </ItemDescription>
                     </ItemContent>
                     {canManage ? (
@@ -451,7 +540,10 @@ function MembersDirectory({
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => setRoleTarget(original)}
+                            disabled={membersHeld}
+                            onClick={() =>
+                              setRoleTargetKey(memberRowKey(original))
+                            }
                           >
                             Change role
                           </Button>
@@ -461,7 +553,10 @@ function MembersDirectory({
                             type="button"
                             variant="outline"
                             size="sm"
-                            onClick={() => setRoleTarget(original)}
+                            disabled={membersHeld}
+                            onClick={() =>
+                              setRoleTargetKey(memberRowKey(original))
+                            }
                           >
                             Give up admin
                           </Button>
@@ -471,6 +566,7 @@ function MembersDirectory({
                             type="button"
                             variant="outline"
                             size="sm"
+                            disabled={membersHeld}
                             onClick={() => setRevokeTarget(original)}
                           >
                             Revoke
@@ -507,6 +603,16 @@ function MembersDirectory({
             <h2 id={invitationsHeadingId} className="text-lg font-semibold">
               Pending invitations
             </h2>
+            {invitationDialogOpen ? null : (
+              <UnconfirmedWriteAlert
+                title="Invitation not confirmed"
+                write={invitationsReread.write}
+                readFailed={invitationsReread.readFailed}
+                onReadAgain={
+                  invitations.isError ? undefined : invitationsReread.readAgain
+                }
+              />
+            )}
             {invitations.isError ? (
               <Alert variant="destructive">
                 <AlertTitle>Could not load invitations</AlertTitle>
@@ -514,7 +620,7 @@ function MembersDirectory({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => void invitations.refetch()}
+                    onClick={invitationsReread.readAgain}
                   >
                     Retry
                   </Button>
@@ -546,6 +652,7 @@ function MembersDirectory({
                           variant="outline"
                           size="sm"
                           aria-label={`Revoke invitation for ${invitation.email}`}
+                          disabled={invitationsReread.unavailable}
                           onClick={() => setRevokeInviteTarget(invitation)}
                         >
                           Revoke invitation
@@ -578,22 +685,26 @@ function MembersDirectory({
             open={inviteOpen}
             onOpenChange={setInviteOpen}
             onInvited={() => void refreshAll()}
+            {...afterInvitationsWrite}
           />
           <ChangeRoleDialog
             target={roleTarget}
             isSelf={roleTarget ? isOwnRow(roleTarget) : false}
-            onClose={() => setRoleTarget(null)}
+            onClose={() => setRoleTargetKey(null)}
             onChanged={() => void refreshAll()}
+            {...afterMembersWrite}
           />
           <RevokeMembershipDialog
             target={revokeTarget}
             onClose={() => setRevokeTarget(null)}
             onRevoked={() => void refreshAll()}
+            {...afterMembersWrite}
           />
           <RevokeInvitationDialog
             target={revokeInviteTarget}
             onClose={() => setRevokeInviteTarget(null)}
             onRevoked={() => void refreshAll()}
+            {...afterInvitationsWrite}
           />
         </>
       ) : null}
@@ -605,11 +716,15 @@ function InviteMemberDialog({
   open,
   onOpenChange,
   onInvited,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onInvited: () => void;
-}) {
+} & AfterUnknownWrite) {
   const emailId = useId();
   const roleId = useId();
   const subroleId = useId();
@@ -672,33 +787,28 @@ function InviteMemberDialog({
     setError(null);
     setSubmitting(true);
     try {
-      const response = await ownApiFetch("/api/admin/members/invitations", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          email,
-          role,
-          staffRole: role === "staff" ? staffRole : null,
-          isTenantAdmin: role === "staff" ? isTenantAdmin : false,
-          reason,
-        }),
-      });
+      const answer = await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/members/invitations", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              email,
+              role,
+              staffRole: role === "staff" ? staffRole : null,
+              isTenantAdmin: role === "staff" ? isTenantAdmin : false,
+              reason,
+            }),
+          }),
+        readableCreatedMembershipInvitationSchema,
+        { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
+        routeErrorText,
+      );
       if (requestIdRef.current !== requestId) return;
-      const payload: unknown = await response.json().catch(() => null);
-      if (requestIdRef.current !== requestId) return;
-      if (!response.ok) {
-        setError(routeErrorText(payload) ?? "Could not create invitation.");
-        return;
-      }
-      const answer = readCreatedMembershipInvitation(payload);
-      if (!answer) {
-        setError(ANSWER_UNREAD);
-        return;
-      }
       setCreated({
         email: email.trim(),
         role: answer.invitation.role,
@@ -709,10 +819,10 @@ function InviteMemberDialog({
         expiresAt: answer.invitation.expires_at,
       });
       onInvited();
-    } catch {
-      if (requestIdRef.current === requestId) {
-        setError("Could not reach the server. Try again.");
-      }
+    } catch (caught) {
+      const error = writeFailure(caught, "Could not create invitation.");
+      if (isUnknownOutcome(error)) onUnknown(error);
+      else if (requestIdRef.current === requestId) setError(error.message);
     } finally {
       if (requestIdRef.current === requestId) {
         setSubmitting(false);
@@ -768,9 +878,17 @@ function InviteMemberDialog({
             onSubmit={(event) => void handleSubmit(event)}
             className="flex flex-col gap-4"
           >
-            {error ? (
+            {error || held ? (
               <Alert variant="destructive" role="alert">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>
+                  <p>{error ?? held?.message}</p>
+                  {error ? null : (
+                    <ReadAfterWriteFailed
+                      readFailed={readFailed}
+                      onReadAgain={onReadAgain}
+                    />
+                  )}
+                </AlertDescription>
               </Alert>
             ) : null}
 
@@ -862,7 +980,7 @@ function InviteMemberDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting}>
+              <Button type="submit" disabled={submitting || Boolean(held)}>
                 {submitting ? "Creating…" : "Create invitation"}
               </Button>
             </DialogFooter>
@@ -878,12 +996,16 @@ function ChangeRoleDialog({
   isSelf,
   onClose,
   onChanged,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
 }: {
   target: StaffAccount | null;
   isSelf: boolean;
   onClose: () => void;
   onChanged: () => void;
-}) {
+} & AfterUnknownWrite) {
   const subroleId = useId();
   const adminId = useId();
   const reasonId = useId();
@@ -905,7 +1027,9 @@ function ChangeRoleDialog({
   const [staleConflict, setStaleConflict] = useState(false);
   const [lastTargetKey, setLastTargetKey] = useState<string | null>(null);
 
-  const currentKey = target ? memberRowKey(target) : null;
+  const currentKey = target
+    ? `${memberRowKey(target)}@${target.updated_at ?? ""}`
+    : null;
   if (currentKey !== lastTargetKey) {
     setLastTargetKey(currentKey);
     setStaffRole(initialSubrole);
@@ -925,38 +1049,44 @@ function ChangeRoleDialog({
     setStaleConflict(false);
     setSubmitting(true);
     try {
-      const response = await ownApiFetch("/api/admin/members/role", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          membershipId: target.membership_id,
-          role: "staff",
-          staffRole: isSelf ? initialSubrole : staffRole,
-          isTenantAdmin: isSelf ? false : isTenantAdmin,
-          reason,
-          expectedUpdatedAt: target.updated_at,
-        }),
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        if (
-          response.status === 409 &&
-          (payload as { code?: unknown } | null)?.code ===
-            "CONCURRENT_MODIFICATION"
-        ) {
-          setStaleConflict(true);
-        }
-        setError(routeErrorText(payload) ?? "Could not update member role.");
-        return;
-      }
+      await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/members/role", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              membershipId: target.membership_id,
+              role: "staff",
+              staffRole: isSelf ? initialSubrole : staffRole,
+              isTenantAdmin: isSelf ? false : isTenantAdmin,
+              reason,
+              expectedUpdatedAt: target.updated_at,
+            }),
+          }),
+        memberRoleChangeAnswerSchema,
+        { refused: "Could not update member role." },
+        routeErrorText,
+      );
       onChanged();
       onClose();
-    } catch {
-      setError("Could not reach the server. Try again.");
+    } catch (caught) {
+      const error = writeFailure(caught, "Could not update member role.");
+      if (isUnknownOutcome(error)) {
+        onUnknown(error, target.membership_id);
+        return;
+      }
+      if (
+        error instanceof RefusedWrite &&
+        error.status === 409 &&
+        readRouteRefusal(error.payload).code === "CONCURRENT_MODIFICATION"
+      ) {
+        setStaleConflict(true);
+      }
+      setError(error.message);
     } finally {
       setSubmitting(false);
     }
@@ -982,10 +1112,16 @@ function ChangeRoleDialog({
           onSubmit={(event) => void handleSubmit(event)}
           className="flex flex-col gap-4"
         >
-          {error ? (
+          {error || held ? (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
-                <p>{error}</p>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
                 {staleConflict ? (
                   <Button
                     type="button"
@@ -1054,7 +1190,7 @@ function ChangeRoleDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || Boolean(held)}>
               {submitting
                 ? "Saving…"
                 : isSelf
@@ -1072,11 +1208,15 @@ function RevokeMembershipDialog({
   target,
   onClose,
   onRevoked,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
 }: {
   target: StaffAccount | null;
   onClose: () => void;
   onRevoked: () => void;
-}) {
+} & AfterUnknownWrite) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1096,27 +1236,30 @@ function RevokeMembershipDialog({
     setError(null);
     setSubmitting(true);
     try {
-      const response = await ownApiFetch("/api/admin/members/revoke", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({
-          membershipId: target.membership_id,
-          reason,
-        }),
-      });
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setError(routeErrorText(payload) ?? "Could not revoke membership.");
-        return;
-      }
+      await writeRoute(
+        () =>
+          ownApiFetch("/api/admin/members/revoke", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              membershipId: target.membership_id,
+              reason,
+            }),
+          }),
+        membershipRevokeAnswerSchema,
+        { refused: "Could not revoke membership." },
+        routeErrorText,
+      );
       onRevoked();
       onClose();
-    } catch {
-      setError("Could not reach the server. Try again.");
+    } catch (caught) {
+      const error = writeFailure(caught, "Could not revoke membership.");
+      if (isUnknownOutcome(error)) onUnknown(error, target.membership_id);
+      else setError(error.message);
     } finally {
       setSubmitting(false);
     }
@@ -1138,9 +1281,17 @@ function RevokeMembershipDialog({
           onSubmit={(event) => void handleSubmit(event)}
           className="flex flex-col gap-4"
         >
-          {error ? (
+          {error || held ? (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+              </AlertDescription>
             </Alert>
           ) : null}
           <div className="flex flex-col gap-1.5">
@@ -1157,7 +1308,11 @@ function RevokeMembershipDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={submitting}>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={submitting || Boolean(held)}
+            >
               {submitting ? "Revoking…" : "Revoke membership"}
             </Button>
           </DialogFooter>
@@ -1171,11 +1326,15 @@ function RevokeInvitationDialog({
   target,
   onClose,
   onRevoked,
+  held,
+  readFailed,
+  onReadAgain,
+  onUnknown,
 }: {
   target: PendingInvitation | null;
   onClose: () => void;
   onRevoked: () => void;
-}) {
+} & AfterUnknownWrite) {
   const reasonId = useId();
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -1195,27 +1354,27 @@ function RevokeInvitationDialog({
     setError(null);
     setSubmitting(true);
     try {
-      const response = await ownApiFetch(
-        `/api/admin/members/invitations/${target.id}/revoke`,
-        {
-          method: "POST",
-          credentials: "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({ reason }),
-        },
+      await writeRoute(
+        () =>
+          ownApiFetch(`/api/admin/members/invitations/${target.id}/revoke`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({ reason }),
+          }),
+        invitationRevokeAnswerSchema,
+        { refused: "Could not revoke invitation." },
+        routeErrorText,
       );
-      const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setError(routeErrorText(payload) ?? "Could not revoke invitation.");
-        return;
-      }
       onRevoked();
       onClose();
-    } catch {
-      setError("Could not reach the server. Try again.");
+    } catch (caught) {
+      const error = writeFailure(caught, "Could not revoke invitation.");
+      if (isUnknownOutcome(error)) onUnknown(error);
+      else setError(error.message);
     } finally {
       setSubmitting(false);
     }
@@ -1235,9 +1394,17 @@ function RevokeInvitationDialog({
           onSubmit={(event) => void handleSubmit(event)}
           className="flex flex-col gap-4"
         >
-          {error ? (
+          {error || held ? (
             <Alert variant="destructive" role="alert">
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>
+                <p>{error ?? held?.message}</p>
+                {error ? null : (
+                  <ReadAfterWriteFailed
+                    readFailed={readFailed}
+                    onReadAgain={onReadAgain}
+                  />
+                )}
+              </AlertDescription>
             </Alert>
           ) : null}
           <div className="flex flex-col gap-1.5">
@@ -1254,7 +1421,11 @@ function RevokeInvitationDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={submitting}>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={submitting || Boolean(held)}
+            >
               {submitting ? "Revoking…" : "Revoke invitation"}
             </Button>
           </DialogFooter>
