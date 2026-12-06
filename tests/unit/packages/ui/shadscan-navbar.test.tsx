@@ -255,3 +255,25 @@ it("reads no URL on the server and marks the current page once hydrated", async 
   expect(link).toBe(serverLink);
   expect(link.getAttribute("aria-current")).toBe("page");
 });
+
+it("gives a 12-link mobile menu a vertically scrollable container so all links stay reachable on short screens", async () => {
+  const navLinks = Array.from({ length: 12 }, (_, index) => ({
+    label: `Page ${index + 1}`,
+    href: `/page-${index + 1}`,
+  }));
+  render(
+    <NavbarClient
+      navLinks={navLinks}
+      homeHref="/"
+      siteName="Harbor Light Mission"
+      shortName="HL"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  const dialog = await screen.findByRole("dialog", { name: "Main navigation" });
+  expect(within(dialog).getAllByRole("link")).toHaveLength(12);
+  const lastLink = within(dialog).getByRole("link", { name: "Page 12" });
+  const scrollRegion = lastLink.closest(".overflow-y-auto");
+  expect(scrollRegion).not.toBeNull();
+  expect(scrollRegion?.className).toContain("min-h-0");
+});

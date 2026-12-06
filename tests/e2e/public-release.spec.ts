@@ -256,13 +256,17 @@ test("a path the proxy skips, sent with a forged live release ID after that rele
   expect(warm.status).toBe(200);
   expect(warm.body).toContain(WORDS.aboutSummary);
   const before = await databaseReads(db);
+  const beforeSite = await siteReads();
   for (const path of ["/maplibre/about-us", "/og-image.png"]) {
     const forged = await rawGet(world.host, path, {
       "x-asym-release-id": world.releases.about,
     });
     expect(forged.body, path).not.toContain(WORDS.aboutSummary);
+    expect(forged.body, path).not.toContain(SITE_NAME);
+    expect(forged.body, path).not.toContain(MENU_LABEL);
   }
   expect(await databaseReads(db)).toEqual(before);
+  expect(await siteReads()).toBe(beforeSite);
 });
 
 test("a root file name no file holds runs the proxy as any page path does: sent with a forged live release ID, it answers 404 with the Site's own not-found page, not the page it forged, and reads no body (the Site's not-found page replaced the empty body, AL-2680 4e part 2b)", async () => {
@@ -326,11 +330,20 @@ test("the header and footer name the served Site and its menu leads to its pages
   expect(raw.body).toContain(
     `<link rel="canonical" href="${ownAddress("/about-us")}"/>`,
   );
-  for (const path of ["/privacy", "/terms", "/cookies"]) {
+  for (const [path, expectedTitle] of [
+    ["/privacy", "Privacy Policy"],
+    ["/terms", "Terms of Service"],
+    ["/cookies", "Cookie Policy"],
+  ] as const) {
     const legal = await rawGet(world.host, path);
     expect(legal.status, path).toBe(200);
     expect(legal.body, path).not.toContain('rel="canonical"');
     expect(legal.body, path).not.toContain('property="og:url"');
+    expect(legal.body, path).toContain(`<title>${expectedTitle}</title>`);
+    expect(legal.body, path).not.toMatch(/<title>[^<]*give ?hope/i);
+    expect(legal.body, path).not.toMatch(
+      /property="og:site_name"[^>]*give ?hope/i,
+    );
   }
   const response = await page.goto(at("/about-us"));
   expect(response?.status()).toBe(200);
@@ -397,10 +410,21 @@ test("an inactive Site answers the empty 404 everywhere on the next request, its
   expect((await rawGet(world.host, "/about-us")).status).toBe(200);
   await setSite("inactive");
   try {
-    for (const path of ["/about-us", "/never-published", "/home", "/privacy"]) {
+    for (const path of [
+      "/about-us",
+      "/never-published",
+      "/home",
+      "/home/",
+      "/help/site-not-found",
+      "/help/site-not-found/",
+      "/privacy",
+    ]) {
       const next = await rawGet(world.host, path);
       expect(next.status, path).toBe(404);
       expect(next.body, path).toBe("");
+      expect(next.headers["cache-control"], path).toBe("no-store");
+      expect(next.headers["x-robots-tag"], path).toBe("noindex");
+      expect(next.headers.location, path).toBeUndefined();
     }
   } finally {
     await setSite("active");
@@ -441,11 +465,18 @@ test("a path the Site does not hold answers 404 with the Site's own not-found pa
 });
 
 test("on a name no Site holds, a missing path, /home and the Site's not-found route answer the empty 404 and tell nothing", async () => {
-  for (const path of ["/never-published", "/home", "/help/site-not-found"]) {
+  for (const path of [
+    "/never-published",
+    "/home",
+    "/home/",
+    "/help/site-not-found",
+    "/help/site-not-found/",
+  ]) {
     const raw = await rawGet("no-site-here.localhost", path);
     expect(raw.status, path).toBe(404);
     expect(raw.body, path).toBe("");
     expect(raw.headers["cache-control"], path).toBe("no-store");
+    expect(raw.headers["x-robots-tag"], path).toBe("noindex");
     expect(raw.headers.location, path).toBeUndefined();
   }
 });
@@ -453,12 +484,17 @@ test("on a name no Site holds, a missing path, /home and the Site's not-found ro
 test("/home leads to the Site's home page only after admission, and still leads home on Core's name", async ({
   page,
 }) => {
-  const raw = await rawGet(world.host, "/home?from=mail");
-  expect(raw.status).toBe(308);
-  const target = new URL(raw.headers.location ?? "", releaseOrigin(world.host));
-  expect(`${target.host}${target.pathname}${target.search}`).toBe(
-    `${world.host}:${PUBLIC_RELEASE_PORT}/?from=mail`,
-  );
+  for (const path of ["/home?from=mail", "/home/?from=mail"]) {
+    const raw = await rawGet(world.host, path);
+    expect(raw.status, path).toBe(308);
+    const target = new URL(
+      raw.headers.location ?? "",
+      releaseOrigin(world.host),
+    );
+    expect(`${target.host}${target.pathname}${target.search}`, path).toBe(
+      `${world.host}:${PUBLIC_RELEASE_PORT}/?from=mail`,
+    );
+  }
   const core = await rawGet("localhost", "/home");
   expect(core.status).toBe(308);
   expect(
@@ -507,6 +543,113 @@ test("at phone width the menu opens from the keyboard as a dialog of plain links
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
+});
+
+test("at short phone height a 12-link mobile menu scrolls so the last link is reachable", async ({
+  page,
+}) => {
+  const twelveItems = Array.from({ length: 12 }, (_, index) => ({
+    label: `Menu Item ${index + 1}`,
+    href:
+      index === 0 ? "/about-us" : `/worker-${String(index).padStart(2, "0")}`,
+  }));
+  await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      body: { label: "Main", items: twelveItems },
+    },
+  );
+  try {
+    await page.setViewportSize({ width: 390, height: 600 });
+    await page.goto(at("/about-us"));
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const dialog = page.getByRole("dialog", { name: "Main navigation" });
+    await expect(dialog).toBeVisible();
+    const lastLink = dialog.getByRole("link", { name: "Menu Item 12" });
+    await lastLink.scrollIntoViewIfNeeded();
+    await expect(lastLink).toBeVisible();
+    const box = await lastLink.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(600);
+  } finally {
+    await setMenu("live");
+  }
+});
+
+test("clicking a link in an already-open browser drops a restricted worker's menu and a withdrawn home page's Site chrome on that navigation", async ({
+  page,
+}) => {
+  const workerMenuLabel = "Meet Worker Restricted";
+  await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      workers: [world.restrictWorker],
+      body: {
+        label: "Main",
+        items: [
+          { label: MENU_LABEL, href: "/about-us" },
+          { label: workerMenuLabel, href: world.restrictPath },
+        ],
+      },
+    },
+  );
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(at("/"));
+    await expectHome(page);
+    const banner = page.getByRole("banner");
+    const footer = page.getByRole("contentinfo");
+    await expect(banner).toContainText(SITE_NAME);
+    await expect(banner).toContainText(workerMenuLabel);
+    await expect(footer).toContainText(SITE_NAME);
+
+    await restrictWorker(db, world);
+    await banner.getByRole("link", { name: MENU_LABEL }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+    ).toBeVisible();
+    await expect(banner).not.toContainText(workerMenuLabel);
+    await expect(banner).not.toContainText(MENU_LABEL);
+    await expect(banner).toContainText(SITE_NAME);
+
+    await withdrawPath(db, world, "/");
+    await footer.getByRole("link", { name: "Privacy Policy" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Privacy Policy" }),
+    ).toBeVisible();
+    await expect(banner).not.toContainText(SITE_NAME);
+    await expect(footer).not.toContainText(SITE_NAME);
+  } finally {
+    await db.query(
+      "UPDATE public.parties SET security_level = 'standard' WHERE tenant_id = $1 AND id = $2",
+      [world.tenant, world.restrictParty],
+    );
+    await db.query(
+      `UPDATE public.site_release_heads
+          SET status = 'live', release_id = $4, withdrawal_cause = NULL,
+              head_revision = head_revision + 1, updated_at = now()
+        WHERE tenant_id = $1 AND site_id = $2 AND path = $3`,
+      [world.tenant, world.site, "/", world.releases.home],
+    );
+    await db.query(
+      `UPDATE public.site_release_heads
+          SET status = 'live', release_id = $4, withdrawal_cause = NULL,
+              head_revision = head_revision + 1, updated_at = now()
+        WHERE tenant_id = $1 AND site_id = $2 AND path = $3`,
+      [world.tenant, world.site, world.restrictPath, world.releases.restrict],
+    );
+    await setMenu("live");
+  }
 });
 
 test("at desktop width the menu's links keep their places when the fonts arrive", async ({

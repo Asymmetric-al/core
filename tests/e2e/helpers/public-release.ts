@@ -124,6 +124,12 @@ export function aboutBody(mediaId: string) {
         blockType: "rich-text",
         heading: WORDS.richHeading,
         body: richText(
+          {
+            type: "heading",
+            tag: "h1",
+            children: [text("Authored story heading")],
+            version: 1,
+          },
           paragraph(text(WORDS.richParagraph)),
           paragraph(
             text("Read about "),
@@ -234,6 +240,7 @@ export type ReleaseWorld = {
   tenant: string;
   releases: { home: string; about: string; linkOnly: string; restrict: string };
   restrictParty: string;
+  restrictWorker: string;
   restrictPath: string;
   workerPaths: string[];
   assignment: UUID;
@@ -343,6 +350,7 @@ export async function seedReleaseWorld(
     tenant,
     releases: { home, about, linkOnly, restrict },
     restrictParty: restricted.party,
+    restrictWorker: restricted.worker,
     restrictPath,
     workerPaths,
     assignment: ids.assignment,

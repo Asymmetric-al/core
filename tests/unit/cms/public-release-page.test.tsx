@@ -174,7 +174,12 @@ const SITE = {
 };
 
 function liveHeaders(extra: Record<string, string> = {}) {
-  return new Headers({ host: HOST, "x-asym-release-id": R1, ...extra });
+  return new Headers({
+    host: HOST,
+    "x-asym-release-id": R1,
+    "x-asym-pathname": "/about-us",
+    ...extra,
+  });
 }
 
 beforeEach(() => {
@@ -302,6 +307,49 @@ describe("the public page reads its release by host, path and release ID", () =>
     expect(metadata.alternates).toEqual({ canonical: `https://${HOST}/` });
     expect(metadata.openGraph).toMatchObject({ url: `https://${HOST}/` });
   });
+
+  it.each<[string, string]>([
+    ["HarborLight.Org", "https://harborlight.org/about-us"],
+    ["harborlight.org.", "https://harborlight.org/about-us"],
+    ["harborlight.org:443", "https://harborlight.org/about-us"],
+    ["harborlight.org:8443", "https://harborlight.org/about-us"],
+    ["HarborLight.Org.:8443", "https://harborlight.org/about-us"],
+    ["SITE-A.LOCALHOST.:3168", "https://site-a.localhost:3168/about-us"],
+    ["site-a.localhost:443", "https://site-a.localhost/about-us"],
+  ])(
+    "normalizes host %s to canonical production origin %s matching admit_public_request",
+    async (rawHost, expectedUrl) => {
+      state.headers = liveHeaders({ host: rawHost });
+      const page = await loadPage();
+      const metadata = await page.generateMetadata(propsFor(["about-us"]));
+      expect(metadata.alternates).toEqual({ canonical: expectedUrl });
+      expect(metadata.openGraph).toMatchObject({ url: expectedUrl });
+    },
+  );
+
+  it.each<[string, Record<string, string>]>([
+    ["missing x-asym-pathname (proxy skipped)", { host: HOST }],
+    [
+      "proxy-skipped /maplibre/ path",
+      { host: HOST, "x-asym-pathname": "/maplibre/about-us" },
+    ],
+    [
+      "proxy-skipped /og-image.png path",
+      { host: HOST, "x-asym-pathname": "/og-image.png" },
+    ],
+  ])(
+    "gates Site chrome so %s does not call readPublicSite or render Site chrome",
+    async (_label, values) => {
+      state.headers = new Headers(values);
+      const chrome =
+        await import("../../../apps/donor/app/(public)/site-chrome");
+      const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(headerHtml).not.toContain(SITE.name);
+      expect(footerHtml).toBe("");
+    },
+  );
 
   it.each<[string, unknown]>([
     ["a Site whose name cannot be shown", { name: null, menu: [] }],
@@ -503,12 +551,28 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     ).toBe("support-our-ministry");
   });
 
-  it("draws one heading of the first rank, the page's title: the frames and the list draw none of their own", async () => {
+  it("draws one heading of the first rank, the page's title: body h1 nodes are demoted and frames draw none of their own", async () => {
+    state.page = {
+      ...ABOUT,
+      content: {
+        root: {
+          type: "root",
+          children: [
+            {
+              type: "heading",
+              tag: "h1",
+              children: [text("Authored body heading")],
+            },
+          ],
+        },
+      },
+    };
     const page = await loadPage();
     const html = renderToStaticMarkup(
       await page.default(propsFor(["about-us"])),
     );
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
+    expect(html).toContain("<h2>Authored body heading</h2>");
   });
 });
 

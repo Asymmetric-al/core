@@ -642,6 +642,7 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/auth/link/:path*",
     ]);
     expect(donorCfg.redirects).toBeUndefined();
+    expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
     expect(donorCfg.images?.formats).toEqual(["image/avif", "image/webp"]);
     expect(donorCfg.rewrites).toBeUndefined();
   });
@@ -701,6 +702,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     const donorHeaders = await donorCfg.headers?.();
     expect(donorHeaders?.[0]?.source).not.toBe("/(.*)");
     expect(donorHeaders?.[2]?.source).not.toBe("/:all*(js|css)");
+    expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
     expect(await donorCfg.rewrites?.()).toStrictEqual(EXPECTED_DONOR_REWRITES);
   });
 
