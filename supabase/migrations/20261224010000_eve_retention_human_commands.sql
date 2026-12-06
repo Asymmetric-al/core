@@ -9,7 +9,10 @@
 --    20261126200200 with one row added, ('tenant_administration',
 --    'eve.manage'), so the tenant-administrator grant alone holds eve.manage
 --    (packages/auth/capabilities/registry.ts and bundles.ts; the parity suite
---    issue-2675/capability-parity compares the two). Nothing else changes.
+--    issue-2675/capability-parity compares the two). It states PARALLEL SAFE,
+--    the mark 20261220030000 gave the function, because a CREATE OR REPLACE
+--    resets every mark it does not state; its volatility, security and
+--    search path are stated as they stand. Nothing else changes.
 -- 2. private.eve_retention_category(category): a category's retention days
 --    and whether it is metadata only, for the guard; a postgres-owned
 --    definer, so the guard reads one category and not the global table.
@@ -87,8 +90,8 @@
 -- there, so only service_role may execute the four service-key functions,
 -- and public.assert_eve_retention_actor keeps no grant but the one hosted
 -- default privileges give service_role. authz.assignment_capabilities is
--- replaced in place, keeps its grants and takes back its comment. As
--- written:
+-- replaced in place, keeps its grants, takes back its comment and keeps the
+-- PARALLEL SAFE mark of 20261220030000. As written:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.prepare_eve_replay_artifact(uuid, text, text);
@@ -142,6 +145,7 @@
 --     TO service_role;
 --   <20261126200200_wp5_rest_add_partner.sql lines 100-224, verbatim: the
 --     function and its comment>
+--   ALTER FUNCTION authz.assignment_capabilities(uuid) PARALLEL SAFE;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 
@@ -153,6 +157,7 @@ CREATE OR REPLACE FUNCTION authz.assignment_capabilities(p_assignment_id UUID)
 RETURNS TEXT[]
 LANGUAGE sql
 STABLE
+PARALLEL SAFE
 SECURITY INVOKER
 SET search_path = ''
 AS $$

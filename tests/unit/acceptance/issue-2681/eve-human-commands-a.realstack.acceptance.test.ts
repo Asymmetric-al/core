@@ -35,6 +35,9 @@ const MAPPING_BEFORE =
   "supabase/migrations/20261126200200_wp5_rest_add_partner.sql";
 const SHA = "ab".repeat(32);
 const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
+const KEPT_MARK = "PARALLEL SAFE";
+const MARK_BEFORE =
+  "supabase/migrations/20261220030000_n6_assignment_capabilities_parallel_safe.sql";
 
 function mappingText(file: string) {
   const text = readFileSync(file, "utf8");
@@ -52,12 +55,17 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-it("the capability mapping is replaced with one row added and nothing else changed", () => {
+it("the capability mapping is replaced with one row added and its parallel mark stated, and nothing else changed", () => {
   const before = mappingText(MAPPING_BEFORE).split("\n");
   const after = mappingText(MIGRATION).split("\n");
   const added = after.filter((line) => !before.includes(line));
-  expect(added).toEqual([ADDED_ROW]);
-  expect(after.filter((line) => line !== ADDED_ROW)).toEqual(before);
+  expect(added).toEqual([KEPT_MARK, ADDED_ROW]);
+  expect(
+    after.filter((line) => line !== ADDED_ROW && line !== KEPT_MARK),
+  ).toEqual(before);
+  expect(readFileSync(MARK_BEFORE, "utf8")).toContain(
+    `ALTER FUNCTION authz.assignment_capabilities(uuid) ${KEPT_MARK};`,
+  );
 });
 
 describe.skipIf(!ADMIN_URL)(
