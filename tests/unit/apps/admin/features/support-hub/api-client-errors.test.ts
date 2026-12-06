@@ -6,6 +6,7 @@ import {
   supportConversationWriteAnswer,
   supportMessagesAnswer,
   supportMessagesAnswerFor,
+  supportMessageWriteAnswer,
   supportNotificationPreferencesListAnswer,
   supportSavedViewsAnswer,
 } from "@asym/api/admin/support-hub/answers";
@@ -276,6 +277,18 @@ describe("Support Hub reads", () => {
       supportMessagesAnswerFor(other).safeParse({ messages: [storedMessage] })
         .success,
     ).toBe(false);
+  });
+
+  it("takes a message receipt as written only when it names its conversation (red: an id alone was enough)", () => {
+    expect(
+      supportMessageWriteAnswer.safeParse({ message: { id: "message-1" } })
+        .success,
+    ).toBe(false);
+    expect(
+      supportMessageWriteAnswer.safeParse({
+        message: { id: "message-1", conversationId: "conversation-1" },
+      }).success,
+    ).toBe(true);
   });
 
   it("reports a read whose request failed as a read error", async () => {

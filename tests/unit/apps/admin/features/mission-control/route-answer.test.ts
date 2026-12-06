@@ -3,8 +3,10 @@ import { z } from "zod";
 
 import {
   RefusedWrite,
+  routeRefusal,
   UnknownOutcomeError,
   writeRoute,
+  writeRouteNoContent,
   writeRouteWithRefusal,
 } from "../../../../../../apps/admin/features/mission-control/route-answer";
 
@@ -67,5 +69,70 @@ describe.each(writers)("%s", (_, write) => {
 
     expect(refused).toBeInstanceOf(RefusedWrite);
     expect((refused as RefusedWrite).message).toBe(REFUSED);
+  });
+});
+
+const onlyTheRouteRefuses: Array<
+  [string, (send: () => Promise<Response>) => Promise<unknown>]
+> = [
+  [
+    "writeRoute",
+    (send) =>
+      writeRoute(send, receipt, { refused: REFUSED, onlyRouteRefuses: true }),
+  ],
+  [
+    "writeRouteNoContent",
+    (send) =>
+      writeRouteNoContent(send, { refused: REFUSED, onlyRouteRefuses: true }),
+  ],
+];
+
+describe.each(onlyTheRouteRefuses)(
+  "%s for a screen where only the route's own error refuses",
+  (_, write) => {
+    it.each([
+      ["a body that names no route error", "{}"],
+      [
+        "only a top-level message",
+        JSON.stringify({ message: "relation does not exist" }),
+      ],
+      ["a blank route error", JSON.stringify({ error: "   " })],
+    ])(
+      "reads a 4xx with %s as an unknown outcome (red: read as a refusal in the screen's words)",
+      async (_case, body) => {
+        await expect(write(answering(409, body))).rejects.toBeInstanceOf(
+          UnknownOutcomeError,
+        );
+      },
+    );
+
+    it("reads the route's own error as a refusal, in its words", async () => {
+      const refused = await write(
+        answering(409, JSON.stringify({ error: "Someone changed it first." })),
+      ).catch((caught: unknown) => caught);
+
+      expect(refused).toBeInstanceOf(RefusedWrite);
+      expect((refused as RefusedWrite).message).toBe(
+        "Someone changed it first.",
+      );
+    });
+  },
+);
+
+describe("routeRefusal", () => {
+  it.each([
+    ["a 408", 408, { error: "Timed out." }],
+    ["a 5xx", 502, { error: "Bad gateway." }],
+    ["an unreadable body", 409, null],
+    ["a body with no route error", 409, {}],
+  ])(
+    "gives no refusal for %s (red: there was no shared reader)",
+    (_case, status, payload) => {
+      expect(routeRefusal(status, payload)).toBeNull();
+    },
+  );
+
+  it("gives the route's own error for a 4xx that says why", () => {
+    expect(routeRefusal(409, { error: "Already sent." })).toBe("Already sent.");
   });
 });
