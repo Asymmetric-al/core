@@ -79,7 +79,14 @@ export const eveLaunchManifestDocumentSchema = z
         .object({
           evidence: evidenceSchema,
           owner: eveLaunchSafeTextSchema,
-          path: z.string().min(1).max(300),
+          path: z
+            .string()
+            .min(1)
+            .max(300)
+            .refine((value) => !sensitiveTextPattern.test(value), {
+              message:
+                "Launch evidence must contain only safe summaries and references.",
+            }),
           runbookId: z.enum(
             Object.keys(EVE_LAUNCH_RUNBOOKS) as [
               keyof typeof EVE_LAUNCH_RUNBOOKS,

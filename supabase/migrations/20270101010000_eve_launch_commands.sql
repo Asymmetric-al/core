@@ -23,10 +23,14 @@
 -- 1a. public.is_eve_launch_safe_text is replaced in place with its marks
 --    (IMMUTABLE, search_path ''), owner and grants, and also refuses a
 --    compact JSON web token (eyJ..., three dot-separated parts), as the
---    server's launch text check does; tenant_guard may execute it.
+--    server's launch text check does, and counts the length in UTF-16 code
+--    units (a character above U+FFFF counts as two), as the server's schema
+--    does; tenant_guard may execute it.
 -- 1b. Three postgres-owned helpers check a launch manifest in the database:
 --    private.eve_launch_value_ok(kind, value) (the server's manifest schema,
---    strict: every key, identifier, format and safe text) and
+--    strict: every key, identifier, format and safe text; a runbook path
+--    passes the launch text check too and is at most 300 UTF-16 code
+--    units) and
 --    private.eve_launch_canonical(kind, value) (the compact JSON text the
 --    server hashes), which only their owner executes, and
 --    private.eve_launch_manifest_check(document, time), for tenant_guard,
@@ -439,7 +443,8 @@ CREATE OR REPLACE FUNCTION public.is_eve_launch_safe_text(p_value TEXT)
 RETURNS BOOLEAN
 LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
   SELECT p_value IS NOT NULL
-    AND char_length(btrim(p_value)) BETWEEN 1 AND 500
+    AND char_length(btrim(p_value))
+      + regexp_count(btrim(p_value), '[\U00010000-\U0010FFFF]') BETWEEN 1 AND 500
     AND lower(p_value) !~ '(-----begin [^-]*private key-----|(password|secret|api[_ -]?key|private[_ -]?key|access[_ -]?token|raw[_ -]?prompt|chain[_ -]?of[_ -]?thought)["'']?[[:space:]]*[:=]|(sk_(live|test)|whsec|ghp|github_pat)_[a-z0-9_-]{8,}|eyj[a-z0-9_-]{8,}\.[a-z0-9_-]{8,}\.[a-z0-9_-]{8,})';
 $$;
 
@@ -589,7 +594,9 @@ BEGIN
          AND private.eve_launch_value_ok('evidence', v_entry -> 'evidence')
          AND private.eve_launch_value_ok('text', v_entry -> 'owner')
          AND pg_catalog.jsonb_typeof(v_entry -> 'path') = 'string'
-         AND pg_catalog.char_length(v_entry ->> 'path') BETWEEN 1 AND 300
+         AND pg_catalog.char_length(v_entry ->> 'path')
+           + pg_catalog.regexp_count(v_entry ->> 'path', '[\U00010000-\U0010FFFF]') BETWEEN 1 AND 300
+         AND public.is_eve_launch_safe_text(v_entry ->> 'path')
          AND pg_catalog.jsonb_typeof(v_entry -> 'runbookId') = 'string'
          AND (v_entry ->> 'runbookId') IN (
            'activation', 'approvals_and_budgets', 'audit_and_replay',
