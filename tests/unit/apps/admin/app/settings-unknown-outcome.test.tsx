@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,6 +19,7 @@ import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/setting
 import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
 import { EveRetentionPanel } from "../../../../../apps/admin/app/(app)/settings/eve/retention-panel";
+import { pressGrant } from "../../../../../apps/admin/features/mission-control/grant-identity";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
@@ -738,6 +740,54 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       const identities = sent.map((body) => body.overrideId);
       for (const identity of identities) expect(identity).toMatch(IDENTITY);
       expect(new Set(identities).size).toBe(3);
+    });
+
+    it("stops counting an earlier allowance at its expiry while the panel stays open: the alert and the stored entry go, and the form asks for a reason and sends a new identity", async () => {
+      const sent = grantRoute(path, () => policyView([]), receipt);
+      show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      let earlier = "";
+      act(() => {
+        earlier = pressGrant(
+          "model",
+          { scopeType: "role", scopeId: "agent" },
+          (overrideId) => ({
+            action: "override_budget",
+            overrideId,
+            policyId: "policy-1",
+            scopeType: "role",
+            scopeId: "agent",
+            additionalUsdMicros: 1_000_000,
+            additionalInputTokens: 0,
+            additionalOutputTokens: 0,
+            additionalRequests: 10,
+            expiresAt: new Date(Date.now() + 1_500).toISOString(),
+            reason: "Outage cover",
+          }),
+        ).overrideId;
+      });
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      await waitFor(
+        () => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(),
+        { timeout: 4_000 },
+      );
+      expect(
+        storedNow().filter(([key]) =>
+          key.startsWith("asym.admin.unresolved-grants"),
+        ),
+      ).toEqual([]);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review emergency override" }),
+      );
+      expect(await screen.findByText("Enter a reason.")).toBeTruthy();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[0]?.overrideId).not.toBe(earlier);
+      expect(sent[0]?.reason).toBe("Bounded review allowance");
     });
   });
 });
