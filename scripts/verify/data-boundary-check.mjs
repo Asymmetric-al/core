@@ -27,7 +27,7 @@ export const BROWSER_CLIENT_LOADS = Object.freeze({
   followed: Object.freeze([
     "createBrowserClient named on any line",
     "the former client module, @asym/database/supabase or /client, named on any line in any quotes",
-    "a value import of @supabase/* in a client module, over one line or several, comments included",
+    "a value import of @supabase/* in a client module, over one line or several, comments before from included",
     "a side-effect import of @supabase/* in a client module",
     "a value re-export of @supabase/* from a client module",
     "a dynamic import() of @supabase/* in a client module",
@@ -35,6 +35,7 @@ export const BROWSER_CLIENT_LOADS = Object.freeze({
   ]),
   notFollowed: Object.freeze([
     'a module without "use client" that a client module loads: no gate follows it. The import guard of pull request 3020 (tests/unit/packages/api/answer-modules-reach-no-node-module.test.ts) follows every runtime load only from modules named answer or answers, and refuses only Node built-ins and server-only, so once merged it does not cover a load of @supabase/* through such a module',
+    'a comment just before the quoted name, as in from /* note */ "@supabase/ssr" or import(/* note */ "@supabase/ssr")',
     "a specifier built at run time from a variable, as in import(name)",
     "a file outside apps/** and packages/**",
     "a file under a skipped build or dependency directory: node_modules, .next, dist, coverage, .turbo and the deployment bundles of eve-runtime and admin",

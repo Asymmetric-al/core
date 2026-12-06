@@ -9,6 +9,7 @@ import { loadWorkspaceEnvironment } from "../../scripts/load-workspace-env.mjs";
 import { migrationHeadsBuildEnv } from "../../scripts/release/migration-heads.mjs";
 import { serveUnderPathsNextConfig } from "../../scripts/release/serve-under-paths.mjs";
 import { resolveMonorepoRoot } from "../../scripts/resolve-monorepo-root.mjs";
+import { securityHeaderRules } from "../../scripts/security/headers.mjs";
 import { buildSentryNextConfigOptions } from "../../scripts/sentry/next-config.mjs";
 
 import type { NextConfig } from "next";
@@ -45,7 +46,9 @@ export const nextConfig: NextConfig & {
   allowedDevOrigins: ["127.0.0.1"],
   cacheComponents: true,
   partialPrefetching: true,
+  poweredByHeader: false,
   async headers() {
+    const noReferrer = { key: "Referrer-Policy", value: "no-referrer" };
     const protectedActionHeaders = [
       {
         key: "Cache-Control",
@@ -53,9 +56,15 @@ export const nextConfig: NextConfig & {
       },
       { key: "CDN-Cache-Control", value: "no-store" },
       { key: "Vercel-CDN-Cache-Control", value: "no-store" },
-      { key: "Referrer-Policy", value: "no-referrer" },
+      noReferrer,
     ];
     return [
+      ...securityHeaderRules("admin", { basePath: underPaths.basePath }),
+      { source: "/api/admin/members/invitations", headers: [noReferrer] },
+      {
+        source: "/api/admin/workers/:assignmentId/invite",
+        headers: [noReferrer],
+      },
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
       { source: "/auth/link/:path*", headers: protectedActionHeaders },

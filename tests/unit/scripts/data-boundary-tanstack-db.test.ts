@@ -172,7 +172,7 @@ const FOLLOWED: Record<string, { file: string; source: string }> = {
       source:
         "const client = await import(`@asym/database/supabase/client`);\n",
     },
-  "a value import of @supabase/* in a client module, over one line or several, comments included":
+  "a value import of @supabase/* in a client module, over one line or several, comments before from included":
     {
       file: CLIENT_MODULE,
       source: `${USE_CLIENT}import {\n  // one; two\n  createClient,\n} from "@supabase/supabase-js";\n`,
@@ -207,6 +207,20 @@ describe("the ways of loading a database client the gate follows, as its header 
       /^a module without "use client" that a client module loads/,
     );
     expect(BROWSER_CLIENT_LOADS.notFollowed.length).toBeGreaterThan(1);
+  });
+
+  it("does not follow a comment just before the quoted name, as it says", () => {
+    expect(BROWSER_CLIENT_LOADS.notFollowed).toContain(
+      'a comment just before the quoted name, as in from /* note */ "@supabase/ssr" or import(/* note */ "@supabase/ssr")',
+    );
+    for (const source of [
+      `${USE_CLIENT}import { createClient } from /* note */ "@supabase/supabase-js";\n`,
+      `${USE_CLIENT}export const load = () => import(/* note */ "@supabase/supabase-js");\n`,
+    ]) {
+      expect(
+        collectBrowserClientViolationsFromSource(CLIENT_MODULE, source),
+      ).toEqual([]);
+    }
   });
 
   it.each(Object.entries(FOLLOWED))("refuses %s", (_way, { file, source }) => {
