@@ -1363,14 +1363,15 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           const panel = page.getByRole("region", {
             name: "About your earlier gift",
           });
-          for (const [stop, key] of [
+          const attempts = [
             ["Don't give again", "Enter"],
             ["Don't give again", "Escape"],
             ["Stop here", "Enter"],
-          ] as const) {
+          ] as const;
+          for (const [attempt, [stop, key]] of attempts.entries()) {
             await waitForChallenge(page);
             await give.click();
-            if (answered <= 1) {
+            if (attempt === 0) {
               try {
                 await expect(
                   page.locator('[data-checkout-gift][aria-busy="true"]'),
