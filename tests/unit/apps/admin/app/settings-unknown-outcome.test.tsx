@@ -1156,10 +1156,37 @@ describe("a retention run that ended with failed steps is said as that, with wha
     expect(screen.getByText(UNFINISHED)).toBeTruthy();
   });
 
+  it.each([
+    ["artifacts", "replay artifacts"],
+    ["records", "audit events and run summaries"],
+    ["unowned_records", "records of no organization"],
+    ["notification_records", "notification records"],
+    ["launch_manifests", "launch manifests"],
+  ])(
+    "says a run whose %s step failed did not finish, in that step's words",
+    async (step, words) => {
+      serving(RETENTION, {
+        GET: [{ body: retentionView("active") }],
+        POST: [{ status: 500, body: incompleteRun([step]) }],
+      });
+      show(EveRetentionPanel);
+      fireEvent.click(await screen.findByRole("button", { name: RUN }));
+
+      expect(await screen.findByText(UNFINISHED)).toBeTruthy();
+      expect(
+        screen.getByText(
+          `The retention run did not finish every step: ${words}.`,
+          { exact: false },
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    },
+  );
+
   it("reads a run that names a step the panel does not know as an answer it cannot read", async () => {
     serving(RETENTION, {
       GET: [{ body: retentionView("active") }],
-      POST: [{ status: 500, body: incompleteRun(["launch_manifests"]) }],
+      POST: [{ status: 500, body: incompleteRun(["mail_archive"]) }],
     });
     show(EveRetentionPanel);
     fireEvent.click(await screen.findByRole("button", { name: RUN }));
