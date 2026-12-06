@@ -546,7 +546,7 @@ to the record only when the call returns. Each send carries one constant tag,
   purpose that starts with `auth_`) the bounce type and tokens are emptied too.
   `email_events.campaign_id` therefore stays empty; nothing writes it.
 - Resend identifies `email.failed` by `data.email_id` and supplies the reason
-  in `data.failed.reason`. The delivery and its current gift receipt become
+  in `data.failed.reason`. A non-sign-in failure retains only its validated reason token, so a later report can select the correct reason by provider time. For an older event with no retained token, an exact replay preserves an already recorded reason. The delivery and its current gift receipt become
   `failed`. The error code is `email.failed`. Core keeps a reason only if it
   matches `^[a-z][a-z0-9_]{0,63}$`. [Resend's failure event](https://resend.com/docs/webhooks/emails/failed).
 - A delivery, open or click at the same provider time as a failure wins the tie. That proof or a later one restores the failed delivery and its current receipt

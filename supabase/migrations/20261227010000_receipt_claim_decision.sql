@@ -1191,8 +1191,10 @@ $fn$;
 REVOKE ALL ON FUNCTION public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb,text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb,text) TO service_role;
 
+-- NULL predates reason capture or belongs to sign-in mail. An empty token
+-- records that a new non-auth failure had no safe reason to retain.
 ALTER TABLE public.email_events ADD COLUMN failure_reason text
-  CHECK (failure_reason IS NULL OR (event_type='email.failed' AND failure_reason COLLATE pg_catalog."C" ~ '^[a-z][a-z0-9_]{0,63}$'));
+  CHECK (failure_reason IS NULL OR (event_type='email.failed' AND (failure_reason='' OR failure_reason COLLATE pg_catalog."C" ~ '^[a-z][a-z0-9_]{0,63}$')));
 
 CREATE OR REPLACE FUNCTION private.mail_delivery_apply_status(
   p_tenant UUID, p_log UUID, v_message TEXT, v_type TEXT, v_occurred TIMESTAMPTZ, v_reason TEXT
@@ -1213,6 +1215,7 @@ DECLARE
   v_terminal_receipt_sent BOOLEAN := false;
   v_receipt_reason TEXT;
   v_receipt_changed BOOLEAN := false;
+  v_receipt_reason_unrecorded boolean := false;
 BEGIN
   SELECT l.* INTO v_row FROM public.email_send_logs AS l
    WHERE l.id = p_log AND l.tenant_id = p_tenant AND l.resend_message_id = v_message FOR UPDATE;
@@ -1257,10 +1260,13 @@ BEGIN
          LIMIT 1;
         v_receipt_failed := FOUND AND v_receipt_event.event_type = 'email.failed';
         v_terminal_receipt_sent := NOT v_receipt_failed;
-        v_receipt_reason := v_receipt_event.failure_reason;
+        v_receipt_reason_unrecorded := v_receipt_event.failure_reason IS NULL;
+        v_receipt_reason := NULLIF(v_receipt_event.failure_reason,'');
       END IF;
       v_reason := CASE WHEN v_evidence.event_type = 'email.failed' THEN
-        v_evidence.failure_reason
+        NULLIF(COALESCE(v_evidence.failure_reason,
+          CASE WHEN v_type='email.failed' AND v_evidence.occurred_at=v_occurred THEN v_reason END,
+          CASE WHEN v_initial_code='email.failed' THEN v_initial_reason END),'')
         ELSE private.mail_reason_tokens(v_evidence.bounce_reason) END;
       v_type := v_evidence.event_type;
       v_occurred := v_evidence.occurred_at;
@@ -1329,6 +1335,12 @@ BEGIN
   END IF;
 
   IF v_receipt_failed AND v_row.staged_gift_id IS NOT NULL THEN
+    IF v_receipt_reason_unrecorded THEN
+      SELECT g.last_error_message INTO v_receipt_reason FROM public.staged_gifts g
+       WHERE g.id=v_row.staged_gift_id AND g.tenant_id=v_row.tenant_id
+         AND g.receipt_send_log_id=v_row.id AND g.last_error_code='email.failed'
+       FOR NO KEY UPDATE;
+    END IF;
     IF v_receipt_reason COLLATE pg_catalog."C" !~ '^[a-z][a-z0-9_]{0,63}$' THEN v_receipt_reason := NULL; END IF;
     UPDATE public.staged_gifts AS g
        SET receipt_status = 'failed', receipt_send_log_id = v_row.id,
@@ -1477,7 +1489,7 @@ BEGIN
       NULL,
       NULL,
       NULL,
-      CASE WHEN v_type='email.failed' THEN v_failure_reason END,
+      CASE WHEN v_type='email.failed' AND NOT v_sign_in THEN COALESCE(v_failure_reason,'') END,
       '{}'::JSONB
     )
     ON CONFLICT (tenant_id, resend_event_id) WHERE resend_event_id IS NOT NULL
