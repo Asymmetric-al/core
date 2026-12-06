@@ -647,6 +647,179 @@ describe("a device clock moved back while the page is open", () => {
   });
 });
 
+describe("round 2 of the reporter's notes", () => {
+  const deadlines = { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
+
+  it("holding Enter on a focused button counts once: the clicks it repeats send nothing", async () => {
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(10 * MINUTE);
+    person("keydown", { key: "Enter" });
+    person("click");
+    await advance(0);
+    for (let minute = 11; minute <= 50; minute++) {
+      await advance(MINUTE);
+      person("keydown", { key: "Enter", repeat: true });
+      person("click");
+    }
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+    person("keyup", { key: "Enter" });
+    person("click");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(2);
+  });
+
+  it("a tab told of a renewal takes the deadlines it was told, though its own re-read fails", async () => {
+    h.ownApiFetch.mockImplementation(async () => answer(at(110)));
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(50 * MINUTE);
+    person("pointerdown");
+    await advance(0);
+    const told = window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY);
+    cleanup();
+    h.ownApiFetch.mockImplementation(async () => {
+      throw new TypeError("offline");
+    });
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(50) }}
+      />,
+    );
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STAFF_ACTIVITY_SENT_KEY,
+          newValue: told,
+        }),
+      );
+    });
+    await advance(11 * MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(h.reloadDocument).not.toHaveBeenCalled();
+  });
+
+  it("in flight in one tab, holds back another tab's renewal for the same activity", async () => {
+    h.ownApiFetch.mockImplementation(() => new Promise<Response>(() => {}));
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    render(
+      <StaffIdleLimit appName="Mission Control" deadlines={{ ...deadlines }} />,
+    );
+    await advance(10 * MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+  });
+
+  it("four minutes after a renewal, a clock moved back three minutes holds the next one back no longer than five minutes", async () => {
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(10 * MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(1);
+    await advance(4 * MINUTE);
+    vi.setSystemTime(Date.now() - 3 * MINUTE);
+    await advance(MINUTE);
+    person("pointerdown");
+    await advance(0);
+    expect(calls("POST")).toHaveLength(2);
+  });
+
+  it("remounted, keeps the time base of the deadlines it was given", async () => {
+    const { rerender } = render(
+      <StaffIdleLimit
+        key="a"
+        appName="Mission Control"
+        deadlines={deadlines}
+      />,
+    );
+    await advance(30 * MINUTE);
+    rerender(
+      <StaffIdleLimit
+        key="b"
+        appName="Mission Control"
+        deadlines={deadlines}
+      />,
+    );
+    await advance(25 * MINUTE);
+    expect(calls("GET")).toHaveLength(1);
+    screen.getByRole("alertdialog");
+    await advance(5 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show an acknowledged 12-hour notice again for the same end time after a reload", async () => {
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(30), checkedAt: at(0) }}
+      />,
+    );
+    await advance(25 * MINUTE);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await closed()).toBeNull();
+    cleanup();
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(86), endsAt: at(30), checkedAt: at(26) }}
+      />,
+    );
+    await advance(MINUTE);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await advance(3 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a failed sign-out in view, with its retry, when another tab's renewal closes the warning meanwhile", async () => {
+    let refuse: (result: { ok: false }) => void = () => {};
+    h.signOutOnServer.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+    );
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(55 * MINUTE);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STAFF_ACTIVITY_SENT_KEY,
+          newValue: String(Date.now()),
+        }),
+      );
+    });
+    await advance(1000);
+    await act(async () => refuse({ ok: false }));
+    await advance(0);
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      "Unable to sign out. Please try again.",
+    );
+    h.signOutOnServer.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await advance(0);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the session has ended, and stays so, when the page does not leave at the deadline", async () => {
+    render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
+    await advance(61 * MINUTE);
+    expect(h.reloadDocument).toHaveBeenCalledTimes(1);
+    expect(await closed()).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your session has ended",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    expect(h.reloadDocument).toHaveBeenCalledTimes(2);
+    await advance(30 * MINUTE);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your session has ended",
+    );
+  });
+});
+
 describe("the time of the last activity signal shared across tabs", () => {
   it("takes a later time another tab stored", () => {
     window.localStorage.setItem(STAFF_ACTIVITY_SENT_KEY, String(START - 1000));
