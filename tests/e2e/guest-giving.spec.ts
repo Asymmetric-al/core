@@ -204,6 +204,9 @@ async function waitForReset(page: Page) {
 }
 
 async function expectNoSeriousAxeViolations(page: Page) {
+  await expect(page, "the document has its title before the scan").toHaveTitle(
+    /\S/,
+  );
   const scan = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .exclude("iframe")
