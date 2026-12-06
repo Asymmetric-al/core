@@ -1,8 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  BEGIN_SQL,
+  beginArgs,
+  guestContact,
+} from "../issue-2681/wp8a-rest2a-harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -889,6 +894,126 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(mine.outcome).toBe("created");
           expect(mine.donation_id).not.toBe(theirs.donation_id);
+        }));
+
+      const asLogin = (g: { user: string }, key: string) =>
+        `login:${g.user}:${createHash("sha256").update(key, "utf8").digest("hex")}`;
+
+      async function asGuest(sql: string, params: unknown[]) {
+        await role(db, null);
+        await db.query(
+          "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+        );
+        await role(db, "service_role");
+        const a = await attempt(db, sql, params);
+        await role(db, null);
+        return a;
+      }
+
+      const guestLimit = (host: string, key: string) =>
+        asGuest(
+          "SELECT public.take_intake_attempt($1, 'website', '203.0.113.9', $2, NULL) AS r",
+          [host, key],
+        );
+
+      const guestBegin = (
+        host: string,
+        key: string,
+        lines: Array<{ fund: string; amount: number }>,
+        contact: Record<string, unknown>,
+      ) => asGuest(BEGIN_SQL, beginArgs({ host, key, lines, contact }));
+
+      async function keyRow(donationId: string) {
+        await role(db, null);
+        return (
+          await db.query(
+            "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
+            [donationId],
+          )
+        ).rows;
+      }
+
+      it("a guest who sends the exact text a signed-in giver's begun key becomes is answered as for an unused key: counted by the guest limit, begun as a new guest gift that replays on its own retry, and nothing of the giver's is touched", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const anchor: Anchor = { fund: w.A.fund };
+          const key = randomUUID();
+          const lines = [{ fund: w.A.fund, amount: 2500 }];
+          const mine = answer(
+            await step(db, anchor, "begin", { giver: g, key, lines }),
+          );
+          const mineId = mine.donation_id as string;
+          const myKey = await keyRow(mineId);
+          const myGift = await giftRow(db, mineId);
+          const text = asLogin(g, key);
+          const counted = (await writes(db, [w.A.tenant])).attempts;
+          expect(answer(await guestLimit(w.siteA.host, text))).toMatchObject({
+            admitted: true,
+          });
+          expect((await writes(db, [w.A.tenant])).attempts).toBe(counted + 1);
+          const contact = guestContact();
+          const theirs = answer(
+            await guestBegin(w.siteA.host, text, lines, contact),
+          );
+          expect(theirs.outcome).toBe("created");
+          expect(theirs.donation_id).not.toBe(mineId);
+          expect(await giftRow(db, theirs.donation_id as string)).toMatchObject(
+            {
+              tenant_id: w.A.tenant,
+              entry_surface: "website",
+              actor_user_id: null,
+            },
+          );
+          expect(
+            answer(await guestBegin(w.siteA.host, text, lines, contact)),
+          ).toMatchObject({
+            outcome: "replayed",
+            donation_id: theirs.donation_id,
+          });
+          expect(await keyRow(mineId)).toEqual(myKey);
+          expect(await giftRow(db, mineId)).toEqual(myGift);
+          expect(
+            answer(await step(db, anchor, "begin", { giver: g, key, lines })),
+          ).toMatchObject({ outcome: "replayed", donation_id: mineId });
+        }));
+
+      it("in the other order, a guest's gift begun with that exact text leaves the signed-in giver's key unused: counted by the limit, checked clear and begun as the giver's own new gift, which replays on its retry", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const g = await giver(db, [w.A]);
+          const anchor: Anchor = { fund: w.A.fund };
+          const key = randomUUID();
+          const lines = [{ fund: w.A.fund, amount: 2500 }];
+          const text = asLogin(g, key);
+          const theirs = answer(
+            await guestBegin(w.siteA.host, text, lines, guestContact()),
+          );
+          expect(theirs.outcome).toBe("created");
+          const counted = (await writes(db, [w.A.tenant])).attempts;
+          expect(
+            answer(await step(db, anchor, "limit", { giver: g, key })),
+          ).toMatchObject({ admitted: true });
+          expect((await writes(db, [w.A.tenant])).attempts).toBe(counted + 2);
+          expect(
+            answer(await step(db, anchor, "check", { giver: g, key, lines }))
+              .state,
+          ).toBe("clear");
+          const mine = answer(
+            await step(db, anchor, "begin", { giver: g, key, lines }),
+          );
+          expect(mine.outcome).toBe("created");
+          expect(mine.donation_id).not.toBe(theirs.donation_id);
+          expect(await giftRow(db, mine.donation_id as string)).toMatchObject({
+            entry_surface: "donor_account",
+            actor_user_id: g.user,
+          });
+          expect(
+            answer(await step(db, anchor, "begin", { giver: g, key, lines })),
+          ).toMatchObject({
+            outcome: "replayed",
+            donation_id: mine.donation_id,
+          });
         }));
     });
 
