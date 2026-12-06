@@ -159,6 +159,8 @@ on:
       - packages/api/src/admin/contribution-operations/**
       - tests/unit/workflows/local-supabase.test.ts
       # The round trips themselves.
+      - apps/admin/src/cms/**
+      - apps/admin/src/cms-ui/**
       - tests/e2e/cms-local-happy-path.spec.ts
       - scripts/cms/seed-fixtures.mjs
       - scripts/cms/lib/cms-fixtures.mjs
