@@ -435,7 +435,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual({ rows: [{ host: hosts.a }] });
       });
 
-      it("answers a person of two organizations the address of the one the request names, and nothing when it names none", async () => {
+      it("answers a person of two organizations the address of the one the request names, and nothing when it names no organization", async () => {
         expect(await website(both.user, { "x-asym-tenant": id.TA })).toEqual({
           rows: [{ host: hosts.a }],
         });
@@ -443,8 +443,14 @@ describe.skipIf(!ADMIN_URL)(
           rows: [{ host: hosts.b }],
         });
         expect(
-          await website(both.user, { "x-asym-assignment": both.b }),
+          await website(both.user, {
+            "x-asym-tenant": id.TB,
+            "x-asym-assignment": both.b,
+          }),
         ).toEqual({ rows: [{ host: hosts.b }] });
+        expect(
+          await website(both.user, { "x-asym-assignment": both.b }),
+        ).toEqual({ rows: [] });
         expect(await website(both.user, {})).toEqual({ rows: [] });
       });
 
@@ -527,12 +533,12 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("shows nothing else of a Site or its names off Mission Control", async () => {
+      it("shows nothing else of a Site off Mission Control, and no name of it: site_domains.host stays on Mission Control alone", async () => {
         const { rows } = await db.query(
           `select record_type, field_key, surface
              from public.field_policies
             where tenant_id is null
-              and record_type in ('sites', 'site_domains')
+              and (record_type = 'sites' or (record_type = 'site_domains' and field_key = 'host'))
               and surface <> 'mission_control'
               and (visible or editable or exportable)`,
         );

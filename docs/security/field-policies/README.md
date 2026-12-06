@@ -248,6 +248,22 @@ other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
 
+Two flags change with no category change (WP7 piece 4e part 2, AL-2680), so
+neither is a floor exception: `sites.name` (category `contact`) is visible on
+the public surface and `sites.primary_domain` (category `internal`) on the
+donor surface; neither is editable or exportable on any surface, and Mission
+Control keeps `v--`. `sites.name` has one anonymous reader,
+`public.read_public_site(p_host text)`, which returns it for the Site whose
+home page admission answers on that name: a visitor sees the name staff gave
+that Site in the header and footer of its own pages, and nothing else of the
+Site. `sites.primary_domain` has one reader, `public.organization_website_host()`,
+for signed-in callers only: the default Site's primary name of the organization
+the request acts in, while admission answers that name. A signed-in donor sees
+their own organization's website address in the donor portal and can follow
+it; it is the name the public already reaches, and a donor of another
+organization never reads it. `site_domains.host` stays internal and invisible
+off Mission Control, and no other column follows.
+
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;
 provider errors and profile auth identity/role are security. Member-care content,
