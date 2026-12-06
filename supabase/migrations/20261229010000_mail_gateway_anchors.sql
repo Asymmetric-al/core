@@ -278,12 +278,15 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.mail_prepare_test_request(p_membership_id uuid, p_settings_id uuid, p_request_id uuid)
+CREATE FUNCTION public.mail_prepare_test_request(p_expected_tenant_id uuid, p_membership_id uuid, p_settings_id uuid, p_request_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_tenant uuid;
 BEGIN
-  SELECT m.tenant_id INTO v_tenant FROM authz.memberships AS m WHERE m.id=p_membership_id;
+  SELECT m.tenant_id INTO v_tenant
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = p_expected_tenant_id
+     AND m.id=p_membership_id;
   IF v_tenant IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   RETURN tenant_guard.mail_prepare_test_request(v_tenant,p_membership_id,p_settings_id,p_request_id);
 EXCEPTION WHEN insufficient_privilege THEN
@@ -293,8 +296,8 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE;
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid), public.mail_prepare_test_request(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid), public.mail_prepare_test_request(uuid,uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid), public.mail_prepare_test_request(uuid,uuid,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid), public.mail_prepare_test_request(uuid,uuid,uuid,uuid) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_open_anchored(p_tenant_id uuid, p_source_id uuid, p_request jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
@@ -325,12 +328,17 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.mail_delivery_open_anchored(p_source_id uuid, p_request jsonb)
+CREATE FUNCTION public.mail_delivery_open_anchored(p_expected_tenant_id uuid, p_source_id uuid, p_request jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_tenant uuid;
 BEGIN
-  SELECT s.tenant_id INTO v_tenant FROM tenant_guard.mail_gateway_anchors AS s WHERE s.id=p_source_id AND s.kind=COALESCE(p_request->'metadata'->>'anchor_kind',p_request->>'source_kind') AND s.purpose=p_request->>'purpose';
+  SELECT s.tenant_id INTO v_tenant
+    FROM tenant_guard.mail_gateway_anchors AS s
+   WHERE s.tenant_id = p_expected_tenant_id
+     AND s.id=p_source_id
+     AND s.kind=COALESCE(p_request->'metadata'->>'anchor_kind',p_request->>'source_kind')
+     AND s.purpose=p_request->>'purpose';
   IF v_tenant IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   RETURN tenant_guard.mail_delivery_open_anchored(v_tenant,p_source_id,p_request);
 EXCEPTION WHEN insufficient_privilege THEN
@@ -340,8 +348,8 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE;
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb), public.mail_delivery_open_anchored(uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb), public.mail_delivery_open_anchored(uuid,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb), public.mail_delivery_open_anchored(uuid,uuid,jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_open_anchored(uuid,uuid,jsonb), public.mail_delivery_open_anchored(uuid,uuid,jsonb) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_claim_anchored(p_tenant_id uuid, p_id uuid, p_source_id uuid, p_request_digest text, p_consent jsonb, p_refusal_message text, p_withhold text, p_take_up boolean)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
@@ -356,12 +364,16 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.mail_delivery_claim_anchored(p_id uuid, p_source_id uuid, p_request_digest text, p_consent jsonb, p_refusal_message text, p_withhold text, p_take_up boolean)
+CREATE FUNCTION public.mail_delivery_claim_anchored(p_expected_tenant_id uuid, p_id uuid, p_source_id uuid, p_request_digest text, p_consent jsonb, p_refusal_message text, p_withhold text, p_take_up boolean)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_tenant uuid;
 BEGIN
-  SELECT l.tenant_id INTO v_tenant FROM public.email_send_logs AS l WHERE l.id=p_id AND l.source_id=p_source_id;
+  SELECT l.tenant_id INTO v_tenant
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_expected_tenant_id
+     AND l.id=p_id
+     AND l.source_id=p_source_id;
   IF v_tenant IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   RETURN tenant_guard.mail_delivery_claim_anchored(v_tenant,p_id,p_source_id,p_request_digest,p_consent,p_refusal_message,p_withhold,p_take_up);
 EXCEPTION WHEN insufficient_privilege THEN
@@ -371,8 +383,8 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE;
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean), public.mail_delivery_claim_anchored(uuid,uuid,text,jsonb,text,text,boolean) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean), public.mail_delivery_claim_anchored(uuid,uuid,text,jsonb,text,text,boolean) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean), public.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean), public.mail_delivery_claim_anchored(uuid,uuid,uuid,text,jsonb,text,text,boolean) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_settle_anchored(p_tenant_id uuid, p_id uuid, p_source_id uuid, p_outcome text, p_message_id text, p_error_code text, p_error_message text, p_claimed_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
@@ -387,12 +399,16 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.mail_delivery_settle_anchored(p_id uuid, p_source_id uuid, p_outcome text, p_message_id text, p_error_code text, p_error_message text, p_claimed_at timestamptz)
+CREATE FUNCTION public.mail_delivery_settle_anchored(p_expected_tenant_id uuid, p_id uuid, p_source_id uuid, p_outcome text, p_message_id text, p_error_code text, p_error_message text, p_claimed_at timestamptz)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_tenant uuid;
 BEGIN
-  SELECT l.tenant_id INTO v_tenant FROM public.email_send_logs AS l WHERE l.id=p_id AND l.source_id=p_source_id;
+  SELECT l.tenant_id INTO v_tenant
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_expected_tenant_id
+     AND l.id=p_id
+     AND l.source_id=p_source_id;
   IF v_tenant IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   RETURN tenant_guard.mail_delivery_settle_anchored(v_tenant,p_id,p_source_id,p_outcome,p_message_id,p_error_code,p_error_message,p_claimed_at);
 EXCEPTION WHEN insufficient_privilege THEN
@@ -402,8 +418,8 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE;
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz), public.mail_delivery_settle_anchored(uuid,uuid,text,text,text,text,timestamptz) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz), public.mail_delivery_settle_anchored(uuid,uuid,text,text,text,text,timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz), public.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz), public.mail_delivery_settle_anchored(uuid,uuid,uuid,text,text,text,text,timestamptz) TO service_role;
 
 CREATE FUNCTION tenant_guard.mail_delivery_repair_anchored(p_tenant_id uuid, p_gift_id uuid, p_purpose text, p_source_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET app.mail_receipt_gift = '' AS $$
@@ -432,12 +448,15 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.mail_delivery_repair_anchored(p_gift_id uuid, p_purpose text, p_source_id uuid)
+CREATE FUNCTION public.mail_delivery_repair_anchored(p_expected_tenant_id uuid, p_gift_id uuid, p_purpose text, p_source_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_tenant uuid;
 BEGIN
-  SELECT g.tenant_id INTO v_tenant FROM public.staged_gifts AS g WHERE g.id=p_gift_id;
+  SELECT g.tenant_id INTO v_tenant
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_expected_tenant_id
+     AND g.id=p_gift_id;
   IF v_tenant IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   RETURN tenant_guard.mail_delivery_repair_anchored(v_tenant,p_gift_id,p_purpose,p_source_id);
 EXCEPTION WHEN insufficient_privilege THEN
@@ -447,8 +466,8 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE;
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_repair_anchored(uuid,uuid,text,uuid), public.mail_delivery_repair_anchored(uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_repair_anchored(uuid,uuid,text,uuid), public.mail_delivery_repair_anchored(uuid,text,uuid) TO service_role;
+REVOKE ALL ON FUNCTION tenant_guard.mail_delivery_repair_anchored(uuid,uuid,text,uuid), public.mail_delivery_repair_anchored(uuid,uuid,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.mail_delivery_repair_anchored(uuid,uuid,text,uuid), public.mail_delivery_repair_anchored(uuid,uuid,text,uuid) TO service_role;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.mail_prepare_test_request(uuid,uuid,uuid,uuid) OWNER TO tenant_guard;
