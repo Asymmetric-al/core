@@ -31,6 +31,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       admin = await staff(db, A, "admin"),
       other = await staff(db, A, "admin"),
       foreign = await staff(db, B, "admin");
+    await db.query(
+      "update public.legal_entities set tax_id='99-0011223' where id=$1",
+      [A.entity],
+    );
     const intake = await giftIntake(db, A, {
       lines: [{ amount: 6000 }, { amount: 4000 }],
     });
