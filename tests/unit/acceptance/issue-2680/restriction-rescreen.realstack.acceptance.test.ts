@@ -22,6 +22,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   },
 );
 
+const SAMPLE_DEADLINE_MS = 12_000;
+
 async function measure(headCount: number) {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   await db.connect();
@@ -35,7 +37,21 @@ async function measure(headCount: number) {
     expect(await liveHeads(db, world.tenant)).toBe(headCount);
     await db.query("BEGIN");
     try {
-      const elapsed = await restrictWorker(db, world);
+      await db.query("select set_config('statement_timeout', $1, true)", [
+        String(SAMPLE_DEADLINE_MS),
+      ]);
+      let elapsed: number;
+      try {
+        elapsed = await restrictWorker(db, world);
+      } catch (error) {
+        if (
+          error instanceof pg.DatabaseError &&
+          error.code === "57014" &&
+          error.message === "canceling statement due to statement timeout"
+        )
+          return Infinity;
+        throw error;
+      }
       expect(await liveHeads(db, world.tenant)).toBe(headCount - 1);
       const { rows } = await db.query(
         "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = (select doc_id from public.site_releases where id = $2)",
@@ -154,7 +170,11 @@ describe.skipIf(!ADMIN_URL)(
     });
     it("scales from 27 to 108 heads within six times the smaller run and four seconds", async () => {
       const { small, large } = await restrictionTimings();
-      const measured = `27 heads: ${small.toFixed(1)} ms, 108 heads: ${large.toFixed(1)} ms`;
+      const duration = (ms: number) =>
+        Number.isFinite(ms)
+          ? `${ms.toFixed(1)} ms`
+          : `at least ${SAMPLE_DEADLINE_MS} ms`;
+      const measured = `27 heads: ${duration(small)}, 108 heads: ${duration(large)}`;
       console.info(measured);
       expect.soft(small, measured).toBeLessThanOrEqual(2_000);
       expect.soft(large, measured).toBeLessThanOrEqual(4_000);
