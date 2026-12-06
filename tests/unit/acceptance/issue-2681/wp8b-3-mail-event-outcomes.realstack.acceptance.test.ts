@@ -230,6 +230,31 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       receipt_send_log_id: successor!.id,
     });
   });
+  it("keeps a failed successor current when its parent gets a late proof", async () => {
+    const { s, message, id } = await receipt();
+    await apply(event("email.failed", message, 1));
+    const retry = provider();
+    await send(s, retry);
+    const successor = (await recordsOf(db, s.tenant)).find(
+      (row) => row.resend_of === id,
+    )!;
+    await apply(
+      event("email.failed", String(successor.resend_message_id), 2, {
+        failure_reason: "quota",
+      }),
+    );
+    const before = await giftReceipt(db, s.gift);
+    expect(before).toMatchObject({
+      receipt_send_log_id: successor.id,
+      receipt_status: "failed",
+      last_error_message: "quota",
+    });
+    await apply(event("email.delivered", message, 3));
+    expect(
+      (await recordsOf(db, s.tenant)).find((row) => row.id === id)?.status,
+    ).toBe("sent");
+    expect(await giftReceipt(db, s.gift)).toEqual(before);
+  });
   it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
     const owner = await side(),
       other = await side();
