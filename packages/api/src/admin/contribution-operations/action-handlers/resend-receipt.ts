@@ -58,6 +58,7 @@ export async function executeResendReceipt<TContribution>(
     tenantId: input.tenantId,
     contributionId: input.contributionId,
     stagedGiftId,
+    ...(input.command.resendOf ? { resendOf: input.command.resendOf } : {}),
   });
   const nothingSent = NOTHING_SENT[receipt.status];
   if (nothingSent) {

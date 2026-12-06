@@ -20,7 +20,7 @@ function receiptFileUnavailable() {
   );
 }
 
-function correctedReceiptFileUnavailable() {
+export function correctedReceiptFileUnavailable() {
   return new ApiHttpError(
     409,
     "The correction was applied. Its updated receipt is waiting for a PDF linked to this correction.",
@@ -133,7 +133,11 @@ export async function receiptMailPayload(
     client,
     gift.tenantId,
     gift.id,
-    submission.followUp ? undefined : submission.submissionKey,
+    submission.resendOf
+      ? submission.submissionKey + "/resend/" + submission.resendOf
+      : submission.followUp
+        ? undefined
+        : submission.submissionKey,
   );
   if (submission.takeUp && !existing) {
     throw new Error("The swept delivery could not be found for this receipt.");

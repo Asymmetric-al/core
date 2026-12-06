@@ -181,6 +181,7 @@ export interface ContributionActionResult<TContribution = unknown> {
 
 export interface ContributionActionDependencies<TContribution = unknown> {
   sendReceipt?: (input: {
+    resendOf?: string;
     tenantId: string;
     contributionId: string;
     stagedGiftId: string;

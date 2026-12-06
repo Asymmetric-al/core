@@ -1,3 +1,4 @@
+import { readGiftReceiptAttempt } from "./receipt-attempt";
 import { loadStagedGiftById } from "./staged-gifts";
 import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
 import {
@@ -13,7 +14,10 @@ import {
   type MailOutcome,
   type MailSubmission,
 } from "../email/gateway";
-import { receiptMailPayload } from "../receipt-files/mail-attachment";
+import {
+  correctedReceiptFileUnavailable,
+  receiptMailPayload,
+} from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
@@ -497,14 +501,68 @@ export async function prepareStagedGiftReceipt(input: {
   };
 }
 
+const reviewedDeliveryStatuses = new Set([
+  "sent",
+  "bounced",
+  "complained",
+  "failed",
+  "suppressed",
+  "not_sent",
+]);
 export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
+  resendOf?: string;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
   const submission = await prepareStagedGiftReceipt(input);
+  if (input.resendOf) {
+    const parent = await readGiftReceiptAttempt(
+      input.supabaseAdmin,
+      input.tenantId,
+      input.stagedGiftId,
+      input.resendOf,
+    );
+    if (!parent || parent.recipient_id !== submission.recipient.id)
+      throw new ApiHttpError(404, "Receipt delivery not found.");
+    const latest = await readGiftReceiptAttempt(
+      input.supabaseAdmin,
+      input.tenantId,
+      input.stagedGiftId,
+    );
+    if (
+      latest?.resend_of === parent.id &&
+      reviewedDeliveryStatuses.has(parent.status) &&
+      (latest.status === "pending" || latest.status === "submitting")
+    ) {
+      return { sendLogId: latest.id, status: "in_progress" };
+    }
+    if (
+      !latest ||
+      !reviewedDeliveryStatuses.has(parent.status) ||
+      !reviewedDeliveryStatuses.has(latest.status)
+    ) {
+      throw new ApiHttpError(
+        409,
+        "Delivery is unresolved. Review the provider outcome before sending another receipt.",
+      );
+    }
+    if (latest.id !== parent.id && latest.resend_of !== parent.id)
+      throw new ApiHttpError(
+        409,
+        "Reload and review the current receipt delivery before sending another copy.",
+      );
+    if (parent.purpose === "updated_receipt")
+      throw correctedReceiptFileUnavailable();
+    if (latest.resend_of === parent.id) {
+      submission.submissionKey = latest.idempotency_key;
+    } else {
+      submission.resendOf = parent.id;
+    }
+    submission.followUp = false;
+  }
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     submission,

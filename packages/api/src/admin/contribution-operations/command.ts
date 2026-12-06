@@ -11,6 +11,7 @@ interface ContributionCommandBase {
 }
 
 export interface ResendReceiptCommand extends ContributionCommandBase {
+  resendOf?: string;
   type: "resend_receipt";
   stagedGiftId?: string;
 }
@@ -179,13 +180,26 @@ export function parseContributionCommand(
 
   switch (actionType) {
     case "resend_receipt": {
+      const resendOf = bag.resendOf;
+      if (
+        resendOf !== undefined &&
+        (typeof resendOf !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            resendOf,
+          ))
+      )
+        throw new ApiHttpError(400, "Invalid receipt delivery id.");
       const stagedGiftId = optionalStringField(bag.stagedGiftId);
       return {
         type: actionType,
+        ...(resendOf ? { resendOf } : {}),
         stagedGiftId,
         extras: extrasFromPayload(
           bag,
-          representedKeys([["stagedGiftId", stagedGiftId]]),
+          representedKeys([
+            ["stagedGiftId", stagedGiftId],
+            ["resendOf", resendOf],
+          ]),
         ),
       };
     }
@@ -345,6 +359,10 @@ export function serializeContributionCommand(
 ): Record<string, unknown> {
   switch (command.type) {
     case "resend_receipt":
+      return overlayDefined(command.extras, {
+        stagedGiftId: command.stagedGiftId,
+        resendOf: command.resendOf,
+      });
     case "approve_staged_gift":
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,

@@ -109,8 +109,13 @@ export function createContributionActionDependencies(
     : null;
 
   return {
-    sendReceipt: ({ stagedGiftId, tenantId }) =>
-      sendStagedGiftReceipt({ supabaseAdmin, stagedGiftId, tenantId }),
+    sendReceipt: ({ stagedGiftId, tenantId, resendOf }) =>
+      sendStagedGiftReceipt({
+        supabaseAdmin,
+        stagedGiftId,
+        tenantId,
+        resendOf,
+      }),
     ...(sessionRpc
       ? {
           approveStagedGift: async ({
