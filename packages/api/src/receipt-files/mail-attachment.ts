@@ -1,3 +1,4 @@
+import { receiptFileMayBeReleased } from "./publication";
 import { ApiHttpError } from "../shared/http-errors";
 import {
   readReceiptFile,
@@ -39,7 +40,7 @@ export async function currentReceiptAttachment(
   if (!posted.data?.id) throw receiptFileUnavailable();
   const facts = await client
     .from("gift_receipt_facts")
-    .select("id, donor_id, receipt_number, facts_version")
+    .select("id, donor_id, receipt_number, facts_version, lines_snapshot")
     .eq("tenant_id", gift.tenantId)
     .eq("posted_gift_id", posted.data.id)
     .order("facts_version", { ascending: false })
@@ -66,6 +67,21 @@ export async function currentReceiptAttachment(
     row.byte_size > RECEIPT_FILE_MAX_BYTES
   )
     throw receiptFileUnavailable();
+  if (
+    !(await receiptFileMayBeReleased(
+      client,
+      gift.tenantId,
+      row.storage_key,
+      facts.data.lines_snapshot,
+    ))
+  ) {
+    throw new ApiHttpError(
+      409,
+      "The receipt is waiting for a safe replacement PDF. No email was sent.",
+      undefined,
+      "receipt_awaiting_safe_reissue",
+    );
+  }
   const bytes = await readReceiptFile(client, row.storage_key);
   if (
     !bytes ||
