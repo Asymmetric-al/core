@@ -84,18 +84,23 @@ not create or target one.
 
 ## 3. Post-deploy smoke tests (within 5 minutes)
 
-- [ ] App loads (`<prefix>` is `/missionary` on missionary and `/admin` on
-      admin when the build has `CORE_SERVE_UNDER_PATHS=1`, and empty on donor
-      in either mode and on all three with the switch off; see
+- [ ] App loads. With `CORE_SERVE_UNDER_PATHS` on, read the two dashboards
+      through the donor front: their own domains answer an unstamped page or
+      `/api/health` with an empty `403`, and only `/api/health/migrations` and
+      the webhooks pass there (`packages/auth/front.ts`; see
       [Serving under paths](./release-job.md#serving-under-paths)):
   - `https://donor.asymmetric.al/`
-  - `https://missionary.asymmetric.al<prefix>/`
-  - `https://admin.asymmetric.al<prefix>/`
+  - switch off: `https://missionary.asymmetric.al/` and
+    `https://admin.asymmetric.al/`
+  - switch on: `https://donor.asymmetric.al/missionary/` and
+    `https://donor.asymmetric.al/admin/`
 - [ ] Health checks return `status:"ok"`, `checks.supabase:"ok"`, and
       `observability.release` metadata for the deployed surface:
   - `curl -sS https://donor.asymmetric.al/api/health`
-  - `curl -sS https://missionary.asymmetric.al<prefix>/api/health`
-  - `curl -sS https://admin.asymmetric.al<prefix>/api/health`
+  - switch off: `curl -sS https://missionary.asymmetric.al/api/health` and
+    `curl -sS https://admin.asymmetric.al/api/health`
+  - switch on: `curl -sS https://donor.asymmetric.al/missionary/api/health`
+    and `curl -sS https://donor.asymmetric.al/admin/api/health`
 - [ ] Auth works: log in with a test account, log out, then log back in
 - [ ] Stripe webhook works: trigger a test event via Stripe CLI/dashboard and verify receipt
 - [ ] Supabase connectivity works: perform at least one read and one write action
