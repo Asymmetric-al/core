@@ -1,5 +1,7 @@
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import {
+  EveNotificationDeliveredUnrecorded,
+  EveNotificationReportRefusal,
   createEveNotificationChannelDefaults,
   deliverEveNotificationRecord,
   prepareEveNotificationEnvelope,
@@ -22,12 +24,29 @@ describe("Eve operator notification delivery: the time left and the budget windo
   });
 
   function discordDelivery(
-    deliveryWindow?: {
+    answered?: {
       secondsLeft: number;
       measuredFromMs: number;
+      answeredAtMs?: number;
     },
     tenantId = TENANT_ID,
+    lookupFaults = 0,
   ) {
+    const deliveryWindow = answered && {
+      ...answered,
+      answeredAtMs: answered.answeredAtMs ?? answered.measuredFromMs,
+    };
+    let faultsLeft = lookupFaults;
+    const failingLookup = {
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: null,
+            error: { message: "connection reset" },
+          }),
+        }),
+      }),
+    };
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
@@ -84,6 +103,10 @@ describe("Eve operator notification delivery: the time left and the budget windo
         supabaseAdmin: {
           from: vi.fn((table: string) => {
             if (table === "eve_audit_events") return { insert: insertAudit };
+            if (table === "eve_notification_records" && faultsLeft > 0) {
+              faultsLeft -= 1;
+              return failingLookup;
+            }
             if (table === "eve_notification_records")
               return storedRecord(recordId, tenantId);
             throw new Error(`Unexpected table: ${table}`);
@@ -258,6 +281,124 @@ describe("Eve operator notification delivery: the time left and the budget windo
       p_error_code: "governance_blocked",
       p_provider_response_class: "policy_denied",
     });
+  });
+
+  it("AL-2681 late finding 3 and review note 3: a record whose countdown has run out while the database's deadline may still be ahead (its claim's ask took 20 s, its answer came at once, so up to 20 s may be left) is neither sent nor cancelled: it is deferred, with no attempt counted, for a one-second recheck, so a notice still inside its window is tried again inside it, not after it", async () => {
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => 10_000);
+    const run = discordDelivery({
+      secondsLeft: 20,
+      measuredFromMs: -10_000,
+      answeredAtMs: 9_990,
+    });
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
+    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+      p_delay_seconds: 1,
+      p_provider_response_class: "deadline_unconfirmed",
+    });
+    expect(run.insertAudit.mock.calls.at(-1)![0]).toEqual(
+      expect.objectContaining({ action: "notification.delivery_deferred" }),
+    );
+  });
+
+  it("AL-2681 late finding 3: the same holds when the countdown runs out during the policy consult, just before the send", async () => {
+    let clock = 12_000;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const run = discordDelivery({
+      secondsLeft: 2.5,
+      measuredFromMs: 10_000,
+      answeredAtMs: 11_900,
+    });
+    run.consultPolicy.mockImplementation(async () => {
+      clock += 1_200;
+      return {
+        actionId: "engineering.notification.deliver",
+        decision: "allow",
+        reason: "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      };
+    });
+    try {
+      await run.deliver();
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(run.fetchDiscord).not.toHaveBeenCalled();
+    expect(run.rpc).toHaveBeenCalledTimes(1);
+    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
+    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+      p_delay_seconds: 1,
+      p_provider_response_class: "deadline_unconfirmed",
+    });
+  });
+
+  it("AL-2681 late finding 6: a send the provider accepted is recorded delivered once the failed lookup before it succeeds, with no second send; when the record still cannot be written, delivery says the send succeeded unrecorded, and a stale lease is not asked again", async () => {
+    const answered = { secondsLeft: 600, measuredFromMs: performance.now() };
+    const accepted = () =>
+      new Response(JSON.stringify({ id: "provider-message" }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      });
+
+    const once = discordDelivery(answered, TENANT_ID, 1);
+    once.fetchDiscord.mockResolvedValue(accepted());
+    await once.deliver();
+    expect(once.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(
+      once.rpc.mock.calls.map(([name, args]) => [name, args.p_status]),
+    ).toEqual([["complete_eve_notification_attempt", "delivered"]]);
+
+    const twice = discordDelivery(answered, TENANT_ID, 2);
+    twice.fetchDiscord.mockResolvedValue(accepted());
+    const failure = await twice.deliver().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(EveNotificationDeliveredUnrecorded);
+    expect(twice.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(twice.rpc).not.toHaveBeenCalled();
+
+    const stale = discordDelivery(answered);
+    stale.fetchDiscord.mockResolvedValue(accepted());
+    stale.rpc.mockResolvedValue({
+      data: {
+        outcome: "unknown_anchor",
+        notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
+      },
+      error: null,
+    } as never);
+    await expect(stale.deliver()).rejects.toThrow(
+      "stale_eve_notification_lease",
+    );
+    expect(stale.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("AL-2681 review note 2: when the completion is refused by the database as a stale lease (SQLSTATE 55000), the delivered write is not asked again and the refusal stays typed", async () => {
+    const answered = { secondsLeft: 600, measuredFromMs: performance.now() };
+    const stale = discordDelivery(answered);
+    stale.fetchDiscord.mockResolvedValue(
+      new Response(JSON.stringify({ id: "provider-message" }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+    stale.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "55000", message: "stale_eve_notification_lease" },
+    } as never);
+
+    const failure = await stale.deliver().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(EveNotificationReportRefusal);
+    expect((failure as Error).message).toBe("stale_eve_notification_lease");
+    expect(stale.fetchDiscord).toHaveBeenCalledTimes(1);
+    expect(stale.rpc).toHaveBeenCalledTimes(1);
   });
 
   it("item 5: a record whose time left was never answered is not sent and not completed", async () => {
