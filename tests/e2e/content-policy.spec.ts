@@ -519,6 +519,7 @@ window.unlayer.createEditor = (options) => {
     page,
     baseURL,
   }) => {
+    await serveStorage(page);
     await signInAs(page, "admin", "demoAdmin", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/pdf"));
     const moreActions = page.getByRole("button", {
@@ -527,6 +528,16 @@ window.unlayer.createEditor = (options) => {
     await expect(moreActions).toBeVisible({ timeout: 60_000 });
     await moreActions.click();
     await page.getByRole("menuitem", { name: "New native document" }).click();
+    const sourceField = page.getByRole("textbox", {
+      name: "PDF template source",
+    });
+    const templateJson = await sourceField.inputValue();
+    await sourceField.fill(
+      templateJson.replaceAll(
+        /https:\/\/assets\.example\.test\/[^"]+/g,
+        `${STORAGE}/storage/v1/object/public/profiles/avatars/content-policy-proof.png`,
+      ),
+    );
     await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.getByText("Previewed with sample data")).toBeVisible({
       timeout: 60_000,
