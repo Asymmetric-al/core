@@ -60,9 +60,9 @@ The base policy of every app:
   Storage signed upload address. Storage is admitted by path on the
   project's own host only (`STORAGE_PATHS`), never a wildcard, and never
   PostgREST, Auth or Realtime.
-- `worker-src blob:`, for the compression worker Sentry Replay builds in
-  Mission Control and the missionary app. The donor app has no Replay; it
-  keeps the directive because the base policy is one for all three apps.
+- `worker-src blob:` in Mission Control and the missionary app, for the
+  compression worker Sentry Replay builds there. The donor app records no
+  replay, so its policy has `worker-src 'none'`.
 - `report-uri` to the app's own report route, and no `report-to`: with
   `report-to` named, Chromium leaves `report-uri` for the Reporting API,
   whose upload did not arrive within 80 seconds in a local headless run; with
@@ -119,8 +119,9 @@ a page, a frame or a report shows, and prints an address in a failure without
 its query or fragment: the locations map (style, tiles and worker) and its
 "Find my location", with the location denied on another page; the PDF
 editor's script and frame; the email preview; a captured error, which must
-reach the app's own `/api/monitoring` and from there a local ingest stub,
-with no browser request to the ingest or to `*.sentry.io`; the person's
+reach the app's own `/api/monitoring` and from there a local ingest stub as
+one new receipt carrying that test's own marker, with no browser request to
+the ingest or to `*.sentry.io` from the first navigation on; the person's
 avatar from Storage in the missionary app's account menu; a Storage image in
 Mission Control, and in the donor app on sign-in, where the donor app's own
 host sends a signed-out visitor to its home page and to checkout (the case
@@ -236,27 +237,58 @@ Control and the missionary app, replays to `POST /api/monitoring` on the
 page's own origin (under `/admin` or `/missionary` with routing on), never
 to Sentry's host (`createErrorTunnel`, `@asym/api/security/error-tunnel`).
 The route admits its requests itself; each proxy's matcher leaves out that
-one exact path and nothing else, and
-`tests/unit/front/front-static-matcher.test.ts` pins that. The donor
-catch-all refuses the same path (`isProxySkippedPath`).
+path, and `tests/unit/front/front-static-matcher.test.ts` pins every
+spelling it leaves out. Next compiles an optional `/_next/data/<build>`
+prefix into each matcher, so `/_next/data/<build>/api/monitoring` skips the
+proxy too; Next answers that form with `404` before any page, because page
+data must end in `.json`, and the form with `.json` still runs the proxy.
+The donor catch-all refuses the same path (`isProxySkippedPath`).
 
 - `POST` only; another method gets `405` with `Allow: POST`.
 - The page's own origin, by the same evidence as a policy report, or `403`;
-  no exception for a machine client. With routing on, a dashboard request
-  that carries a front stamp must hold a valid one for the front's origin.
+  no exception for a machine client.
+- With routing on, a dashboard request must carry the front's valid stamp
+  for an allowed Core front name, and its origin evidence must name that
+  front's whole origin, scheme included, or `403`. A request with no stamp
+  is refused on the dashboard's own deployment name too; Mission Control
+  alone admits one with no stamp on an operations name
+  (`OPERATIONS_NAMES`), from that name's own page.
+- The donor app, in both routing modes, admits a Core name on origin
+  evidence alone. On an organization's website name it first asks the
+  anonymous admission the donor proxy asks (the public release admission
+  when that is on, otherwise the verified-name website lookup) and refuses
+  with `403` a name that is no longer held, not live, or cannot be looked
+  up. These refusals come before the body is read, and nothing is
+  forwarded.
 - At most 2 MiB, refused on its declared length or as soon as a stream passes
   it (`413`); a body whose first line is not a JSON object gets `400`.
 - The envelope must name the configured key (`NEXT_PUBLIC_SENTRY_DSN`)
-  exactly, or `403`. The route then posts the body to that one project's
-  envelope address, with no header of the visitor's and redirects refused;
-  no address comes from the request. With no key configured it answers `404`.
-- Every answer has no body and `no-store`; Sentry's `retry-after` and
-  `x-sentry-rate-limits` are passed on, any other failure upstream is `502`.
+  exactly; an envelope that names another key or project gets `403`. The
+  route then posts the body to that one project's envelope address, with no
+  header of the visitor's; no address comes from the request. With no key
+  configured it answers `404`.
+- Every answer has no body and `no-store`. Sentry's acceptance is `200` and
+  its rate limit `429`, each with Sentry's `retry-after` and
+  `x-sentry-rate-limits` passed on. An upstream redirect is refused and
+  answered `502`, as are a post that fails or times out and any other
+  upstream status.
 
-The server drops its own transactions for the route, so a tunnelled error
-does not trace itself. Replay pauses on sign-in screens (sign-in, register,
-password reset, invitation, auth links and the operator area): it records
-nothing there and starts again from a fresh snapshot after one. The donor
+The server drops its own transactions for the route, and the front's proxy
+transaction (`middleware POST`) for a request it hands to a dashboard's
+tunnel, so a tunnelled error does not trace itself.
+
+Replay stays off the sign-in screens (sign-in, register, password reset,
+invitation, auth links and the operator area), each address read as served
+and percent-decoded, so `/%6fperator` is one. It is not one of the SDK's
+first integrations: it is added once a page that is not a sign-in screen is
+shown, and the SDK samples it then (sessions at 0.1 in production, errors at
+1.0). A navigation towards a sign-in screen stops it before the screen
+renders, and a redirect onto one with no navigation start stops it when the
+router writes the address. A stop sends nothing more: the part of the
+earlier page not yet sent, and any error buffer, are dropped. After a
+sign-in screen, once the router has written the address of a page that is
+not one and any pending stop has finished, it starts afresh as a new
+replay, sampled again. An error on a sign-in screen has no replay. The donor
 app records no replay.
 
 A flood costs what a direct post to Sentry with the public key costs, plus
