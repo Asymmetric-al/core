@@ -359,6 +359,11 @@ const pg = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\n");
 const data = ${JSON.stringify({ catalog, gate })};
 const mode = ${JSON.stringify(mode)};
+const hangMarker = ${JSON.stringify(path.join(temporary, "hung"))};
+if (mode === "hang" && !fs.existsSync(hangMarker)) {
+  fs.writeFileSync(hangMarker, "");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+}
 if (!args.includes("-c")) process.exit(0);
 const sql = args[args.indexOf("-c") + 1];
 if (mode === "query-failure") {
@@ -558,6 +563,17 @@ describe("supabase migrations verifier", VERIFIER_RUN_LIMIT, () => {
           );
         },
       );
+    },
+  );
+
+  itPosix(
+    "a verifier child that does not return is stopped by its own limit, because no Vitest timer fires while spawnSync waits (PR 3028 review, note 5)",
+    () => {
+      const started = Date.now();
+      const result = runVerifier("hang", undefined, false, {}, [], 2_000);
+      expect(String(result.error)).toContain("ETIMEDOUT");
+      expect(result.signal).toBe("SIGKILL");
+      expect(Date.now() - started).toBeLessThan(20_000);
     },
   );
 
