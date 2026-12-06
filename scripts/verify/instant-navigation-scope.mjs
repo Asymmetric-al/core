@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Decides whether the instant-nav job's donor build and instant() guards can
-// be skipped on a same-repository pull request into develop, and fails safe:
-// anything it cannot be sure about runs the guards. Production pull requests,
-// production pushes and manual runs always run them.
-// See openspec/changes/rebalance-ci-test-scope/design.md.
+// Decides, for the instant-nav job, whether the donor build and instant()
+// guards (run=) and the staff idle limit spec (idle=) can each be skipped on a
+// same-repository pull request into develop, and fails safe: anything it
+// cannot be sure about runs them. Production pull requests, pushes and manual
+// runs always run both. See openspec/changes/rebalance-ci-test-scope/design.md.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -34,6 +34,14 @@ export const INSTANT_NAVIGATION_INPUTS = Object.freeze([
   ".github/workflows/ci-integration.yml",
 ]);
 
+export const STAFF_IDLE_LIMIT_INPUTS = Object.freeze([
+  "apps/admin/**",
+  "apps/*/proxy.ts",
+  ...INSTANT_NAVIGATION_INPUTS.filter(
+    (pattern) => !pattern.startsWith("apps/"),
+  ),
+]);
+
 function globToRegExp(pattern) {
   let source = "";
   for (let index = 0; index < pattern.length; index += 1) {
@@ -56,29 +64,48 @@ export function matchesGlob(file, pattern) {
 const matchesAny = (file, patterns) =>
   patterns.some((pattern) => matchesGlob(file, pattern));
 
-/** Pure selection for the instant-nav job: should it build and run? */
-export function selectInstantNavigation({ event, baseRef, changedFiles }) {
+function selectFrom(inputs, words, { event, baseRef, changedFiles }) {
   if (event !== "pull_request" || baseRef !== "develop")
     return {
       run: true,
-      reason: `${event || "unknown event"}${baseRef ? ` into ${baseRef}` : ""}: the guards always run`,
+      reason: `${event || "unknown event"}${baseRef ? ` into ${baseRef}` : ""}: ${words.always}`,
     };
   if (!Array.isArray(changedFiles) || changedFiles.length === 0)
     return {
       run: true,
-      reason:
-        "the pull request's changed files could not be computed: the guards run",
+      reason: `the pull request's changed files could not be computed: ${words.runs}`,
     };
-  const hit = changedFiles.find((file) =>
-    matchesAny(file, INSTANT_NAVIGATION_INPUTS),
-  );
+  const hit = changedFiles.find((file) => matchesAny(file, inputs));
   return hit
-    ? { run: true, reason: `${hit} changed: the guards run` }
-    : {
-        run: false,
-        reason:
-          "no changed file can affect the donor build or the instant() guards: skipped",
-      };
+    ? { run: true, reason: `${hit} changed: ${words.runs}` }
+    : { run: false, reason: words.skipped };
+}
+
+/** Pure selection for the instant-nav job: should it build and run? */
+export function selectInstantNavigation(context) {
+  return selectFrom(
+    INSTANT_NAVIGATION_INPUTS,
+    {
+      always: "the guards always run",
+      runs: "the guards run",
+      skipped:
+        "no changed file can affect the donor build or the instant() guards: skipped",
+    },
+    context,
+  );
+}
+
+export function selectStaffIdleLimit(context) {
+  return selectFrom(
+    STAFF_IDLE_LIMIT_INPUTS,
+    {
+      always: "the staff idle limit spec always runs",
+      runs: "the staff idle limit spec runs",
+      skipped:
+        "no changed file can affect Mission Control, an app's proxy or the session code the staff idle limit spec guards: skipped",
+    },
+    context,
+  );
 }
 
 function runGit(args) {
@@ -129,21 +156,27 @@ function changeContext(env, readChanges) {
   return { event, baseRef, changedFiles };
 }
 
-function main() {
-  let decision;
+function decide(select, runs) {
   try {
-    decision = selectInstantNavigation(
-      changeContext(process.env, readChangedFiles),
-    );
+    return select(changeContext(process.env, readChangedFiles));
   } catch (error) {
-    decision = {
+    return {
       run: true,
-      reason: `selection failed (${error instanceof Error ? error.message : error}): the guards run`,
+      reason: `selection failed (${error instanceof Error ? error.message : error}): ${runs}`,
     };
   }
-  console.log(`instant-nav scope: ${decision.reason}`);
+}
+
+function main() {
+  const guards = decide(selectInstantNavigation, "the guards run");
+  const idle = decide(selectStaffIdleLimit, "the staff idle limit spec runs");
+  console.log(`instant-nav scope: ${guards.reason}`);
+  console.log(`staff idle limit scope: ${idle.reason}`);
   if (process.env.GITHUB_OUTPUT)
-    appendFileSync(process.env.GITHUB_OUTPUT, `run=${decision.run}\n`);
+    appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `run=${guards.run}\nidle=${idle.run}\n`,
+    );
   return 0;
 }
 

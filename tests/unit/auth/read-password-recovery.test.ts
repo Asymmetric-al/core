@@ -82,6 +82,13 @@ describe("reading a password recovery session", () => {
         }),
       },
     ],
+    [
+      "a token the provider refuses",
+      {
+        data: null,
+        error: { name: "AuthApiError", status: 403, code: "bad_jwt" },
+      },
+    ],
   ])("refuses %s", async (_label, result) => {
     auth.getClaims.mockResolvedValue(result);
     await expect(readPasswordRecovery()).resolves.toBeNull();
@@ -94,6 +101,10 @@ describe("reading a password recovery session", () => {
     ],
     ["a gateway failure", { name: "AuthRetryableFetchError", status: 503 }],
     ["the provider's own failure", { name: "AuthApiError", status: 500 }],
+    [
+      "a time-out the provider answers (408)",
+      { name: "AuthApiError", status: 408, code: "request_timeout" },
+    ],
   ])(
     "answers unavailable, never expired, when the provider could not be reached: %s (N4 1b, issue 2877 item 8)",
     async (_label, error) => {

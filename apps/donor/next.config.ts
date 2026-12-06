@@ -161,7 +161,7 @@ const nextConfig: NextConfig & {
           ],
         },
         {
-          source: `/(${NOT_API_OR_AUTH}.*(?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
+          source: `/(${NOT_API_OR_AUTH}.*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
           headers: [
             {
               key: "Cache-Control",
@@ -170,7 +170,7 @@ const nextConfig: NextConfig & {
           ],
         },
         {
-          source: `/(${NOT_API_OR_AUTH}.*(?:js|css))`,
+          source: `/(${NOT_API_OR_AUTH}.*[.](?:mjs|js|css))`,
           headers: [
             {
               key: "Cache-Control",
@@ -179,7 +179,7 @@ const nextConfig: NextConfig & {
           ],
         },
         {
-          source: `/(${NOT_API_OR_AUTH}.*(?:woff|woff2|ttf|otf|eot))`,
+          source: `/(${NOT_API_OR_AUTH}.*[.](?:woff|woff2|ttf|otf|eot))`,
           headers: [
             {
               key: "Cache-Control",

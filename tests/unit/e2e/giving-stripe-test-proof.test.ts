@@ -16,6 +16,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { StripeLiveModeRefusedError } from "../../../packages/api/src/stripe/test-mode-key";
 import * as journeys from "../../e2e/helpers/guest-giving";
@@ -31,9 +32,11 @@ import {
   createEvidenceDir,
   evidencePath,
   main,
+  parseStripeAnswer,
   paymentIntentsSince,
   portAnswering,
   processSweep,
+  readProofFile,
   readProofSettings,
   readStack,
   redactEvidence,
@@ -148,6 +151,7 @@ describe("the Level 2 runner runs only when asked, and only in test mode", () =>
             client_secret: ["pi_1", "secret", "abc"].join("_"),
           },
         ],
+        has_more: false,
       }),
     );
     const read = await paymentIntentsSince(
@@ -460,7 +464,7 @@ function harness(
     if (url.includes("/v2/core/accounts/")) return answer({ livemode: false });
     if (url.endsWith("/v1/account")) return answer({ id: "acct_1Platform" });
     const account = new Headers(init.headers).get("stripe-account") ?? "";
-    return answer({ data: intents[account] ?? [] });
+    return answer({ data: intents[account] ?? [], has_more: false });
   });
   let interrupt: (signal: NodeJS.Signals) => void = () => undefined;
   let received: NodeJS.Signals | null = null;
@@ -480,6 +484,7 @@ function harness(
       apiUrl: "http://127.0.0.1:1",
       anonKey: "anon",
       serviceKey: "service",
+      secretKey: "secret",
       dbUrl: "postgresql://postgres:postgres@127.0.0.1:1/postgres",
     }),
     signingSecret: () => RUN_SIGNING,
@@ -1295,5 +1300,273 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
     const config = (await import("../../../playwright.guest-giving.config"))
       .default as { use?: { trace?: unknown } };
     expect(config.use?.trace).toBe("off");
+  });
+});
+
+describe("AL-2674: every Stripe answer the proof reads is parsed with a schema", () => {
+  const refusal = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return "";
+  };
+
+  it("an answer that fits its schema comes back as the schema reads it, and one that does not stops naming the call and the fields, with no value from the answer", () => {
+    const schema = z.object({
+      id: z.string(),
+      metadata: z.record(z.string(), z.string()),
+    });
+    expect(
+      parseStripeAnswer(
+        schema,
+        { id: "acct_1Fits", metadata: {}, client_secret: CLIENT_SECRET },
+        "GET /v1/example",
+      ),
+    ).toEqual({ id: "acct_1Fits", metadata: {} });
+    const message = refusal(() =>
+      parseStripeAnswer(
+        schema,
+        { id: { key: TEST_SECRET }, metadata: { [CLIENT_SECRET]: 7 } },
+        "GET /v1/example",
+      ),
+    );
+    expect(message).toBe(
+      "Stripe's answer to GET /v1/example is not the shape the proof reads (id, metadata)",
+    );
+    expect(message).not.toContain(TEST_SECRET);
+    expect(message).not.toContain(CLIENT_SECRET);
+  });
+
+  it("a payment-intent page of the wrong shape stops the read, naming the call and the field", async () => {
+    const fetch = vi.fn(async () =>
+      answer({ data: [succeeded({ amount: "1100" })], has_more: false }),
+    );
+    await expect(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    ).rejects.toThrow(
+      "Stripe's answer to GET /v1/payment_intents on acct_1ProofA1 is not the shape the proof reads (data.0.amount)",
+    );
+    fetch.mockImplementationOnce(async () => answer({ data: [] }));
+    await expect(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    ).rejects.toThrow(
+      "Stripe's answer to GET /v1/payment_intents on acct_1ProofA1 is not the shape the proof reads (has_more)",
+    );
+  });
+
+  it("an account answer without livemode stops the check, naming the call", async () => {
+    const fetch = vi.fn(async () => answer({ id: "acct_1ProofA1" }));
+    await expect(
+      verifyTestAccounts(stripeGetter(fetch, TEST_SECRET), ACCOUNTS),
+    ).rejects.toThrow(
+      "Stripe's answer to GET /v2/core/accounts/acct_1ProofA1 is not the shape the proof reads (livemode)",
+    );
+  });
+
+  it("an answer for the key's own account without an account ID stops the run before any listener, naming the call", async () => {
+    const h = green();
+    const usual = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
+      url.endsWith("/v1/account")
+        ? answer({ object: "account" })
+        : usual(url, init),
+    );
+    await expect(main([], opted(), h.deps)).rejects.toThrow(
+      "Stripe's answer to GET /v1/account is not the shape the proof reads (id)",
+    );
+    expect(h.spawn).not.toHaveBeenCalled();
+    expect(h.manifest().failure).toMatch(/GET \/v1\/account/);
+  });
+});
+
+describe("AL-2674: the proof's own readback and report files are read with a schema", () => {
+  const refusal = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return "";
+  };
+
+  it("a file that is missing reads as missing, one that fits comes back as the schema reads it, and one that is not JSON or of another shape stops naming the file, with no value from it", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ast-proof-file-"));
+    try {
+      const schema = z.object({ count: z.number() });
+      const file = path.join(dir, "evidence.json");
+      expect(readProofFile(file, schema, "evidence.json")).toBeNull();
+      writeFileSync(file, JSON.stringify({ count: 2, note: TEST_SECRET }));
+      expect(readProofFile(file, schema, "evidence.json")).toEqual({
+        count: 2,
+      });
+      writeFileSync(file, `{"count": ${TEST_SECRET}`);
+      const notJson = refusal(() =>
+        readProofFile(file, schema, "evidence.json"),
+      );
+      expect(notJson).toBe(
+        "evidence.json is not JSON, so the proof cannot read it",
+      );
+      writeFileSync(file, JSON.stringify({ count: TEST_SECRET }));
+      const wrong = refusal(() => readProofFile(file, schema, "evidence.json"));
+      expect(wrong).toBe(
+        "evidence.json is not the shape the proof reads (count)",
+      );
+      writeFileSync(file, JSON.stringify(TEST_SECRET));
+      expect(refusal(() => readProofFile(file, schema, "evidence.json"))).toBe(
+        "evidence.json is not the shape the proof reads (the whole file)",
+      );
+      for (const message of [notJson, wrong])
+        expect(message).not.toContain(TEST_SECRET);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a database readback of another shape stops the run, naming the file and the fields, with no value from it", async () => {
+    const h = harness("ready", "pass", {
+      db: dbReadback([paidRow({ amount: "1100", currency: { TEST_SECRET } })]),
+      intents: { acct_1ProofA1: [succeeded()] },
+    });
+    const message = await main([], opted(), h.deps).then(
+      () => "",
+      (error: unknown) =>
+        error instanceof Error ? error.message : String(error),
+    );
+    expect(message).toBe(
+      "db-readback.json is not the shape the proof reads (rows.0.amount, rows.0.currency)",
+    );
+    expect(message).not.toContain(TEST_SECRET);
+    expect(h.manifest().failure).toMatch(/db-readback\.json/);
+  });
+
+  it("a Playwright report of another shape stops the run, naming the report and the field", async () => {
+    const h = harness("ready", "pass", {
+      db: dbReadback([paidRow()]),
+      intents: { acct_1ProofA1: [succeeded()] },
+      report: { suites: [{ specs: [{ title: 7, tests: [] }] }] },
+    });
+    await expect(main([], opted(), h.deps)).rejects.toThrow(
+      "Playwright's JSON report is not the shape the proof reads (suites.0.specs.0.title)",
+    );
+    expect(h.manifest().failure).toMatch(/Playwright's JSON report/);
+  });
+});
+
+describe("PR 3028 review, notes 1, 3 and 4: what the proof echoes is checked first, and each failure says what it is", () => {
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => "",
+      (error: unknown) =>
+        error instanceof Error ? error.message : String(error),
+    );
+
+  it("a success answer that is not JSON stops the read, naming the call (note 1)", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(`{"id": ${TEST_SECRET}`, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const message = await failure(
+      stripeGetter(fetch, TEST_SECRET)(
+        "/v1/payment_intents?limit=100",
+        "acct_1ProofA1",
+      ),
+    );
+    expect(message).toBe(
+      "Stripe's answer to GET /v1/payment_intents?limit=100 on acct_1ProofA1 is not JSON, so the proof cannot read it",
+    );
+    expect(message).not.toContain(TEST_SECRET);
+  });
+
+  it("an error answer's code is named only when it has the shape of Stripe's codes (note 1)", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { code: `resource_missing ${TEST_SECRET}` },
+          }),
+          { status: 404 },
+        ),
+    );
+    const odd = await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"));
+    expect(odd).toBe("Stripe answered 404 for /v1/account");
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(JSON.stringify({ error: { code: "resource_missing" } }), {
+          status: 404,
+        }),
+    );
+    expect(await failure(stripeGetter(fetch, TEST_SECRET)("/v1/account"))).toBe(
+      "Stripe answered 404 (resource_missing) for /v1/account",
+    );
+  });
+
+  it("a PaymentIntent's id is named only when it has the shape of Stripe's ids, and a page that names another id stops the read (note 1)", async () => {
+    const fetch = vi.fn(async () =>
+      answer({ data: [{ id: TEST_SECRET, livemode: true }], has_more: false }),
+    );
+    const live = await failure(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    );
+    expect(live).toBe(
+      "a PaymentIntent on acct_1ProofA1 whose id is not of Stripe's shape: livemode is not false",
+    );
+    expect(live).not.toContain(TEST_SECRET);
+    fetch.mockImplementationOnce(async () =>
+      answer({ data: [succeeded({ id: CLIENT_SECRET })], has_more: false }),
+    );
+    const page = await failure(
+      paymentIntentsSince(stripeGetter(fetch, TEST_SECRET), "acct_1ProofA1", 0),
+    );
+    expect(page).toBe(
+      "Stripe's answer to GET /v1/payment_intents on acct_1ProofA1 is not the shape the proof reads (data.0.id)",
+    );
+    expect(page).not.toContain(CLIENT_SECRET);
+  });
+
+  it.each([
+    ["no status", {}],
+    ["a status Playwright does not give", { status: "flaky" }],
+  ])(
+    "a Playwright result with %s stops the run naming the field, even outside the seven cases (note 3)",
+    async (_case, result) => {
+      const full = report();
+      const h = harness("ready", "pass", {
+        db: dbReadback([paidRow()]),
+        intents: { acct_1ProofA1: [succeeded()] },
+        report: {
+          suites: [
+            ...full.suites,
+            {
+              title: "setup",
+              specs: [
+                { title: "a setup step", tests: [{ results: [result] }] },
+              ],
+              suites: [],
+            },
+          ],
+        },
+      });
+      await expect(main([], opted(), h.deps)).rejects.toThrow(
+        `Playwright's JSON report is not the shape the proof reads (suites.${full.suites.length}.specs.0.tests.0.results.0.status)`,
+      );
+    },
+  );
+
+  it("an evidence file that is there but cannot be read is said to be unreadable, not invalid JSON (note 4)", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ast-proof-file-"));
+    try {
+      const file = path.join(dir, "evidence.json");
+      mkdirSync(file);
+      expect(() => readProofFile(file, z.object({}), "evidence.json")).toThrow(
+        "evidence.json is there but cannot be read (EISDIR)",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

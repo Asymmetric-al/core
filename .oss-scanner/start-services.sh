@@ -103,11 +103,12 @@ fi
 for app in "${apps[@]}"; do
   case "$app" in donor) port=3005 ;; admin) port=3030 ;; missionary) port=4000 ;; esac
   # Mission Control and the missionary workspace serve every signed-in page
-  # through their proxy's rewrite of the tenant address. Bound to a loopback
-  # IP literal, Next sends that rewrite out of the server and the proxy
-  # answers 500 (record D-19), so they bind the loopback name, resolved IPv4
-  # first so the probes below still reach them on 127.0.0.1.
-  case "$app" in admin|missionary) host=localhost ;; *) host=127.0.0.1 ;; esac
+  # through their proxy's rewrite of the tenant address, and the donor app
+  # rewrites a mistyped address on Core's names to its not-found page. Bound
+  # to a loopback IP literal, Next sends that rewrite out of the server and
+  # the request answers 500 (record D-19), so they bind the loopback name,
+  # resolved IPv4 first so the probes below still reach them on 127.0.0.1.
+  case "$app" in admin|donor|missionary) host=localhost ;; *) host=127.0.0.1 ;; esac
   setsid bash .oss-scanner/run-local.sh "$profile" bash -c 'cd "apps/$1"; if [[ "$4" == localhost ]]; then export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first"; fi; exec bun run "$2" -- --port "$3" --hostname "$4"' scanner-app "$app" "$command" "$port" "$host" > "$state/$app.log" 2>&1 &
   pid=$!
   echo "$pid" > "$state/$app.pid"

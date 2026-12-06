@@ -61,17 +61,16 @@ describe.each([false, true])(
         });
         expect(res.status).toBe(401);
         expect(res.headers.get("cache-control")).toContain("no-store");
-        expect(bearer).toHaveBeenCalledWith(token, null, true);
+        expect(bearer).toHaveBeenCalledWith(token, null, false);
       },
     );
 
     it.each([
-      ["a poll", { "x-asym-background": "1" }],
       ["a router prefetch", { "next-router-prefetch": "1" }],
       ["a segment prefetch", { "next-router-segment-prefetch": "/x" }],
       ["a browser prefetch", { "sec-purpose": "prefetch" }],
     ] as const)(
-      "%s reads the staff session without renewing its idle time, while an ordinary request renews it",
+      "%s reads the staff session without renewing its idle time, and so does an ordinary request",
       async (_label, headers) => {
         bearer.mockResolvedValue({ state: "expired" });
         const polled = await request("/api/admin/domains", {
@@ -83,7 +82,7 @@ describe.each([false, true])(
         await request("/api/admin/domains", {
           authorization: "Bearer " + token,
         });
-        expect(bearer).toHaveBeenLastCalledWith(token, null, true);
+        expect(bearer).toHaveBeenLastCalledWith(token, null, false);
       },
     );
   },

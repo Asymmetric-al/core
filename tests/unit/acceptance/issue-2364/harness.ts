@@ -8,6 +8,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
 import { expect } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+
 export const MIG = "supabase/migrations";
 export const NAME = "20261026105000_missionaries_server_only_reads.sql";
 export const FORWARD = `${MIG}/${NAME}`;
@@ -52,6 +54,7 @@ export class Stack {
       `create database ${this.database} template template0`,
     );
     this.created = true;
+    const { connection, env } = psqlConnection(this.url.toString());
     // Stop at the real predecessor, rather than simulating old grants on a
     // post-state database. Both sides of each comparison use these same rows.
     for (const file of [
@@ -64,7 +67,7 @@ export class Stack {
       const r = spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
-          this.url.toString(),
+          connection,
           "-X",
           "-q",
           "-v",
@@ -75,7 +78,7 @@ export class Stack {
           "-f",
           file,
         ],
-        { encoding: "utf8", timeout: 30_000 },
+        { encoding: "utf8", env, timeout: 30_000 },
       );
       // Never echo stderr or the URI: connection errors can contain secrets.
       expect(

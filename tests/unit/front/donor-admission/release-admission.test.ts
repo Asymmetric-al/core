@@ -162,6 +162,32 @@ describe.each([
       expect(forwarded(res, RELEASE_ID), raw).toBe(R1);
     });
 
+    it.each<[string, string, boolean, string | null]>([
+      ["a link-only page", "/about-us", false, "noindex"],
+      ["a link-only home page", "/", false, "noindex"],
+      [
+        "the transport form of a link-only page",
+        "/about-us.rsc",
+        false,
+        "noindex",
+      ],
+      ["a listed page", "/about-us", true, null],
+    ])(
+      "%s (%s), listed %s, carries X-Robots-Tag %s",
+      async (_label, path, listed, tag) => {
+        state.admit = ({ p_path }) =>
+          admitted(p_path === null ? null : R1, listed);
+        const res = await donorModule.proxy(donorRequest(SITE_A, path));
+        expect(res.headers.get("x-middleware-next"), path).toBe("1");
+        expect(res.headers.get("x-robots-tag"), path).toBe(tag);
+      },
+    );
+
+    it("a code-owned route carries no X-Robots-Tag", async () => {
+      const res = await donorModule.proxy(donorRequest(SITE_A, "/privacy"));
+      expect(res.headers.get("x-robots-tag")).toBeNull();
+    });
+
     it.each<[string, Init]>([
       ["/privacy", {}],
       ["/terms", {}],
@@ -268,6 +294,37 @@ describe.each([
       await vi.advanceTimersByTimeAsync(3000);
       await expectRefused(await pending, "timeout", 503);
     });
+
+    it.each([
+      "/privacy/missing",
+      "/terms/2024",
+      "/cookies/x",
+      "/help",
+      "/help/contact",
+      "/privacy/missing.rsc",
+    ])(
+      "%s, under a code route but answered by no route, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each(["/help/not-found", "/help/not-found/", "/help/not-found.rsc"])(
+      "%s, the application's not-found route, which only Core's names are rewritten to, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
 
     it.each([
       "/workers",
