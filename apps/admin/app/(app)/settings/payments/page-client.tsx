@@ -166,6 +166,7 @@ export default function PaymentAccountsPage() {
   );
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
+  const unconfirmedTaxIds = useRef<Record<string, string>>({});
   const onboardingNotice = useSyncExternalStore(
     subscribeLocationSearch,
     getOnboardingNoticeSnapshot,
@@ -196,8 +197,16 @@ export default function PaymentAccountsPage() {
     return { applied: applyAccountsResult(seq, result) };
   };
 
-  const dropDrafts = (entityIds: string[]) => {
-    setTaxIds((prev) => without(prev, entityIds));
+  const dropDrafts = (
+    entityIds: string[],
+    sent: Readonly<Record<string, string>>,
+  ) => {
+    setTaxIds((prev) =>
+      without(
+        prev,
+        entityIds.filter((id) => prev[id]?.trim() === sent[id]),
+      ),
+    );
     setTaxIdErrors((prev) => without(prev, entityIds));
   };
 
@@ -207,12 +216,14 @@ export default function PaymentAccountsPage() {
       refetch: () =>
         readAccounts().then(({ applied }) => ({ isSuccess: applied })),
     },
-    (things) =>
-      dropDrafts(
-        things
-          .filter((thing) => thing.startsWith("taxId:"))
-          .map((thing) => thing.slice("taxId:".length)),
-      ),
+    (things) => {
+      const released = things
+        .filter((thing) => thing.startsWith("taxId:"))
+        .map((thing) => thing.slice("taxId:".length));
+      const sent = { ...unconfirmedTaxIds.current };
+      unconfirmedTaxIds.current = without(sent, released);
+      dropDrafts(released, sent);
+    },
   );
   const isHeld = (act: HeldAct, entityId: string) =>
     reread.held(heldKey(act, entityId));
@@ -328,7 +339,7 @@ export default function PaymentAccountsPage() {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
       void readAccounts().then(({ applied }) => {
-        if (applied) dropDrafts([entity.id]);
+        if (applied) dropDrafts([entity.id], { [entity.id]: taxId });
       });
     } catch (caught) {
       const message = failureText(caught, "Request failed.");
@@ -336,6 +347,10 @@ export default function PaymentAccountsPage() {
         toast.error("Tax identifier may have been saved", {
           description: message,
         });
+        unconfirmedTaxIds.current = {
+          ...unconfirmedTaxIds.current,
+          [entity.id]: taxId,
+        };
         reread.afterWriteError(caught, heldKey("taxId", entity.id));
         return;
       }

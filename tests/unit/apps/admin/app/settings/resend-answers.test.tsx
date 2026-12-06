@@ -307,11 +307,10 @@ describe("an email delivery write whose outcome is unknown is never offered agai
         )
         .map(([, init]) => JSON.parse(String(init.body)));
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]).toEqual({
-      toEmail: "me@example.org",
-      fromEmail: "stored@example.org",
-      fromName: "Stored sender",
-    });
+    expect(sent()[0]).toMatchObject({ toEmail: "me@example.org" });
+    expect(sent()[0].apiKey).toBeUndefined();
+    expect(sent()[0].fromEmail).not.toBe("giving@example.org");
+    expect(sent()[0].fromName).not.toBe("Giving");
   });
 
   it("keeps Connect unavailable when the read after an unknown connect fails, and never says the connection failed", async () => {

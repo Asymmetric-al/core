@@ -13,7 +13,10 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { toResendConnectPayload } from "./resend-form-schema";
+import {
+  toResendConnectPayload,
+  type ResendConnectFormValues,
+} from "./resend-form-schema";
 import {
   ResendConnectedView,
   ResendDisconnectedView,
@@ -150,6 +153,10 @@ export default function ResendSettingsPage() {
   const [isHydratingConnection, setIsHydratingConnection] = useState(true);
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
+  const [storedSender, setStoredSender] = useState<Omit<
+    ResendConnectFormValues,
+    "apiKey"
+  > | null>(null);
 
   const applyRead = (seq: number, read: ConnectionRead) => {
     if (seq < appliedRead.current) return false;
@@ -166,13 +173,28 @@ export default function ResendSettingsPage() {
     return true;
   };
 
-  const reread = useRereadAfterUnknown(CONNECTION_KEY, {
-    refetch: async () => {
-      const seq = ++readSeq.current;
-      const read = await readConnection();
-      return { isSuccess: applyRead(seq, read) };
+  const reread = useRereadAfterUnknown<ResendConnectionStateAnswer>(
+    CONNECTION_KEY,
+    {
+      refetch: async () => {
+        const seq = ++readSeq.current;
+        const read = await readConnection();
+        return {
+          isSuccess: applyRead(seq, read),
+          data: read.ok ? read.data : undefined,
+        };
+      },
     },
-  });
+    (things, stored) => {
+      if (!things.includes("connect") || !stored?.connected) return;
+      if (!(stored.persisted ?? true)) return;
+      setStoredSender({
+        fromEmail: stored.defaultFromEmail ?? "",
+        fromName: stored.defaultFromName ?? "",
+        replyToEmail: stored.replyToEmail ?? "",
+      });
+    },
+  );
   const disconnectHeld = reread.held("disconnect");
   const beginMountRead = useEffectEvent(() => {
     const ticket = reread.readStarted();
@@ -322,6 +344,10 @@ export default function ResendSettingsPage() {
       active = false;
     };
   }, [connectForm]);
+
+  useEffect(() => {
+    if (storedSender) connectForm.reset({ apiKey: "", ...storedSender });
+  }, [connectForm, storedSender]);
 
   const handleDisconnect = async (): Promise<boolean> => {
     try {
