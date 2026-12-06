@@ -10,6 +10,7 @@ import {
   revealEnvelopeSchema,
   workerEnvelopeSchema,
   workerListEnvelopeSchema,
+  workerRefusalSchema,
   type RevealedIdentity,
   type SecurityLevel,
   type Worker,
@@ -19,10 +20,17 @@ import {
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import {
+  RefusedWrite,
+  UnknownOutcomeError,
+  writeRouteWithRefusal,
+} from "../route-answer";
+
 import type { z } from "zod";
 
 export {
   NOT_PERMITTED_TEXT,
+  OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
   type RevealedIdentity,
   type SecurityLevel,
@@ -59,24 +67,17 @@ export class WorkerRequestError extends Error {
   }
 }
 
-const outcomeUnknown = () =>
-  new WorkerRequestError(0, "OUTCOME_UNKNOWN", OUTCOME_UNKNOWN_TEXT);
-
-async function readError(response: Response): Promise<WorkerRequestError> {
-  const body = (await response.json().catch(() => null)) as {
-    error?: unknown;
-    code?: unknown;
-  } | null;
-  const code = typeof body?.code === "string" ? body.code : null;
+function workerRefusal(status: number, payload: unknown): WorkerRequestError {
+  const parsed = workerRefusalSchema.safeParse(payload);
+  const refusal = parsed.success ? parsed.data : null;
+  const code = refusal && "code" in refusal ? refusal.code : null;
   const message =
-    response.status === 403
-      ? code === "NOT_PERMITTED" && typeof body?.error === "string"
-        ? body.error
+    status === 403
+      ? refusal && code === "NOT_PERMITTED"
+        ? refusal.error
         : NOT_PERMITTED_TEXT
-      : code && typeof body?.error === "string"
-        ? body.error
-        : FAILURE_TEXT;
-  return new WorkerRequestError(response.status, code, message);
+      : (refusal?.error ?? FAILURE_TEXT);
+  return new WorkerRequestError(status, code, message);
 }
 
 async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
@@ -84,7 +85,11 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
-  if (!response.ok) throw await readError(response);
+  if (!response.ok)
+    throw workerRefusal(
+      response.status,
+      await response.json().catch(() => null),
+    );
   const parsed = schema.safeParse(await response.json().catch(() => null));
   if (!parsed.success)
     throw new WorkerRequestError(response.status, null, FAILURE_TEXT);
@@ -95,22 +100,29 @@ async function postJson<T>(
   path: string,
   body: unknown,
   schema: z.ZodType<T>,
+  unknown: string = OUTCOME_UNKNOWN_TEXT,
 ): Promise<T> {
-  const response = await ownApiFetch(path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
-  }).catch(() => {
-    throw outcomeUnknown();
-  });
-  if (!response.ok) throw await readError(response);
-  const parsed = schema.safeParse(await response.json().catch(() => null));
-  if (!parsed.success) throw outcomeUnknown();
-  return parsed.data;
+  try {
+    return await writeRouteWithRefusal(
+      () =>
+        ownApiFetch(path, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }),
+      schema,
+      workerRefusalSchema,
+      { refused: FAILURE_TEXT, unknown },
+    );
+  } catch (error) {
+    if (error instanceof RefusedWrite)
+      throw workerRefusal(error.status, error.payload);
+    throw error;
+  }
 }
 
 const FRESH = {
@@ -161,16 +173,19 @@ export type WorkerCommand =
 export function useWorkerCommand(assignmentId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (command: WorkerCommand) =>
-      (
-        await postJson(
-          `/api/admin/workers/${encodeURIComponent(assignmentId)}/${command.kind}`,
-          command.body,
-          workerEnvelopeSchema,
-        )
-      ).worker,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY }),
+    mutationFn: async (command: WorkerCommand) => {
+      const { worker } = await postJson(
+        `/api/admin/workers/${encodeURIComponent(assignmentId)}/${command.kind}`,
+        command.body,
+        workerEnvelopeSchema,
+      );
+      if (worker.assignmentId !== assignmentId)
+        throw new UnknownOutcomeError(OUTCOME_UNKNOWN_TEXT);
+      return worker;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
+    },
   });
 }
 
@@ -208,8 +223,9 @@ export function useCreateWorker() {
   return useMutation({
     mutationFn: async (body: CreateWorkerBody) =>
       (await postJson("/api/admin/workers", body, workerEnvelopeSchema)).worker,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
+    },
   });
 }
 
@@ -222,8 +238,9 @@ export function useInviteWorker(assignmentId: string) {
         body,
         inviteEnvelopeSchema,
       ),
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
+    },
   });
 }
 

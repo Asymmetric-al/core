@@ -42,6 +42,7 @@ import { visitorAddress } from "../../auth/sign-in-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { withOperation } from "../../shared/with-operation";
 
+import type { WorkerRefusal } from "./envelopes";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { z } from "zod";
 
@@ -312,7 +313,7 @@ export const POST_INVITE = withWorkersWrite(
       const { email, reason } = prepared.body;
       const ready = await readyToInvite(request, auth.tenantId, "missionary");
       if ("refusal" in ready)
-        return NextResponse.json(ready.refusal.body, {
+        return NextResponse.json(ready.refusal.body satisfies WorkerRefusal, {
           status: ready.refusal.status,
           headers: INVITATION_HEADERS,
         });

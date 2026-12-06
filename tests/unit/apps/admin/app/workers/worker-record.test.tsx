@@ -773,9 +773,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       );
       const before = recordReads();
       fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(
-        MAY_HAVE_SAVED,
-      );
+      const alert = await within(dialog).findByRole("alert");
+      expect(
+        within(alert).getByText("Change may have been saved"),
+      ).toBeTruthy();
+      expect(within(alert).getByText(MAY_HAVE_SAVED)).toBeTruthy();
       await waitFor(() => expect(recordReads()).toBeGreaterThan(before));
       view.unmount();
       client.clear();

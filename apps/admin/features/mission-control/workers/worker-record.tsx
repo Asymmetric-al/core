@@ -27,6 +27,8 @@ import {
   type Worker,
 } from "./workers-api";
 
+import type { ReadQuery } from "../use-reread-after-unknown";
+
 function BackToWorkers() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
   return (
@@ -52,22 +54,26 @@ function Row({ label, value }: { label: string; value: string }) {
 function WorkerControls({
   worker,
   canInvite,
+  read,
 }: {
   worker: Worker;
   canInvite: boolean;
+  read: ReadQuery;
 }) {
   const raised = worker.securityLevel !== "standard" || worker.doNotPublish;
   return (
     <section aria-label="Safety settings" className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
-        {isUnreviewed(worker) ? <ConfirmLevelDialog worker={worker} /> : null}
-        <RestrictDialog worker={worker} />
-        {raised ? <LiftDialog worker={worker} /> : null}
+        {isUnreviewed(worker) ? (
+          <ConfirmLevelDialog worker={worker} read={read} />
+        ) : null}
+        <RestrictDialog worker={worker} read={read} />
+        {raised ? <LiftDialog worker={worker} read={read} /> : null}
         {worker.hasLegalIdentity === true ? (
           <RevealDialog worker={worker} />
         ) : null}
         {canInvite && !worker.hasLogin ? (
-          <InviteDialog worker={worker} />
+          <InviteDialog worker={worker} read={read} />
         ) : null}
       </div>
       <RestrictionEffects />
@@ -79,10 +85,12 @@ function WorkerDetails({
   worker,
   canChange,
   canInvite,
+  read,
 }: {
   worker: Worker;
   canChange: boolean;
   canInvite: boolean;
+  read: ReadQuery;
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -109,6 +117,7 @@ function WorkerDetails({
           key={worker.assignmentId}
           worker={worker}
           canInvite={canInvite}
+          read={read}
         />
       ) : (
         <p className="text-sm text-muted-foreground">{NOT_PERMITTED_TEXT}</p>
@@ -188,6 +197,7 @@ export function WorkerRecord() {
         worker={worker}
         canChange={canChange}
         canInvite={canInvite}
+        read={query}
       />
     </PageShell>
   );

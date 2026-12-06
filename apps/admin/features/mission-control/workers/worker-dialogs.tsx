@@ -2,7 +2,11 @@
 
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
 import { useMC } from "@asym/lib/mission-control/context";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -34,6 +38,11 @@ import {
   notMailedSentence,
   notMailedTitle,
 } from "../invitation-not-mailed";
+import { isUnknownOutcome } from "../route-answer";
+import {
+  useRereadAfterUnknown,
+  type ReadQuery,
+} from "../use-reread-after-unknown";
 import {
   DO_NOT_PUBLISH_NOTE,
   REASON_GUIDANCE,
@@ -41,13 +50,16 @@ import {
 } from "./worker-display";
 import {
   LEVEL_LABELS,
+  OUTCOME_UNKNOWN_TEXT,
   SECURITY_LEVELS,
+  WORKERS_QUERY_KEY,
   WorkerRequestError,
   revealWorkerIdentity,
   useCreateWorker,
   useInviteWorker,
   useWorkerLegalEntities,
   useWorkerCommand,
+  workerQueryKey,
   type CreateWorkerBody,
   type RevealedIdentity,
   type SecurityLevel,
@@ -123,28 +135,47 @@ const reasonProblem = (reason: string, id: string): Problem[] =>
     : [];
 
 function messageOf(error: unknown) {
-  return error instanceof WorkerRequestError ? error.message : FAILURE_TEXT;
+  return error instanceof WorkerRequestError || isUnknownOutcome(error)
+    ? error.message
+    : FAILURE_TEXT;
 }
 
-function useLatchedSubmit() {
+type Reread = ReturnType<typeof useRereadAfterUnknown>;
+
+function useLatchedSubmit(reread?: Reread) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unknown, setUnknown] = useState(false);
   const run = async (action: () => Promise<void>) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setPending(true);
     setError(null);
+    setUnknown(false);
     try {
       await action();
     } catch (caught) {
       setError(messageOf(caught));
+      if (isUnknownOutcome(caught)) {
+        setUnknown(true);
+        reread?.afterWriteError(caught);
+      }
     } finally {
       inFlightRef.current = false;
       setPending(false);
     }
   };
-  return { inFlightRef, pending, error, setError, run };
+  const held = reread?.unavailable ?? false;
+  return {
+    inFlightRef,
+    pending,
+    held,
+    unknown: unknown || held,
+    error: error ?? (held ? OUTCOME_UNKNOWN_TEXT : null),
+    setError,
+    run,
+  };
 }
 
 function ReasonField({
@@ -244,7 +275,9 @@ function ActionDialog({
   description,
   submitLabel,
   pending,
+  held = false,
   error,
+  unknownTitle,
   open,
   onOpenChange,
   onSubmit,
@@ -258,7 +291,9 @@ function ActionDialog({
   description?: ReactNode;
   submitLabel: string;
   pending: boolean;
+  held?: boolean;
   error: string | null;
+  unknownTitle?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: () => void;
@@ -292,11 +327,16 @@ function ActionDialog({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            if (!pending) onSubmit();
+            if (!pending && !held) onSubmit();
           }}
         >
           {children}
-          {error ? (
+          {error && unknownTitle ? (
+            <Alert variant="destructive" role="alert">
+              <AlertTitle>{unknownTitle}</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : error ? (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
@@ -312,7 +352,7 @@ function ActionDialog({
                 >
                   Cancel
                 </Button>
-                <Button type="submit" disabled={pending}>
+                <Button type="submit" disabled={pending || held}>
                   {submitLabel}
                 </Button>
               </>
@@ -324,10 +364,16 @@ function ActionDialog({
   );
 }
 
-function useCommandDialog(worker: Worker) {
+const CHANGE_UNKNOWN_TITLE = "Change may have been saved";
+
+function useCommandDialog(worker: Worker, read: ReadQuery) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const latch = useLatchedSubmit();
+  const reread = useRereadAfterUnknown(
+    workerQueryKey(worker.assignmentId),
+    read,
+  );
+  const latch = useLatchedSubmit(reread);
   const fields = useFieldErrors();
   const command = useWorkerCommand(worker.assignmentId);
   const send = (next: WorkerCommand) =>
@@ -408,9 +454,15 @@ function LevelChoice({
   );
 }
 
-export function ConfirmLevelDialog({ worker }: { worker: Worker }) {
+export function ConfirmLevelDialog({
+  worker,
+  read,
+}: {
+  worker: Worker;
+  read: ReadQuery;
+}) {
   const id = useId();
-  const dialog = useCommandDialog(worker);
+  const dialog = useCommandDialog(worker, read);
   return (
     <ActionDialog
       trigger="Confirm level"
@@ -419,7 +471,9 @@ export function ConfirmLevelDialog({ worker }: { worker: Worker }) {
       description={`The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.`}
       submitLabel={dialog.latch.pending ? "Confirming…" : "Confirm level"}
       pending={dialog.latch.pending}
+      held={dialog.latch.held}
       error={dialog.latch.error}
+      unknownTitle={dialog.latch.unknown ? CHANGE_UNKNOWN_TITLE : null}
       open={dialog.open}
       onOpenChange={dialog.openChange}
       onSubmit={() => {
@@ -442,9 +496,15 @@ export function ConfirmLevelDialog({ worker }: { worker: Worker }) {
   );
 }
 
-export function RestrictDialog({ worker }: { worker: Worker }) {
+export function RestrictDialog({
+  worker,
+  read,
+}: {
+  worker: Worker;
+  read: ReadQuery;
+}) {
   const id = useId();
-  const dialog = useCommandDialog(worker);
+  const dialog = useCommandDialog(worker, read);
   const levels = SECURITY_LEVELS.slice(
     SECURITY_LEVELS.indexOf(worker.securityLevel),
   );
@@ -479,7 +539,9 @@ export function RestrictDialog({ worker }: { worker: Worker }) {
       title={`Restrict ${worker.displayName}`}
       submitLabel={dialog.latch.pending ? "Saving…" : "Restrict"}
       pending={dialog.latch.pending}
+      held={dialog.latch.held}
       error={dialog.latch.error}
+      unknownTitle={dialog.latch.unknown ? CHANGE_UNKNOWN_TITLE : null}
       open={dialog.open}
       onOpenChange={openChange}
       onSubmit={() => {
@@ -574,9 +636,15 @@ export function RestrictDialog({ worker }: { worker: Worker }) {
   );
 }
 
-export function LiftDialog({ worker }: { worker: Worker }) {
+export function LiftDialog({
+  worker,
+  read,
+}: {
+  worker: Worker;
+  read: ReadQuery;
+}) {
   const id = useId();
-  const dialog = useCommandDialog(worker);
+  const dialog = useCommandDialog(worker, read);
   const levels = SECURITY_LEVELS.slice(
     0,
     SECURITY_LEVELS.indexOf(worker.securityLevel),
@@ -606,7 +674,9 @@ export function LiftDialog({ worker }: { worker: Worker }) {
       title={`Lift ${worker.displayName}'s restriction`}
       submitLabel={dialog.latch.pending ? "Saving…" : "Lift restriction"}
       pending={dialog.latch.pending}
+      held={dialog.latch.held}
       error={dialog.latch.error}
+      unknownTitle={dialog.latch.unknown ? CHANGE_UNKNOWN_TITLE : null}
       open={dialog.open}
       onOpenChange={openChange}
       onSubmit={() => {
@@ -834,14 +904,16 @@ const NEW_WORKER = {
 
 const filled = (value: string) => !normalizesToNothing(value);
 
-export function CreateWorkerDialog() {
+export function CreateWorkerDialog({ read }: { read: ReadQuery }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(NEW_WORKER);
   const [level, setLevel] = useState<SecurityLevel | null>(null);
   const [chosenEntity, setChosenEntity] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  const latch = useLatchedSubmit();
+  const latch = useLatchedSubmit(
+    useRereadAfterUnknown(WORKERS_QUERY_KEY, read),
+  );
   const fields = useFieldErrors();
   const create = useCreateWorker();
   const { tenant } = useMC();
@@ -901,7 +973,9 @@ export function CreateWorkerDialog() {
       description="The worker has no login. Leave the level unchosen to add them as Standard, waiting for review."
       submitLabel={latch.pending ? "Adding…" : "Add worker"}
       pending={latch.pending}
+      held={latch.held}
       error={latch.error}
+      unknownTitle={latch.unknown ? "Worker may have been added" : null}
       open={open}
       onOpenChange={(next) => {
         if (!next) reset();
@@ -1148,13 +1222,21 @@ export function CreateWorkerDialog() {
   );
 }
 
-export function InviteDialog({ worker }: { worker: Worker }) {
+export function InviteDialog({
+  worker,
+  read,
+}: {
+  worker: Worker;
+  read: ReadQuery;
+}) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
-  const latch = useLatchedSubmit();
+  const latch = useLatchedSubmit(
+    useRereadAfterUnknown(workerQueryKey(worker.assignmentId), read),
+  );
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);
   const close = () => {
@@ -1186,7 +1268,9 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       pending={latch.pending}
+      held={latch.held}
       error={latch.error}
+      unknownTitle={latch.unknown ? "Invitation may have been created" : null}
       open={open}
       onOpenChange={(next) => (next ? setOpen(true) : close())}
       footer={

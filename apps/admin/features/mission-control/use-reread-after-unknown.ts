@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { isUnknownOutcome } from "./route-answer";
 
-interface ReadQuery {
+export interface ReadQuery {
   dataUpdatedAt: number;
   refetch: () => Promise<{ isSuccess: boolean }>;
 }
