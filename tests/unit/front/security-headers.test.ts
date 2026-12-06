@@ -294,6 +294,15 @@ describe("the three apps' headers, off", () => {
     }
   });
 
+  it.each([
+    "/api/admin/members/invitations",
+    "/api/admin/workers/assignment-123/invite",
+  ])("keeps no-referrer on the invitation API at %s", async (pathname) => {
+    const { admin } = await configs();
+    const headers = headersFor((await admin.headers?.()) as Rule[], pathname);
+    expect(headers["referrer-policy"]).toBe("no-referrer");
+  });
+
   it("keeps the protected links' referrer and cache rules after the list, so they still win there", async () => {
     const all = await configs();
     for (const app of ["admin", "missionary"] as const) {
