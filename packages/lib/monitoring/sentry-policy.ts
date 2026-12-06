@@ -35,8 +35,20 @@ export function errorTunnelAddress(): string {
   return withAppBasePath(ERROR_TUNNEL_PATH);
 }
 
+function decodedPathname(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname.replace(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+  }
+}
+
 export function isSignInScreen(pathname: string): boolean {
-  return SIGN_IN_SCREEN.test(normalizedAppPathname(pathname));
+  return [pathname, decodedPathname(pathname)].some((form) =>
+    SIGN_IN_SCREEN.test(normalizedAppPathname(form)),
+  );
 }
 
 export function scrubInviteFragmentFromUrl(value: string): string {
@@ -161,48 +173,101 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
   };
 }
 
-type ReplayControl = {
+type ReplayLifecycle = {
   getRecordingMode(): "session" | "buffer" | undefined;
   start(): void;
   startBuffering(): void;
-  stop(): Promise<void>;
+  stop(options?: { flush?: boolean }): Promise<void>;
 };
 
-export function signInPausedReplay<Replay extends ReplayControl>(
-  make: (options: ReplayIntegrationOptions) => Replay,
-): Replay {
-  let paused = false;
-  let restarting = false;
-  const restart = () => {
-    const mode = replay.getRecordingMode();
-    if (!mode) return;
-    restarting = true;
-    void replay
-      .stop()
-      .catch(() => undefined)
-      .then(() => {
-        restarting = false;
-        if (mode === "session") replay.start();
-        else replay.startBuffering();
-      });
+type HistoryWrite = (
+  data: unknown,
+  unused: string,
+  url?: string | URL | null,
+) => void;
+
+type ReplayWindowLike = {
+  location: { href: string; pathname: string };
+  history: { pushState: HistoryWrite; replaceState: HistoryWrite };
+  setTimeout: (callback: () => void, delay: number) => unknown;
+};
+
+export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
+  replay: Replay,
+  options: {
+    install: (replay: Replay) => void;
+    sessionSampleRate: number;
+    random?: () => number;
+  },
+): (href: string) => void {
+  const win = (globalThis as { window?: ReplayWindowLike }).window;
+  if (!win) return () => undefined;
+  const { install, sessionSampleRate, random = Math.random } = options;
+  let installed = false;
+  let stopping: Promise<void> | null = null;
+  let checkQueued = false;
+
+  const halt = () => {
+    if (!installed || replay.getRecordingMode() === undefined) return;
+    const stopped: Promise<void> = replay.stop({ flush: false }).then(
+      () => undefined,
+      () => undefined,
+    );
+    stopping = stopped;
+    void stopped.then(() => {
+      if (stopping === stopped) stopping = null;
+    });
   };
-  const replay = make({
-    beforeAddRecordingEvent(event) {
-      if (restarting) return null;
-      const win = getBrowserWindow();
-      if (win && isSignInScreen(win.location.pathname)) {
-        paused = true;
-        return null;
-      }
-      if (paused) {
-        paused = false;
-        restart();
-        return null;
-      }
-      return scrubInviteFragmentsDeep(event);
-    },
-  });
-  return replay;
+
+  const resume = (): void => {
+    if (isSignInScreen(win.location.pathname)) return halt();
+    if (stopping) {
+      void stopping.then(resume);
+      return;
+    }
+    if (!installed) {
+      installed = true;
+      install(replay);
+      return;
+    }
+    if (replay.getRecordingMode() !== undefined) return;
+    if (random() < sessionSampleRate) replay.start();
+    else replay.startBuffering();
+  };
+
+  const committed = () => {
+    if (isSignInScreen(win.location.pathname)) return halt();
+    if (checkQueued) return;
+    checkQueued = true;
+    win.setTimeout(() => {
+      checkQueued = false;
+      resume();
+    }, 0);
+  };
+
+  for (const method of ["pushState", "replaceState"] as const) {
+    const write = win.history[method];
+    win.history[method] = function (
+      this: unknown,
+      ...args: Parameters<HistoryWrite>
+    ) {
+      write.apply(this, args);
+      committed();
+    };
+  }
+
+  const leadsToSignIn = (href: string): boolean => {
+    try {
+      return isSignInScreen(new URL(href, win.location.href).pathname);
+    } catch {
+      return true;
+    }
+  };
+
+  resume();
+  return (href) => {
+    if (leadsToSignIn(href)) halt();
+  };
 }
 
 /** Preserve v10 collection and trace behavior while the SDK runs on v11. */
