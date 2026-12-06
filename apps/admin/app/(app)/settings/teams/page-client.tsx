@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  invitationRevokeAnswerSchema,
-  memberRoleChangeAnswerSchema,
-  membershipRevokeAnswerSchema,
+  invitationRevokeReceiptSchema,
+  memberRoleChangeReceiptSchema,
+  membershipRevokeReceiptSchema,
 } from "@asym/api/admin/members/command-answers";
 import {
   readableCreatedMembershipInvitationSchema,
@@ -1077,7 +1077,7 @@ function ChangeRoleDialog({
               expectedUpdatedAt: target.updated_at,
             }),
           }),
-        memberRoleChangeAnswerSchema,
+        memberRoleChangeReceiptSchema(target.membership_id),
         { refused: "Could not update member role." },
         routeErrorText,
       );
@@ -1260,7 +1260,7 @@ function RevokeMembershipDialog({
               reason,
             }),
           }),
-        membershipRevokeAnswerSchema,
+        membershipRevokeReceiptSchema(target.membership_id),
         { refused: "Could not revoke membership." },
         routeErrorText,
       );
@@ -1375,7 +1375,7 @@ function RevokeInvitationDialog({
             },
             body: JSON.stringify({ reason }),
           }),
-        invitationRevokeAnswerSchema,
+        invitationRevokeReceiptSchema(target.id),
         { refused: "Could not revoke invitation." },
         routeErrorText,
       );

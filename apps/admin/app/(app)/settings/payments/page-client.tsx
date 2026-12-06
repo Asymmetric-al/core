@@ -2,7 +2,7 @@
 
 import {
   paymentAccountsAnswerSchema,
-  paymentOnboardingAnswerSchema,
+  paymentOnboardingReceiptSchema,
   paymentTaxIdAnswerSchema,
   type PaymentAccountsAnswer,
   type PaymentBindingStatus,
@@ -274,7 +274,7 @@ export default function PaymentAccountsPage() {
               reason,
             }),
           }),
-        paymentOnboardingAnswerSchema,
+        paymentOnboardingReceiptSchema(entity.id),
         { refused: "Request failed.", unknown: UNKNOWN_ONBOARDING },
       );
       loadDocument(answer.onboardingUrl);
