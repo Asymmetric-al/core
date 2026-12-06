@@ -676,6 +676,119 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     expect(source).not.toMatch(/\.rpc\(/);
   });
 
+  it("(note 6) each refusal, the 409 and the download read exactly the tables their own path permits, with no function and no write", async () => {
+    const twoDonors = world();
+    twoDonors.donors!.push({
+      id: "00000000-0000-4000-8000-0000000000a9",
+      tenant_id: TENANT_A,
+      party_id: "party-a",
+    });
+    const noProfile = world();
+    noProfile.profiles = noProfile.profiles!.filter(
+      (row) => row.id !== DONOR_A.profileId,
+    );
+    const notMade = world();
+    notMade.gift_receipt_files = notMade.gift_receipt_files!.filter(
+      (row) => row.id !== FILE_V1,
+    );
+    notMade.gift_receipt_files.push(
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "rendering" }),
+    );
+    const who = ["profiles", "account_links", "donors"];
+    const cases: Array<{
+      name: string;
+      person: Person | null;
+      giftId?: string;
+      tables?: Record<string, Row[]>;
+      status: number;
+      reads: string[];
+    }> = [
+      {
+        name: "a malformed id",
+        person: DONOR_A,
+        giftId: "x",
+        status: 404,
+        reads: [],
+      },
+      { name: "no login", person: null, status: 401, reads: [] },
+      { name: "a staff login", person: STAFF, status: 404, reads: [] },
+      { name: "a worker login", person: WORKER, status: 404, reads: [] },
+      {
+        name: "no profile",
+        person: DONOR_A,
+        tables: noProfile,
+        status: 404,
+        reads: ["profiles"],
+      },
+      {
+        name: "no donor record",
+        person: NO_DONOR_RECORD,
+        status: 404,
+        reads: ["profiles", "account_links"],
+      },
+      {
+        name: "two donor records",
+        person: DONOR_A,
+        tables: twoDonors,
+        status: 404,
+        reads: who,
+      },
+      {
+        name: "an unknown gift",
+        person: DONOR_A,
+        giftId: "00000000-0000-4000-8000-000000000999",
+        status: 404,
+        reads: [...who, "gift_receipt_facts"],
+      },
+      {
+        name: "another organization's gift",
+        person: DONOR_A,
+        giftId: GIFT_B,
+        status: 404,
+        reads: [...who, "gift_receipt_facts"],
+      },
+      {
+        name: "another organization's donor",
+        person: OTHER_ORG_DONOR,
+        status: 404,
+        reads: [...who, "gift_receipt_facts"],
+      },
+      {
+        name: "a gift now another donor's",
+        person: DONOR_A,
+        tables: reassigned(),
+        status: 404,
+        reads: [...who, "gift_receipt_facts"],
+      },
+      {
+        name: "a file not made",
+        person: DONOR_A,
+        tables: notMade,
+        status: 409,
+        reads: [...who, "gift_receipt_facts", "gift_receipt_files"],
+      },
+      {
+        name: "the download",
+        person: DONOR_A,
+        status: 200,
+        reads: [...who, "gift_receipt_facts", "gift_receipt_files"],
+      },
+    ];
+    for (const entry of cases) {
+      const { response, client } = await download({
+        person: entry.person,
+        giftId: entry.giftId ?? GIFT,
+        tables: entry.tables ?? world(),
+      });
+      expect(response.status, entry.name).toBe(entry.status);
+      expect(readTables(client), entry.name).toEqual(entry.reads);
+      expect(client.calls, entry.name).toEqual([]);
+      expect(client.downloads, entry.name).toEqual(
+        entry.status === 200 ? [keyOf(FILE_V1)] : [],
+      );
+    }
+  });
+
   it("takes the donor record and organization only from resolveDonorPortalContext, and the gift only from the route's parameter (W8-R45)", () => {
     const source = readFileSync(
       new URL(
