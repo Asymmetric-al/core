@@ -1,5 +1,6 @@
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import {
+  EveNotificationDeferralUnrecorded,
   EveNotificationDeliveredUnrecorded,
   EveNotificationReportRefusal,
   createEveNotificationChannelDefaults,
@@ -410,12 +411,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
   });
 
   it("AL-2681 carry 10: a deferral write error before commit throws EveNotificationDeferralUnrecorded instead of consuming an attempt", async () => {
-    const mod = (await import("@asym/api/eve/notifications")) as Record<
-      string,
-      unknown
-    >;
-    const DeferralUnrecorded = mod.EveNotificationDeferralUnrecorded;
-    expect(typeof DeferralUnrecorded).toBe("function");
+    const DeferralUnrecorded = EveNotificationDeferralUnrecorded;
 
     const budget = discordDelivery({
       secondsLeft: 3_600,
@@ -434,7 +430,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       error: { message: "connection reset" },
     } as never);
     const budgetError = await budget.deliver().catch((error: unknown) => error);
-    expect(budgetError).toBeInstanceOf(DeferralUnrecorded as ErrorConstructor);
+    expect(budgetError).toBeInstanceOf(DeferralUnrecorded);
     expect(budget.rpc).toHaveBeenCalledTimes(1);
     expect(budget.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
 
@@ -453,9 +449,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       const deadlineError = await deadline
         .deliver()
         .catch((error: unknown) => error);
-      expect(deadlineError).toBeInstanceOf(
-        DeferralUnrecorded as ErrorConstructor,
-      );
+      expect(deadlineError).toBeInstanceOf(DeferralUnrecorded);
       expect(deadline.rpc).toHaveBeenCalledTimes(1);
       expect(deadline.rpc.mock.calls[0]![0]).toBe(
         "defer_eve_notification_attempt",

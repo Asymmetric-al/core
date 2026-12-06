@@ -623,7 +623,10 @@ describe("Eve retention controls", () => {
 
   async function runWith(
     rpc: ReturnType<typeof runRpc>,
-    remove = vi.fn(async () => ({ data: [], error: null })),
+    remove: (paths: string[]) => Promise<{
+      data: unknown;
+      error: { message: string; status?: number; statusCode?: string } | null;
+    }> = vi.fn(async () => ({ data: [], error: null })),
     limit = 100,
   ) {
     const { runEveRetentionExpiry } =
@@ -1059,7 +1062,7 @@ describe("Eve retention controls", () => {
         }),
       });
 
-      const result = await runWith(rpc, remove as never);
+      const result = await runWith(rpc, remove);
 
       expect(result).toMatchObject({
         claimedArtifacts: 1,

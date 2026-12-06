@@ -2,6 +2,7 @@ import { executeEveRuntimePolicyConsult } from "@asym/api/eve/approval-budget";
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import { loadEveGovernanceSnapshot } from "@asym/api/eve/governance";
 import {
+  EveNotificationDeferralUnrecorded,
   EveNotificationDeliveredUnrecorded,
   claimDueEveNotificationRecords,
   completeEveNotificationAttempt,
@@ -94,7 +95,11 @@ export async function runEveNotificationSweep() {
       delivered += 1;
     } catch (error) {
       runtimeFailures += 1;
-      if (error instanceof EveNotificationDeliveredUnrecorded) continue;
+      if (
+        error instanceof EveNotificationDeliveredUnrecorded ||
+        error instanceof EveNotificationDeferralUnrecorded
+      )
+        continue;
       if (!config) {
         const channels = await loadEveNotificationChannels({
           supabaseAdmin: admin.client,

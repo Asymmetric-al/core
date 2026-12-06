@@ -49,9 +49,15 @@ function replaceNumbersOutsideIdentifiers(value: string): string {
   let sanitized = "";
   let from = 0;
   for (const match of value.matchAll(IDENTIFIER_SHAPE_PATTERN)) {
-    sanitized +=
-      replaceNumbers(value.slice(from, match.index)) +
-      (IDENTIFIER_PATTERN.test(match[0]) ? match[0] : replaceNumbers(match[0]));
+    if (!IDENTIFIER_PATTERN.test(match[0])) {
+      if (replaceNumbers(match[0]) === match[0]) continue;
+      sanitized += replaceNumbers(
+        value.slice(from, match.index + match[0].length),
+      );
+      from = match.index + match[0].length;
+      continue;
+    }
+    sanitized += replaceNumbers(value.slice(from, match.index)) + match[0];
     from = match.index + match[0].length;
   }
 
