@@ -622,6 +622,34 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     );
   });
 
+  it("after an unknown test send, leaving the screen and coming back still says the first may arrive (item 27)", async () => {
+    const calls = serve({
+      [READ]: [async () => answerOf(connectedState)],
+      "POST /api/email/test-send": [async () => cutOff('{"success":true,')],
+    });
+    const first = render(<ResendSettingsPage />);
+    const dialog = await sendTest();
+    await within(dialog).findByText("The test email may have been sent");
+    first.unmount();
+
+    render(<ResendSettingsPage />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test email" }),
+    );
+    const again = await screen.findByRole("dialog");
+
+    expect(
+      within(again).getByText("The test email may have been sent"),
+    ).toBeTruthy();
+    expect(within(again).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+    expect(
+      unavailable(within(again).getByRole("button", { name: "Send test" })),
+    ).toBe(true);
+    expect(
+      calls.filter((call) => call === "POST /api/email/test-send"),
+    ).toHaveLength(1);
+  });
+
   it("never says the connection is active, nor offers a test send, while a disconnect is unconfirmed (note 6)", async () => {
     const reread = heldRead();
     serve({

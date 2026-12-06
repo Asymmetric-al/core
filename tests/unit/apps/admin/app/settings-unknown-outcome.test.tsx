@@ -1926,6 +1926,94 @@ describe("a write counts as made only on its own method's receipt, never on anot
     ).toBe("Release notes");
   });
 
+  describe("after an unknown memory edit, the open editor compares its version with the read's (item 27)", () => {
+    const typed = "Release notes, short";
+
+    async function editAndSave() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit: Release notes" }),
+      );
+      const title = document.getElementById(
+        "memory-title-entry-1",
+      ) as HTMLInputElement;
+      fireEvent.change(title, { target: { value: typed } });
+      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
+    }
+
+    function patchBodies() {
+      return vi
+        .mocked(fetch)
+        .mock.calls.filter(([, init]) => init?.method === "PATCH")
+        .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+    }
+
+    async function saveAgain() {
+      const save = screen.getByRole("button", { name: "Save new version" });
+      await waitFor(() => expect(unavailable(save)).toBe(false));
+      fireEvent.click(save);
+      await waitFor(() => expect(patchBodies()).toHaveLength(2));
+    }
+
+    it("closes the editor on the row the read stored when the entry moved, and Edit opens it at the read's version", async () => {
+      const calls = serving(MEMORY, {
+        GET: [
+          { body: storedMemory },
+          {
+            body: {
+              ...storedMemory,
+              entries: [{ ...memoryEntry, title: typed, version: 2 }],
+            },
+          },
+        ],
+        PATCH: [{ raw: '{"entries":' }],
+      });
+      show(EveAdminMemoryPanel);
+      await editAndSave();
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+
+      await waitFor(() =>
+        expect(document.getElementById("memory-title-entry-1")).toBeNull(),
+      );
+      const edit = screen.getByRole("button", { name: `Edit: ${typed}` });
+      expect(screen.getByText(/^Version 2 ·/)).toBeTruthy();
+      expect(document.activeElement).toBe(edit);
+
+      fireEvent.click(edit);
+      await saveAgain();
+      expect(patchBodies()[1]).toMatchObject({
+        action: "edit",
+        entryId: "entry-1",
+        expectedVersion: 2,
+        title: typed,
+      });
+    });
+
+    it("keeps what the person typed and the version it was opened at when the read shows the entry unmoved", async () => {
+      const calls = serving(MEMORY, {
+        GET: [{ body: storedMemory }],
+        PATCH: [{ raw: '{"entries":' }],
+      });
+      show(EveAdminMemoryPanel);
+      await editAndSave();
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+      await saveAgain();
+
+      expect(
+        (document.getElementById("memory-title-entry-1") as HTMLInputElement)
+          .value,
+      ).toBe(typed);
+      expect(patchBodies()[1]).toMatchObject({
+        entryId: "entry-1",
+        expectedVersion: 1,
+        title: typed,
+      });
+    });
+  });
+
   it("shows each model allowance in force with its scope, amounts, expiry and reason (note 2)", async () => {
     serving(MODEL, { GET: [{ body: policyView([storedOverride]) }] });
     show(EveModelPolicyPanel);
