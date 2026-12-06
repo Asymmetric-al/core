@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { toast } from "sonner";
@@ -18,6 +19,8 @@ import { ConversationComposer } from "../../../../../../../apps/admin/features/s
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The composer reports failed sends through this provider, as in the inbox.
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
+// eslint-disable-next-line no-restricted-imports -- AL-2674 The thread the agent checks before Retry is the inbox's own messages read.
+import { useSupportMessages } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-messages";
 // eslint-disable-next-line no-restricted-imports -- AL-2674 A send whose outcome is unknown stays held across tests until it is forgotten.
 import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
@@ -26,6 +29,7 @@ import { QueryProvider } from "../../../../../../../packages/database/providers/
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { ReactNode } from "react";
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
@@ -118,16 +122,115 @@ function holdRequests() {
   };
 }
 
-function renderComposer() {
+function renderComposer(beside?: ReactNode) {
   return render(
     <QueryProvider>
       <SupportFailureRecoveryProvider>
         <SupportFailureBanner />
+        {beside}
         <ConversationComposer conversation={conversation} />
         <button type="button">Next conversation</button>
       </SupportFailureRecoveryProvider>
     </QueryProvider>,
   );
+}
+
+function ThreadProbe() {
+  const thread = useSupportMessages(conversation.id);
+  return (
+    <section aria-label="Thread">
+      {thread.data.map((message) => (
+        <p key={message.id}>{message.body.text}</p>
+      ))}
+      <button type="button" onClick={() => void thread.refetch()}>
+        Reload thread
+      </button>
+    </section>
+  );
+}
+
+const AT = "2026-01-01T00:00:00.000Z";
+
+function threadMessage(id: string, text: string) {
+  return {
+    id,
+    tenantId: "tenant-1",
+    conversationId: conversation.id,
+    type: "email",
+    direction: "outbound",
+    isPrivate: false,
+    deliveryState: "queued",
+    author: {
+      id: "agent-1",
+      role: "agent",
+      name: "Agent",
+      email: null,
+      avatarUrl: null,
+    },
+    body: { json: null, html: `<p>${text}</p>`, text },
+    attachments: [],
+    emailHeaders: null,
+    outboundSendLogId: null,
+    inboundEmailId: null,
+    postedAt: AT,
+    createdAt: AT,
+    updatedAt: AT,
+  };
+}
+
+function answer(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+type Plan = (() => Response) | "wait";
+
+/** Answers each read and each send from its own plan; a read or send with no plan waits. */
+function planRequests(reads: Plan[], sends: Plan[]) {
+  const waiting: Array<(response: Response) => void> = [];
+  const take = (plans: Plan[]) => {
+    const plan = plans.shift() ?? "wait";
+    return plan === "wait"
+      ? new Promise<Response>((resolve) => {
+          waiting.push(resolve);
+        })
+      : Promise.resolve(plan());
+  };
+  const fetchMock = vi.fn((_path: string, init?: RequestInit) =>
+    take(init?.method === "POST" ? sends : reads),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    fetchMock,
+    sends: () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    reads: () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method !== "POST"),
+    answerWaiting: (index: number, response: Response) =>
+      act(async () => waiting[index]?.(response)),
+  };
+}
+
+const EARLIER = "Earlier reply.";
+const REPLY = "Thanks for your gift.";
+
+async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
+  const { editor } = await focusedEditorWith(
+    "Reply message",
+    `<p>${REPLY}</p>`,
+  );
+  const send = screen.getByRole("button", {
+    name: "Send reply to donor",
+    exact: true,
+  });
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(send);
+  await waitFor(() => expect(requests.sends()).toHaveLength(1));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
+  await waitFor(() => expect(editor.isEditable).toBe(true));
+  return screen.findByRole("button", { name: "Retry" });
 }
 
 /** Tiptap moves focus a frame after it is asked to. */
@@ -287,6 +390,104 @@ describe("Support composer focus through a send", () => {
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
     );
     expect(editor.getText()).toBe("Keep the revised receipt instructions.");
+  });
+
+  it("shows the reply a lost send made in the thread before Retry can send it again (red: the hold ended while the thread still showed the old messages)", async () => {
+    const requests = planRequests(
+      [
+        () => answer(200, { messages: [threadMessage("message-0", EARLIER)] }),
+        () =>
+          answer(200, {
+            messages: [
+              threadMessage("message-0", EARLIER),
+              threadMessage("message-1", REPLY),
+            ],
+          }),
+      ],
+      [
+        () => answer(502, { error: "Mail server unavailable." }),
+        () =>
+          answer(200, {
+            message: { id: "message-2", conversationId: conversation.id },
+          }),
+      ],
+    );
+    renderComposer(<ThreadProbe />);
+    const thread = within(
+      await screen.findByRole("region", { name: "Thread" }),
+    );
+    await thread.findByText(EARLIER);
+
+    const retry = await sendReplyFrom(requests);
+    expect(await thread.findByText(REPLY)).toBeTruthy();
+    fireEvent.click(retry);
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+  });
+
+  it("a Retry pressed while the reply is held sends nothing and takes no newer hold, so the read already begun after the send releases it (red: only a read after the Retry could)", async () => {
+    const requests = planRequests(
+      [],
+      [
+        () => answer(502, { error: "Mail server unavailable." }),
+        () =>
+          answer(200, {
+            message: { id: "message-2", conversationId: conversation.id },
+          }),
+      ],
+    );
+    renderComposer();
+    const retry = await sendReplyFrom(requests);
+    await waitFor(() => expect(requests.reads()).toHaveLength(1));
+
+    fireEvent.click(retry);
+    await waitFor(() => expect(requests.reads()).toHaveLength(2));
+    expect(requests.sends()).toHaveLength(1);
+
+    await requests.answerWaiting(0, answer(200, { messages: [] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+  });
+
+  it("an ordinary read of the thread, begun after the send, releases the held reply when the reread for it failed (red: only the reread could)", async () => {
+    const requests = planRequests(
+      [
+        () => answer(200, { messages: [threadMessage("message-0", EARLIER)] }),
+        () => answer(503, { error: "Unavailable." }),
+        () =>
+          answer(200, {
+            messages: [
+              threadMessage("message-0", EARLIER),
+              threadMessage("message-1", REPLY),
+            ],
+          }),
+        () =>
+          answer(200, {
+            messages: [
+              threadMessage("message-0", EARLIER),
+              threadMessage("message-1", REPLY),
+            ],
+          }),
+      ],
+      [
+        () => answer(502, { error: "Mail server unavailable." }),
+        () =>
+          answer(200, {
+            message: { id: "message-2", conversationId: conversation.id },
+          }),
+      ],
+    );
+    renderComposer(<ThreadProbe />);
+    const thread = within(
+      await screen.findByRole("region", { name: "Thread" }),
+    );
+    await thread.findByText(EARLIER);
+    await sendReplyFrom(requests);
+    await waitFor(() => expect(requests.reads().length).toBeGreaterThan(1));
+
+    fireEvent.click(thread.getByRole("button", { name: "Reload thread" }));
+    expect(await thread.findByText(REPLY)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
 
   it.each(cases)(

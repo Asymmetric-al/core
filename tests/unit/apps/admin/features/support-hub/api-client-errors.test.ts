@@ -1,17 +1,27 @@
 import {
   supportAgentsAnswer,
+  supportBusinessHoursListAnswer,
+  supportConversationAnswerFor,
   supportConversationsAnswer,
   supportConversationWriteAnswer,
   supportMessagesAnswer,
+  supportMessagesAnswerFor,
+  supportNotificationPreferencesListAnswer,
+  supportSavedViewsAnswer,
 } from "@asym/api/admin/support-hub/answers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  RefusedWrite,
+  UnknownOutcomeError,
+} from "../../../../../../apps/admin/features/mission-control/route-answer";
 import {
   isSupportNotFoundError,
   SupportApiError,
   supportApiGet,
   supportApiWrite,
   supportApiWriteNoContent,
+  supportWriteFailure,
 } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -180,6 +190,94 @@ describe("Support Hub reads", () => {
     expect(isSupportNotFoundError(error)).toBe(false);
   });
 
+  it("keeps the missing-conversation state for the route's own 404, never for a 404 page that is not the route's (red: any 404 said the conversation was missing)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response("<html><body>Not Found</body></html>", {
+            status: 404,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    );
+    const page = await supportApiGet(
+      "/api/admin/support/conversations/conversation-1",
+      supportConversationsAnswer,
+    ).catch((failure: unknown) => failure);
+    expect(page).toBeInstanceOf(SupportApiError);
+    expect(isSupportNotFoundError(page)).toBe(false);
+
+    answerWith(404, { error: "Not found" });
+    const route = await supportApiGet(
+      "/api/admin/support/conversations/conversation-1",
+      supportConversationsAnswer,
+    ).catch((failure: unknown) => failure);
+    expect(isSupportNotFoundError(route)).toBe(true);
+  });
+
+  it("reads a stored holiday with an empty label, as the database allows (red: one such holiday blanked every business-hours row)", () => {
+    const businessHours = {
+      id: "hours-1",
+      tenantId: "tenant-1",
+      name: "Office",
+      timezone: "UTC",
+      weeklySchedule: [],
+      holidays: [{ id: "holiday-1", date: "2026-12-25", label: "" }],
+      isDefault: true,
+      createdAt: AT,
+      updatedAt: AT,
+    };
+    expect(
+      supportBusinessHoursListAnswer.safeParse({
+        businessHours: [businessHours],
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a saved-view or notification-preference list without the access the route always sends (red: read as no access, hiding the controls)", () => {
+    const access = { agentId: "agent-1", canManageAll: false };
+    expect(supportSavedViewsAnswer.safeParse({ savedViews: [] }).success).toBe(
+      false,
+    );
+    expect(
+      supportSavedViewsAnswer.safeParse({ savedViews: [], access }).success,
+    ).toBe(true);
+    expect(
+      supportNotificationPreferencesListAnswer.safeParse({ preferences: [] })
+        .success,
+    ).toBe(false);
+    expect(
+      supportNotificationPreferencesListAnswer.safeParse({
+        preferences: [],
+        access,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a conversation or thread answer that belongs to another conversation than the one asked for (red: kept under the asked conversation)", () => {
+    const other = "conversation-2";
+    expect(
+      supportConversationAnswerFor("conversation-1").safeParse({
+        conversation: storedConversation,
+      }).success,
+    ).toBe(true);
+    expect(
+      supportConversationAnswerFor(other).safeParse({
+        conversation: storedConversation,
+      }).success,
+    ).toBe(false);
+    expect(
+      supportMessagesAnswerFor("conversation-1").safeParse({
+        messages: [storedMessage],
+      }).success,
+    ).toBe(true);
+    expect(
+      supportMessagesAnswerFor(other).safeParse({ messages: [storedMessage] })
+        .success,
+    ).toBe(false);
+  });
+
   it("reports a read whose request failed as a read error", async () => {
     vi.stubGlobal(
       "fetch",
@@ -253,6 +351,42 @@ describe("Support Hub writes", () => {
       expect(isSupportNotFoundError(error)).toBe(status === 404);
     },
   );
+
+  it.each([
+    ["an empty body", 400, {}],
+    ["a body without the route's words", 409, { message: "Conflict" }],
+  ])(
+    "treats a 4xx with %s as a change that may have been made, never as a refusal (red: a refusal, so nothing was held)",
+    async (_, status, body) => {
+      answerWith(status, body);
+      await expect(assign()).rejects.toMatchObject({
+        name: "UnknownOutcomeError",
+        message: UNKNOWN_CHANGE,
+      });
+      answerWith(status, body);
+      await expect(
+        supportApiWriteNoContent("/api/admin/support/labels/label-1", "DELETE"),
+      ).rejects.toMatchObject({ name: "UnknownOutcomeError" });
+    },
+  );
+
+  it("shows the route's own words for a refusal, the may-have-been-made words for an unknown outcome, and the screen's words otherwise (red: the route's words were replaced)", () => {
+    const fallback = "Couldn’t move the conversation. Try again.";
+    expect(
+      supportWriteFailure(
+        new RefusedWrite("This conversation is closed.", 409, {
+          error: "This conversation is closed.",
+        }),
+        fallback,
+      ),
+    ).toBe("This conversation is closed.");
+    expect(
+      supportWriteFailure(new UnknownOutcomeError(UNKNOWN_CHANGE), fallback),
+    ).toBe(UNKNOWN_CHANGE);
+    expect(
+      supportWriteFailure(new Error("Unknown support macro: m-1"), fallback),
+    ).toBe(fallback);
+  });
 
   it("takes only 204 as a finished delete, and any other success as unknown", async () => {
     const remove = () =>
