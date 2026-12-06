@@ -36,8 +36,10 @@
 --    fee-cover fund, or a worker, of the tenant (22023 target_not_found).
 --    A fund of the tenant that has closed or been hidden passes only for
 --    limit, check, begin and checked_begin, and only when the login's own
---    key (below) already began a gift there, so its exact replay gets the
---    stored gift; anything else on it answers as an absent designation,
+--    key (below) already began a gift whose first line is that fund, so its
+--    exact replay gets the stored gift; anything else on it, that key sent
+--    with another closed or hidden fund included, answers as an absent
+--    designation,
 --    before any assignment is read. Step guest_way then answers the organization's website for the guest
 --    link: the given source Site when it is an active Site of the tenant
 --    with an active name serving website, else its default such Site, else
@@ -902,6 +904,14 @@ BEGIN
                  FROM public.donation_intake_requests AS r
                 WHERE r.tenant_id = p_tenant_id
                   AND r.key_digest = pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_key, 'UTF8')), 'hex')
+                  AND EXISTS (
+                        SELECT 1
+                          FROM public.donation_intake_lines AS l
+                         WHERE l.tenant_id = r.tenant_id
+                           AND l.donation_id = r.donation_id
+                           AND l.line_number = 1
+                           AND l.fund_id = v_fund
+                      )
              )) THEN
     RAISE EXCEPTION 'target_not_found'
       USING ERRCODE = '22023',
