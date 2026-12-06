@@ -59,10 +59,10 @@ vi.mock(
   },
 );
 
-async function documentLoadedAt(pathname: string) {
+async function documentLoadedAt(pathname: string, timed = true) {
   vi.resetModules();
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
-    type === "navigation"
+    type === "navigation" && timed
       ? ([
           { name: `http://localhost:3000${pathname}`, type: "navigate" },
         ] as unknown as PerformanceEntryList)
@@ -282,6 +282,25 @@ describe("a page with a content policy of its own is loaded as its own document"
 
   it("a plain link into checkout reloads it in place of the page", async () => {
     const mod = await documentLoadedAt("/");
+    const view = render(
+      <Website mod={mod}>
+        <p>home</p>
+      </Website>,
+    );
+    nav.pathname = "/checkout";
+    window.history.replaceState(null, "", "/checkout?fund_id=f1");
+    view.rerender(
+      <Website mod={mod}>
+        <p>home</p>
+      </Website>,
+    );
+    await act(async () => {});
+    expect(screen.queryByText("home")).toBeNull();
+    expect(reloadDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a Navigation Timing entry, takes the page it was loaded at from its own address, and still reloads checkout reached by a plain link (AL-2671 N6 part 3b, fix round)", async () => {
+    const mod = await documentLoadedAt("/", false);
     const view = render(
       <Website mod={mod}>
         <p>home</p>
