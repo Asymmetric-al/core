@@ -112,6 +112,13 @@
 -- them. Count them before and after the release:
 --   SELECT action, target_type, count(*) FROM public.eve_retention_lifecycle_events
 --    WHERE tenant_id IS NULL GROUP BY 1, 2;
+-- Count the run summaries before (the organization each will be given; the
+-- column does not exist yet):
+--   SELECT p.tenant_id IS NOT NULL AS will_have_organization, count(*)
+--     FROM public.eve_run_summaries AS s
+--     LEFT JOIN public.profiles AS p ON p.id = s.initiated_by_profile_id
+--    GROUP BY 1;
+-- and after, where the two counts match:
 --   SELECT tenant_id IS NOT NULL AS has_organization, count(*)
 --     FROM public.eve_run_summaries GROUP BY 1;
 --
@@ -124,8 +131,12 @@
 -- Locks, inside the one transaction: ACCESS EXCLUSIVE on eve_run_summaries
 -- (the column, the trigger, FORCE and the policy), on eve_audit_events and
 -- eve_replay_artifacts (the policies), and on the five dropped functions;
--- one UPDATE of every run summary that has an initiator. lock_timeout = '5s'
--- stops a run rather than let it queue behind live traffic.
+-- SHARE ROW EXCLUSIVE on public.tenants, taken by the new column's
+-- REFERENCES and held to COMMIT, so no organization is added, changed or
+-- deleted while the file runs (reads go on); one UPDATE of every run summary
+-- that has an initiator; then CREATE INDEX eve_run_summaries_tenant_expires_idx
+-- over every run summary. lock_timeout = '5s' stops a run rather than let it
+-- queue behind live traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the
 -- next run at its first DROP FUNCTION,
