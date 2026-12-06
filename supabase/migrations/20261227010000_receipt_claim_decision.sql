@@ -1,19 +1,70 @@
--- Apply before promoting the application. The adjustment command records its receipt
--- decision while holding the donation and staged gift. Previous callers keep the
--- same signature and return columns. Existing rows retain their historical evidence.
--- ACCESS EXCLUSIVE on contribution_adjustments adds nullable metadata without a
--- rewrite. A timeout aborts this file; dispatch Release anew after contention clears.
+-- Apply the migration before promoting the application. The 13-argument adjustment
+-- command keeps its defaults and result for the older build. Both builds record the
+-- decision under the donation and staged-gift locks. The new 14-argument call also
+-- rejects a changed preview before committing. Old snapshot callers understand the
+-- existing_not_sent outcome when a refund wins. No provider is contacted here.
+-- ACCESS EXCLUSIVE on contribution_adjustments covers the two nullable columns and
+-- the historical update. Only applied receipt-visible adjustments with dated evidence
+-- are classified. A lock or statement timeout rolls back the file. Dispatch Release
+-- anew from production after contention clears.
 -- Recovery: SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE
 -- table_schema='public' AND table_name='contribution_adjustments' AND column_name='receipt_decision');
--- Down: first redeploy the previous application. Restore apply_contribution_adjustment_locked
--- from 20261202020000 and the receipt functions from 20261221010100 as postgres.
--- Retain the decision columns for forward recovery after any real adjustment is recorded.
+-- Down: redeploy the previous application first. As postgres in one transaction,
+-- drop the 14-argument apply_contribution_adjustment_locked overload, restore the
+-- 13-argument command from 20261202020000, claim/settle and snapshot claim from
+-- 20261221010100, and open/repair from 20261221010200. Then drop
+-- public.receipt_attempt_can_project(uuid,uuid). Before real data, drop the two
+-- columns; after any receipt decision is recorded use a forward repair to retain it.
 BEGIN;
 SET LOCAL ROLE postgres;
 SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 ALTER TABLE public.contribution_adjustments
   ADD COLUMN receipt_decision text CHECK (receipt_decision IN ('not_due','replace_first','follow_up')),
   ADD COLUMN receipt_action text CHECK (receipt_action IN ('email','pdf','defer'));
+
+-- A unique, successful original attempt timestamps a legacy receipt. An uncertain
+-- or competing history stays unresolved. Existing snapshots remain evidence of their own delivery.
+WITH first_receipts AS (
+  SELECT l.tenant_id, l.staged_gift_id, min(l.id::text)::uuid AS log_id, min(l.sent_at) AS sent_at
+    FROM public.email_send_logs AS l
+   WHERE l.purpose = 'receipt' AND l.source_kind = 'staged_gift'
+     AND l.staged_gift_id = l.source_id
+   GROUP BY l.tenant_id, l.staged_gift_id
+  HAVING count(*) = 1 AND bool_and(l.status = 'sent' AND l.sent_at IS NOT NULL)
+     AND NOT bool_or(EXISTS (
+       SELECT 1 FROM public.email_events AS e WHERE e.tenant_id = l.tenant_id
+         AND e.resend_message_id = l.resend_message_id AND e.event_type = 'email.failed'
+     ))
+), historical AS (
+  SELECT a.id, CASE
+    WHEN f.sent_at < a.created_at THEN 'follow_up'
+    WHEN f.sent_at > a.created_at AND pg_catalog.lower(pg_catalog.btrim(
+      COALESCE(previous.payment_status,d.status)
+    )) NOT IN ('completed','succeeded','success') THEN 'not_due'
+  END AS decision
+    FROM public.contribution_adjustments AS a
+    JOIN public.donations AS d ON d.id = a.donation_id AND d.tenant_id = a.tenant_id
+    JOIN public.staged_gifts AS g ON g.donation_id = d.id AND g.tenant_id = d.tenant_id
+    JOIN first_receipts AS f ON f.tenant_id = g.tenant_id AND f.staged_gift_id = g.id
+      AND f.log_id = g.receipt_send_log_id AND g.receipt_status = 'sent'
+    LEFT JOIN LATERAL (
+      SELECT prior.effective_values->>'paymentStatus' AS payment_status
+        FROM public.contribution_adjustments AS prior
+       WHERE prior.tenant_id = a.tenant_id AND prior.donation_id = a.donation_id
+         AND prior.status = 'applied' AND prior.effective_values->>'paymentStatus' IS NOT NULL
+         AND (prior.created_at,prior.id) < (a.created_at,a.id)
+       ORDER BY prior.created_at DESC,prior.id DESC LIMIT 1
+    ) AS previous ON true
+   WHERE a.status = 'applied' AND a.receipt_decision IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM public.email_send_logs AS other
+        WHERE other.tenant_id = g.tenant_id AND other.staged_gift_id = g.id AND other.id <> f.log_id
+     )
+     AND a.effective_values ?| ARRAY['amountCents','fundId','missionaryId','designationLines','paymentStatus']
+)
+UPDATE public.contribution_adjustments AS a SET receipt_decision = h.decision
+  FROM historical AS h WHERE a.id = h.id AND h.decision IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.apply_contribution_adjustment_locked(
   p_tenant_id UUID,
@@ -149,7 +200,7 @@ BEGIN
       v_decision := 'follow_up';
     ELSIF v_staged_status IS NOT NULL AND v_staged_status <> 'refunded'
         AND COALESCE(v_gift_receipt, 'pending') NOT IN ('not_required','suppressed')
-        AND NOT (v_donation.refund_amount > 0 AND v_donation.refund_amount >= v_donation.amount) THEN
+        AND NOT (COALESCE(v_donation.refund_amount,0) > 0 AND v_donation.refund_amount >= v_donation.amount) THEN
       SELECT a.effective_values->>'paymentStatus' INTO v_before_payment
         FROM public.contribution_adjustments AS a
        WHERE a.tenant_id = p_tenant_id AND a.donation_id = p_donation_id
@@ -173,6 +224,7 @@ BEGIN
     actor_profile_id,
     source_surface,
     base_revision,
+    created_at,
     receipt_decision,
     receipt_action,
     idempotency_key
@@ -187,6 +239,11 @@ BEGIN
     p_actor_profile_id,
     p_source_surface,
     p_base_revision,
+    GREATEST(pg_catalog.clock_timestamp(), (
+      SELECT max(older.created_at) + interval '1 microsecond'
+        FROM public.contribution_adjustments AS older
+       WHERE older.tenant_id = p_tenant_id AND older.donation_id = p_donation_id
+    )),
     v_decision,
     CASE WHEN v_decision <> 'not_due' THEN v_action END,
     p_idempotency_key

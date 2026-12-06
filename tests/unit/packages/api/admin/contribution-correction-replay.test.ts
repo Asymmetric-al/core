@@ -91,6 +91,7 @@ const committed = (
   tenant_id: TENANT_ID,
   donation_id: DONATION_ID,
   idempotency_key: key,
+  receipt_decision: "follow_up",
   status: "applied",
   adjustment_type: type,
   effective_values: values,
@@ -149,6 +150,24 @@ describe("AL-2681 issue 2857 item 30: a key already used for a different correct
     });
     expect(state.adjustments).toHaveLength(1);
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("an older correction without delivery evidence cannot authorize a new receipt", async () => {
+    const state = freshState(true);
+    state.adjustments.push({
+      ...committed("historical", { amountCents: 20_000 }),
+      receipt_decision: null,
+    });
+    const result = await correctWith(state, {
+      key: "historical",
+      choice: "email",
+    });
+    expect(result.receiptOutcome).toMatchObject({
+      status: "unrecognized",
+      snapshotId: null,
+    });
+    expect(state.snapshots).toHaveLength(0);
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("the same key as a stored correction of another action type of this gift: 409, and nothing is written or sent", async () => {
