@@ -51,8 +51,8 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...service,
         rpc: (name: string, params?: Record<string, unknown>) =>
-          name === "expire_eve_launch_manifests"
-            ? Promise.resolve({ data: 0, error: null })
+          name === "expired_eve_launch_manifests"
+            ? Promise.resolve({ data: [], error: null })
             : service.rpc(name, params),
         storage: {
           from: (bucket: string) => ({

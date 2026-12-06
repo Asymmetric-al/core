@@ -1,0 +1,1260 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  asRoleInTx,
+  attempt,
+  caller,
+  eveOrg,
+  humanContext,
+  inTx,
+  onOperatorList,
+  revoke,
+  suspend,
+  type Answer,
+  type Caller,
+} from "./eve-human-commands-harness";
+import { Replay } from "../issue-2674/privileges-harness";
+
+type Options = { aal?: string; headers?: Record<string, string> | null };
+
+const POLICY_HASH = "d".repeat(64);
+const EVAL_REVISION = "c".repeat(64);
+const REVISION = "b".repeat(40);
+const MIGRATION = "20270101010000_eve_launch_commands";
+const CANARY = {
+  state_visible: true,
+  trigger_gate_current: true,
+  audit_recorded: true,
+  budget_enforced: true,
+  notification_safe: true,
+  non_destructive_canary: true,
+};
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 Eve human commands, C: the launch family under the guard and the platform commands, and the budget emergency grant on the caller's session (real stack, every test rolled back)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function world() {
+      const A = await eveOrg(db, "A");
+      const B = await eveOrg(db, "B");
+      const adminA = await caller(db, A, "admin");
+      const opA = await caller(db, A, "admin");
+      await onOperatorList(db, opA);
+      const opA2 = await caller(db, A, "admin");
+      await onOperatorList(db, opA2);
+      const adminB = await caller(db, B, "admin");
+      const opB = await caller(db, B, "admin");
+      await onOperatorList(db, opB);
+      return { A, B, adminA, opA, opA2, adminB, opB };
+    }
+
+    async function asOperator(
+      who: Caller,
+      sql: string,
+      params: unknown[],
+      options: Options = {},
+    ): Promise<Answer> {
+      const ctx = await humanContext(db, who, options.headers ?? null);
+      const claims = JSON.stringify({
+        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        aal: options.aal ?? "aal2",
+      });
+      await db.query(
+        `SELECT set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true),
+                set_config('app.current_tenant_id', '', true)`,
+        [claims, ctx.headers],
+      );
+      await db.query("SET LOCAL ROLE authenticated");
+      const answer = await attempt(db, sql, params);
+      await db.query("RESET ROLE");
+      await db.query(
+        "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
+      );
+      return answer;
+    }
+
+    async function asService(sql: string, params: unknown[] = []) {
+      await db.query(
+        `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true),
+                set_config('request.jwt.claim.role', 'service_role', true)`,
+      );
+      const answer = await asRoleInTx(db, "service_role", sql, params);
+      await db.query(
+        "SELECT set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.role', '', true)",
+      );
+      return answer;
+    }
+
+    const unordered = (rows: unknown[][]) =>
+      rows.map((row) => JSON.stringify(row)).sort();
+
+    const answer = (a: Answer) => {
+      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      return a.rows[0]!.r as Record<string, unknown>;
+    };
+
+    async function governance() {
+      return (
+        await db.query(
+          "SELECT state_version::int AS version, release_enabled, emergency_off, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
+        )
+      ).rows[0] as {
+        version: number;
+        release_enabled: boolean;
+        emergency_off: boolean;
+        kill_switch_state: Record<string, boolean>;
+      };
+    }
+
+    async function readyGovernance() {
+      await db.query(
+        "UPDATE public.eve_model_policies SET status = 'retired' WHERE scope_type = 'platform' AND tenant_id IS NULL AND status = 'active'",
+      );
+      const policyVersion = Number(
+        (
+          await db.query(
+            `INSERT INTO public.eve_model_policies (
+               scope_type, version, status, policy, policy_hash, eval_status,
+               eval_summary, evaluated_at, activated_at)
+             VALUES ('platform',
+               (SELECT COALESCE(max(version), 0) + 1 FROM public.eve_model_policies
+                 WHERE scope_type = 'platform' AND tenant_id IS NULL),
+               'active', '{}', $1, 'passed', '{"status":"passed","checks":[]}', now(), now())
+             RETURNING version`,
+            [POLICY_HASH],
+          )
+        ).rows[0].version,
+      );
+      await db.query(
+        `UPDATE public.eve_governance_state SET
+           release_enabled = false, emergency_off = false, policy_status = 'ready',
+           kill_switch_state = jsonb_build_object(
+             'all_automation', false, 'active_runs', false, 'github_actions', false,
+             'production_writes', false, 'sandbox_networking', false,
+             'dynamic_workflows', false, 'model_policy_changes', false,
+             'force_approval', true),
+           state_version = state_version + 1
+         WHERE id = 'global'`,
+      );
+      return { policyVersion, stateVersion: (await governance()).version };
+    }
+
+    function document(target: { stateVersion: number; policyVersion: number }) {
+      return {
+        schemaVersion: "eve-launch-manifest-v1",
+        generatedAt: new Date(Date.now() - 60_000).toISOString(),
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        target: {
+          environment: "production",
+          revision: REVISION,
+          deploymentId: "dpl-eve-c",
+          migrationVersion: MIGRATION,
+          governanceStateVersion: target.stateVersion,
+          policyVersion: target.policyVersion,
+          modelPolicyRevision: POLICY_HASH,
+          evalConfigRevision: EVAL_REVISION,
+        },
+      };
+    }
+
+    const EVALUATION = {
+      ready: true,
+      blockers: [],
+      evidenceCount: 72,
+      evaluatedAt: new Date().toISOString(),
+    };
+
+    const createManifest = (
+      who: Caller,
+      target: { stateVersion: number; policyVersion: number },
+      hash = randomUUID().replaceAll("-", "").padEnd(64, "0"),
+      options: Options = {},
+    ) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.create_eve_launch_manifest($1::uuid, $2::jsonb, $3::jsonb, $4) AS r",
+        [
+          randomUUID(),
+          JSON.stringify(document(target)),
+          JSON.stringify(EVALUATION),
+          hash,
+        ],
+        options.headers ?? null,
+      );
+
+    const emergencyOff = async (who: Caller, options: Options = {}) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",
+        [(await governance()).version],
+        options.headers ?? null,
+      );
+
+    const releaseControl = async (
+      who: Caller,
+      mode: string,
+      options: Options = {},
+    ) =>
+      asOperator(
+        who,
+        "SELECT public.set_eve_release_control($1, $2::bigint, 'Release safety review') AS r",
+        [mode, (await governance()).version],
+        options,
+      );
+
+    const grantPermission = (
+      who: Caller,
+      profile: string,
+      permission: string,
+      options: Options = {},
+    ) =>
+      asOperator(
+        who,
+        "SELECT public.grant_eve_launch_permission($1::uuid, $2, true, 'Launch reviewer for the canary') AS r",
+        [profile, permission],
+        options,
+      );
+
+    const review = (
+      who: Caller,
+      manifest: string,
+      role: "release" | "security",
+      options: Options = {},
+    ) =>
+      asOperator(
+        who,
+        "SELECT public.review_eve_launch_manifest($1::uuid, $2, 'approved', 'Evidence verified.') AS r",
+        [manifest, role],
+        options,
+      );
+
+    const activate = async (
+      who: Caller,
+      manifest: Record<string, unknown>,
+      target: { stateVersion: number; policyVersion: number },
+      options: Options = {},
+    ) =>
+      asOperator(
+        who,
+        `SELECT public.activate_eve_launch_manifest($1::uuid, $2, 'production', $3, 'dpl-eve-c', $4,
+           $5::bigint, $6, $7, $8::bigint, 'Every readiness check passed.') AS r`,
+        [
+          manifest.id,
+          manifest.content_hash,
+          REVISION,
+          MIGRATION,
+          target.policyVersion,
+          POLICY_HASH,
+          EVAL_REVISION,
+          (await governance()).version,
+        ],
+        options,
+      );
+
+    const closeCanary = (
+      who: Caller,
+      launch: string,
+      status: "completed" | "failed",
+      options: Options = {},
+    ) =>
+      asOperator(
+        who,
+        "SELECT public.close_eve_launch_canary($1::uuid, $2, $3::jsonb, 'Canary observed for the full window.') AS r",
+        [launch, status, JSON.stringify(CANARY)],
+        options,
+      );
+
+    async function launchState(tenant: string) {
+      const rows = async (sql: string) =>
+        (await db.query(sql, [tenant])).rows.map(
+          (r: { row: Record<string, unknown> }) => r.row,
+        );
+      return {
+        manifests: await rows(
+          "SELECT to_jsonb(m) AS row FROM public.eve_launch_manifests AS m WHERE m.tenant_id = $1 ORDER BY m.id",
+        ),
+        reviews: await rows(
+          "SELECT to_jsonb(v) AS row FROM public.eve_launch_reviews AS v WHERE v.tenant_id = $1 ORDER BY v.id",
+        ),
+        records: await rows(
+          "SELECT to_jsonb(l) AS row FROM public.eve_launch_records AS l WHERE l.tenant_id = $1 ORDER BY l.id",
+        ),
+        grants: await rows(
+          "SELECT to_jsonb(g) AS row FROM public.eve_launch_permission_grants AS g WHERE g.tenant_id = $1 ORDER BY g.id",
+        ),
+        audit: await rows(
+          "SELECT to_jsonb(e) AS row FROM public.eve_audit_events AS e WHERE e.tenant_id = $1 AND e.action LIKE 'launch.%' ORDER BY e.created_at, e.id",
+        ),
+      };
+    }
+
+    async function storedLaunch(
+      tenant: string,
+      profile: string,
+      deadline: "due" | "open",
+    ) {
+      const audit = (
+        await db.query(
+          `INSERT INTO public.eve_audit_events (
+             tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
+             initiator_type, initiator_id, policy_id, policy_status, action, target,
+             result, model_role, evidence_summary, change_summary, decision_summary,
+             debug_metadata, redaction_version)
+           VALUES ($1, $2::text, $2, 'super_admin', 'admin', 'authenticated_admin', $2::text,
+             'eve-final-launch-v1', 'ready', 'launch.activated', 'launch_manifest:fixture',
+             'succeeded', 'not_used', '{}', '{}', 'Fixture activation.', '{}', 'eve-audit-v1')
+           RETURNING id`,
+          [tenant, profile],
+        )
+      ).rows[0].id as string;
+      const manifest = (
+        await db.query(
+          `INSERT INTO public.eve_launch_manifests (
+             tenant_id, status, content_hash, environment, revision, deployment_id,
+             migration_version, governance_state_version, policy_version,
+             model_policy_revision, eval_config_revision, generated_at, expires_at,
+             document, evaluation, audit_id, created_by_profile_id, retention_expires_at)
+           VALUES ($1, 'active', $2, 'production', $3, 'dpl-fixture', $4, 1, 1, $5, $6,
+             now() - interval '1 hour', now() + interval '1 hour',
+             '{"schemaVersion":"eve-launch-manifest-v1"}',
+             '{"ready":true,"blockers":[]}', $7, $8, now() + interval '365 days')
+           RETURNING id`,
+          [
+            tenant,
+            randomUUID().replaceAll("-", "").padEnd(64, "0"),
+            REVISION,
+            MIGRATION,
+            POLICY_HASH,
+            EVAL_REVISION,
+            audit,
+            profile,
+          ],
+        )
+      ).rows[0].id as string;
+      const launch = (
+        await db.query(
+          deadline === "due"
+            ? `INSERT INTO public.eve_launch_records (tenant_id, manifest_id, status, activated_by_profile_id,
+                 activation_audit_id, activated_at, canary_deadline)
+               VALUES ($1, $2, 'active', $3, $4, now() - interval '20 minutes', now() - interval '5 minutes')
+               RETURNING id`
+            : `INSERT INTO public.eve_launch_records (tenant_id, manifest_id, status, activated_by_profile_id,
+                 activation_audit_id, canary_deadline)
+               VALUES ($1, $2, 'active', $3, $4, now() + interval '15 minutes')
+               RETURNING id`,
+          [tenant, manifest, profile, audit],
+        )
+      ).rows[0].id as string;
+      await db.query(
+        "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, state_version = state_version + 1 WHERE id = 'global'",
+      );
+      return { manifest, launch };
+    }
+
+    async function expiredManifest(tenant: string, profile: string) {
+      const audit = (
+        await db.query(
+          `INSERT INTO public.eve_audit_events (
+             tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
+             initiator_type, initiator_id, policy_id, policy_status, action, target,
+             result, model_role, evidence_summary, change_summary, decision_summary,
+             debug_metadata, redaction_version)
+           VALUES ($1, $2::text, $2, 'admin', 'admin', 'authenticated_admin', $2::text,
+             'eve-final-launch-v1', 'ready', 'launch.manifest_created', 'launch-target:fixture',
+             'succeeded', 'not_used', '{}', '{}', 'Fixture manifest.', '{}', 'eve-audit-v1')
+           RETURNING id`,
+          [tenant, profile],
+        )
+      ).rows[0].id as string;
+      return (
+        await db.query(
+          `INSERT INTO public.eve_launch_manifests (
+             tenant_id, status, content_hash, environment, revision, deployment_id,
+             migration_version, governance_state_version, policy_version,
+             model_policy_revision, eval_config_revision, generated_at, expires_at,
+             document, evaluation, audit_id, created_by_profile_id, created_at,
+             retention_expires_at)
+           VALUES ($1, 'completed', $2, 'production', $3, 'dpl-expired', $4, 1, 1, $5, $6,
+             now() - interval '400 days', now() - interval '399 days 12 hours',
+             '{"schemaVersion":"eve-launch-manifest-v1"}',
+             '{"ready":true,"blockers":[]}', $7, $8, now() - interval '400 days',
+             now() - interval '1 day')
+           RETURNING id`,
+          [
+            tenant,
+            randomUUID().replaceAll("-", "").padEnd(64, "0"),
+            REVISION,
+            MIGRATION,
+            POLICY_HASH,
+            EVAL_REVISION,
+            audit,
+            profile,
+          ],
+        )
+      ).rows[0].id as string;
+    }
+
+    const grantRow = (tenant: string, profile: string, permission: string) =>
+      db.query(
+        `INSERT INTO public.eve_launch_permission_grants
+           (tenant_id, profile_id, permission, is_active, granted_by_profile_id, reason)
+         VALUES ($1, $2, $3, true, $2, 'Fixture grant')`,
+        [tenant, profile, permission],
+      );
+
+    describe("the launch, step by step, in A: each step by the caller the delta names, and every row names A and the caller", () => {
+      it("A's administrator creates the manifest, A's operators grant, review, activate and close the canary, and each step writes its audit row in A", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, opA, opA2 } = await world();
+          const target = await readyGovernance();
+          const beforeB = await launchState(B);
+
+          const manifest = answer(await createManifest(adminA, target));
+          expect(manifest).toMatchObject({
+            tenant_id: A,
+            status: "evidence_passed",
+            created_by_profile_id: adminA.user,
+          });
+
+          expect(
+            answer(await grantPermission(opA, opA.user, "release.review")),
+          ).toEqual({
+            profileId: opA.user,
+            permission: "release.review",
+            enabled: true,
+          });
+          answer(await grantPermission(opA, opA2.user, "release.review"));
+          answer(await grantPermission(opA, opA.user, "release.activate"));
+
+          expect(
+            answer(await review(opA, manifest.id as string, "release")),
+          ).toMatchObject({
+            manifestId: manifest.id,
+            reviewerProfileId: opA.user,
+            reviewerRole: "release",
+            decision: "approved",
+          });
+          answer(await review(opA2, manifest.id as string, "security"));
+
+          const ready = (await launchState(A)).manifests[0]!;
+          expect(ready.status).toBe("ready");
+          const activated = answer(await activate(opA, ready, target));
+          expect(activated).toEqual({
+            launchId: expect.any(String),
+            stateVersion: target.stateVersion + 1,
+          });
+          expect(await governance()).toMatchObject({
+            release_enabled: true,
+            emergency_off: false,
+          });
+
+          expect(
+            answer(
+              await closeCanary(opA, activated.launchId as string, "completed"),
+            ),
+          ).toEqual({ launchId: activated.launchId, status: "completed" });
+
+          const after = await launchState(A);
+          expect(after.manifests).toEqual([
+            expect.objectContaining({ tenant_id: A, status: "completed" }),
+          ]);
+          expect(after.records).toEqual([
+            expect.objectContaining({
+              tenant_id: A,
+              status: "completed",
+              activated_by_profile_id: opA.user,
+            }),
+          ]);
+          expect(after.reviews).toHaveLength(2);
+          expect(after.grants).toHaveLength(3);
+          for (const row of [...after.reviews, ...after.grants])
+            expect(row.tenant_id).toBe(A);
+          expect(
+            unordered(
+              after.audit.map((e) => [
+                e.action,
+                e.actor_profile_id,
+                e.actor_role,
+              ]),
+            ),
+          ).toEqual(
+            unordered([
+              ["launch.manifest_created", adminA.user, "admin"],
+              ["launch.permission_set", opA.user, "super_admin"],
+              ["launch.permission_set", opA.user, "super_admin"],
+              ["launch.permission_set", opA.user, "super_admin"],
+              ["launch.manifest_reviewed", opA.user, "super_admin"],
+              ["launch.manifest_reviewed", opA2.user, "super_admin"],
+              ["launch.activated", opA.user, "super_admin"],
+              ["launch.canary_closed", opA.user, "super_admin"],
+            ]),
+          );
+          for (const e of after.audit)
+            expect(e).toMatchObject({
+              tenant_id: A,
+              identity_mode: "admin",
+              initiator_type: "authenticated_admin",
+            });
+          expect(await launchState(B)).toEqual(beforeB);
+        }));
+
+      it("A's administrator engages emergency off, which rolls back the one active launch though it was recorded under B, and an operator of A disables release and clears emergency off", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, opA, opB } = await world();
+          const { manifest, launch } = await storedLaunch(B, opB.user, "open");
+
+          expect(answer(await emergencyOff(adminA))).toEqual({
+            stateVersion: expect.any(Number),
+          });
+          const stopped = await governance();
+          expect(stopped).toMatchObject({
+            release_enabled: false,
+            emergency_off: true,
+          });
+          expect(stopped.kill_switch_state).toMatchObject({
+            all_automation: true,
+            active_runs: true,
+          });
+          const inB = await launchState(B);
+          expect(inB.records).toEqual([
+            expect.objectContaining({
+              id: launch,
+              status: "rolled_back",
+              canary_results: { safetyControlTriggered: true },
+            }),
+          ]);
+          expect(inB.manifests).toEqual([
+            expect.objectContaining({ id: manifest, status: "rolled_back" }),
+          ]);
+          const inA = await launchState(A);
+          expect(inA.audit).toEqual([
+            expect.objectContaining({
+              tenant_id: A,
+              action: "launch.safety_control",
+              actor_profile_id: adminA.user,
+              actor_role: "admin",
+              target: "eve:global",
+              evidence_summary:
+                '{"mode": "emergency_off", "reason": "Incident drill"}',
+            }),
+          ]);
+          expect(inB.records[0]!.close_audit_id).toBe(inA.audit[0]!.id);
+
+          answer(await releaseControl(opA, "clear_emergency"));
+          expect(await governance()).toMatchObject({
+            release_enabled: false,
+            emergency_off: false,
+          });
+          answer(await releaseControl(opA, "disable"));
+          expect(await governance()).toMatchObject({
+            release_enabled: false,
+            emergency_off: false,
+          });
+          expect(
+            unordered(
+              (await launchState(A)).audit.map((e) => [
+                e.actor_profile_id,
+                e.actor_role,
+              ]),
+            ),
+          ).toEqual(
+            unordered([
+              [adminA.user, "admin"],
+              [opA.user, "super_admin"],
+              [opA.user, "super_admin"],
+            ]),
+          );
+        }));
+
+      it("a stale state version stops emergency off and the release control, and nothing changes", () =>
+        inTx(db, async () => {
+          const { A, adminA, opA } = await world();
+          const before = await governance();
+          for (const stale of [
+            await asCaller(
+              db,
+              adminA,
+              "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",
+              [before.version - 1],
+            ),
+            await asOperator(
+              opA,
+              "SELECT public.set_eve_release_control('disable', $1::bigint, 'Release safety review') AS r",
+              [before.version - 1],
+            ),
+          ])
+            expect(stale).toMatchObject({
+              ok: false,
+              code: "40001",
+              message: "stale_eve_governance_state",
+            });
+          expect(await governance()).toEqual(before);
+          expect((await launchState(A)).audit).toEqual([]);
+        }));
+    });
+
+    describe("the organization comes from the session and the stored row", () => {
+      it("an operator of A who names B's manifest or launch is answered as missing, and nothing changes in A or B", () =>
+        inTx(db, async () => {
+          const { A, B, opA, opB } = await world();
+          const target = await readyGovernance();
+          await grantRow(A, opA.user, "release.review");
+          await grantRow(A, opA.user, "release.activate");
+          const inB = await storedLaunch(B, opB.user, "open");
+          const beforeA = await launchState(A);
+          const beforeB = await launchState(B);
+          const governed = await governance();
+
+          for (const missing of [
+            await review(opA, inB.manifest, "release"),
+            await activate(
+              opA,
+              { id: inB.manifest, content_hash: "0".repeat(64) },
+              target,
+            ),
+            await closeCanary(opA, inB.launch, "failed"),
+          ])
+            expect(missing).toMatchObject({ ok: false, code: "P0002" });
+          expect(await launchState(A)).toEqual(beforeA);
+          expect(await launchState(B)).toEqual(beforeB);
+          expect(await governance()).toEqual(governed);
+        }));
+
+      it("a grant to an operator whose only live row is in B is answered as missing", () =>
+        inTx(db, async () => {
+          const { A, B, opA, opB } = await world();
+          const beforeA = await launchState(A);
+          const beforeB = await launchState(B);
+          expect(
+            await grantPermission(opA, opB.user, "release.review"),
+          ).toMatchObject({ ok: false, code: "P0002" });
+          expect(await launchState(A)).toEqual(beforeA);
+          expect(await launchState(B)).toEqual(beforeB);
+        }));
+
+      it("refuses every command whose request names another organization than the caller's row (42501), writing nothing", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, opA } = await world();
+          const target = await readyGovernance();
+          await grantRow(B, opA.user, "release.review");
+          const beforeA = await launchState(A);
+          const beforeB = await launchState(B);
+          const governed = await governance();
+          const humanElsewhere = {
+            headers: {
+              "x-asym-tenant": B,
+              "x-asym-assignment": adminA.assignment!,
+            },
+          };
+          const operatorElsewhere = {
+            headers: {
+              "x-asym-tenant": B,
+              "x-asym-assignment": opA.assignment!,
+            },
+          };
+
+          for (const refused of [
+            await createManifest(adminA, target, undefined, humanElsewhere),
+            await emergencyOff(adminA, humanElsewhere),
+            await releaseControl(opA, "disable", operatorElsewhere),
+            await grantPermission(
+              opA,
+              opA.user,
+              "release.review",
+              operatorElsewhere,
+            ),
+          ])
+            expect(refused).toMatchObject({ ok: false, code: "42501" });
+          expect(await launchState(A)).toEqual(beforeA);
+          expect(await launchState(B)).toEqual(beforeB);
+          expect(await governance()).toEqual(governed);
+        }));
+    });
+
+    describe("every other caller is refused, with nothing written", () => {
+      it.each([
+        ["staff without the flag", "staff"],
+        ["a donor", "donor"],
+        ["a revoked administrator", "revoked"],
+        ["the administrator of a suspended organization", "suspended"],
+      ] as const)(
+        "manifest creation and emergency off refuse %s",
+        (_label, kind) =>
+          inTx(db, async () => {
+            const { A, adminA } = await world();
+            const target = await readyGovernance();
+            let who: Caller = adminA;
+            if (kind === "staff" || kind === "donor")
+              who = await caller(db, A, kind);
+            if (kind === "revoked") await revoke(db, adminA);
+            if (kind === "suspended") await suspend(db, A);
+            const before = await launchState(A);
+            const governed = await governance();
+
+            for (const refused of [
+              await createManifest(who, target),
+              await emergencyOff(who),
+            ])
+              expect(refused).toMatchObject({ ok: false, code: "42501" });
+            expect(await launchState(A)).toEqual(before);
+            expect(await governance()).toEqual(governed);
+          }),
+      );
+
+      it.each([
+        ["an administrator who is not on the operator list", "not_operator"],
+        ["an operator administrator whose session has one factor", "aal1"],
+        ["an operator with no administrator row in A", "elsewhere"],
+        ["an operator whose row in A is staff without the flag", "staff"],
+        ["an operator with no launch grant", "no_grant"],
+      ] as const)("the platform commands refuse %s", (_label, kind) =>
+        inTx(db, async () => {
+          const { A, adminA, opA, opB } = await world();
+          const target = await readyGovernance();
+          const manifest = answer(await createManifest(adminA, target));
+          let who: Caller = opA;
+          let options: Options = {};
+          if (kind === "not_operator") who = adminA;
+          if (kind === "aal1") options = { aal: "aal1" };
+          if (kind === "elsewhere") {
+            who = opB;
+            options = {
+              headers: {
+                "x-asym-tenant": A,
+                "x-asym-assignment": opB.assignment!,
+              },
+            };
+          }
+          if (kind === "staff") {
+            who = await caller(db, A, "staff");
+            await onOperatorList(db, who);
+          }
+          if (kind !== "no_grant") {
+            await grantRow(A, who.user, "release.review");
+            await grantRow(A, who.user, "release.activate");
+          }
+          const before = await launchState(A);
+          const governed = await governance();
+
+          const refusals = [
+            await review(who, manifest.id as string, "release", options),
+            await activate(who, manifest, target, options),
+          ];
+          if (kind !== "no_grant")
+            refusals.push(
+              await releaseControl(who, "disable", options),
+              await grantPermission(who, opA.user, "release.review", options),
+            );
+          for (const refused of refusals)
+            expect(refused).toMatchObject({ ok: false, code: "42501" });
+          expect(await launchState(A)).toEqual(before);
+          expect(await governance()).toEqual(governed);
+        }),
+      );
+    });
+
+    describe("the worker commands act in the organization of the stored row", () => {
+      it("the watchdog lists B's due launch and its command enters B: the launch is rolled back, emergency off is engaged and the audit row names B", () =>
+        inTx(db, async () => {
+          const { A, B, opB } = await world();
+          const { manifest, launch } = await storedLaunch(B, opB.user, "due");
+          const beforeA = await launchState(A);
+
+          const due = await asService(
+            "SELECT id, tenant_id FROM public.due_eve_launch_canaries(20)",
+          );
+          expect(due).toMatchObject({
+            ok: true,
+            rows: [{ id: launch, tenant_id: B }],
+          });
+          expect(
+            await asService(
+              "SELECT tenant_guard.expire_eve_launch_canary($1::uuid, $2::uuid) AS r",
+              [A, launch],
+            ),
+          ).toMatchObject({ ok: false, code: "42501" });
+          expect(
+            answer(
+              await asService(
+                "SELECT public.expire_eve_launch_canary($1::uuid) AS r",
+                [launch],
+              ),
+            ),
+          ).toEqual({ tenant_id: B, launch_id: launch, expired: true });
+
+          expect(await governance()).toMatchObject({
+            release_enabled: false,
+            emergency_off: true,
+          });
+          const inB = await launchState(B);
+          expect(inB.records).toEqual([
+            expect.objectContaining({
+              id: launch,
+              status: "rolled_back",
+              canary_results: { deadlineExpired: true },
+            }),
+          ]);
+          expect(inB.manifests).toEqual([
+            expect.objectContaining({ id: manifest, status: "rolled_back" }),
+          ]);
+          expect(inB.audit.at(-1)).toMatchObject({
+            tenant_id: B,
+            action: "launch.canary_expired",
+            actor_id: "eve-launch-watchdog",
+            identity_mode: "service",
+            initiator_id: launch,
+          });
+          expect(await launchState(A)).toEqual(beforeA);
+
+          expect(
+            answer(
+              await asService(
+                "SELECT public.expire_eve_launch_canary($1::uuid) AS r",
+                [launch],
+              ),
+            ),
+          ).toEqual({ tenant_id: B, launch_id: launch, expired: false });
+          expect(
+            answer(
+              await asService(
+                "SELECT public.expire_eve_launch_canary($1::uuid) AS r",
+                [randomUUID()],
+              ),
+            ),
+          ).toMatchObject({ outcome: "unknown_anchor" });
+        }));
+
+      it("a launch whose canary window is open is neither listed nor expired", () =>
+        inTx(db, async () => {
+          const { B, opB } = await world();
+          const { launch } = await storedLaunch(B, opB.user, "open");
+          expect(
+            (
+              await asService(
+                "SELECT id FROM public.due_eve_launch_canaries(20)",
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(
+            answer(
+              await asService(
+                "SELECT public.expire_eve_launch_canary($1::uuid) AS r",
+                [launch],
+              ),
+            ),
+          ).toEqual({ tenant_id: B, launch_id: launch, expired: false });
+          expect(await governance()).toMatchObject({ release_enabled: true });
+        }));
+
+      it("A's held launch-manifest category protects only A's manifests: B's expired manifest is listed and removed, A's is neither", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, adminB } = await world();
+          const inA = await expiredManifest(A, adminA.user);
+          const inB = await expiredManifest(B, adminB.user);
+          await db.query(
+            `INSERT INTO public.eve_retention_holds (tenant_id, hold_type, scope_type, target_id, reason, set_by_profile_id)
+             VALUES ($1, 'legal', 'category', 'launch_manifest', 'Fixture hold', $2)`,
+            [A, adminA.user],
+          );
+
+          const listed = await asService(
+            "SELECT id, tenant_id FROM public.expired_eve_launch_manifests(1000)",
+          );
+          expect(listed.rows).toContainEqual({ id: inB, tenant_id: B });
+          expect(listed.rows.map((r) => r.id)).not.toContain(inA);
+
+          expect(
+            answer(
+              await asService(
+                "SELECT public.expire_eve_launch_manifest($1::uuid) AS r",
+                [inA],
+              ),
+            ),
+          ).toEqual({ tenant_id: A, manifest_id: inA, removed: false });
+          expect(
+            answer(
+              await asService(
+                "SELECT public.expire_eve_launch_manifest($1::uuid) AS r",
+                [inB],
+              ),
+            ),
+          ).toEqual({ tenant_id: B, manifest_id: inB, removed: true });
+          expect((await launchState(A)).manifests.map((m) => m.id)).toEqual([
+            inA,
+          ]);
+          expect((await launchState(B)).manifests).toEqual([]);
+        }));
+    });
+
+    describe("the older build, between the migration and the deploy", () => {
+      const oldSafety = (
+        tenant: string,
+        who: Caller,
+        role: string,
+        mode: string,
+        version: number,
+      ) =>
+        asService(
+          `SELECT public.set_eve_release_safety_control($1::uuid, $2, $3::bigint,
+             'Incident drill', gen_random_uuid(), $4::text, $4::uuid, $5,
+             'authenticated_admin', $4::text) AS r`,
+          [tenant, mode, version, who.user, role],
+        );
+
+      it("still engages emergency off through the service key, rolling back the active launch through the same helper", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, opB } = await world();
+          const { launch } = await storedLaunch(B, opB.user, "open");
+          const before = await governance();
+
+          expect(
+            answer(
+              await oldSafety(
+                A,
+                adminA,
+                "admin",
+                "emergency_off",
+                before.version,
+              ),
+            ),
+          ).toEqual({ stateVersion: before.version + 1 });
+          expect(await governance()).toMatchObject({
+            release_enabled: false,
+            emergency_off: true,
+          });
+          expect((await launchState(B)).records).toEqual([
+            expect.objectContaining({ id: launch, status: "rolled_back" }),
+          ]);
+          expect((await launchState(A)).audit).toEqual([
+            expect.objectContaining({
+              action: "launch.safety_control",
+              actor_profile_id: adminA.user,
+            }),
+          ]);
+        }));
+
+      it("still disables release through the service key, but no longer clears emergency off", () =>
+        inTx(db, async () => {
+          const { A, opA } = await world();
+          await db.query(
+            "UPDATE public.eve_governance_state SET emergency_off = true, state_version = state_version + 1 WHERE id = 'global'",
+          );
+          const before = await governance();
+          expect(
+            await oldSafety(
+              A,
+              opA,
+              "super_admin",
+              "clear_emergency",
+              before.version,
+            ),
+          ).toMatchObject({
+            ok: false,
+            message: "invalid_eve_release_safety_control",
+          });
+          expect(await governance()).toEqual(before);
+          answer(
+            await oldSafety(A, opA, "super_admin", "disable", before.version),
+          );
+          expect(await governance()).toMatchObject({
+            version: before.version + 1,
+            release_enabled: false,
+            emergency_off: true,
+          });
+        }));
+
+      it("still expires a due canary through the service key", () =>
+        inTx(db, async () => {
+          const { B, opB } = await world();
+          const { launch } = await storedLaunch(B, opB.user, "due");
+          expect(
+            (
+              await asService(
+                "SELECT public.expire_eve_launch_canaries() AS expired",
+              )
+            ).rows,
+          ).toEqual([{ expired: 1 }]);
+          expect((await launchState(B)).records).toEqual([
+            expect.objectContaining({ id: launch, status: "rolled_back" }),
+          ]);
+          expect(await governance()).toMatchObject({ emergency_off: true });
+        }));
+    });
+
+    describe("the budget emergency grant is a human command on the caller's session", () => {
+      const expiresAt = () =>
+        new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const budgetGrant = (
+        who: Caller,
+        id: string,
+        requests = 1,
+        options: Options = {},
+      ) =>
+        asCaller(
+          db,
+          who,
+          `SELECT public.apply_eve_budget_emergency_override($1::uuid, 'expensive_feature',
+             'policy-tracer', $2::bigint, 0, 0, 0, $3::timestamptz, 'One-hour emergency allowance.') AS r`,
+          [id, requests, expiresAt()],
+          options.headers ?? null,
+        );
+      const permit = (tenant: string, who: Caller) =>
+        db.query(
+          "INSERT INTO public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) VALUES ($1, $2, $2, 'budget.emergency_override')",
+          [tenant, who.user],
+        );
+      async function budgetState(tenant: string) {
+        const rows = async (sql: string) =>
+          (await db.query(sql, [tenant])).rows.map(
+            (r: { row: Record<string, unknown> }) => r.row,
+          );
+        return {
+          grants: await rows(
+            "SELECT to_jsonb(o) AS row FROM public.eve_budget_emergency_overrides AS o WHERE o.tenant_id = $1 ORDER BY o.id",
+          ),
+          decisions: await rows(
+            "SELECT to_jsonb(d) AS row FROM public.eve_policy_decisions AS d WHERE d.tenant_id = $1 AND d.action_id = 'budget.emergency_override' ORDER BY d.id",
+          ),
+          audit: await rows(
+            "SELECT to_jsonb(e) AS row FROM public.eve_audit_events AS e WHERE e.tenant_id = $1 AND e.action = 'budget.emergency_override' ORDER BY e.id",
+          ),
+        };
+      }
+
+      it("A's permitted administrator applies one identity sent twice once, with one decision and one audit row in A, and both answers name it", () =>
+        inTx(db, async () => {
+          const { A, B, adminA } = await world();
+          await permit(A, adminA);
+          const beforeB = await budgetState(B);
+          const id = randomUUID();
+
+          expect(answer(await budgetGrant(adminA, id))).toEqual({
+            overrideId: id,
+          });
+          expect(answer(await budgetGrant(adminA, id))).toEqual({
+            overrideId: id,
+          });
+          const after = await budgetState(A);
+          expect(after.grants).toEqual([
+            expect.objectContaining({
+              id,
+              tenant_id: A,
+              created_by_profile_id: adminA.user,
+            }),
+          ]);
+          expect(after.decisions).toEqual([
+            expect.objectContaining({
+              tenant_id: A,
+              actor_profile_id: adminA.user,
+              decision: "override",
+            }),
+          ]);
+          expect(after.audit).toEqual([
+            expect.objectContaining({
+              tenant_id: A,
+              actor_id: adminA.user,
+              actor_profile_id: adminA.user,
+              actor_role: "admin",
+              initiator_type: "authenticated_admin",
+            }),
+          ]);
+          expect(await budgetState(B)).toEqual(beforeB);
+        }));
+
+      it("an identity B already used is refused in A as reused, and nothing changes in A or B", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, adminB } = await world();
+          await permit(A, adminA);
+          await permit(B, adminB);
+          const id = randomUUID();
+          answer(await budgetGrant(adminB, id));
+          const beforeA = await budgetState(A);
+          const beforeB = await budgetState(B);
+
+          expect(await budgetGrant(adminA, id)).toMatchObject({
+            ok: false,
+            message: "eve_budget_override_identity_reused",
+          });
+          expect(await budgetState(A)).toEqual(beforeA);
+          expect(await budgetState(B)).toEqual(beforeB);
+        }));
+
+      it("the same identity sent again with other contents is refused as reused", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          await permit(A, adminA);
+          const id = randomUUID();
+          answer(await budgetGrant(adminA, id));
+          const before = await budgetState(A);
+          expect(await budgetGrant(adminA, id, 2)).toMatchObject({
+            ok: false,
+            message: "eve_budget_override_identity_reused",
+          });
+          expect(await budgetState(A)).toEqual(before);
+        }));
+
+      it.each([
+        ["an administrator without the permission", "unpermitted"],
+        ["permitted staff without the flag", "staff"],
+        ["a permitted donor", "donor"],
+        ["a permitted, revoked administrator", "revoked"],
+        ["a request naming B", "elsewhere"],
+      ] as const)("refuses %s with nothing written", (_label, kind) =>
+        inTx(db, async () => {
+          const { A, B, adminA } = await world();
+          let who: Caller = adminA;
+          let options: Options = {};
+          if (kind === "staff" || kind === "donor")
+            who = await caller(db, A, kind);
+          if (kind !== "unpermitted") await permit(A, who);
+          if (kind === "revoked") await revoke(db, adminA);
+          if (kind === "elsewhere")
+            options = {
+              headers: {
+                "x-asym-tenant": B,
+                "x-asym-assignment": adminA.assignment!,
+              },
+            };
+          const beforeA = await budgetState(A);
+          const beforeB = await budgetState(B);
+          expect(
+            await budgetGrant(who, randomUUID(), 1, options),
+          ).toMatchObject({ ok: false, code: "42501" });
+          expect(await budgetState(A)).toEqual(beforeA);
+          expect(await budgetState(B)).toEqual(beforeB);
+        }),
+      );
+    });
+
+    describe("the service key", () => {
+      const LAUNCH_TABLES = [
+        "eve_launch_manifests",
+        "eve_launch_permission_grants",
+        "eve_launch_records",
+        "eve_launch_reviews",
+      ];
+
+      it("writes none of the four launch tables, still reads them, and runs no new command or helper", () =>
+        inTx(db, async () => {
+          const { A, B, opB } = await world();
+          const { manifest, launch } = await storedLaunch(B, opB.user, "open");
+          for (const sql of [
+            `UPDATE public.eve_launch_manifests SET status = 'rolled_back' WHERE id = '${manifest}'`,
+            `DELETE FROM public.eve_launch_manifests WHERE id = '${manifest}'`,
+            `UPDATE public.eve_launch_records SET status = 'rolled_back', closed_at = now() WHERE id = '${launch}'`,
+            `DELETE FROM public.eve_launch_records WHERE id = '${launch}'`,
+            `INSERT INTO public.eve_launch_permission_grants (tenant_id, profile_id, permission, granted_by_profile_id, reason) VALUES ('${B}', '${opB.user}', 'release.review', '${opB.user}', 'x')`,
+            `UPDATE public.eve_launch_permission_grants SET is_active = true WHERE tenant_id = '${B}'`,
+            `UPDATE public.eve_launch_reviews SET decision = 'approved' WHERE tenant_id = '${B}'`,
+            `DELETE FROM public.eve_launch_reviews WHERE tenant_id = '${B}'`,
+          ])
+            expect(
+              await asRoleInTx(db, "service_role", sql),
+              sql,
+            ).toMatchObject({ ok: false, code: "42501" });
+          for (const table of LAUNCH_TABLES)
+            expect(
+              await asRoleInTx(
+                db,
+                "service_role",
+                `SELECT count(*) FROM public.${table}`,
+              ),
+              table,
+            ).toMatchObject({ ok: true });
+
+          for (const call of [
+            `SELECT public.create_eve_launch_manifest('${randomUUID()}', '{}', '{}', '${"a".repeat(64)}')`,
+            "SELECT public.engage_eve_emergency_off(1, 'x')",
+            "SELECT public.set_eve_release_control('disable', 1, 'x')",
+            `SELECT public.grant_eve_launch_permission('${opB.user}', 'release.review', true, 'x')`,
+            `SELECT public.review_eve_launch_manifest('${manifest}', 'release', 'approved', 'x')`,
+            `SELECT public.close_eve_launch_canary('${launch}', 'failed', '{}', 'x')`,
+            `SELECT public.apply_eve_budget_emergency_override('${randomUUID()}', 'expensive_feature', 'policy-tracer', 1, 0, 0, 0, now() + interval '1 hour', 'x')`,
+            `SELECT tenant_guard.create_eve_launch_manifest('${A}', '${randomUUID()}', '{}', '{}', '${"a".repeat(64)}')`,
+            `SELECT tenant_guard.engage_eve_emergency_off('${A}', 1, 'x')`,
+            `SELECT platform.set_eve_release_control('${A}', 'disable', 1, 'x')`,
+            `SELECT private.eve_release_stop('${A}', 'emergency_off', 1, 'x', 'x', NULL, 'admin', NULL)`,
+          ])
+            for (const roleName of ["service_role", "anon"] as const)
+              expect(
+                await asRoleInTx(db, roleName, call),
+                `${roleName}: ${call}`,
+              ).toMatchObject({ ok: false, code: "42501" });
+        }));
+
+      it("has lost the old launch functions and the old budget grant, and keeps only what the older build calls to stop Eve", async () => {
+        const present = async (signature: string) =>
+          (
+            await db.query(
+              "SELECT to_regprocedure($1) IS NOT NULL AS present",
+              [signature],
+            )
+          ).rows[0].present as boolean;
+        for (const gone of [
+          "public.create_eve_launch_manifest(uuid, uuid, jsonb, jsonb, text, uuid, text, uuid, text, text, text)",
+          "public.grant_eve_launch_permission(uuid, uuid, text, boolean, text, uuid, text, uuid, text, text, text)",
+          "public.review_eve_launch_manifest(uuid, uuid, text, text, text, uuid, text, uuid, text, text, text)",
+          "public.activate_eve_launch_manifest(uuid, uuid, text, text, text, text, text, bigint, text, text, bigint, text, uuid, text, uuid, text, text, text)",
+          "public.close_eve_launch_canary(uuid, uuid, text, jsonb, text, uuid, text, uuid, text, text, text)",
+          "public.expire_eve_launch_manifests(integer)",
+          "public.has_eve_launch_permission(uuid, uuid, text)",
+          "public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)",
+        ])
+          expect(await present(gone), gone).toBe(false);
+        for (const kept of [
+          "public.set_eve_release_safety_control(uuid, text, bigint, text, uuid, text, uuid, text, text, text)",
+          "public.expire_eve_launch_canaries()",
+          "public.assert_eve_launch_profile(uuid, uuid, text)",
+        ])
+          expect(await present(kept), kept).toBe(true);
+      });
+
+      const SERVICE_KEY_TABLE_PRIVILEGES = `
+        SELECT c.relname, array_agg(a.privilege_type ORDER BY a.privilege_type) AS privileges
+          FROM pg_class AS c
+          CROSS JOIN LATERAL aclexplode(c.relacl) AS a
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY($1)
+           AND a.grantee = 'service_role'::regrole
+         GROUP BY c.relname
+         ORDER BY c.relname`;
+      const SERVICE_KEY_KEEPS = LAUNCH_TABLES.map((relname) => ({
+        relname,
+        privileges: ["SELECT"],
+      }));
+
+      it("holds SELECT alone on the four launch tables, here and on a database replayed with the hosted default privileges", async () => {
+        expect(
+          (await db.query(SERVICE_KEY_TABLE_PRIVILEGES, [LAUNCH_TABLES])).rows,
+        ).toEqual(SERVICE_KEY_KEEPS);
+        const hosted = new Replay(ADMIN_URL, true);
+        try {
+          await hosted.build();
+          expect(
+            await hosted.rows(SERVICE_KEY_TABLE_PRIVILEGES, [LAUNCH_TABLES]),
+          ).toEqual(SERVICE_KEY_KEEPS);
+        } finally {
+          await hosted.close();
+        }
+      }, 900_000);
+    });
+  },
+);

@@ -611,7 +611,13 @@ describe("Eve retention controls", () => {
       referenced: 0,
     }),
     expired_eve_notification_records: () => [],
-    expire_eve_launch_manifests: () => 4,
+    expired_eve_launch_manifests: () =>
+      ["m1", "m2", "m3", "m4"].map((id) => ({ id, tenant_id: T })),
+    expire_eve_launch_manifest: ({ p_manifest_id: id }) => ({
+      tenant_id: T,
+      manifest_id: id,
+      removed: true,
+    }),
   };
 
   async function runWith(
@@ -774,7 +780,7 @@ describe("Eve retention controls", () => {
     expect(rpc).not.toHaveBeenCalledWith("expire_eve_audit_event", {
       p_audit_event_id: "e2",
     });
-    expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
+    expect(rpc).toHaveBeenCalledWith("expired_eve_launch_manifests", {
       p_limit: 100,
     });
   });
@@ -911,7 +917,7 @@ describe("Eve retention controls", () => {
     expect(rpc).not.toHaveBeenCalledWith("claim_eve_replay_artifact_expiry", {
       p_artifact_id: "b",
     });
-    expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
+    expect(rpc).toHaveBeenCalledWith("expired_eve_launch_manifests", {
       p_limit: 100,
     });
   });
@@ -1047,7 +1053,7 @@ describe("Eve retention controls", () => {
 
       const result = await runWith(rpc);
 
-      expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifests", {
+      expect(rpc).toHaveBeenCalledWith("expired_eve_launch_manifests", {
         p_limit: 100,
       });
       expect(result).toMatchObject({
@@ -1061,7 +1067,7 @@ describe("Eve retention controls", () => {
   it("a failed launch step is named in the result like any other", async () => {
     const rpc = runRpc({
       ...quiet,
-      expire_eve_launch_manifests: () => new Error("statement timeout"),
+      expired_eve_launch_manifests: () => new Error("statement timeout"),
     });
 
     const result = await runWith(rpc);
@@ -1069,6 +1075,56 @@ describe("Eve retention controls", () => {
     expect(result).toMatchObject({
       launchManifests: null,
       failedSteps: ["launch_manifests"],
+    });
+  });
+
+  it("AL-2681 C: each listed launch manifest is removed by itself in its own organization; one held or gone is left and not counted", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_launch_manifests: () =>
+        ["m1", "held", "gone"].map((id) => ({ id, tenant_id: T })),
+      expire_eve_launch_manifest: ({ p_manifest_id: id }) =>
+        id === "gone"
+          ? { outcome: "unknown_anchor", manifest_id: id }
+          : { tenant_id: T, manifest_id: id, removed: id === "m1" },
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result).toMatchObject({ launchManifests: 1, failedSteps: [] });
+    for (const id of ["m1", "held", "gone"])
+      expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifest", {
+        p_manifest_id: id,
+      });
+    expect(rpc).not.toHaveBeenCalledWith(
+      "expire_eve_launch_manifests",
+      expect.anything(),
+    );
+  });
+
+  it("AL-2681 C: a launch manifest answered for another organization stops the launch step and names it", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_launch_manifests: () => [
+        { id: "m1", tenant_id: T },
+        { id: "m2", tenant_id: T },
+      ],
+      expire_eve_launch_manifest: ({ p_manifest_id: id }) => ({
+        tenant_id: "00000000-0000-4000-8000-0000000000ff",
+        manifest_id: id,
+        removed: true,
+      }),
+    });
+
+    const result = await runWith(rpc);
+
+    expect(result.launchManifests).toBeNull();
+    expect(result.failedSteps).toEqual(["launch_manifests"]);
+    expect(result.stepErrors.launch_manifests).toContain(
+      "another organization",
+    );
+    expect(rpc).not.toHaveBeenCalledWith("expire_eve_launch_manifest", {
+      p_manifest_id: "m2",
     });
   });
 

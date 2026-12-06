@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { EveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/types";
 
 const auth = {
@@ -30,37 +31,10 @@ describe("an emergency override is applied once per identity (R1)", () => {
     reason: "One-hour emergency allowance.",
   };
 
-  it("sends the press's identity to the function that applies it once, and answers that identity", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: OVERRIDE_ID, error: null });
-    const { createEveBudgetEmergencyOverride } =
-      await import("../../../../packages/api/src/eve/approval-budget/control");
-
-    await expect(
-      createEveBudgetEmergencyOverride({
-        ...override,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
-      }),
-    ).resolves.toBe(OVERRIDE_ID);
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith(
-      "apply_eve_budget_emergency_override",
-      expect.objectContaining({
-        p_override_id: OVERRIDE_ID,
-        p_scope_type: "expensive_feature",
-        p_scope_id: "policy-tracer",
-        p_additional_requests: 1,
-        p_expires_at: override.expiresAt,
-        p_reason: override.reason,
-        p_actor_profile_id: auth.profileId,
-        p_tenant_id: auth.tenantId,
-      }),
-    );
-  });
-
-  it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
+  it("sends the press's identity to the organization's own command on the caller's session, naming neither the organization nor the actor, and answers that identity", async () => {
     const rpc = vi.fn().mockResolvedValue({
-      data: null,
-      error: { message: "eve_budget_override_identity_reused" },
+      data: { overrideId: OVERRIDE_ID },
+      error: null,
     });
     const { createEveBudgetEmergencyOverride } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
@@ -68,7 +42,35 @@ describe("an emergency override is applied once per identity (R1)", () => {
     await expect(
       createEveBudgetEmergencyOverride({
         ...override,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        sessionClient: { rpc } as unknown as RequestSessionClient,
+      }),
+    ).resolves.toBe(OVERRIDE_ID);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("apply_eve_budget_emergency_override", {
+      p_override_id: OVERRIDE_ID,
+      p_scope_type: "expensive_feature",
+      p_scope_id: "policy-tracer",
+      p_additional_requests: 1,
+      p_additional_usd_micros: 0,
+      p_additional_input_tokens: 0,
+      p_additional_output_tokens: 0,
+      p_expires_at: override.expiresAt,
+      p_reason: override.reason,
+    });
+  });
+
+  it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "23505", message: "eve_budget_override_identity_reused" },
+    });
+    const { createEveBudgetEmergencyOverride } =
+      await import("../../../../packages/api/src/eve/approval-budget/control");
+
+    await expect(
+      createEveBudgetEmergencyOverride({
+        ...override,
+        sessionClient: { rpc } as unknown as RequestSessionClient,
       }),
     ).rejects.toMatchObject({
       status: 409,

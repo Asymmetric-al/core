@@ -6,6 +6,7 @@ import {
   eveLaunchManifestDocumentSchema,
   evaluateEveLaunchReadiness,
   createEveLaunchManifestRecord,
+  expireEveLaunchCanaries,
   hashEveLaunchManifest,
   loadEveLaunchAdminView,
   resolveEveLaunchRuntimeTarget,
@@ -17,6 +18,7 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "@asym/api/eve/launch-readiness";
+import type { RequestSessionClient } from "@asym/api/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const target: EveLaunchTarget = {
@@ -199,7 +201,7 @@ describe("Eve final launch readiness", () => {
     expect(hashEveLaunchManifest(second)).toBe(hashEveLaunchManifest(first));
   });
 
-  it("creates the manifest and audit through one atomic RPC", async () => {
+  it("creates the manifest and audit through one human command on the caller's session, naming no organization or actor", async () => {
     const document = validManifest();
     const evaluation = evaluateEveLaunchReadiness({
       document,
@@ -221,29 +223,96 @@ describe("Eve final launch readiness", () => {
     });
 
     await createEveLaunchManifestRecord({
-      actorId: "verified-user-1",
-      actorRole: "super_admin",
-      auditId: "43700000-0000-4000-8000-000000000010",
       contentHash: "c".repeat(64),
       document,
       evaluation,
-      initiatorId: "verified-user-1",
-      initiatorType: "authenticated_admin",
-      profileId: "43700000-0000-4000-8000-000000000002",
-      supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
-      tenantId: "43700000-0000-4000-8000-000000000001",
+      sessionClient: { rpc } as unknown as RequestSessionClient,
     });
 
     expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith(
-      "create_eve_launch_manifest",
-      expect.objectContaining({
-        p_audit_id: "43700000-0000-4000-8000-000000000010",
-        p_document: document,
-        p_evaluation: evaluation,
-        p_manifest_id: expect.any(String),
-      }),
+    expect(rpc).toHaveBeenCalledWith("create_eve_launch_manifest", {
+      p_content_hash: "c".repeat(64),
+      p_document: document,
+      p_evaluation: evaluation,
+      p_manifest_id: expect.any(String),
+    });
+  });
+
+  it("expires each due canary through the worker command of its own launch, and counts only what the database expired in the listed organization", async () => {
+    const A = "43700000-0000-4000-8000-0000000000a1";
+    const B = "43700000-0000-4000-8000-0000000000b1";
+    const answers: Record<string, unknown> = {
+      "43700000-0000-4000-8000-00000000000a": {
+        tenant_id: A,
+        launch_id: "43700000-0000-4000-8000-00000000000a",
+        expired: true,
+      },
+      "43700000-0000-4000-8000-00000000000b": {
+        tenant_id: B,
+        launch_id: "43700000-0000-4000-8000-00000000000b",
+        expired: false,
+      },
+      "43700000-0000-4000-8000-00000000000c": {
+        outcome: "unknown_anchor",
+        launch_id: "43700000-0000-4000-8000-00000000000c",
+      },
+    };
+    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) =>
+      name === "due_eve_launch_canaries"
+        ? {
+            data: [
+              { id: "43700000-0000-4000-8000-00000000000a", tenant_id: A },
+              { id: "43700000-0000-4000-8000-00000000000b", tenant_id: B },
+              { id: "43700000-0000-4000-8000-00000000000c", tenant_id: A },
+            ],
+            error: null,
+          }
+        : { data: answers[args.p_launch_id as string], error: null },
     );
+
+    await expect(
+      expireEveLaunchCanaries({
+        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+      }),
+    ).resolves.toBe(1);
+    expect(rpc.mock.calls.map((call) => call[0])).toEqual([
+      "due_eve_launch_canaries",
+      "expire_eve_launch_canary",
+      "expire_eve_launch_canary",
+      "expire_eve_launch_canary",
+    ]);
+    expect(rpc).not.toHaveBeenCalledWith(
+      "expire_eve_launch_canaries",
+      expect.anything(),
+    );
+  });
+
+  it("stops the watchdog when an answer names another organization than the launch it listed", async () => {
+    const rpc = vi.fn(async (name: string) =>
+      name === "due_eve_launch_canaries"
+        ? {
+            data: [
+              {
+                id: "43700000-0000-4000-8000-00000000000a",
+                tenant_id: "43700000-0000-4000-8000-0000000000a1",
+              },
+            ],
+            error: null,
+          }
+        : {
+            data: {
+              tenant_id: "43700000-0000-4000-8000-0000000000b1",
+              launch_id: "43700000-0000-4000-8000-00000000000a",
+              expired: true,
+            },
+            error: null,
+          },
+    );
+    await expect(
+      expireEveLaunchCanaries({
+        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+      }),
+    ).rejects.toThrow("another organization");
   });
 
   it("re-evaluates stored manifests so expired evidence never reads as ready", async () => {
