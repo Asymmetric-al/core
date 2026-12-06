@@ -704,7 +704,6 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const history = new pg.Client({ connectionString: replay.url });
     try {
       await history.connect();
-      replay.apply("20261221010200_mail_event_outcomes.sql");
       const { receipt, apply, event } = outcomeFixtures(history, replay.url);
       const failed = await receipt(),
         delivered = await receipt(),
@@ -746,10 +745,45 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const bounceBefore = await recordsOf(history, bounced.s.tenant);
       const rerun = () =>
         replay.apply("20261221010200_mail_event_outcomes.sql");
+      const holder = new pg.Client({ connectionString: replay.url });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT id FROM public.email_send_logs WHERE id=$1 FOR UPDATE",
+          [failed.id],
+        );
+        expect(rerun).toThrow(/lock timeout/);
+        expect(
+          (
+            await history.query(
+              "SELECT to_regclass('public.mail_scrub_event_errors') AS installed",
+            )
+          ).rows[0].installed,
+        ).toBeNull();
+        expect((await recordsOf(history, failed.s.tenant))[0]?.status).toBe(
+          "sent",
+        );
+      } finally {
+        await holder.query("ROLLBACK");
+        await holder.end();
+      }
+      await history.query(`CREATE FUNCTION public.observe_history_limit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF (SELECT setting::int NOT BETWEEN 1 AND 30000 FROM pg_settings WHERE name='statement_timeout') THEN
+            RAISE EXCEPTION 'historical correction exceeded its configured time budget';
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER observe_history_limit BEFORE UPDATE ON public.email_send_logs
+        FOR EACH ROW EXECUTE FUNCTION public.observe_history_limit()`);
+      const first = rerun();
+      await history.query(
+        "DROP TRIGGER observe_history_limit ON public.email_send_logs",
+      );
       const live = await receipt();
       await apply(event("email.failed", live.message, 0));
       await apply(event("email.bounced", live.message, 20));
-      const first = rerun();
       expect((await recordsOf(history, failed.s.tenant))[0]).toMatchObject({
         status: "failed",
         error_code: "email.failed",
