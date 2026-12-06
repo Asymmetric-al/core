@@ -12,6 +12,8 @@ import {
   giftOf,
   inTx,
   pay,
+  paymentIntent,
+  work,
   recordReference,
   removeTwoTenants,
   role,
@@ -96,10 +98,10 @@ describe.skipIf(!ADMIN_URL)(
         await observedPayment(db, fx.B, foreignId);
         await observedPayment(db, fx.A, localIds[1]!);
         const abandoned = await db.query(
-          "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=$1",
-          [localIds[1]],
+          "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=ANY($1::uuid[])",
+          [[localIds[1], localIds[2]]],
         );
-        expect(abandoned.rowCount).toBe(1);
+        expect(abandoned.rowCount).toBe(2);
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
@@ -119,16 +121,17 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("finds a paid gap beyond fifty intakes once, ignoring unpaid and abandoned gifts", async () => {
+    it("finds every observed payment once across pages, including an abandoned intake", async () => {
       await inTx(db, async () => {
         const first = await asCaller(db, finance, readPage, [null]);
         expect(first.rows).toEqual([
           {
             page: expect.objectContaining({
               nextCursor: localIds[49],
-              checkedCounts: { intakes: 50, paid: 1, staged: 0, posted: 0 },
+              checkedCounts: { intakes: 50, paid: 2, staged: 0, posted: 0 },
               findings: [
                 { donationId: localIds[0], reason: "paid_not_staged" },
+                { donationId: localIds[1], reason: "paid_not_staged" },
               ],
             }),
           },
@@ -147,6 +150,44 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
     });
+
+    it("reports the paid case when the applier leaves a staff-abandoned intake unstaged", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const caller = await staff(db, A, "finance");
+        const intake = await giftIntake(db, A);
+        const pi = paymentIntent();
+        await recordReference(db, intake.donationId, pi);
+        expect(
+          (
+            await db.query(
+              "UPDATE public.donations SET status='abandoned',abandoned_by='staff' WHERE id=$1",
+              [intake.donationId],
+            )
+          ).rowCount,
+        ).toBe(1);
+        const event = await storeEvent(db, A, { pi, amount: intake.amount });
+        expect(await work(db, event.id)).toMatchObject({
+          outcome: "case_opened",
+          kind: "paid_after_abandon",
+        });
+        const evidence = await db.query(
+          `SELECT d.status, EXISTS(SELECT FROM public.payment_observations o WHERE o.donation_id=d.id) AS observed
+        FROM public.donations d WHERE d.id=$1`,
+          [intake.donationId],
+        );
+        expect(evidence.rows).toEqual([
+          { status: "abandoned", observed: false },
+        ]);
+        expect(
+          (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({
+          findings: [
+            { donationId: intake.donationId, reason: "paid_not_staged" },
+          ],
+          checkedCounts: { paid: 1, staged: 0, posted: 0 },
+        });
+      }));
 
     it("distinguishes a staged payment awaiting review from a posted gift", async () => {
       await inTx(db, async () => {
