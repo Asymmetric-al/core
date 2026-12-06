@@ -283,6 +283,55 @@ describe.skipIf(!ADMIN_URL)(
         Array(examples.length + 2).fill(a.tenant),
       );
     });
+    it("requires the correction notice’s stored gift and correction to belong to the audited donation", async () => {
+      const {
+        rows: [audit],
+      } = await db.query(
+        "INSERT INTO public.contribution_operation_audit_events(tenant_id,donation_id,donor_id,staged_gift_id,operation,source_surface) VALUES($1,$2,$3,$4,'amount_correction','api') RETURNING id",
+        [a.tenant, a.donation, a.donor, b.gift],
+      );
+      const notice = () =>
+        call("mail_delivery_open_anchored", [
+          audit.id,
+          {
+            ...request(a),
+            purpose: "correction_notice",
+            source_kind: "operation_audit_event",
+            source_id: audit.id,
+            staged_gift_id: null,
+            submission_key: "notice/" + audit.id,
+          },
+        ]);
+      await expect(notice()).rejects.toMatchObject(denied);
+      const {
+        rows: [correction],
+      } = await db.query(
+        "INSERT INTO public.contribution_corrections(tenant_id,donation_id,correction_type,reason,source_surface) VALUES($1,$2,'amount_correction','correction','api') RETURNING id",
+        [b.tenant, b.donation],
+      );
+      expect(
+        (
+          await db.query(
+            "UPDATE public.contribution_operation_audit_events SET staged_gift_id=$2,correction_id=$3 WHERE id=$1 RETURNING id",
+            [audit.id, a.gift, correction.id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await expect(notice()).rejects.toMatchObject(denied);
+      expect(await ledger()).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.contribution_operation_audit_events SET correction_id=NULL WHERE id=$1 RETURNING id",
+            [audit.id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(await notice()).toMatchObject({
+        created: true,
+        status: "pending",
+      });
+    });
     it("returns the legacy gift to its posting isolation after a receipt command", async () => {
       const result = await open(a);
       expect(result.created).toBe(true);
