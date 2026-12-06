@@ -350,20 +350,19 @@ test("transport URLs keep the published index prefix and encoded suffixes are re
   }
 });
 
-test("the reserved index address cannot serve a legacy page or a soft not-found", async () => {
-  const legacy = "Legacy page at the transport address";
-
-  for (const path of ["/index", "/%69ndex", "/index.rsc", "/%69ndex.rsc"]) {
+test("the canonical index serves home and encoded forms are refused before admission", async () => {
+  for (const path of ["/index", "/index.rsc"]) {
     const answer = await rawGet(world.host, path);
-    expect.soft(answer.body.includes(legacy), path).toBe(false);
-    if (path === "/index" || path === "/index.rsc") {
-      expect.soft(answer.status, path).toBe(200);
-      expect.soft(answer.body.includes(WORDS.homeHeadline), path).toBe(true);
-    } else {
-      expect.soft(answer.status, path).toBe(404);
-      expect.soft(answer.body.length, path).toBe(0);
-    }
+    expect(answer.status, path).toBe(200);
+    expect(answer.body, path).toContain(WORDS.homeHeadline);
   }
+  const before = await databaseReads(db);
+  for (const path of ["/%69ndex", "/%69ndex.rsc"]) {
+    const answer = await rawGet(world.host, path);
+    expect(answer.status, path).toBe(404);
+    expect(answer.body, path).toHaveLength(0);
+  }
+  expect(await databaseReads(db)).toEqual(before);
 });
 
 test("a release read that finds no row runs the real cacheLife of a miss and shows not found, and keeps nothing: the next request after the row is back is served", async ({
