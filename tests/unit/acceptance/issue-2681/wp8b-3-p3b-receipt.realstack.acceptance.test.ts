@@ -50,16 +50,38 @@ describe.skipIf(!ADMIN_URL)(
       sides.push(made);
       return made;
     };
-    const staffSend = (s: MailSide, deps: ReturnType<typeof mailDeps>) =>
+    const observeSettles = () => {
+      const client = serviceClient(ADMIN_URL);
+      const settles: unknown[] = [];
+      return {
+        settles,
+        client: {
+          from: client.from,
+          rpc: async (name: string, params: Record<string, unknown> = {}) => {
+            const result = await client.rpc(name, params);
+            if (name === "mail_delivery_settle") settles.push(result.data);
+            return result;
+          },
+        },
+      };
+    };
+    const staffSend = (
+      s: MailSide,
+      deps: ReturnType<typeof mailDeps>,
+      client = serviceClient(ADMIN_URL),
+    ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: client as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
       });
-    const mailPart = (deps: ReturnType<typeof mailDeps>) =>
+    const mailPart = (
+      deps: ReturnType<typeof mailDeps>,
+      client = serviceClient(ADMIN_URL),
+    ) =>
       runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: client as never,
         deps,
         limit: 200,
       });
@@ -289,6 +311,57 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await db.end();
         }
+      }
+    });
+
+    it("a failed correction and its bounced successor claim the successor regardless of their request clocks", async () => {
+      const s = await side("RetryOrder");
+      const { adjustment, snapshotId } = await correctWithReceipt(s, 2000);
+      const first = await sendCorrected(
+        s,
+        adjustment,
+        snapshotId,
+        mailDeps(ADMIN_URL, provider([refused()]).send),
+      );
+      expect(first.status).toBe("failed");
+      const successor = await sendCorrected(
+        s,
+        adjustment,
+        snapshotId,
+        mailDeps(ADMIN_URL, provider([accepted()]).send),
+      );
+      expect(successor.status).toBe("sent");
+      const log = (await recordsOf(db, s.tenant)).find(
+        (row) => row.resend_of === first.sendLogId,
+      )!;
+      expect(log.id).toBe(successor.sendLogId);
+      await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
+        JSON.stringify({
+          type: "email.bounced",
+          event_id: "bounce-" + log.id,
+          message_id: log.resend_message_id,
+        }),
+      ]);
+      for (const predecessorMs of [0, 1]) {
+        await db.query(
+          `UPDATE public.email_send_logs SET requested_at='2026-01-01'::timestamptz +
+         CASE WHEN id=$1 THEN $3::int * interval '1 millisecond' ELSE interval '0' END
+         WHERE id IN ($1,$2)`,
+          [first.sendLogId, successor.sendLogId, predecessorMs],
+        );
+        const claim = await db.query(
+          "SELECT outcome,last_send_status FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
+          [s.tenant, s.donation, adjustment],
+        );
+        const read = await db.query(
+          "SELECT status FROM public.correction_receipt_latest_attempt($1,$2)",
+          [s.tenant, snapshotId],
+        );
+        expect(read.rows).toEqual([{ status: "bounced" }]);
+        expect(claim.rows[0]).toEqual({
+          outcome: "existing_terminal",
+          last_send_status: "bounced",
+        });
       }
     });
 
@@ -704,6 +777,174 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the claim and the settle", () => {
+      const refundGift = (client: pg.Client, s: MailSide) =>
+        client.query(
+          "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1",
+          [s.gift],
+        );
+
+      it("serializes two consent refusals for distinct records of one gift", async () => {
+        const s = await side("ConcurrentRefusals");
+        const first = await ended(s, 1);
+        await age(first.id, "pending", null);
+        const copy = await db.query(
+          `INSERT INTO public.email_send_logs SELECT
+          (jsonb_populate_record(NULL::public.email_send_logs,to_jsonb(l) ||
+           jsonb_build_object('id',gen_random_uuid(),'idempotency_key',gen_random_uuid()::text))).*
+          FROM public.email_send_logs l WHERE id=$1 RETURNING id,request_digest`,
+          [first.id],
+        );
+        const ids = [first.id, copy.rows[0].id];
+        const clients = await Promise.all([serviceSession(), serviceSession()]);
+        const claims: Promise<unknown>[] = [];
+        try {
+          const pids = await Promise.all(
+            clients.map(
+              async (c) =>
+                (await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
+            ),
+          );
+          await db.query("BEGIN");
+          await db.query(
+            "SELECT id FROM public.staged_gifts WHERE id=$1 FOR SHARE",
+            [s.gift],
+          );
+          for (const [i, c] of clients.entries()) {
+            claims.push(
+              (async () => {
+                try {
+                  const answer = await rpcIn(c, "mail_delivery_claim", {
+                    p_tenant_id: s.tenant,
+                    p_id: ids[i],
+                    p_request_digest: copy.rows[0].request_digest,
+                    p_consent: { allowed: false, reason: "suppressed" },
+                  });
+                  await c.query("COMMIT");
+                  return answer;
+                } catch (error) {
+                  await c.query("ROLLBACK");
+                  return (error as pg.DatabaseError).code;
+                }
+              })(),
+            );
+          }
+          await vi.waitFor(
+            async () => {
+              const waiting = await db.query(
+                "SELECT count(distinct pid)::int AS n FROM pg_locks WHERE pid=ANY($1) AND NOT granted",
+                [pids],
+              );
+              expect(waiting.rows[0].n).toBe(2);
+            },
+            { interval: 10 },
+          );
+          await db.query("COMMIT");
+          expect(await Promise.all(claims)).toEqual(
+            ids.map((id) =>
+              expect.objectContaining({
+                id,
+                status: "suppressed",
+                refused: true,
+              }),
+            ),
+          );
+          expect((await giftReceipt(db, s.gift)).receipt_status).toBe(
+            "suppressed",
+          );
+        } finally {
+          await db.query("ROLLBACK");
+          await Promise.allSettled(claims);
+          await Promise.all(clients.map((c) => c.end()));
+        }
+      });
+      it("a first claim waits for a refund already updating the gift and withholds the receipt", async () => {
+        const s = await side("FirstClaimRefund");
+        const base = serviceClient(ADMIN_URL);
+        const refund = await serviceSession();
+        const p = provider();
+        let waited = false;
+        try {
+          const client = {
+            from: base.from,
+            rpc: async (name: string, args: Record<string, unknown>) => {
+              if (name !== "mail_delivery_claim") return base.rpc(name, args);
+              await refundGift(refund, s);
+              const claiming = base.rpc(name, args);
+              waited = (await waitersOn(refund)) > 0;
+              await refund.query("COMMIT");
+              return claiming;
+            },
+          };
+          const result = await sendStagedGiftReceipt({
+            supabaseAdmin: client as never,
+            tenantId: s.tenant,
+            stagedGiftId: s.gift,
+            mail: mailDeps(ADMIN_URL, p.send),
+          });
+          expect({
+            wait: waited,
+            status: result.status,
+            calls: p.calls.length,
+          }).toEqual({ wait: true, status: "not_sent", calls: 0 });
+          expect(await firstReceipts(s)).toEqual([
+            expect.objectContaining({
+              status: "not_sent",
+              error_code: "gift_refunded",
+            }),
+          ]);
+          expect(await giftReceipt(db, s.gift)).toMatchObject({
+            receipt_status: "pending",
+            receipt_send_log_id: null,
+          });
+        } finally {
+          await refund.end();
+        }
+      });
+
+      it.each(["accepted", "lost"] as const)(
+        "when the answer is %s, a refund during the call leaves the same receipt as a later refund",
+        async (answer) => {
+          for (const timing of ["after", "during"]) {
+            const s = await side("RefundAfterClaim");
+            const response = answer === "accepted" ? accepted() : noAnswer();
+            const p = provider([
+              async () => {
+                const [intent] = await firstReceipts(s);
+                expect(intent?.status).toBe("submitting");
+                if (timing === "during") await refundGift(db, s);
+                return response;
+              },
+            ]);
+            await staffSend(s, mailDeps(ADMIN_URL, p.send));
+            if (timing === "after") await refundGift(db, s);
+            const sent = answer === "accepted";
+            const logs = await recordsOf(db, s.tenant);
+            expect(logs).toEqual([
+              expect.objectContaining({
+                status: sent ? "sent" : "submitting",
+                resend_message_id: response.messageId ?? null,
+                retry_count: 0,
+              }),
+            ]);
+            const gift = await giftReceipt(db, s.gift);
+            expect(gift).toMatchObject({
+              receipt_status: sent ? "sent" : "pending",
+              receipt_send_log_id: sent ? logs[0]!.id : null,
+            });
+            if (!sent) await age(logs[0]!.id, "submitting", 30);
+            await mailPart(mailDeps(ADMIN_URL, p.send));
+            expect(await recordsOf(db, s.tenant)).toEqual([
+              expect.objectContaining({
+                status: sent ? "sent" : "unknown",
+                error_code: sent ? null : "gift_refunded",
+              }),
+            ]);
+            expect(await giftReceipt(db, s.gift)).toEqual(gift);
+            expect(callsFor(p, s)).toHaveLength(1);
+          }
+        },
+      );
+
       it("a refund that lands after the take-up's check and before its claim is seen in the claim: no call, and the record reads not_sent under gift_refunded", async () => {
         const s = await side("RefundLate");
         const first = await ended(s, 40);
@@ -732,6 +973,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a settle answers only for the claim that made its call: a refusal that comes back after the take-up called again does not end the record", async () => {
         const s = await side("Bound");
+        const observed = observeSettles();
         const taken = provider([noAnswer()]);
         const late = provider([
           async () => {
@@ -740,11 +982,19 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
               [record!.id],
             );
-            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            await mailPart(mailDeps(ADMIN_URL, taken.send), observed.client);
             return refused(422);
           },
         ]);
-        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        const answer = await staffSend(
+          s,
+          mailDeps(ADMIN_URL, late.send),
+          observed.client,
+        );
+        expect(observed.settles).toEqual([
+          expect.objectContaining({ current_claim: true }),
+          expect.objectContaining({ current_claim: false }),
+        ]);
         expect(callsFor(late, s)).toHaveLength(1);
         expect(callsFor(taken, s)).toHaveLength(1);
         expect(answer.status).toBe("in_progress");
@@ -754,8 +1004,121 @@ describe.skipIf(!ADMIN_URL)(
         expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
       });
 
+      it.each([
+        "refusal",
+        "lost answer",
+        "same message id",
+        "different message id",
+      ] as const)(
+        "after a late success is kept, the newer claim's %s preserves the delivery and gift",
+        async (reply) => {
+          const s = await side("LateSuccess");
+          const first = accepted();
+          const observed = observeSettles();
+          const entered = Promise.withResolvers<void>();
+          const release = Promise.withResolvers<ReturnType<typeof accepted>>();
+          const newer = provider([
+            async () => {
+              entered.resolve();
+              return release.promise;
+            },
+          ]);
+          let takeUp: ReturnType<typeof mailPart> | undefined;
+          const older = provider([
+            async () => {
+              const [record] = await firstReceipts(s);
+              await age(record!.id, "submitting", 30);
+              takeUp = mailPart(
+                mailDeps(ADMIN_URL, newer.send),
+                observed.client,
+              );
+              await Promise.race([
+                entered.promise,
+                takeUp.then(() => {
+                  throw new Error("Take-up ended before calling the provider");
+                }),
+              ]);
+              return first;
+            },
+          ]);
+          try {
+            await staffSend(
+              s,
+              mailDeps(ADMIN_URL, older.send),
+              observed.client,
+            );
+            const delivery = await firstReceipts(s);
+            const gift = await giftReceipt(db, s.gift);
+            expect(delivery).toEqual([
+              expect.objectContaining({
+                status: "sent",
+                resend_message_id: first.messageId,
+                retry_count: 1,
+              }),
+            ]);
+            expect(gift).toMatchObject({
+              receipt_status: "sent",
+              receipt_send_log_id: delivery[0]!.id,
+            });
+            release.resolve(
+              reply === "refusal"
+                ? refused()
+                : reply === "lost answer"
+                  ? noAnswer()
+                  : reply === "same message id"
+                    ? first
+                    : accepted(),
+            );
+            await takeUp;
+            expect(observed.settles).toEqual([
+              expect.objectContaining({ current_claim: false, status: "sent" }),
+              expect.objectContaining({ current_claim: true, status: "sent" }),
+            ]);
+            expect(await firstReceipts(s)).toEqual(delivery);
+            expect(await giftReceipt(db, s.gift)).toEqual(gift);
+            expect(callsFor(newer, s)).toHaveLength(1);
+          } finally {
+            release.resolve(noAnswer());
+            await takeUp;
+          }
+        },
+      );
+
+      it("a late success keeps the different message id already recorded by the current claim", async () => {
+        const s = await side("EarlierMessage");
+        const observed = observeSettles();
+        const first = accepted();
+        const taken = provider([first]);
+        const late = provider([
+          async () => {
+            const [record] = await firstReceipts(s);
+            await age(record!.id, "submitting", 30);
+            await mailPart(mailDeps(ADMIN_URL, taken.send), observed.client);
+            return accepted();
+          },
+        ]);
+        await staffSend(s, mailDeps(ADMIN_URL, late.send), observed.client);
+        expect(observed.settles).toEqual([
+          expect.objectContaining({
+            current_claim: true,
+            message_id: first.messageId,
+          }),
+          expect.objectContaining({
+            current_claim: false,
+            message_id: first.messageId,
+          }),
+        ]);
+        expect(await firstReceipts(s)).toEqual([
+          expect.objectContaining({
+            status: "sent",
+            resend_message_id: first.messageId,
+          }),
+        ]);
+      });
+
       it("a settle that reports the mail sent is kept even after a take-up claimed the record again", async () => {
         const s = await side("BoundSent");
+        const observed = observeSettles();
         const taken = provider([noAnswer()]);
         const late = provider([
           async () => {
@@ -764,11 +1127,19 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.email_send_logs SET claimed_at = pg_catalog.clock_timestamp() - INTERVAL '30 minutes' WHERE id = $1",
               [record!.id],
             );
-            await mailPart(mailDeps(ADMIN_URL, taken.send));
+            await mailPart(mailDeps(ADMIN_URL, taken.send), observed.client);
             return accepted();
           },
         ]);
-        const answer = await staffSend(s, mailDeps(ADMIN_URL, late.send));
+        const answer = await staffSend(
+          s,
+          mailDeps(ADMIN_URL, late.send),
+          observed.client,
+        );
+        expect(observed.settles).toEqual([
+          expect.objectContaining({ current_claim: true }),
+          expect.objectContaining({ current_claim: false }),
+        ]);
         expect(answer.status).toBe("sent");
         expect(await firstReceipts(s)).toEqual([
           expect.objectContaining({ status: "sent", retry_count: 1 }),

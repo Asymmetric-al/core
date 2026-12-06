@@ -7,6 +7,7 @@ import {
   CardDescription,
   CardHeader,
 } from "@asym/ui/components/shadcn/card";
+import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import config from "@payload-config";
 import "@payloadcms/next/css";
 import { handleServerFunctions } from "@payloadcms/next/layouts";
@@ -186,6 +187,7 @@ async function PayloadEmbeddedLayout({ children }: Props) {
           scope={access.scope}
           organization={access.organization}
         >
+          <StaffIdleLimitFromRequest appName="Mission Control" />
           {renderPayloadProviders({
             children,
             permissions,

@@ -9471,8 +9471,8 @@
       "sourcePath": "skills/engineering/research/SKILL.md",
       "rawSkillHash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
       "lockHash": "34a7c3808288b05ea422affe978ee4d301239817d822f4f50687f1957c17cf9a",
-      "entrypointHash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
-      "treeHash": "ea7c00a1774d14155e77e0cacebfa2a4a8d6074f7c2bcb74a23405b5dd9e4a5a",
+      "entrypointHash": "5e930d640ea02f097f4e3c83c62a21f36dd503e0849439add60170874eff1c58",
+      "treeHash": "dd7505879f1dae8ce77493220c30366474e841af655f30ebd431162c74719c84",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -9484,7 +9484,7 @@
         ]
       },
       "adaptations": [
-        "Existing source matches reviewed upstream after repository formatting; retain Core overlays."
+        "Added marked Core overlay for local-first evidence hierarchy, version applicability, conditional Exa (docs/ai/exa.md) and Nia (docs/ai/nia.md) routing, auditable handoff structure, and ephemeral note storage; broadened frontmatter description."
       ],
       "evidence": "docs/ai/skills/research/references/upstream.md",
       "reviewEvidence": [
@@ -9492,8 +9492,11 @@
           "kind": "immutable-upstream-entrypoint",
           "url": "https://github.com/mattpocock/skills/blob/5beb35b040e3de97e54fa9e386d7e42d15c295c2/skills/engineering/research/SKILL.md",
           "rawSha256": "985569f15739c713d6784887c3d186d4ef9ac85bec5ad9c068d25bf0739928e4",
-          "matchesAfterRepositoryMarkdownFormatting": true,
-          "acceptedDifferences": []
+          "matchesAfterRepositoryMarkdownFormatting": false,
+          "acceptedDifferences": [
+            "Added marked Core overlay (<!-- CORE-OVERLAY-START --> ... <!-- CORE-OVERLAY-END -->) for local-first evidence hierarchy, version applicability, conditional Exa (docs/ai/exa.md) and Nia (docs/ai/nia.md) routing, auditable handoff structure, and ephemeral note storage.",
+            "Broadened frontmatter description to cover technical and nonprofit/ministry primary-source research using Core's evidence hierarchy."
+          ]
         },
         {
           "kind": "complete-source-companion-comparison",

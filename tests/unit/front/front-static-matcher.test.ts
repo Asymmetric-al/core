@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
@@ -29,6 +31,8 @@ const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
 const serveUnderPaths =
   await import("../../../scripts/release/serve-under-paths.mjs");
+const releaseRequest =
+  await import("../../../apps/donor/lib/public-release-request");
 
 type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
 
@@ -229,5 +233,78 @@ describe("the donor proxy's matcher on raw paths, before any dot segment is reso
     }
     expect(literal).not.toContain("|admin/_next/|");
     expect(literal).not.toContain("|missionary/_next/|");
+  });
+});
+
+const ROOT_METADATA_FILE =
+  /^(?:(?:favicon|icon\d*|apple-icon\d*|opengraph-image\d*|twitter-image\d*)\.(?:ico|jpg|jpeg|png|gif|svg)|robots\.txt|sitemap\.xml|manifest\.(?:json|webmanifest))$/;
+const ROOT_METADATA_ROUTE =
+  /^(?:icon|apple-icon|opengraph-image|twitter-image|robots|sitemap|manifest)\d*\.(?:js|jsx|ts|tsx|mjs)$/;
+
+function appFilesAtTheRoot(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (!entry.isDirectory()) return [entry.name];
+    return entry.name.startsWith("(")
+      ? appFilesAtTheRoot(path.join(dir, entry.name))
+      : [];
+  });
+}
+
+const APP_ROOT_FILES = appFilesAtTheRoot("apps/donor/app");
+const PUBLIC_ROOT_FILES = execFileSync(
+  "git",
+  ["ls-files", "--", "apps/donor/public/"],
+  { encoding: "utf8" },
+)
+  .split("\n")
+  .map((file) => file.slice("apps/donor/public/".length))
+  .filter((name) => name !== "" && !name.includes("/"));
+const ROOT_FILES_THAT_EXIST = [
+  ...PUBLIC_ROOT_FILES,
+  ...APP_ROOT_FILES.filter((name) => ROOT_METADATA_FILE.test(name)),
+].sort();
+
+describe("the root file names the donor proxy skips are the files that exist", () => {
+  it("lists exactly the files public/ and the app's metadata serve at the root", () => {
+    expect([...releaseRequest.DONOR_ROOT_STATIC_FILES].sort()).toEqual(
+      ROOT_FILES_THAT_EXIST,
+    );
+  });
+
+  it("has no metadata route at the root, which would answer a root file name in code", () => {
+    expect(
+      APP_ROOT_FILES.filter((name) => ROOT_METADATA_ROUTE.test(name)),
+    ).toEqual([]);
+  });
+
+  it.each(ROOT_FILES_THAT_EXIST)("skips /%s", (name) => {
+    expect(donorProxyRunsOnRawPath(`/${name}`)).toBe(false);
+  });
+
+  it.each([
+    "/favicon.ico",
+    "/robots.txt",
+    "/sitemap.xml",
+    "/site.webmanifest",
+    "/x.json",
+    "/about-us.json",
+    "/apple-touch-icon.png",
+    "/Icon.svg",
+    "/xicon.svg",
+    "/icon.svgx",
+    "/og-image.PNG",
+    "/og-image.png.json",
+    "/a/icon.svg",
+  ])("runs on %s, which no file at the root holds", (pathname) => {
+    expect(donorProxyRunsOnRawPath(pathname)).toBe(true);
+  });
+
+  it("holds the list in the matcher's literal, and no rule by extension", () => {
+    const [literal] = donorModule.config.matcher;
+    const names = releaseRequest.DONOR_ROOT_STATIC_FILES.map((name) =>
+      name.replaceAll(".", "\\."),
+    ).join("|");
+    expect(literal).toContain(`|maplibre/|(?:${names})$).*)`);
+    expect(literal).not.toContain("[^/]+\\.(?:");
   });
 });

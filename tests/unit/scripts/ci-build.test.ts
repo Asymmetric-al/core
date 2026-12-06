@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -479,4 +479,43 @@ describe("prerender diagnostics after a failed CI build", () => {
           getAppBuildStep(donor, { platform, strict }).args.join(" "),
         ).not.toContain("debug-prerender");
   });
+});
+
+describe("the build command a release runs on Vercel never ends on PUBLIC_RELEASES_ENABLED, so a release cannot stop half way on it after the database job (PR 3028 review B1, note 13)", () => {
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0))
+      rmSync(root, { recursive: true, force: true });
+  });
+
+  const vercelDonorBuild = (value: string) => {
+    const noTools = mkdtempSync(path.join(os.tmpdir(), "ci-build-no-tools-"));
+    roots.push(noTools);
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/verify/ci-build.mjs", "--app", "donor"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          VERCEL: "1",
+          VERCEL_ENV: "production",
+          VERCEL_TARGET_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          PUBLIC_RELEASES_ENABLED: value,
+          PATH: noTools,
+        },
+      },
+    );
+    return `${result.stdout}${result.stderr}`;
+  };
+
+  it.skipIf(process.platform === "win32").each(["", "yes", "True", "true"])(
+    "%j goes on to the first step of `bun run build:donor`, and nothing names the variable or its value",
+    (value) => {
+      const out = vercelDonorBuild(value);
+      expect(out).toContain("==> CI build: shared packages");
+      expect(out).not.toContain("PUBLIC_RELEASES_ENABLED");
+    },
+  );
 });

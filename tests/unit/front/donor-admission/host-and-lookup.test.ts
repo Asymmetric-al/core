@@ -114,7 +114,7 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
 
   it("returns 503 no-store with empty body on public paths when lookup is unavailable", async () => {
     state.answer = () => ({ data: null, error: { message: "down" } });
-    for (const path of ["/", "/privacy"]) {
+    for (const path of ["/privacy", "/help/about"]) {
       state.sessionReads = 0;
       await expectRefused(
         await donorModule.proxy(donorRequest(HOME_A, path)),
@@ -140,7 +140,7 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
   });
 
   it("asks for the host header only, never x-forwarded-host or request.url", async () => {
-    const req = new NextRequest("http://url-host.localhost:9999/", {
+    const req = new NextRequest("http://url-host.localhost:9999/privacy", {
       headers: {
         host: HOME_A,
         "x-forwarded-host": HOME_B,
@@ -177,12 +177,12 @@ describe("on: host handling, lookup unavailability, dashboard handoff and no cro
     const flipping = "flip.localhost:25160";
     state.answer = (_host, n) => (n === 1 ? hostRow(TA) : hostRow(TB));
 
-    const first = await donorModule.proxy(donorRequest(flipping, "/"));
+    const first = await donorModule.proxy(donorRequest(flipping, "/privacy"));
     expect(first.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(first, NAME)).toBe(TA);
     expect(state.lookups).toEqual([flipping]);
 
-    const second = await donorModule.proxy(donorRequest(flipping, "/"));
+    const second = await donorModule.proxy(donorRequest(flipping, "/privacy"));
     expect(second.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(second, NAME)).toBe(TB);
     expect(state.lookups).toEqual([flipping, flipping]);

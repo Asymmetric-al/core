@@ -18,6 +18,7 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
   return {
     id: ROW_ID,
     tenant_id: TENANT_ID,
+    received_via_connection: false,
     resend_email_id: "re_inbound_1",
     from_email: "sender@example.com",
     subject: "Need help",
@@ -102,6 +103,43 @@ describe("inbound email workflow adapter (#294)", () => {
         inboundEmailRowId: ROW_ID,
       }),
     ).rejects.toThrow("inbound_email_tenant_mismatch");
+  });
+
+  it("uses the organization's saved provider connection for a recovered body and its attachments", async () => {
+    const mock = createInboundClientMock({
+      ...inboundRow(),
+      received_via_connection: true,
+    });
+    const fetchReceivedEmail = vi
+      .fn()
+      .mockResolvedValue({ success: true, data: { text: "Recovered reply" } });
+    const fetchAttachments = vi
+      .fn()
+      .mockResolvedValue({ success: true, data: [] });
+    const tenantKey = vi.fn().mockResolvedValue("fixture-tenant");
+    const provider = {
+      apiKey: "fixture-platform",
+      tenantKey,
+      fetchReceivedEmail,
+      fetchAttachments,
+    };
+    const target = { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID };
+    await retrieveInboundBody(mock.client, provider, target);
+    await listInboundAttachments(mock.client, provider, target);
+    expect(tenantKey.mock.calls).toEqual([[TENANT_ID], [TENANT_ID]]);
+    expect(fetchReceivedEmail).toHaveBeenCalledWith(
+      "fixture-tenant",
+      "re_inbound_1",
+    );
+    expect(fetchAttachments).toHaveBeenCalledWith(
+      "fixture-tenant",
+      "re_inbound_1",
+    );
+    tenantKey.mockRejectedValueOnce(new Error("connection unavailable"));
+    await expect(
+      retrieveInboundBody(mock.client, provider, target),
+    ).rejects.toThrow("connection unavailable");
+    expect(fetchReceivedEmail).toHaveBeenCalledTimes(1);
   });
 
   it("retrieves the body and marks the placeholder available", async () => {

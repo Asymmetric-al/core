@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   PAYMENT_EVENT_LEASE_SECONDS,
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
@@ -23,6 +25,7 @@ export type MoneySchedulePart = (typeof MONEY_SCHEDULE_PARTS)[number];
 export type MoneyScheduleRpc = (
   fn: string,
   args: Record<string, unknown>,
+  options?: { signal?: AbortSignal },
 ) => Promise<{
   data: unknown;
   error: { code?: string; message: string } | null;
@@ -60,6 +63,7 @@ export type MoneyScheduleDeps = {
   limit?: number;
   budgetMs?: number;
   readerDeadlineMs?: number;
+  databaseDeadlineMs?: number;
   clock?: () => number;
 };
 
@@ -69,19 +73,100 @@ export type PartResult = {
   handled: number;
   failures: number;
   deferred: number;
+  unfinished: number;
   error?: string;
 };
 
 type Due = { kind: string; id: string; detail: string | null };
 
+class CallUnfinished extends Error {
+  constructor(fn: string) {
+    super(`deadline_passed ${fn}`);
+    this.name = "CallUnfinished";
+  }
+}
+
 const CLOSED_ACCOUNT_EVENT = "v2.core.account.closed";
 const DEFAULT_LIMIT = 25;
 const DEFAULT_BUDGET_MS = 45_000;
 export const ACCOUNT_READ_DEADLINE_MS = 10_000;
+export const DATABASE_CALL_DEADLINE_MS = 5_000;
+const EVENT_CALLS = 3;
 export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
+
+type Bounded<T> = { timedOut: true } | { timedOut: false; value: T };
+
+async function withinDeadline<T>(
+  call: (signal: AbortSignal) => Promise<T>,
+  deadlineMs: number,
+): Promise<Bounded<T>> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<Bounded<T>>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ timedOut: true });
+    }, deadlineMs);
+  });
+  try {
+    return await Promise.race([
+      call(controller.signal).then((value): Bounded<T> => ({
+        timedOut: false,
+        value,
+      })),
+      expiry,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const foundNothing = (data: unknown) =>
+  isRecord(data) && data.outcome === "unknown_anchor";
+
+const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9]+$/;
+
+const paymentsCursor = z.string().regex(PAYMENT_INTENT_ID).nullable();
+
+const reconcileAnswer = z.union([
+  z.object({ outcome: z.literal("unknown_anchor") }),
+  z.object({
+    outcome: z.enum([
+      "no_binding",
+      "read_failed",
+      "in_line",
+      "already_flagged",
+      "drift_flagged",
+    ]),
+    payments_cursor: paymentsCursor,
+    payments_window_from: z.number().int().nonnegative().nullable().optional(),
+  }),
+]);
+
+type ReconcileAnswer = z.infer<typeof reconcileAnswer>;
+
+type ReconciledAccount = Extract<ReconcileAnswer, { payments_cursor: unknown }>;
+
+const comparisonAnswer = z.union([
+  z.object({ outcome: z.literal("unknown_anchor") }),
+  z.object({
+    outcome: z.literal("compared"),
+    complete: z.boolean(),
+    payments_cursor: paymentsCursor,
+  }),
+]);
+
+function readReconcileAnswer(data: unknown): ReconcileAnswer {
+  const parsed = reconcileAnswer.safeParse(data);
+  if (!parsed.success) throw new Error("reconcile_unrecognized_answer");
+  return parsed.data;
+}
+
+const flaggedAccount = (answer: ReconcileAnswer) =>
+  answer.outcome !== "unknown_anchor" && answer.outcome !== "read_failed";
 
 function dueRows(data: unknown): Due[] | null {
   if (!Array.isArray(data)) return null;
@@ -166,19 +251,64 @@ export async function runMoneySchedule(
   const clock = deps.clock ?? (() => performance.now());
   const started = clock();
   const budget = deps.budgetMs ?? DEFAULT_BUDGET_MS;
+  let tickEnded = false;
   const withinBudget = (reserveMs = 0) =>
-    clock() - started + reserveMs < budget;
+    !tickEnded && clock() - started + reserveMs < budget;
   const readerReserve = deps.readerDeadlineMs ?? ACCOUNT_READ_DEADLINE_MS;
+  const databaseReserve = deps.databaseDeadlineMs ?? DATABASE_CALL_DEADLINE_MS;
+  const pageReserve = readerReserve + databaseReserve;
+  const operationReserve = databaseReserve + MIN_CALLER_BUDGET_MS;
   const runOperation = deps.runOperation ?? runProviderOperation;
 
-  await Promise.resolve()
-    .then(() => deps.rpc("purge_intake_attempts", {}))
-    .catch(() => undefined);
+  async function bounded(fn: string, args: Record<string, unknown>) {
+    const call = await withinDeadline(
+      (signal) => deps.rpc(fn, args, { signal }),
+      databaseReserve,
+    );
+    if (call.timedOut) {
+      tickEnded = true;
+      throw new CallUnfinished(fn);
+    }
+    return call.value;
+  }
+
+  let carried: CallUnfinished | null = null;
+  const operationRpc = (async (fn: string, args: Record<string, unknown>) => {
+    try {
+      return await bounded(fn, args);
+    } catch (error) {
+      if (error instanceof CallUnfinished) carried = error;
+      throw error;
+    }
+  }) as unknown as ProviderOperationRpc;
+  const takeCarried = () => {
+    const lost = carried;
+    carried = null;
+    return lost;
+  };
+
+  const everyPartFailed = (error: string | undefined) => ({
+    parts: MONEY_SCHEDULE_PARTS.map((part): PartResult => ({
+      part,
+      status: "failed",
+      handled: 0,
+      failures: 0,
+      deferred: 0,
+      unfinished: 0,
+      error,
+    })),
+  });
+
+  try {
+    await bounded("purge_intake_attempts", {});
+  } catch (error) {
+    if (error instanceof CallUnfinished) return everyPartFailed(error.message);
+  }
 
   let due: Due[] | null = null;
   let readError: string | undefined;
   try {
-    const read = await deps.rpc("money_due_work", {
+    const read = await bounded("money_due_work", {
       p_limit: deps.limit ?? DEFAULT_LIMIT,
     });
     due = read.error ? null : dueRows(read.data);
@@ -186,17 +316,7 @@ export async function runMoneySchedule(
   } catch (error) {
     readError = message(error);
   }
-  if (!due)
-    return {
-      parts: MONEY_SCHEDULE_PARTS.map((part) => ({
-        part,
-        status: "failed",
-        handled: 0,
-        failures: 0,
-        deferred: 0,
-        error: readError,
-      })),
-    };
+  if (!due) return everyPartFailed(readError);
 
   const rows = due;
   let reader: AccountReader | null = null;
@@ -209,18 +329,16 @@ export async function runMoneySchedule(
   async function compareAccountPayments(
     accountRow: string,
     account: string,
-    reconciled: unknown,
-  ): Promise<boolean> {
+    reconciled: ReconciledAccount,
+  ): Promise<StepResult> {
     if (!paymentReader) return true;
-    let cursor =
-      isRecord(reconciled) && typeof reconciled.payments_cursor === "string"
-        ? reconciled.payments_cursor
-        : null;
+    let cursor = reconciled.payments_cursor;
+    const storedBound = reconciled.payments_window_from ?? null;
     const createdGte =
-      Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
-    let first = true;
-    while (first || withinBudget(readerReserve)) {
-      first = false;
+      cursor !== null && storedBound !== null
+        ? storedBound
+        : Math.floor(Date.now() / 1000) - PAYMENT_COMPARISON_WINDOW_SECONDS;
+    while (withinBudget(pageReserve)) {
       let page: Awaited<ReturnType<PaymentReader["list"]>>;
       const listedAt = Date.now() / 1000;
       try {
@@ -230,31 +348,50 @@ export async function runMoneySchedule(
         });
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") throw error;
-        const flagged = await deps.rpc("reconcile_payment_account", {
+        if (!withinBudget(databaseReserve)) return "deferred";
+        const flagged = await bounded("reconcile_payment_account", {
           p_account_id: accountRow,
           p_snapshot: { id: account, livemode: false, access_lost: true },
         });
-        return !flagged.error;
+        if (flagged.error) return false;
+        return flaggedAccount(readReconcileAnswer(flagged.data));
       }
+      if (!withinBudget(databaseReserve)) return "deferred";
       const last = page.payments.at(-1)?.id ?? null;
       const complete = !page.hasMore || last === null;
-      const compared = await deps.rpc("compare_provider_payments", {
+      const compared = await bounded("compare_provider_payments", {
         p_account_id: accountRow,
         p_page: {
           payments: page.payments,
           complete,
           next_cursor: complete ? null : last,
           listed_at: listedAt,
+          created_gte: createdGte,
+          starting_after: cursor,
         },
       });
       if (compared.error)
         throw new Error(
           `comparison_refused ${compared.error.code ?? "no_code"} ${compared.error.message}`,
         );
-      if (complete) return true;
-      cursor = last;
+      const parsed = comparisonAnswer.safeParse(compared.data);
+      if (!parsed.success)
+        throw new Error("comparison_refused unrecognized_answer");
+      const answer = parsed.data;
+      switch (answer.outcome) {
+        case "unknown_anchor":
+          throw new Error("comparison_unfinished unknown_anchor");
+        case "compared":
+          if (
+            answer.complete !== complete ||
+            answer.payments_cursor !== (complete ? null : last)
+          )
+            throw new Error("comparison_refused unrecognized_answer");
+          if (answer.complete) return true;
+          cursor = answer.payments_cursor;
+      }
     }
-    return true;
+    return "deferred";
   }
 
   async function part(
@@ -271,6 +408,7 @@ export async function runMoneySchedule(
       handled: 0,
       failures: 0,
       deferred: 0,
+      unfinished: 0,
     };
     if (mine.length === 0) return result;
     try {
@@ -295,7 +433,8 @@ export async function runMoneySchedule(
         else if (step) result.handled += 1;
         else result.failures += 1;
       } catch (error) {
-        result.failures += 1;
+        if (error instanceof CallUnfinished) result.unfinished += 1;
+        else result.failures += 1;
         if (!result.error?.startsWith("comparison_refused"))
           result.error = message(error);
       }
@@ -306,10 +445,11 @@ export async function runMoneySchedule(
   async function settleEvent(
     row: Due,
     apply: (attempt: number) => Promise<{
+      data?: unknown;
       error: { code?: string; message: string } | null;
     }>,
   ): Promise<StepResult> {
-    const claim = await deps.rpc("claim_provider_event", {
+    const claim = await bounded("claim_provider_event", {
       p_event_id: row.id,
       p_lease_seconds: PAYMENT_EVENT_LEASE_SECONDS,
     });
@@ -320,9 +460,9 @@ export async function runMoneySchedule(
     }
     const attempt = Number(claim.data.attempt);
     const applied = await apply(attempt);
-    if (!applied.error) return true;
+    if (!applied.error) return !foundNothing(applied.data);
     if (applied.error.code !== "55000")
-      await deps.rpc("record_provider_event_failure", {
+      await bounded("record_provider_event_failure", {
         p_event_id: row.id,
         p_attempt: attempt,
         p_error_code: applied.error.code ?? "apply_failed",
@@ -340,18 +480,21 @@ export async function runMoneySchedule(
     const operationId = isRecord(applied) ? applied.cancel_operation_id : null;
     if (typeof operationId !== "string" || !OPERATION_ID.test(operationId))
       return;
-    if (!withinBudget(MIN_CALLER_BUDGET_MS)) return;
+    if (!withinBudget(operationReserve)) return;
     try {
       adapter ??= deps.paymentAdapter();
       await runOperation({
-        rpc: deps.rpc as unknown as ProviderOperationRpc,
+        rpc: operationRpc,
         adapter,
         operationId,
         budgetMs: budget - (clock() - started),
       });
     } catch {
+      takeCarried();
       return;
     }
+    const lost = takeCarried();
+    if (lost) throw lost;
   }
 
   parts.push(
@@ -360,31 +503,43 @@ export async function runMoneySchedule(
       ["operation"],
       async (row) => {
         const run = await runOperation({
-          rpc: deps.rpc as unknown as ProviderOperationRpc,
+          rpc: operationRpc,
           adapter: adapter!,
           operationId: row.id,
           budgetMs: budget - (clock() - started),
         });
+        const lost = takeCarried();
+        if (lost) throw lost;
         if (run.claim.error) return false;
         const claimed = run.claim.data;
         if (isRecord(claimed) && REFUSED_CLAIMS.has(String(claimed.outcome)))
           return "deferred";
-        return !("report" in run && run.report.error);
+        if (foundNothing(claimed)) return false;
+        return (
+          !("report" in run) ||
+          (!run.report.error && !foundNothing(run.report.data))
+        );
       },
       () => {
         adapter = deps.paymentAdapter();
       },
-      () => MIN_CALLER_BUDGET_MS,
+      () => operationReserve,
     ),
   );
 
   parts.push(
-    await part("sweep", ["unpaid"], async (row) => {
-      const res = await deps.rpc("abandon_unpaid_intake", {
-        p_donation_id: row.id,
-      });
-      return !res.error;
-    }),
+    await part(
+      "sweep",
+      ["unpaid"],
+      async (row) => {
+        const res = await bounded("abandon_unpaid_intake", {
+          p_donation_id: row.id,
+        });
+        return !res.error && !foundNothing(res.data);
+      },
+      undefined,
+      () => databaseReserve,
+    ),
   );
 
   parts.push(
@@ -394,7 +549,7 @@ export async function runMoneySchedule(
       async (row) => {
         if (row.kind === "payment_event")
           return settleEvent(row, async (attempt) => {
-            const applied = await deps.rpc(
+            const applied = await bounded(
               isDeferredEventType(row.detail ?? "")
                 ? "defer_payment_event"
                 : "apply_payment_outcome",
@@ -423,7 +578,7 @@ export async function runMoneySchedule(
                 },
               };
           }
-          return deps.rpc("apply_account_event", {
+          return bounded("apply_account_event", {
             p_event_id: row.id,
             p_attempt: attempt,
             p_snapshot: snapshot,
@@ -431,20 +586,28 @@ export async function runMoneySchedule(
         });
       },
       undefined,
-      (row) => (row.kind === "account_event" ? readerReserve : 0),
+      (row) =>
+        EVENT_CALLS * databaseReserve +
+        (row.kind === "account_event" ? readerReserve : 0),
     ),
   );
 
   parts.push(
-    await part("posting", ["auto_post"], async (row) => {
-      const posted = await deps.rpc("auto_post_staged_gift", {
-        p_staged_gift_id: row.id,
-      });
-      if (posted.error || !isRecord(posted.data)) return false;
-      const outcome = String(posted.data.outcome);
-      if (POSTING_SETTLED.has(outcome)) return true;
-      return POSTING_LATER.has(outcome) ? "deferred" : false;
-    }),
+    await part(
+      "posting",
+      ["auto_post"],
+      async (row) => {
+        const posted = await bounded("auto_post_staged_gift", {
+          p_staged_gift_id: row.id,
+        });
+        if (posted.error || !isRecord(posted.data)) return false;
+        const outcome = String(posted.data.outcome);
+        if (POSTING_SETTLED.has(outcome)) return true;
+        return POSTING_LATER.has(outcome) ? "deferred" : false;
+      },
+      undefined,
+      () => databaseReserve,
+    ),
   );
 
   parts.push(
@@ -466,23 +629,26 @@ export async function runMoneySchedule(
             snapshot = { id: row.detail, livemode: false, read_failed: true };
           }
         }
-        if (
-          !readFailed &&
-          !accessLost &&
-          paymentReader &&
-          !withinBudget(readerReserve)
-        )
+        const comparing = !readFailed && !accessLost && paymentReader !== null;
+        if (!withinBudget(databaseReserve + (comparing ? pageReserve : 0)))
           return "deferred";
-        const res = await deps.rpc("reconcile_payment_account", {
+        const res = await bounded("reconcile_payment_account", {
           p_account_id: row.id,
           p_snapshot: snapshot,
         });
-        if (res.error || readFailed) return false;
+        if (res.error) return false;
+        const reconciled = readReconcileAnswer(res.data);
+        if (
+          readFailed ||
+          reconciled.outcome === "unknown_anchor" ||
+          reconciled.outcome === "read_failed"
+        )
+          return false;
         if (accessLost) return true;
-        return compareAccountPayments(row.id, row.detail ?? "", res.data);
+        return compareAccountPayments(row.id, row.detail ?? "", reconciled);
       },
       undefined,
-      () => readerReserve,
+      () => readerReserve + databaseReserve + (paymentReader ? pageReserve : 0),
     ),
   );
 

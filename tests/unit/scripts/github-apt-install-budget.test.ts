@@ -97,6 +97,45 @@ describeLinux.each(installCases)(
       });
     });
 
+    it("ends, by its id, the package process its first try left holding the lock, before the repair and the second try start (PR 3028 review C2)", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        lockHolder: "first-install",
+      });
+
+      expect({
+        status: result.status,
+        holderRunning: result.holderRunning,
+        namesTheProcessItEnded: result.stderr.includes(`${result.holder}`),
+        lockRefused: /Could not get lock|frontend lock was locked/.test(
+          result.stderr,
+        ),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 0,
+        holderRunning: false,
+        namesTheProcessItEnded: true,
+        lockRefused: false,
+        installCount: 2,
+      });
+    });
+
+    it("leaves alone a package process it did not start, though it holds the lock (PR 3028 review C2)", () => {
+      const result = aptFixture().run({
+        script,
+        installStatuses: [124, 0],
+        lockHolder: "not-started-here",
+      });
+
+      expect({
+        failed: result.status !== 0,
+        holderRunning: result.holderRunning,
+      }).toEqual({ failed: true, holderRunning: true });
+    });
+
     it("attempts apt-get install -f after refresh even when dpkg --configure -a exits non-zero on a half-unpacked dependency chain", () => {
       const result = aptFixture().run({
         script,
@@ -120,7 +159,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("stops and reports both repairs when dpkg --configure -a and apt-get install -f both fail", () => {
+    it("reports both repairs when dpkg --configure -a and apt-get install -f both fail, still makes the second install as Chromium does, and exits with its status (PR 3028 review, note 12)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -141,7 +180,26 @@ describeLinux.each(installCases)(
         status: 100,
         ranAptFixBroken: true,
         reportsBothRepairStatuses: true,
-        installCount: 1,
+        installCount: 2,
+      });
+    });
+
+    it("after an install fails on the official archive, refreshes on the runner image mirror the repository already trusts, and installs from it (PR 3028 review, note 12)", () => {
+      const result = aptFixture(runnerImageAptFiles).run({
+        script,
+        unreachableHosts: [],
+        installStatuses: [100, 0],
+      });
+
+      expect({
+        status: result.status,
+        installUris: result.installUris,
+      }).toEqual({
+        status: 0,
+        installUris: [
+          "https://archive.ubuntu.com/ubuntu https://security.ubuntu.com/ubuntu/",
+          "http://azure.archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/",
+        ],
       });
     });
 
@@ -190,7 +248,7 @@ describeLinux.each(installCases)(
       });
     });
 
-    it("stops and names apt-get install -f if broken-package repair fails before retry", () => {
+    it("names apt-get install -f when broken-package repair fails, and still makes the second install as Chromium does (PR 3028 review, note 12)", () => {
       const result = aptFixture().run({
         script,
         installStatuses: [124, 0],
@@ -205,21 +263,28 @@ describeLinux.each(installCases)(
           call.startsWith(`apt-get install -y ${packages}`),
         ).length,
       }).toEqual({
-        status: 100,
+        status: 0,
         namesRepair: true,
-        installCount: 1,
+        installCount: 2,
       });
     });
 
-    it("does not retry package installation if the pre-retry index refresh fails", () => {
+    it("reports a failed pre-retry index refresh and still makes its one bounded retry on the current index", () => {
       const result = aptFixture().run({
         script,
         updateStatuses: [0, 100, 100],
         installStatuses: [100, 0],
       });
 
-      expect({ status: result.status, calls: result.calls }).toEqual({
-        status: 100,
+      expect({
+        status: result.status,
+        reportsRefresh: result.stderr.includes(
+          "apt index refresh failed (exit 100)",
+        ),
+        calls: result.calls,
+      }).toEqual({
+        status: 0,
+        reportsRefresh: true,
         calls: [
           ...updateCalls,
           ...installCalls,
@@ -227,7 +292,68 @@ describeLinux.each(installCases)(
           ...updateCalls,
           "sleep 5",
           ...updateCalls,
+          ...installCalls,
         ],
+      });
+    });
+
+    it("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the retry", () => {
+      const result = aptFixture().run({
+        script,
+        updateStatuses: [0, 100, 100],
+        installStatuses: [101, 0],
+        timeoutAdvances: [5, 5, 200, 250],
+        sleepAdvancesClock: true,
+      });
+
+      expect({
+        status: result.status,
+        reportsRefresh: result.stderr.includes(
+          "apt index refresh failed (exit 100)",
+        ),
+        mentionsBudget: result.stderr.includes(
+          "step time budget (480s) exhausted",
+        ),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 101,
+        reportsRefresh: true,
+        mentionsBudget: true,
+        installCount: 1,
+      });
+    });
+
+    it("says so and exits with the first attempt's status when a failed refresh leaves no step budget for the package repair", () => {
+      const result = aptFixture().run({
+        script,
+        updateStatuses: [0, 100, 100],
+        installStatuses: [101, 0],
+        interruptDpkgOnFirstInstall: true,
+        unpackFailureOutput: true,
+        timeoutAdvances: [5, 5, 5, 200, 250],
+        sleepAdvancesClock: true,
+      });
+
+      expect({
+        status: result.status,
+        reportsRefresh: result.stderr.includes(
+          "apt index refresh failed (exit 100)",
+        ),
+        mentionsBudget: result.stderr.includes(
+          "step time budget (480s) exhausted",
+        ),
+        ranAptFixBroken: result.calls.includes("apt-get install -f -y"),
+        installCount: result.calls.filter((call) =>
+          call.startsWith(`apt-get install -y ${packages}`),
+        ).length,
+      }).toEqual({
+        status: 101,
+        reportsRefresh: true,
+        mentionsBudget: true,
+        ranAptFixBroken: false,
+        installCount: 1,
       });
     });
 

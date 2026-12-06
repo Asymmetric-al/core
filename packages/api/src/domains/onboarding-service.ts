@@ -247,15 +247,50 @@ export async function verifyAndClaimAttempt(input: {
   }
 }
 
+export const DATABASE_RECORD_FLOOR_MS = 120_000;
+
 export const CHECK_DEADLINE_MS = 60_000;
+
+export const RECORD_DEADLINE_MS = DATABASE_RECORD_FLOOR_MS - CHECK_DEADLINE_MS;
 
 const DEADLINE_PASSED = Symbol("check deadline passed");
 
+const RECORD_UNCONFIRMED = Symbol("check record not confirmed in time");
+
+async function withinRecordDeadline<T>(
+  work: () => PromiseLike<T>,
+): Promise<Awaited<T> | typeof RECORD_UNCONFIRMED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unconfirmed = new Promise<typeof RECORD_UNCONFIRMED>((resolve) => {
+    timer = setTimeout(() => resolve(RECORD_UNCONFIRMED), RECORD_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([work(), unconfirmed]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type Within = <T>(
-  work: PromiseLike<T>,
+  work: (signal: AbortSignal) => PromiseLike<T>,
 ) => Promise<Awaited<T> | typeof DEADLINE_PASSED>;
 
 type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
+
+const SQLSTATE = /^(?=.*\d)[0-9A-Z]{5}$/;
+
+const OUTCOME_UNKNOWN = /^(?:08|57|58)|^40003$/;
+
+function recordUnconfirmed(missingProof: MissingProof): DomainCheckOutcome {
+  return {
+    ok: false,
+    status: 503,
+    code: "CHECK_RECORD_UNCONFIRMED",
+    missingProof,
+    message:
+      "The check finished, but its record was not confirmed. It may still have been saved: reload this domain before you check again.",
+  };
+}
 
 function deadlinePassed(missingProof: MissingProof): DomainCheckOutcome {
   return {
@@ -331,16 +366,25 @@ export async function verifyAndRecordLiveProofs(
     };
   }
 
+  let open = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new AbortController();
   const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
-    timer = setTimeout(() => resolve(DEADLINE_PASSED), CHECK_DEADLINE_MS);
+    timer = setTimeout(() => {
+      open = false;
+      deadline.abort();
+      resolve(DEADLINE_PASSED);
+    }, CHECK_DEADLINE_MS);
   });
   try {
     return await checkBeforeDeadline(input, {
       frontKey,
       recordName,
       challengeSha,
-      within: (work) => Promise.race([work, expired]),
+      within: (work) =>
+        open
+          ? Promise.race([work(deadline.signal), expired])
+          : Promise.resolve(DEADLINE_PASSED),
     });
   } finally {
     clearTimeout(timer);
@@ -368,7 +412,7 @@ async function checkBeforeDeadline(
   };
   let started: string | typeof DEADLINE_PASSED;
   try {
-    started = await within(
+    started = await within(() =>
       input.workerClient
         ? issueDomainCheckStart(input.workerClient)
         : issueDomainCheckStart(),
@@ -380,7 +424,7 @@ async function checkBeforeDeadline(
   const observedAt = started;
 
   const expectedProjectId = EXPECTED_PROJECT_IDS[domain.expected_project];
-  const attachment = await within(
+  const attachment = await within(() =>
     ports.projectReadback.readAttachment(domain.host, domain.expected_project),
   );
   if (attachment === DEADLINE_PASSED) return deadlinePassed("routing");
@@ -444,9 +488,14 @@ async function checkBeforeDeadline(
         observedAssignmentId: actor.assignmentId,
         observations,
       };
-      const recorded = input.workerClient
-        ? await recordDomainCheck(payload, input.workerClient)
-        : await recordDomainCheck(payload);
+      const recorded = await withinRecordDeadline(() =>
+        input.workerClient
+          ? recordDomainCheck(payload, input.workerClient)
+          : recordDomainCheck(payload),
+      );
+      if (recorded === RECORD_UNCONFIRMED) {
+        return { ok: false, outcome: recordUnconfirmed(failedStep) };
+      }
       if (!recorded.recorded) {
         return {
           ok: false,
@@ -465,6 +514,9 @@ async function checkBeforeDeadline(
         typeof error === "object" && error !== null && "code" in error
           ? String((error as { code?: unknown }).code ?? "")
           : "";
+      if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
+        return { ok: false, outcome: recordUnconfirmed(failedStep) };
+      }
       return {
         ok: false,
         outcome: {
@@ -483,7 +535,7 @@ async function checkBeforeDeadline(
   if (input.recheckControl && recordName && challengeSha) {
     let controlTxt: string[] | typeof DEADLINE_PASSED;
     try {
-      controlTxt = await within(ports.dns.resolveTxt(recordName));
+      controlTxt = await within(() => ports.dns.resolveTxt(recordName));
     } catch {
       return {
         ok: false,
@@ -529,7 +581,7 @@ async function checkBeforeDeadline(
     | Awaited<ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>>
     | typeof DEADLINE_PASSED;
   try {
-    dnsAddresses = await within(ports.dns.resolveAddress(domain.host));
+    dnsAddresses = await within(() => ports.dns.resolveAddress(domain.host));
   } catch {
     return {
       ok: false,
@@ -589,18 +641,22 @@ async function checkBeforeDeadline(
     evidence: routingEvidence,
   });
 
-  const frontProbe = await signDomainProbe({
-    host: domain.host,
-    target: "front",
-    generation: domain.generation,
-    key: frontKey,
-    now: input.now ?? Date.now(),
-  });
-  const frontAnswer = await within(
+  const frontProbe = await within(() =>
+    signDomainProbe({
+      host: domain.host,
+      target: "front",
+      generation: domain.generation,
+      key: frontKey,
+      now: input.now ?? Date.now(),
+    }),
+  );
+  if (frontProbe === DEADLINE_PASSED) return deadlinePassed("https");
+  const frontAnswer = await within((signal) =>
     ports.probeTransport.fetchSignedProbe({
       url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
       host: domain.host,
       probeHeader: frontProbe.header,
+      signal,
     }),
   );
   if (frontAnswer === DEADLINE_PASSED) return deadlinePassed("https");
@@ -654,11 +710,12 @@ async function checkBeforeDeadline(
 
   const answers = await Promise.all(
     REFUSAL_PROBES.map((probe) =>
-      within(
+      within((signal) =>
         ports.probeTransport.probeRefusal({
           url: `https://${domain.host}${probe.path}`,
           host: domain.host,
           method: probe.method,
+          signal,
         }),
       ),
     ),

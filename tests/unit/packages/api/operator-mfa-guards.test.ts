@@ -60,7 +60,7 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
 }));
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: vi.fn(),
-  releaseSignInAttempt: vi.fn(),
+  settleSignInAttempt: vi.fn(),
 }));
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,

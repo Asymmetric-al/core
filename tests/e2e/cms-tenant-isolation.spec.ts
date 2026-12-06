@@ -19,18 +19,17 @@ test.describe("@cms CMS tenant isolation", () => {
 
     await skipIfPayloadDatabaseUnreachable(page);
 
-    // The missing-page result can stream after the HTTP headers.
-    // Published CMS content must never appear below its recovery actions.
-    const main = page.getByRole("main");
+    expect(response?.status()).toBe(404);
+    expect(response?.headers()["cache-control"]).toBe("no-store");
+    expect(await response?.text()).not.toMatch(/<article\b/);
+    await expect(page).toHaveTitle("Not Found | Give Hope");
     await expect(
-      main.getByRole("heading", { name: "Page not found", level: 1 }),
+      page
+        .getByRole("main")
+        .getByRole("heading", { level: 1, name: "Page not found" }),
     ).toBeVisible();
-    await expect(main.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(
-      main.getByRole("article", { includeHidden: true }),
+      page.getByRole("article", { includeHidden: true }),
     ).toHaveCount(0);
-    await expect(
-      main.getByRole("link", { name: "Go to the donor portal" }),
-    ).toHaveAttribute("href", "/donor-dashboard");
   });
 });
