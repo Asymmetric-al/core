@@ -582,4 +582,109 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       window.localStorage.getItem("asym.checkout.gift-key.v3:active-donor"),
     ).not.toBeNull();
   });
+
+  it("B1 R2: explicit sign-out clears pre-upgrade untagged sessionStorage payment even when initial auth lookup resolves for the same donor mid-sign-out", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const policy = (
+      await import("../../../packages/database/session-cookie")
+    ).browserSessionCookiePolicy()!;
+    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+
+    window.sessionStorage.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "legacy-payment-key",
+        clientSecret: "pi_legacy_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: "fund-1" },
+      }),
+    );
+
+    let resolveInitialFetch!: (res: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveInitialFetch = resolve;
+          }),
+      ),
+    );
+
+    const mod = await import("../../../packages/auth/client-session");
+    const states: Array<{ user: unknown }> = [];
+    const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
+      includeProfile: false,
+    });
+
+    const redirect = vi.fn();
+    const result = await mod.signOutClientSession({
+      redirect,
+      signOutOnServer: async () => {
+        resolveInitialFetch(
+          new Response(
+            JSON.stringify({
+              user: { id: "user-a", email: "a@example.test" },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+        await vi.waitFor(() => expect(states).toHaveLength(1));
+        document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+        return { ok: true };
+      },
+    });
+    unsubscribe();
+
+    expect(result).toEqual({ ok: true, redirected: true });
+    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toBeNull();
+  });
+
+  it("B3 R2: local document-scope refusal 401 from ownApiFetch never erases a live donor's active checkout retry guard", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const policy = (
+      await import("../../../packages/database/session-cookie")
+    ).browserSessionCookiePolicy()!;
+    const { retiredScopeResponse } =
+      await import("../../../packages/database/request-scope-headers");
+    document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:live-b",
+      JSON.stringify({
+        key: "gift-b",
+        at: 2,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: "sig-donor-b",
+      }),
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => retiredScopeResponse({ error: "Unauthorized" })),
+    );
+
+    const mod = await import("../../../packages/auth/client-session");
+    const states: Array<{ user: unknown }> = [];
+    const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
+      includeProfile: false,
+    });
+    await vi.waitFor(() => expect(states).toHaveLength(1));
+    unsubscribe();
+
+    expect(states[0]?.user).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
+    ).not.toBeNull();
+    document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+  });
 });

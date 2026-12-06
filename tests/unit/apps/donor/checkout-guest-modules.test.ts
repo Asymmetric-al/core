@@ -1463,4 +1463,117 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
 
     expect(mod.heldGiftKeys(shared)).toEqual(["key-b"]);
   });
+
+  it("B2 R2: enforces session ownership on shared-key lookup and kept-key recovery while preserving unresolved-payment refusal and guest recovery", async () => {
+    const shared = memoryStorage();
+    const tab = memoryStorage();
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const sameGift = {
+      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      coverFees: false,
+      isAnonymous: false,
+      surface: "donor_account",
+      mode: "signed_in" as const,
+      contact: { email: "donor@example.test" },
+      sourceSiteId: null,
+    };
+
+    const first = await book.claim(sameGift, shared, {
+      tab,
+      owner: "sig-a",
+      now: 1,
+      newKey: () => "key-a",
+    });
+    expect(first).toMatchObject({ state: "held", key: "key-a", reused: false });
+    book.release("key-a");
+
+    const secondSameTerms = await book.claim(sameGift, shared, {
+      tab,
+      owner: "sig-b",
+      now: 2,
+      newKey: () => "key-b",
+    });
+    expect(secondSameTerms).toMatchObject({
+      state: "held",
+      key: "key-b",
+      reused: false,
+    });
+
+    await book.markHandedOut(shared, "key-b");
+    book.release("key-b");
+
+    const blockedByUnresolved = await book.claim(sameGift, shared, {
+      tab,
+      owner: "sig-c",
+      now: 3,
+      newKey: () => "key-c",
+    });
+    expect(blockedByUnresolved).toEqual({
+      state: "unstorable",
+      mayHavePayment: true,
+    });
+
+    const emptyShared = memoryStorage();
+    const keptTab = memoryStorage();
+    const digest = await digestGiftInputs(sameGift);
+    keptTab.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "kept-from-sig-a",
+        digest,
+        kept: true,
+        mode: "signed_in",
+        owner: "sig-a",
+      }),
+    );
+    const freshBook = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const afterKept = await freshBook.claim(sameGift, emptyShared, {
+      tab: keptTab,
+      owner: "sig-b",
+      now: 4,
+      newKey: () => "key-fresh-b",
+    });
+    expect(afterKept).toMatchObject({
+      state: "held",
+      key: "key-fresh-b",
+      reused: false,
+    });
+
+    const guestGift = { ...sameGift, mode: "guest" as const };
+    const guestDigest = await digestGiftInputs(guestGift);
+    const guestShared = memoryStorage();
+    const guestTab = memoryStorage();
+    guestTab.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "guest-kept-1",
+        digest: guestDigest,
+        kept: true,
+        mode: "guest",
+      }),
+    );
+    const guestBook = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const guestClaim = await guestBook.claim(guestGift, guestShared, {
+      tab: guestTab,
+      now: 5,
+      newKey: () => "guest-new-2",
+    });
+    expect(guestClaim).toMatchObject({
+      state: "held",
+      key: "guest-kept-1",
+      reused: true,
+    });
+  });
 });
