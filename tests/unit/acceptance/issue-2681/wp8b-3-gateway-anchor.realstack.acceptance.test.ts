@@ -261,25 +261,31 @@ describe.skipIf(!ADMIN_URL)(
         await assertRefusals(a.tenant);
       },
     );
-    it("allows an administrator to test a sender before saving any mail settings", async () => {
-      const settings = () =>
-        db.query(
-          "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
-          [a.tenant],
-        );
-      expect((await settings()).rows).toEqual([]);
+    const senderSettings = () =>
+      db.query(
+        "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
+        [a.tenant],
+      );
+    const preparedRequests = () =>
+      db.query(
+        "SELECT id FROM private.mail_test_requests WHERE tenant_id=ANY($1::uuid[]) ORDER BY id",
+        [[a.tenant, b.tenant]],
+      );
+    const testRequest = (id: string) => ({
+      purpose: "test_send",
+      source_kind: "test_request",
+      source_id: id,
+      recipient_kind: "typed",
+      recipient_id: sharedLogin,
+      submission_key: `test-send/${a.tenant}/${id}`,
+      sender_ready: true,
+      consent: { allowed: true },
+      request_digest: "a".repeat(64),
+    });
 
-      const testRequest = (id: string) => ({
-        purpose: "test_send",
-        source_kind: "test_request",
-        source_id: id,
-        recipient_kind: "typed",
-        recipient_id: sharedLogin,
-        submission_key: `test-send/${a.tenant}/${id}`,
-        sender_ready: true,
-        consent: { allowed: true },
-        request_digest: "a".repeat(64),
-      });
+    it("allows an administrator to test a sender before saving any mail settings", async () => {
+      expect((await senderSettings()).rows).toEqual([]);
+
       const nonce = randomUUID();
       const legacy = await call("mail_delivery_open", [
         a.tenant,
@@ -310,7 +316,45 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect(anchored).toMatchObject({ created: true, status: "pending" });
       expect((await claim(anchored.id, next)).claimed).toBe(true);
-      expect((await settings()).rows).toEqual([]);
+      expect((await senderSettings()).rows).toEqual([]);
+    });
+
+    it("refuses preparation without settings for active staff who are not an organization administrator", async () => {
+      expect((await senderSettings()).rows).toEqual([]);
+      const staff = await db.query(
+        "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1 RETURNING is_active,is_tenant_admin",
+        [membershipA],
+      );
+      expect(staff.rows).toEqual([{ is_active: true, is_tenant_admin: false }]);
+      const id = randomUUID();
+      await expect(
+        call("mail_prepare_test_request", [membershipA, null, id]),
+      ).rejects.toMatchObject(denied);
+      expect((await preparedRequests()).rows).toEqual([]);
+      expect(await ledger()).toEqual([]);
+    });
+
+    it("refuses to open a prepared test after its administrator is revoked", async () => {
+      expect((await senderSettings()).rows).toEqual([]);
+      const id = randomUUID();
+      expect(
+        await call("mail_prepare_test_request", [membershipA, null, id]),
+      ).toEqual({ id });
+      const revoked = await db.query(
+        "UPDATE authz.memberships SET revoked_at=now() WHERE id=$1 RETURNING id,is_active,revoked_at IS NOT NULL AS revoked",
+        [membershipA],
+      );
+      expect(revoked.rows).toEqual([
+        { id: membershipA, is_active: false, revoked: true },
+      ]);
+      await expect(
+        call("mail_prepare_test_request", [membershipA, null, randomUUID()]),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        call("mail_delivery_open_anchored", [id, testRequest(id)]),
+      ).rejects.toMatchObject(denied);
+      expect((await preparedRequests()).rows).toEqual([{ id }]);
+      expect(await ledger()).toEqual([]);
     });
 
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
@@ -362,13 +406,17 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       const setting = await settings(a.tenant);
       const nonce = randomUUID();
-      await expect(
-        call("mail_prepare_test_request", [
-          membership,
-          await settings(b.tenant),
-          nonce,
-        ]),
-      ).rejects.toMatchObject(denied);
+      for (const invalidSetting of [await settings(b.tenant), randomUUID()]) {
+        await expect(
+          call("mail_prepare_test_request", [
+            membership,
+            invalidSetting,
+            nonce,
+          ]),
+        ).rejects.toMatchObject(denied);
+        expect((await preparedRequests()).rows).toEqual([]);
+        expect(await ledger()).toEqual([]);
+      }
       const test = (
         await call("mail_prepare_test_request", [membership, setting, nonce])
       ).id;
@@ -613,7 +661,7 @@ describe.skipIf(!ADMIN_URL)(
         Array(examples.length + 2).fill(a.tenant),
       );
       const testDelivery = await db.query(
-        "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND purpose='test_send' AND source_id=$2",
+        "SELECT id,idempotency_key FROM public.email_send_logs WHERE tenant_id=$1 AND purpose='test_send' AND source_id=$2",
         [a.tenant, test],
       );
       expect(testDelivery.rowCount).toBe(1);
@@ -629,7 +677,7 @@ describe.skipIf(!ADMIN_URL)(
             staged_gift_id: null,
             recipient_kind: "typed",
             recipient_id: user,
-            submission_key: "test_send/" + test,
+            submission_key: testDelivery.rows[0].idempotency_key,
           },
         ]);
       await db.query("SAVEPOINT sender_setting");
@@ -641,7 +689,11 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
-      await expect(reopenTest()).rejects.toMatchObject(denied);
+      expect(await reopenTest()).toMatchObject({
+        id: testDelivery.rows[0].id,
+        created: false,
+      });
+      expect(await ledger()).toEqual(before);
       await db.query("ROLLBACK TO SAVEPOINT sender_setting");
       expect(
         (
