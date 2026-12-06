@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,11 +8,51 @@ const state = vi.hoisted(() => ({
   funds: [] as unknown[],
   hosts: [] as string[],
 }));
+const loadDocument = vi.hoisted(() => vi.fn());
 
 vi.mock("next/headers", () => ({
   headers: async () =>
     new Headers(state.host === null ? {} : { host: state.host }),
 }));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    prefetch: vi.fn(),
+    back: vi.fn(),
+    forward: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    prefetch: _prefetch,
+    replace: _replace,
+    ...props
+  }: {
+    href: string;
+    children: ReactNode;
+    prefetch?: boolean | null;
+    replace?: boolean;
+  }) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock(
+  "../../../../packages/database/document-reload",
+  async (importOriginal) => {
+    const actual = await importOriginal<Record<string, unknown>>();
+    return { ...actual, loadDocument };
+  },
+);
 
 vi.mock("@asym/api/donate/public-organization-funds", () => ({
   listPublicOrganizationFundsForHost: async (host: string) => {
@@ -21,12 +61,10 @@ vi.mock("@asym/api/donate/public-organization-funds", () => ({
   },
 }));
 
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ href, ...props }: { href: string; children: ReactNode }) => (
-    <a href={href} data-loads-policy-pages-as-documents="" {...props} />
-  ),
-}));
-
+const { POLICY_PAGE_PATHS } =
+  await import("../../../../packages/auth/policy-pages.mjs");
+const { DocumentPolicyBoundary } =
+  await import("../../../../packages/auth/tenant-navigation");
 const { SupportOurMinistry } =
   await import("../../../../apps/donor/app/(public)/(hero)/support-our-ministry");
 
@@ -37,16 +75,26 @@ beforeEach(() => {
   state.host = "give.example.test";
   state.funds = [];
   state.hosts = [];
+  loadDocument.mockReset();
+  window.history.replaceState(null, "", "/");
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+    { name: "http://localhost:3000/", type: "navigate" },
+  ] as unknown as PerformanceEntryList);
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 async function renderSection() {
   const node = (await SupportOurMinistry()) as ReactNode;
   if (node === null) return null;
-  return render(<>{node}</>);
+  return render(
+    <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.donor}>
+      {node}
+    </DocumentPolicyBoundary>,
+  );
 }
 
 describe("AL-2681 PR 2: Support our ministry lists the organization's own listed funds", () => {
@@ -93,16 +141,17 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     expect(within(section).queryAllByRole("button")).toEqual([]);
   });
 
-  it("links each fund into checkout by the link that loads checkout as its own document (AL-2671 N6 part 3b, fix round)", async () => {
+  it("links each fund into checkout through the real TenantLink and loads checkout as its own document (AL-2671 N6 part 3d)", async () => {
     state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
 
     await renderSection();
 
-    expect(
-      screen
-        .getByRole("link", { name: "Give to General Fund" })
-        .hasAttribute("data-loads-policy-pages-as-documents"),
-    ).toBe(true);
+    act(() =>
+      screen.getByRole("link", { name: "Give to General Fund" }).click(),
+    );
+    expect(loadDocument).toHaveBeenCalledWith(`/checkout?fund_id=${GENERAL}`, {
+      replace: false,
+    });
   });
 
   it("renders only the safe fields: a description or any other field on a row never reaches the page", async () => {

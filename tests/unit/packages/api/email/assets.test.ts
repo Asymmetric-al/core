@@ -54,6 +54,21 @@ vi.mock("@asym/env", () => ({
 import { POST } from "../../../../../packages/api/src/email/assets";
 import { generateCloudinarySignature } from "../../../../../packages/lib/cloudinary-server";
 
+const PNG_HEADER = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+const JPEG_HEADER = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+]);
+const GIF_HEADER = new TextEncoder().encode("GIF89a\x01\x00\x01\x00\x00\x00");
+const WEBP_HEADER = new TextEncoder().encode("RIFF\x24\x00\x00\x00WEBPVP8 ");
+
+function pngBytesOfLength(size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set(PNG_HEADER);
+  return bytes;
+}
+
 function createUploadRequest(
   file: File,
   templateId = "template_1",
@@ -106,7 +121,7 @@ describe("api/email/assets/upload", () => {
     [4_000_001, 413],
   ])("a multipart image of %i bytes gets %i", async (size, status) => {
     const req = createUploadRequest(
-      new File([new Uint8Array(size)], "test.png", { type: "image/png" }),
+      new File([pngBytesOfLength(size)], "test.png", { type: "image/png" }),
     );
     expect((await req.clone().arrayBuffer()).byteLength).toBeLessThan(
       4_500_000,
@@ -155,7 +170,7 @@ describe("api/email/assets/upload", () => {
   it("stores images in tenant-scoped Supabase Storage paths", async () => {
     const response = await POST(
       createUploadRequest(
-        new File(["png"], "hero.png", { type: "image/png" }),
+        new File([PNG_HEADER], "hero.png", { type: "image/png" }),
         "template_9",
       ),
     );
@@ -182,7 +197,9 @@ describe("api/email/assets/upload", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
 
     const response = await POST(
-      createUploadRequest(new File(["png"], "hero.png", { type: "image/png" })),
+      createUploadRequest(
+        new File([PNG_HEADER], "hero.png", { type: "image/png" }),
+      ),
     );
     const body = await response.json();
 
@@ -228,7 +245,9 @@ describe("api/email/assets/upload", () => {
       .digest("hex");
 
     const response = await POST(
-      createUploadRequest(new File(["png"], "hero.png", { type: "image/png" })),
+      createUploadRequest(
+        new File([PNG_HEADER], "hero.png", { type: "image/png" }),
+      ),
     );
     const body = await response.json();
 
@@ -280,4 +299,64 @@ describe("api/email/assets/upload", () => {
     });
     expect(uploadMock).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      "SVG disguised as PNG",
+      new File(['<svg onload="alert(1)"></svg>'], "evil.png", {
+        type: "image/png",
+      }),
+    ],
+    [
+      "HTML disguised as PNG",
+      new File(["<!doctype html><script>alert(1)</script>"], "evil.png", {
+        type: "image/png",
+      }),
+    ],
+    [
+      "JPEG bytes claiming image/png",
+      new File([JPEG_HEADER], "mismatch.png", { type: "image/png" }),
+    ],
+    [
+      "PNG bytes with spoofed .svg filename",
+      new File([PNG_HEADER], "evil.svg", { type: "image/png" }),
+    ],
+    [
+      "PNG bytes with spoofed .html filename",
+      new File([PNG_HEADER], "evil.html", { type: "image/png" }),
+    ],
+    [
+      "PNG bytes with mismatched .jpg filename",
+      new File([PNG_HEADER], "wrong.jpg", { type: "image/png" }),
+    ],
+  ])("refuses %s with 415 before any upload", async (_label, file) => {
+    const response = await POST(createUploadRequest(file));
+    expect(response.status).toBe(415);
+    expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PNG", PNG_HEADER, "blob", "image/png", "png"],
+    ["JPEG", JPEG_HEADER, "photo.jpeg", "image/jpeg", "jpg"],
+    ["GIF", GIF_HEADER, "anim", "image/gif", "gif"],
+    ["WebP", WEBP_HEADER, "banner.webp", "image/webp", "webp"],
+  ] as const)(
+    "accepts verified %s bytes and derives stored extension and MIME type from bytes",
+    async (_label, bytes, filename, expectedMime, expectedExt) => {
+      const response = await POST(
+        createUploadRequest(
+          new File([bytes], filename, { type: expectedMime }),
+          "template_2",
+        ),
+      );
+      const body = await response.json();
+      expect(response.status).toBe(201);
+      expect(body.asset.contentType).toBe(expectedMime);
+      expect(uploadMock).toHaveBeenCalledWith(
+        `email-assets/tenant_1/template_2/uuid-1234.${expectedExt}`,
+        expect.any(File),
+        expect.objectContaining({ contentType: expectedMime }),
+      );
+    },
+  );
 });

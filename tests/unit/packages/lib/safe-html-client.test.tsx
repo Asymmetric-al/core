@@ -17,18 +17,18 @@ describe("safe rich HTML in a client DOM", () => {
     vi.restoreAllMocks();
   });
 
-  it("removes executable markup and encoded protocols while preserving formatted content and styles", () => {
+  it("removes executable markup, inline styles, forms and encoded protocols while preserving formatted content", () => {
     const { container } = render(
       <SafeHtml
         className="prose"
         html={
-          '<p StYlE="color: red"><strong>Giving</strong> &amp; care <a href="https://example.test/details">details</a><a href="jav&#x61;script:alert(1)" onclick="alert(1)">unsafe link</a></p><script>alert(1)</script><iframe srcdoc="<script>alert(1)</script>"></iframe><svg onload="alert(1)"></svg><math><mi>x</mi></math>'
+          '<p StYlE="color: red"><strong>Giving</strong> &amp; care <a href="https://example.test/details">details</a><a href="jav&#x61;script:alert(1)" onclick="alert(1)">unsafe link</a></p><form><input name="email"><button>Send</button></form><script>alert(1)</script><iframe srcdoc="<script>alert(1)</script>"></iframe><svg onload="alert(1)"></svg><math><mi>x</mi></math>'
         }
       />,
     );
 
     expect(container.querySelector("strong")?.textContent).toBe("Giving");
-    expect(container.querySelector("p")?.style.color).toBe("red");
+    expect(container.querySelector("[style]")).toBeNull();
     expect(
       container.querySelector('a[href="https://example.test/details"]')
         ?.textContent,
@@ -37,7 +37,9 @@ describe("safe rich HTML in a client DOM", () => {
       false,
     );
     expect(
-      container.querySelector("script, iframe, svg, math, [onclick], [onload]"),
+      container.querySelector(
+        "script, iframe, svg, math, form, input, button, [onclick], [onload], [style]",
+      ),
     ).toBeNull();
     expect(container.firstElementChild?.className).toBe("prose");
     expect(fetch).not.toHaveBeenCalled();

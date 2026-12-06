@@ -47,23 +47,34 @@ describe("safe rich HTML boundary", () => {
       dom.window.close();
     }
   });
-  it("preserves mixed-case styled HTML safely through server sanitization and parsing", () => {
+  it("strips inline styles, forms, controls, embeds and unsafe URLs while keeping safe formatting", () => {
     const markup = renderToStaticMarkup(
-      <SafeHtml html='<p StYlE="color: red"><strong>Giving</strong> &amp; care <a href="https://example.test/details">details</a><a href="jav&#x61;script:alert(1)" onclick="alert(1)">unsafe link</a></p><iframe srcdoc="bad"></iframe><math><mi>x</mi></math>' />,
+      <SafeHtml html='<p StYlE="color: red"><strong>Giving</strong> &amp; <em>care</em> <a href="https://example.test/details" target="_blank" rel="noopener noreferrer">details</a><a href="jav&#x61;script:alert(1)" onclick="alert(1)">unsafe link</a><a href="data:text/html,<script>alert(1)</script>">data link</a><a href="//evil.test/phish">proto-rel</a></p><ul><li>One</li></ul><blockquote>Quote</blockquote><form action="https://evil.test"><input name="pw" type="password"><textarea>secret</textarea><select><option>a</option></select><button type="submit">Sign in</button></form><iframe srcdoc="bad"></iframe><object data="https://evil.test"></object><embed src="https://evil.test"><math><mi>x</mi></math>' />,
     );
     const dom = new JSDOM(markup);
     try {
       const document = dom.window.document;
-      expect(document.querySelector("p")?.style.color).toBe("red");
+      expect(document.querySelector("[style]")).toBeNull();
       expect(document.querySelector("strong")?.textContent).toBe("Giving");
+      expect(document.querySelector("em")?.textContent).toBe("care");
+      expect(document.querySelector("ul li")?.textContent).toBe("One");
+      expect(document.querySelector("blockquote")?.textContent).toBe("Quote");
       expect(document.querySelectorAll("a")[0]?.href).toBe(
         "https://example.test/details",
       );
       expect(document.querySelectorAll("a")[1]?.hasAttribute("href")).toBe(
         false,
       );
+      expect(document.querySelectorAll("a")[2]?.hasAttribute("href")).toBe(
+        false,
+      );
+      expect(document.querySelectorAll("a")[3]?.hasAttribute("href")).toBe(
+        false,
+      );
       expect(
-        document.querySelector("script, iframe, math, [onclick]"),
+        document.querySelector(
+          "script, iframe, object, embed, math, form, input, button, textarea, select, [onclick], [style]",
+        ),
       ).toBeNull();
     } finally {
       dom.window.close();
