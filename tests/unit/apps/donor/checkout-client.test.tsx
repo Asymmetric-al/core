@@ -3862,7 +3862,7 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     ).toBeNull();
   });
 
-  it("H4: an organization suspended after the page loaded: a press on the held payment reads and confirms nothing, forgets it, and says giving is unavailable and the payment unconfirmed", async () => {
+  it("H4, PR 3 rule 3: a structured 503 on a press's recheck reads and confirms nothing, keeps the held payment, says giving is unavailable and the payment unconfirmed, and the next press reads it", async () => {
     stripe.outcomes = ["lost"];
     render(<CheckoutPageClient {...core()} />);
     await screen.findByTestId("payment-element");
@@ -3880,7 +3880,14 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     ).toBeTruthy();
     expect(stripe.confirms).toHaveLength(1);
     expect(stripe.retrieved).toEqual([]);
-    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    configAnswer = {
+      status: 200,
+      body: { publishableKey: "pk_test_1", connectedAccountId: "acct_1" },
+    };
+    await quiet();
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
   });
 
   it("H4: on the next load, a revoked login's held payment is forgotten unread, and the notice warns about the earlier payment instead of saying nothing was charged", async () => {
@@ -3895,8 +3902,28 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     expect(screen.queryByRole("link", { name: /Give as a guest/ })).toBeNull();
   });
 
-  it("H4: on the next load during a suspension, a signed-in held payment is forgotten unread and the page says giving is unavailable and the payment unconfirmed", async () => {
-    nextLoad(await giveOnCore("lost"));
+  it("H4, PR 3 rule 3: a structured 503 on the next load keeps the signed-in held payment unread, says giving is unavailable and the payment unconfirmed, and a later load that can check reads it", async () => {
+    const view = await giveOnCore("lost");
+    nextLoad(view);
+    configAnswer = suspended;
+    const second = render(<CheckoutPageClient {...core()} />);
+    expect(
+      await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
+    ).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    nextLoad(second);
+    configAnswer = {
+      status: 200,
+      body: { publishableKey: "pk_test_1", connectedAccountId: "acct_1" },
+    };
+    render(<CheckoutPageClient {...core()} />);
+    await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
+  });
+
+  it("PR 3 rule 3: after a received gift, a structured 503 on the next load keeps the payment unread and never says nothing was charged", async () => {
+    nextLoad(await giveOnCore("succeed"));
     configAnswer = suspended;
     render(<CheckoutPageClient {...core()} />);
     expect(
@@ -3904,7 +3931,8 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
     ).toBeTruthy();
     await quiet();
     expect(stripe.retrieved).toEqual([]);
-    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    expect(screen.queryByText(CHECKOUT_WORDS.unavailable)).toBeNull();
   });
 
   it("A1: an unknown earlier payment of this login for this designation, with 403 no_donor_account, is never called unpaid and offers no guest link", async () => {
