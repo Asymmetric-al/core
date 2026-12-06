@@ -184,6 +184,7 @@ on:
       # The public pages from their live releases, with the switch on (AL-2680).
       - playwright.public-release.config.ts
       - tests/e2e/public-release.spec.ts
+      - tests/e2e/public-site-frames.spec.ts
       - tests/e2e/helpers/public-release.ts
       - scripts/e2e/run-public-release.mjs
       - apps/donor/app/(public)/**
