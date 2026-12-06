@@ -736,3 +736,145 @@ describe("release admission off, /home on an organization's name", () => {
     },
   );
 });
+
+describe("siteChromeProof requires a validated shared server signing key and exempt /api strips x-asym-site-chrome", () => {
+  const VALID_KEY = "a".repeat(32);
+  const PREVIOUS_KEY = "b".repeat(32);
+
+  function clearSigningKeys() {
+    vi.stubEnv("FRONT_STAMP_KEY_ADMIN", "");
+    vi.stubEnv("FRONT_STAMP_KEY", "");
+    vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "");
+    vi.stubEnv("INNGEST_SIGNING_KEY", "");
+  }
+
+  async function forgeWithSecret(
+    secret: string,
+    host: string,
+    pathname: string,
+  ) {
+    const encoder = new TextEncoder();
+    const derived = await crypto.subtle.digest(
+      "SHA-256",
+      encoder.encode(`asym-site-chrome-key-v1\0${secret}`),
+    );
+    const key = await crypto.subtle.importKey(
+      "raw",
+      derived,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sig = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      encoder.encode(`v1\n${host.trim().toLowerCase()}\n${pathname}`),
+    );
+    let binary = "";
+    for (const byte of new Uint8Array(sig)) binary += String.fromCharCode(byte);
+    const b64url = btoa(binary)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    return `v1.${b64url}`;
+  }
+
+  it("fails closed when only TURNSTILE_SECRET_KEY (including Cloudflare test key) is set and rejects a Turnstile-forged proof", async () => {
+    clearSigningKeys();
+    const turnstileTestKey = "1x0000000000000000000000000000000AA";
+    vi.stubEnv("TURNSTILE_SECRET_KEY", turnstileTestKey);
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+
+    await expect(signSiteChromeProof(SITE_A, "/")).resolves.toBeNull();
+    const forged = await forgeWithSecret(turnstileTestKey, SITE_A, "/");
+    await expect(verifySiteChromeProof(SITE_A, "/", forged)).resolves.toBe(
+      false,
+    );
+  });
+
+  it("fails closed when no server signing key is configured (no process-local UUID fallback)", async () => {
+    clearSigningKeys();
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+
+    await expect(signSiteChromeProof(SITE_A, "/about-us")).resolves.toBeNull();
+    await expect(
+      verifySiteChromeProof(
+        SITE_A,
+        "/about-us",
+        "v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("rejects short (< 32-byte) server keys", async () => {
+    clearSigningKeys();
+    vi.stubEnv("FRONT_STAMP_KEY", "too-short-key");
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+
+    await expect(signSiteChromeProof(SITE_A, "/")).resolves.toBeNull();
+    const forged = await forgeWithSecret("too-short-key", SITE_A, "/");
+    await expect(verifySiteChromeProof(SITE_A, "/", forged)).resolves.toBe(
+      false,
+    );
+  });
+
+  it.each([
+    "FRONT_STAMP_KEY_ADMIN",
+    "FRONT_STAMP_KEY",
+    "RESEND_ENCRYPTION_KEY",
+    "INNGEST_SIGNING_KEY",
+  ] as const)(
+    "signs and verifies with a valid >= 32-byte %s",
+    async (envKey) => {
+      clearSigningKeys();
+      vi.stubEnv(envKey, VALID_KEY);
+      const { signSiteChromeProof, verifySiteChromeProof } =
+        await import("../../../../packages/auth/release-admission");
+
+      const proof = await signSiteChromeProof(SITE_A, "/about-us");
+      expect(proof).toMatch(/^v1\.[A-Za-z0-9_-]{43}$/);
+      await expect(
+        verifySiteChromeProof(SITE_A, "/about-us", proof),
+      ).resolves.toBe(true);
+      await expect(verifySiteChromeProof(SITE_A, "/", proof)).resolves.toBe(
+        false,
+      );
+    },
+  );
+
+  it("accepts FRONT_STAMP_KEY_PREVIOUS during rotation when FRONT_STAMP_KEY is configured", async () => {
+    clearSigningKeys();
+    vi.stubEnv("FRONT_STAMP_KEY", PREVIOUS_KEY);
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+    const oldProof = await signSiteChromeProof(SITE_A, "/about-us");
+    expect(oldProof).toMatch(/^v1\.[A-Za-z0-9_-]{43}$/);
+
+    vi.stubEnv("FRONT_STAMP_KEY", VALID_KEY);
+    vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", PREVIOUS_KEY);
+    await expect(
+      verifySiteChromeProof(SITE_A, "/about-us", oldProof),
+    ).resolves.toBe(true);
+  });
+
+  it("admitExemptRequest strips x-asym-site-chrome on exempt /api/ routes", async () => {
+    const { admitExemptRequest } =
+      await import("../../../../packages/auth/front");
+    const res = await admitExemptRequest(
+      new NextRequest("http://admin.localhost/api/health/migrations", {
+        headers: {
+          host: "admin.localhost",
+          "x-asym-site-chrome": "v1.forged",
+        },
+      }),
+      "/api/health/migrations",
+      "staff",
+    );
+    expect(forwarded(res, "x-asym-site-chrome")).toBeNull();
+  });
+});
