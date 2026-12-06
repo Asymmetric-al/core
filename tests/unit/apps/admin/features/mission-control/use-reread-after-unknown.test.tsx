@@ -122,6 +122,22 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     expect(result.current.readFailed).toBe(false);
   });
 
+  it("a second hold leaves the first hold's failed read standing: Read again stays offered until a read accounts for it (red: the second hold cleared it)", async () => {
+    const read = reads();
+    const { result } = mount("second-hold", read.refetch);
+    act(() => result.current.afterWriteError(UNKNOWN, "entity-a"));
+    await read.answer(0, false);
+    expect(result.current.readFailed).toBe(true);
+
+    act(() => result.current.afterWriteError(UNKNOWN, "entity-b"));
+    expect(result.current.held("entity-a")).toBe(true);
+    expect(result.current.readFailed).toBe(true);
+
+    await read.answer(1, true);
+    expect(result.current.unavailable).toBe(false);
+    expect(result.current.readFailed).toBe(false);
+  });
+
   it("holds nothing for a definite refusal", () => {
     const read = reads();
     const { result } = mount("refused", read.refetch);

@@ -1329,24 +1329,31 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       );
     });
 
-    it("with no pending invitation for that address, the form is offered again once the invitations are read", async () => {
+    it("a read that shows only another address's invitation keeps the hold: Create stays unavailable and the invitation is still said to be unconfirmed (red: released, and Create offered again)", async () => {
       const dialog = await inviteWithUnknownOutcome([
         { ...pending, email: "other@example.org" },
       ]);
 
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
-      await waitFor(() =>
-        expect(
-          (
-            within(dialog).getByRole("button", {
-              name: "Create invitation",
-            }) as HTMLButtonElement
-          ).disabled,
-        ).toBe(false),
-      );
+      expect(
+        await within(dialog).findByRole("button", { name: "Read again" }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByText("Invitation may have been created"),
+      ).toBeTruthy();
+      expect(
+        (
+          within(dialog).getByRole("button", {
+            name: "Create invitation",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
       expect(
         within(dialog).queryByText(/is already waiting to be accepted/i),
       ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
     });
   });
 
