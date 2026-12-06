@@ -219,6 +219,18 @@ function runVerifier(
         anon_execute: true,
         authenticated_execute: true,
       },
+      {
+        function:
+          "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+        authenticated_execute: true,
+      },
       ...AUTHENTICATED_DEFINERS.map((fn) => ({
         function: fn,
         schema: fn.slice(0, fn.indexOf(".")),
