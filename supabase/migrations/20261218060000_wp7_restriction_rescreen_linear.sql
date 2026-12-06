@@ -237,7 +237,7 @@ SELECT DISTINCT h.tenant_id, h.id AS head_id, h.release_id, link.value AS href
  CROSS JOIN LATERAL private.extract_core_links_from_body(h.tenant_id,
    pg_catalog.jsonb_build_object('href', link.value)) AS old
  WHERE h.status = 'live' AND home.reach = CASE WHEN h.doc_kind = 'navigation' THEN 'listed' ELSE r.reach END
-   AND (h.doc_kind <> 'page' OR h.path <> '/')
+   AND (h.doc_kind <> 'page' OR h.path NOT IN ('/', '/index'))
    AND '/index' = ANY(old.page_paths);
 
 CREATE OR REPLACE FUNCTION private.normalize_site_page_path(p_slug TEXT)
