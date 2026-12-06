@@ -1,6 +1,12 @@
-import { readGiftReceiptAttempt } from "./receipt-attempt";
+import {
+  readGiftReceiptAttempt,
+  readPostedCorrectionAttempt,
+} from "./receipt-attempt";
 import { loadStagedGiftById } from "./staged-gifts";
-import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../admin/contribution-operations/catalog";
+import {
+  UNPOSTED_LINE_BASED_RECEIPT_REASON,
+  receiptDeliveryIsResolved,
+} from "../admin/contribution-operations/catalog";
 import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
@@ -14,6 +20,7 @@ import {
   type MailOutcome,
   type MailSubmission,
 } from "../email/gateway";
+import { projectLegacyReceiptMail } from "../receipt-files/legacy-mail";
 import {
   correctedReceiptFileUnavailable,
   receiptMailPayload,
@@ -506,14 +513,6 @@ export async function prepareStagedGiftReceipt(input: {
   };
 }
 
-const reviewedDeliveryStatuses = new Set([
-  "sent",
-  "bounced",
-  "complained",
-  "failed",
-  "suppressed",
-  "not_sent",
-]);
 export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
@@ -538,16 +537,17 @@ export async function sendStagedGiftReceipt(input: {
       input.stagedGiftId,
     );
     if (
-      latest?.resend_of === parent.id &&
-      reviewedDeliveryStatuses.has(parent.status) &&
+      latest &&
+      latest.resend_of === parent.id &&
+      receiptDeliveryIsResolved(parent.status) &&
       (latest.status === "pending" || latest.status === "submitting")
     ) {
       return { sendLogId: latest.id, status: "in_progress" };
     }
     if (
       !latest ||
-      !reviewedDeliveryStatuses.has(parent.status) ||
-      !reviewedDeliveryStatuses.has(latest.status)
+      !receiptDeliveryIsResolved(parent.status) ||
+      !receiptDeliveryIsResolved(latest.status)
     ) {
       throw new ApiHttpError(
         409,
@@ -616,11 +616,6 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
     return { sendLogId: null, status: "withheld" };
   }
   const { recipient } = await receiptRecipient(input.supabaseAdmin, gift);
-  const receipt = buildUpdatedDonationReceiptEmail({
-    tenantId: gift.tenantId,
-    snapshotId: input.snapshotId,
-    content: input.content,
-  });
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
   if ((await deps.readSender(gift.tenantId)) === null) {
     throw new ApiHttpError(
@@ -630,6 +625,42 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
       "receipt_sender_missing",
     );
   }
+  let historicalKey: string | undefined;
+  const posted = gift.intakeFormat === "line_based";
+  if (posted) {
+    const prior = await readPostedCorrectionAttempt(
+      input.supabaseAdmin,
+      gift.tenantId,
+      gift.id,
+      input.snapshotId,
+    );
+    if (
+      !prior ||
+      input.resendOf ||
+      ["not_sent", "suppressed", "failed"].includes(prior.status) ||
+      (isRecord(prior.metadata) &&
+        "receipt_attachment_version" in prior.metadata)
+    )
+      throw correctedReceiptFileUnavailable();
+    historicalKey = prior.idempotency_key;
+  }
+  const safeContent = await projectLegacyReceiptMail(
+    input.supabaseAdmin,
+    gift.tenantId,
+    input.content,
+  );
+  if (historicalKey && safeContent !== input.content)
+    throw new ApiHttpError(
+      409,
+      "The correction was applied. Its earlier receipt may contain a withdrawn name. Review the delivery before reissuing it.",
+      undefined,
+      "receipt_awaiting_safe_reissue",
+    );
+  const receipt = buildUpdatedDonationReceiptEmail({
+    tenantId: gift.tenantId,
+    snapshotId: input.snapshotId,
+    content: safeContent,
+  });
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     {
@@ -638,7 +669,11 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
       source: { kind: "receipt_snapshot", id: input.snapshotId },
       stagedGiftId: gift.id,
       recipient,
-      submissionKey: input.existingSubmissionKey ?? receipt.idempotencyKey,
+      submissionKey:
+        historicalKey ?? input.existingSubmissionKey ?? receipt.idempotencyKey,
+      receiptPayload: historicalKey
+        ? () => Promise.resolve({ existingKey: historicalKey as string })
+        : undefined,
       followUp: !input.resendOf && !input.existingSubmissionKey,
       resendOf: input.existingSubmissionKey ? undefined : input.resendOf,
       metadata: {
