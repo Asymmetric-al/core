@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { type PaymentTaxIdAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -31,7 +32,10 @@ interface TaxIdSessionClient {
       p_tax_id: string;
       p_reason: string;
     },
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
+  ): Promise<
+    | { data: PaymentTaxIdAnswer["result"]; error: null }
+    | { data: null; error: NonNullable<QueryError> }
+  >;
 }
 
 function mapStatus(code: string | undefined): number {
@@ -90,7 +94,7 @@ export const PATCH = withOperation(
       return NextResponse.json({
         result: data,
         requestId,
-      });
+      } satisfies PaymentTaxIdAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

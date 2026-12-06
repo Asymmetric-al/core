@@ -12,6 +12,8 @@ export const givingConfigDeps: GivingConfigDeps = {
     const client = createAnonymousClient();
     if (!client) return null;
     const rpc: GivingConfigRpc = async (fn, args, signal) => {
+      if (fn !== "checkout_giving_config")
+        return { data: null, error: { message: "anonymous_config_only" } };
       const request = client.rpc(fn, args);
       const { data, error } = await (signal
         ? request.abortSignal(signal)

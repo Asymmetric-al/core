@@ -30,6 +30,7 @@ import {
   rest2aWorld,
   role,
   secondEntityBinding,
+  signedInStep,
   storeEvent,
   work,
   type GiftRequest,
@@ -195,21 +196,30 @@ describe.skipIf(!ADMIN_URL)(
         expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
       }));
 
-    it("a signed-in giver's account-area gift carries no Site, the donor portal as its entry surface and the verified actor; the home name serves no guest", () =>
+    it("a signed-in giver's gift on Core, by its designation, carries no Site, the donor portal as its entry surface and the verified actor; the home name serves no guest", () =>
       inTx(db, async () => {
         const w = await world();
         const user = randomUUID();
+        await role(db, null);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, 'signed.in@example.test', now())",
+          [user],
+        );
         const r = begun(
-          await begin(db, {
-            host: w.hostsA.home,
-            surface: "donor_account",
-            lines: [{ fund: w.A.fund, amount: 5000 }],
-            actor: {
-              user_id: user,
-              email: "Signed.In@Example.TEST",
-              email_confirmed: true,
+          await signedInStep(
+            db,
+            {
+              host: w.hostsA.home,
+              surface: "donor_account",
+              lines: [{ fund: w.A.fund, amount: 5000 }],
+              actor: {
+                user_id: user,
+                email: "Signed.In@Example.TEST",
+                email_confirmed: true,
+              },
             },
-          }),
+            "begin",
+          ),
         );
         expect(await intake(r.donation_id)).toMatchObject({
           site_id: null,
@@ -364,12 +374,12 @@ describe.skipIf(!ADMIN_URL)(
             "22023 actor_not_admitted",
           ],
           [
-            "no actor in the account area",
+            "no actor in the account area on the organization's home name (AL-2671 N5 part 2 PR 2: the host path refuses the account surface; Core's answer, 22023 actor_required, is in the admission suite)",
             { ...ok, host: w.hostsA.home, surface: "donor_account" },
-            "22023 actor_required",
+            "42501 host_not_admitted",
           ],
           [
-            "a malformed actor in the account area",
+            "a malformed actor in the account area on the organization's home name",
             {
               ...ok,
               host: w.hostsA.home,
@@ -380,7 +390,7 @@ describe.skipIf(!ADMIN_URL)(
                 email_confirmed: true,
               },
             },
-            "22023 actor_required",
+            "42501 host_not_admitted",
           ],
           ["an empty key", { ...ok, key: "" }, "22023 client_key_invalid"],
           [

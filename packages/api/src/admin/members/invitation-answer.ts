@@ -69,3 +69,15 @@ export function readCreatedMembershipInvitation(
     ? envelope.data
     : { ...envelope.data, reason: reason.data };
 }
+
+export const readableCreatedMembershipInvitationSchema = z
+  .unknown()
+  .transform((payload, ctx) => {
+    const answer = readCreatedMembershipInvitation(payload);
+    if (answer) return answer;
+    ctx.addIssue({
+      code: "custom",
+      message: "Not a created membership invitation.",
+    });
+    return z.NEVER;
+  });
