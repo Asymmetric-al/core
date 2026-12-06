@@ -119,6 +119,7 @@ DECLARE
   v_meta jsonb := p_request->'metadata';
 BEGIN
   IF p_tenant_id IS NULL
+     OR p_tenant_id IS DISTINCT FROM NULLIF(pg_catalog.current_setting('app.current_tenant_id',true),'')::uuid
      OR p_id::text IS DISTINCT FROM p_request->>'source_id' OR p_request->>'artifact_id' IS NOT NULL THEN
     RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501';
   END IF;
@@ -305,7 +306,13 @@ BEGIN
     AND l.staged_gift_id IS NOT DISTINCT FROM (p_request->>'staged_gift_id')::uuid
     AND l.template_id IS NOT DISTINCT FROM p_request->>'template_id'
     AND l.template_version_id IS NOT DISTINCT FROM (p_request->>'template_version_id')::uuid
-    AND l.artifact_id IS NULL;
+    AND l.artifact_id IS NULL
+    AND (l.resend_of IS NULL OR EXISTS (
+      SELECT 1 FROM public.email_send_logs parent
+      WHERE (parent.id,parent.tenant_id,parent.purpose,parent.source_kind,parent.source_id,
+             parent.recipient_kind,parent.recipient_id)
+          = (l.resend_of,l.tenant_id,l.purpose,l.source_kind,l.source_id,l.recipient_kind,l.recipient_id)
+        AND parent.staged_gift_id IS NOT DISTINCT FROM l.staged_gift_id));
   IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   RETURN v_answer;
 END;
