@@ -91,16 +91,14 @@ function WorkerDetails({
   canChange,
   canInvite,
   read,
+  securityHeld,
 }: {
   worker: Worker;
   canChange: boolean;
   canInvite: boolean;
   read: ReadSource;
+  securityHeld: boolean;
 }) {
-  const securityHeld = useRereadAfterUnknown(
-    workerQueryKey(worker.assignmentId),
-    read,
-  ).held(SECURITY_CHANGE);
   const unlessHeld = (value: string) => (securityHeld ? NOT_CONFIRMED : value);
   return (
     <div className="flex flex-col gap-6">
@@ -150,6 +148,10 @@ export function WorkerRecord() {
   const canInvite = capabilities.includes(MEMBERS_CAPABILITY);
   const query = useWorker(assignmentId);
   const worker = query.data;
+  const securityHeld = useRereadAfterUnknown(
+    workerQueryKey(assignmentId),
+    query,
+  ).held(SECURITY_CHANGE);
 
   if (query.isError && !worker) {
     const error = query.error;
@@ -193,7 +195,11 @@ export function WorkerRecord() {
     <PageShell
       title={worker.displayName}
       description={
-        worker.publicAlias ? `Public alias: ${worker.publicAlias}` : undefined
+        securityHeld
+          ? `Public alias: ${NOT_CONFIRMED}`
+          : worker.publicAlias
+            ? `Public alias: ${worker.publicAlias}`
+            : undefined
       }
       breadcrumbs={<BackToWorkers />}
     >
@@ -214,6 +220,7 @@ export function WorkerRecord() {
         canChange={canChange}
         canInvite={canInvite}
         read={query}
+        securityHeld={securityHeld}
       />
     </PageShell>
   );

@@ -652,12 +652,15 @@ export function ContributionDetailSheet({
     status: writeHold?.unavailable ?? false,
     refunded: writeHold?.held("refund") ?? false,
     amount:
-      (writeHold?.held(correctionDecisionThing("approve")) ?? false) &&
-      (correctionRequests ?? []).some(
-        (request) =>
-          request.actionType === "amount_correction" &&
-          request.status === "pending",
-      ),
+      (writeHold?.held("amount_correction") ?? false) ||
+      ((writeHold?.held(correctionDecisionThing("approve")) ?? false) &&
+        (correctionRequests ?? []).some(
+          (request) =>
+            request.actionType === "amount_correction" &&
+            request.status === "pending",
+        )),
+    receipt: writeHold?.held("resend_receipt") ?? false,
+    importReview: writeHold?.held("approve_staged_gift") ?? false,
   };
 
   return (
@@ -722,6 +725,7 @@ export function ContributionDetailSheet({
           contribution={contribution}
           designations={designations}
           crmPostStateHasSignal={crmPostStateHasSignal}
+          unconfirmed={unconfirmed}
         />
 
         {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
@@ -773,6 +777,8 @@ interface UnconfirmedFigures {
   status: boolean;
   refunded: boolean;
   amount: boolean;
+  receipt: boolean;
+  importReview: boolean;
 }
 
 function ContributionDonorSummary({
@@ -859,11 +865,13 @@ function ContributionDetailsGrid({
   contribution,
   designations,
   crmPostStateHasSignal,
+  unconfirmed,
 }: {
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
   contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
   crmPostStateHasSignal: boolean;
+  unconfirmed: UnconfirmedFigures;
 }) {
   return (
     <SheetSection title="Details">
@@ -890,20 +898,28 @@ function ContributionDetailsGrid({
         )}
 
         <DetailField label="Receipt">
-          <ContributionReceiptStatus
-            status={contribution.shared.receiptStatus}
-          />
+          {unconfirmed.receipt ? (
+            NOT_CONFIRMED
+          ) : (
+            <ContributionReceiptStatus
+              status={contribution.shared.receiptStatus}
+            />
+          )}
         </DetailField>
 
         {contribution.stagedGiftStatus && (
           <DetailField label="Import review">
-            <span className="flex items-center gap-2">
-              <StatusDot
-                className={stagedGiftDotColor(contribution.stagedGiftStatus)}
-              />
-              {STAGED_GIFT_STATUS_LABELS[contribution.stagedGiftStatus] ??
-                contribution.stagedGiftStatus}
-            </span>
+            {unconfirmed.importReview ? (
+              NOT_CONFIRMED
+            ) : (
+              <span className="flex items-center gap-2">
+                <StatusDot
+                  className={stagedGiftDotColor(contribution.stagedGiftStatus)}
+                />
+                {STAGED_GIFT_STATUS_LABELS[contribution.stagedGiftStatus] ??
+                  contribution.stagedGiftStatus}
+              </span>
+            )}
           </DetailField>
         )}
 

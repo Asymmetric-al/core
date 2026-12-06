@@ -115,7 +115,10 @@ import {
   RefusedWrite,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
-import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 /**
@@ -958,9 +961,11 @@ function OperationConfirmationField({
 function OperationDraftErrors({
   phase,
   hasBackgroundConflict,
+  detailStale,
 }: {
   phase: ShellPhase;
   hasBackgroundConflict: boolean;
+  detailStale: boolean;
 }) {
   return (
     <>
@@ -968,6 +973,16 @@ function OperationDraftErrors({
         <Alert variant="destructive" role="alert">
           <CircleX aria-hidden="true" />
           <AlertDescription>{phase.message}</AlertDescription>
+        </Alert>
+      )}
+
+      {detailStale && !hasBackgroundConflict && (
+        <Alert variant="destructive" role="alert">
+          <CircleX aria-hidden="true" />
+          <AlertDescription>
+            This gift couldn’t be read again, so the values above are from the
+            last read. Reload the latest gift before you submit.
+          </AlertDescription>
         </Alert>
       )}
 
@@ -1214,14 +1229,20 @@ function OperationEffectiveSummary({
   detail,
   isRefundOperation,
   remainingRefundableCents,
+  refundUnconfirmed,
+  stale,
 }: {
   detail: OperationDetail;
   isRefundOperation: boolean;
   remainingRefundableCents: number | null;
+  refundUnconfirmed: boolean;
+  stale: boolean;
 }) {
   return detail ? (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-      <dt className="text-muted-foreground">Current amount</dt>
+      <dt className="text-muted-foreground">
+        {stale ? "Amount when last read" : "Current amount"}
+      </dt>
       <dd className="text-right font-medium text-foreground tabular-nums">
         {formatSharedContributionAmount(
           detail.shared.amountCents,
@@ -1241,17 +1262,21 @@ function OperationEffectiveSummary({
           </dd>
           <dt className="text-muted-foreground">Refunded so far</dt>
           <dd className="text-right font-medium text-foreground tabular-nums">
-            {formatSharedContributionAmount(
-              detail.shared.refundedAmountCents,
-              detail.shared.currencyCode,
-            )}
+            {refundUnconfirmed
+              ? NOT_CONFIRMED
+              : formatSharedContributionAmount(
+                  detail.shared.refundedAmountCents,
+                  detail.shared.currencyCode,
+                )}
           </dd>
           <dt className="text-muted-foreground">Remaining refundable</dt>
           <dd className="text-right font-medium text-foreground tabular-nums">
-            {formatSharedContributionAmount(
-              remainingRefundableCents ?? 0,
-              detail.shared.currencyCode,
-            )}
+            {refundUnconfirmed
+              ? NOT_CONFIRMED
+              : formatSharedContributionAmount(
+                  remainingRefundableCents ?? 0,
+                  detail.shared.currencyCode,
+                )}
           </dd>
         </>
       )}
@@ -1503,13 +1528,17 @@ function resolveOperationLoadState(
     draftRevision !== null &&
     latestRevision !== null &&
     draftRevision !== latestRevision;
+  const detailStale = detail !== undefined && detailQuery.isError;
+  const staleSave = phase.name === "failure" && phase.staleSave;
   const needsStaleDraftRecovery =
-    hasBackgroundConflict || (phase.name === "failure" && phase.staleSave);
+    hasBackgroundConflict || staleSave || detailStale;
   return {
     detailLoading,
     detailLoadBlock,
     latestRevision,
     hasBackgroundConflict,
+    detailStale,
+    draftStillValid: detailStale && !hasBackgroundConflict && !staleSave,
     needsStaleDraftRecovery,
   };
 }
@@ -1731,6 +1760,8 @@ function ContributionOperationDialog({
     markConfirmTouched,
     requirementHint,
     hasBackgroundConflict,
+    detailStale,
+    refundUnconfirmed,
     needsStaleDraftRecovery,
     handleReloadLatestDetail,
     validationMessage,
@@ -1869,6 +1900,8 @@ function ContributionOperationDialog({
                   detail={detail}
                   isRefundOperation={isRefundOperation}
                   remainingRefundableCents={remainingRefundableCents}
+                  refundUnconfirmed={refundUnconfirmed}
+                  stale={detailStale}
                 />
 
                 <OperationRiskNotices
@@ -1931,6 +1964,7 @@ function ContributionOperationDialog({
                 <OperationDraftErrors
                   phase={phase}
                   hasBackgroundConflict={hasBackgroundConflict}
+                  detailStale={detailStale}
                 />
               </fieldset>
 
@@ -2052,6 +2086,8 @@ function useContributionOperationSession({
     detailLoadBlock,
     latestRevision,
     hasBackgroundConflict,
+    detailStale,
+    draftStillValid,
     needsStaleDraftRecovery,
   } = resolveOperationLoadState(detailQuery, donationId, draftRevision, phase);
   const captureDraftRevision = () => {
@@ -2175,6 +2211,7 @@ function useContributionOperationSession({
     if (
       phase.name === "submitting" ||
       detailReread.unavailable ||
+      detailStale ||
       !isContributionGiftParam(donationId) ||
       !detail ||
       !availability?.available ||
@@ -2254,6 +2291,7 @@ function useContributionOperationSession({
   };
 
   const handleReloadLatestDetail = async () => {
+    const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
     if (refreshed.isError) {
       const reason =
@@ -2268,7 +2306,7 @@ function useContributionOperationSession({
       });
       return;
     }
-    resetDraftState();
+    if (!keepDraft) resetDraftState();
   };
 
   return {
@@ -2314,6 +2352,8 @@ function useContributionOperationSession({
       otherError: Boolean(amountError ?? fundError ?? deliveryError),
     }),
     hasBackgroundConflict: hasBackgroundConflict,
+    detailStale: detailStale,
+    refundUnconfirmed: detailReread.held("refund"),
     needsStaleDraftRecovery: needsStaleDraftRecovery,
     handleReloadLatestDetail: handleReloadLatestDetail,
     validationMessage: validationMessage,

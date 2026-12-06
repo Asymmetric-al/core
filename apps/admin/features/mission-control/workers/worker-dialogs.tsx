@@ -487,7 +487,11 @@ export function ConfirmLevelDialog({
       trigger="Confirm level"
       triggerLabel={`Confirm level for ${worker.displayName}`}
       title={`Confirm ${worker.displayName}'s security level`}
-      description={`The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.`}
+      description={
+        dialog.latch.held
+          ? "The current level is not confirmed yet. Confirm it once what is stored has been read."
+          : `The level stays ${LEVEL_LABELS[worker.securityLevel]}. Confirming marks it reviewed.`
+      }
       submitLabel={dialog.latch.pending ? "Confirming…" : "Confirm level"}
       latch={dialog.latch}
       heldTitle={CHANGE_UNKNOWN_TITLE}
@@ -612,9 +616,11 @@ export function RestrictDialog({
           }}
         />
         <FieldDescription id={`${id}-alias-help`}>
-          {worker.publicAlias
-            ? `Leave empty to keep ${worker.publicAlias}.`
-            : "Required for a restricted or high-risk worker."}
+          {dialog.latch.held
+            ? "Leave empty to keep the alias that is stored."
+            : worker.publicAlias
+              ? `Leave empty to keep ${worker.publicAlias}.`
+              : "Required for a restricted or high-risk worker."}
         </FieldDescription>
         {dialog.fields.errors.alias ? (
           <FieldError id={`${id}-alias-error`}>
