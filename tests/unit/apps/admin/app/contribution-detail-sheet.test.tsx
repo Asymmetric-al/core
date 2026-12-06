@@ -832,7 +832,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     ["complained", "Reported as spam"],
     [
       "unknown",
-      "Delivery unknown. Review the earlier attempt before sending another copy.",
+      "Delivery unknown. Resend is unavailable until the mail provider confirms the outcome.",
     ],
   ])(
     "shows the stored %s outcome and holds an unresolved resend",
@@ -882,6 +882,11 @@ describe("ContributionDetailSheet pending action focus", () => {
         receiptAttempt={{ id: "earlier", status: "failed" }}
       />,
     );
+    expect(
+      view.getByText(
+        "No email delivery is recorded for the current correction.",
+      ),
+    ).toBeTruthy();
     fireEvent.click(
       view.getByRole("button", { name: "Download current receipt PDF" }),
     );
