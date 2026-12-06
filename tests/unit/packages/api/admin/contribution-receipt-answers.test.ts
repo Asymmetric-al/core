@@ -185,6 +185,20 @@ beforeEach(() => {
   auditMock.mockClear();
 });
 
+describe("current corrected receipt availability", () => {
+  it("keeps the applied correction when no verified sender is configured", async () => {
+    const state = freshState(true);
+    readTenantEmailSettingsMock.mockResolvedValue(null);
+    const answer = await correctWith(state, { key: "applied-without-sender" });
+    expect(answer.receiptOutcome).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/correction .*applied.*verified sender/i),
+    });
+    expect(state.adjustments).toHaveLength(1);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
   it("P3 Q1: a re-send on a gift whose record reads sent answers already sent; nothing is called and the record and the gift still read sent", async () => {
     const state = freshState(false);
