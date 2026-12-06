@@ -1,7 +1,7 @@
 -- Connected disputes. Apply before deploying the worker. The event index takes
 -- SHARE on stripe_connect_events; the hold check takes ACCESS EXCLUSIVE on
--- staged_gift_holds. Foreign keys lock tenants, donations and stripe_connect_events
--- SHARE ROW EXCLUSIVE. Triggers take SHARE ROW EXCLUSIVE on posted_gifts,
+-- staged_gift_holds. Foreign keys lock tenants, donations, stripe_connect_events
+-- and gift_receipt_facts in SHARE ROW EXCLUSIVE mode. Triggers take SHARE ROW EXCLUSIVE on posted_gifts,
 -- staged_gifts and contribution_refund_attempts. Each lock waits at most 5s.
 -- Runtime takes the event lock, then delivery, intake and stage locks. The intake
 -- serializes reservations; the gift advisory lock serializes entries and facts.
