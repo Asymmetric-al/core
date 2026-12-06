@@ -538,6 +538,40 @@ describe.skipIf(!ADMIN_URL)(
       expect(await rowOf(db, "eve_run_summaries", held)).toBeDefined();
     });
 
+    it("N4: a hold on a run summary is set through the summary's own organization: a summary whose initiator's login is deleted can still be held, and a summary of B named by A's administrator is refused as missing", async () => {
+      const admin = await laneAdmin(db, a, "SummaryHold");
+      const leaver = randomUUID();
+      await db.query("INSERT INTO auth.users (id) VALUES ($1)", [leaver]);
+      await db.query(
+        "UPDATE public.profiles SET tenant_id = $2 WHERE id = $1",
+        [leaver, a.tenant],
+      );
+      const orphaned = await runSummary(db, leaver);
+      straySummaries.push(orphaned);
+      await db.query("DELETE FROM auth.users WHERE id = $1", [leaver]);
+      const ofB = await runSummary(db, b.profile);
+      const setHold = (target: string) =>
+        db.query(
+          `SELECT public.set_eve_retention_hold($1::uuid, $2::uuid, 'admin',
+             'legal', 'run_summary', $3, 'Kept for review') AS id`,
+          [a.tenant, admin.profile, target],
+        );
+
+      const set = await setHold(orphaned);
+
+      expect(
+        await rowOf(db, "eve_retention_holds", set.rows[0]?.id as string),
+      ).toMatchObject({
+        tenant_id: a.tenant,
+        scope_type: "run_summary",
+        target_id: orphaned,
+        status: "active",
+      });
+      await expect(setHold(ofB)).rejects.toMatchObject({
+        message: "missing_eve_run_summary",
+      });
+    });
+
     it("records with no organization expire through the unowned step only, which writes no lifecycle row and leaves every record of an organization alone", async () => {
       const lonelyEvent = await auditEvent(db, null);
       const lonelySummary = await runSummary(db, null);
