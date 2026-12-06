@@ -684,6 +684,41 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ claimed: false, status: "unknown" });
       expect(await ledger()).toEqual(expected);
     });
+    it("records provider acceptance on the claimed delivery when the gift changes donors during submission", async () => {
+      const { id } = await open(a);
+      const lease = await claim(id, a.gift);
+      expect(lease.claimed).toBe(true);
+      const recorder = provider();
+      const result = await recorder.send("fixture", {
+        from: { email: "sender@example.test" },
+        to: { email: a.email },
+        subject: "Receipt",
+        text: "Receipt",
+        html: "Receipt",
+        idempotencyKey: lease.submission_key,
+      });
+      expect(result.success).toBe(true);
+      expect(recorder.calls).toHaveLength(1);
+      await reassignGiftDonor(a);
+      await db.query("SAVEPOINT before_settle");
+      const reported = ["sent", result.messageId, null, null, lease.claimed_at];
+      const legacy = await call("mail_delivery_settle", [
+        a.tenant,
+        id,
+        ...reported,
+      ]);
+      expect(legacy).toMatchObject({
+        status: "sent",
+        message_id: result.messageId,
+      });
+      const expected = await ledger();
+      await db.query("ROLLBACK TO SAVEPOINT before_settle");
+      expect(
+        await call("mail_delivery_settle_anchored", [id, a.gift, ...reported]),
+      ).toMatchObject({ status: "sent", message_id: result.messageId });
+      expect(await ledger()).toEqual(expected);
+      expect(recorder.calls).toHaveLength(1);
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },
