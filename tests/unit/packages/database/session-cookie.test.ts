@@ -13,6 +13,11 @@ import { createServerClient } from "@supabase/ssr";
 import { execFileSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  collectBrowserClientViolationsFromSource,
+  collectTypeScriptFiles,
+} from "../../../../scripts/verify/data-boundary-check.mjs";
+
 const h = vi.hoisted(() => ({
   jar: new Map<string, string>(),
   sets: [] as Array<{
@@ -599,33 +604,27 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     expect(missing).toEqual([]);
   });
 
-  it("no product module makes a browser database client (AL-2671 N6 part 3a)", () => {
+  it("no file under apps or packages makes a browser database client, in any form the data-boundary gate follows (the pin relies on the gate's file walk and its patterns for every form; AL-2671 N6 part 3a)", () => {
     expect(browserClientMakers(ROOT)).toEqual([]);
   });
 });
 
 function browserClientMakers(root: string): string[] {
-  return execFileSync(
-    "git",
-    ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-    { cwd: root, encoding: "utf8" },
-  )
-    .split("\n")
+  return ["apps", "packages"]
+    .flatMap((directory) =>
+      existsSync(path.join(root, directory))
+        ? collectTypeScriptFiles(path.join(root, directory), root)
+        : [],
+    )
+    .map((file) => path.relative(root, file).split(path.sep).join("/"))
     .filter(
       (file) =>
-        /\.(ts|tsx|mts|mjs)$/.test(file) && existsSync(path.join(root, file)),
+        collectBrowserClientViolationsFromSource(
+          file,
+          readFileSync(path.join(root, file), "utf8"),
+        ).length > 0,
     )
-    .filter((file) => {
-      const text = readFileSync(path.join(root, file), "utf8");
-      return (
-        /\bcreateBrowserClient\b/.test(text) ||
-        /["']@asym\/database\/supabase(?:\/client)?["']/.test(text) ||
-        (/^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/.test(
-          text,
-        ) &&
-          /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["']@supabase\//m.test(text))
-      );
-    });
+    .sort();
 }
 
 describe("the browser client pin reads every file the data-boundary gate reads (AL-2671 N6 part 3a, fix round)", () => {
