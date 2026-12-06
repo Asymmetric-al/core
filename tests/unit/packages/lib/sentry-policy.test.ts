@@ -114,10 +114,16 @@ describe("Sentry collection and compatibility policy", () => {
       expect(options).not.toHaveProperty("sendDefaultPii");
       expect(options).not.toHaveProperty("profilesSampleRate");
       if (name.endsWith("browser")) {
-        expect(replayIntegration).toHaveBeenCalledTimes(1);
         expect(browserSessionIntegration).toHaveBeenCalledWith({
           lifecycle: "route",
         });
+      }
+      if (name === "donor browser") {
+        expect(replayIntegration).not.toHaveBeenCalled();
+        expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
+        expect(options).not.toHaveProperty("replaysSessionSampleRate");
+      } else if (name.endsWith("browser")) {
+        expect(replayIntegration).toHaveBeenCalledTimes(1);
         expect(options?.replaysOnErrorSampleRate).toBe(1);
         expect(options?.replaysSessionSampleRate).toBe(0.1);
       }
