@@ -553,7 +553,8 @@ test("at short phone height a 12-link mobile menu scrolls so the last link is re
     href:
       index === 0 ? "/about-us" : `/worker-${String(index).padStart(2, "0")}`,
   }));
-  await insertRelease(
+  await setMenu("withdrawn");
+  const tempMenu = await insertRelease(
     db,
     { user: world.user, assignment: world.assignment },
     {
@@ -577,6 +578,10 @@ test("at short phone height a 12-link mobile menu scrolls so the last link is re
     expect(box).not.toBeNull();
     expect(box!.y + box!.height).toBeLessThanOrEqual(600);
   } finally {
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    );
     await setMenu("live");
   }
 });
@@ -585,7 +590,26 @@ test("clicking a link in an already-open browser drops a restricted worker's men
   page,
 }) => {
   const workerMenuLabel = "Meet Worker Restricted";
-  await insertRelease(
+  const partyId = randomUUID();
+  const workerId = randomUUID();
+  const entity = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+      [world.tenant],
+    )
+  ).rows[0]!.id;
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+     VALUES ($1, $2, 'Menu Worker', 'Menu Worker', 'standard', 'manual', false)`,
+    [partyId, world.tenant],
+  );
+  await db.query(
+    `INSERT INTO public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+     VALUES ($1, $2, $3, null, $4)`,
+    [workerId, world.tenant, partyId, entity],
+  );
+  await setMenu("withdrawn");
+  const tempMenu = await insertRelease(
     db,
     { user: world.user, assignment: world.assignment },
     {
@@ -593,16 +617,22 @@ test("clicking a link in an already-open browser drops a restricted worker's men
       site: world.site,
       path: null,
       kind: "navigation",
-      workers: [world.restrictWorker],
+      workers: [workerId],
       body: {
         label: "Main",
         items: [
           { label: MENU_LABEL, href: "/about-us" },
-          { label: workerMenuLabel, href: world.restrictPath },
+          { label: workerMenuLabel, href: "/worker-01" },
         ],
       },
     },
   );
+  const tempHeadId = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    )
+  ).rows[0]!.id;
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(at("/"));
@@ -613,7 +643,10 @@ test("clicking a link in an already-open browser drops a restricted worker's men
     await expect(banner).toContainText(workerMenuLabel);
     await expect(footer).toContainText(SITE_NAME);
 
-    await restrictWorker(db, world);
+    await db.query(
+      "UPDATE public.parties SET security_level = 'restricted' WHERE tenant_id = $1 AND id = $2",
+      [world.tenant, partyId],
+    );
     await banner.getByRole("link", { name: MENU_LABEL }).click();
     await expect(
       page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
@@ -631,24 +664,18 @@ test("clicking a link in an already-open browser drops a restricted worker's men
     await expect(footer).not.toContainText(SITE_NAME);
   } finally {
     await db.query(
-      "UPDATE public.parties SET security_level = 'standard' WHERE tenant_id = $1 AND id = $2",
-      [world.tenant, world.restrictParty],
-    );
-    await db.query(
       `UPDATE public.site_release_heads
           SET status = 'live', release_id = $4, withdrawal_cause = NULL,
               head_revision = head_revision + 1, updated_at = now()
         WHERE tenant_id = $1 AND site_id = $2 AND path = $3`,
       [world.tenant, world.site, "/", world.releases.home],
     );
-    await db.query(
-      `UPDATE public.site_release_heads
-          SET status = 'live', release_id = $4, withdrawal_cause = NULL,
-              head_revision = head_revision + 1, updated_at = now()
-        WHERE tenant_id = $1 AND site_id = $2 AND path = $3`,
-      [world.tenant, world.site, world.restrictPath, world.releases.restrict],
-    );
+    await db.query("DELETE FROM public.site_release_heads WHERE id = $1", [
+      tempHeadId,
+    ]);
     await setMenu("live");
+    await db.query("DELETE FROM public.missionaries WHERE id = $1", [workerId]);
+    await db.query("DELETE FROM public.parties WHERE id = $1", [partyId]);
   }
 });
 

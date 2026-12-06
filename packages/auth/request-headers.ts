@@ -81,6 +81,8 @@ export function isSameOriginDownload(request: Request): boolean {
 }
 
 export const ROLE_CLASS_HEADER = "x-asym-role-class";
+
+export const PATHNAME_HEADER = "x-asym-pathname";
 export {
   ASSIGNMENT_HEADER,
   SCOPE_GENERATION_HEADER,

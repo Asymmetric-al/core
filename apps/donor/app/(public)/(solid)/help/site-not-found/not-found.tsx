@@ -1,10 +1,16 @@
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Empty, EmptyHeader } from "@asym/ui/components/shadcn/empty";
 import Link from "next/link";
+import { Suspense } from "react";
+
+import { SiteChromeSync } from "../../../site-chrome";
 
 export default function SiteNotFound() {
   return (
     <div className="container-responsive flex min-h-96 pt-24">
+      <Suspense fallback={null}>
+        <SiteChromeSync />
+      </Suspense>
       <Empty>
         <EmptyHeader>
           <h1 className="text-3xl font-semibold tracking-tight">

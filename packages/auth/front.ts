@@ -21,6 +21,7 @@ import {
   NAME_GENERATION_HEADER,
   NAME_TENANT_HEADER,
   PAGE_SCOPE_HEADERS,
+  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
@@ -232,7 +233,7 @@ export function frontOrigin(request: NextRequest): string | null {
 export function frontNotFound(): NextResponse {
   return new NextResponse(null, {
     status: 404,
-    headers: { "cache-control": "no-store" },
+    headers: { "cache-control": "no-store", "x-robots-tag": "noindex" },
   });
 }
 
@@ -434,13 +435,14 @@ export async function admitExemptRequest(
   headers.delete(NAME_GENERATION_HEADER);
   headers.delete(STAFF_DEADLINES_HEADER);
   if (pathname.startsWith("/api/")) {
-    headers.set("x-asym-pathname", pathname);
+    headers.set(PATHNAME_HEADER, pathname);
     if (roleClass) headers.set(ROLE_CLASS_HEADER, roleClass);
     else headers.delete(ROLE_CLASS_HEADER);
     headers.delete(ADDRESS_PREFIX_HEADER);
     headers.delete(TENANT_REWRITE_HEADER);
   } else {
     headers.delete(ROLE_CLASS_HEADER);
+    headers.delete(PATHNAME_HEADER);
     for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   }
   return NextResponse.next({ request: { headers } });

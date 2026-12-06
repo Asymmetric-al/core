@@ -24,12 +24,11 @@ export function createMetadata({
   const ogImage = image || siteConfig.ogImage;
 
   return {
-    title,
+    title: { absolute: title },
     description,
     openGraph: {
       title,
       description,
-      siteName: siteConfig.name,
       locale: siteConfig.locale,
       type,
       ...(type === "article" && {
@@ -51,7 +50,6 @@ export function createMetadata({
       title,
       description,
       images: [ogImage],
-      creator: siteConfig.social.twitter,
     },
     ...(noIndex && {
       robots: {

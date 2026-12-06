@@ -12,7 +12,7 @@ import { Suspense } from "react";
 
 import { ProjectFrame, WorkerFrame } from "./release-frames";
 import { SupportOurMinistry } from "./support-our-ministry";
-import { servedSite } from "../../site-chrome";
+import { servedSite, SiteChromeSync } from "../../site-chrome";
 
 import type { PublicReleasePage } from "@asym/api/cms/public";
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
@@ -72,9 +72,26 @@ async function requestedRelease(
   return page ? { page, host, path, releaseId } : null;
 }
 
+function normalizedPublicAuthority(rawHost: string): string | null {
+  const trimmed = rawHost.trim().toLowerCase();
+  if (!trimmed || trimmed.includes("@") || trimmed.includes("/")) return null;
+  const match = /^([a-z0-9.-]+?)\.?(:([0-9]{1,5}))?$/.exec(trimmed);
+  if (!match) return null;
+  const hostname = match[1];
+  const port = match[3];
+  if (!hostname || hostname.endsWith(".")) return null;
+  const isLocalDev =
+    hostname === "localhost" || hostname.endsWith(".localhost");
+  return isLocalDev && port && port !== "443"
+    ? `${hostname}:${port}`
+    : hostname;
+}
+
 function pageAddress(host: string, path: string): string | null {
+  const authority = normalizedPublicAuthority(host);
+  if (!authority) return null;
   try {
-    return new URL(path, `https://${host}`).href;
+    return new URL(path, `https://${authority}`).href;
   } catch {
     return null;
   }
@@ -127,6 +144,9 @@ export default async function PublicReleasePageView({ params }: PageProps) {
 
   return (
     <>
+      <Suspense fallback={null}>
+        <SiteChromeSync />
+      </Suspense>
       <article className="mx-auto w-full max-w-5xl px-4 py-16 sm:px-6 lg:px-8">
         <header className="mb-8 space-y-3">
           <h1 className="text-balance text-4xl font-semibold text-foreground sm:text-5xl">

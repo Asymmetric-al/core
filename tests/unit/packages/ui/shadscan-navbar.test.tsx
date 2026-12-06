@@ -13,7 +13,12 @@ import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SiteNavbar } from "../../../../packages/ui/components/public/navbar";
+import {
+  SiteChromeProvider,
+  SiteFooterBrandSlot,
+  SiteNavbar,
+  SyncSiteChrome,
+} from "../../../../packages/ui/components/public/navbar";
 import { NavbarClient } from "../../../../packages/ui/components/public/navbar-client";
 
 const navigation = vi.hoisted(() => ({ pathname: "/", reads: 0 }));
@@ -276,4 +281,69 @@ it("gives a 12-link mobile menu a vertically scrollable container so all links s
   const scrollRegion = lastLink.closest(".overflow-y-auto");
   expect(scrollRegion).not.toBeNull();
   expect(scrollRegion?.className).toContain("min-h-0");
+});
+
+it("updates mounted header menu and footer brand immediately when a navigated page syncs fresh Site chrome", async () => {
+  const initial = {
+    name: "Harbor Light Mission",
+    menu: [
+      { label: "Where we serve", href: "/about-us" },
+      { label: "Worker Restricted", href: "/worker-restricted" },
+    ],
+  };
+  const { rerender } = render(
+    <SiteChromeProvider>
+      <SiteNavbar site={initial} />
+      <SyncSiteChrome site={initial} />
+      <footer>
+        <SiteFooterBrandSlot initialName={initial.name} />
+      </footer>
+    </SiteChromeProvider>,
+  );
+
+  expect(screen.getByRole("banner").textContent).toContain("Worker Restricted");
+  expect(screen.getByRole("contentinfo").textContent).toContain(
+    "Harbor Light Mission",
+  );
+
+  rerender(
+    <SiteChromeProvider>
+      <SiteNavbar site={initial} />
+      <SyncSiteChrome site={{ name: "Harbor Light Mission", menu: [] }} />
+      <footer>
+        <SiteFooterBrandSlot initialName={initial.name} />
+      </footer>
+    </SiteChromeProvider>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByRole("banner").textContent).not.toContain(
+      "Worker Restricted",
+    ),
+  );
+  expect(screen.getByRole("banner").textContent).toContain(
+    "Harbor Light Mission",
+  );
+  expect(screen.getByRole("contentinfo").textContent).toContain(
+    "Harbor Light Mission",
+  );
+
+  rerender(
+    <SiteChromeProvider>
+      <SiteNavbar site={initial} />
+      <SyncSiteChrome site={null} />
+      <footer>
+        <SiteFooterBrandSlot initialName={initial.name} />
+      </footer>
+    </SiteChromeProvider>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByRole("banner").textContent).not.toContain(
+      "Harbor Light Mission",
+    ),
+  );
+  expect(screen.getByRole("contentinfo").textContent).not.toContain(
+    "Harbor Light Mission",
+  );
 });

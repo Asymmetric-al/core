@@ -7,6 +7,7 @@ import {
 } from "@asym/auth/release-admission";
 import {
   PAGE_SCOPE_HEADERS,
+  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
 import {
@@ -64,6 +65,7 @@ async function siteNotFound(
   const headers = new Headers(anonymousRequest(request).headers);
   headers.delete(ROLE_CLASS_HEADER);
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+  headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
   return NextResponse.rewrite(new URL(SITE_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store", "X-Robots-Tag": "noindex" },
     request: { headers },

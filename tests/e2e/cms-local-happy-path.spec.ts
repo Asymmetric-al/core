@@ -209,11 +209,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
     });
     expect(post.status).toBe(201);
     expect(post.id).toBeTruthy();
-    expect(
-      ["submitted", "approved"],
-      "a new update is either waiting for a second staff member or approved",
-    ).toContain(post.reviewState);
     try {
+      expect(
+        ["submitted", "approved"],
+        "a new update is either waiting for a second staff member or approved",
+      ).toContain(post.reviewState);
       if (post.reviewState === "submitted") {
         const reviewer = await browser.newPage();
         try {

@@ -1,15 +1,24 @@
 import { readPublicSite } from "@asym/api/cms/public";
 import { isCoreName } from "@asym/auth/core-names";
 import { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
+import { PATHNAME_HEADER } from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
 import { FooterBrand } from "@asym/ui/components/public/footer";
-import { Navbar, SiteNavbar } from "@asym/ui/components/public/navbar";
+import {
+  Navbar,
+  SiteFooterBrandSlot,
+  SiteNavbar,
+  SyncSiteChrome,
+} from "@asym/ui/components/public/navbar";
 import { headers } from "next/headers";
 import { cache } from "react";
 
 import type { PublicSite } from "@asym/api/cms/public";
 
-import { publicRequestHost } from "@/lib/public-release-request";
+import {
+  isProxySkippedPath,
+  publicRequestHost,
+} from "@/lib/public-release-request";
 
 type ServedSite =
   | { kind: "core" }
@@ -17,8 +26,13 @@ type ServedSite =
 
 export const servedSite = cache(async (): Promise<ServedSite> => {
   if (!isPublicReleaseAdmissionOn()) return { kind: "core" };
-  const host = publicRequestHost(await headers());
+  const requestHeaders = await headers();
+  const host = publicRequestHost(requestHeaders);
   if (!host || isCoreName(host)) return { kind: "core" };
+  const pathname = requestHeaders.get(PATHNAME_HEADER);
+  if (!pathname || isProxySkippedPath(pathname)) {
+    return { kind: "organization", host, site: null };
+  }
   return { kind: "organization", host, site: await readPublicSite(host) };
 });
 
@@ -38,5 +52,11 @@ export async function SiteFooterBrand() {
       <FooterBrand name={siteConfig.name} shortName={siteConfig.shortName} />
     );
   }
-  return served.site?.name ? <FooterBrand name={served.site.name} /> : null;
+  return <SiteFooterBrandSlot initialName={served.site?.name ?? null} />;
+}
+
+export async function SiteChromeSync() {
+  const served = await servedSite();
+  if (served.kind !== "organization") return null;
+  return <SyncSiteChrome site={served.site} />;
 }

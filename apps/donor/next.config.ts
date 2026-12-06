@@ -44,6 +44,7 @@ const nextConfig: NextConfig & {
   partialPrefetching: true;
 } = {
   reactStrictMode: true,
+  skipTrailingSlashRedirect: true,
   // Each build carries the migration heads it was built against, for
   // /api/health/migrations (scripts/release/migration-heads.mjs).
   env: {

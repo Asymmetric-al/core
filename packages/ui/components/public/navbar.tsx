@@ -2,13 +2,79 @@
 "use memo";
 
 import { siteConfig } from "@asym/config/site-client";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 
-import { siteInitials } from "./footer";
+import { FooterBrand, siteInitials } from "./footer";
 import { NavbarClient, type NavLink } from "./navbar-client";
 
 export interface ServedSiteChrome {
   name: string | null;
   menu: readonly NavLink[];
+}
+
+const SiteChromeValueContext = createContext<
+  ServedSiteChrome | null | undefined
+>(undefined);
+
+const SiteChromeSetterContext = createContext<
+  ((site: ServedSiteChrome | null) => void) | null
+>(null);
+
+function sameSiteChrome(
+  left: ServedSiteChrome | null | undefined,
+  right: ServedSiteChrome | null,
+): boolean {
+  if (left === undefined) return false;
+  if (left === null || right === null) return left === right;
+  if (left.name !== right.name || left.menu.length !== right.menu.length) {
+    return false;
+  }
+  return left.menu.every(
+    (item, index) =>
+      item.label === right.menu[index]?.label &&
+      item.href === right.menu[index]?.href,
+  );
+}
+
+export function SiteChromeProvider({ children }: { children: ReactNode }) {
+  const [site, setSite] = useState<ServedSiteChrome | null | undefined>(
+    undefined,
+  );
+  const updateSite = useCallback((next: ServedSiteChrome | null) => {
+    setSite((current) => (sameSiteChrome(current, next) ? current : next));
+  }, []);
+  return (
+    <SiteChromeSetterContext.Provider value={updateSite}>
+      <SiteChromeValueContext.Provider value={site}>
+        {children}
+      </SiteChromeValueContext.Provider>
+    </SiteChromeSetterContext.Provider>
+  );
+}
+
+export function SyncSiteChrome({ site }: { site: ServedSiteChrome | null }) {
+  const setSite = useContext(SiteChromeSetterContext);
+  useEffect(() => {
+    setSite?.(site);
+  }, [setSite, site]);
+  return null;
+}
+
+export function SiteFooterBrandSlot({
+  initialName,
+}: {
+  initialName: string | null;
+}) {
+  const override = useContext(SiteChromeValueContext);
+  const name = override === undefined ? initialName : (override?.name ?? null);
+  return name ? <FooterBrand name={name} /> : null;
 }
 
 export function Navbar() {
@@ -18,14 +84,16 @@ export function Navbar() {
 }
 
 export function SiteNavbar({ site }: { site: ServedSiteChrome | null }) {
-  if (site === null) return <NavbarClient />;
-  if (site.name === null) return <NavbarClient navLinks={site.menu} />;
+  const override = useContext(SiteChromeValueContext);
+  const resolved = override === undefined ? site : override;
+  if (resolved === null) return <NavbarClient />;
+  if (resolved.name === null) return <NavbarClient navLinks={resolved.menu} />;
   return (
     <NavbarClient
-      siteName={site.name}
-      shortName={siteInitials(site.name)}
+      siteName={resolved.name}
+      shortName={siteInitials(resolved.name)}
       homeHref="/"
-      navLinks={site.menu}
+      navLinks={resolved.menu}
     />
   );
 }

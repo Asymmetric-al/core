@@ -1,9 +1,24 @@
 import { Footer } from "@asym/ui/components/public/footer";
-import { SiteNavbar } from "@asym/ui/components/public/navbar";
+import {
+  SiteChromeProvider,
+  SiteNavbar,
+} from "@asym/ui/components/public/navbar";
 import { Suspense } from "react";
 
 import { SiteFooterBrand, SiteHeader } from "./site-chrome";
 import { FooterPortalSection } from "./website-portal-link";
+
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: {
+    default: "Page",
+    template: "%s",
+  },
+  openGraph: {
+    type: "website",
+  },
+};
 
 export default function PublicLayout({
   children,
@@ -11,7 +26,7 @@ export default function PublicLayout({
   children: React.ReactNode;
 }) {
   return (
-    <>
+    <SiteChromeProvider>
       <Suspense fallback={<SiteNavbar site={null} />}>
         <SiteHeader />
       </Suspense>
@@ -30,6 +45,6 @@ export default function PublicLayout({
           </Suspense>
         }
       />
-    </>
+    </SiteChromeProvider>
   );
 }

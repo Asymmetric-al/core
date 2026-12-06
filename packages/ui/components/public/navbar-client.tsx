@@ -172,8 +172,8 @@ function MenuBar({
                 The pages of {siteName ?? "this site"}.
               </SheetDescription>
             </SheetHeader>
-            <div className="container-responsive pt-20 pb-8 flex flex-col h-full">
-              <div className="flex flex-col gap-2 flex-1">
+            <div className="container-responsive flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-20 pb-8">
+              <div className="flex flex-col gap-2">
                 {navLinks.map((link) => (
                   <Link
                     key={link.href}
