@@ -88,9 +88,17 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION public.run_local_giving_reconciliation(p_after uuid DEFAULT NULL)
 RETURNS jsonb
-LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = ''
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = ''
 AS $fn$
-  SELECT tenant_guard.run_local_giving_reconciliation(authz.current_tenant_id(), p_after);
+DECLARE
+  v_requested_tenant uuid := authz.request_tenant_id();
+BEGIN
+  IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE = '42501';
+  END IF;
+  -- Let the human-command gate authenticate the selection and report session expiry.
+  RETURN tenant_guard.run_local_giving_reconciliation(v_requested_tenant, p_after);
+END;
 $fn$;
 ALTER FUNCTION public.run_local_giving_reconciliation(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.run_local_giving_reconciliation(uuid)
