@@ -11,6 +11,15 @@
 --    live donor assignment (authz.memberships, role donor, active, not
 --    revoked) in the tenant, holding every such row FOR SHARE to COMMIT, so
 --    a revocation that commits first is seen and one that comes later waits.
+-- 1a. private.own_giving_record(tenant, user, actor): true when settlement
+--    will find the gift's donor through the login and never through an
+--    address typed into the form: the login's account link, its one worker
+--    row or its donor row in the tenant (the order settlement follows in
+--    tenant_guard.money_apply_payment_event), or else the login's own
+--    address, confirmed by Auth and named as confirmed by the actor, when
+--    no donor of the tenant with that address is owned by another login
+--    (its donor row, an account link to its Party, or a worker row on it).
+--    Read only; owned by postgres; only tenant_guard may execute it.
 -- 2. private.take_intake_attempt_for(tenant, scope, address, key, user): the
 --    intake limiter's body, moved out of public.take_intake_attempt
 --    unchanged; the scope is the address bucket's prefix ('guest:<Site>' or
@@ -28,8 +37,10 @@
 --    Step guest_way then answers the organization's website for the guest
 --    link: the given source Site when it is an active Site of the tenant
 --    with an active name serving website, else its default such Site, else
---    null. Every other step needs a verified actor (22023 actor_required) and
---    private.lock_donor_assignment (42501 donor_assignment_required), and
+--    null. Every other step needs a verified actor (22023 actor_required),
+--    private.lock_donor_assignment and private.own_giving_record (both
+--    42501 donor_assignment_required: a login with no giving record of its
+--    own there is refused before anything is written), and
 --    the anchor must be the first line or target (22023
 --    anchor_not_first_line). Then config answers the config read; limit
 --    takes an attempt in the organization's account bucket and the person's;
@@ -76,7 +87,7 @@
 -- The way back (no rollback file ships; run by hand, only after the build
 -- that calls these functions is rolled back, and before real data):
 --   1. DROP the two wrappers, tenant_guard.signed_in_gift (as tenant_guard)
---      and the three private helpers.
+--      and the four private helpers.
 --   2. Re-run, verbatim, the latest CREATE OR REPLACE of
 --      public.take_intake_attempt (20261129040000), public.checkout_giving_
 --      config and public.begin_line_gift (20261203010100), and of the three
@@ -108,6 +119,72 @@ BEGIN
     ORDER BY m.id
       FOR SHARE;
   RETURN FOUND;
+END;
+$$;
+
+CREATE FUNCTION private.own_giving_record(p_tenant_id UUID, p_user_id UUID, p_actor JSONB)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_email TEXT;
+BEGIN
+  IF EXISTS (
+       SELECT 1
+         FROM public.account_links AS al
+        WHERE al.tenant_id = p_tenant_id
+          AND al.user_id = p_user_id
+          AND al.party_id IS NOT NULL
+     )
+     OR (
+       SELECT CASE WHEN pg_catalog.count(*) = 1 THEN (pg_catalog.array_agg(m.party_id))[1] END
+         FROM public.missionaries AS m
+        WHERE m.tenant_id = p_tenant_id
+          AND m.profile_id = p_user_id
+     ) IS NOT NULL
+     OR EXISTS (
+       SELECT 1
+         FROM public.donors AS d
+        WHERE d.tenant_id = p_tenant_id
+          AND d.profile_id = p_user_id
+          AND d.party_id IS NOT NULL
+     ) THEN
+    RETURN true;
+  END IF;
+
+  v_email := private.login_confirmed_email(p_user_id);
+  IF (v_email IS NOT NULL
+      AND pg_catalog.jsonb_typeof(p_actor -> 'email_confirmed') = 'boolean'
+      AND (p_actor ->> 'email_confirmed')::BOOLEAN
+      AND public.normalize_email(p_actor ->> 'email') = v_email) IS NOT TRUE THEN
+    RETURN false;
+  END IF;
+
+  RETURN NOT EXISTS (
+    SELECT 1
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.email_normalized = v_email
+       AND ((d.profile_id IS NOT NULL AND d.profile_id <> p_user_id)
+            OR EXISTS (
+                 SELECT 1
+                   FROM public.account_links AS al
+                  WHERE al.tenant_id = p_tenant_id
+                    AND al.party_id = d.party_id
+                    AND al.user_id <> p_user_id
+               )
+            OR EXISTS (
+                 SELECT 1
+                   FROM public.missionaries AS m
+                  WHERE m.tenant_id = p_tenant_id
+                    AND m.party_id = d.party_id
+                    AND m.profile_id IS NOT NULL
+                    AND m.profile_id <> p_user_id
+               ))
+  );
 END;
 $$;
 
@@ -356,12 +433,14 @@ $$;
 
 REVOKE ALL ON FUNCTION
   private.lock_donor_assignment(UUID, UUID),
+  private.own_giving_record(UUID, UUID, JSONB),
   private.take_intake_attempt_for(UUID, TEXT, TEXT, TEXT, UUID),
   private.giving_config_for(UUID, JSONB, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
   private.lock_donor_assignment(UUID, UUID),
+  private.own_giving_record(UUID, UUID, JSONB),
   private.take_intake_attempt_for(UUID, TEXT, TEXT, TEXT, UUID),
   private.giving_config_for(UUID, JSONB, UUID)
   TO tenant_guard;
@@ -781,10 +860,11 @@ BEGIN
             DETAIL = 'A signed-in gift names the verified signed-in giver.';
   END IF;
 
-  IF private.lock_donor_assignment(p_tenant_id, v_user) IS NOT TRUE THEN
+  IF private.lock_donor_assignment(p_tenant_id, v_user) IS NOT TRUE
+     OR private.own_giving_record(p_tenant_id, v_user, p_request -> 'actor') IS NOT TRUE THEN
     RAISE EXCEPTION 'donor_assignment_required'
       USING ERRCODE = '42501',
-            DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization.';
+            DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization and a giving record of the login''s own there.';
   END IF;
 
   IF p_step <> 'limit' THEN
