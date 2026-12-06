@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  receiptFileStateSchema,
+  type ReceiptFilePendingReason,
+  type ReceiptFileState,
+} from "@asym/api/receipt-files/staff-state";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
@@ -9,22 +14,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "./contribution-detail-query";
 
 type ReceiptFileFieldState =
-  | {
-      state: "ready";
-      receiptNumber: number;
-      factsVersion: number;
-      byteSize: number;
-    }
-  | {
-      state: "pending";
-      reason: string;
-      receiptNumber: number;
-      factsVersion: number;
-    }
-  | { state: "none" }
-  | { state: "forbidden" };
+  ReceiptFileState | { state: "none" } | { state: "forbidden" };
 
-const PENDING_LINES: Readonly<Record<string, string>> = {
+const PENDING_LINES: Readonly<Record<ReceiptFilePendingReason, string>> = {
   awaiting_render:
     "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
   renderer_not_configured: "Not made: PDF rendering is not turned on yet.",
@@ -56,15 +48,15 @@ async function fetchReceiptFileState(
   if (response.status === 404) return { state: "none" };
   if (response.status === 403) return { state: "forbidden" };
   if (!response.ok) throw new Error(READ_FAILED_LINE);
-  return (await response.json()) as ReceiptFileFieldState;
+  const parsed = receiptFileStateSchema.safeParse(await response.json());
+  if (!parsed.success) throw new Error(READ_FAILED_LINE);
+  return parsed.data;
 }
 
 function pendingLine(state: ReceiptFileFieldState): string {
   if (state.state === "none") return NO_RECEIPT_LINE;
   if (state.state === "forbidden") return FORBIDDEN_LINE;
-  if (state.state === "pending") {
-    return PENDING_LINES[state.reason] ?? PENDING_LINES.awaiting_render!;
-  }
+  if (state.state === "pending") return PENDING_LINES[state.reason];
   return READ_FAILED_LINE;
 }
 
@@ -91,7 +83,19 @@ export function ReceiptFileField({
   }
 
   if (query.isError) {
-    return <span className="text-muted-foreground">{READ_FAILED_LINE}</span>;
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">{READ_FAILED_LINE}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={query.isFetching}
+          onClick={() => void query.refetch()}
+        >
+          Retry
+        </Button>
+      </span>
+    );
   }
 
   if (query.data.state === "ready") {

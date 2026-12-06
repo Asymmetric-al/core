@@ -13,16 +13,12 @@ import {
 } from "../shared/with-operation";
 import { openReceiptFileStream } from "../storage/receipt-file-store";
 
+import type { ReceiptFilePendingReason, ReceiptFileState } from "./staff-state";
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const NOT_FOUND = "Receipt file not found.";
-
-export type ReceiptFilePendingReason =
-  | "awaiting_render"
-  | "renderer_not_configured"
-  | "render_failed"
-  | "template_unknown";
 
 const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
   awaiting_render:
@@ -33,20 +29,6 @@ const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
   template_unknown:
     "The receipt file is not made: its template version is not known.",
 };
-
-export type ReceiptFileState =
-  | {
-      state: "ready";
-      receiptNumber: number;
-      factsVersion: number;
-      byteSize: number;
-    }
-  | {
-      state: "pending";
-      reason: ReceiptFilePendingReason;
-      receiptNumber: number;
-      factsVersion: number;
-    };
 
 interface CurrentReceiptFile {
   state: ReceiptFileState;
