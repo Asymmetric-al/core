@@ -150,9 +150,10 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteA.siteId,
             }),
           );
-          expect(own).toMatchObject({
+          expect(own).toEqual({
             connected_account_id: w.A.account,
             way_back_host: w.siteA.host,
+            recipient_name: "R1a fund",
           });
           const other = answer(
             await step(db, { fund: w.A.fund }, "config", {
@@ -161,9 +162,10 @@ describe.skipIf(!ADMIN_URL)(
               sourceSite: w.siteB.siteId,
             }),
           );
-          expect(other).toMatchObject({
+          expect(other).toEqual({
             connected_account_id: w.A.account,
             way_back_host: null,
+            recipient_name: "R1a fund",
           });
           const worker = answer(
             await step(db, { missionary: w.workerB }, "config", {
@@ -171,7 +173,11 @@ describe.skipIf(!ADMIN_URL)(
               targets: [{ missionary: w.workerB }],
             }),
           );
-          expect(worker.connected_account_id).toBe(w.B.account);
+          expect(worker).toEqual({
+            connected_account_id: w.B.account,
+            way_back_host: null,
+            recipient_name: "Field partner",
+          });
         }));
 
       it("config answers the active website name of the source Site that the giver's return names as the way back, and the Site's primary name for any other return", () =>
@@ -234,6 +240,14 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ missionary: w.workerA, amount: 2500 }],
           });
           expect(said(notFirst)).toBe("22023 anchor_not_first_line");
+          const second = await step(db, { fund: w.A.fund }, "begin", {
+            giver: g,
+            lines: [
+              { missionary: w.workerA, amount: 2500 },
+              { fund: w.A.fund, amount: 2500 },
+            ],
+          });
+          expect(said(second)).toBe("22023 anchor_not_first_line");
           expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
         }));
     });
@@ -365,9 +379,27 @@ describe.skipIf(!ADMIN_URL)(
           expect(await writes(db, [w.A.tenant])).toEqual(before);
 
           const h = await giver(db, [w.A]);
+          const checkedH = {
+            giver: h,
+            key: randomUUID(),
+            lines: [{ fund: w.A.fund, amount: 2500 }],
+          };
+          expect(
+            answer(await step(db, { fund: w.A.fund }, "check", checkedH)).state,
+          ).toBe("clear");
+          const begunH = { ...checkedH, key: randomUUID() };
+          answer(await step(db, { fund: w.A.fund }, "begin", begunH));
           await role(db, null);
           await suspend(db, w.A.tenant);
           const beforeSuspended = await writes(db, [w.A.tenant]);
+          for (const [name, req] of [
+            ["checked_begin", checkedH],
+            ["begin", begunH],
+          ] as const)
+            expect(
+              said(await step(db, { fund: w.A.fund }, name, req)),
+              `suspended ${name}`,
+            ).toBe("55000 organization_inactive");
           for (const name of STEPS)
             expect(
               said(
@@ -1261,7 +1293,7 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
-      it("a giver's own committed key, sent with a closed or hidden fund it was not begun at, answers 22023 target_not_found at limit, check and begin, as a fund that does not exist does", () =>
+      it("a giver's own committed key, sent with an active, visible fund it was not begun at, is checked as existing without its gift and refused as reused, and its first request still replays; sent with that fund closed or hidden, it answers 22023 target_not_found at limit, check and begin, as a fund that does not exist does", () =>
         inTx(db, async () => {
           const w = await world(db);
           const g = await giver(db, [w.A]);
@@ -1274,13 +1306,29 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
           const key = randomUUID();
-          answer(
-            await step(db, { fund: w.A.fund }, "begin", {
-              giver: g,
-              key,
-              lines: [{ fund: w.A.fund, amount: 2500 }],
-            }),
+          const atA = {
+            giver: g,
+            key,
+            lines: [{ fund: w.A.fund, amount: 2500 }],
+          };
+          const first = answer(
+            await step(db, { fund: w.A.fund }, "begin", atA),
           );
+          const atLive = { giver: g, key, lines: [{ fund, amount: 2500 }] };
+          const checked = answer(await step(db, { fund }, "check", atLive));
+          expect(checked.state).toBe("existing");
+          expect(JSON.stringify(checked)).not.toContain(
+            first.donation_id as string,
+          );
+          expect(said(await step(db, { fund }, "begin", atLive))).toBe(
+            "23505 idempotency_key_reused",
+          );
+          expect(
+            answer(await step(db, { fund: w.A.fund }, "begin", atA)),
+          ).toMatchObject({
+            outcome: "replayed",
+            donation_id: first.donation_id,
+          });
           const absent = randomUUID();
           for (const name of ["limit", "check", "begin"])
             expect(

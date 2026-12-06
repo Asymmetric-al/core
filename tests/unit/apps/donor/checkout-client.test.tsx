@@ -4234,9 +4234,23 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     await lostOnCore();
     stripe.retrieved = [];
     configAnswer = { status: 0, body: {} };
+    let release!: () => void;
+    configGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const configAsked = () =>
+      calls.filter((c) => c.url === "/api/checkout/config").length;
+    const asked = configAsked();
     fireEvent.click(giveButton());
-    await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitFor(() => expect(configAsked()).toBe(asked + 1));
+    expect(giveButton().getAttribute("aria-busy")).toBe("true");
+    release();
+    await waitFor(() =>
+      expect(giveButton().getAttribute("aria-busy")).toBe("false"),
+    );
+    configGate = null;
     await quiet();
+    expect(turnstile.resets).toBe(1);
     expect(stripe.retrieved).toEqual([]);
     expect(stripe.confirms).toHaveLength(1);
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
