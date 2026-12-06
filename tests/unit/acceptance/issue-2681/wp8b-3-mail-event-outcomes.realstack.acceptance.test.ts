@@ -877,6 +877,17 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           expect
             .soft(match.indexed, [code, reason].join("/"))
             .toBe(code.startsWith("email.") && reason !== "550");
+          await db.query("SELECT private.mail_addresses_scrub(500,3)");
+          const after = await db.query(
+            "SELECT error_message FROM public.email_send_logs WHERE id=$1",
+            [id],
+          );
+          expect
+            .soft(
+              after.rows[0].error_message !== reason,
+              [code, reason].join("/"),
+            )
+            .toBe(match.indexed);
         }
     } finally {
       await db.query("ROLLBACK");
