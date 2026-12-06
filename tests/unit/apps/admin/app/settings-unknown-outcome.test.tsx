@@ -648,6 +648,43 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       expect(sent[1]).toEqual(sent[0]);
     });
 
+    it("does not ask for a reason it will not send when the earlier allowance is sent again", async () => {
+      const sent = grantRoute(
+        path,
+        () => policyView([]),
+        () => ({ raw: '{"activePolicy":' }),
+      );
+      const first = show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      first.unmount();
+
+      show(EveModelPolicyPanel);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      expect((screen.getByLabelText("Reason") as HTMLInputElement).value).toBe(
+        "",
+      );
+      await waitFor(() =>
+        expect(
+          unavailable(
+            screen.getByRole("button", { name: "Review emergency override" }),
+          ),
+        ).toBe(false),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review emergency override" }),
+      );
+
+      expect(screen.queryByText("Enter a reason.")).toBeNull();
+      expect(await screen.findByRole("alertdialog")).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm bounded override" }),
+      );
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
     it("asks with a new identity once the person says they start a new allowance", async () => {
       const sent = grantRoute(
         path,
