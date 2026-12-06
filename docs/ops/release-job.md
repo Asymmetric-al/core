@@ -405,6 +405,25 @@ Sign-in's rollback floor with the switch on: the dashboards key Core's sign-in l
 
 The job has no rollback of its own.
 
+### If a staged build stops on PUBLIC_RELEASES_ENABLED
+
+`PUBLIC_RELEASES_ENABLED` is unset, `true` or `false`
+([environments](./environments.md)). Any other value, an empty one included,
+stops the build of each selected app whose project holds it. The build
+command, `bun run build:<app>` (`scripts/verify/ci-build.mjs`), refuses the
+value before its first step and before Turbo looks in its cache, whatever
+`SKIP_ENV_VALIDATION` says. Its line in the Vercel build log names the app
+and the variable. The deploy step then reports
+`<app>: the staged build ended ERROR; nothing was promoted.` The database is
+already migrated, which every release allows (expand, then contract), and all
+three domains still serve the previous apps.
+
+To recover, set the variable on that project's Production environment to
+`true` or `false`, or remove it for the default (off). Then dispatch
+**Release** anew from branch `production` with operation `release` and
+`apps: all`, never **Re-run** on the failed run. Check that all three apps
+were built and that each production domain serves its new deployment ID.
+
 ### Rollback note after WP4b part 1 (Member Care)
 
 After WP4b part 1 (Member Care) is live, rolling the admin application back past

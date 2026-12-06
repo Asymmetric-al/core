@@ -10,6 +10,7 @@ import {
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { publicReleasesEnabledProblem } from "../../packages/env/src/public-releases-enabled.mjs";
 import { repairWorkspaceLinks } from "../repair-workspace-links.mjs";
 
 const REPO_ROOT = path.resolve(
@@ -412,6 +413,16 @@ function main(args = process.argv.slice(2)) {
     requestedApps = getRequestedApps(args);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
+
+  const releaseSwitchProblem = publicReleasesEnabledProblem(
+    process.env.PUBLIC_RELEASES_ENABLED,
+  );
+  if (releaseSwitchProblem) {
+    console.error(
+      `==> FAIL ci-build (${requestedApps.map((app) => app.id).join(", ")}): ${releaseSwitchProblem} Set it to true or false, or remove it, where this build reads its environment (on Vercel, the project's ${process.env.VERCEL_TARGET_ENV || process.env.VERCEL_ENV || "target"} variables). See docs/ops/release-job.md, "If a staged build stops on PUBLIC_RELEASES_ENABLED".`,
+    );
     process.exit(1);
   }
 

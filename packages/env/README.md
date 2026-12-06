@@ -58,9 +58,12 @@ never written with it, and it must be at least 32 characters
 
 A boolean setting takes `true` or `false`, and an empty value reads as unset
 (`emptyStringAsUndefined`). `PUBLIC_RELEASES_ENABLED` is the one whose rule
-says otherwise (`docs/ops/environments.md`): it is unset, `true` or `false`,
-and any other value, an empty one included, fails the build with an error that
-names it.
+says otherwise (`docs/ops/environments.md`): it is unset, `true` or `false`.
+`src/public-releases-enabled.mjs` holds that rule. The schema applies it
+wherever validation runs, and the build command (`scripts/verify/ci-build.mjs`)
+applies it before its first step, whatever `SKIP_ENV_VALIDATION` says. Any
+other value, an empty one included, stops the build with an error that names
+the variable.
 
 `DOCRAPTOR_API_KEY` is optional and server-only. DocRaptor examples authenticate with the API key as `user_credentials` or Basic Auth username, so keep it out of `NEXT_PUBLIC_*` variables.
 

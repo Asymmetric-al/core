@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { canonicalUpstreamOrigin } from "./front-origin";
 import { isValidOperationsNamesEnv } from "./operations-names";
+import { publicReleasesEnabledProblem } from "./public-releases-enabled.mjs";
 import {
   isProtectedDeployment,
   resolveDeploymentEnvironment,
@@ -15,24 +16,16 @@ const optionalBoolean = z
   .optional()
   .transform((value) => value === "true");
 
-const booleanUnsetTrueOrFalse = (
-  variableName: string,
-  rawValue: string | undefined,
-) => {
-  const message = `${variableName} must be true or false, or unset.`;
-  return z
-    .enum(["true", "false"], { error: message })
+const publicReleasesEnabled = (rawValue: string | undefined) =>
+  z
+    .string()
     .optional()
-    .superRefine((value, ctx) => {
-      if (value === undefined && rawValue !== undefined) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `${message} An empty value is not unset.`,
-        });
-      }
+    .superRefine((_value, ctx) => {
+      const problem = publicReleasesEnabledProblem(rawValue);
+      if (problem)
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
     })
     .transform((value) => value === "true");
-};
 
 const optionalBooleanDefaultTrue = z
   .enum(["true", "false"])
@@ -178,8 +171,7 @@ export const env = createEnv({
       ),
     TURNSTILE_SECRET_KEY: z.string().optional(),
     GUEST_GIVING_ENABLED: optionalBoolean,
-    PUBLIC_RELEASES_ENABLED: booleanUnsetTrueOrFalse(
-      "PUBLIC_RELEASES_ENABLED",
+    PUBLIC_RELEASES_ENABLED: publicReleasesEnabled(
       process.env.PUBLIC_RELEASES_ENABLED,
     ),
     // Required in protected deployments: a keyless deploy would store and
