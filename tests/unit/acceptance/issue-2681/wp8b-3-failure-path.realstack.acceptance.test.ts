@@ -94,6 +94,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function committedGift(amount: number) {
+      await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -101,7 +102,6 @@ describe.skipIf(!ADMIN_URL)(
       );
       const adminA = await staff(db, fx.A, "admin");
       const financeA = await staff(db, fx.A, "finance");
-      await db.query("BEGIN");
       outcomeOf(
         await asCaller(
           db,
@@ -114,8 +114,10 @@ describe.skipIf(!ADMIN_URL)(
       await pay(db, intake);
       await role(db, null);
       for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+      const id = (await giftOf(db, intake.donationId))?.id;
+      if (typeof id !== "string")
+        throw new Error("Fixture did not stage a gift");
       await db.query("COMMIT");
-      const id = (await giftOf(db, intake.donationId))!.id as string;
       return { fx, financeA, id, donation: intake.donationId as string };
     }
 
@@ -200,6 +202,31 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.details) as Row[];
     }
 
+    async function cancelBlockedPost(w: pg.Client, id: string) {
+      const pid = await pidOf(w);
+      await prepare(w, id, "40001", false);
+      const run = launch(w, AUTO_POST, [id]);
+      const wait = async () =>
+        (
+          await db.query(
+            "SELECT (extract(epoch FROM waitstart)*1000)::float8 AS waitstart FROM pg_locks WHERE pid = $1 AND NOT granted",
+            [pid],
+          )
+        ).rows[0]?.waitstart;
+      let first: number | undefined;
+      await vi.waitFor(async () => {
+        first = await wait();
+        expect(first).toBeTruthy();
+      });
+      await db.query("SELECT pg_cancel_backend($1)", [pid]);
+      let recoveredAt = 0;
+      await vi.waitFor(async () => {
+        recoveredAt = await wait();
+        expect(recoveredAt).toBeGreaterThan(first!);
+      });
+      return { run, pid, observedAt: performance.now() };
+    }
+
     async function pausedRun(w: pg.Client, giftId: string) {
       const worker = await pidOf(w);
       await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
@@ -209,6 +236,122 @@ describe.skipIf(!ADMIN_URL)(
       return { worker, run };
     }
 
+    it("refuses to report a recovery wait when only the donation is locked", () =>
+      scenario(4400, async ({ id, donation, w, s }) => {
+        await s.query("BEGIN");
+        await s.query(
+          "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
+          [donation],
+        );
+        await expect(cancelBlockedPost(w, id)).rejects.toThrow();
+      }));
+    it("keeps the staged gift private until its fixture lookup succeeds", async () => {
+      const observer = new pg.Client({ connectionString: ADMIN_URL });
+      await observer.connect();
+      const harness = await import("./wp8a-rest2a-harness");
+      const lookup = harness.giftOf;
+      let visible: number | null = null;
+      const observed = vi
+        .spyOn(harness, "giftOf")
+        .mockImplementationOnce(async (client, donation) => {
+          visible = (
+            await observer.query(
+              "SELECT id FROM public.staged_gifts WHERE donation_id = $1",
+              [donation],
+            )
+          ).rowCount;
+          return lookup(client, donation);
+        });
+      try {
+        await scenario(4400, async () => expect(visible).toBe(0));
+      } finally {
+        observed.mockRestore();
+        await observer.end();
+      }
+    });
+
+    it.each([
+      "refunded",
+      "voided",
+      "failed",
+      "partial",
+      "claimed",
+      "pending",
+      "requires_action",
+      "succeeded",
+    ])(
+      "rechecks the committed %s state before recording a posting failure",
+      (state) =>
+        scenario(4801, async ({ fx, id, donation, w, s }) => {
+          if (["voided", "pending", "succeeded"].includes(state))
+            for (let i = 0; i < 2; i++) {
+              await prepare(w, id, "40001", false);
+              await finish(w, launch(w, AUTO_POST, [id]));
+            }
+          const before = await failuresOf(id);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.donations WHERE id=$1 FOR NO KEY UPDATE",
+            [donation],
+          );
+          await s.query(
+            "SELECT id FROM public.staged_gifts WHERE id=$1 FOR UPDATE",
+            [id],
+          );
+          if (["refunded", "voided", "failed"].includes(state))
+            await replica(
+              s,
+              "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
+              [id, state],
+            );
+          else if (state === "partial")
+            await replica(
+              s,
+              "UPDATE public.donations SET refund_amount=1 WHERE id=$1",
+              [donation],
+            );
+          else
+            await replica(
+              s,
+              "INSERT INTO public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,finalized_at) VALUES($1,$2,$3,1,CASE WHEN $3='claimed' THEN 'claimed' ELSE 'finalized' END,CASE WHEN $3='claimed' THEN NULL ELSE jsonb_build_object('status',$3::text) END,CASE WHEN $3='claimed' THEN NULL ELSE now() END)",
+              [fx.A.tenant, donation, state],
+            );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          const expected = ["claimed", "pending", "requires_action"].includes(
+            state,
+          )
+            ? { outcome: "waiting", waiting_on: "refund_reserved" }
+            : { outcome: "refused", refusal: "staged_gift_refunded_or_closed" };
+          expect(await finish(w, run)).toMatchObject(expected);
+          expect(await failuresOf(id)).toEqual(before);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await heldAuditOf(id)).toEqual([]);
+          expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
+            expected,
+          );
+        }),
+    );
+    it("keeps a completed hold when its final write crosses the wait budget", () =>
+      scenario(4810, async ({ id, w }) => {
+        await db.query(`CREATE FUNCTION p1_pause.delay_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.action='staged_gift_held' AND NEW.resource_id=current_setting('p1_pause.gift',true) THEN PERFORM pg_sleep(0.18); END IF; RETURN NEW; END $$`);
+        await db.query(
+          "CREATE TRIGGER round_delay_audit AFTER INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION p1_pause.delay_audit()",
+        );
+        await w.query("SET lock_timeout='100ms'");
+        await prepare(w, id, "P0001", false);
+        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+          outcome: "held",
+          failed_runs: 1,
+        });
+        expect(await failuresOf(id)).toHaveLength(1);
+        expect(await holdsOf(db, id)).toHaveLength(1);
+        expect(await heldAuditOf(id)).toHaveLength(1);
+        expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
+          "100ms",
+        );
+      }));
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const { worker, run } = await pausedRun(w, id);
@@ -334,6 +477,207 @@ describe.skipIf(!ADMIN_URL)(
         expect(await heldAuditOf(id)).toEqual([]);
         expect(await failuresOf(id)).toEqual([]);
       }));
+
+    it.each([0, 1])(
+      "a transient failure after suspension preserves the previous count %i",
+      (prior) =>
+        scenario(4400, async ({ fx, id, donation, w, s }) => {
+          if (prior) {
+            await prepare(w, id, "40001", false);
+            await finish(w, launch(w, AUTO_POST, [id]));
+          }
+          const before = await failuresOf(id);
+          expect(before).toHaveLength(prior);
+          const gift = await giftOf(db, donation);
+          await s.query("BEGIN");
+          await s.query(
+            "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
+            [fx.A.tenant],
+          );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "refused",
+            refusal: "organization_inactive",
+          });
+          expect(await giftOf(db, donation)).toEqual(gift);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await failuresOf(id)).toEqual(before);
+        }),
+    );
+
+    it.each([0, 2])(
+      "disabled automatic posting preserves count %i and adds no hold",
+      (prior) =>
+        scenario(4400, async ({ fx, id, donation, w, s }) => {
+          for (let i = 0; i < prior; i++) {
+            await prepare(w, id, "40001", false);
+            await finish(w, launch(w, AUTO_POST, [id]));
+          }
+          const before = await failuresOf(id);
+          expect(before[0]?.failed_runs ?? 0).toBe(prior);
+          const gift = await giftOf(db, donation);
+          await s.query("BEGIN");
+          await s.query(
+            "UPDATE public.contribution_approval_policies SET auto_posting_enabled = false WHERE tenant_id = $1",
+            [fx.A.tenant],
+          );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "auto_posting_off",
+          });
+          expect(await giftOf(db, donation)).toEqual(gift);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await failuresOf(id)).toEqual(before);
+        }),
+    );
+
+    it("queues a transient counter and an immediate hold for one gift", () =>
+      scenario(4600, async ({ id, donation, w, s }) => {
+        const before = await giftOf(db, donation);
+        expect(await failuresOf(id)).toEqual([]);
+        expect(await holdsOf(db, id)).toEqual([]);
+        await db.query(`CREATE FUNCTION p1_pause.pause_count() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN
+            PERFORM pg_catalog.pg_advisory_xact_lock_shared(${PAUSE_KEY});
+            RETURN NEW;
+          END $$`);
+        await db.query(`CREATE TRIGGER "A_pause_count_before_foreign_key_check" AFTER INSERT ON private.staged_gift_auto_post_failures
+          FOR EACH ROW EXECUTE FUNCTION p1_pause.pause_count()`);
+        await db.query("SELECT pg_advisory_lock($1)", [PAUSE_KEY]);
+        const transientPid = await pidOf(w);
+        const holdPid = await pidOf(s);
+        await prepare(w, id, "40001", false);
+        await prepare(s, id, "P0001", false);
+        const transient = finish(w, launch(w, AUTO_POST, [id]));
+        expect(await blockedBy(db, transientPid)).toBe(true);
+        const hold = finish(s, launch(s, AUTO_POST, [id]));
+        expect(await blockedBy(db, holdPid)).toBe(true);
+        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+        expect(await Promise.all([transient, hold])).toEqual([
+          expect.objectContaining({ outcome: "failed", failed_runs: 1 }),
+          expect.objectContaining({ outcome: "held", failed_runs: 1 }),
+        ]);
+        expect(await failuresOf(id)).toEqual([
+          { failed_runs: 1, last_sqlstate: "40001" },
+        ]);
+        expect(await holdsOf(db, id)).toEqual([
+          expect.objectContaining({ reason: "auto_post_failed" }),
+        ]);
+        expect(await giftOf(db, donation)).toMatchObject({
+          status: before!.status,
+          review_reason: "held",
+        });
+      }));
+
+    it.each([0, 2])(
+      "an open hold of another reason preserves count %i",
+      (prior) =>
+        scenario(4700, async ({ fx, id, donation, w, s }) => {
+          for (let i = 0; i < prior; i++) {
+            await prepare(w, id, "40001", false);
+            await finish(w, launch(w, AUTO_POST, [id]));
+          }
+          const before = await failuresOf(id);
+          expect(before[0]?.failed_runs ?? 0).toBe(prior);
+          const gift = await giftOf(db, donation);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.staged_gifts WHERE id = $1 FOR UPDATE",
+            [id],
+          );
+          await replica(
+            s,
+            `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+          VALUES ($1, $2, $3, $4, 'possible_duplicate', '{}'::jsonb)`,
+            [fx.A.tenant, id, donation, fx.A.entity],
+          );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "held",
+            recorded: [],
+          });
+          expect(await giftOf(db, donation)).toEqual(gift);
+          expect(await holdsOf(db, id)).toEqual([
+            expect.objectContaining({ reason: "possible_duplicate" }),
+          ]);
+          expect(await failuresOf(id)).toEqual(before);
+          expect(await heldAuditOf(id)).toEqual([]);
+        }),
+    );
+
+    it.each([
+      { caller: "1200ms", budget: 1200 },
+      { caller: "5s", budget: 3000 },
+    ])(
+      "shares one recovery lock budget with lock_timeout $caller",
+      ({ caller, budget }) =>
+        scenario(4800, async ({ fx, donation, id, w, s }) => {
+          const before = await giftOf(db, donation);
+          await w.query("SELECT set_config('lock_timeout', $1, false)", [
+            caller,
+          ]);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.tenants WHERE id = $1 FOR UPDATE",
+            [fx.A.tenant],
+          );
+          await db.query("BEGIN");
+          await db.query(
+            "SELECT tenant_id FROM public.contribution_approval_policies WHERE tenant_id = $1 FOR UPDATE",
+            [fx.A.tenant],
+          );
+          const { run, pid, observedAt } = await cancelBlockedPost(w, id);
+          const end = run.then((answer) => ({
+            answer,
+            finishedAt: performance.now(),
+          }));
+          const perLockDelayMs = Math.floor(budget * 0.65);
+          await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
+          await s.query("COMMIT");
+          try {
+            await vi.waitFor(
+              async () => {
+                expect(
+                  (
+                    await db.query(
+                      "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting",
+                      [pid],
+                    )
+                  ).rows[0].waiting,
+                ).toBe(true);
+              },
+              { interval: 10 },
+            );
+            const { answer, finishedAt } = await end;
+            expect(answer.ok).toBe(false);
+            expect(await finish(w, run)).toEqual(
+              expect.stringMatching(/^55P03 /),
+            );
+            expect(finishedAt - observedAt).toBeGreaterThanOrEqual(
+              budget - 100,
+            );
+            expect(finishedAt - observedAt).toBeLessThan(budget + 400);
+          } finally {
+            await db.query("COMMIT");
+          }
+          expect(await giftOf(db, donation)).toEqual(before);
+          expect(await failuresOf(id)).toEqual([]);
+          expect(await holdsOf(db, id)).toEqual([]);
+
+          await prepare(w, id, "40001", false);
+          expect((await w.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+            outcome: "failed",
+            failed_runs: 1,
+          });
+          expect(
+            (await w.query("SHOW lock_timeout")).rows[0]!.lock_timeout,
+          ).toBe(caller);
+          await w.query("COMMIT");
+        }),
+    );
 
     it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
       scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {

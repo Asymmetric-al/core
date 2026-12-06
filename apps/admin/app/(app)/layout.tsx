@@ -1,5 +1,6 @@
 import { isCoreSessionHost } from "@asym/auth/staff-session";
 import { TenantDocument } from "@asym/auth/tenant-navigation";
+import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 
@@ -41,6 +42,7 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
   return (
     <TenantDocument scope={scope}>
       {isCoreSessionHost(incoming.get("host") ?? "") && <StaffProofPrompt />}
+      <StaffIdleLimitFromRequest appName="Mission Control" />
       <MCShell initialState={shellState}>{children}</MCShell>
     </TenantDocument>
   );
