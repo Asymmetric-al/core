@@ -174,6 +174,68 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("N1: when the wait for the hold mutex runs out, an audit event or run summary that is absent or of another organization is refused with 42501 and the message given when the mutex is free, and a row of the entered organization still answers busy", async () => {
+      const eventA = await auditEvent(db, a.tenant);
+      const eventB = await auditEvent(db, b.tenant);
+      const summaryA = await runSummary(db, a.profile);
+      const summaryB = await runSummary(db, b.profile);
+      const commands = [
+        [
+          "tenant_guard.expire_eve_audit_event",
+          eventA,
+          eventB,
+          "audit_event_id",
+        ],
+        [
+          "tenant_guard.expire_eve_run_summary",
+          summaryA,
+          summaryB,
+          "run_summary_id",
+        ],
+      ] as const;
+      const held: Record<string, string | undefined> = {};
+      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      await mutex.connect();
+      try {
+        await mutex.query("BEGIN");
+        await mutex.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('eve_retention:record_hold_expiry', 0))",
+        );
+        for (const [fn, own, foreign, key] of commands) {
+          const sql = `SELECT ${fn}($1, $2) AS res`;
+          await sameRefusal(sql, [a.tenant, foreign], [a.tenant, randomUUID()]);
+          held[fn] = (await service(sql, [a.tenant, randomUUID()])).error
+            ?.message;
+          expect((await service(sql, [a.tenant, own])).rows[0]?.res).toEqual({
+            tenant_id: a.tenant,
+            [key]: own,
+            expired: false,
+            busy: true,
+          });
+        }
+      } finally {
+        await mutex.query("ROLLBACK").catch(() => undefined);
+        await mutex.end();
+      }
+
+      for (const [fn] of commands) {
+        const free = await service(`SELECT ${fn}($1, $2) AS res`, [
+          a.tenant,
+          randomUUID(),
+        ]);
+        expect({ fn, code: free.error?.code, message: held[fn] }).toEqual({
+          fn,
+          code: "42501",
+          message: free.error?.message,
+        });
+      }
+      expect(await rowOf(db, "eve_audit_events", eventB)).toBeDefined();
+      expect(await rowOf(db, "eve_run_summaries", summaryB)).toBeDefined();
+      expect(
+        await lifecycleOf(db, [eventA, eventB, summaryA, summaryB]),
+      ).toEqual([]);
+    });
+
     it("an artifact of B cannot be claimed, released or finalized through an anchor of A, which answers for it as for an artifact that does not exist", async () => {
       const artifactB = await replayArtifact(db, b);
       const startedB = await replayArtifact(db, b, {
