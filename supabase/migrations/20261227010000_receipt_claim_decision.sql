@@ -40,7 +40,7 @@ WITH first_receipts AS (
   SELECT a.id, CASE
     WHEN f.sent_at < a.created_at THEN 'follow_up'
     WHEN f.sent_at > a.created_at AND pg_catalog.lower(pg_catalog.btrim(
-      COALESCE(previous.payment_status,d.status)
+      previous.payment_status
     )) NOT IN ('completed','succeeded','success') THEN 'not_due'
   END AS decision
     FROM public.contribution_adjustments AS a
