@@ -224,7 +224,7 @@ describe.skipIf(!ADMIN_URL)(
         recoveredAt = await wait();
         expect(recoveredAt).toBeGreaterThan(first!);
       });
-      return { run, pid, recoveredAt };
+      return { run, pid, observedAt: performance.now() };
     }
 
     async function pausedRun(w: pg.Client, giftId: string) {
@@ -629,10 +629,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_id FROM public.contribution_approval_policies WHERE tenant_id = $1 FOR UPDATE",
             [fx.A.tenant],
           );
-          const { run, pid, recoveredAt } = await cancelBlockedPost(w, id);
+          const { run, pid, observedAt } = await cancelBlockedPost(w, id);
           const end = run.then((answer) => ({
             answer,
-            finishedAt: Date.now(),
+            finishedAt: performance.now(),
           }));
           const perLockDelayMs = Math.floor(budget * 0.65);
           await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
@@ -656,10 +656,10 @@ describe.skipIf(!ADMIN_URL)(
             expect(await finish(w, run)).toEqual(
               expect.stringMatching(/^55P03 /),
             );
-            expect(finishedAt - recoveredAt).toBeGreaterThanOrEqual(
+            expect(finishedAt - observedAt).toBeGreaterThanOrEqual(
               budget - 100,
             );
-            expect(finishedAt - recoveredAt).toBeLessThan(budget + 400);
+            expect(finishedAt - observedAt).toBeLessThan(budget + 400);
           } finally {
             await db.query("COMMIT");
           }
