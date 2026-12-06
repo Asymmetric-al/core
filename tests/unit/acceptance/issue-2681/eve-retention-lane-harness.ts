@@ -322,6 +322,8 @@ export async function removeRetentionOrgs(
       [extra.lifecycleEvents ?? []],
     );
     for (const table of [
+      "eve_launch_records",
+      "eve_launch_reviews",
       "eve_launch_manifests",
       "eve_notification_attempts",
       "eve_notification_records",

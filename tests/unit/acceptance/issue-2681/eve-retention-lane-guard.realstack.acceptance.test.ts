@@ -608,6 +608,39 @@ describe.skipIf(!ADMIN_URL)(
       expect(after.rows[0]?.res).toMatchObject({ expired: true });
     });
 
+    it("N2: an audit event that a launch manifest, review or record still cites is not listed, so cited events never fill a page, and the next due event of their organization is listed", async () => {
+      const o = await retentionOrg(db, "Cited page");
+      orgs.push(o);
+      const byManifest = await auditEvent(db, o.tenant);
+      const manifest = await launchManifestCiting(db, o, byManifest);
+      const byReview = await auditEvent(db, o.tenant);
+      const byActivation = await auditEvent(db, o.tenant);
+      const byClose = await auditEvent(db, o.tenant);
+      await db.query(
+        `INSERT INTO public.eve_launch_reviews
+           (tenant_id, manifest_id, reviewer_profile_id, reviewer_role, decision, summary, audit_id)
+         VALUES ($1, $2, $3, 'release', 'approved', 'Retention lane fixture.', $4)`,
+        [o.tenant, manifest, o.profile, byReview],
+      );
+      await db.query(
+        `INSERT INTO public.eve_launch_records
+           (tenant_id, manifest_id, status, activated_by_profile_id, activation_audit_id,
+            activated_at, canary_deadline, close_audit_id, closed_at)
+         VALUES ($1, $2, 'completed', $3, $4, now() - interval '1 hour',
+            now() - interval '50 minutes', $5, now() - interval '40 minutes')`,
+        [o.tenant, manifest, o.profile, byActivation, byClose],
+      );
+      const next = await auditEvent(db, o.tenant, { expiresIn: -3_600 });
+
+      const ids = await listed(
+        "SELECT public.expired_eve_retention_records(2000) AS res",
+      );
+
+      expect(ids).toContain(next);
+      for (const id of [byManifest, byReview, byActivation, byClose])
+        expect({ id, listed: ids.includes(id) }).toEqual({ id, listed: false });
+    });
+
     it("no step of the run writes a lifecycle row without an organization", async () => {
       const event = await auditEvent(db, a.tenant);
       const summary = await runSummary(db, b.profile);
