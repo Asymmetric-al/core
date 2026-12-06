@@ -1,5 +1,11 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -909,6 +915,105 @@ describe("the operator domains panel reads its routes' answers through their sch
       await view.findByText("Resumed the pending first domain verification."),
     ).toBeTruthy();
     expect(view.queryByText("Started first domain verification.")).toBeNull();
+  });
+
+  it("a read that says stored rows were left out does not release a held act, and says it is still not confirmed", async () => {
+    const omitted = domainsRead([domainView()]) as {
+      body: Record<string, unknown>;
+    };
+    serve(
+      [
+        domainsRead([domainView()]),
+        {
+          body: { ...omitted.body, omitted_rows: { domains: 1, attempts: 0 } },
+        },
+        domainsRead([domainView(ATTACHED)]),
+      ],
+      { "/api/operator/domains/attach": "offline" },
+    );
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    await view.findByText(/awaiting manual attachment/i);
+    recordAttachment(view);
+
+    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(view.getByText(ATTACH_UNKNOWN)).toBeTruthy();
+
+    fireEvent.click(view.getByRole("button", { name: /read again/i }));
+
+    expect(
+      await view.findByRole("button", { name: /check proofs/i }),
+    ).toBeTruthy();
+    expect(view.queryByText(ATTACH_UNKNOWN)).toBeNull();
+  });
+
+  function readsHeldAfterTheFirst() {
+    const answers: Array<(body: unknown) => void> = [];
+    h.fetch.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? "GET") !== "GET") {
+        throw new TypeError("Failed to fetch");
+      }
+      if (readsSent() === 1) {
+        return jsonResponse(
+          (domainsRead([domainView()]) as { body: unknown }).body,
+        );
+      }
+      return new Promise((resolve) => {
+        answers.push((body) => resolve(jsonResponse(body)));
+      });
+    });
+    return answers;
+  }
+
+  it("keeps Load domains unavailable while the read that follows an unknown act is outstanding", async () => {
+    const answers = readsHeldAfterTheFirst();
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    await view.findByText(/awaiting manual attachment/i);
+    recordAttachment(view);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await view.findByText(ATTACH_UNKNOWN);
+
+    expect(view.getByRole("button", { name: /load domains/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+
+    await act(async () =>
+      answers[0]!(
+        (domainsRead([domainView(ATTACHED)]) as { body: unknown }).body,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: /load domains/i }),
+      ).toHaveProperty("disabled", false),
+    );
+  });
+
+  it("applies no answer for an organization that is no longer selected", async () => {
+    const otherTenant = "00000000-0000-4000-8000-0000000000b2";
+    const answers = readsHeldAfterTheFirst();
+    const view = render(<OperatorDomainsPanel />);
+    loadOrganization(view);
+    await view.findByText(/awaiting manual attachment/i);
+    recordAttachment(view);
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: otherTenant },
+    });
+    await act(async () =>
+      answers[0]!(
+        (domainsRead([domainView(ATTACHED)]) as { body: unknown }).body,
+      ),
+    );
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+
+    expect(view.queryByText(/status: active/i)).toBeNull();
+    expect(view.queryByRole("button", { name: /check proofs/i })).toBeNull();
   });
 
   it("Load domains for the same organization is a newer read that releases a held act", async () => {

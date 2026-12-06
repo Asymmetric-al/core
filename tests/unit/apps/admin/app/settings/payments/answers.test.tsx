@@ -586,6 +586,35 @@ describe("a payment account write whose outcome is unknown is never offered agai
     expect(screen.getByText("Accounts are unavailable.")).toBeTruthy();
     expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
   });
+
+  it("a remount during a hold releases it by whichever read the screen applied: the mount's own read, applied before the hold's, is enough (section 8, note 4)", async () => {
+    const holdsRead = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503))
+      .mockImplementationOnce(() => holdsRead.promise)
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "98-7654321" }])),
+      );
+    const first = render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+    first.unmount();
+
+    render(<PaymentAccountsPage />);
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(5));
+    await screen.findByText("GiveHope Organization");
+    await act(async () => {
+      holdsRead.answer(json(accounts([{ ...entity, tax_id: null }])));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    expect(
+      unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+    ).toBe(false);
+  });
 });
 
 describe("The payment accounts screen reads each answer through the route's schema (review of pull request 2993, the same class)", () => {

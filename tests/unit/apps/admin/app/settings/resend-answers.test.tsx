@@ -676,6 +676,37 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     expect(screen.getByText(UNKNOWN_DISCONNECT)).toBeTruthy();
     expect(screen.getByText("Still unavailable")).toBeTruthy();
   });
+
+  it("a remount during a hold releases it by whichever read the screen applied: the mount's own read, applied before the hold's, is enough (section 8, note 4)", async () => {
+    const holdsRead = heldRead();
+    serve({
+      [READ]: [
+        async () => answerOf(disconnectedState),
+        async () => answerOf({ error: "Read unavailable" }, 500),
+        () => holdsRead.promise,
+        async () => answerOf(disconnectedState),
+      ],
+      "POST /api/email/connect": [async () => cutOff('{"success":')],
+    });
+    const first = render(<ResendSettingsPage />);
+    await connect();
+    expect(await screen.findByText("Read unavailable")).toBeTruthy();
+    first.unmount();
+
+    render(<ResendSettingsPage />);
+    expect(
+      await screen.findByRole("button", { name: "Connect Resend" }),
+    ).toBeTruthy();
+    await act(async () => {
+      holdsRead.answer(answerOf(disconnectedState));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(screen.queryByText(UNKNOWN_CONNECT)).toBeNull();
+    expect(
+      unavailable(screen.getByRole("button", { name: "Connect Resend" })),
+    ).toBe(false);
+  });
 });
 
 describe("a warning code is looked up by the screen's own keys only (item 14)", () => {

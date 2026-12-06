@@ -1229,6 +1229,84 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(within(open).getByText("Invitation sent")).toBeTruthy();
   });
 
+  describe("an invitation whose outcome is unknown is released only by a read of the organization's invitations, never by the worker's record, which looks the same either way (AL-2674 note 12)", () => {
+    const INVITATIONS = "/api/admin/members/invitations";
+    const pending = {
+      id: "00000000-0000-4000-8000-00000000e0e1",
+      tenant_id: "00000000-0000-4000-8000-00000000a0a1",
+      email: "heron@example.org",
+      role: "missionary",
+      staff_role: null,
+      is_tenant_admin: false,
+      purpose: "member_invite",
+      delivery_mode: "email",
+      status: "issued",
+      expires_at: "2026-12-05T09:00:00+00:00",
+      created_at: "2026-11-28T09:00:00+00:00",
+    };
+
+    async function inviteWithUnknownOutcome(invitations: unknown[]) {
+      const dialog = await issueInvitation();
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === "POST") {
+          posts.push({ path, body: JSON.parse(String(init.body)) });
+          return respond({ status: 502, body: null });
+        }
+        if (path.startsWith(INVITATIONS)) {
+          return respond({ status: 200, body: { invitations } });
+        }
+        return respond({ status: 200, body: { worker: current } });
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Create invitation" }),
+      );
+      return dialog;
+    }
+
+    const invitationReads = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).startsWith(INVITATIONS),
+      ).length;
+
+    it("a pending invitation for that address is shown, and no second Create is offered", async () => {
+      const dialog = await inviteWithUnknownOutcome([pending]);
+
+      expect(
+        await within(dialog).findByText(
+          /an invitation to heron@example\.org is already waiting to be accepted/i,
+        ),
+      ).toBeTruthy();
+      expect(invitationReads()).toBeGreaterThan(0);
+      expect(
+        within(dialog).queryByRole("button", { name: "Create invitation" }),
+      ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
+    });
+
+    it("with no pending invitation for that address, the form is offered again once the invitations are read", async () => {
+      const dialog = await inviteWithUnknownOutcome([
+        { ...pending, email: "other@example.org" },
+      ]);
+
+      await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
+      await waitFor(() =>
+        expect(
+          (
+            within(dialog).getByRole("button", {
+              name: "Create invitation",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+      expect(
+        within(dialog).queryByText(/is already waiting to be accepted/i),
+      ).toBeNull();
+    });
+  });
+
   it("fix round C4: the invitation's e-mail address is a required input (red: not required)", async () => {
     const dialog = await issueInvitation();
     expect(

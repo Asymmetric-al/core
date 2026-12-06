@@ -79,14 +79,14 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   return { reread, detailReads: () => detailReads };
 }
 
-function shell(open: boolean) {
+function shell(open: boolean, donationId = DONATION_ID) {
   return (
     <QueryProvider>
       <ContributionOperationShell
         open={open}
         onClose={vi.fn()}
         operation={OPERATION_DEFINITIONS.refund!}
-        donationId={DONATION_ID}
+        donationId={donationId}
         sourceSurface="contribution_hub"
       />
     </QueryProvider>
@@ -213,6 +213,52 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       expect(view.queryByText("Refund may have been sent")).toBeNull(),
     );
     expect(view.queryByText(READ_FAILED_TOO)).toBeNull();
+  }, 15_000);
+
+  it("a refund whose answer arrives after the shell moved to another gift stays held for its own gift: a read of the other gift does not release it (note 1)", async () => {
+    const OTHER_ID = "00000000-0000-4000-8000-0000000000f2";
+    const action = gate();
+    const heldRead = gate();
+    const reads = { own: 0, other: 0 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/actions")) {
+          await action.opened;
+          return Response.json(
+            { error: "Internal error", requestId: "req-late" },
+            { status: 500 },
+          );
+        }
+        if (url.includes(OTHER_ID)) {
+          reads.other += 1;
+          const other = refundableDetailAnswer();
+          return Response.json({
+            ...other,
+            contribution: { ...other.contribution, id: OTHER_ID },
+          });
+        }
+        reads.own += 1;
+        if (reads.own > 1) await heldRead.opened;
+        return Response.json(refundableDetailAnswer());
+      }),
+    );
+    const view = await submitRefund();
+
+    view.rerender(shell(true, OTHER_ID));
+    await waitFor(() => expect(reads.other).toBe(1));
+    action.open();
+    await waitFor(() => {
+      expect(reads.other).toBeGreaterThan(1);
+      expect(getQueryClient().isFetching()).toBe(0);
+    });
+
+    view.rerender(shell(true, DONATION_ID));
+
+    expect(await view.findByText(UNKNOWN)).toBeTruthy();
+    heldRead.open();
+    await waitFor(() => expect(view.queryByText(UNKNOWN)).toBeNull());
   }, 15_000);
 
   it("reports a refund the route refused because no account is connected, and leaves Retry available", async () => {
