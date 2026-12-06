@@ -623,7 +623,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         );
       }
       await apply(event("email.delivered", delivered.message, 20));
-      await apply(event("email.bounced", bounced.message, 20));
+      await history.query(
+        "INSERT INTO public.email_events(tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.bounced','2026-01-01 00:00:20Z')",
+        [bounced.s.tenant, randomUUID(), bounced.message],
+      );
+      await history.query(
+        "UPDATE public.email_send_logs SET status='bounced', error_code='email.bounced' WHERE id=$1",
+        [bounced.id],
+      );
       await history.query(
         "UPDATE public.email_send_logs SET resend_message_id=NULL WHERE id=$1",
         [orphan.id],

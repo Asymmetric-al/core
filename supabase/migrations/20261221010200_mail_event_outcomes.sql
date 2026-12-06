@@ -73,6 +73,7 @@ DECLARE
   v_evidence RECORD;
   v_receipt_event RECORD;
   v_receipt_failed BOOLEAN := false;
+  v_terminal_receipt_sent BOOLEAN := false;
   v_receipt_reason TEXT;
   v_receipt_changed BOOLEAN := false;
 BEGIN
@@ -81,7 +82,14 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   v_initial_status := v_row.status;
   v_initial_code := v_row.error_code;
-  IF v_type = 'email.failed' THEN
+  IF v_type = 'email.failed' OR (
+    v_row.staged_gift_id IS NOT NULL
+    AND v_type IN ('email.delivered', 'email.opened', 'email.clicked',
+                   'email.bounced', 'email.suppressed', 'email.complained')
+    AND EXISTS (SELECT 1 FROM public.email_events AS e
+                 WHERE e.tenant_id = p_tenant AND e.resend_message_id = v_message
+                   AND e.event_type = 'email.failed')
+  ) THEN
     SELECT e.event_type, e.occurred_at, e.bounce_reason,
            CASE WHEN pg_catalog.jsonb_typeof(e.raw_event #> '{data,failed,reason}') = 'string'
                 THEN e.raw_event #>> '{data,failed,reason}' END AS failure_reason
@@ -110,6 +118,7 @@ BEGIN
          ORDER BY e.occurred_at DESC, (e.event_type <> 'email.failed') DESC, e.id
          LIMIT 1;
         v_receipt_failed := FOUND AND v_receipt_event.event_type = 'email.failed';
+        v_terminal_receipt_sent := NOT v_receipt_failed;
         v_receipt_reason := COALESCE(CASE WHEN v_receipt_event.occurred_at = v_occurred THEN v_reason END,
                                      v_receipt_event.failure_reason);
       END IF;
@@ -192,6 +201,13 @@ BEGIN
        AND (g.receipt_send_log_id = v_row.id OR g.receipt_send_log_id IS NULL)
        AND (g.receipt_status, g.receipt_send_log_id, g.last_error_code)
            IS DISTINCT FROM ('failed', v_row.id, 'email.failed');
+    v_receipt_changed := FOUND;
+  ELSIF v_terminal_receipt_sent THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'sent', last_error_code = NULL, last_error_message = NULL, updated_at = v_now
+     WHERE g.tenant_id = v_row.tenant_id AND g.id = v_row.staged_gift_id
+       AND g.receipt_send_log_id = v_row.id AND g.receipt_status = 'failed'
+       AND g.last_error_code = 'email.failed';
     v_receipt_changed := FOUND;
   END IF;
   RETURN v_receipt_changed OR (v_row.status, v_row.error_code) IS DISTINCT FROM (v_initial_status, v_initial_code);
