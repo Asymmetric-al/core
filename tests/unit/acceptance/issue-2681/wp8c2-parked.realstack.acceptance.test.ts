@@ -326,6 +326,86 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).rows[0].n,
       ).toBe(0);
     }));
+  it("shows the proved collection separately from the request and closes its linked case", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        op = await operation(A, true);
+      const pi = paymentIntent(),
+        e = await evidence(
+          A,
+          op.id,
+          pi,
+          "payment_intent.succeeded",
+          10300,
+          8200,
+        );
+      await db.query(
+        "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,'paid_while_parked',$2,$3,$4,$5)",
+        [A.tenant, e.id, pi, op.gift.donationId, A.entity],
+      );
+      const item = (await read(db, f)).rows[0].r.items.find(
+        (row: { id: string }) => row.id === op.id,
+      );
+      expect(item).toMatchObject({
+        amount: 10300,
+        collectedAmount: 8200,
+        collectedCurrency: "usd",
+        requiresLines: true,
+        evidenceEventId: e.id,
+      });
+      const resolution = await resolve(db, f, op.id, "adopt", {
+        proof: e.id,
+        lines: [{ fund_id: A.fund, amount: 8200 }],
+      });
+      expect(resolution.ok, resolution.message).toBe(true);
+      expect((await read(db, f)).rows[0].r.items).toEqual([]);
+    }));
+  it("adopts an unmatched signed collection into staff review on the original binding", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        pi = paymentIntent();
+      const e = await storeEvent(db, A, {
+        pi,
+        amount: 4300,
+        received: 4300,
+        metadata: {},
+      });
+      const row = await db.query(
+        "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id) values($1,'unmatched_payment',$2,$3) returning id",
+        [A.tenant, e.id, pi],
+      );
+      const id = row.rows[0].id;
+      expect(
+        (
+          await resolve(db, f, id, "adopt", {
+            kind: "event_case",
+            generation: 0,
+            lines: [{ fund_id: B.fund, amount: 4300 }],
+          })
+        ).ok,
+      ).toBe(false);
+      const saved = await resolve(db, f, id, "adopt", {
+        kind: "event_case",
+        generation: 0,
+        lines: [{ fund_id: A.fund, amount: 4300 }],
+      });
+      expect(saved.ok, saved.message).toBe(true);
+      const facts = await db.query(
+        "select s.amount::int cents,s.status,a.is_fee_cover,h.reason from public.staged_gifts s join public.staged_gift_allocations a on a.staged_gift_id=s.id join public.staged_gift_holds h on h.staged_gift_id=s.id where s.tenant_id=$1 and s.donation_id=$2",
+        [A.tenant, saved.rows[0].r.donationId],
+      );
+      expect(facts.rows).toEqual([
+        {
+          cents: 4300,
+          status: "needs_review",
+          is_fee_cover: false,
+          reason: "provider_adoption_review",
+        },
+      ]);
+      expect((await read(db, f)).rows[0].r.items).toEqual([]);
+    }));
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
     let f: Staff, id: string;
