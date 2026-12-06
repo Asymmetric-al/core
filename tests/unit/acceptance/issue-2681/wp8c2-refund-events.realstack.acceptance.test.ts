@@ -407,6 +407,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         (await event(f.A, f.pi, 4000, refunds[0]!.id, "failed")).event,
       );
       expect((await giftOf(db, f.donation))?.status).toBe("needs_review");
+      await drain(
+        (await event(f.A, f.pi, 4000, refunds[0]!.id, "failed")).event,
+      );
       expect(
         await rpc("select public.auto_post_staged_gift($1) r", [f.stage]),
       ).not.toMatchObject({ outcome: "posted" });
