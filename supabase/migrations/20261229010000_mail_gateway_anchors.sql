@@ -1,6 +1,7 @@
 -- Apply before switching callers. The deployed build continues to use the four original
 -- service-only commands. This file sends nothing and rewrites no delivery history.
 -- On a timeout the transaction rolls back. Dispatch Release anew from production.
+-- Receipts and correction notices lock the donation before its gift, correction or snapshot.
 -- Down before cutover: drop the five public worker wrappers and public.mail_link_source_id,
 -- then the five tenant_guard commands. Drop the mail_receipt_fields trigger before its
 -- private trigger function. Remove private.require_mail_source and the routing view.
@@ -178,10 +179,14 @@ BEGIN
         AND (v_meta->>'adjustmentId' IS NULL OR v_meta->>'adjustmentId'=s.adjustment_id::text)
       FOR SHARE OF d,g,n,s;
   ELSIF (v_purpose,v_kind,p_request->>'recipient_kind') = ('correction_notice','operation_audit_event','donor') THEN
+    SELECT d.id INTO v_donation FROM public.contribution_operation_audit_events e
+      JOIN public.donations d ON (d.tenant_id,d.id)=(e.tenant_id,e.donation_id)
+      WHERE e.tenant_id=p_tenant_id AND e.id=p_id FOR SHARE OF d;
+    IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
     PERFORM 1 FROM public.contribution_operation_audit_events e
       JOIN public.donations d ON (d.tenant_id,d.id)=(e.tenant_id,e.donation_id)
       JOIN public.donors n ON (n.tenant_id,n.id)=(d.tenant_id,d.donor_id)
-      WHERE e.id=p_id AND e.tenant_id=p_tenant_id AND n.id=v_recipient
+      WHERE e.id=p_id AND e.tenant_id=p_tenant_id AND d.id=v_donation AND n.id=v_recipient
         AND (e.donor_id IS NULL OR e.donor_id=n.id)
         AND (e.staged_gift_id IS NULL OR EXISTS (SELECT 1 FROM public.staged_gifts g
           WHERE (g.tenant_id,g.donation_id,g.id)=(e.tenant_id,e.donation_id,e.staged_gift_id) FOR SHARE))
