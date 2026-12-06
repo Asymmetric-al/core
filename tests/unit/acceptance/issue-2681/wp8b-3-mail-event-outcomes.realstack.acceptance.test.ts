@@ -820,11 +820,20 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
             [failed.s.gift],
           )
         ).rows[0].updated_at;
+      const releaseCounts = async () =>
+        (
+          await history.query(
+            "SELECT corrected::int, left_events::int FROM private.mail_failure_history_result",
+          )
+        ).rows;
+      const expectedCounts = [{ corrected: 2, left_events: beforeLeft + 1 }];
+      expect(await releaseCounts()).toEqual(expectedCounts);
       const originalTime = await changedAt();
       expect(rerun()).toContain(
         `mail failure history: corrected 0, left ${beforeLeft + 1}`,
       );
       expect(await changedAt()).toBe(originalTime);
+      expect(await releaseCounts()).toEqual(expectedCounts);
       expect(
         (await deployedStore()) === beforeReplay,
         "the migration case preserves the active inbound store",
