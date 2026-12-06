@@ -378,6 +378,7 @@ DECLARE
   v_terms TEXT;
   v_want JSONB;
   v_check RECORD;
+  v_decision_expires_at TIMESTAMPTZ;
   v_prior UUID;
   v_result JSONB;
   v_stale UUID;
@@ -427,14 +428,6 @@ BEGIN
     RAISE EXCEPTION 'donor_assignment_required'
       USING ERRCODE = '42501',
             DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization.';
-  END IF;
-
-  v_address := private.login_confirmed_email(v_user);
-  IF v_address IS NOT NULL THEN
-    PERFORM pg_catalog.pg_advisory_xact_lock(
-      pg_catalog.hashtext('donor_email_writer'),
-      pg_catalog.hashtext(p_tenant_id::TEXT || ':' || v_address)
-    );
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
@@ -650,23 +643,30 @@ BEGIN
         USING ERRCODE = '22023',
               DETAIL = 'The decision does not answer this key''s check; check again.';
     END IF;
+    v_decision_expires_at := v_check.expires_at;
     IF p_repeat_check = 'confirmed_repeat' THEN
       v_prior := v_check.prior_donation_id;
     END IF;
+  END IF;
+
+  v_address := private.login_confirmed_email(v_user);
+  IF v_address IS NOT NULL THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('donor_email_writer'),
+      pg_catalog.hashtext(p_tenant_id::TEXT || ':' || v_address)
+    );
+  END IF;
+
+  IF v_decision_expires_at <= pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION 'repeat_check_expired'
+      USING ERRCODE = '22023',
+            DETAIL = 'The check of this key has expired; check again.';
   END IF;
 
   IF private.own_giving_record(p_tenant_id, v_user, p_actor) IS NOT TRUE THEN
     RAISE EXCEPTION 'donor_assignment_required'
       USING ERRCODE = '42501',
             DETAIL = 'A signed-in gift needs a live donor assignment in the designation''s organization and a giving record of the login''s own there.';
-  END IF;
-
-  IF p_repeat_check <> 'clear' THEN
-    IF (pg_catalog.clock_timestamp() < v_check.expires_at) IS NOT TRUE THEN
-      RAISE EXCEPTION 'repeat_check_expired'
-        USING ERRCODE = '22023',
-              DETAIL = 'The check of this key has expired; check again.';
-    END IF;
   END IF;
 
   v_result := tenant_guard.begin_line_gift(
@@ -696,6 +696,31 @@ BEGIN
   RETURN v_result;
 END;
 $function$;
+
+-- Retain the installed function and its marks, including held-payment changes.
+DO $gift_lock$
+DECLARE
+  v_routine CONSTANT regprocedure := 'tenant_guard.signed_in_gift(uuid,jsonb,text,jsonb)';
+  v_from CONSTANT text := $from$  IF p_step = 'begin' THEN
+    v_address := private.login_confirmed_email(v_user);$from$;
+  v_to CONSTANT text := $to$  IF p_step = 'begin' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(
+        'begin_line_gift:' || p_tenant_id::TEXT || ':' ||
+        pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_key, 'UTF8')), 'hex'), 0)
+    );
+    v_address := private.login_confirmed_email(v_user);$to$;
+  v_definition text;
+BEGIN
+  SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = v_routine AND p.proowner = 'tenant_guard'::regrole AND p.prosecdef;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(v_definition, v_from), 1) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'Expected exactly one signed-in begin lock site in %', v_routine;
+  END IF;
+  EXECUTE pg_catalog.replace(v_definition, v_from, v_to);
+END;
+$gift_lock$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1393,6 +1418,30 @@ COMMIT;
 --   RETURN v_result;
 -- END;
 -- $function$;
+--
+-- DO $gift_lock$
+-- DECLARE
+--   v_routine CONSTANT regprocedure := 'tenant_guard.signed_in_gift(uuid,jsonb,text,jsonb)';
+--   v_from CONSTANT text := $from$  IF p_step = 'begin' THEN
+--     PERFORM pg_catalog.pg_advisory_xact_lock(
+--       pg_catalog.hashtextextended(
+--         'begin_line_gift:' || p_tenant_id::TEXT || ':' ||
+--         pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_key, 'UTF8')), 'hex'), 0)
+--     );
+--     v_address := private.login_confirmed_email(v_user);$from$;
+--   v_to CONSTANT text := $to$  IF p_step = 'begin' THEN
+--     v_address := private.login_confirmed_email(v_user);$to$;
+--   v_definition text;
+-- BEGIN
+--   SELECT pg_catalog.pg_get_functiondef(p.oid) INTO STRICT v_definition
+--     FROM pg_catalog.pg_proc AS p
+--    WHERE p.oid = v_routine AND p.proowner = 'tenant_guard'::regrole AND p.prosecdef;
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(v_definition, v_from), 1) IS DISTINCT FROM 2 THEN
+--     RAISE EXCEPTION 'Expected exactly one signed-in begin lock site in %', v_routine;
+--   END IF;
+--   EXECUTE pg_catalog.replace(v_definition, v_from, v_to);
+-- END;
+-- $gift_lock$;
 --
 -- RESET ROLE;
 -- REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

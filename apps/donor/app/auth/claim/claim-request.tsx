@@ -47,14 +47,16 @@ export function ClaimRequest() {
           Email me a link
         </Button>
       </div>
-      {asked !== "idle" ? (
-        <Alert
-          role="status"
-          variant={asked === "refused" ? "destructive" : "default"}
-        >
-          <AlertDescription>{ANSWERS[asked]}</AlertDescription>
-        </Alert>
-      ) : null}
+      <div role="status" aria-atomic="true" className="empty:sr-only">
+        {asked !== "idle" ? (
+          <Alert
+            role="presentation"
+            variant={asked === "refused" ? "destructive" : "default"}
+          >
+            <AlertDescription>{ANSWERS[asked]}</AlertDescription>
+          </Alert>
+        ) : null}
+      </div>
     </div>
   );
 }

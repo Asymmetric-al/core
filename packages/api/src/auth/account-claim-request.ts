@@ -100,7 +100,7 @@ async function openAndSend(
     selector,
     verifierDigest: verifierDigest(selector, verifier),
   };
-  const issued = await issueAccountClaimLink({
+  const issuance = {
     site: asked.siteId,
     userId: asked.userId,
     selector,
@@ -113,10 +113,11 @@ async function openAndSend(
       selector,
     }),
     tokenSha256: createHash("sha256").update(token, "utf8").digest(),
-  });
-  if (!issued) return "not-issued";
+  };
   let providerCalled = false;
   try {
+    const issued = await issueAccountClaimLink(issuance);
+    if (!issued) return "not-issued";
     const url = `${linkOrigin(issued.host)}${asked.basePath}/auth/link/${selector}#v1.${verifier}`;
     if (!(await holdForSend())) {
       await endUnsentLink(issuedLink, KIND);

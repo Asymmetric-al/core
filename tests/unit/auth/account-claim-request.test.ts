@@ -380,6 +380,15 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(h.end).not.toHaveBeenCalled();
   });
 
+  it("ends a certainly-unsent link if the issuer fails after receiving its selector", async () => {
+    h.issue.mockRejectedValueOnce(new Error("issue response lost"));
+    await ask();
+    await settle();
+    const issued = h.issue.mock.calls[0]![0];
+    expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     "ends the issued link on a mail exception only before provider submission (attempted: %s)",
     async (attempted) => {

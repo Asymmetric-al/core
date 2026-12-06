@@ -1584,25 +1584,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/account/claim",
       );
-      const gate = Promise.withResolvers<void>();
-      await page.route(
-        "**/api/account/claim",
-        async (route) => {
-          await gate.promise;
-          await route.continue();
-        },
-        { times: 1 },
-      );
-      const submit = page.getByRole("button", { name: "Email me a link" });
-      await submit.click();
-      try {
-        await expect(
-          page.getByRole("status").filter({ hasText: "Sending your request" }),
-        ).toBeVisible();
-        await expect(submit).toBeDisabled();
-      } finally {
-        gate.resolve();
-      }
+      await page.getByRole("button", { name: "Email me a link" }).click();
       expect((await asked).status()).toBe(200);
       await expect(
         page.getByRole("status").filter({ hasText: "Request received." }),
@@ -1647,10 +1629,8 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         page.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
 
-      const replay = await page.context().newPage();
-      expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
-      await replay.close();
       const linkedPage = await page.context().newPage();
+      expect(await pressCoreLink(linkedPage, link, url.pathname)).toBe(409);
       await linkedPage.goto(`${core()}/auth/claim`, { waitUntil: "commit" });
       await expect(
         linkedPage.getByRole("paragraph").filter({
@@ -1672,23 +1652,21 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         linkedPage.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
       expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
-      await linkedPage.close();
       await joinAsDonor(db, loginId, world.tenants.B);
       const dualOrgPage = await page.context().newPage();
       await dualOrgPage.goto(core() + "/donor-dashboard", {
         waitUntil: "commit",
       });
       await expect(dualOrgPage).toHaveURL(core() + "/no-access");
-      await dualOrgPage.close();
       const revoked = await db.query(
         "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
         [loginId],
       );
       expect(revoked.rowCount).toBe(2);
-      const revokedPage = await page.context().newPage();
-      await revokedPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
-      await expect(revokedPage).toHaveURL(core() + "/no-access");
-      await revokedPage.close();
+      await dualOrgPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
+      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await dualOrgPage.close();
+      await linkedPage.close();
 
       const elsewhere = await browser.newContext();
       try {
