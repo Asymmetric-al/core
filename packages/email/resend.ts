@@ -10,6 +10,7 @@ export { calculateResendRetryDelayMs } from "./resend/errors";
 export {
   getReceivedEmail,
   listReceivedEmailAttachments,
+  listReceivedEmails,
 } from "./resend/inbound";
 export { sendEmail, sendTestEmail, testEmailContent } from "./resend/send";
 export {

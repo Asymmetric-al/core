@@ -1,8 +1,19 @@
 "use client";
 
+import {
+  eveRetentionAnswerSchema,
+  eveRetentionClearAnswerSchema,
+  eveRetentionExpiryAnswerSchema,
+  eveRetentionIncompleteRunAnswerSchema,
+  incompleteRunMessage,
+} from "@asym/api/eve/retention/answer";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -17,37 +28,65 @@ import { ArchiveRestore, Clock3, DatabaseZap, ShieldCheck } from "lucide-react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
-import type { EveRetentionAdminView } from "@asym/api/eve/retention/types";
+import {
+  isIncompleteWrite,
+  readRoute,
+  unreadAnswer,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
-interface RetentionResponse extends EveRetentionAdminView {
-  requestId: string;
-}
+const UNFINISHED_RUN = "Retention run did not finish";
 
 const QUERY_KEY = ["admin", "eve", "retention"] as const;
+const RETENTION_ROUTE = "/api/admin/eve/retention";
 
-async function loadRetention(): Promise<RetentionResponse> {
-  const response = await ownApiFetch("/api/admin/eve/retention", {
-    credentials: "same-origin",
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error("Could not load Eve retention state.");
-  return (await response.json()) as RetentionResponse;
+function loadRetention() {
+  return readRoute(
+    () =>
+      ownApiFetch(RETENTION_ROUTE, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveRetentionAnswerSchema,
+    {
+      refused: "Could not load Eve retention state.",
+      unread: unreadAnswer("Eve retention"),
+    },
+  );
 }
 
-async function mutateRetention(body: Record<string, unknown>) {
-  const response = await ownApiFetch("/api/admin/eve/retention", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { accept: "application/json", "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    const error = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(error?.error ?? "Could not apply the retention action.");
+type RetentionAct =
+  | { action: "run_expiry"; limit: number }
+  | { action: "clear_hold"; holdId: string; reason: string };
+
+function sayIncompleteRun(payload: unknown) {
+  const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
+  if (!run.success) return null;
+  return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
+}
+
+async function mutateRetention(act: RetentionAct) {
+  const send = () =>
+    ownApiFetch(RETENTION_ROUTE, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(act),
+    });
+  const words = { refused: "Could not apply the retention action." };
+  if (act.action === "clear_hold") {
+    await writeRoute(send, eveRetentionClearAnswerSchema, words);
+    return;
   }
-  return response.json();
+  await writeRoute(send, eveRetentionExpiryAnswerSchema, {
+    ...words,
+    incomplete: sayIncompleteRun,
+  });
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -64,12 +103,16 @@ export function EveRetentionPanel() {
     staleTime: 15_000,
     retry: false,
   });
+  const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const mutation = useMutation({
     mutationFn: mutateRetention,
     async onSuccess() {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
+    onError: (error) => reread.afterWriteError(error),
   });
+  const actsUnavailable = mutation.isPending || reread.unavailable;
+  const settled = reread.settledError(mutation.error);
 
   return (
     <Card id="eve-retention">
@@ -92,9 +135,24 @@ export function EveRetentionPanel() {
             <AlertDescription>{query.error.message}</AlertDescription>
           </Alert>
         ) : null}
-        {mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title={
+            reread.write?.incomplete
+              ? UNFINISHED_RUN
+              : "Retention action not confirmed"
+          }
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {settled ? (
           <Alert variant="destructive">
-            <AlertDescription>{mutation.error.message}</AlertDescription>
+            <AlertTitle>
+              {isIncompleteWrite(settled)
+                ? UNFINISHED_RUN
+                : "Retention action not applied"}
+            </AlertTitle>
+            <AlertDescription>{settled.message}</AlertDescription>
           </Alert>
         ) : null}
 
@@ -144,7 +202,7 @@ export function EveRetentionPanel() {
                 mutation.isPending &&
                 mutation.variables?.action === "run_expiry"
               }
-              disabled={mutation.isPending}
+              disabled={actsUnavailable}
               onClick={() =>
                 mutation.mutate({ action: "run_expiry", limit: 100 })
               }
@@ -226,7 +284,7 @@ export function EveRetentionPanel() {
                         mutation.variables?.action === "clear_hold" &&
                         mutation.variables.holdId === hold.id
                       }
-                      disabled={mutation.isPending}
+                      disabled={actsUnavailable}
                       onClick={() =>
                         mutation.mutate({
                           action: "clear_hold",

@@ -307,9 +307,7 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
       window.dispatchEvent(new Event("focus"));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(fixture.refetchInBackground).toHaveBeenCalledWith(
-      (await import("@asym/database/own-api")).backgroundApiFetch,
-    );
+    expect(fixture.refetchInBackground).toHaveBeenCalledWith();
     fixture.error = null;
     fixture.rows = [partner];
     fixture.updatedAt = Date.now();

@@ -1,4 +1,4 @@
-import { resolveDonorPath } from "./route-policy";
+import { NEXT_ROOT_TRANSPORT_PATH, resolveDonorPath } from "./route-policy";
 
 const DASHBOARD_ASSET_PARTS =
   "(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$";
@@ -32,6 +32,14 @@ function isPlainSegment(segment: string): boolean {
   );
 }
 
+export function resolvePublicSitePath(pathname: string) {
+  return resolveDonorPath(
+    pathname === NEXT_ROOT_TRANSPORT_PATH || pathname === "/index/"
+      ? "/"
+      : pathname,
+  );
+}
+
 export function publicPagePath(
   segments: readonly string[] | undefined,
 ): string | null {
@@ -39,6 +47,6 @@ export function publicPagePath(
   if (!parts.every(isPlainSegment)) return null;
   const path = `/${parts.join("/")}`;
   if (isProxySkippedPath(path)) return null;
-  const page = resolveDonorPath(path)?.pathname;
+  const page = resolvePublicSitePath(path)?.pathname;
   return page && !isProxySkippedPath(page) ? page : null;
 }

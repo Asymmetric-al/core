@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2681 Eve human commands A: the retention hold and artifact commands read a category's retention through this postgres-owned definer, not the global table."
+  ],
+  "entries": ["private.eve_retention_category(text) EXECUTE"]
+}

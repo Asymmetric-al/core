@@ -155,14 +155,20 @@ below record the set as #2256 froze it, not current authorization:
     account link and that link's Party, only when that row's login is the
     membership's and the login holds no other worker row there. It reads no
     profile's tenant; its callers are the service role's workspace entries.
-  - `assert_eve_retention_actor`: a live flagged staff row for `admin`
-    since R1; since WP2c the `super_admin` actor is a platform operator
-    (the operator list) with a live row in the tenant.
+  - `assert_eve_retention_actor`: dropped by the Eve human commands, A
+    (AL-2681, `20261224010000`), with the four retention functions that
+    called it. Their human commands open with
+    `tenant_guard.begin_human_command` and `eve.manage`, read the caller's
+    selected assignment and no profile's tenant.
   - `assert_eve_admin_memory_owner`: a live row in the tenant since R1.
   - `validate_eve_notification_recipient`: since WP2c, a live
     administrator of the tenant (a staff row with the flag) whose profile
     has an email, in the release that opens the recipient PATCH to
     platform operators.
+  - `eve_notification_recipient_eligible`: added by the Eve human
+    commands, B (AL-2681, `20261224020000`), the same condition for the
+    recipient command, read before it writes; it names profiles beside the
+    membership's `tenant_id` and reads no profile's tenant.
   - `assert_eve_launch_profile`: a live row of the role's kind since R1;
     since WP2c the `super_admin` actor is a platform operator (the operator
     list) with a live row in the tenant.
@@ -187,8 +193,12 @@ below record the set as #2256 froze it, not current authorization:
     replace it (`tenant_guard.change_membership_role`,
     `tenant_guard.revoke_membership`) write the membership and read no
     profile.
-  - `set_eve_retention_hold`
-  - `expire_eve_retention_records`
+  - `set_eve_retention_hold`: left the set with the retention lane
+    (AL-2681, `20261223010000`): a run-summary hold finds the summary
+    through the summary's own organization and reads no profile.
+  - `derive_eve_run_summary_tenant` (DEFINER, in `private`): the trigger
+    that gives a run summary its initiator's organization since the
+    retention lane (AL-2681), which dropped `expire_eve_retention_records`.
   - `handle_new_user`: the writer. Since AL-2675 it gives the new login a
     donor membership (WP2 "Interim rules"), and since council round 1 on WP2a
     (F3) it writes that membership's tenant to the profile's tenant column

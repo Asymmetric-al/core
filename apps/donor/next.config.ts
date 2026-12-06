@@ -199,26 +199,9 @@ const nextConfig: NextConfig & {
         source: "/home",
         destination: "/",
         permanent: true,
+        missing: [{ type: "header" as const, key: "service-worker" }],
       },
-      {
-        source: "/missionaries",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/donate",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/give",
-        destination: "/workers",
-        permanent: true,
-      },
-    ].map((rule) => ({
-      ...rule,
-      missing: [{ type: "header" as const, key: "service-worker" }],
-    }));
+    ];
   },
   ...(underPathsRewrites
     ? {
