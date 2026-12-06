@@ -663,6 +663,33 @@ describe.skipIf(!ADMIN_URL)(
           }
         }));
 
+      it("a confirmed login whose own address is on a donor whose Party is a worker record another login owns is refused at every step, and nothing is written", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          const shared = uniqueEmail("shared");
+          const owner = await person(db, w.A, {
+            confirmed: true,
+            worker: true,
+            donor: true,
+            donorEmail: shared,
+          });
+          const g = await giver(db, [w.A], [], { email: shared });
+          expect(g.user).not.toBe(owner.user);
+          const before = await writes(db, [w.A.tenant]);
+          for (const name of STEPS)
+            expect(
+              said(
+                await step(db, { fund: w.A.fund }, name, {
+                  giver: g,
+                  lines: lines(w.A.fund),
+                  targets: [{ fund: w.A.fund }],
+                }),
+              ),
+              name,
+            ).toBe("42501 donor_assignment_required");
+          expect(await writes(db, [w.A.tenant])).toEqual(before);
+        }));
+
       it("the login's own record is chosen in each of its three ways (link, worker row, donor row), unconfirmed and with another donor's address typed", () =>
         inTx(db, async () => {
           const w = await world(db);
