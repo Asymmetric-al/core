@@ -64,6 +64,31 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,125,'jpy','completed','2024-02-01'::date FROM generate_series(1,999) RETURNING id",
         [A.tenant, owner.donor],
       );
+      const worker = (
+        await db.query(
+          `WITH party AS (
+             INSERT INTO public.parties(tenant_id,display_name,public_alias,do_not_publish)
+             VALUES($1,'Private worker name','Withdrawn alias',true) RETURNING id)
+           INSERT INTO public.missionaries(tenant_id,legal_entity_id,party_id)
+           SELECT $1,$2,id FROM party RETURNING id`,
+          [A.tenant, A.entity],
+        )
+      ).rows[0].id;
+      const workerFund = (
+        await db.query(
+          "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Staff-only worker fund',$3,'direct_link_only') RETURNING id",
+          [A.tenant, A.entity, worker],
+        )
+      ).rows[0].id;
+      const legacyWorkerGift = legacy.rows[0].id;
+      expect(
+        (
+          await db.query(
+            "UPDATE public.donations SET fund_id=$1 WHERE id=$2 RETURNING id",
+            [workerFund, legacyWorkerGift],
+          )
+        ).rowCount,
+      ).toBe(1);
       const posted = randomUUID();
       await db.query(
         "INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,receipt_eligibility,posted_by_mode) VALUES($1,$2,$1::uuid::text,'manual',$3,$4,1000,'usd','2024-12-31','eligible','human')",
@@ -71,7 +96,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       );
       await db.query(
         "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,1000)",
-        [A.tenant, posted, A.entity, A.fund],
+        [A.tenant, posted, A.entity, workerFund],
       );
       const imported = randomUUID();
       await db.query(
@@ -139,6 +164,29 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         currency: "USD",
         source: "previous_system",
       });
+      for (const id of [legacyWorkerGift, posted]) {
+        expect(gifts.find((gift) => gift.id === id)?.designation).toBe(
+          "Project",
+        );
+      }
+      expect(JSON.stringify(gifts)).not.toMatch(
+        /Private worker name|Withdrawn alias|Staff-only worker fund/,
+      );
+      expect(
+        (
+          await db.query(
+            "UPDATE public.parties SET do_not_publish=false WHERE id=(SELECT party_id FROM public.missionaries WHERE id=$1) RETURNING id",
+            [worker],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const publishable = await asCaller(db, owner, sql, [2024]);
+      const namedGifts = publishable.rows.flatMap((r) => r.gifts);
+      for (const id of [legacyWorkerGift, posted]) {
+        expect(namedGifts.find((gift) => gift.id === id)?.designation).toBe(
+          "Withdrawn alias",
+        );
+      }
       for (const other of [peer, outsider]) {
         const own = await asCaller(db, other, sql, [2024]);
         expect(own.rows.flatMap((r) => r.gifts)).toEqual([
