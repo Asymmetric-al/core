@@ -15,6 +15,7 @@ import {
   report,
   giftIntake,
   giftOf,
+  existingDonor,
   pay,
   role,
   seedTwoTenants,
@@ -217,7 +218,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     return result.rows[0].r;
   }
   async function signed(
-    f: Awaited<ReturnType<typeof fixture>>,
+    f: Pick<Awaited<ReturnType<typeof fixture>>, "A" | "pi" | "intake">,
     kind: "refund" | "dispute",
     id: string,
     status: string,
@@ -265,6 +266,172 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     );
     return { ...result, eventId: e.id };
   }
+  it.each(["succeeded", "failed"] as const)(
+    "settles a parked refund from signed %s evidence and closes its repair case",
+    (status) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        await enable(f.A.tenant);
+        await setPolicy(f.admin, "one_approver");
+        const operation = (await refund(f.admin, f.gift, 7000)).rows[0].r.id;
+        const sent = await claim(db, operation, 900);
+        await report(db, operation, Number(sent.attempt), {
+          result: "unknown",
+          retry_delay_seconds: 30,
+        });
+        await makeDue(db, operation);
+        await windowEndsIn(db, operation, -1);
+        expect(await claim(db, operation, 900)).toMatchObject({
+          outcome: "parked",
+        });
+        const repair = await db.query(
+          "select id from public.payment_repair_cases where tenant_id=$1 and operation_id=$2 and resolved_at is null",
+          [f.A.tenant, operation],
+        );
+        expect(repair.rowCount).toBe(1);
+        const reference = "re_" + randomUUID().replaceAll("-", "");
+        const e = await signed(f, "refund", reference, status, 7000, operation);
+        const outbox = await db.query(
+          "select status,parked_at,park_reason,provider_object_id from public.donation_saga_outbox where tenant_id=$1 and id=$2",
+          [f.A.tenant, operation],
+        );
+        expect(outbox.rows).toEqual([
+          {
+            status: "linked",
+            parked_at: null,
+            park_reason: null,
+            provider_object_id: reference,
+          },
+        ]);
+        const confirmed = status === "succeeded",
+          net = confirmed ? 3000 : 10000;
+        expect(
+          (
+            await db.query(
+              "select state from private.posted_refund_reservations where tenant_id=$1 and operation_id=$2",
+              [f.A.tenant, operation],
+            )
+          ).rows,
+        ).toEqual([{ state: confirmed ? "confirmed" : "released" }]);
+        expect(
+          (
+            await db.query(
+              "select state from private.gift_refunds where tenant_id=$1 and donation_id=$2 and refund_id=$3",
+              [f.A.tenant, f.intake.donationId, reference],
+            )
+          ).rows,
+        ).toEqual([{ state: confirmed ? "confirmed" : "failed" }]);
+        expect(
+          (
+            await db.query(
+              "select sum(effective_amount_cents)::int net from private.posted_gift_current_lines where tenant_id=$1 and posted_gift_id=$2",
+              [f.A.tenant, f.gift],
+            )
+          ).rows,
+        ).toEqual([{ net }]);
+        expect(
+          (
+            await db.query(
+              "select total_amount_cents::int net from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2 order by facts_version desc limit 1",
+              [f.A.tenant, f.gift],
+            )
+          ).rows,
+        ).toEqual([{ net }]);
+        expect(
+          (
+            await db.query(
+              "select resolution,resolved_at is not null as closed,resolved_by,resolved_assignment_id,resolution_details from public.payment_repair_cases where id=$1",
+              [repair.rows[0].id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            resolution: "provider_linked",
+            closed: true,
+            resolved_by: null,
+            resolved_assignment_id: null,
+            resolution_details: { event_id: e.eventId, refund_id: reference },
+          },
+        ]);
+        await signed(f, "refund", reference, status, 7000, operation);
+        expect((await refund(f.other, f.gift, net)).ok).toBe(true);
+      }),
+  );
+  it.each(["broken", 1.5, "12", 1e15])(
+    "rejects malformed named refund amount %s with the proposal error",
+    (value) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        const result = await asCaller(
+          db,
+          f.admin,
+          "select public.request_contribution_change($1,'refund',$2,$3,true,$4,false) r",
+          [
+            f.gift,
+            { amountCents: value, lines: { [f.ids[0]]: 100 } },
+            "Review refund",
+            randomUUID(),
+          ],
+        );
+        expect(result.code).toBe("22023");
+      }),
+  );
+  it("schedules an unposted gift only once signed refund evidence matches a finalized local-update failure", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        admin = await staff(db, A, "admin");
+      await db.query(
+        "update public.legal_entities set tax_id='99-0011223' where id=$1",
+        [A.entity],
+      );
+      const email = randomUUID() + "@example.test";
+      await existingDonor(db, A, { name: "Refund donor", email });
+      const intake = await giftIntake(db, A, {
+        lines: [{ amount: 10000 }],
+        contact: { email, first: "Refund", last: "Donor" },
+      });
+      const { pi } = await pay(db, intake);
+      const stage = (await giftOf(db, intake.donationId))!.id;
+      const key = randomUUID(),
+        ref = "re_" + randomUUID().replaceAll("-", "");
+      await machine(
+        "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,2500,$3) a",
+        [A.tenant, intake.donationId, key],
+      );
+      expect(
+        await machine(
+          "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+          [key, { status: "local_update_failed", referenceId: ref }, ref],
+        ),
+      ).toMatchObject({ applied: true });
+      const setAuto = async (enabled: boolean) => {
+        expect(
+          (
+            await asCaller(
+              db,
+              admin,
+              "select public.set_auto_posting_enabled($1,$2,'Review signed refunds') r",
+              [A.tenant, enabled],
+            )
+          ).ok,
+        ).toBe(true);
+      };
+      const due = () =>
+        machine(
+          "select exists(select from public.money_due_work(1000) where kind='auto_post' and id=$1) r",
+          [stage],
+        );
+      await setAuto(true);
+      expect(await due()).toBe(false);
+      await setAuto(false);
+      await signed({ A, pi, intake }, "refund", ref, "succeeded", 2500);
+      await setAuto(true);
+      expect(await due()).toBe(true);
+      expect(
+        await machine("select public.auto_post_staged_gift($1) r", [stage]),
+      ).toMatchObject({ outcome: "posted" });
+      expect(await due()).toBe(false);
+    }));
   it("lists a due staff refund for the deployed worker under its existing role", () =>
     inTx(db, async () => {
       const f = await fixture();

@@ -314,6 +314,105 @@ describe("CorrectionApprovalPanel", () => {
     expect(posted[1]).toEqual(posted[0]);
     expect(posted[0]).toMatchObject({ execute: true, revision: 0 });
   });
+  const postedGiftId = "10000000-0000-4000-8000-000000000021";
+  const postedView = {
+    giftId: postedGiftId,
+    currency: "usd",
+    imported: false,
+    funds: [],
+    lines: [],
+    revision: 1,
+    canRequest: false,
+    canRefund: true,
+    requests: [],
+  };
+  const renderPosted = (intakeId = postedGiftId) =>
+    render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId={intakeId}
+          correctionRequests={[]}
+          receiptDelivery={null}
+        />
+      </QueryProvider>,
+    );
+  it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ ...postedView, directActions: ["refund"] }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ id: postedGiftId, status: "queued" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          ...postedView,
+          canRefund: false,
+          directActions: ["amount_correction"],
+          revision: 2,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const v = renderPosted();
+    fireEvent.change(await v.findByLabelText("Amount in cents"), {
+      target: { value: "250" },
+    });
+    fireEvent.change(v.getByLabelText("Request reason"), {
+      target: { value: "Reviewed refund" },
+    });
+    fireEvent.click(v.getByRole("checkbox", { name: "Confirm this request" }));
+    fireEvent.click(await v.findByRole("button", { name: "Queue refund" }));
+    expect(
+      await v.findByRole("button", { name: "Apply correction" }),
+    ).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
+      action: "refund",
+      execute: true,
+    });
+  });
+  it("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
+    const view = { ...postedView, directActions: ["amount_correction"] };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(view))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "The reviewed gift revision changed." },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ ...view, revision: 2 }))
+      .mockResolvedValueOnce(
+        Response.json({ id: postedGiftId, status: "applied" }),
+      )
+      .mockResolvedValueOnce(Response.json({ ...view, revision: 3 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const v = renderPosted("10000000-0000-4000-8000-000000000022");
+    fireEvent.change(await v.findByLabelText("Amount in cents"), {
+      target: { value: "1250" },
+    });
+    fireEvent.change(v.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    const confirm = v.getByRole("checkbox", { name: "Confirm this request" });
+    fireEvent.click(confirm);
+    const submit = v.getByRole("button", { name: "Apply correction" });
+    fireEvent.click(submit);
+    expect((await v.findByRole("alert")).textContent).toContain(
+      "The reviewed gift revision changed.",
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(submit).toHaveProperty("disabled", true);
+    fireEvent.click(confirm);
+    fireEvent.click(submit);
+    await v.findByText("Correction applied.");
+    expect(
+      fetchMock.mock.calls
+        .filter((c) => c[1]?.method === "POST")
+        .map((c) => JSON.parse(c[1].body).revision),
+    ).toEqual([1, 2]);
+  });
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [
