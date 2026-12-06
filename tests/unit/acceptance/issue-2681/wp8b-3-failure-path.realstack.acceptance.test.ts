@@ -209,18 +209,22 @@ describe.skipIf(!ADMIN_URL)(
       const wait = async () =>
         (
           await db.query(
-            "SELECT waitstart::text FROM pg_locks WHERE pid = $1 AND NOT granted",
+            "SELECT (extract(epoch FROM waitstart)*1000)::float8 AS waitstart FROM pg_locks WHERE pid = $1 AND NOT granted",
             [pid],
           )
         ).rows[0]?.waitstart;
-      let first: string | undefined;
+      let first: number | undefined;
       await vi.waitFor(async () => {
         first = await wait();
         expect(first).toBeTruthy();
       });
       await db.query("SELECT pg_cancel_backend($1)", [pid]);
-      await vi.waitFor(async () => expect(await wait()).not.toBe(first));
-      return { run };
+      let recoveredAt = 0;
+      await vi.waitFor(async () => {
+        recoveredAt = await wait();
+        expect(recoveredAt).toBeGreaterThan(first!);
+      });
+      return { run, pid, recoveredAt };
     }
 
     async function pausedRun(w: pg.Client, giftId: string) {
@@ -625,15 +629,40 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_id FROM public.contribution_approval_policies WHERE tenant_id = $1 FOR UPDATE",
             [fx.A.tenant],
           );
-          const { run } = await cancelBlockedPost(w, id);
+          const { run, pid, recoveredAt } = await cancelBlockedPost(w, id);
+          const end = run.then((answer) => ({
+            answer,
+            finishedAt: Date.now(),
+          }));
           const perLockDelayMs = Math.floor(budget * 0.65);
           await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
           await s.query("COMMIT");
-          await db.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
-          await db.query("COMMIT");
-          expect(await finish(w, run)).toEqual(
-            expect.stringMatching(/^55P03 /),
-          );
+          try {
+            await vi.waitFor(
+              async () => {
+                expect(
+                  (
+                    await db.query(
+                      "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting",
+                      [pid],
+                    )
+                  ).rows[0].waiting,
+                ).toBe(true);
+              },
+              { interval: 10 },
+            );
+            const { answer, finishedAt } = await end;
+            expect(answer.ok).toBe(false);
+            expect(await finish(w, run)).toEqual(
+              expect.stringMatching(/^55P03 /),
+            );
+            expect(finishedAt - recoveredAt).toBeGreaterThanOrEqual(
+              budget - 100,
+            );
+            expect(finishedAt - recoveredAt).toBeLessThan(budget + 400);
+          } finally {
+            await db.query("COMMIT");
+          }
           expect(await giftOf(db, donation)).toEqual(before);
           expect(await failuresOf(id)).toEqual([]);
           expect(await holdsOf(db, id)).toEqual([]);
