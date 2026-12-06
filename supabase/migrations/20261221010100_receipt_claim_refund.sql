@@ -2,7 +2,8 @@
 -- A settle identifies the latest claim by its timestamp, including after completion.
 -- Older callers ignore the additional current_claim field.
 -- A correction reads the leaf of its delivery chain even when attempts share a request time.
--- On rollback also restore public.claim_correction_receipt_snapshot from 20261202020000.
+-- On rollback CREATE OR REPLACE public.claim_correction_receipt_snapshot from 20261202020000
+-- to preserve its grants, then drop public.correction_receipt_latest_attempt(uuid,uuid).
 -- Rollback: restore the seven-argument public.mail_delivery_claim and mail_delivery_settle definitions
 -- from 20261213010000_wp8b_3_p3b_1_mail_senders.sql as postgres.
 BEGIN;
