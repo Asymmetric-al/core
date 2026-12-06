@@ -61,6 +61,17 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ...serviceClient(replay.url),
     storage: {
       from: (bucket: string) => ({
+        info: async (key: string) =>
+          objects.has(bucket + "/" + key)
+            ? {
+                data: {
+                  metadata: {
+                    receiptProjection: sha(new TextEncoder().encode("[]")),
+                  },
+                },
+                error: null,
+              }
+            : { data: null, error: { statusCode: "404" } },
         download: (key: string) => {
           const bytes = objects.get(bucket + "/" + key);
           const data = bytes ? new Blob([bytes]) : null;
