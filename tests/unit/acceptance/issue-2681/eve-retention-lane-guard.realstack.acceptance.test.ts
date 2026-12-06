@@ -37,7 +37,8 @@ const GUARD = {
   auditEvent: "tenant_guard.expire_eve_audit_event(uuid,uuid)",
   runSummary: "tenant_guard.expire_eve_run_summary(uuid,uuid)",
   claim: "tenant_guard.claim_eve_replay_artifact_expiry(uuid,uuid)",
-  release: "tenant_guard.release_eve_replay_artifact_deletion(uuid,uuid)",
+  release:
+    "tenant_guard.release_eve_replay_artifact_deletion(uuid,uuid,timestamptz)",
   finalize: "tenant_guard.finalize_eve_replay_artifact_expiry(uuid,uuid)",
   ensure: "tenant_guard.ensure_eve_notification_channels(uuid,uuid)",
   enqueue:
@@ -48,7 +49,7 @@ const WRAPPERS = {
   auditEvent: "public.expire_eve_audit_event(uuid)",
   runSummary: "public.expire_eve_run_summary(uuid)",
   claim: "public.claim_eve_replay_artifact_expiry(uuid)",
-  release: "public.release_eve_replay_artifact_deletion(uuid)",
+  release: "public.release_eve_replay_artifact_deletion(uuid,timestamptz)",
   finalize: "public.finalize_eve_replay_artifact_expiry(uuid)",
   ensure: "public.ensure_eve_notification_channels(uuid)",
   enqueue:
@@ -67,6 +68,8 @@ const RETIRED = [
   "public.claim_eve_replay_artifact_expiry(integer)",
   "public.expire_eve_retention_records(integer)",
   "public.finalize_eve_replay_artifact_expiry(uuid[])",
+  "public.release_eve_replay_artifact_deletion(uuid)",
+  "tenant_guard.release_eve_replay_artifact_deletion(uuid,uuid)",
 ];
 
 const LANE = [
@@ -254,10 +257,12 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const command of ["claim", "release", "finalize"] as const) {
         const fn = GUARD[command].split("(")[0];
+        const start =
+          command === "release" ? [beforeStarted?.deletion_started_at] : [];
         await sameRefusal(
-          `SELECT ${fn}($1, $2) AS res`,
-          [a.tenant, command === "claim" ? artifactB : startedB],
-          [a.tenant, randomUUID()],
+          `SELECT ${fn}($1, $2${start.length ? ", $3::timestamptz" : ""}) AS res`,
+          [a.tenant, command === "claim" ? artifactB : startedB, ...start],
+          [a.tenant, randomUUID(), ...start],
         );
         const unknown = randomUUID();
         const viaWrapper = await service(
@@ -429,10 +434,11 @@ describe.skipIf(!ADMIN_URL)(
         storage_deleted_at: expect.any(String),
       });
 
-      expect(await claim(releasedA)).toMatchObject({ claimed: true });
+      const claimedReleased = await claim(releasedA);
+      expect(claimedReleased).toMatchObject({ claimed: true });
       const released = await service(
-        "SELECT public.release_eve_replay_artifact_deletion($1) AS res",
-        [releasedA],
+        "SELECT public.release_eve_replay_artifact_deletion($1, $2::timestamptz) AS res",
+        [releasedA, claimedReleased.deletion_started_at],
       );
       expect(released.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
@@ -1241,8 +1247,9 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("COMMIT");
         const answer = await expiring;
         expect(answer.error).toBeNull();
-        expect(answer.rows[0]?.res).toMatchObject({
+        expect(answer.rows[0]?.res).toEqual({
           tenant_id: a.tenant,
+          audit_event_id: event,
           expired: false,
         });
         expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
@@ -1323,7 +1330,7 @@ describe.skipIf(!ADMIN_URL)(
         ["SELECT public.expire_eve_run_summary($1)", [randomUUID()]],
         ["SELECT public.claim_eve_replay_artifact_expiry($1)", [randomUUID()]],
         [
-          "SELECT public.release_eve_replay_artifact_deletion($1)",
+          "SELECT public.release_eve_replay_artifact_deletion($1, now())",
           [randomUUID()],
         ],
         [
@@ -1356,7 +1363,7 @@ describe.skipIf(!ADMIN_URL)(
           [a.tenant, randomUUID()],
         ],
         [
-          "SELECT tenant_guard.release_eve_replay_artifact_deletion($1, $2)",
+          "SELECT tenant_guard.release_eve_replay_artifact_deletion($1, $2, now())",
           [a.tenant, randomUUID()],
         ],
         [
