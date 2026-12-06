@@ -272,6 +272,33 @@ describe.skipIf(!ADMIN_URL)(
         Array(examples.length + 2).fill(a.tenant),
       );
     });
+    it("returns the legacy gift to its posting isolation after a receipt command", async () => {
+      const result = await open(a);
+      expect(result.created).toBe(true);
+      expect(
+        (
+          await db.query(
+            "SELECT current_setting('app.mail_receipt_gift',true) AS scope",
+          )
+        ).rows[0].scope ?? "",
+      ).toBe("");
+      await db.query("SET LOCAL ROLE tenant_guard");
+      expect(
+        (
+          await db.query("SELECT id FROM public.staged_gifts WHERE id=$1", [
+            a.gift,
+          ])
+        ).rows,
+      ).toEqual([]);
+      await db.query("RESET ROLE");
+      expect(
+        (
+          await db.query(
+            "SELECT EXISTS(SELECT FROM pg_roles WHERE rolname='mail_delivery_writer') AS additional_owner",
+          )
+        ).rows[0].additional_owner,
+      ).toBe(false);
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       const mail = provider();
       for (const patch of [
