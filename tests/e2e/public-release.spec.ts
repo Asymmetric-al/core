@@ -31,6 +31,7 @@ import {
   type ReleaseWorld,
 } from "./helpers/public-release";
 
+const RESTRICTION_BOUND_MS = 2_000;
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 
 let db: pg.Client;
@@ -404,7 +405,7 @@ test("a withdrawn page answers 404 on the next request, its body still cached", 
   expect((await page.goto(at(path)))?.status()).toBe(404);
 });
 
-test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads with its time recorded, and the restricted worker's page answers 404 on the next request`, async ({
+test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads within ${RESTRICTION_BOUND_MS} ms, and the restricted worker's page answers 404 on the next request`, async ({
   page,
 }) => {
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(200);
@@ -417,5 +418,6 @@ test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads 
     type: "restriction",
     description: `${heads} live heads re-screened in ${Math.round(elapsed)} ms`,
   });
+  expect(elapsed).toBeLessThanOrEqual(RESTRICTION_BOUND_MS);
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
 });
