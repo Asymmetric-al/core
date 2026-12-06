@@ -896,7 +896,7 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
     );
   });
 
-  it("fixture 7d: with no base, ceiling room is still checked on every row, so a row above the sites found fails (PR 3028 review, note 6)", () => {
+  it("fixture 7d: with no base, ceiling room is checked on every row and a row above the sites found is reported, not failed, since a fixture tree holding a copy of the gate carries the real ceiling (PR 3028 review, note 6; #2253 criterion 9)", () => {
     const root = gateRepo();
     commitSiteState(root, ROOM_FILE, {
       sites: 1,
@@ -904,12 +904,12 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
       row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
     });
     const r = runGate(root);
-    expect(r.status, r.out).toBe(1);
+    expect(r.status, r.out).toBe(0);
     expect(r.out).toMatch(
-      /^CEILING_ROOM tooling\/zzz\/room\.ts admin_client: ceiling 2, 1 found; lower the row to 1$/m,
+      /^note: CEILING_ROOM tooling\/zzz\/room\.ts admin_client: ceiling 2, 1 found; lower the row to 1$/m,
     );
     expect(r.out).toContain(
-      "service-role client gate: no base, so ceiling growth was not checked",
+      "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row, and a row with room is reported as a note, not failed",
     );
   });
 
