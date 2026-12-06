@@ -211,7 +211,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     files.objects.delete(key);
     await expect(send()).rejects.toMatchObject({
       status: 409,
-      code: "receipt_awaiting_safe_reissue",
+      code: "receipt_file_not_ready",
     });
     expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
     expect(sink.calls).toHaveLength(1);

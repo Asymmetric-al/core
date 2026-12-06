@@ -48,7 +48,8 @@ export async function executeResendReceipt<TContribution>(
     };
     if (
       record.isLineBasedGift === true &&
-      record.stagedGift?.status !== "posted"
+      record.stagedGift?.status !== "posted" &&
+      record.stagedGift?.status !== "refunded"
     ) {
       throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
     }

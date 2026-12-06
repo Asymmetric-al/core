@@ -116,7 +116,11 @@ export interface MailSubmission {
   requestedAt?: string;
   receiptPayload?: (
     submission: MailSubmission,
-  ) => Promise<{ attachment: MailAttachment } | { existingKey: string }>;
+  ) => Promise<
+    | { attachment: MailAttachment }
+    | { existingKey: string }
+    | { changedReceiptId: string }
+  >;
   content: (requestedAt: Date, timestamp?: string) => MailContent;
 }
 
@@ -467,6 +471,14 @@ export async function deliverMail(
     sender && consent.allowed
       ? await submission.receiptPayload?.(submission)
       : undefined;
+  if (payload && "changedReceiptId" in payload) {
+    const row = await claimChangedMail(client, {
+      tenantId: submission.tenantId,
+      id: payload.changedReceiptId,
+      sourceId: submission.source.id,
+    });
+    return outcomeOf(row, consent, { created: false, called: false });
+  }
   const attachment =
     payload && "attachment" in payload ? payload.attachment : null;
   const existingKey =
@@ -605,11 +617,11 @@ export async function deliverMail(
   return outcome;
 }
 
-export async function abandonMail(
+async function claimChangedMail(
   client: MailRpcClient,
   input: { tenantId: string; id: string; sourceId: string },
 ) {
-  const row = await call(client, "mail_delivery_claim_anchored", {
+  return call(client, "mail_delivery_claim_anchored", {
     p_expected_tenant_id: input.tenantId,
     p_source_id: input.sourceId,
     p_consent: null,
@@ -619,6 +631,13 @@ export async function abandonMail(
     p_request_digest: "",
     p_withhold: null,
   });
+}
+
+export async function abandonMail(
+  client: MailRpcClient,
+  input: { tenantId: string; id: string; sourceId: string },
+) {
+  const row = await claimChangedMail(client, input);
   return {
     claimed: row.claimed === true,
     status: (asString(row.status) ?? "unknown") as MailRecordStatus,
