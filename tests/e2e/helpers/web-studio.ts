@@ -16,6 +16,7 @@ import type {
   APIResponse,
   BrowserContext,
   ConsoleMessage,
+  Frame,
   Page,
   Request,
   Response,
@@ -146,26 +147,47 @@ const DATABASE_FAILURE_TEXT = new RegExp(
 function watchLanding(page: Page) {
   const seen = {
     document: false,
+    committed: false,
     load: false,
     sessionRead: false,
     failure: false,
   };
+  let origin = "";
+  let refusal: number | undefined;
   const sessionReads = new Set<Request>();
   let check = () => {};
   const onRequest = (request: Request) => {
-    const { pathname } = new URL(request.url());
+    const url = new URL(request.url());
     if (!seen.document) {
       seen.document =
         request.isNavigationRequest() &&
         request.frame() === page.mainFrame() &&
-        WEB_STUDIO_PAGE.test(pathname);
+        WEB_STUDIO_PAGE.test(url.pathname);
+      origin = url.origin;
       return;
     }
-    if (SESSION_READ.test(pathname)) sessionReads.add(request);
+    if (
+      seen.committed &&
+      url.origin === origin &&
+      SESSION_READ.test(url.pathname) &&
+      request.frame() === page.mainFrame()
+    ) {
+      sessionReads.add(request);
+    }
+  };
+  const onNavigated = (frame: Frame) => {
+    if (
+      seen.document &&
+      frame === page.mainFrame() &&
+      WEB_STUDIO_PAGE.test(new URL(frame.url()).pathname)
+    ) {
+      seen.committed = true;
+    }
   };
   const onResponse = (response: Response) => {
     if (!sessionReads.has(response.request())) return;
-    seen.sessionRead = true;
+    if (response.ok()) seen.sessionRead = true;
+    else refusal = response.status();
     check();
   };
   const onLoad = () => {
@@ -181,6 +203,7 @@ function watchLanding(page: Page) {
   const onConsole = (message: ConsoleMessage) => onFailure(message.text());
   const onPageError = (error: Error) => onFailure(String(error));
   page.on("request", onRequest);
+  page.on("framenavigated", onNavigated);
   page.on("response", onResponse);
   page.on("load", onLoad);
   page.on("console", onConsole);
@@ -192,7 +215,13 @@ function watchLanding(page: Page) {
         ? "its document was requested"
         : "no Web Studio page was requested",
       ...(seen.load ? [] : ["no load"]),
-      ...(seen.sessionRead ? [] : ["no session read"]),
+      ...(seen.sessionRead
+        ? []
+        : [
+            refusal === undefined
+              ? "no session read"
+              : `its session read answered ${refusal}`,
+          ]),
     ].join(", ");
 
   const reach = (done: () => boolean) =>
@@ -233,6 +262,7 @@ function watchLanding(page: Page) {
     },
     stop: () => {
       page.off("request", onRequest);
+      page.off("framenavigated", onNavigated);
       page.off("response", onResponse);
       page.off("load", onLoad);
       page.off("console", onConsole);
