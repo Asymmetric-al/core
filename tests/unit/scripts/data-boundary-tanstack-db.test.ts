@@ -1,10 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import {
+  BROWSER_CLIENT_LOADS,
   collectAppSupabaseViolationsFromSource,
   collectBrowserClientViolationsFromSource,
+  collectTypeScriptFiles,
 } from "../../../scripts/verify/data-boundary-check.mjs";
 
 const RAW_ALLOWLISTED_FILE = "apps/admin/src/cms/auth/supabase-strategy.ts";
@@ -139,13 +143,127 @@ describe("no product module makes a browser database client (AL-2671 N6 part 3a)
   it.each([
     "packages/lib/browser.test.ts",
     "apps/admin/tests/e2e/browser.spec.ts",
+    "apps/admin/app/tests/page.tsx",
     "packages/ui/__tests__/browser.tsx",
-  ])("skips the test file %s", (file) => {
+  ])(
+    "skips no file by its name or directory: %s is read like any other",
+    (file) => {
+      expect(
+        collectBrowserClientViolationsFromSource(
+          file,
+          'import { createClient } from "@asym/database/supabase/client";\nexport const c = createBrowserClient("url", "key");\n',
+        ),
+      ).toHaveLength(2);
+    },
+  );
+});
+
+const CLIENT_MODULE = "packages/ui/components/example.tsx";
+const USE_CLIENT = '"use client";\n\n';
+
+const FOLLOWED: Record<string, { file: string; source: string }> = {
+  "createBrowserClient named on any line": {
+    file: PACKAGE_FILE,
+    source: "export const client = createBrowserClient(url, key);\n",
+  },
+  "the former client module, @asym/database/supabase or /client, named on any line in any quotes":
+    {
+      file: "apps/admin/tests/e2e/browser.spec.ts",
+      source:
+        "const client = await import(`@asym/database/supabase/client`);\n",
+    },
+  "a value import of @supabase/* in a client module, over one line or several, comments included":
+    {
+      file: CLIENT_MODULE,
+      source: `${USE_CLIENT}import {\n  // one; two\n  createClient,\n} from "@supabase/supabase-js";\n`,
+    },
+  "a side-effect import of @supabase/* in a client module": {
+    file: CLIENT_MODULE,
+    source: `${USE_CLIENT}import "@supabase/ssr";\n`,
+  },
+  "a value re-export of @supabase/* from a client module": {
+    file: CLIENT_MODULE,
+    source: `${USE_CLIENT}export { createClient } from "@supabase/supabase-js";\n`,
+  },
+  "a dynamic import() of @supabase/* in a client module": {
+    file: CLIENT_MODULE,
+    source: `${USE_CLIENT}export const load = () => import("@supabase/supabase-js");\n`,
+  },
+  "a require() of @supabase/* in a client module": {
+    file: CLIENT_MODULE,
+    source: `${USE_CLIENT}const { createClient } = require("@supabase/supabase-js");\n`,
+  },
+};
+
+describe("the ways of loading a database client the gate follows, as its header names them (AL-2671 N6 part 3a, fix round)", () => {
+  it("names each way it follows, and each has a case here", () => {
+    expect([...BROWSER_CLIENT_LOADS.followed].sort()).toEqual(
+      Object.keys(FOLLOWED).sort(),
+    );
+  });
+
+  it("names the ways it does not follow, the module without the directive that a client module loads first", () => {
+    expect(BROWSER_CLIENT_LOADS.notFollowed[0]).toMatch(
+      /^a module without "use client" that a client module loads/,
+    );
+    expect(BROWSER_CLIENT_LOADS.notFollowed.length).toBeGreaterThan(1);
+  });
+
+  it.each(Object.entries(FOLLOWED))("refuses %s", (_way, { file, source }) => {
+    expect(collectBrowserClientViolationsFromSource(file, source)).toHaveLength(
+      1,
+    );
+  });
+
+  it.each([
+    ["the module named in backticks", "import(`@asym/database/supabase`);"],
+    ["the module named in a require", 'require("@asym/database/supabase");'],
+    [
+      "the client module named in a comment",
+      "// see @asym/database/supabase/client",
+    ],
+  ])(
+    "refuses %s in a test file under apps, as the gate did before",
+    (_case, line) => {
+      expect(
+        collectBrowserClientViolationsFromSource(
+          "apps/donor/tests/unit/example.test.ts",
+          `${line}\n`,
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [
+      "a type-only re-export",
+      `${USE_CLIENT}export type { User } from "@supabase/supabase-js";\n`,
+    ],
+    [
+      "a type-only import over several lines",
+      `${USE_CLIENT}import type {\n  User,\n} from "@supabase/supabase-js";\n`,
+    ],
+    [
+      "a value import in a module without the directive",
+      'import { createServerClient } from "@supabase/ssr";\n',
+    ],
+    [
+      "the server-only client modules",
+      'import { createClient } from "@asym/database/supabase/server";\nimport { getAdminClient } from "@asym/database/supabase/admin";\n',
+    ],
+  ])("passes %s", (_case, source) => {
     expect(
-      collectBrowserClientViolationsFromSource(
-        file,
-        'import { createBrowserClient } from "@supabase/ssr";\n',
-      ),
+      collectBrowserClientViolationsFromSource(CLIENT_MODULE, source),
     ).toEqual([]);
   });
+
+  it.each([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"])(
+    "reads every %s file under the scanned roots",
+    (extension) => {
+      const root = mkdtempSync(path.join(tmpdir(), "data-boundary-"));
+      const file = path.join(root, `module${extension}`);
+      writeFileSync(file, "export {};\n");
+      expect(collectTypeScriptFiles(root, root)).toEqual([file]);
+    },
+  );
 });
