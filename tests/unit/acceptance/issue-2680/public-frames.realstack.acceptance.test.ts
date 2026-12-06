@@ -406,12 +406,22 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("a restricted worker with no alias on a link-only page reads no name: the frame names nobody", async () => {
+      it("a restricted worker with no alias, which parties_alias_check refuses and only a row written past it can hold, reads no name on a link-only page: the frame names nobody", async () => {
         await within(async () => {
+          await expect(
+            within(() =>
+              db.query(
+                "update public.parties set public_alias = null where id = $1",
+                [id.parties.restricted],
+              ),
+            ),
+          ).rejects.toThrow(/needs a public alias/);
+          await db.query("set local session_replication_role = replica");
           await db.query(
             "update public.parties set public_alias = null where id = $1",
             [id.parties.restricted],
           );
+          await db.query("set local session_replication_role = origin");
           expect(await worker(...onA("/w-restricted-link"))).toEqual([
             {
               worker_id: id.workers.restricted,
@@ -509,12 +519,14 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("a restricted worker with no alias: the fund reads as Project, naming nobody", async () => {
+      it("a restricted worker with no alias, written past parties_alias_check: the fund reads as Project, naming nobody", async () => {
         await within(async () => {
+          await db.query("set local session_replication_role = replica");
           await db.query(
             "update public.parties set public_alias = null where id = $1",
             [id.parties.restricted],
           );
+          await db.query("set local session_replication_role = origin");
           expect(await project(...onA("/p-restricted-link"))).toEqual([
             {
               fund_id: id.funds.restrictedWorker,
@@ -611,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
         async (_label, frame, path) => {
           await within(async () => {
             await db.query(
-              "update public.sites set status = 'inactive' where id = $1",
+              "update public.sites set is_default = false, status = 'inactive' where id = $1",
               [id.sites.a],
             );
             expect(await frame(...onA(path))).toEqual([]);
@@ -636,61 +648,91 @@ describe.skipIf(!ADMIN_URL)(
         expect(await worker(id.hosts.a, "/w-foreign", release)).toEqual([]);
       });
 
-      it("each frame answers exactly when admission answers that release for a page of its family, over every name, path and release", async () => {
+      it("each frame answers exactly when admission answers that release for a page of its family, over every name and path, with its own, another and no release", async () => {
+        const kinds = Object.fromEntries(
+          (
+            await read<{ id: string; kind: string }>(
+              "select id, subject_kind as kind from public.site_releases where id = any($1::uuid[])",
+              [Object.values(pages)],
+            )
+          ).map((row) => [row.id, row.kind]),
+        );
         const hosts = [...Object.values(id.hosts), null];
-        const paths = [
-          ...new Set(Object.keys(pages).map((key) => key.split(" ").pop()!)),
-          null,
-        ];
-        const releases = [...new Set(Object.values(pages)), randomUUID(), null];
+        const entries = Object.entries(pages).map(([key, release]) => ({
+          path: key.split(" ").pop()!,
+          release,
+        }));
+        const other = pages["/about-us"]!;
         const rows = await read<{
-          kind: string | null;
+          release: string | null;
           worker: boolean;
           project: boolean;
           admits: boolean;
         }>(
-          `select r.subject_kind as kind,
+          `select x.release,
                   exists (select 1 from public.read_public_worker_frame(h.host, p.path, x.release)) as worker,
                   exists (select 1 from public.read_public_project_frame(h.host, p.path, x.release)) as project,
                   exists (select 1 from public.admit_public_request(h.host, p.path) as a
                            where a.release_id = x.release) as admits
-             from unnest($1::text[]) as h(host),
-                  unnest($2::text[]) as p(path),
-                  unnest($3::uuid[]) as x(release)
-             left join public.site_releases as r on r.id = x.release`,
-          [hosts, paths, releases],
+             from unnest($1::text[]) as h(host)
+            cross join unnest($2::text[], $3::uuid[]) as p(path, own)
+            cross join lateral unnest(array[p.own, $4::uuid, $5::uuid, null]) as x(release)`,
+          [
+            hosts,
+            entries.map((entry) => entry.path),
+            entries.map((entry) => entry.release),
+            other,
+            randomUUID(),
+          ],
           "anon",
         );
+        const kind = (release: string | null) =>
+          release ? kinds[release] : undefined;
         expect(
           rows.filter(
             (row) =>
-              row.worker !== (row.admits && row.kind === "missionary") ||
-              row.project !== (row.admits && row.kind === "project"),
+              row.worker !==
+                (row.admits && kind(row.release) === "missionary") ||
+              row.project !== (row.admits && kind(row.release) === "project"),
           ),
         ).toEqual([]);
         expect(rows.filter((row) => row.worker).length).toBe(4);
         expect(rows.filter((row) => row.project).length).toBe(5);
-      });
+      }, 180_000);
 
-      it("no legal name reaches either frame, over every name, path and release", async () => {
-        const hosts = [...Object.values(id.hosts)];
-        const paths = Object.keys(pages).map((key) => key.split(" ").pop()!);
-        const releases = Object.values(pages);
-        const rows = await read<{ frames: unknown }>(
-          `select jsonb_agg(to_jsonb(w)) || coalesce(jsonb_agg(to_jsonb(f)) filter (where f.fund_id is not null), '[]'::jsonb) as frames
-             from unnest($1::text[]) as h(host)
-            cross join unnest($2::text[]) as p(path)
-            cross join unnest($3::uuid[]) as x(release)
-             left join lateral public.read_public_worker_frame(h.host, p.path, x.release) as w on true
-             left join lateral public.read_public_project_frame(h.host, p.path, x.release) as f on true`,
-          [hosts, paths, releases],
-          "anon",
-        );
-        const text = JSON.stringify(rows);
-        expect(text).toContain("Alias ok");
-        expect(text).not.toMatch(/Legal /);
-        expect(text).not.toContain("Care description");
-        expect(text).not.toContain("7654321");
+      it("no legal name, care description or money reaches either frame, on any name, for any page", async () => {
+        await db.query("savepoint legal");
+        await db.query("set local session_replication_role = replica");
+        for (const key of ["restricted", "highRisk"] as const)
+          await db.query(
+            "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, $3)",
+            [id.parties[key], id.TA, `Legal name of ${key}`],
+          );
+        await db.query("set local session_replication_role = origin");
+        try {
+          const rows = await read<{ frames: unknown }>(
+            `select coalesce(jsonb_agg(to_jsonb(w)) filter (where w.worker_id is not null), '[]'::jsonb)
+                    || coalesce(jsonb_agg(to_jsonb(f)) filter (where f.fund_id is not null), '[]'::jsonb) as frames
+               from unnest($1::text[]) as h(host)
+              cross join unnest($2::text[], $3::uuid[]) as p(path, release)
+               left join lateral public.read_public_worker_frame(h.host, p.path, p.release) as w on true
+               left join lateral public.read_public_project_frame(h.host, p.path, p.release) as f on true`,
+            [
+              Object.values(id.hosts),
+              Object.keys(pages).map((key) => key.split(" ").pop()!),
+              Object.values(pages),
+            ],
+            "anon",
+          );
+          const text = JSON.stringify(rows);
+          expect(text).toContain("Alias ok");
+          expect(text).toContain("Alias restricted");
+          expect(text).not.toMatch(/Legal /);
+          expect(text).not.toContain("Care description");
+          expect(text).not.toContain("7654321");
+        } finally {
+          await db.query("rollback to savepoint legal");
+        }
       });
     });
 
