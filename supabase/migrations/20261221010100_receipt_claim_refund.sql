@@ -58,7 +58,7 @@ BEGIN
       FROM public.staged_gifts AS g
      WHERE g.tenant_id = p_tenant_id
        AND g.id = v_row.staged_gift_id
-       FOR SHARE;
+       FOR NO KEY UPDATE;
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
