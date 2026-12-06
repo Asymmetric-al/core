@@ -659,8 +659,9 @@ the step before. Call the value in use `old` and the new one `new`.
    under `new`, only where the stored value has not changed since it read it,
    and prints the same line with `"mode":"write"`. It prints no key. Run it
    with `--write --project-ref <ref>` again until it reports `changed`,
-   `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
-   decrypt under either value: find out why before step 4.
+   `conflicted` and `unreadable` all 0. A write conflict exits 1. Keep both keys configured and repeat the write
+   to rotate the concurrently saved value. An unreadable row also exits 1;
+   investigate it before step 4.
 4. **Remove.** Remove every deployment built before step 2, which writes with
    `old`, in every scope that reads the database, previews included. Promoting
    a newer deployment does not stop an older one: it keeps answering at its
