@@ -15,10 +15,15 @@
 -- (20261021064500) counts bucket names matching pdf|template|artifact|receipt,
 -- and these files are not cutover documents.
 --
--- The trigger can never fail a posting: its one insert is ON CONFLICT DO
--- NOTHING, and any error is caught and logged as a WARNING. A facts row left
--- without a file row by that path, or written while triggers are off, is
--- seeded by the next claim.
+-- The trigger's one insert is ON CONFLICT DO NOTHING. An error it raises is
+-- caught and logged as a WARNING, so an error never fails the posting. A wait
+-- is not an error: the trigger runs with lock_timeout = '1s', so each wait for
+-- a lock (a table lock on the new table, a row it checks) ends within a second
+-- in an error that is caught, and the posting goes on without a file row. A
+-- statement timeout or a cancel that fires during that second is not caught
+-- and fails the posting, as it would during any other wait. A facts row left
+-- without a file row, or written while triggers are off, is seeded by the next
+-- claim.
 --
 -- Locks, taken first in writer order and held to COMMIT:
 --   SHARE ROW EXCLUSIVE on public.tenants and public.gift_receipt_facts (the
@@ -162,12 +167,14 @@ CREATE TRIGGER gift_receipt_files_ready_frozen
   FOR EACH ROW
   EXECUTE FUNCTION private.gift_receipt_files_ready_frozen();
 
--- One pending row per new facts row. Never fails the posting that wrote it.
+-- One pending row per new facts row. An error is caught; each lock wait ends
+-- within a second (see the header).
 CREATE FUNCTION private.gift_receipt_files_seed()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
+SET lock_timeout = '1s'
 AS $$
 BEGIN
   BEGIN
@@ -196,10 +203,12 @@ SELECT f.tenant_id, f.id
 ON CONFLICT ON CONSTRAINT gift_receipt_files_facts_template_key DO NOTHING;
 
 -- Claim up to p_limit files to render, current facts versions only. Returns
--- the frozen inputs, with two reads outside the frozen facts, each only where
--- the facts lack the datum: an older line for a worker's fund is named by the
--- worker's public name projection (never the fund's name), and an older
--- organization line with no class takes its fund's class.
+-- the frozen inputs, with two reads outside the frozen facts, made once, when
+-- the file is made: every worker line, and every older line for a worker's
+-- fund, is named by private.worker_published_name (the alias only for a
+-- restricted worker, nothing for a do-not-publish worker, and the template
+-- prints "Project" for nothing), never by the frozen label or the fund's name;
+-- and an older organization line with no class takes its fund's class.
 CREATE FUNCTION public.gift_receipt_file_claim(p_limit INTEGER)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -344,9 +353,13 @@ BEGIN
                                         ELSE 'organization'
                                       END,
                               'name', CASE
-                                        WHEN e.line ->> 'missionary_id' IS NOT NULL THEN e.line ->> 'label'
+                                        WHEN e.line ->> 'missionary_id' IS NOT NULL
+                                          THEN private.worker_published_name(
+                                                 c.tenant_id,
+                                                 NULLIF(e.line ->> 'missionary_id', '')::UUID
+                                               )
                                         WHEN fd.missionary_id IS NOT NULL
-                                          THEN private.worker_public_name_for(c.tenant_id, fd.missionary_id)
+                                          THEN private.worker_published_name(c.tenant_id, fd.missionary_id)
                                         ELSE e.line ->> 'label'
                                       END,
                               'restriction_class', CASE
@@ -382,8 +395,10 @@ BEGIN
 END;
 $$;
 
--- Mark a claimed file ready. The key is the row's own; the object must be
--- stored there; the hash and size are of the bytes read back from the store.
+-- Mark a claimed file ready. This checks the row, its claim token, and that an
+-- object is stored at the row's own key (with its size, where the store
+-- records one). It does not read the bytes: the hash is the job's, of the
+-- bytes it read back from the store.
 CREATE FUNCTION public.gift_receipt_file_finish(
   p_file_id UUID,
   p_claim_token UUID,
@@ -509,7 +524,8 @@ BEGIN
 END;
 $$;
 
--- With no production renderer, waiting rows say so and nothing is claimed.
+-- With rendering off (the switch unset, or no production renderer), waiting
+-- rows say so and nothing is claimed.
 CREATE FUNCTION public.gift_receipt_file_hold()
 RETURNS JSONB
 LANGUAGE plpgsql
