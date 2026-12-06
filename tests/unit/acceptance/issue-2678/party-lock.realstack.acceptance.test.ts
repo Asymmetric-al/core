@@ -11,35 +11,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const token = () => randomBytes(32).toString("base64url");
 const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
-const BLOCKED =
-  "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 const LOGIN_PARTY = "private.login_party(uuid,uuid)";
 const MERGE_PAIR = "private.record_claim_merge_candidate(uuid,uuid,uuid)";
-
-async function blockedOrSettled(
-  observer: pg.Client,
-  call: Promise<unknown>,
-  waiter: number,
-  holder: number,
-  ms = 10_000,
-) {
-  let settled = false;
-  call.then(
-    () => (settled = true),
-    () => (settled = true),
-  );
-  const end = Date.now() + ms;
-  for (;;) {
-    if (settled) return false;
-    const r = await observer.query(BLOCKED, [waiter, holder]);
-    if (r.rows[0].blocked) return true;
-    if (Date.now() > end)
-      throw new Error(
-        `backend ${waiter} neither finished nor waited on ${holder}`,
-      );
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
 
 const opened = new Set<pg.Client & { pid: number }>();
 
@@ -100,12 +73,29 @@ async function inWorld(run: (w: World) => Promise<void>) {
         ).rows[0].id as string;
       },
       async donor(party, columns = {}) {
-        return (
+        const donor = randomUUID();
+        await admin.query("begin");
+        try {
           await admin.query(
-            "insert into public.donors (tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, 'Donor', $4) returning id",
-            [tenant, party, columns.profile ?? null, columns.email ?? null],
-          )
-        ).rows[0].id as string;
+            "select set_config('app.donor_email_proof', $1, true)",
+            [`staff:${tenant}:${donor}`],
+          );
+          await admin.query(
+            "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, $4, 'Donor', $5)",
+            [
+              donor,
+              tenant,
+              party,
+              columns.profile ?? null,
+              columns.email ?? null,
+            ],
+          );
+          await admin.query("commit");
+        } catch (e) {
+          await admin.query("rollback");
+          throw e;
+        }
+        return donor;
       },
       async worker(party, user) {
         return (
@@ -124,8 +114,8 @@ async function inWorld(run: (w: World) => Promise<void>) {
       async claim(user, donor, mail) {
         const t = token();
         await admin.query(
-          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue)
-           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3)`,
+          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
+           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, (select d.email_revision from public.donors d where d.tenant_id = $1 and d.id = $2))`,
           [tenant, donor, mail, user, digest(t)],
         );
         return t;
@@ -456,7 +446,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     for (const order of ["A then B", "B then A"] as const)
-      it(`(b, fix round F4 of 2859) two logins each tied by a worker row to a Party with one donor claim each other's donor at once, ${order}: both refused, and one open candidate for the pair, the second redemption waiting on the first (red: two open candidates)`, () =>
+      it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A) two logins each tied by a worker row to a Party with one donor claim each other's donor, at their own address, at once, ${order}: both refused as donor_already_linked, since each claimed donor's Party holds the other login's worker row, and no pair is offered to staff (at the base: both refused, one open candidate for the pair)`, () =>
         inWorld(async (w) => {
           const a = await w.login();
           const b = await w.login();
@@ -464,10 +454,10 @@ describe.skipIf(!ADMIN_URL)(
           const partyB = await w.party("B");
           await w.worker(partyA, a.user);
           await w.worker(partyB, b.user);
-          const donorA = await w.donor(partyA, { email: a.mail });
-          const donorB = await w.donor(partyB, { email: b.mail });
-          const tokenA = await w.claim(a.user, donorB, b.mail);
-          const tokenB = await w.claim(b.user, donorA, a.mail);
+          const donorA = await w.donor(partyA, { email: b.mail });
+          const donorB = await w.donor(partyB, { email: a.mail });
+          const tokenA = await w.claim(a.user, donorB, a.mail);
+          const tokenB = await w.claim(b.user, donorA, b.mail);
           const [firstUser, firstToken, secondUser, secondToken] =
             order === "A then B"
               ? [a.user, tokenA, b.user, tokenB]
@@ -481,28 +471,14 @@ describe.skipIf(!ADMIN_URL)(
               status: "refused",
             });
             pending = redeem(second, w.tenant, secondToken);
-            const waited = await blockedOrSettled(
-              w.admin,
-              pending,
-              second.pid,
-              first.pid,
-            );
             await first.query("commit");
             expect(await pending).toEqual({ status: "refused" });
             await second.query("commit");
-            const open = (await state(w, a.user)).candidates.filter(
-              (c) => c.status === "open",
-            );
-            expect(
-              open.map((c) =>
-                [c.existing_donor_id, c.incoming_donor_id].sort(),
-              ),
-              JSON.stringify([
-                (await state(w, a.user)).refusals,
-                (await state(w, b.user)).refusals,
-              ]),
-            ).toEqual([[donorA, donorB].sort()]);
-            expect(waited).toBe(true);
+            expect((await state(w, a.user)).candidates).toEqual([]);
+            for (const login of [a.user, b.user])
+              expect((await state(w, login)).refusals).toEqual([
+                { reason: "donor_already_linked" },
+              ]);
           } finally {
             await finish(first);
             await pending?.catch(() => undefined);

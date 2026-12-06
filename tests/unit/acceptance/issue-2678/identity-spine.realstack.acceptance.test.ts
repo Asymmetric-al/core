@@ -149,13 +149,20 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the donor Party contract after r5b (W5-R2, amended; D-18: r5b drops donors_fill_party_after_insert_temp and sets donors.party_id NOT NULL)", () => {
-      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function): only r3's two BEFORE ROW assignment-key triggers remain on donors", async () => {
+      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function): only r3's two BEFORE ROW assignment-key triggers remain on donors (D-18, AL-2678 WP5 claim A: and, sorting before them, the provenance trigger zy_donor_email_provenance, an invoker that writes only email_source and email_revision)", async () => {
         const r =
           await db.query(`select t.tgname, t.tgtype, p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig
         from pg_trigger t join pg_proc p on p.oid = t.tgfoid
        where t.tgrelid = 'public.donors'::regclass and not t.tgisinternal order by t.tgname`);
-        expect(r.rows).toEqual(
-          [
+        expect(r.rows).toEqual([
+          {
+            tgname: "zy_donor_email_provenance",
+            tgtype: 23,
+            prosecdef: false,
+            owner: "postgres",
+            proconfig: ['search_path=""'],
+          },
+          ...[
             ["zz_wp5_assignment_key_insert", 7],
             ["zz_wp5_assignment_key_update", 19],
           ].map(([tgname, tgtype]) => ({
@@ -165,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
             owner: "postgres",
             proconfig: ['search_path=""'],
           })),
-        );
+        ]);
         expect(
           (
             await db.query(

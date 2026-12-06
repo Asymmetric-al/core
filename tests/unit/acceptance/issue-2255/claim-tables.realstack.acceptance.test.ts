@@ -6,7 +6,6 @@
  * Fails (never skips) in the `migrate` job without the URL (OQ12); skips
  * everywhere else. Owned by Acceptance; implementers must not edit.
  */
-import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
@@ -25,6 +24,7 @@ import {
   ROLLBACK,
   AL2678_D18,
   AL2678_ID_INDEX_D18,
+  AL2678_PROOF_D18,
   AL2678_STATUS_D18,
   AL2681_SERVICE_ROLE_D18,
   TABLES,
@@ -32,6 +32,7 @@ import {
   read,
 } from "./harness";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const PRIVS = [
@@ -234,10 +235,14 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         "UPDATE auth.users SET email = 'a1@x.com', email_confirmed_at = now() WHERE id = $1",
         [U.r1],
       );
+      await db.query("SELECT set_config('app.donor_email_proof', $1, true)", [
+        `staff:${A}:${DA}`,
+      ]);
       await db.query(
         "UPDATE public.donors SET email = 'a1@x.com' WHERE id = $1",
         [DA],
       );
+      await db.query("SELECT set_config('app.donor_email_proof', '', true)");
       const token = randomBytes(32).toString("base64url");
       expect(
         await one(
@@ -593,7 +598,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
   );
 
   tx(
-    `11: PKs (tenant_id, id), tenant FK, composite donor FKs, user FKs ON DELETE SET NULL, exact columns and indexes (${AL2678_ID_INDEX_D18})`,
+    `11: PKs (tenant_id, id), tenant FK, composite donor FKs, user FKs ON DELETE SET NULL, exact columns and indexes (${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18})`,
     async () => {
       for (const t of TABLES) {
         const cons = (
@@ -675,7 +680,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     /^pol public\.(account_claim_requests account_claim_requests_staff_select|legacy_account_invitations legacy_account_invitations_staff_select|account_claim_requests account_claim_requests_requester_select) /.test(
       v,
     ) ||
-    /token_sha256|token_expires_at|token_redeemed_at|donor_email_at_issue|account_claim_requests tenant_guard_isolation/.test(
+    /token_sha256|token_expires_at|token_redeemed_at|donor_email_at_issue|donor_email_revision_at_issue|account_claim_requests tenant_guard_isolation/.test(
       v,
     );
   const regranted = (v: string) =>
@@ -684,7 +689,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       : v;
 
   tx(
-    `12: re-applying the forward file succeeds twice; the second changes nothing, the first only restores its own text of the two staff policies a later migration rewrote and the requester policy a later one dropped, and gives service_role back the four privileges a later migration revoked from its two tables (${AL2678_D18}; ${AL2681_SERVICE_ROLE_D18})`,
+    `12: re-applying the forward file succeeds twice; the second changes nothing, the first only restores its own text of the two staff policies a later migration rewrote and the requester policy a later one dropped, and gives service_role back the four privileges a later migration revoked from its two tables (${AL2678_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`,
     async () => {
       const before = await catalog();
       await db.query(body(MIGRATION));
@@ -718,7 +723,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
   );
 
   tx(
-    `13: rollback removes both tables and nothing else; #2254 survives; forward re-creates them (the two staff policies in this file text) (${AL2678_D18}; the later claim columns, constraints, index, guard policy and guard grants are not this file's; ${AL2678_ID_INDEX_D18}; ${AL2681_SERVICE_ROLE_D18})`,
+    `13: rollback removes both tables and nothing else; #2254 survives; forward re-creates them (the two staff policies in this file text) (${AL2678_D18}; the later claim columns, constraints, index, guard policy and guard grants are not this file's; ${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`,
     async () => {
       await db.query(
         "DELETE FROM public.legacy_account_invitations; DELETE FROM public.account_claim_requests",

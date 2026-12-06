@@ -25,6 +25,34 @@ const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
 const LANE =
   "tenant_guard: request tenant scope is required and must match command tenant";
 
+const STAFF_PROOF = (tenant: string, donor: string) =>
+  `staff:${tenant}:${donor}`;
+const CLAIM_REVISION =
+  "(select d.email_revision from public.donors d where d.tenant_id = $1 and d.id = $2)";
+
+async function insertProvenDonor(
+  admin: pg.Client,
+  donor: string,
+  tenant: string,
+  name: string,
+  mail: string,
+) {
+  await admin.query("begin");
+  try {
+    await admin.query("select set_config('app.donor_email_proof', $1, true)", [
+      STAFF_PROOF(tenant, donor),
+    ]);
+    await admin.query(
+      "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, $3, $4), $3, $4)",
+      [donor, tenant, name, mail],
+    );
+    await admin.query("commit");
+  } catch (e) {
+    await admin.query("rollback");
+    throw e;
+  }
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 account claims (plan WP5 lines 1000-1001, rulings W5-R4 and W5-R5, record line 582)",
   () => {
@@ -84,18 +112,30 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
+    async function proveAddress(donor: Key, tenant: Key = "TA") {
+      await db.query("select set_config('app.donor_email_proof', $1, true)", [
+        STAFF_PROOF(id[tenant], id[donor]),
+      ]);
+      await db.query(
+        "update public.donors set email_source = 'staff' where id = $1",
+        [id[donor]],
+      );
+      await db.query("select set_config('app.donor_email_proof', '', true)");
+    }
+
     async function unclaimedDonor(donor: Key, user: Key, tenant: Key = "TA") {
       await db.query(
         "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Claimable', $3), 'Claimable', $3)",
         [id[donor], id[tenant], email(user)],
       );
+      await proveAddress(donor, tenant);
     }
 
     async function plantedClaim(user: Key, donor: Key, tenant: Key = "TA") {
       const t = token();
       const claim = await db.query(
-        `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue)
-         values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3) returning id`,
+        `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
+         values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, ${CLAIM_REVISION}) returning id`,
         [id[tenant], id[donor], email(user), id[user], digest(t)],
       );
       return { claim: claim.rows[0].id as string, t };
@@ -131,6 +171,8 @@ describe.skipIf(!ADMIN_URL)(
         id.dA,
         email("dA"),
       ]);
+      for (const donor of ["dCL", "dUN", "dA"] as const)
+        await proveAddress(donor);
     });
     afterAll(async () => {
       await db.query("rollback");
@@ -243,9 +285,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(await claimOf(user)).toEqual([]);
       for (const user of [id.UCL, id.UOT, id.UUN, id.ULK])
         expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
-      expect((await start(claimant)).rows).toEqual([
-        { r: { status: "received" } },
-      ]);
+      await inSavepoint(async () => {
+        expect((await start(claimant)).rows).toEqual([
+          { r: { status: "received" } },
+        ]);
+        expect(
+          (await claimOf(id.UCL))
+            .map(
+              (c) => `${c.id === claims[0]!.id ? "first" : "new"} ${c.status}`,
+            )
+            .sort(),
+        ).toEqual(["first expired", "new pending"]);
+      });
       expect(await claimOf(id.UCL)).toHaveLength(1);
     });
 
@@ -688,9 +739,13 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
         expect(await audit("account_claim_started", id.UQ6)).toEqual([
-          "claim_already_open",
+          "claim_opened",
           "claim_opened",
         ]);
+        expect(
+          (await claimOf(id.UQ6)).map((c) => c.status).sort(),
+          "claim already open: the older claim is closed, the newer one open",
+        ).toEqual(["expired", "pending"]);
         expect(
           await claimOf(id.UQ5, id.TS),
           "inactive organization: no claim",
@@ -826,8 +881,8 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const t = token();
       await admin.query(
-        `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue)
-         values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3)`,
+        `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
+         values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, ${CLAIM_REVISION})`,
         [tenant, donor, mail, user, digest(t)],
       );
       return t;
@@ -850,10 +905,7 @@ describe.skipIf(!ADMIN_URL)(
         const mail = `acc2678-race-${randomUUID()}@example.test`;
         const user = await newUser(admin, mail);
         const donor = randomUUID();
-        await admin.query(
-          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Race', $3), 'Race', $3)",
-          [donor, tenant, mail],
-        );
+        await insertProvenDonor(admin, donor, tenant, "Race", mail);
         const t = await claimFor(admin, tenant, user, donor, mail);
         return {
           calls: [
@@ -874,19 +926,10 @@ describe.skipIf(!ADMIN_URL)(
     it("two logins with two valid tokens on one donor at once: exactly one link and one donor membership, the other refused", () =>
       race(async (admin, tenant) => {
         const mail = `acc2678-race-donor-${randomUUID()}@example.test`;
-        const one = await newUser(
-          admin,
-          `acc2678-race-one-${randomUUID()}@example.test`,
-        );
-        const two = await newUser(
-          admin,
-          `acc2678-race-two-${randomUUID()}@example.test`,
-        );
+        const one = await newUser(admin, mail);
+        const two = await newUser(admin, mail.toUpperCase());
         const donor = randomUUID();
-        await admin.query(
-          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Race', $3), 'Race', $3)",
-          [donor, tenant, mail],
-        );
+        await insertProvenDonor(admin, donor, tenant, "Race", mail);
         const t1 = await claimFor(admin, tenant, one, donor, mail);
         const t2 = await claimFor(admin, tenant, two, donor, mail);
         return {
@@ -905,22 +948,14 @@ describe.skipIf(!ADMIN_URL)(
         };
       }));
 
-    it("one login redeeming two tokens at once: one served, one refused, never 23505; the refused one, whose login is now linked to the other donor's Party, offers that pair to staff once (D-18: fix round F4 of pull request 2859 records the pair for a linked login, so the cleanup removes it before the donors)", () =>
+    it("one login redeeming two tokens at once: one served, one refused, never 23505 (WP5 claim A: an organization holds one donor per address, so the login's second token is a claim on its former address, refused for the address it left before any pair is offered to staff)", () =>
       race(async (admin, tenant) => {
-        const user = await newUser(
-          admin,
-          `acc2678-race-same-${randomUUID()}@example.test`,
-        );
-        const mails = [
-          `acc2678-race-d1-${randomUUID()}@example.test`,
-          `acc2678-race-d2-${randomUUID()}@example.test`,
-        ];
+        const own = `acc2678-race-same-${randomUUID()}@example.test`;
+        const user = await newUser(admin, own);
+        const mails = [own, `acc2678-race-left-${randomUUID()}@example.test`];
         const donors = [randomUUID(), randomUUID()];
         for (const i of [0, 1])
-          await admin.query(
-            "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Race', $3), 'Race', $3)",
-            [donors[i], tenant, mails[i]],
-          );
+          await insertProvenDonor(admin, donors[i]!, tenant, "Race", mails[i]!);
         const t1 = await claimFor(admin, tenant, user, donors[0]!, mails[0]!);
         const t2 = await claimFor(admin, tenant, user, donors[1]!, mails[1]!);
         return {
@@ -938,17 +973,28 @@ describe.skipIf(!ADMIN_URL)(
             expect(
               (
                 await a.query(
-                  "select existing_donor_id, incoming_donor_id, status from public.donor_merge_candidates where tenant_id = $1",
-                  [tenant],
+                  "select al.party_id = d.party_id same from public.account_links al join public.donors d on d.id = $3 where al.tenant_id = $1 and al.user_id = $2",
+                  [tenant, user, donors[0]],
                 )
               ).rows,
-            ).toEqual([
-              {
-                existing_donor_id: donors[0],
-                incoming_donor_id: donors[1],
-                status: "open",
-              },
-            ]);
+              "the link is the login's own address's donor",
+            ).toEqual([{ same: true }]);
+            expect(
+              (
+                await a.query(
+                  "select details->>'reason' reason from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_refused'",
+                  [tenant, user],
+                )
+              ).rows,
+            ).toEqual([{ reason: "login_email_changed" }]);
+            expect(
+              (
+                await a.query(
+                  "select count(*)::int n from public.donor_merge_candidates where tenant_id = $1",
+                  [tenant],
+                )
+              ).rows[0].n,
+            ).toBe(0);
           },
         };
       }));
@@ -980,10 +1026,7 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("delete from authz.memberships where user_id = $1", [
           user,
         ]);
-        await admin.query(
-          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Start race', $3), 'Start race', $3)",
-          [donor, tenant, mail],
-        );
+        await insertProvenDonor(admin, donor, tenant, "Start race", mail);
         const party = (
           await admin.query(
             "select party_id from public.donors where id = $1",
@@ -1094,7 +1137,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("a burst of six concurrent matched starts by one login: every answer is received, exactly one claim is open, one start opened it and five found it already open", () =>
+    it("a burst of six concurrent matched starts by one login: every answer is received, none waits on another, and exactly one claim is left open (WP5 claim A: a start that meets another of the login's starts under way records claim_already_open, and one that follows a finished start supersedes its claim)", () =>
       withMatchedDonor(async ({ admin, tenant, user }) => {
         const starters = await Promise.all(
           Array.from({ length: 6 }, () => startCaller(user, tenant)),
@@ -1121,10 +1164,22 @@ describe.skipIf(!ADMIN_URL)(
           Array.from({ length: 6 }, () => ({ status: "received" })),
         );
         expect(await openClaims(admin, tenant)).toBe(1);
-        expect(await outcomes(admin, tenant, user)).toEqual([
-          ...Array.from({ length: 5 }, () => "claim_already_open"),
-          "claim_opened",
+        const seen = await outcomes(admin, tenant, user);
+        const opened = seen.filter((o) => o === "claim_opened").length;
+        expect(opened).toBeGreaterThanOrEqual(1);
+        expect(seen).toEqual([
+          ...Array.from({ length: 6 - opened }, () => "claim_already_open"),
+          ...Array.from({ length: opened }, () => "claim_opened"),
         ]);
+        expect(
+          (
+            await admin.query(
+              "select count(*)::int n from public.account_claim_requests where tenant_id = $1 and status = 'expired' and resolved_at is not null",
+              [tenant],
+            )
+          ).rows[0].n,
+          "each later opening superseded the one before it",
+        ).toBe(opened - 1);
       }));
   },
 );

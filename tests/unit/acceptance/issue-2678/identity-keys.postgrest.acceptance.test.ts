@@ -399,13 +399,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Plain own'), ($2, $3, 'Plain claimable')",
           [own, claimable, TA],
         );
+        await db.query("begin");
+        try {
+          await db.query(
+            "select set_config('app.donor_email_proof', $1, true)",
+            [`staff:${TA}:${claimedDonor}`],
+          );
+          await db.query(
+            "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $5, $2, $6, 'Plain', null), ($3, $5, $4, null, 'Plain claimable', $7)",
+            [ownDonor, own, claimedDonor, claimable, TA, user.plain, mail],
+          );
+          await db.query("commit");
+        } catch (e) {
+          await db.query("rollback");
+          throw e;
+        }
         await db.query(
-          "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $5, $2, $6, 'Plain', null), ($3, $5, $4, null, 'Plain claimable', $7)",
-          [ownDonor, own, claimedDonor, claimable, TA, user.plain, mail],
-        );
-        await db.query(
-          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue)
-           values ($1, $2, $3, $4, sha256(convert_to($5, 'UTF8')), now() + interval '1 hour', $3)`,
+          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
+           values ($1, $2, $3, $4, sha256(convert_to($5, 'UTF8')), now() + interval '1 hour', $3, (select d.email_revision from public.donors d where d.tenant_id = $1 and d.id = $2))`,
           [TA, claimedDonor, mail, user.plain, t],
         );
         const redeemed = await api("rest/v1/rpc/redeem_account_claim", {
