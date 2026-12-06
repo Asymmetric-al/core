@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -321,4 +322,87 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(retained.size).toBe(1);
     },
   );
+  it("links an explicit resend to the reviewed attempt, reads the current address and consent, and refuses unresolved or foreign attempts", async () => {
+    const gift = await posted(world.A);
+    const other = await posted(world.B);
+    const store = client();
+    const sink = provider();
+    const mail = mailDeps(replay.url, sink.send);
+    const send = (resendOf?: string) =>
+      sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: store as never,
+        mail,
+        resendOf,
+      });
+    const first = await send();
+    expect(first.status).toBe("sent");
+    const address = "changed-" + randomUUID() + "@example.test";
+    expect(
+      (
+        await db.query(
+          "UPDATE public.donors SET email=$2,do_not_email=true WHERE id=$1",
+          [gift.donorId, address],
+        )
+      ).rowCount,
+    ).toBe(1);
+    files.projections.set(
+      gift.key,
+      sha(new TextEncoder().encode('[[1,"Withdrawn"]]')),
+    );
+    await expect(send(first.sendLogId!)).rejects.toMatchObject({
+      code: "receipt_awaiting_safe_reissue",
+    });
+    expect(sink.calls).toHaveLength(1);
+    files.projections.delete(gift.key);
+    const [copy] = await Promise.all([
+      send(first.sendLogId!),
+      send(first.sendLogId!),
+    ]);
+    expect(sink.calls).toHaveLength(2);
+    const copyPdf = sink.calls[1]!.options.attachments?.[0];
+    expect(copyPdf?.contentType).toBe("application/pdf");
+    expect(sha(copyPdf!.content)).toBe(
+      sha(files.objects.get("gift-files/" + gift.key)!),
+    );
+    expect(sink.calls[1]!.options.to).toMatchObject({ email: address });
+    expect(sink.calls[1]!.options.idempotencyKey).toBe(
+      sink.calls[0]!.options.idempotencyKey + "/resend/" + first.sendLogId,
+    );
+    expect(
+      (
+        await db.query(
+          "SELECT resend_of,status FROM public.email_send_logs WHERE id=$1",
+          [copy.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ resend_of: first.sendLogId, status: "sent" }]);
+    expect((await send(first.sendLogId!)).sendLogId).toBe(copy.sendLogId);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.donors SET do_not_contact=true WHERE id=$1",
+          [gift.donorId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await send(copy.sendLogId!)).status).toBe("suppressed");
+    expect(sink.calls).toHaveLength(2);
+    const b = await sendStagedGiftReceipt({
+      ...other,
+      supabaseAdmin: store as never,
+      mail,
+    });
+    await expect(send(b.sendLogId!)).rejects.toThrow();
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_send_logs SET status='unknown' WHERE id=$1",
+          [copy.sendLogId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await expect(send(copy.sendLogId!)).rejects.toThrow(/review/i);
+    expect(sink.calls).toHaveLength(3);
+  });
 });
