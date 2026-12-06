@@ -42,6 +42,7 @@ CREATE POLICY finance_reads_disputes ON public.gift_disputes FOR SELECT TO authe
    AND ((SELECT authz.assignment_is('staff',ARRAY['finance']::authz.staff_role[])) OR (SELECT authz.assignment_is_tenant_admin())));
 REVOKE ALL ON public.gift_disputes FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT(id,tenant_id,donation_id,amount_cents,currency,status,reserved_cents,observed_at) ON public.gift_disputes TO authenticated;
+GRANT UPDATE(description) ON public.mission_control_tasks TO tenant_guard;
 GRANT SELECT(requested_amount,provider_reference_id) ON public.contribution_refund_attempts TO tenant_guard;
 GRANT SELECT ON public.gift_disputes TO service_role,tenant_guard;
 GRANT INSERT ON public.gift_disputes TO tenant_guard;
@@ -526,12 +527,12 @@ BEGIN
     )
     VALUES (
       p_tenant_id,
-      CASE WHEN v_event.event_type LIKE 'charge.dispute.%' THEN 'Payment dispute' ELSE 'Refund waiting for a decision' END,
-      pg_catalog.format(
+      CASE WHEN v_event.event_type LIKE 'charge.dispute.%' THEN 'Payment dispute' ELSE 'Refund or dispute waiting for a decision' END,
+      CASE WHEN v_event.event_type LIKE 'charge.dispute.%' THEN 'A signed payment dispute awaits reconciliation.' ELSE pg_catalog.format(
         'Stripe event %s (%s, account %s, livemode %s) names PaymentIntent %s, intake %s. It changed no money row: connected refunds and disputes are applied from WP8c.',
         v_event.stripe_event_id, v_event.event_type, v_event.provider_account_id, v_event.livemode,
         COALESCE(v_pi, 'none'), COALESCE(v_intake::TEXT, 'unknown')
-      ),
+      ) END,
       'open',
       'high',
       'payments',
@@ -665,10 +666,14 @@ BEGIN
        AND d.livemode=e.livemode AND d.dispute_id=provider_id FOR UPDATE;
      prior_state:=c.status;
      IF c.id IS NOT NULL AND (c.donation_id<>intake.id OR c.amount_cents<>amount OR c.currency<>intake.currency) THEN decision:='needs_review';
-     ELSIF c.status='won' OR (c.status='lost' AND next_state<>'won') OR c.status=next_state
+     ELSIF c.status='won' OR (c.status='lost' AND next_state<>'won')
+       OR (next_state IN ('warning','open','closed') AND e.event_created_at<c.observed_at)
        OR (c.status='open' AND provider_status LIKE 'warning_%')
        OR (c.status='closed' AND (next_state='warning' OR (next_state='open' AND e.event_created_at<=c.observed_at))) THEN
        NULL;
+     ELSIF c.status=next_state THEN
+       UPDATE public.gift_disputes d SET observed_at=e.event_created_at,last_event_id=p_event_id
+        WHERE d.tenant_id=p_tenant_id AND d.id=c.id AND d.observed_at<e.event_created_at;
      ELSIF next_state IN ('lost','won') AND stage IS NULL THEN decision:='waiting_for_evidence';
      ELSIF next_state IN ('open','lost') AND amount>private.available_dispute_cents(p_tenant_id,intake.id,provider_id,NULL,NULL) THEN
        decision:='needs_review';
@@ -702,7 +707,15 @@ BEGIN
      AND t.issue_type='payment_event_deferred' AND NOT EXISTS(
        SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id
        WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.event_type NOT LIKE 'charge.dispute.%');
-   IF stage IS NOT NULL AND gift IS NULL AND next_state='closed' AND prior_state IS DISTINCT FROM 'closed' AND c.status='closed' THEN
+   UPDATE public.mission_control_tasks t SET description=pg_catalog.format(
+     'Payment dispute %s. Disputed amount %s minor units (%s). Reserved %s minor units.',
+     c.status,pg_catalog.to_char(c.amount_cents,'FM999,999,999,999,990'),pg_catalog.upper(c.currency),
+     pg_catalog.to_char(c.reserved_cents,'FM999,999,999,999,990'))
+    WHERE t.tenant_id=p_tenant_id AND t.id=task AND t.issue_type='payment_dispute' AND c.id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s
+        ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id WHERE l.tenant_id=p_tenant_id AND l.task_id=task
+        AND l.record_type='stripe_connect_event' AND s.raw_payload#>>'{data,object,id}' IS DISTINCT FROM provider_id);
+   IF stage IS NOT NULL AND gift IS NULL AND next_state='closed' AND prior_state='open' AND c.status='closed' THEN
      PERFORM tenant_guard.auto_post_staged_gift(p_tenant_id,stage);
    END IF;
  END IF;
