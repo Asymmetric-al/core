@@ -347,7 +347,6 @@ BEGIN
   SELECT l.* INTO v_row FROM public.email_send_logs l WHERE l.id=p_id AND l.tenant_id=p_tenant_id AND l.source_id=p_source_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   PERFORM pg_catalog.set_config('app.mail_receipt_gift',COALESCE(v_row.staged_gift_id::text,''),true);
-  PERFORM private.require_mail_source(p_tenant_id,p_source_id,pg_catalog.to_jsonb(v_row));
   RETURN public.mail_delivery_claim(p_tenant_id,p_id,p_request_digest,p_consent,p_refusal_message,p_withhold,p_take_up);
 END;
 $$;
@@ -377,9 +376,8 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_row FROM public.email_send_logs l WHERE l.id=p_id AND l.tenant_id=p_tenant_id AND l.source_id=p_source_id FOR UPDATE;
-  IF NOT FOUND OR p_claimed_at IS NULL THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
+  IF NOT FOUND THEN RAISE EXCEPTION 'mail_anchor_not_found' USING ERRCODE='42501'; END IF;
   PERFORM pg_catalog.set_config('app.mail_receipt_gift',COALESCE(v_row.staged_gift_id::text,''),true);
-  PERFORM private.require_mail_source(p_tenant_id,p_source_id,pg_catalog.to_jsonb(v_row));
   RETURN public.mail_delivery_settle(p_tenant_id,p_id,p_outcome,p_message_id,p_error_code,p_error_message,p_claimed_at);
 END;
 $$;
