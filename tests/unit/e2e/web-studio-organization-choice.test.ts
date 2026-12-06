@@ -1,6 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -460,22 +460,17 @@ describe("chooseOrganization", () => {
   });
 });
 
-const E2E_ROOT = path.join(process.cwd(), "tests", "e2e");
 const CHOICE_HELPER = "tests/e2e/helpers/web-studio.ts";
 const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
 const ORGANIZATION_OPTION =
   /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
 
-function e2eSources(directory = E2E_ROOT): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) return e2eSources(full);
-    return entry.isFile() && entry.name.endsWith(".ts") ? [full] : [];
-  });
-}
-
-function relative(file: string) {
-  return path.relative(process.cwd(), file).split(path.sep).join("/");
+function e2eSources() {
+  return execFileSync("git", ["ls-files", "-z", "--", "tests/e2e/*.ts"], {
+    encoding: "utf8",
+  })
+    .split("\0")
+    .filter(Boolean);
 }
 
 function lineOf(source: string, index: number) {
@@ -515,13 +510,12 @@ describe("the Web Studio chooser in browser specs", () => {
     expect(chooserClicks(source)).toEqual([1, 3]);
   });
 
-  it("is chosen on only through the helper that waits for the reload, in every spec on either path spelling", () => {
+  it("is chosen on only through the helper that waits for the reload, in every tracked spec on either path spelling", () => {
     const offenders: string[] = [];
     for (const file of e2eSources()) {
-      const name = relative(file);
-      if (name === CHOICE_HELPER || SWITCH_ON_PROOF.test(name)) continue;
+      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) continue;
       for (const line of chooserClicks(readFileSync(file, "utf8"))) {
-        offenders.push(`${name}:${line}`);
+        offenders.push(`${file}:${line}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -536,7 +530,7 @@ describe("the Web Studio chooser in browser specs", () => {
       )) {
         const before = source.slice(0, match.index);
         if (!/(?:\bawait|\bfunction)\s*$/.test(before)) {
-          offenders.push(`${relative(file)}:${lineOf(source, match.index)}`);
+          offenders.push(`${file}:${lineOf(source, match.index)}`);
         }
       }
     }
