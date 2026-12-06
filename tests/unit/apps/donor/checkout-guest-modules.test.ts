@@ -1521,7 +1521,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     const keptTab = memoryStorage();
     const digest = await digestGiftInputs(sameGift);
     keptTab.setItem(
-      GIFT_PAYMENT_STORAGE,
+      "asym.checkout.gift-payment.v2",
       JSON.stringify({
         key: "kept-from-sig-a",
         digest,
@@ -1552,7 +1552,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     const guestShared = memoryStorage();
     const guestTab = memoryStorage();
     guestTab.setItem(
-      GIFT_PAYMENT_STORAGE,
+      "asym.checkout.gift-payment.v2",
       JSON.stringify({
         key: "guest-kept-1",
         digest: guestDigest,

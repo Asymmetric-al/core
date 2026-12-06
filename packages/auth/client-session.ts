@@ -5,6 +5,7 @@ import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient } from "@asym/database/providers";
+import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
 
 import {
   signOutOnServer as defaultSignOutOnServer,
@@ -133,6 +134,9 @@ async function fetchClientAuthOutcome(
       includeProfile ? "/api/auth/session?profile=1" : "/api/auth/session",
       { method: "GET" },
     );
+    if (response.headers?.has?.(SCOPE_REFUSED_HEADER)) {
+      return { kind: "unavailable", state: createSignedOutState() };
+    }
     if (response.status === 401) {
       return { kind: "signed_out", state: createSignedOutState() };
     }
@@ -258,13 +262,17 @@ export async function signOutClientSession(
   const cleanedOwners = cleanups
     .map((cleanup) => cleanup())
     .filter((owned) => typeof owned === "boolean");
+  const liveSessionReplaced =
+    liveSignal !== null &&
+    (signingOutSignal === null || liveSignal !== signingOutSignal);
+  const switchedToDifferentKnownUser =
+    signingOutUserId != null &&
+    queryCacheUserId != null &&
+    queryCacheUserId !== signingOutUserId;
+  const foreignCleanupOwner =
+    cleanedOwners.length > 0 && !cleanedOwners.some(Boolean);
   const replacedByAnotherSession =
-    (liveSignal !== null &&
-      signingOutSignal !== null &&
-      liveSignal !== signingOutSignal) ||
-    signingOutUserId !== queryCacheUserId ||
-    (cleanedOwners.length > 0 && !cleanedOwners.some(Boolean)) ||
-    (queryCacheUserId != null && queryCacheUserId !== signingOutUserId);
+    liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
   if (replacedByAnotherSession) {
     clearScopedBrowserStorage({
@@ -281,7 +289,7 @@ export async function signOutClientSession(
     reloadClaims: "all",
     owner: signingOutSignal,
     liveOwner: liveSignal,
-    userId: signingOutUserId ?? null,
+    userId: signingOutUserId ?? queryCacheUserId ?? null,
     explicitSignOut: true,
   });
   queryCacheUserId = null;
