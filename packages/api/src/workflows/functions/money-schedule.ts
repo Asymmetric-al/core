@@ -90,12 +90,30 @@ export function paymentReaderFor(secretKey: string): PaymentReader {
 const testKey = () =>
   assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? "");
 
-function scheduleRuntime() {
-  const client = requireWorkflowAdminClient("money_schedule") as unknown as {
-    rpc: MoneyScheduleRpc;
+type ScheduleAnswer = Awaited<ReturnType<MoneyScheduleRpc>>;
+
+type ScheduleClient = {
+  rpc(
+    fn: string,
+    args: Record<string, unknown>,
+  ): PromiseLike<ScheduleAnswer> & {
+    abortSignal(signal: AbortSignal): PromiseLike<ScheduleAnswer>;
   };
+};
+
+export function scheduleRpc(): MoneyScheduleRpc {
+  const client = requireWorkflowAdminClient(
+    "money_schedule",
+  ) as unknown as ScheduleClient;
+  return async (fn, args, options) => {
+    const call = client.rpc(fn, args);
+    return options?.signal ? call.abortSignal(options.signal) : call;
+  };
+}
+
+function scheduleRuntime() {
   return {
-    rpc: ((fn, args) => client.rpc(fn, args)) as MoneyScheduleRpc,
+    rpc: scheduleRpc(),
     paymentAdapter: () => createStripePaymentAdapter({ secretKey: testKey() }),
   };
 }

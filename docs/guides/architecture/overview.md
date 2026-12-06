@@ -12,7 +12,7 @@ separately define the behavior still to implement and qualify.
 | Mission Control      | `apps/admin`              | `/<tenant>`, `/<tenant>/crm`, `/<tenant>/contributions`, `/<tenant>/support`, `/web-studio`              | Staff operations and tenant administration |
 | Donor experience     | `apps/donor`              | `/donor-dashboard` and its `history`, `pledges` (recurring gifts), `wallet`, `feed` and `settings` pages | Authenticated donor self-service           |
 | Missionary workspace | `apps/missionary`         | `/<tenant>`, `/<tenant>/donors`, `/<tenant>/feed`, `/<tenant>/tasks`                                     | Role-scoped missionary work                |
-| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, CMS catch-all                                                         | Existing public content and giving paths   |
+| Public website       | `apps/donor/app/(public)` | `/checkout`, `/privacy`, `/terms`, `/` and each page through the release catch-all                       | Existing public content and giving paths   |
 
 API routes are listed in [`runtime-map.md`](./runtime-map.md). The public route examples include prototype and partial implementations. Their
 existence does not establish the adopted Phase 22–26 privacy, publication,
@@ -135,8 +135,10 @@ performs one uncached `resolve_verified_host` lookup of the `host` header for
 never reach the proxy and still answer on any name (owned by WP7): paths
 excluded by `config.matcher` in `apps/donor/proxy.ts` (`/_next/*`,
 `/admin/_next/*` and `/missionary/_next/*` without an empty, `.` or `..`
-segment, `/maplibre/*`, and single root filenames ending in `.ico`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`,
-`.webmanifest`, `.json`, `.txt`, or `.xml`) and the configuration redirects in
+segment, `/maplibre/*`, and the two files at the root, `/icon.svg` and
+`/og-image.png`, listed as `DONOR_ROOT_STATIC_FILES` and tied to the files by
+`tests/unit/front/front-static-matcher.test.ts`; every other root file name runs
+the proxy) and the configuration redirects in
 `apps/donor/next.config.ts` (answered before the proxy). Account, shared legal, and website paths admit only matching active
 surfaces (`404` `no-store` when refused, `503` `no-store` when unavailable),
 `x-asym-name-tenant` scopes the donor's membership and `readPortalDocumentScope`
@@ -163,11 +165,61 @@ workers, named or owning those funds, are the organization's, and none is
 do-not-publish, unreviewed or, on a listed page, restricted or high risk. The
 proxy forwards that release's ID as
 `x-asym-release-id` (one sent by the client never passes). The read also
-answers whether that release is listed (null on a status read); the parser
-carries it, and nothing reads it yet. The donor app's own
+answers whether that release is listed (null on a status read); the proxy
+answers a page that is not listed with `X-Robots-Tag: noindex`. The donor app's own
 routes (legal and help pages, checkout and its APIs, media, health) take the
 status read alone. Every refusal is the same `404` `no-store`, a failed read
 `503` `no-store`.
+
+The public catch-all `app/(public)/(solid)/[[...cmsSlug]]` serves `/` and every
+page path. With the switch on it reads the admitted release's body through
+`readPublicRelease` (`packages/api/src/cms/public/release.ts`, the anonymous
+`public.read_public_release(host, path, release ID)`), cached under those three
+for good: a release's body never changes (`site_releases_immutable` refuses
+every update), a republish is a new release ID, and admission runs on every
+request. It refuses every path the proxy skips and every reserved path before
+any read. The proxy tells a path only the catch-all would answer from one list
+of the donor app's code routes (`isCatchAllOnlyPath` in
+`apps/donor/lib/route-policy.ts`, tied to the route files by
+`tests/unit/front/donor-admission/code-routes.test.ts`). With the switch off,
+such a path on an organization's name is the empty `404` before any lookup; a
+child of a code route that no route serves is the empty `404` on an
+organization's name in both modes; and on Core's own names every such path but
+`/`, and every reserved name no route serves (`isUnroutedReservedPath`), answers
+`404` with the application's not-found page, the page
+`app/global-not-found.tsx` renders (`components/application-not-found.tsx`).
+There the proxy rewrites a `GET` or `HEAD` to `/help/not-found` before the auth
+proxy, with no session read, no lookup, none of the client's scope headers and
+`no-store`, and answers other methods and transport paths with the empty `404`,
+as it does a path that does not resolve.
+That route is a listed code route outside the public layouts: its page calls
+`notFound()` outside any boundary, and its own not-found boundary renders the
+application's not-found page. The status is the route's own: a `notFound()`
+before any byte is sent answers `404` in every render, and the build stores the
+route's prerender with status `404`, which `next start` serves and an adapter
+receives as the prerender's initial status, so it does not rest on the proxy's
+response or on how a host copies one. The server sends Next.js's error document
+with `noindex` and the page in its payload, and the browser draws the page's
+words, so a reader without scripts gets the `404` and an empty page.
+The framework's own `/_not-found` is not the target: `next dev` answers that
+address from the catch-all. On an organization's name `/help/not-found` is the
+empty `404` before any lookup. A donor server bound to a loopback IP literal
+(`--hostname 127.0.0.1`, `::1`) sends this rewrite out of the server, and the
+request answers `500`: Next.js renames that literal to `localhost` in the
+proxy's URL, and so in every rewrite to the request's own host
+(`server/web/next-url.js`, `server/web/adapter.js`), then compares the rewrite
+with a base built from the start's literal
+(`server/lib/router-utils/resolve-routes.js`), so the proxy cannot spell it
+otherwise (record D-19). Every start of the donor app binds `localhost`, IPv4
+first where something reaches it on `127.0.0.1`, or names no host, as the
+public-release and instant-navigation servers do;
+`tests/unit/scripts/loopback-literal-starts.test.ts` reads the repository's
+starts so a literal cannot come back. The public not-found page shows only where the
+catch-all itself answers not found: a missing file under `/maplibre/`, or a
+release withdrawn between admission and render. A withdrawal in mid-render is
+left as it is: the page's `200` and `noindex` are sent before its body is read,
+the body says not found, and the next request gets the true `404` from
+admission; the cure would make every page wait for its read.
 
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
@@ -293,8 +345,10 @@ is recorded separately in the owning retirement change.
 
 The prototype admin `/api/cms/public/*` routes and public reader adapters were
 retired in WP6 part 2a (AL-2679). `apps/donor/lib/cms/client.ts` is an empty
-reader returning not-found / empty updates with no network call until WP7
-implements the target public reader behind `packages/api/src/cms/public`.
+reader that no route imports; the public catch-all reads its release through
+`packages/api/src/cms/public/release.ts`, and
+`scripts/verify/cms-public-sole-entry.mjs` refuses a public route that calls
+the CMS over HTTP or reads the `cms` schema.
 
 The adopted Phase 22–24 Site/domain/locale serving specifications require their
 exact owner admission, immutable generation and qualification rules. Read the

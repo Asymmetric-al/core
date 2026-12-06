@@ -104,6 +104,8 @@ function createRequest(
   }
 
   return {
+    url: nextUrl.href,
+    method: "GET",
     nextUrl,
     headers,
     cookies: {
