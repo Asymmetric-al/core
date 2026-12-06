@@ -1,6 +1,6 @@
 "use client";
 
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
@@ -48,7 +48,7 @@ function label(value: string): string {
 export function EveEngineeringMonitorsPanel() {
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => loadMonitors(backgroundApiFetch),
+    queryFn: () => loadMonitors(),
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,

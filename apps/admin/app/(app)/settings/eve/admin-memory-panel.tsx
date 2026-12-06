@@ -1,7 +1,7 @@
 "use client";
 
 import { EVE_ADMIN_MEMORY_CATEGORIES } from "@asym/api/eve/admin-memory";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import {
   useLocaleFormat,
   type DateInput,
@@ -323,7 +323,7 @@ export function EveAdminMemoryPanel() {
   const [deleteIntent, setDeleteIntent] = useState<EntryMutationIntent>();
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => requestMemory(undefined, backgroundApiFetch),
+    queryFn: () => requestMemory(),
     staleTime: 15_000,
     refetchInterval: 15_000,
     retry: false,

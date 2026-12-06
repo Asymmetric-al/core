@@ -24,8 +24,12 @@ export async function admitOnOrganizationName(
   );
   if (admission.kind === "unavailable") return verifiedNameUnavailable();
   if (admission.kind === "refused") return frontNotFound();
-  return anonymousPassThrough(request, pathname, "donor", {
+  const response = await anonymousPassThrough(request, pathname, "donor", {
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
   });
+  if (admission.listed === false) {
+    response.headers.set("X-Robots-Tag", "noindex");
+  }
+  return response;
 }

@@ -117,14 +117,13 @@ const MISSIONARY_DONOR_PAGE_SIZE = 50;
 
 async function fetchMissionaryDonorRowsPage(
   offset: number,
-  transport = ownApiFetch,
 ): Promise<MissionaryDonorRowsPage> {
   const searchParams = new URLSearchParams({
     limit: String(MISSIONARY_DONOR_PAGE_SIZE),
     offset: String(offset),
   });
 
-  const response = await transport(`/api/missionary/donors?${searchParams}`, {
+  const response = await ownApiFetch(`/api/missionary/donors?${searchParams}`, {
     headers: { accept: "application/json" },
   });
 
@@ -168,13 +167,8 @@ export function useMissionaryDonorRows(
   });
 
   const query = useInfiniteQuery(options);
-  const refetchInBackground = (transport: typeof ownApiFetch) =>
-    client.fetchInfiniteQuery({
-      ...options,
-      staleTime: 0,
-      queryFn: ({ pageParam }) =>
-        fetchMissionaryDonorRowsPage(pageParam, transport),
-    });
+  const refetchInBackground = () =>
+    client.fetchInfiniteQuery({ ...options, staleTime: 0 });
 
   const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
 

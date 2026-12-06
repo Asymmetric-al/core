@@ -8,7 +8,9 @@ verdict (no prefetching, unreliable lock).
 - BUILD: local production build + start, per app. Donor (primary target):
   `VERCEL_ENV=preview EXPOSE_TESTING_API=1 bun run build:donor`
   then
-  `VERCEL_ENV=preview EXPOSE_TESTING_API=1 node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006 --hostname 127.0.0.1`.
+  `VERCEL_ENV=preview EXPOSE_TESTING_API=1 node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- --port 3006`.
+  No `--hostname`: on a loopback IP literal Next sends the proxy's rewrite to
+  its own origin out of the server and the request answers 500 (record D-19).
 - EXPOSE: `experimental.exposeTestingApiInProductionBuild` requires both
   `EXPOSE_TESTING_API=1` and `VERCEL_ENV=preview` in each app `next.config.ts`.
   `EXPOSE_TESTING_API` is set only for this rig's build/start; Vercel production

@@ -2,6 +2,7 @@ import { markSharedOriginSessionChange } from "@asym/auth/clipboard-reset";
 import { createClient } from "@asym/database/supabase/server";
 
 import { visitorForwardingFetch } from "./auth-links";
+import { refuseUnlessCoreName } from "./core-name-only";
 import {
   noStoreJson,
   providerUnavailable,
@@ -71,6 +72,8 @@ async function settle(
 }
 
 export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   const credentials = await readCredentials(request);
   if (credentials instanceof ApiHttpError)
     return noStoreJson(

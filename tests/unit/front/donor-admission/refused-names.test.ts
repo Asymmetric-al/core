@@ -103,7 +103,7 @@ describe("on: refused names return 404 no-store with empty body, no Set-Cookie a
       await expectRefused(response, `${host} ${label}`);
       expect(state.sessionReads).toBe(0);
       expect(state.lookups).toEqual(
-        path === "/" || path === "/about-us" ? [host] : [],
+        path === "/privacy" || path === "/terms" ? [host] : [],
       );
     });
   }
