@@ -44,16 +44,38 @@ CREATE POLICY tenant_guard_isolation ON private.refund_receipt_corrections FOR A
 REVOKE ALL ON private.refund_receipt_corrections FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT,INSERT ON private.refund_receipt_corrections TO tenant_guard;
 
--- An old absolute balance or a refund ID alone does not establish the amount
--- of an individual effect. Preserve that uncertainty on imported references.
-INSERT INTO private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state,posted)
-SELECT d.tenant_id,d.id,d.provider_account_ref,d.livemode,id.refund_id,
- CASE WHEN a.provider_outcome->>'status'='succeeded' THEN a.requested_amount END,
- d.currency,'legacy',true
- FROM public.donations d CROSS JOIN LATERAL pg_catalog.unnest(d.stripe_refund_ids) id(refund_id)
- LEFT JOIN public.contribution_refund_attempts a ON a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=id.refund_id
- WHERE d.provider_account_ref IS NOT NULL AND d.livemode IS NOT NULL AND id.refund_id ~ '^re_[A-Za-z0-9]+$'
- ON CONFLICT DO NOTHING;
+-- Standalone legacy credentials never implied a connected account or a mode.
+-- Preserve their confirmed effects and unresolved references under the old
+-- tenant, intake and payment identity without inventing a Connect binding.
+CREATE TABLE private.legacy_refund_effects (
+ tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+ donation_id uuid NOT NULL, payment_intent text NOT NULL, refund_id text NOT NULL,
+ amount bigint CHECK (amount>0), currency text NOT NULL,
+ PRIMARY KEY(tenant_id,donation_id,refund_id),
+ FOREIGN KEY(tenant_id,donation_id) REFERENCES public.donations(tenant_id,id) ON DELETE RESTRICT
+);
+CREATE INDEX legacy_refund_effects_lookup ON private.legacy_refund_effects(tenant_id,payment_intent,refund_id);
+ALTER TABLE private.legacy_refund_effects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.legacy_refund_effects FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_guard_isolation ON private.legacy_refund_effects FOR SELECT TO tenant_guard
+ USING(tenant_id=(SELECT tenant_guard.current_tenant_id()));
+REVOKE ALL ON private.legacy_refund_effects FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT ON private.legacy_refund_effects TO tenant_guard;
+CREATE FUNCTION private.import_legacy_refund_effects() RETURNS void
+LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ INSERT INTO private.legacy_refund_effects(tenant_id,donation_id,payment_intent,refund_id,amount,currency)
+ SELECT d.tenant_id,d.id,d.stripe_payment_intent_id,refs.id,
+   CASE WHEN a.provider_outcome->>'status'='succeeded' AND d.refund_amount>=a.requested_amount THEN a.requested_amount END,d.currency
+ FROM public.donations d CROSS JOIN LATERAL (
+   SELECT unnest(d.stripe_refund_ids) AS id UNION
+   SELECT v.provider_reference_id FROM public.contribution_refund_attempts v
+    WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.state='finalized' AND v.provider_outcome->>'status'='succeeded'
+ ) refs LEFT JOIN public.contribution_refund_attempts a ON a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=refs.id
+ WHERE d.intake_format='legacy_header' AND d.tenant_id IS NOT NULL AND d.stripe_payment_intent_id IS NOT NULL AND refs.id ~ '^re_[A-Za-z0-9]+$'
+ ON CONFLICT DO NOTHING
+$$;
+REVOKE ALL ON FUNCTION private.import_legacy_refund_effects() FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+SELECT private.import_legacy_refund_effects();
 
 ALTER TABLE public.payment_observations DROP CONSTRAINT payment_observations_effect_kind_check,
  ADD CONSTRAINT payment_observations_effect_kind_check CHECK(effect_kind IN
@@ -223,7 +245,7 @@ BEGIN
  SELECT v.amount,v.currency,v.status,v.refund_amount,v.intake_format INTO STRICT d FROM public.donations v
  WHERE v.tenant_id=p_tenant AND v.id=p_donation AND v.provider_account_ref=e.provider_account_id AND v.livemode=e.livemode
  AND v.stripe_payment_intent_id=p_pi FOR NO KEY UPDATE;
- IF (p_object->>'object'='refund' AND refund ~ '^re_[A-Za-z0-9]+$' AND p_object->>'currency'=d.currency
+ IF ((e.event_type<>'refund.failed' OR status='failed') AND p_object->>'object'='refund' AND refund ~ '^re_[A-Za-z0-9]+$' AND p_object->>'currency'=d.currency
      AND p_object->>'amount' ~ '^[1-9][0-9]{0,14}$' AND status IN ('pending','requires_action','succeeded','failed','canceled')
      AND (NOT (p_object?'payment_intent') OR p_object->>'payment_intent'=p_pi)
      AND (NOT (p_object?'livemode') OR p_object->'livemode'=pg_catalog.to_jsonb(e.livemode))) IS NOT TRUE THEN
@@ -252,10 +274,6 @@ BEGIN
  UPDATE private.gift_refunds f SET state=CASE WHEN status='succeeded' THEN 'confirmed' ELSE 'failed' END,last_event_id=p_event
  WHERE f.tenant_id=p_tenant AND f.account=r.account AND f.livemode=r.livemode AND f.refund_id=refund;
  IF delta=0 THEN RETURN 'failed'; END IF;
- INSERT INTO public.payment_observations(tenant_id,donation_id,event_id,provider_account_ref,livemode,payment_object_id,
-   effect_kind,provider_created_at,amount,currency)
- VALUES(p_tenant,p_donation,p_event,r.account,r.livemode,p_pi,CASE WHEN delta>0 THEN 'refund_confirmed' ELSE 'refund_failed' END,
-   e.event_created_at,amount,d.currency) ON CONFLICT(event_id) DO NOTHING;
  IF gift IS NOT NULL THEN
    PERFORM private.book_gift_refund(p_tenant,gift,r,delta<0);
  END IF;
@@ -757,14 +775,14 @@ END $$;
 CREATE FUNCTION tenant_guard.reduce_deferred_refund(p_tenant_id uuid,p_event_id uuid,p_attempt integer) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE e record; obj jsonb; items jsonb; item jsonb; pi text; intake uuid; stage uuid; result text;
-  review boolean; wait_again boolean; partial boolean; task uuid; known bigint;
+  review boolean; wait_again boolean; partial boolean; task uuid; known bigint; observed bigint; prepost_failure boolean;
 BEGIN
  PERFORM tenant_guard.enter(p_tenant_id);
  SELECT s.id,s.provider_account_id,s.livemode,s.processing_status,s.process_attempts,s.processing_outcome,
-   s.next_attempt_at,s.raw_payload,s.event_type INTO e FROM public.stripe_connect_events s
+   s.next_attempt_at,s.raw_payload,s.event_created_at,s.event_type INTO e FROM public.stripe_connect_events s
  WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id FOR NO KEY UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Refund event unavailable' USING ERRCODE='42501'; END IF;
- review:=false; wait_again:=false; partial:=false;
+ review:=false; wait_again:=false; partial:=false; observed:=0; prepost_failure:=false;
  IF (p_attempt=e.process_attempts AND (e.processing_outcome->>'refund_attempt')::int=p_attempt) IS NOT TRUE THEN
    RAISE EXCEPTION 'Refund attempt changed' USING ERRCODE='55000'; END IF;
  IF e.processing_status='processed' THEN RETURN e.processing_outcome; END IF;
@@ -782,7 +800,14 @@ BEGIN
  PERFORM d.id FROM public.donations d WHERE d.id=intake AND d.tenant_id=p_tenant_id AND d.provider_account_ref=e.provider_account_id AND d.livemode=e.livemode AND d.stripe_payment_intent_id=pi FOR NO KEY UPDATE;
  IF NOT FOUND THEN intake:=NULL; END IF;
  task:=(e.processing_outcome->>'task_id')::uuid;
- IF intake IS NULL THEN wait_again:=true;
+ IF EXISTS(SELECT 1 FROM private.legacy_refund_effects f WHERE f.tenant_id=p_tenant_id AND f.payment_intent=pi
+    AND (f.refund_id=obj->>'id' OR (e.event_type='charge.refunded' AND f.refund_id IN
+        (SELECT v->>'id' FROM pg_catalog.jsonb_array_elements(CASE WHEN pg_catalog.jsonb_typeof(obj->'refunds'->'data')='array'
+         THEN obj->'refunds'->'data' ELSE '[]'::jsonb END) v)))) THEN
+   -- An old merchant credential has no Connect identity. Keep the signed event
+   -- and its review task without charging its amount to a second gift.
+   review:=true;
+ ELSIF intake IS NULL THEN wait_again:=true;
  ELSIF (e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=pg_catalog.to_jsonb(e.livemode)
    AND e.raw_payload->>'type'=e.event_type) IS NOT TRUE THEN review:=true;
  ELSE
@@ -791,11 +816,15 @@ BEGIN
      items:=obj->'refunds'->'data';
      IF pg_catalog.jsonb_typeof(items) IS DISTINCT FROM 'array' THEN items:='[]'; END IF;
    ELSE items:=pg_catalog.jsonb_build_array(obj); END IF;
-   FOR item IN SELECT value FROM pg_catalog.jsonb_array_elements(items) LOOP
+   FOR item IN SELECT value FROM pg_catalog.jsonb_array_elements(items) WHERE NOT review LOOP
      result:=private.apply_signed_refund(p_tenant_id,p_event_id,item,intake,pi);
      review:=review OR result='needs_review';
      wait_again:=wait_again OR result='waiting_for_payment';
      partial:=partial OR result='confirmed';
+     IF result='confirmed' THEN observed:=observed+(item->>'amount')::bigint;
+     ELSIF result='reinstated' THEN observed:=observed-(item->>'amount')::bigint; END IF;
+     prepost_failure:=prepost_failure OR (result='reinstated' AND NOT EXISTS (
+       SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.donation_id=intake));
    END LOOP;
    IF e.event_type='charge.refunded' THEN
      SELECT COALESCE(sum(f.amount),0) INTO known FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id
@@ -803,12 +832,19 @@ BEGIN
      wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;
    END IF;
  END IF;
+ IF observed<>0 THEN
+   INSERT INTO public.payment_observations(tenant_id,donation_id,event_id,provider_account_ref,livemode,payment_object_id,
+     effect_kind,provider_created_at,amount,currency)
+   SELECT p_tenant_id,intake,p_event_id,e.provider_account_id,e.livemode,pi,CASE WHEN observed>0 THEN 'refund_confirmed' ELSE 'refund_failed' END,
+     e.event_created_at,abs(observed),d.currency FROM public.donations d WHERE d.id=intake AND d.tenant_id=p_tenant_id
+   ON CONFLICT(event_id) DO NOTHING;
+ END IF;
  UPDATE public.stripe_connect_events s SET processing_status=CASE WHEN wait_again OR review THEN 'deferred' ELSE 'processed' END,
    processing_outcome=s.processing_outcome||pg_catalog.jsonb_build_object('outcome',CASE WHEN review THEN 'needs_review'
      WHEN wait_again THEN 'waiting_for_evidence' ELSE 'applied' END),
    next_attempt_at=pg_catalog.clock_timestamp()+interval '30 minutes',updated_at=pg_catalog.clock_timestamp()
  WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id;
- IF NOT wait_again AND NOT review AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
+ IF NOT prepost_failure AND NOT wait_again AND NOT review AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
      WHERE f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.state='pending') AND NOT EXISTS (
    SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s ON s.id::text=l.record_id AND s.tenant_id=l.tenant_id
    WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.processing_status='deferred'

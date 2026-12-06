@@ -2,6 +2,7 @@
 
 | Function                                                                                          | Security | EXECUTE grantees (exact)                           |
 | ------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------- |
+| `private.import_legacy_refund_effects()`                                                          | INVOKER  | `postgres` (owner)                                 |
 | `private.apply_signed_refund(uuid, uuid, jsonb, uuid, text)`                                      | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.book_gift_refund(uuid, uuid, private.gift_refunds, boolean)`                             | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.finish_preposted_refunds()`                                                              | INVOKER  | `postgres` (owner)                                 |
