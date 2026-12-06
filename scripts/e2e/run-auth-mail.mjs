@@ -111,7 +111,6 @@ export function authMailCmsEnv(env) {
   return {
     DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
-    // Let the CMS migration runner select cms_owner on this same database.
     PAYLOAD_MIGRATION_DATABASE_URI: "",
     PAYLOAD_SECRET: randomBytes(32).toString("hex"),
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",

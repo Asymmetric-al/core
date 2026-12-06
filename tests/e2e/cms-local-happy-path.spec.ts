@@ -49,6 +49,12 @@ async function expectNoPayloadFailure(page: Page) {
   expect(textMatchesPayloadDbFailure(bodyText)).toBe(false);
 }
 
+// D-18 (AL-2677, 3bd91aa9f; fix check G7): sign in through the login form
+// with the seeded login rather than the Demo Access button. On a production
+// build of the local stack the login page offered no Demo Access button (the
+// run of 21 November 2026 timed out waiting for it); the form works on every
+// build. Both the local run and the three-app CI job use the published seed
+// in scripts/cms/lib/local-data.mjs unless the environment supplies a login.
 async function signInAsLocalDemoAdmin(page: Page, next = "/web-studio") {
   const email = process.env.DEMO_ADMIN_EMAIL || DEMO_ADMIN_EMAIL;
   const password = process.env.DEMO_PASSWORD || DEMO_ADMIN_PASSWORD;
