@@ -7,10 +7,10 @@ import { z } from "zod";
 import { getBulkContributionActionPolicy } from "./action-catalog";
 import {
   contributionBatchIdFromToken,
+  executePostedBatchItem,
   isUniqueViolation,
   replayContributionBatch,
 } from "./batch-identity";
-import { executePostedBatchItem } from "./posted-item";
 import { chooseContributionBatchExecutionMode } from "./preview";
 import {
   markContributionBatchFailed,

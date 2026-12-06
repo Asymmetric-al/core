@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   contributionBatchIdFromToken,
+  executePostedBatchItem,
   isUniqueViolation,
   replayContributionBatch,
 } from "../../../../../packages/api/src/admin/contribution-batches/batch-identity";
-import { executePostedBatchItem } from "../../../../../packages/api/src/admin/contribution-batches/posted-item";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 type Row = Record<string, unknown>;
