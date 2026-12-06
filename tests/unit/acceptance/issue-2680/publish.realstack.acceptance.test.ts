@@ -3902,13 +3902,27 @@ describe.skipIf(!ADMIN_URL)(
           source === "literal index link"
             ? "home"
             : `cedar-18-${site18.slice(0, 8)}`;
+        const listSlug = `list-18-${site18.slice(0, 8)}`;
+        const serialized = serializePageForPublish(
+          {
+            title: "Updates",
+            slug: listSlug,
+            layout: [
+              {
+                blockType: "call-to-action",
+                headline: "From the field",
+                buttonLabel: "Home",
+                buttonHref: "/index",
+              },
+            ],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
         const references =
           source === "literal index link"
             ? {
-                pageBody: {
-                  title: "Updates",
-                  blocks: [{ buttonHref: "/index" }],
-                },
+                pageBody: serialized.body,
+                pageRefPaths: serialized.referencedPagePaths,
               }
             : { pageRefPaths: [`/${cedarSlug}`] };
         const cedarDoc = randomUUID();
@@ -3946,7 +3960,7 @@ describe.skipIf(!ADMIN_URL)(
             site: site18,
             pageDoc: randomUUID(),
             pageVersion: randomUUID(),
-            pageSlug: `list-18-${site18.slice(0, 8)}`,
+            pageSlug: listSlug,
             subjectKind: "standard",
             reach: "listed",
             ...references,
@@ -3977,8 +3991,11 @@ describe.skipIf(!ADMIN_URL)(
             pageDoc: laterDoc,
             pageVersion: laterVer,
             pageSlug: laterSlug,
-            pageBody: { title: "Updates", blocks: [] },
-            ...references,
+            pageBody:
+              source === "literal index link"
+                ? serialized.body
+                : { title: "Updates", blocks: [] },
+            pageRefPaths: source === "explicit path" ? [`/${cedarSlug}`] : [],
             digest: sha256(`3b-18-${laterDoc}`),
           }),
         );
