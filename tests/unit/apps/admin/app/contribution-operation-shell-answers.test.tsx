@@ -3,11 +3,14 @@
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
+import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
+import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
@@ -76,18 +79,22 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   return { reread, detailReads: () => detailReads };
 }
 
-async function submitRefund() {
-  const view = render(
+function shell(open: boolean) {
+  return (
     <QueryProvider>
       <ContributionOperationShell
-        open
+        open={open}
         onClose={vi.fn()}
         operation={OPERATION_DEFINITIONS.refund!}
         donationId={DONATION_ID}
         sourceSurface="contribution_hub"
       />
-    </QueryProvider>,
+    </QueryProvider>
   );
+}
+
+async function submitRefund() {
+  const view = render(shell(true));
   await view.findByText("Refunded so far");
   await waitFor(() =>
     expect(
@@ -102,8 +109,15 @@ async function submitRefund() {
   return view;
 }
 
+beforeEach(() => {
+  getQueryClient().setQueryDefaults(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, {
+    retry: false,
+  });
+});
+
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
   getQueryClient().clear();
   vi.unstubAllGlobals();
 });
@@ -163,6 +177,43 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     },
     15_000,
   );
+
+  it("keeps saying a refund may have been sent when the dialog is opened again while the read fails, and Read again confirms it", async () => {
+    let readsFail = true;
+    let detailReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/actions")) {
+          return Response.json(
+            { error: "Internal error", requestId: "req-5xx" },
+            { status: 500 },
+          );
+        }
+        detailReads += 1;
+        return detailReads > 1 && readsFail
+          ? Response.json({ error: "Unavailable" }, { status: 503 })
+          : Response.json(refundableDetailAnswer());
+      }),
+    );
+    const view = await submitRefund();
+    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+
+    view.rerender(shell(false));
+    view.rerender(shell(true));
+
+    expect(await view.findByText("Refund may have been sent")).toBeTruthy();
+    expect(view.getByText(UNKNOWN)).toBeTruthy();
+    expect(view.getByText(READ_FAILED_TOO)).toBeTruthy();
+
+    readsFail = false;
+    fireEvent.click(view.getByRole("button", { name: "Read again" }));
+
+    await waitFor(() =>
+      expect(view.queryByText("Refund may have been sent")).toBeNull(),
+    );
+    expect(view.queryByText(READ_FAILED_TOO)).toBeNull();
+  }, 15_000);
 
   it("reports a refund the route refused because no account is connected, and leaves Retry available", async () => {
     stubRoutes(async () =>

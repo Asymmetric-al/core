@@ -8,6 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
+import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
+import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.mock("@asym/database/hooks", () => ({
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
@@ -98,10 +101,14 @@ function renderOverlay() {
 beforeEach(() => {
   vi.mocked(toast.error).mockClear();
   vi.mocked(toast.success).mockClear();
+  getQueryClient().setQueryDefaults(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, {
+    retry: false,
+  });
 });
 
 afterEach(() => {
   cleanup();
+  forgetUnconfirmedWrites();
   getQueryClient().clear();
   vi.unstubAllGlobals();
 });
@@ -157,6 +164,45 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
       );
     },
   );
+
+  it("keeps saying a receipt send is unconfirmed when the read after it fails, and Read again confirms it", async () => {
+    let readsFail = true;
+    let detailReads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("/actions")) {
+          return Response.json(
+            { error: "Internal error", requestId: "req-5xx" },
+            { status: 500 },
+          );
+        }
+        detailReads += 1;
+        return detailReads > 1 && readsFail
+          ? Response.json({ error: "Unavailable" }, { status: 503 })
+          : Response.json(detailAnswer());
+      }),
+    );
+    const view = renderOverlay();
+    fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
+
+    expect(await view.findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(view.getByText("Receipt may have been sent")).toBeTruthy();
+    expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+
+    readsFail = false;
+    fireEvent.click(view.getByRole("button", { name: "Read again" }));
+
+    await waitFor(() => expect(view.queryByText(READ_FAILED_TOO)).toBeNull());
+    expect(view.queryByText("Receipt may have been sent")).toBeNull();
+    expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
 
   it("says an approval whose answer cannot be read may have been made", async () => {
     stubRoutes(async () => Response.json({ ok: true }));
