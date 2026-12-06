@@ -33,6 +33,7 @@ import {
   world,
   writes,
   type Anchor,
+  type Side,
 } from "./n5-2-signed-in-checkout-harness";
 import {
   BEGIN_SQL,
@@ -46,6 +47,36 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const STEPS = ["config", "limit", "check", "begin", "checked_begin"] as const;
+
+async function linkDonorToLogin(
+  db: pg.Client,
+  side: Side,
+  donor: string,
+  user: string,
+  how: "link" | "donorProfile" | "worker",
+) {
+  await role(db, null);
+  const party = (
+    await db.query("SELECT party_id FROM public.donors WHERE id = $1", [donor])
+  ).rows[0].party_id as string;
+  if (how === "link")
+    await db.query(
+      `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+       VALUES ($1, $2, $3, 'account_claim')`,
+      [side.tenant, user, party],
+    );
+  else if (how === "donorProfile")
+    await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
+      donor,
+      user,
+    ]);
+  else
+    await db.query(
+      `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id, profile_id)
+       VALUES ($1, $2, $3, $4)`,
+      [side.tenant, side.entity, party, user],
+    );
+}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N5 part 2, PR 2: a signed-in gift on Core takes its organization from the designation and needs a live donor assignment there (real stack; every test rolled back unless it says two sessions)",
@@ -770,6 +801,43 @@ describe.skipIf(!ADMIN_URL)(
           expect(onNew.outcome).toBe("applied");
           expect(onNew.donor).toEqual(expect.any(String));
           expect([unowned, typedDonor]).not.toContain(onNew.donor);
+        }));
+
+      it("a gift begun on the donor the login's own address names, whose donor staff link to another login before settlement, is posted to no donor and waits for staff", () =>
+        inTx(db, async () => {
+          const w = await world(db);
+          for (const linkedBy of ["link", "donorProfile", "worker"] as const) {
+            const mine = uniqueEmail("mine");
+            const named = await existingDonor(db, w.A, {
+              name: "Signed Giver",
+              email: mine,
+            });
+            const g = await giver(db, [w.A], [], { email: mine });
+            const gift = answer(
+              await step(db, { fund: w.A.fund }, "begin", {
+                giver: g,
+                lines: lines(w.A.fund),
+              }),
+            );
+            const staffLinked = await person(db, w.A, { confirmed: true });
+            await linkDonorToLogin(db, w.A, named, staffLinked.user, linkedBy);
+            expect(await settledDonor(db, w.A, gift), linkedBy).toMatchObject({
+              outcome: "applied",
+              donor: null,
+            });
+            await role(db, null);
+            expect(
+              (
+                await db.query(
+                  `SELECT donor_id, donor_match_status
+                     FROM public.staged_gifts
+                    WHERE donation_id = $1`,
+                  [gift.donation_id],
+                )
+              ).rows,
+              linkedBy,
+            ).toEqual([{ donor_id: null, donor_match_status: "needs_review" }]);
+          }
         }));
     });
 
