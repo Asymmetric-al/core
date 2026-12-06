@@ -161,7 +161,18 @@ describe("no start command binds a product app to a loopback IP literal, where N
     async (_label, env) => {
       for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
       const starts = await resolvedPlaywrightStarts();
-      expect(starts.length).toBeGreaterThan(5);
+      expect(starts).toEqual(
+        expect.arrayContaining([
+          {
+            where: "playwright.config.ts",
+            command: expect.stringContaining("apps/missionary"),
+          },
+          {
+            where: "playwright.guest-giving.config.ts",
+            command: expect.stringContaining("apps/admin"),
+          },
+        ]),
+      );
       expect(
         starts.flatMap(({ where, command }) =>
           loopbackBinds(command).map((bind) => `${where}: ${bind}`),
