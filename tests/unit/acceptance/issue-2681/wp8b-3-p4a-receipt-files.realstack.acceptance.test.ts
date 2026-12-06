@@ -1,0 +1,818 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  giftIntake,
+  giftOf,
+  inTx,
+  outcomeOf,
+  pay,
+  role,
+  seedTwoTenants,
+  staff,
+  worker,
+  type Attempt,
+  type GiftOptions,
+  type Row,
+  type Side,
+  type Staff,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const MIGRATION = join(
+  process.cwd(),
+  "supabase/migrations/20261228010000_wp8b_3_p4a_receipt_files.sql",
+);
+const TAX_ID = "99-0011223";
+const FREE_TEXT = "Free text fund name";
+const ALIAS = "Field partner";
+const HASH_A = "a".repeat(64);
+const HASH_B = "b".repeat(64);
+
+type Claimed = {
+  id: string;
+  tenant_id: string;
+  template_version: number;
+  storage_key: string;
+  claim_token: string;
+  attempt: number;
+  stored: boolean;
+  facts: Record<string, unknown>;
+  lines: Array<Record<string, unknown>>;
+};
+
+/** The operator statement the migration's header gives for a thrice-failed file. */
+function operatorReset(fileId: string) {
+  const text = readFileSync(MIGRATION, "utf8");
+  const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
+  expect(block, "the migration header holds the operator words").not.toBe(null);
+  return block![1]!
+    .split("\n")
+    .map((line) => line.replace(/^--   /, ""))
+    .join("\n")
+    .replace("<file id>", fileId);
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 WP8b part 3, P4a: one stored receipt file per frozen facts row (real stack, single session, rolled back)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+
+    beforeAll(async () => {
+      vi.stubGlobal("fetch", () => {
+        throw new Error("Unexpected external fetch in the receipt-file test");
+      });
+      await db.connect();
+    });
+
+    afterAll(async () => {
+      vi.unstubAllGlobals();
+      await db.end();
+    });
+
+    async function world() {
+      const fx = await seedTwoTenants(db);
+      await role(db, null);
+      await db.query(
+        "UPDATE public.legal_entities SET tax_id = $2 WHERE id = ANY($1::uuid[])",
+        [[fx.A.entity, fx.B.entity], TAX_ID],
+      );
+      const adminA = await staff(db, fx.A, "admin");
+      const financeA = await staff(db, fx.A, "finance");
+      const financeB = await staff(db, fx.B, "finance");
+      const w = await worker(db, fx.A, "standard");
+      const own = await workerFund(fx.A, w);
+      const general = await orgFund(adminA, fx.A, "General Fund");
+      return { fx, adminA, financeA, financeB, w, own, general };
+    }
+
+    async function workerFund(side: Side, missionaryId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+           VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
+          [side.tenant, side.entity, FREE_TEXT, missionaryId],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function orgFund(admin: Staff, side: Side, name: string) {
+      return outcomeOf(
+        await asCaller(
+          db,
+          admin,
+          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+          [side.tenant, side.entity, name],
+        ),
+      ).id as string;
+    }
+
+    async function setting(admin: Staff, enabled: boolean) {
+      outcomeOf(
+        await asCaller(
+          db,
+          admin,
+          "SELECT public.set_auto_posting_enabled($1, $2, $3) AS r",
+          [admin.tenant, enabled, "Clean online gifts post themselves"],
+        ),
+      );
+    }
+
+    async function paidGift(side: Side, options: GiftOptions) {
+      const intake = await giftIntake(db, side, options);
+      await pay(db, intake);
+      return (await giftOf(db, intake.donationId))!.id as string;
+    }
+
+    async function asService(sql: string, params: unknown[] = []) {
+      await role(db, null);
+      await db.query(
+        "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+      );
+      await role(db, "service_role");
+      const answer = await attempt(db, sql, params);
+      await role(db, null);
+      return answer;
+    }
+
+    const autoPost = (giftId: string): Promise<Attempt> =>
+      asService("SELECT public.auto_post_staged_gift($1::uuid) AS r", [giftId]);
+
+    async function approve(finance: Staff, giftId: string) {
+      await role(db, null);
+      const rev = (
+        await db.query(
+          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+          [giftId],
+        )
+      ).rows[0].updated_at as string;
+      return asCaller(
+        db,
+        finance,
+        "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
+        [finance.tenant, giftId, rev, randomUUID(), "Approved by a person"],
+      );
+    }
+
+    async function approved(finance: Staff, giftId: string) {
+      expect(outcomeOf(await approve(finance, giftId))).toMatchObject({
+        duplicate: false,
+      });
+    }
+
+    async function factsOf(giftId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT f.id, f.tenant_id, f.facts_version
+             FROM public.gift_receipt_facts AS f
+             JOIN public.posted_gifts AS p ON p.tenant_id = f.tenant_id AND p.id = f.posted_gift_id
+            WHERE p.staged_gift_id = $1
+            ORDER BY f.facts_version`,
+          [giftId],
+        )
+      ).rows as Array<{ id: string; tenant_id: string; facts_version: number }>;
+    }
+
+    async function filesOf(giftId: string) {
+      await role(db, null);
+      return (
+        await db.query(
+          `SELECT r.id, r.tenant_id, r.facts_id, f.facts_version, r.template_version, r.status,
+                  r.pending_reason, r.storage_key, r.sha256, r.byte_size::int AS byte_size, r.attempts
+             FROM public.gift_receipt_files AS r
+             JOIN public.gift_receipt_facts AS f ON f.tenant_id = r.tenant_id AND f.id = r.facts_id
+             JOIN public.posted_gifts AS p ON p.tenant_id = f.tenant_id AND p.id = f.posted_gift_id
+            WHERE p.staged_gift_id = $1
+            ORDER BY f.facts_version`,
+          [giftId],
+        )
+      ).rows as Row[];
+    }
+
+    /** Puts this test's open rows ahead of any committed by other runs. */
+    async function first(tenant: string) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.gift_receipt_files SET created_at = timestamptz '2000-01-01' WHERE tenant_id = $1 AND status <> 'ready'",
+        [tenant],
+      );
+    }
+
+    async function claim(limit: number, tenant: string): Promise<Claimed[]> {
+      const answer = await asService(
+        "SELECT public.gift_receipt_file_claim($1) AS r",
+        [limit],
+      );
+      expect(answer.ok, answer.message).toBe(true);
+      const rows = (answer.rows[0]!.r as { rows: Claimed[] }).rows;
+      return rows.filter((r) => r.tenant_id === tenant);
+    }
+
+    async function finish(
+      id: string,
+      token: string,
+      sha: string,
+      size: number,
+    ) {
+      return asService(
+        "SELECT public.gift_receipt_file_finish($1, $2, $3, $4) AS r",
+        [id, token, sha, size],
+      );
+    }
+
+    async function fail(id: string, token: string, reason: string) {
+      return asService(
+        "SELECT public.gift_receipt_file_fail($1, $2, $3) AS r",
+        [id, token, reason],
+      );
+    }
+
+    async function store(key: string, size: number) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO storage.objects (bucket_id, name, metadata)
+         VALUES ('gift-files', $1, jsonb_build_object('size', $2::int, 'mimetype', 'application/pdf'))`,
+        [key, size],
+      );
+    }
+
+    async function lapse(id: string) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.gift_receipt_files SET claimed_at = now() - interval '11 minutes' WHERE id = $1",
+        [id],
+      );
+    }
+
+    const r = (a: Attempt) => a.rows[0]?.r as Record<string, unknown>;
+
+    it("(a) approval by hand, as finance staff under the guard: the posting succeeds and exactly one pending file row exists for its facts, keyed by its own ids", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+
+        await approved(financeA, id);
+        const facts = await factsOf(id);
+        expect(facts).toHaveLength(1);
+        const files = await filesOf(id);
+        expect(files).toEqual([
+          expect.objectContaining({
+            tenant_id: fx.A.tenant,
+            facts_id: facts[0]!.id,
+            template_version: 1,
+            status: "pending",
+            pending_reason: "awaiting_render",
+            sha256: null,
+            attempts: 0,
+          }),
+        ]);
+        expect(files[0]!.storage_key).toBe(
+          `${fx.A.tenant}/${files[0]!.id as string}.pdf`,
+        );
+      }));
+
+    it("(a) the automatic post, as the service role through the worker wrapper: the posting succeeds and exactly one pending file row exists", () =>
+      inTx(db, async () => {
+        const { fx, adminA, general } = await world();
+        await setting(adminA, true);
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+
+        expect(outcomeOf(await autoPost(id))).toMatchObject({
+          outcome: "posted",
+          receipt_eligibility: "eligible",
+        });
+        expect(await filesOf(id)).toEqual([
+          expect.objectContaining({
+            status: "pending",
+            pending_reason: "awaiting_render",
+            facts_version: 1,
+          }),
+        ]);
+      }));
+
+    it("(a) when the file row cannot be written the posting still succeeds, and the next claim seeds the missing row", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await role(db, null);
+        await db.query("SET LOCAL lock_timeout = '2s'");
+        await db.query(
+          "ALTER TABLE public.gift_receipt_files ADD CONSTRAINT p4a_test_refuses_every_row CHECK (false) NOT VALID",
+        );
+
+        await approved(financeA, id);
+        expect(await factsOf(id)).toHaveLength(1);
+        expect(await filesOf(id)).toEqual([]);
+
+        await role(db, null);
+        await db.query(
+          "ALTER TABLE public.gift_receipt_files DROP CONSTRAINT p4a_test_refuses_every_row",
+        );
+        await claim(25, fx.A.tenant);
+        expect(await filesOf(id)).toHaveLength(1);
+      }));
+
+    it("(c)(d) the race: a lapsed claim is taken again with a new token; the old token, a missing object and a wrong size are refused; the row then holds the stored bytes' hash, a repeat does nothing, a different hash raises, and a ready row never changes", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+
+        const [one] = await claim(1, fx.A.tenant);
+        expect(one).toMatchObject({ attempt: 1, stored: false });
+        expect(await claim(1, fx.A.tenant)).toEqual([]);
+        await lapse(one!.id);
+        const [two] = await claim(1, fx.A.tenant);
+        expect(two).toMatchObject({ id: one!.id, attempt: 2, stored: false });
+        expect(two!.claim_token).not.toBe(one!.claim_token);
+        expect(two!.storage_key).toBe(`${fx.A.tenant}/${one!.id}.pdf`);
+
+        expect(
+          r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "object_mismatch" });
+        await store(two!.storage_key, 1200);
+        expect(
+          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "stale_claim" });
+        expect(r(await finish(one!.id, two!.claim_token, HASH_A, 999))).toEqual(
+          {
+            outcome: "object_mismatch",
+          },
+        );
+        expect(
+          r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "ready" });
+        expect(await filesOf(id)).toEqual([
+          expect.objectContaining({
+            status: "ready",
+            pending_reason: null,
+            sha256: HASH_A,
+            byte_size: 1200,
+          }),
+        ]);
+        expect(
+          r(await finish(one!.id, two!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "already_ready" });
+        const conflict = await finish(one!.id, two!.claim_token, HASH_B, 1200);
+        expect(conflict).toMatchObject({ ok: false, code: "23514" });
+        await role(db, null);
+        const frozen = await attempt(
+          db,
+          "UPDATE public.gift_receipt_files SET sha256 = $2 WHERE id = $1",
+          [one!.id, HASH_B],
+        );
+        expect(frozen).toMatchObject({ ok: false, code: "55000" });
+        expect(await claim(25, fx.A.tenant)).toEqual([]);
+      }));
+
+    it("(d) a file whose object is already stored is offered as stored, even past its third attempt, so it is finished from the stored bytes", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+        const [file] = await filesOf(id);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.gift_receipt_files SET attempts = 3, pending_reason = 'render_failed' WHERE id = $1",
+          [file!.id],
+        );
+        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        await store(file!.storage_key as string, 800);
+
+        const [again] = await claim(25, fx.A.tenant);
+        expect(again).toMatchObject({ id: file!.id, stored: true, attempt: 4 });
+        expect(
+          r(await finish(again!.id, again!.claim_token, HASH_A, 800)),
+        ).toEqual({ outcome: "ready" });
+      }));
+
+    it("three failed attempts: the file reads render_failed and is not claimed again on its own; the operator words in the migration's header make it pending again", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+
+        for (const expected of [
+          "awaiting_render",
+          "awaiting_render",
+          "render_failed",
+        ]) {
+          const [c] = await claim(1, fx.A.tenant);
+          expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual(
+            { outcome: "pending", reason: expected },
+          );
+        }
+        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        const [file] = await filesOf(id);
+        expect(file).toMatchObject({
+          status: "pending",
+          pending_reason: "render_failed",
+          attempts: 3,
+        });
+
+        await role(db, null);
+        await db.query(operatorReset(file!.id as string));
+        await first(fx.A.tenant);
+        const [back] = await claim(1, fx.A.tenant);
+        expect(back).toMatchObject({ id: file!.id, attempt: 1 });
+
+        await lapse(back!.id);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.gift_receipt_files SET attempts = 3 WHERE id = $1",
+          [back!.id],
+        );
+        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        expect(await filesOf(id)).toEqual([
+          expect.objectContaining({
+            status: "pending",
+            pending_reason: "render_failed",
+          }),
+        ]);
+      }));
+
+    it("(e) a template version the renderer does not know parks the file as template_unknown, and it is not claimed again", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+        const [c] = await claim(1, fx.A.tenant);
+        expect(c!.template_version).toBe(1);
+
+        expect(
+          r(await fail(c!.id, c!.claim_token, "template_unknown")),
+        ).toEqual({ outcome: "pending", reason: "template_unknown" });
+        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual({
+          outcome: "stale_claim",
+        });
+      }));
+
+    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class", () =>
+      inTx(db, async () => {
+        const { fx, financeA, w, own, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [
+            { fund: own, amount: 2500 },
+            { missionary: w, amount: 1500 },
+            { fund: general, amount: 1000 },
+          ],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+
+        const [v1] = await claim(1, fx.A.tenant);
+        expect(v1!.facts).toMatchObject({
+          facts_version: 1,
+          fact_reason: "initial",
+          issuer_tax_id: TAX_ID,
+          total_amount_cents: 5000,
+        });
+        expect(v1!.lines).toEqual([
+          {
+            line_number: 1,
+            amount_cents: 2500,
+            kind: "worker",
+            name: ALIAS,
+            restriction_class: null,
+          },
+          {
+            line_number: 2,
+            amount_cents: 1500,
+            kind: "worker",
+            name: ALIAS,
+            restriction_class: null,
+          },
+          {
+            line_number: 3,
+            amount_cents: 1000,
+            kind: "organization",
+            name: "General Fund",
+            restriction_class: "unrestricted",
+          },
+        ]);
+        expect(JSON.stringify(v1)).not.toContain(FREE_TEXT);
+        expect(r(await fail(v1!.id, v1!.claim_token, "render_failed"))).toEqual(
+          { outcome: "pending", reason: "awaiting_render" },
+        );
+
+        const [facts] = await factsOf(id);
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.gift_receipt_facts (
+             tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number, facts_version,
+             fact_reason, donor_legal_name, donor_address, issuer_legal_name, issuer_country_code,
+             issuer_tax_id, currency, gift_date, total_amount_cents, tax_deductible_amount_cents,
+             lines_snapshot)
+           SELECT tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number, 2,
+                  'correction', donor_legal_name, donor_address, issuer_legal_name, issuer_country_code,
+                  issuer_tax_id, currency, gift_date, total_amount_cents, tax_deductible_amount_cents,
+                  $2::jsonb
+             FROM public.gift_receipt_facts WHERE id = $1`,
+          [
+            facts!.id,
+            JSON.stringify([
+              {
+                line_number: 1,
+                amount_cents: 2500,
+                is_fee_cover: false,
+                fund_id: own,
+                missionary_id: null,
+                label: FREE_TEXT,
+              },
+              {
+                line_number: 2,
+                amount_cents: 1500,
+                is_fee_cover: false,
+                fund_id: null,
+                missionary_id: w,
+                label: ALIAS,
+              },
+              {
+                line_number: 3,
+                amount_cents: 1000,
+                is_fee_cover: false,
+                fund_id: general,
+                missionary_id: null,
+                label: "General Fund",
+              },
+            ]),
+          ],
+        );
+        const files = await filesOf(id);
+        expect(
+          files.map((f) => [f.facts_version, f.status, f.pending_reason]),
+        ).toEqual([
+          [1, "pending", "awaiting_render"],
+          [2, "pending", "awaiting_render"],
+        ]);
+        await first(fx.A.tenant);
+
+        const claimed = await claim(25, fx.A.tenant);
+        expect(claimed.map((c) => c.id)).toEqual([files[1]!.id]);
+        expect(claimed[0]!.facts).toMatchObject({
+          facts_version: 2,
+          fact_reason: "correction",
+        });
+        expect(claimed[0]!.lines).toEqual([
+          {
+            line_number: 1,
+            amount_cents: 2500,
+            kind: "worker",
+            name: ALIAS,
+            restriction_class: null,
+          },
+          {
+            line_number: 2,
+            amount_cents: 1500,
+            kind: "worker",
+            name: ALIAS,
+            restriction_class: null,
+          },
+          {
+            line_number: 3,
+            amount_cents: 1000,
+            kind: "organization",
+            name: "General Fund",
+            restriction_class: "unrestricted",
+          },
+        ]);
+        expect(JSON.stringify(claimed)).not.toContain(FREE_TEXT);
+      }));
+
+    it("hold: with no production renderer, waiting files read renderer_not_configured and nothing is claimed; once a renderer runs they are claimed", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+
+        const held = await asService(
+          "SELECT public.gift_receipt_file_hold() AS r",
+        );
+        expect(held.ok, held.message).toBe(true);
+        expect(r(held).held as number).toBeGreaterThanOrEqual(1);
+        expect(await filesOf(id)).toEqual([
+          expect.objectContaining({
+            status: "pending",
+            pending_reason: "renderer_not_configured",
+            attempts: 0,
+          }),
+        ]);
+
+        await first(fx.A.tenant);
+        expect(await claim(25, fx.A.tenant)).toHaveLength(1);
+      }));
+
+    it("(c) no function takes a storage key or an organization: the four are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows", () =>
+      inTx(db, async () => {
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              `SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS args,
+                      p.prosecdef AS definer, p.proconfig AS config
+                 FROM pg_proc AS p
+                 JOIN pg_namespace AS n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public' AND p.proname LIKE 'gift\\_receipt\\_file\\_%'
+                ORDER BY p.proname`,
+            )
+          ).rows,
+        ).toEqual([
+          {
+            name: "gift_receipt_file_claim",
+            args: "p_limit integer",
+            definer: true,
+            config: ['search_path=""'],
+          },
+          {
+            name: "gift_receipt_file_fail",
+            args: "p_file_id uuid, p_claim_token uuid, p_reason text",
+            definer: true,
+            config: ['search_path=""'],
+          },
+          {
+            name: "gift_receipt_file_finish",
+            args: "p_file_id uuid, p_claim_token uuid, p_sha256 text, p_byte_size bigint",
+            definer: true,
+            config: ['search_path=""'],
+          },
+          {
+            name: "gift_receipt_file_hold",
+            args: "",
+            definer: true,
+            config: ['search_path=""'],
+          },
+        ]);
+        const key = (
+          await db.query(
+            `SELECT attgenerated, pg_get_expr(d.adbin, d.adrelid) AS expr
+               FROM pg_attribute AS a
+               JOIN pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+              WHERE a.attrelid = 'public.gift_receipt_files'::regclass AND a.attname = 'storage_key'`,
+          )
+        ).rows as Array<{ attgenerated: string; expr: string }>;
+        expect(key).toHaveLength(1);
+        expect(key[0]!.attgenerated).toBe("s");
+        expect(key[0]!.expr.replace(/[()\s]/g, "")).toBe(
+          "tenant_id::text||'/'::text||id::text||'.pdf'::text",
+        );
+
+        const { fx, financeA, financeB, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        const read = await asCaller(
+          db,
+          financeB,
+          "SELECT count(*)::int AS n FROM public.gift_receipt_files",
+          [],
+        );
+        expect(read).toMatchObject({ ok: false, code: "42501" });
+        const call = await asCaller(
+          db,
+          financeB,
+          "SELECT public.gift_receipt_file_claim(25) AS r",
+          [],
+        );
+        expect(call).toMatchObject({ ok: false, code: "42501" });
+      }));
+
+    it("grants: only the service role runs the four functions and reads the table; nobody runs the trigger functions; anon, authenticated and tenant_guard hold nothing; row security is on and forced with no policy", () =>
+      inTx(db, async () => {
+        await role(db, null);
+        const roles = ["anon", "authenticated", "service_role", "tenant_guard"];
+        const fns = [
+          "public.gift_receipt_file_claim(integer)",
+          "public.gift_receipt_file_finish(uuid,uuid,text,bigint)",
+          "public.gift_receipt_file_fail(uuid,uuid,text)",
+          "public.gift_receipt_file_hold()",
+          "private.gift_receipt_files_seed()",
+          "private.gift_receipt_files_ready_frozen()",
+        ];
+        const exec = (
+          await db.query(
+            `SELECT f AS fn, r AS role, has_function_privilege(r, f, 'EXECUTE') AS can
+               FROM unnest($1::text[]) AS f, unnest($2::text[]) AS r
+              ORDER BY 1, 2`,
+            [fns, roles],
+          )
+        ).rows as Array<{ fn: string; role: string; can: boolean }>;
+        expect(
+          exec.filter((e) => e.can).map((e) => `${e.fn} ${e.role}`),
+        ).toEqual([
+          "public.gift_receipt_file_claim(integer) service_role",
+          "public.gift_receipt_file_fail(uuid,uuid,text) service_role",
+          "public.gift_receipt_file_finish(uuid,uuid,text,bigint) service_role",
+          "public.gift_receipt_file_hold() service_role",
+        ]);
+        expect(
+          (
+            await db.query(
+              `SELECT grantee, privilege_type
+                 FROM information_schema.role_table_grants
+                WHERE table_schema = 'public' AND table_name = 'gift_receipt_files'
+                  AND grantee IN ('PUBLIC', 'anon', 'authenticated', 'service_role', 'tenant_guard')
+                ORDER BY 1, 2`,
+            )
+          ).rows,
+        ).toEqual([{ grantee: "service_role", privilege_type: "SELECT" }]);
+        expect(
+          (
+            await db.query(
+              `SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+                      (SELECT count(*)::int FROM pg_policy AS p WHERE p.polrelid = c.oid) AS policies
+                 FROM pg_class AS c WHERE c.oid = 'public.gift_receipt_files'::regclass`,
+            )
+          ).rows,
+        ).toEqual([{ rls: true, forced: true, policies: 0 }]);
+      }));
+
+    it("the store: gift-files is private, PDF only, at most 2 MB, and no storage.objects policy names it", () =>
+      inTx(db, async () => {
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              `SELECT public, file_size_limit::int AS limit, allowed_mime_types AS types
+                 FROM storage.buckets WHERE id = 'gift-files'`,
+            )
+          ).rows,
+        ).toEqual([
+          { public: false, limit: 2097152, types: ["application/pdf"] },
+        ]);
+        expect(
+          (
+            await db.query(
+              `SELECT count(*)::int AS n FROM pg_policies
+                WHERE schemaname = 'storage' AND tablename = 'objects'
+                  AND (coalesce(qual, '') ILIKE '%gift-files%' OR coalesce(with_check, '') ILIKE '%gift-files%')`,
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+      }));
+
+    it("refuses bad input: a claim outside 1..25, a hash that is not 64 lower-case hex digits, a size below one byte and a reason it does not know", () =>
+      inTx(db, async () => {
+        for (const limit of [0, 26]) {
+          expect(
+            await asService("SELECT public.gift_receipt_file_claim($1)", [
+              limit,
+            ]),
+          ).toMatchObject({ ok: false, code: "22023" });
+        }
+        const someone = randomUUID();
+        for (const [sha, size] of [
+          ["A".repeat(64), 10],
+          ["a".repeat(63), 10],
+          [HASH_A, 0],
+        ] as const) {
+          expect(await finish(someone, someone, sha, size)).toMatchObject({
+            ok: false,
+            code: "22023",
+          });
+        }
+        expect(await fail(someone, someone, "anything")).toMatchObject({
+          ok: false,
+          code: "22023",
+        });
+        expect(r(await finish(someone, someone, HASH_A, 10))).toEqual({
+          outcome: "not_found",
+        });
+      }));
+  },
+);
