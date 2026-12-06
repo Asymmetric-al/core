@@ -67,18 +67,27 @@ describe.skipIf(!ADMIN_URL)(
 
     async function call(
       fn: string,
-      args: unknown[],
+      args: unknown[] | Record<string, unknown>,
       expectedOrganization = a.tenant,
     ) {
-      if (fn.endsWith("_anchored") || fn === "mail_prepare_test_request")
+      if (
+        Array.isArray(args) &&
+        (fn.endsWith("_anchored") || fn === "mail_prepare_test_request")
+      )
         args = [expectedOrganization, ...args];
       await db.query("SAVEPOINT rpc");
       try {
         await db.query("SET LOCAL ROLE service_role");
-        const sql = args.map((_, i) => "$" + (i + 1)).join(",");
+        const sql = Object.keys(args)
+          .map((key, i) =>
+            Array.isArray(args)
+              ? "$" + (i + 1)
+              : pg.escapeIdentifier(key) + " => $" + (i + 1),
+          )
+          .join(",");
         const { rows } = await db.query(
           "SELECT public." + fn + "(" + sql + ") AS result",
-          args,
+          Object.values(args),
         );
         await db.query("RESET ROLE");
         await db.query("RELEASE SAVEPOINT rpc");
@@ -1175,46 +1184,19 @@ describe.skipIf(!ADMIN_URL)(
     });
     it("the gateway calls the recording provider once only after the stored source authorizes the claim", async () => {
       const recorder = provider();
-      const submit = (recipient: MailSide) =>
+      const submit = (source: MailSide, recipient = source) =>
         deliverMail(
           {
-            rpc: async (fn, args) => {
-              const values =
-                fn === "mail_delivery_open"
-                  ? [a.gift, args.p_request]
-                  : fn === "mail_delivery_claim"
-                    ? [
-                        args.p_id,
-                        a.gift,
-                        args.p_request_digest,
-                        args.p_consent,
-                        args.p_refusal_message,
-                        args.p_withhold,
-                        args.p_take_up,
-                      ]
-                    : fn === "mail_delivery_settle"
-                      ? [
-                          args.p_id,
-                          a.gift,
-                          args.p_outcome,
-                          args.p_message_id,
-                          args.p_error_code,
-                          args.p_error_message,
-                          args.p_claimed_at,
-                        ]
-                      : null;
-              if (!values) throw new Error("Unexpected gateway call " + fn);
-              return {
-                data: await call(fn + "_anchored", values),
-                error: null,
-              };
-            },
+            rpc: async (fn, args) => ({
+              data: await call(fn, args),
+              error: null,
+            }),
           },
           {
             tenantId: a.tenant,
             purpose: "receipt",
-            source: { kind: "staged_gift", id: a.gift },
-            stagedGiftId: a.gift,
+            source: { kind: "staged_gift", id: source.gift },
+            stagedGiftId: source.gift,
             recipient: {
               kind: "donor",
               id: recipient.donor,
@@ -1222,7 +1204,7 @@ describe.skipIf(!ADMIN_URL)(
               email: recipient.email,
               name: null,
             },
-            submissionKey: "receipt/" + a.gift,
+            submissionKey: "receipt/" + source.gift,
             followUp: false,
             metadata: {},
             content: () => ({
@@ -1232,29 +1214,43 @@ describe.skipIf(!ADMIN_URL)(
             }),
           },
           {
-            readSender: async () => SENDER,
+            readSender: async (tenant) => {
+              expect(tenant).toBe(a.tenant);
+              return SENDER;
+            },
             sendEmail: recorder.send,
-            evaluateConsent: async () => ({
-              allowed: true,
-              reason: null,
-              suppression_type: null,
-              flags: {
-                donor_found: true,
-                do_not_email: false,
-                do_not_contact: false,
-              },
-              suppressions: [],
-              message_type: "transactional",
-              rule_version: "fixture",
-            }),
+            evaluateConsent: async (input) => {
+              expect(input).toMatchObject({
+                tenantId: a.tenant,
+                email: recipient.email,
+              });
+              return {
+                allowed: true,
+                reason: null,
+                suppression_type: null,
+                flags: {
+                  donor_found: true,
+                  do_not_email: false,
+                  do_not_contact: false,
+                },
+                suppressions: [],
+                message_type: "transactional",
+                rule_version: "fixture",
+              };
+            },
           },
         );
       await expect(submit(b)).rejects.toMatchObject(denied);
+      await expect(submit({ ...b, gift: randomUUID() })).rejects.toMatchObject(
+        denied,
+      );
+      await expect(submit(a, b)).rejects.toMatchObject(denied);
       expect(recorder.calls).toHaveLength(0);
       expect(await ledger()).toEqual([]);
       expect(await submit(a)).toMatchObject({ status: "sent", called: true });
       expect(await submit(a)).toMatchObject({ status: "sent", called: false });
       expect(recorder.calls).toHaveLength(1);
+      expect(recorder.calls[0]?.options.to).toMatchObject({ email: a.email });
       expect(await ledger()).toHaveLength(1);
     });
     async function reassignGiftDonor(side: MailSide) {
