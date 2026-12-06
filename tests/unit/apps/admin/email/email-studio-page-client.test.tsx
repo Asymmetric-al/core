@@ -2124,5 +2124,61 @@ describe("EmailStudio page", () => {
         ).toBe(1);
       },
     );
+
+    it("after an unknown test send, opening the dialog again still says the first may arrive and holds Send, and only Send another anyway offers a second send (note 7; red: reopening cleared it and sent again as if nothing had been sent)", async () => {
+      const fetchMock = stubStudioFetch((url, method) =>
+        method === "POST" && url === "/api/email/templates/test-send"
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : null,
+      );
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      fireEvent.change(screen.getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
+      expect(
+        await screen.findByText("The test email may have been sent"),
+      ).toBeTruthy();
+      await dismissDialog();
+
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText("The test email may have been sent"),
+      ).toBeTruthy();
+      expect(within(dialog).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+      fireEvent.change(within(dialog).getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      expect(
+        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
+      ).toBe(true);
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Send another anyway" }),
+      );
+      expect(
+        within(dialog).queryByText("The test email may have been sent"),
+      ).toBeNull();
+      expect(
+        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
+      ).toBe(false);
+      fireEvent.submit(
+        within(dialog)
+          .getByLabelText(/recipient/i)
+          .closest("form")!,
+      );
+      await waitFor(() =>
+        expect(
+          callsTo(fetchMock, "POST", "/api/email/templates/test-send"),
+        ).toBe(2),
+      );
+    });
   });
 });
