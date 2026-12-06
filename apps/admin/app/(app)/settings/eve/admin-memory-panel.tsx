@@ -3,7 +3,10 @@
 import { EVE_ADMIN_MEMORY_CATEGORIES } from "@asym/api/eve/admin-memory";
 import {
   eveAdminMemoryAnswerSchema,
+  eveAdminMemoryReceiptSchema,
   eveAdminMemoryRefusalSchema,
+  type EveAdminMemoryWrite,
+  type EveAdminMemoryAnswer,
 } from "@asym/api/eve/admin-memory/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
@@ -71,7 +74,6 @@ import {
 
 import { EveSectionEmpty } from "./section-states";
 
-import type { EveAdminMemoryAnswer } from "@asym/api/eve/admin-memory/answer";
 import type {
   EveAdminMemoryCategory,
   EveAdminMemoryEntry,
@@ -160,10 +162,18 @@ function changeMemory(input: Mutation): Promise<ResponseBody> {
         },
         body: JSON.stringify(input.body),
       }),
-    eveAdminMemoryAnswerSchema,
+    eveAdminMemoryReceiptSchema(memoryWrite(input)),
     { refused: "Could not update private Eve memory." },
     memoryRefusal,
   );
+}
+
+function memoryWrite(input: Mutation): EveAdminMemoryWrite {
+  if (input.method === "POST") return { action: "add" };
+  if (input.method === "DELETE") return { action: "delete" };
+  return input.body.action === "edit"
+    ? { action: "edit", entryId: input.body.entryId }
+    : { action: "set_auto_save" };
 }
 
 function memoryRefusal(payload: unknown): string | null {

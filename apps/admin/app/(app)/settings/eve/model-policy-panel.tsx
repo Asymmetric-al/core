@@ -6,10 +6,11 @@ import {
   eveModelPolicyDocumentSchema,
 } from "@asym/api/eve/model-policy";
 import {
-  eveModelBudgetOverrideReceiptSchema,
   eveModelPolicyAnswerSchema,
+  eveModelPolicyReceiptSchema,
 } from "@asym/api/eve/model-policy/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
   Alert,
   AlertDescription,
@@ -148,7 +149,6 @@ function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
 function mutateEveModelPolicy(
   mutation: EveModelPolicyMutation,
 ): Promise<EveModelPolicyResponse> {
-  const allowance = allowanceOf(mutation);
   return writeRoute(
     () =>
       ownApiFetch(MODEL_POLICY_PATH, {
@@ -160,9 +160,9 @@ function mutateEveModelPolicy(
         },
         body: JSON.stringify(mutation.body),
       }),
-    allowance
-      ? eveModelBudgetOverrideReceiptSchema(allowance.overrideId)
-      : eveModelPolicyAnswerSchema,
+    eveModelPolicyReceiptSchema(
+      mutation.method === "POST" ? { action: "draft" } : mutation.body,
+    ),
     { refused: "Could not update Eve model policy." },
   );
 }
@@ -832,6 +832,68 @@ function EveModelPolicyOverrideCard({
   );
 }
 
+type EveModelAllowance = EveModelPolicyAdminView["budgetOverrides"][number];
+
+const AMOUNTS = new Intl.ListFormat("en", { type: "conjunction" });
+
+function allowanceAmounts(allowance: EveModelAllowance) {
+  return AMOUNTS.format([
+    `${(allowance.additionalUsdMicros / 1_000_000).toFixed(2)} USD`,
+    `${allowance.additionalRequests} requests`,
+    ...(allowance.additionalInputTokens > 0
+      ? [`${allowance.additionalInputTokens} input tokens`]
+      : []),
+    ...(allowance.additionalOutputTokens > 0
+      ? [`${allowance.additionalOutputTokens} output tokens`]
+      : []),
+  ]);
+}
+
+function EveModelPolicyAllowances({
+  allowances,
+}: {
+  allowances: EveModelAllowance[];
+}) {
+  const { formatDateTime } = useLocaleFormat();
+  return (
+    <section
+      id="eve-allowances"
+      aria-labelledby="eve-allowances-title"
+      className="mb-4 rounded-lg border border-border p-4"
+    >
+      <h3
+        id="eve-allowances-title"
+        className="flex items-center gap-2 text-sm font-medium"
+      >
+        <BadgeDollarSign aria-hidden="true" className="size-4" />
+        Emergency allowances
+      </h3>
+      {allowances.length === 0 ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          No emergency allowance is in force.
+        </p>
+      ) : (
+        <ul aria-label="Allowances in force" className="mt-3 space-y-3">
+          {allowances.map((allowance) => (
+            <li key={allowance.id} className="text-sm">
+              <span className="font-medium text-foreground">
+                {allowance.scopeType} {allowance.scopeId}
+              </span>
+              <span className="block text-muted-foreground">
+                {allowanceAmounts(allowance)} until{" "}
+                {formatDateTime(allowance.expiresAt)}
+              </span>
+              <span className="block text-muted-foreground">
+                {allowance.reason}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function EveModelPolicyLoadedView({
   data,
   draftError,
@@ -916,6 +978,7 @@ function EveModelPolicyLoadedView({
           ) : null}
           <EveModelPolicyActiveAlert activePolicy={data.activePolicy} />
           <EveModelPolicyReadiness data={data} />
+          <EveModelPolicyAllowances allowances={data.budgetOverrides} />
           <EveModelPolicyVersionList
             activePolicyId={data.activePolicy?.id}
             canManage={data.canManage}

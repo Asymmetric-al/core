@@ -92,11 +92,34 @@ export const eveApprovalBudgetAnswerSchema = z.object({
   requestId: z.string(),
 });
 
-export function eveBudgetOverrideReceiptSchema(overrideId: string) {
+export type EveApprovalBudgetWrite =
+  | { action: "execute"; actionId: string }
+  | { action: "request_approval" }
+  | { action: "decide_approval" }
+  | { action: "override_budget"; overrideId: string };
+
+function writeResult(write: EveApprovalBudgetWrite) {
+  switch (write.action) {
+    case "execute":
+      return z.object({
+        actionId: z.literal(write.actionId),
+        decision: z.enum(["allow", "deny", "pause"]),
+        reason: z.string(),
+      });
+    case "request_approval":
+      return z.object({ approvalId: z.string() });
+    case "decide_approval":
+      return z.object({ decided: z.literal(true) });
+    case "override_budget":
+      return z.object({ overrideId: z.literal(write.overrideId) });
+  }
+}
+
+export function eveApprovalBudgetReceiptSchema(write: EveApprovalBudgetWrite) {
   return eveApprovalBudgetAnswerSchema.extend({
     mutation: z.object({
-      action: z.literal("override_budget"),
-      result: z.object({ overrideId: z.literal(overrideId) }),
+      action: z.literal(write.action),
+      result: writeResult(write),
     }),
   });
 }

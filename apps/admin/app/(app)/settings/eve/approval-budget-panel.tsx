@@ -3,7 +3,7 @@
 import { EVE_POLICY_ACTION_IDS } from "@asym/api/eve/approval-budget";
 import {
   eveApprovalBudgetAnswerSchema,
-  eveBudgetOverrideReceiptSchema,
+  eveApprovalBudgetReceiptSchema,
 } from "@asym/api/eve/approval-budget/answer";
 import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
 import {
@@ -163,9 +163,7 @@ function changePolicy(body: MutationBody): Promise<ResponseBody> {
         },
         body: JSON.stringify(body),
       }),
-    body.action === "override_budget"
-      ? eveBudgetOverrideReceiptSchema(body.overrideId)
-      : eveApprovalBudgetAnswerSchema,
+    eveApprovalBudgetReceiptSchema(body),
     { refused: "Could not apply Eve approval and budget policy." },
   );
 }
