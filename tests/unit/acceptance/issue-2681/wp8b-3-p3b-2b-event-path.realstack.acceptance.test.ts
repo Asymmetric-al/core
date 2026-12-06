@@ -140,6 +140,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   });
   afterAll(async () => {
     try {
+      await db.query("BEGIN");
       for (const table of [
         "workflow_work_claims",
         "workflow_dispatch_requests",
@@ -154,6 +155,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       await db.query("DELETE FROM public.tenants WHERE id=ANY($1::uuid[])", [
         [owner, other],
       ]);
+      await db.query("COMMIT");
     } finally {
       await db.end();
     }
