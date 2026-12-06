@@ -74,12 +74,16 @@ export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
  * `expire_eve_retention_records`, and the trigger function
  * `private.derive_eve_run_summary_tenant`, which gives a run summary its
  * initiator's organization, reads the profile's tenant in its place.
+ *
+ * Amended by the Eve human commands, A (AL-2681; D-18): it drops
+ * `assert_eve_retention_actor` with the four retention functions that called
+ * it; their human commands read the caller's assignment and no profile's
+ * tenant.
  */
 export const READER_FUNCTIONS: Record<string, boolean> = {
   tenant_member_directory: true,
   tenant_member_profiles: false,
   profile_in_tenant: false,
-  assert_eve_retention_actor: true,
   assert_eve_admin_memory_owner: true,
   validate_eve_notification_recipient: true,
   assert_eve_launch_profile: true,
