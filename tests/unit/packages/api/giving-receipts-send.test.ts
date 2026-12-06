@@ -283,6 +283,34 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([404, 503])(
+    "distinguishes storage metadata error %i from a withdrawn name",
+    async (status) => {
+      loadStagedGiftByIdMock.mockResolvedValue(gift);
+      readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+      const admin = buildAdmin();
+      const file = admin.storage.from("gift-files");
+      vi.spyOn(admin.storage, "from").mockReturnValue({
+        ...file,
+        info: async () => ({
+          data: null,
+          error: { statusCode: String(status) },
+        }),
+      } as never);
+      const send = sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+      if (status === 404)
+        await expect(send).rejects.toMatchObject({
+          status: 409,
+          code: "receipt_file_not_ready",
+        });
+      else await expect(send).rejects.toThrow(/storage metadata/i);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    },
+  );
   it("proceeds with a normal send when consent allows it", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);

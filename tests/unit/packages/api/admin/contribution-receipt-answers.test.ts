@@ -257,6 +257,38 @@ describe("current corrected receipt availability", () => {
 });
 
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
+  it("passes a refunded line-based gift to the receipt command for its stored terminal outcome", async () => {
+    const sendReceipt = vi
+      .fn()
+      .mockResolvedValue({ status: "already_sent", sendLogId: "existing" });
+    const result = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "staff",
+      actorPermissions: ["finance:manage_contributions"],
+      sourceSurface: "contribution_hub",
+      contributionId: DONATION_ID,
+      actionType: "resend_receipt",
+      reason: "Review refund",
+      confirmationToken: "confirm",
+      payload: { stagedGiftId: "staged-1" },
+      dependencies: {
+        sendReceipt,
+        appendAuditEvent: vi.fn().mockResolvedValue("audit"),
+        loadContributionDetail: vi
+          .fn()
+          .mockResolvedValue({
+            id: DONATION_ID,
+            isLineBasedGift: true,
+            stagedGift: { id: "staged-1", status: "refunded" },
+          }),
+      },
+    });
+    expect(result.providerOutcome).toMatchObject({
+      status: "already_sent",
+      referenceId: "existing",
+    });
+    expect(sendReceipt).toHaveBeenCalledOnce();
+  });
   it("P3 Q1: a re-send on a gift whose record reads sent answers already sent; nothing is called and the record and the gift still read sent", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];
