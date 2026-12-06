@@ -31,12 +31,33 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let a: MailSide, b: MailSide;
+    let sharedLogin: string, membershipA: string, membershipB: string;
     beforeAll(() => db.connect());
     afterAll(() => db.end());
     beforeEach(async () => {
       await db.query("BEGIN");
       a = await mailSide(db, "AnchorA");
       b = await mailSide(db, "AnchorB");
+      sharedLogin = randomUUID();
+      await db.query("INSERT INTO auth.users(id,email) VALUES ($1,$2)", [
+        sharedLogin,
+        a.email,
+      ]);
+      await db.query(
+        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
+        [sharedLogin, a.email],
+      );
+      const membership = async (org: string) =>
+        String(
+          (
+            await db.query(
+              "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+              [sharedLogin, org],
+            )
+          ).rows[0].id,
+        );
+      membershipA = await membership(a.tenant);
+      membershipB = await membership(b.tenant);
     });
     afterEach(async () => {
       await db.query("ROLLBACK");
@@ -119,16 +140,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["prepare", "open", "claim", "settle", "repair"] as const)(
       "in a fresh transaction %s refuses an intact foreign source as an absent one",
       async (command) => {
-        const login = randomUUID();
-        await db.query("INSERT INTO auth.users(id) VALUES($1)", [login]);
-        let member = "";
-        for (const org of [a, b]) {
-          const { rows } = await db.query(
-            "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
-            [login, org.tenant],
-          );
-          if (org === b) member = rows[0].id;
-        }
+        const member = membershipB;
         const {
           rows: [setting],
         } = await db.query(
@@ -242,19 +254,8 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
     it("timestamps a test request at creation and preserves its creation time on retry", async () => {
-      const user = randomUUID(),
-        nonce = randomUUID();
-      await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
-      let staff = "";
-      for (const org of [a, b]) {
-        const {
-          rows: [m],
-        } = await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
-          [user, org.tenant],
-        );
-        if (org === a) staff = m.id;
-      }
+      const nonce = randomUUID(),
+        staff = membershipA;
       const {
         rows: [setting],
       } = await db.query(
@@ -286,19 +287,8 @@ describe.skipIf(!ADMIN_URL)(
       async function id(sql: string, args: unknown[]) {
         return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
       }
-      const user = randomUUID();
-      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
-        user,
-        a.email,
-      ]);
-      await db.query(
-        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
-        [user, a.email],
-      );
-      const membership = await id(
-        "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
-        [user, a.tenant],
-      );
+      const user = sharedLogin,
+        membership = membershipA;
       const settings = (tenant: string) =>
         id("INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1)", [
           tenant,
@@ -1185,20 +1175,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(recorder.calls).toHaveLength(1);
     });
     it("keeps an old invitation delivery and sends two later calls for the same invitation under separate keys", async () => {
-      const login = randomUUID();
-      await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)", [
-        login,
-        a.email,
-      ]);
-      await db.query(
-        "INSERT INTO public.profiles(id,user_id,email) VALUES($1,$1,$2) ON CONFLICT(id) DO NOTHING",
-        [login, a.email],
-      );
-      for (const side of [a, b])
-        await db.query(
-          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
-          [login, side.tenant],
-        );
+      const login = sharedLogin;
       const {
         rows: [invite],
       } = await db.query(
