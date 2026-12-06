@@ -140,6 +140,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
+  "public.donor_annual_activity(p_year integer)",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
   "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
   "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",
