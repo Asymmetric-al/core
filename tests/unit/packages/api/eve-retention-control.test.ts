@@ -429,6 +429,7 @@ describe("Eve retention controls", () => {
       referenced: 1,
       skipped: 1,
       failed: 0,
+      failures: [],
       remaining: true,
     });
     expect(rpc).not.toHaveBeenCalledWith("expire_eve_audit_event", {

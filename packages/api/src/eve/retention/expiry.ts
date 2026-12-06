@@ -85,6 +85,17 @@ const unownedAnswerSchema = z.object({
   referenced: z.number(),
 });
 
+export type EveRetentionArtifactFailure = {
+  artifactId: string;
+  reason: string;
+};
+
+export type EveRetentionRecordFailure = {
+  kind: "audit_event" | "run_summary";
+  id: string;
+  reason: string;
+};
+
 export type EveRetentionArtifactStep = {
   claimed: number;
   expired: number;
@@ -92,6 +103,7 @@ export type EveRetentionArtifactStep = {
   listed: number;
   skipped: number;
   failed: number;
+  failures: EveRetentionArtifactFailure[];
   remaining: boolean;
 };
 
@@ -101,6 +113,7 @@ export type EveRetentionRecordStep = {
   referenced: number;
   skipped: number;
   failed: number;
+  failures: EveRetentionRecordFailure[];
   remaining: boolean;
 };
 
@@ -141,6 +154,15 @@ async function askOnceMore(
   return first.error && !refusesEveRun(first.error) && mayRepeat()
     ? ask()
     : first;
+}
+
+function takeTurns<T>(first: readonly T[], second: readonly T[]) {
+  return Array.from(
+    { length: Math.max(first.length, second.length) },
+    (_, index) => [first[index], second[index]],
+  )
+    .flat()
+    .filter((anchor): anchor is T => anchor !== undefined);
 }
 
 function withinBudget(startedAt: number) {
@@ -186,8 +208,13 @@ export async function expireEveReplayArtifacts(input: {
   const anchors = listed.slice(0, page);
   const startedAt = performance.now();
   const step = { claimed: 0, expired: 0, released: 0, skipped: 0, failed: 0 };
+  const failures: EveRetentionArtifactFailure[] = [];
+  const fail = (artifactId: string, reason: string) => {
+    step.failed += 1;
+    failures.push({ artifactId, reason });
+  };
   let attempted = 0;
-  let busy = 0;
+  let pending = 0;
   for (const anchor of anchors) {
     if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
     attempted += 1;
@@ -203,7 +230,11 @@ export async function expireEveReplayArtifacts(input: {
       ? null
       : claimAnswerSchema.safeParse(claim.data);
     if (!claimed?.success) {
-      step.failed += 1;
+      fail(
+        anchor.id,
+        claim.error?.message ??
+          "Retention artifact claim answer was not readable.",
+      );
       continue;
     }
     if ("outcome" in claimed.data) {
@@ -219,7 +250,7 @@ export async function expireEveReplayArtifacts(input: {
       );
     if (!claimed.data.claimed) {
       step.skipped += 1;
-      if (claimed.data.busy) busy += 1;
+      if (claimed.data.busy) pending += 1;
       continue;
     }
     step.claimed += 1;
@@ -243,30 +274,49 @@ export async function expireEveReplayArtifacts(input: {
     const reported = report.error
       ? null
       : artifactReportSchema.safeParse(report.data);
-    if (!reported?.success || "outcome" in reported.data) {
-      step.failed += 1;
+    if (!reported?.success) {
+      fail(
+        anchor.id,
+        report.error?.message ??
+          "Retention artifact report answer was not readable.",
+      );
       continue;
     }
-    if (reported.data.tenant_id !== anchor.tenant_id)
+    if ("outcome" in reported.data) {
+      fail(
+        anchor.id,
+        "The artifact was not found when its removal was reported.",
+      );
+      continue;
+    }
+    if (
+      reported.data.tenant_id !== anchor.tenant_id ||
+      reported.data.artifact_id !== anchor.id
+    )
       throw new Error(
         "Retention artifact report answered for another organization.",
       );
     if (!removed) {
       if (reported.data.released) step.released += 1;
+      else pending += 1;
       continue;
     }
     if (reported.data.expired) step.expired += 1;
-    else step.skipped += 1;
+    else {
+      step.skipped += 1;
+      if (reported.data.busy) pending += 1;
+    }
   }
   return {
     ...step,
+    failures,
     listed: anchors.length,
     remaining:
       listed.length > page ||
       attempted < anchors.length ||
       step.failed > 0 ||
       step.released > 0 ||
-      busy > 0,
+      pending > 0,
   };
 }
 
@@ -284,12 +334,13 @@ export async function expireEveRetentionRecords(input: {
   const listed = recordAnchorListSchema.parse(data ?? []);
   const auditEvents = listed.filter((anchor) => anchor.kind === "audit_event");
   const runSummaries = listed.filter((anchor) => anchor.kind === "run_summary");
-  const anchors = [
-    ...auditEvents.slice(0, page),
-    ...runSummaries.slice(0, page),
-  ];
+  const anchors = takeTurns(
+    auditEvents.slice(0, page),
+    runSummaries.slice(0, page),
+  );
   const startedAt = performance.now();
   const step = { expired: 0, referenced: 0, skipped: 0, failed: 0 };
+  const failures: EveRetentionRecordFailure[] = [];
   let attempted = 0;
   let busy = 0;
   for (const anchor of anchors) {
@@ -313,6 +364,12 @@ export async function expireEveRetentionRecords(input: {
       : recordAnswerSchema.safeParse(answer.data);
     if (!parsed?.success) {
       step.failed += 1;
+      failures.push({
+        kind: anchor.kind,
+        id: anchor.id,
+        reason:
+          answer.error?.message ?? "Retention record answer was not readable.",
+      });
       continue;
     }
     if ("outcome" in parsed.data) {
@@ -336,6 +393,7 @@ export async function expireEveRetentionRecords(input: {
   return {
     listed: anchors.length,
     ...step,
+    failures,
     remaining:
       auditEvents.length > page ||
       runSummaries.length > page ||
@@ -422,6 +480,7 @@ export async function runEveRetentionSteps(input: {
           listed: artifacts.listed,
           skipped: artifacts.skipped,
           failed: artifacts.failed,
+          failures: artifacts.failures,
           remaining: artifacts.remaining,
         }
       : null,
