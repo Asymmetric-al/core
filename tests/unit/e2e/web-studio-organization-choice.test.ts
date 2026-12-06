@@ -14,7 +14,9 @@ const SESSION_READ = "/web-studio/api/principal-links/me";
 
 function fakeChooserPage() {
   const events = new EventEmitter();
-  const mainFrame = {};
+  let committed = `${ORIGIN}/web-studio/organization`;
+  const mainFrame = { url: () => committed };
+  const otherFrame = { url: () => `${ORIGIN}/web-studio` };
   const clicks: string[] = [];
   const pending = new Set<Promise<unknown>>();
   function tracked<T>(call: Promise<T>) {
@@ -57,16 +59,26 @@ function fakeChooserPage() {
     getByText: () => locator,
     waitForFunction: async () => {},
   };
-  const request = (pathname: string, navigation: boolean) => ({
-    url: () => `${ORIGIN}${pathname}`,
+  const request = (url: string, navigation: boolean, frame: object) => ({
+    url: () => url,
     method: () => "GET",
     isNavigationRequest: () => navigation,
-    frame: () => mainFrame,
+    frame: () => frame,
     headers: () => ({ referer: `${ORIGIN}/web-studio` }),
   });
+  const navigate = (pathname: string) => {
+    events.emit("request", request(`${ORIGIN}${pathname}`, true, mainFrame));
+  };
+  const commit = (pathname: string) => {
+    committed = `${ORIGIN}${pathname}`;
+    events.emit("framenavigated", mainFrame);
+  };
   return {
     page: page as unknown as Page,
     clicks,
+    otherFrame,
+    navigate,
+    commit,
     pendingCalls: () => pending.size,
     showFailureCard() {
       cardShown = true;
@@ -79,17 +91,23 @@ function fakeChooserPage() {
       events.emit("pageerror", new Error(message));
     },
     requestDocument(pathname: string) {
-      events.emit("request", request(pathname, true));
+      navigate(pathname);
+      commit(pathname);
     },
     load() {
       events.emit("load", page);
     },
-    readSession() {
-      const read = request(SESSION_READ, false);
+    readSession({
+      status = 200,
+      frame = mainFrame as object,
+      origin = ORIGIN,
+    } = {}) {
+      const read = request(`${origin}${SESSION_READ}`, false, frame);
       events.emit("request", read);
       events.emit("response", {
         url: read.url,
-        status: () => 200,
+        status: () => status,
+        ok: () => status >= 200 && status < 300,
         request: () => read,
       });
     },
@@ -174,6 +192,40 @@ describe("chooseOrganization", () => {
     chooser.readSession();
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("counts only a session read its landing document makes after it commits, from the main frame and that document's origin", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.navigate("/web-studio");
+    chooser.readSession();
+    chooser.commit("/web-studio");
+    chooser.load();
+    chooser.readSession({ frame: chooser.otherFrame });
+    chooser.readSession({ origin: "http://127.0.0.1:3031" });
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.readSession();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("does not take a session read that answered with an error for a start, and names it when the time runs out", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.readSession({ status: 503 });
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    vi.advanceTimersByTime(90_000);
+    await flush();
+    expect(String(choice.error)).toMatch(/its session read answered 503/);
   });
 
   it("ends on the database failure card once the page it lands on has loaded", async () => {
