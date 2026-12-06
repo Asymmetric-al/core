@@ -85,7 +85,7 @@ function keyListenersIn(source: string) {
  * Every key listener in product source, as "file: listener":
  * `addEventListener("keydown" | "keyup" | "keypress", …)`, wrapped or not,
  * and `.onkeydown =` / `.onkeyup =` / `.onkeypress =`. A shortcut registers
- * through `useShortcut`, never its own key listener; the three below are not
+ * through `useShortcut`, never its own key listener; the four below are not
  * shortcuts.
  *
  * React `onKeyDown` props (and an editor's `handleDOMEvents`) are out of scope:
@@ -129,6 +129,9 @@ const ALLOWED_KEY_LISTENERS = [
   // Stops following a confirmation's focus target once the person presses
   // any key; it never handles a key.
   'apps/admin/features/support-hub/components/workspace/confirm-provider.tsx: document.addEventListener("keydown", stop, true);',
+  // The staff idle limit notes that a held key is let go, so a later click
+  // counts as activity again; it never handles a key.
+  'packages/ui/components/staff-idle-limit.tsx: window.addEventListener("keyup", onRelease, {',
 ].sort();
 
 describe("shortcut descriptions", () => {
