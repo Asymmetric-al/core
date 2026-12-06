@@ -288,6 +288,7 @@ async function seedWorker(
 export async function seedReleaseWorld(
   db: pg.Client,
   giving: GivingWorld,
+  workerPages = SEED_WORKER_PAGES,
 ): Promise<ReleaseWorld> {
   const tenant = giving.tenants.A;
   const site = giving.sites.siteA;
@@ -319,7 +320,7 @@ export async function seedReleaseWorld(
     reach: "link_only",
   });
   const workerPaths: string[] = [];
-  for (let index = 1; index <= SEED_WORKER_PAGES; index += 1) {
+  for (let index = 1; index <= workerPages; index += 1) {
     const name = `Worker ${String(index).padStart(2, "0")}`;
     const path = `/worker-${String(index).padStart(2, "0")}`;
     const { worker } = await seedWorker(db, tenant, entity, name);

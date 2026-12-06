@@ -1,10 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { authMailEnvFromStatus } from "../../scripts/e2e/run-auth-mail.mjs";
+import {
+  authMailEnvFromStatus,
+  statusArguments,
+} from "../../scripts/e2e/run-auth-mail.mjs";
 import { suiteEnvironment } from "./local-stack-suite-environment.mjs";
 
 const status = spawnSync(
   process.execPath,
-  ["scripts/supabase-cli.mjs", "status", "-o", "env"],
+  ["scripts/supabase-cli.mjs", ...statusArguments()],
   { encoding: "utf8" },
 );
 if (status.status !== 0)
@@ -12,5 +15,10 @@ if (status.status !== 0)
 const profile = process.env.ASYM_LOCAL_STACK_SUITE_PROFILE;
 Object.assign(
   process.env,
-  suiteEnvironment(profile, authMailEnvFromStatus(status.stdout)),
+  suiteEnvironment(
+    profile,
+    authMailEnvFromStatus(status.stdout, {
+      publishableKey: profile === "identity",
+    }),
+  ),
 );

@@ -279,6 +279,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workflows/notification-policy`                     | Node.js (no `runtime` segment export) | Tenant notification overrides                                           |
 | admin      | `/api/admin/workflows/summaries`                               | Node.js (no `runtime` segment export) | Workflow run summaries, notification policy                             |
 | admin      | `/api/admin/users`                                             | Node.js (no `runtime` segment export) | Request-scoped member directory RPC                                     |
+| admin      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | admin      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | admin      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
 | admin      | `/api/auth/password`                                           | Node.js (no `runtime` segment export) | Core's password change and recovery save                                |
@@ -329,6 +330,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/webhooks/stripe-connect`                                 | Node.js (no `runtime` segment export) | Connected-accounts Stripe webhook (`W8-R10`), admin client              |
 | admin      | `/api/webhooks/stripe-payment-events`                          | Node.js (no `runtime` segment export) | Connected accounts payment events (`W8-R39`), admin client              |
 | donor      | `/api/[...slug]`                                               | Node.js (no `runtime` segment export) | Reserved-address miss: `404`, `no-store`, reads nothing                 |
+| donor      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | donor      | `/api/auth/cleanup-demo-users`                                 | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | donor      | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
@@ -363,6 +365,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/posts/[postId]/prayer`                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/profile`                                                 | Node.js (no `runtime` segment export) | Service role; selected-assignment missionary RPCs                       |
 | donor      | `/api/upload/image`                                            | Node.js (no `runtime` segment export) | Shared profile-photo upload, request-scoped client                      |
+| missionary | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | missionary | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
 | missionary | `/api/auth/email-change`                                       | Node.js (no `runtime` segment export) | With the switch on, asks for both links of a change of sign-in e-mail   |
 | missionary | `/api/auth/other-sessions`                                     | Node.js (no `runtime` segment export) | Signs out the person's other sessions on the server                     |

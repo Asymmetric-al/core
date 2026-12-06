@@ -372,6 +372,22 @@ function runVerifier(
           .split("$$;")[0]!,
       },
     ],
+    staff_session_reach: [
+      {
+        function:
+          "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)",
+        leaf: true,
+        volatility: "s",
+        parallel: "s",
+        calls: [
+          {
+            function: "pg_catalog.statement_timestamp()",
+            volatility: "s",
+            parallel: "s",
+          },
+        ],
+      },
+    ],
     published: [],
     every_policy: [],
     policy_functions: [],

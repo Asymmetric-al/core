@@ -1,7 +1,7 @@
 "use client";
 
 import { EVE_LAUNCH_CANARY_IDS } from "@asym/api/eve/launch-readiness";
-import { backgroundApiFetch, ownApiFetch } from "@asym/database/own-api";
+import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
@@ -600,7 +600,7 @@ export function EveLaunchReadinessPanel() {
   const manifestRef = useRef<HTMLTextAreaElement>(null);
   const query = useQuery({
     queryKey: QUERY_KEY,
-    queryFn: () => loadReadiness(backgroundApiFetch),
+    queryFn: () => loadReadiness(),
     refetchInterval: 15_000,
     retry: false,
   });

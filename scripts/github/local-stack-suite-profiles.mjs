@@ -11,6 +11,7 @@ export const localStackProfiles = {
     serviceRoleKey: ["WP3_TENANT_IT_SERVICE_KEY"],
   },
   identity: {
+    publishableKey: ["WP5_IDENTITY_IT_PUBLISHABLE_KEY"],
     apiUrl: ["WP5_IDENTITY_IT_URL"],
     databaseUrl: ["WP5_IDENTITY_IT_DATABASE_URL"],
     anonKey: ["WP5_IDENTITY_IT_ANON_KEY"],
