@@ -666,7 +666,7 @@ source_site)` admits a website ask only on an active Site's website name
       intent. List passes retain their creation bound and cursor across ticks.
       Both the read and its reply name the frozen binding. A replaced binding,
       a closed account or a confirmed loss of access stops provider reads.
-      Finance receives one linked access case and, on expiry, a linked task
+      On access loss, Finance receives one linked case. On expiry it receives a task
       for each still-unresolved intent, in groups of 25 per turn. Expiry
       makes no payment final. Signed payment, refund and dispute evidence
       still applies, and staff cannot enqueue a refund on an ended binding.

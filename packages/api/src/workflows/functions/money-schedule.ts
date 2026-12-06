@@ -68,7 +68,7 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   };
 }
 
-export function paymentReaderFor(secretKey: string): PaymentReader {
+export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
   const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
