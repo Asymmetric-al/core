@@ -1886,6 +1886,27 @@ For a release that carries it:
 - Its committed-check, its observed locks and its Down are in the file's
   header.
 
+### Eve notification settings commands (AL-2681 pull request B: `20261224020000`)
+
+`20261224020000_eve_notification_settings_commands.sql` makes saving an Eve
+notification channel or recipient a human command under `eve.manage`, and
+leaves the service key only `SELECT` on both notification configuration
+tables. Until `apps/admin` is promoted, the older build's saves of a channel
+or a recipient answer an error and write nothing, and so does its
+notification settings page, which writes the channel defaults before it reads
+them; the notification lane delivers as before.
+
+For a release that carries it:
+
+- Between the migration and the promotion of `apps/admin`, staff cannot pause
+  or switch off a channel or remove a recipient through Mission Control while
+  the lane still delivers: a notice they wanted stopped can still go out. What
+  still stops one: the emergency off in Mission Control's Eve settings, which
+  delivery checks before each notice, and, for an email, ending the
+  recipient's administrator membership, after which delivery cancels it.
+- Its committed-check, its observed locks and its Down are in the file's
+  header.
+
 ### The database's certificate
 
 Every connection the job opens to a hosted database checks the server's

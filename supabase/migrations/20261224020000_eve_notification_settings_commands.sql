@@ -39,12 +39,24 @@
 --    route's schema gives it), in the same transaction as the change.
 -- 5. Two public wrappers of the same names (SECURITY INVOKER, authenticated
 --    only) pass authz.request_tenant_id() and the caller's arguments.
--- 6. The service key loses INSERT and UPDATE on
---    eve_notification_channel_configs and eve_notification_recipient_configs.
---    It keeps SELECT: the Mission Control page reads both
---    (packages/api/src/eve/notifications/store.ts), and the notification
---    lane's invoker list public.due_eve_notification_records reads the
---    channels.
+-- 6. The service key keeps only what a caller that remains needs, whatever
+--    it held before (hosted Supabase's default privileges gave it ALL when
+--    these tables were made): every privilege is revoked, then what stays is
+--    granted. On eve_notification_channel_configs and
+--    eve_notification_recipient_configs it keeps SELECT alone: the Mission
+--    Control page reads both (packages/api/src/eve/notifications/store.ts),
+--    and the notification lane's invoker list
+--    public.due_eve_notification_records and its delivery sweep
+--    (packages/eve-runtime/src/notifications/sweep.ts) read the channels.
+--    The one writer of the channels it may still call,
+--    public.ensure_eve_notification_channels(finding), stays: it takes a
+--    finding, acts in the finding's organization, and only inserts the
+--    missing defaults, off and paused (20261223020000). On
+--    public.eve_run_summaries it keeps SELECT, INSERT and UPDATE, which the
+--    governance decisions' upsert and the Eve settings' list of recent runs
+--    use (packages/api/src/eve/governance/store.ts), and loses DELETE, which no
+--    caller uses: the retention run deletes run summaries as a definer or
+--    under the guard.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
 --   - ACCESS EXCLUSIVE and SHARE UPDATE EXCLUSIVE on the two private helpers
@@ -59,13 +71,24 @@
 --   SELECT to_regprocedure('public.set_eve_notification_recipient(uuid, boolean, boolean, uuid)') IS NOT NULL;
 -- answers true.
 --
--- Between this migration and the deploy, the older build's saves of a
--- channel or a recipient answer an error and write nothing (its service-key
--- writes are refused), and so does its page, which writes the channel
--- defaults before it reads them. The notification lane works as before.
+-- Between this migration and the promotion of apps/admin, the older build's
+-- saves of a channel or a recipient answer an error and write nothing (its
+-- service-key writes are refused), and so does its page, which writes the
+-- channel defaults before it reads them. The notification lane works as
+-- before. So in that window staff cannot pause or switch off a channel or
+-- remove a recipient through Mission Control while the lane still delivers:
+-- a notice they wanted stopped can still go out. What still stops one: the
+-- emergency off in Mission Control's Eve settings, which delivery checks
+-- before each notice, and, for an email, ending the recipient's
+-- administrator membership, after which delivery cancels it.
 --
 -- Down, an operator's last resort, only after the build that calls these
--- commands is rolled back. Rows written meanwhile stay. As written:
+-- commands is rolled back. Rows written meanwhile stay. It gives the service
+-- key back what hosted Supabase held before this migration: SELECT, INSERT,
+-- UPDATE and DELETE on the two configuration tables, and DELETE beside its
+-- SELECT, INSERT and UPDATE on public.eve_run_summaries. A replay without
+-- the hosted default privileges held no DELETE on these three tables; there
+-- the Down grants it. As written:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.set_eve_notification_channel(text, boolean, boolean, text, boolean, uuid);
@@ -87,8 +110,9 @@
 --     action, target, result, tool_name, model_role, evidence_summary, change_summary,
 --     decision_summary, debug_metadata, redaction_version)
 --     ON TABLE public.eve_audit_events FROM tenant_guard;
---   GRANT INSERT, UPDATE ON TABLE public.eve_notification_channel_configs,
+--   GRANT INSERT, UPDATE, DELETE ON TABLE public.eve_notification_channel_configs,
 --     public.eve_notification_recipient_configs TO service_role;
+--   GRANT DELETE ON TABLE public.eve_run_summaries TO service_role;
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 
@@ -418,11 +442,17 @@ COMMENT ON FUNCTION public.set_eve_notification_recipient(UUID, BOOLEAN, BOOLEAN
   'whether a live administrator of the request''s organization receives its '
   'notification email, and audits the change (AL-2681).';
 
--- 6. The service key reads the configuration tables and writes neither.
-REVOKE INSERT, UPDATE ON TABLE
+-- 6. The service key keeps only what a caller that remains needs.
+REVOKE ALL ON TABLE
+  public.eve_notification_channel_configs,
+  public.eve_notification_recipient_configs,
+  public.eve_run_summaries
+  FROM service_role;
+GRANT SELECT ON TABLE
   public.eve_notification_channel_configs,
   public.eve_notification_recipient_configs
-  FROM service_role;
+  TO service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.eve_run_summaries TO service_role;
 
 COMMIT;
 

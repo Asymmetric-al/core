@@ -20,11 +20,26 @@ is granted. `private.eve_governance_version` answers the governance state's
 version and `private.eve_notification_recipient_eligible` whether a profile is
 a live administrator of the organization with an email, for the guard alone.
 
-The service key loses `INSERT` and `UPDATE` on
+The service key keeps only what a caller that remains needs, on a database
+with the hosted default privileges too: every privilege is revoked, then what
+stays is granted. It holds `SELECT` alone on
 `public.eve_notification_channel_configs` and
-`public.eve_notification_recipient_configs` and keeps `SELECT` there.
-`tenant_guard` gains the column grants listed in
-`docs/security/tenant-guard.md`.
+`public.eve_notification_recipient_configs`. Its readers that remain are the
+Mission Control page (`packages/api/src/eve/notifications/store.ts`), the
+notification lane's list `public.due_eve_notification_records(integer)`, and
+the delivery sweep, which loads the channels at
+`packages/eve-runtime/src/notifications/sweep.ts:68` and `:97`. The one
+writer of the channels it may still execute,
+`public.ensure_eve_notification_channels(uuid)` (`20261223020000`), stays: it
+takes a finding, acts in the finding's organization, and only inserts the
+missing rows, which are off and paused. On
+`public.eve_run_summaries` it keeps `SELECT`, `INSERT` and `UPDATE` (the
+governance decisions' upsert and the Eve settings' list of recent runs,
+`packages/api/src/eve/governance/store.ts`) and loses `DELETE`, which no
+caller uses: the retention run deletes run summaries through
+`public.expire_eve_unowned_retention_records` (a definer) and the guard
+command `expire_eve_run_summary`. `tenant_guard` gains the column grants
+listed in `docs/security/tenant-guard.md`.
 
 Migration `20261224030000_eve_monitor_decision_organization.sql` replaces the
 trigger function `private.derive_eve_run_summary_tenant()` with its owner,
