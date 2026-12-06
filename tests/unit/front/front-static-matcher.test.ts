@@ -57,7 +57,8 @@ const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   ) => CompiledMatcher;
 };
 
-const SEGMENT = "[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+";
+const SEGMENT =
+  "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
 
 function donorProxyRunsOnRawPath(
   pathname: string,
@@ -181,6 +182,12 @@ const RAW_DASHBOARD_ASSETS = [
   "/admin/_next/image",
   "/missionary/_next/static/css/a.css",
   "/missionary/_next/static/chunks/a..b.js",
+  "/admin/_next/static/chunks/app/%28app%29/page.js",
+  "/admin/_next/static/chunks/app/%5Bid%5D/page.js",
+  "/admin/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+  "/admin/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+  "/missionary/_next/static/chunks/app/%28app%29/page.js",
+  "/missionary/_next/static/chunks/app/%5bid%5d/page.js",
 ];
 
 const RAW_DOT_SEGMENTS = [
@@ -213,6 +220,18 @@ const RAW_DOT_SEGMENTS = [
   "/missionary/_next/static/%2e/chunks/a.js",
   "/missionary/_next/static/%2e%2e/api/health",
   "/missionary/_next/static/%252e/chunks/a.js",
+  "/admin/_next/static/%2F/chunks/a.js",
+  "/admin/_next/static/%5c/chunks/a.js",
+  "/admin/_next/static/%5C/chunks/a.js",
+  "/admin/_next/static/a\\b.js",
+  "/admin/_next/static/%25/chunks/a.js",
+  "/admin/_next/static/%00/chunks/a.js",
+  "/admin/_next/static/%1f/chunks/a.js",
+  "/admin/_next/static/%/chunks/a.js",
+  "/admin/_next/static/%ZZ/chunks/a.js",
+  "/admin/_next/static/chunks/app/%28app%29/%2e%2e/api/health",
+  "/missionary/_next/static/%5c/chunks/a.js",
+  "/missionary/_next/static/%00/chunks/a.js",
 ];
 
 const UNRELATED_ROUTES = [
@@ -598,6 +617,14 @@ const SAFE_OWN_NEXT_ASSETS = [
   "/_next/static/..a.js",
   "/_next/static/.../a.js",
   "/_next/image",
+  "/_next/static/chunks/app/%28app%29/support-hub/page.js",
+  "/_next/static/chunks/app/%28dashboard%29/donor-dashboard/settings/page.js",
+  "/_next/static/chunks/app/%5Bid%5D/page.js",
+  "/_next/static/chunks/app/%5bid%5d/page.js",
+  "/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+  "/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+  "/_next/static/chunks/a%20b%2Bc%2Cd%3Ae.js",
+  "/_next/static/chunks/a%2bb%2cc%3ad.js",
 ];
 
 const OWN_NEXT_DOT_SEGMENTS = [
@@ -617,6 +644,20 @@ const OWN_NEXT_DOT_SEGMENTS = [
   "/_next/static/.%2e/api/health",
   "/_next/static/%252e/chunks/a.js",
   "/_next/static/%2f/a.js",
+  "/_next/static/%2F/a.js",
+  "/_next/static/%5c/a.js",
+  "/_next/static/%5C/a.js",
+  "/_next/static/a\\b.js",
+  "/_next/static/%25/a.js",
+  "/_next/static/%2528/a.js",
+  "/_next/static/%00/a.js",
+  "/_next/static/%1f/a.js",
+  "/_next/static/%7f/a.js",
+  "/_next/static/%/a.js",
+  "/_next/static/%2/a.js",
+  "/_next/static/%ZZ/a.js",
+  "/_next/static/foo%",
+  "/_next/static/chunks/app/%28app%29/%2e%2e/api/health",
 ];
 
 describe.each(["admin", "donor", "missionary"] as const)(
@@ -634,6 +675,15 @@ describe.each(["admin", "donor", "missionary"] as const)(
     );
 
     if (app !== "donor") {
+      it.each(SAFE_OWN_NEXT_ASSETS)(
+        `still skips /${app}%s under basePath`,
+        (pathname) => {
+          expect(
+            runsOn(MATCHERS_NOW[app], `/${app}${pathname}`, `/${app}`),
+          ).toBe(false);
+        },
+      );
+
       it.each(OWN_NEXT_DOT_SEGMENTS)(
         `does not skip /${app}%s under basePath`,
         (pathname) => {
@@ -658,10 +708,27 @@ describe.each(["admin", "donor", "missionary"] as const)(
           ? [
               "/_next/static/%252e/chunks/a.js",
               "/_next/static/%2f/a.js",
+              "/_next/static/%2F/a.js",
+              "/_next/static/%5c/a.js",
+              "/_next/static/%5C/a.js",
+              "/_next/static/%00/a.js",
+              "/_next/static/%ZZ/a.js",
+              "/_next/static/chunks/app/%28app%29/%252e/api/health",
               "/admin/_next/static/%252e/chunks/a.js",
+              "/admin/_next/static/%5c/a.js",
               "/missionary/_next/static/%252e/chunks/a.js",
+              "/missionary/_next/static/%00/a.js",
             ]
-          : ["/_next/static/%252e/chunks/a.js", "/_next/static/%2f/a.js"];
+          : [
+              "/_next/static/%252e/chunks/a.js",
+              "/_next/static/%2f/a.js",
+              "/_next/static/%2F/a.js",
+              "/_next/static/%5c/a.js",
+              "/_next/static/%5C/a.js",
+              "/_next/static/%00/a.js",
+              "/_next/static/%ZZ/a.js",
+              "/_next/static/chunks/app/%28app%29/%252e/api/health",
+            ];
 
       for (const routing of ["0", "1"] as const) {
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
@@ -690,6 +757,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
           ? [
               "https://app.asymmetric.al/_next/static/./chunks/a.js",
               "https://app.asymmetric.al/_next/static/%2e/chunks/a.js",
+              "https://app.asymmetric.al/_next/static/chunks/app/%28app%29/%2e%2e/api/health",
               "https://app.asymmetric.al/admin/_next/static/./chunks/a.js",
               "https://app.asymmetric.al/admin/_next/static/%2e%2e/api/health",
               "https://app.asymmetric.al/missionary/_next/static/%2e%2e/api/health",
@@ -698,6 +766,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
               "https://app.asymmetric.al/_next/static/./chunks/a.js",
               "https://app.asymmetric.al/_next/static/%2e/chunks/a.js",
               `https://app.asymmetric.al/${app}/_next/static/%2e/chunks/a.js`,
+              "https://app.asymmetric.al/_next/static/chunks/app/%28app%29/%2e%2e/api/health",
             ];
 
       for (const initURL of rawInitUrls) {
@@ -716,6 +785,24 @@ describe.each(["admin", "donor", "missionary"] as const)(
         expect(response.headers.get("x-content-type-options"), initURL).toBe(
           "nosniff",
         );
+      }
+      for (const safeEncodedPath of [
+        "/_next/static/chunks/app/%28app%29/support-hub/page.js",
+        "/_next/static/chunks/app/%28dashboard%29/donor-dashboard/settings/page.js",
+        "/_next/static/chunks/app/%5Bid%5D/page.js",
+        "/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+        "/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+      ]) {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+        const request = new NextRequest(
+          `https://app.asymmetric.al${safeEncodedPath}`,
+        );
+        const response = await mod.proxy(request);
+        const refusedByNextTraversal =
+          response.status === 404 &&
+          response.headers.get("cache-control") === "no-store" &&
+          response.headers.get("x-content-type-options") === "nosniff";
+        expect(refusedByNextTraversal, `${app} ${safeEncodedPath}`).toBe(false);
       }
       vi.unstubAllEnvs();
     });
