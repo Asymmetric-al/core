@@ -1255,7 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("reads every case of the shared link table as TypeScript does", async () => {
+      it("reads every case of the shared link table as TypeScript does (D-18, AL-2680 4e part 2: /give as one segment and /donate became Page paths once the redirects that owned them went, so their cases name those paths; /give/monthly reads none)", async () => {
         for (const c of CORE_LINK_CASES) {
           const res = await db.query<{
             worker_ids: string[];

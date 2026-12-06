@@ -1,5 +1,6 @@
 "use client";
 
+import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -309,6 +310,7 @@ export function StaffIdleLimit({
         setWarning(null);
         setSignOutFailed(null);
         setEnded(true);
+        runSessionEndCleanups();
         reloadDocument();
         return;
       }
@@ -365,6 +367,7 @@ export function StaffIdleLimit({
   const signOut = useCallback(async () => {
     if (signingOut.current || !shown) return;
     signingOut.current = true;
+    runSessionEndCleanups();
     const result = await signOutOnServer();
     if (result.ok) {
       reloadDocument();

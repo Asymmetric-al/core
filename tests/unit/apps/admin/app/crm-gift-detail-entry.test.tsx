@@ -321,6 +321,7 @@ function buildServerDetail(donationId: string) {
  */
 function contributionDetailPayloadFor(donationId: string) {
   return {
+    requestId: "req-crm",
     contribution: projectContributionDetailForViewer(
       buildServerDetail(donationId),
       VIEWER_CAPABILITIES,
@@ -910,6 +911,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1010,6 +1012,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1070,6 +1073,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1148,6 +1152,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1241,6 +1246,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-action",
             }),
           };
         }
@@ -1326,6 +1332,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
               taskIds: [],
               canonicalContribution: {},
             },
+            requestId: "req-action",
           }),
         };
       }

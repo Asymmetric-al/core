@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,6 +19,7 @@ import { EveModelPolicyPanel } from "../../../../../apps/admin/app/(app)/setting
 import { EveNotificationsPanel } from "../../../../../apps/admin/app/(app)/settings/eve/notifications-panel";
 import EveGovernancePage from "../../../../../apps/admin/app/(app)/settings/eve/page-client";
 import { EveRetentionPanel } from "../../../../../apps/admin/app/(app)/settings/eve/retention-panel";
+import { pressGrant } from "../../../../../apps/admin/features/mission-control/grant-identity";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
 import { createDefaultEveModelPolicy } from "../../../../../packages/api/src/eve/model-policy";
@@ -485,11 +487,23 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
     });
 
-    it("asks with a new identity after the receipt names the first one", async () => {
-      const sent = grantRoute(path, showing, receipt);
+    it("asks with a new identity after the receipt names the first one, though no read or view shows it", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        (body, all): Reply => ({
+          body: {
+            ...budgetView(all.length),
+            mutation: {
+              action: "override_budget",
+              result: { overrideId: body.overrideId },
+            },
+          },
+        }),
+      );
       show(EveApprovalBudgetPanel);
       await pressWhenOffered();
-      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+      await waitFor(() => expect(sent).toHaveLength(1));
 
       await pressWhenOffered();
 
@@ -739,6 +753,207 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       for (const identity of identities) expect(identity).toMatch(IDENTITY);
       expect(new Set(identities).size).toBe(3);
     });
+
+    it("stops counting an earlier allowance at its expiry while the panel stays open: the alert and the stored entry go, and the form asks for a reason and sends a new identity", async () => {
+      const sent = grantRoute(path, () => policyView([]), receipt);
+      show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      let earlier = "";
+      act(() => {
+        earlier = pressGrant(
+          "model",
+          { scopeType: "role", scopeId: "agent" },
+          (overrideId) => ({
+            action: "override_budget",
+            overrideId,
+            policyId: "policy-1",
+            scopeType: "role",
+            scopeId: "agent",
+            additionalUsdMicros: 1_000_000,
+            additionalInputTokens: 0,
+            additionalOutputTokens: 0,
+            additionalRequests: 10,
+            expiresAt: new Date(Date.now() + 1_500).toISOString(),
+            reason: "Outage cover",
+          }),
+        ).overrideId;
+      });
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      await waitFor(
+        () => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(),
+        { timeout: 4_000 },
+      );
+      expect(
+        storedNow().filter(([key]) =>
+          key.startsWith("asym.admin.unresolved-grants"),
+        ),
+      ).toEqual([]);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Review emergency override" }),
+      );
+      expect(await screen.findByText("Enter a reason.")).toBeTruthy();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[0]?.overrideId).not.toBe(earlier);
+      expect(sent[0]?.reason).toBe("Bounded review allowance");
+    });
+  });
+});
+
+describe("the model-policy allowance form acts on what it showed, and the allowances list says what is in force (item 25)", () => {
+  const path = "/api/admin/eve/model-policy";
+
+  function seedAllowance(expiresInMs: number) {
+    let overrideId = "";
+    act(() => {
+      overrideId = pressGrant(
+        "model",
+        { scopeType: "role", scopeId: "agent" },
+        (id) => ({
+          action: "override_budget",
+          overrideId: id,
+          policyId: "policy-1",
+          scopeType: "role",
+          scopeId: "agent",
+          additionalUsdMicros: 1_000_000,
+          additionalInputTokens: 0,
+          additionalOutputTokens: 0,
+          additionalRequests: 10,
+          expiresAt: new Date(Date.now() + expiresInMs).toISOString(),
+          reason: "Outage cover",
+        }),
+      ).overrideId;
+    });
+    return overrideId;
+  }
+
+  it("sends nothing when the allowance it opened to send again expires before Confirm: the dialog closes and the form asks for a reason", async () => {
+    const sent = grantRoute(
+      path,
+      () => policyView([]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+    await screen.findByLabelText("Reason");
+    seedAllowance(1_500);
+    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review emergency override" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull(), {
+      timeout: 4_000,
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm bounded override" }),
+    );
+
+    expect(await screen.findByText("Enter a reason.")).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends nothing when the allowance it opened to send again has expired by Confirm though the screen still shows it: no new identity or expiry is made, and the dialog closes", async () => {
+    const sent = grantRoute(
+      path,
+      () => policyView([]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+    await screen.findByLabelText("Reason");
+    const earlier = seedAllowance(60_000);
+    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Bounded review allowance" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review emergency override" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    const now = Date.now.bind(Date);
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => now() + 120_000);
+    try {
+      expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm bounded override" }),
+      );
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => {
+        expect(sent).toHaveLength(0);
+        expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+      });
+      expect(
+        storedNow().filter(([key]) =>
+          key.startsWith("asym.admin.unresolved-grants"),
+        ),
+      ).toEqual([]);
+      expect(earlier).toMatch(IDENTITY);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("finds the earlier allowance for a scope typed with spaces, and sends that allowance again", async () => {
+    const sent = grantRoute(
+      path,
+      () => policyView([]),
+      () => ({ body: policyView([]) }),
+    );
+    const earlier = seedAllowance(3_600_000);
+    show(EveModelPolicyPanel);
+    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Scope identifier"), {
+      target: { value: " agent " },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review emergency override" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm bounded override" }),
+    );
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ overrideId: earlier, scopeId: "agent" });
+  });
+
+  it("shows an allowance under one cent as what it is, never as 0.00 USD", async () => {
+    grantRoute(
+      path,
+      () => policyView([{ ...storedOverride, additionalUsdMicros: 1_000 }]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+
+    const list = await screen.findByRole("list", {
+      name: "Allowances in force",
+    });
+    expect(list.textContent).toContain("0.001 USD");
+    expect(list.textContent).not.toContain("0.00 USD");
+  });
+
+  it("lists only the active policy's allowances, and still settles an earlier allowance a read shows under another policy", async () => {
+    const earlier = seedAllowance(3_600_000);
+    grantRoute(
+      path,
+      () =>
+        policyView([{ ...storedOverride, id: earlier, policyId: "policy-0" }]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+
+    expect(
+      await screen.findByText("No emergency allowance is in force."),
+    ).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
   });
 });
 
@@ -800,6 +1015,47 @@ describe("a kill switch whose answer cannot be read is never offered again until
     await waitFor(() => expect(unavailable(clear)).toBe(false));
     expect(screen.queryByText(NOT_CONFIRMED_STATE)).toBeNull();
   });
+
+  it.each([
+    ["another switch", { switchKey: "github_actions", enabled: true }],
+    ["the other direction", { switchKey: "force_approval", enabled: false }],
+  ])(
+    "reads an answer whose receipt names %s as an answer it cannot read, and reads again at once",
+    async (_case, named) => {
+      const reread = held();
+      const answer = governanceView(true, 2);
+      const calls = serving(path, {
+        GET: [{ body: governanceView(false, 1) }, reread.reply],
+        PATCH: [
+          {
+            body: {
+              ...answer,
+              mutation: {
+                auditId: "audit-1",
+                changed: true,
+                killSwitchState: answer.system.killSwitchState,
+                stateVersion: 2,
+                updatedAt: AT,
+                ...named,
+              },
+            },
+          },
+        ],
+      });
+      show(EveGovernancePage);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Engage: Force approval" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Confirm engage" }),
+      );
+
+      await waitFor(() =>
+        expect(calls.filter((method) => method === "GET")).toHaveLength(2),
+      );
+      expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    },
+  );
 
   it("never shows the switch's old state while its answer is unknown, and a screen mounted again keeps it unconfirmed and reads again at once", async () => {
     const reread = held();
@@ -1006,6 +1262,56 @@ describe("launch, notifications and memory never offer a write again until what 
   );
 });
 
+describe("an unconfirmed launch write holds what it wrote, not Emergency off (item 24)", () => {
+  it("offers Emergency off after an unconfirmed evidence import while no write is pending, and sends the stop", async () => {
+    const reread = held();
+    const calls = serving("/api/admin/eve/launch-readiness", {
+      GET: [{ body: launchView }, reread.reply],
+      POST: [{ raw: '{"requestId":' }, { body: launchView }],
+    });
+    show(EveLaunchReadinessPanel);
+    fireEvent.change(
+      await screen.findByRole("textbox", {
+        name: "Signed-off launch evidence (JSON)",
+      }),
+      { target: { value: "{}" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Validate and import" }),
+    );
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+    );
+    expect(
+      await screen.findAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Reason for this change" }),
+      { target: { value: "Stop Eve now" } },
+    );
+
+    const stop = screen.getByRole("button", { name: "Emergency off" });
+    await waitFor(() => expect(unavailable(stop)).toBe(false));
+    expect(
+      unavailable(screen.getByRole("button", { name: "Validate and import" })),
+    ).toBe(true);
+    fireEvent.click(stop);
+
+    await waitFor(() =>
+      expect(calls.filter((call) => call === "POST")).toHaveLength(2),
+    );
+    const sentBodies = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)) as Sent);
+    expect(sentBodies[1]).toMatchObject({
+      kind: "safety_control",
+      mode: "emergency_off",
+      reason: "Stop Eve now",
+    });
+  });
+});
+
 const RETENTION = "/api/admin/eve/retention";
 const CLEAR = "Clear hold: Incident · Artifact";
 
@@ -1041,7 +1347,10 @@ function throwingOn(method: string) {
 describe("a retention write whose outcome is unknown is never offered again until what is stored has been read (rule A, item 8)", () => {
   const unknownAnswers: Array<[string, Reply | "throws"]> = [
     ["an answer cut off", { raw: '{"result":' }],
-    ["a 2xx that is not the clear's receipt", { body: { result: {} } }],
+    [
+      "a 2xx that is not the clear's receipt",
+      { body: { result: {}, requestId: "request-2" } },
+    ],
     ["a server failure", { status: 500, body: { error: "Internal error" } }],
     ["a request that threw after it was sent", "throws"],
   ];
@@ -1671,6 +1980,94 @@ describe("a write counts as made only on its own method's receipt, never on anot
       (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
         .value,
     ).toBe("Release notes");
+  });
+
+  describe("after an unknown memory edit, the open editor compares its version with the read's (item 27)", () => {
+    const typed = "Release notes, short";
+
+    async function editAndSave() {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Edit: Release notes" }),
+      );
+      const title = document.getElementById(
+        "memory-title-entry-1",
+      ) as HTMLInputElement;
+      fireEvent.change(title, { target: { value: typed } });
+      fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
+    }
+
+    function patchBodies() {
+      return vi
+        .mocked(fetch)
+        .mock.calls.filter(([, init]) => init?.method === "PATCH")
+        .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+    }
+
+    async function saveAgain() {
+      const save = screen.getByRole("button", { name: "Save new version" });
+      await waitFor(() => expect(unavailable(save)).toBe(false));
+      fireEvent.click(save);
+      await waitFor(() => expect(patchBodies()).toHaveLength(2));
+    }
+
+    it("closes the editor on the row the read stored when the entry moved, and Edit opens it at the read's version", async () => {
+      const calls = serving(MEMORY, {
+        GET: [
+          { body: storedMemory },
+          {
+            body: {
+              ...storedMemory,
+              entries: [{ ...memoryEntry, title: typed, version: 2 }],
+            },
+          },
+        ],
+        PATCH: [{ raw: '{"entries":' }],
+      });
+      show(EveAdminMemoryPanel);
+      await editAndSave();
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+
+      await waitFor(() =>
+        expect(document.getElementById("memory-title-entry-1")).toBeNull(),
+      );
+      const edit = screen.getByRole("button", { name: `Edit: ${typed}` });
+      expect(screen.getByText(/^Version 2 ·/)).toBeTruthy();
+      expect(document.activeElement).toBe(edit);
+
+      fireEvent.click(edit);
+      await saveAgain();
+      expect(patchBodies()[1]).toMatchObject({
+        action: "edit",
+        entryId: "entry-1",
+        expectedVersion: 2,
+        title: typed,
+      });
+    });
+
+    it("keeps what the person typed and the version it was opened at when the read shows the entry unmoved", async () => {
+      const calls = serving(MEMORY, {
+        GET: [{ body: storedMemory }],
+        PATCH: [{ raw: '{"entries":' }],
+      });
+      show(EveAdminMemoryPanel);
+      await editAndSave();
+      await waitFor(() =>
+        expect(calls.filter((call) => call === "GET")).toHaveLength(2),
+      );
+      await saveAgain();
+
+      expect(
+        (document.getElementById("memory-title-entry-1") as HTMLInputElement)
+          .value,
+      ).toBe(typed);
+      expect(patchBodies()[1]).toMatchObject({
+        entryId: "entry-1",
+        expectedVersion: 1,
+        title: typed,
+      });
+    });
   });
 
   it("shows each model allowance in force with its scope, amounts, expiry and reason (note 2)", async () => {

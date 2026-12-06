@@ -242,11 +242,24 @@ already accepts the ID from anyone, answers only whether a gift to it is taken
 on that name now and, if so, the payment account's connected account ID, the
 way back to the site and the recipient's shown name (the worker's published
 name for a worker or a worker's fund, the fund's own name for an organization
-fund); a gift then passes checkout's own checks. The ID opens no read to
-`anon`, which holds no grant on either table; (4) the floor stays `internal`: every other `id` stays internal, and no
+fund); a gift then passes checkout's own checks. `anon`
+holds no grant on either table; (4) the floor stays `internal`: every other `id` stays internal, and no
 other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
+
+One flag changes with no category change (WP7 piece 4e part 2, AL-2680), so
+it is not a floor exception: `sites.name` (category `contact`) is visible on
+the public surface; it is not editable or exportable on any surface, and
+Mission Control keeps `v--`. Its one anonymous reader is
+`public.read_public_site(p_host text)`, which returns it for the Site whose
+home page admission answers on that name: a visitor sees the name staff gave
+that Site in the header and footer of its own pages, and nothing else of the
+Site. `sites.primary_domain` stays `internal` and visible on Mission Control
+alone: it is the floor of `donor_portal_hosts.primary_domain`'s exception, and
+an `internal` column is never visible off Mission Control.
+`site_domains.host` stays internal and invisible off Mission Control, and no
+other column follows.
 
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;

@@ -428,6 +428,52 @@ describe("a payment account write whose outcome is unknown is never offered agai
     ).toBe(false);
   });
 
+  it("keeps a correction typed while the read after a saved tax ID is pending, never putting the stored value over it (claim 5)", async () => {
+    const read = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([entity])))
+      .mockResolvedValueOnce(json(taxIdReceipt()))
+      .mockImplementationOnce(() => read.promise);
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    const field = screen.getByLabelText("Tax identifier") as HTMLInputElement;
+    await waitFor(() => expect(field.disabled).toBe(false));
+    fireEvent.change(field, { target: { value: "98-7654322" } });
+
+    await act(async () => {
+      read.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(field.value).toBe("98-7654322");
+  });
+
+  it("keeps a correction typed while an unconfirmed save is read again, once that read releases the save (claim 5)", async () => {
+    const read = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "11-1111111" }])),
+      )
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockImplementationOnce(() => read.promise);
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    const field = screen.getByLabelText("Tax identifier") as HTMLInputElement;
+    await waitFor(() => expect(field.disabled).toBe(false));
+    fireEvent.change(field, { target: { value: "98-7654322" } });
+
+    read.answer(json(accounts([{ ...entity, tax_id: "11-1111111" }])));
+
+    await waitFor(() =>
+      expect(
+        unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+      ).toBe(false),
+    );
+    expect(field.value).toBe("98-7654322");
+  });
+
   const canada = {
     ...entity,
     id: "00000000-0000-0000-0000-000000000020",
@@ -585,6 +631,35 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
     expect(screen.getByText("Accounts are unavailable.")).toBeTruthy();
     expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
+  });
+
+  it("a remount during a hold releases it by whichever read the screen applied: the mount's own read, applied before the hold's, is enough (section 8, note 4)", async () => {
+    const holdsRead = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503))
+      .mockImplementationOnce(() => holdsRead.promise)
+      .mockResolvedValueOnce(
+        json(accounts([{ ...entity, tax_id: "98-7654321" }])),
+      );
+    const first = render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+    first.unmount();
+
+    render(<PaymentAccountsPage />);
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(5));
+    await screen.findByText("GiveHope Organization");
+    await act(async () => {
+      holdsRead.answer(json(accounts([{ ...entity, tax_id: null }])));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(screen.queryByText(UNKNOWN_CHANGE)).toBeNull();
+    expect(
+      unavailable(screen.getByRole("button", { name: "Save tax ID" })),
+    ).toBe(false);
   });
 });
 

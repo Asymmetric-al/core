@@ -52,3 +52,27 @@ export const invitationRevokeAnswerSchema = z.object({
 export type InvitationRevokeAnswer = z.infer<
   typeof invitationRevokeAnswerSchema
 >;
+
+export function memberRoleChangeReceiptSchema(membershipId: string) {
+  return memberRoleChangeAnswerSchema.extend({
+    result: memberRoleChangeAnswerSchema.shape.result.extend({
+      previous_membership_id: z.literal(membershipId),
+    }),
+  });
+}
+
+export function membershipRevokeReceiptSchema(membershipId: string) {
+  return membershipRevokeAnswerSchema.extend({
+    result: membershipRevokeAnswerSchema.shape.result.extend({
+      membership_id: z.literal(membershipId),
+    }),
+  });
+}
+
+export function invitationRevokeReceiptSchema(invitationId: string) {
+  return invitationRevokeAnswerSchema.extend({
+    result: invitationRevokeAnswerSchema.shape.result.extend({
+      invitation_id: z.literal(invitationId),
+    }),
+  });
+}

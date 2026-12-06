@@ -1,4 +1,7 @@
-import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
+import type {
+  AdminContributionsListResponse,
+  ContributionGridRow as Contribution,
+} from "@asym/api/admin/contributions/types";
 
 // Synthetic public component input, derived from the existing contribution contract fixtures.
 export function makeMobileContribution(
@@ -84,6 +87,32 @@ export function makeMobileContribution(
       donationId: contribution.id,
       donorId: contribution.donorId,
       donorName: contribution.donorName,
+    },
+  };
+}
+
+export function contributionsListPage(
+  rows: Contribution[],
+): AdminContributionsListResponse {
+  return {
+    rows,
+    nextCursor: null,
+    hasMore: false,
+    limit: 100,
+    sort: { field: "giftDate", direction: "desc" },
+    filters: {
+      statuses: [],
+      contributionTypes: [],
+      paymentMethods: [],
+      sources: [],
+      fundIds: [],
+      missionaryIds: [],
+      receiptStatuses: [],
+      anonymousOnly: false,
+      dateFrom: null,
+      dateTo: null,
+      amountMin: null,
+      amountMax: null,
     },
   };
 }

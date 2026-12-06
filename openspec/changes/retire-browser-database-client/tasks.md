@@ -31,9 +31,16 @@
       frontend rulebooks, the TanStack guide and inventory, the environment
       variable audit, the Supabase auth, App Router and app architecture
       skills with their mirrors, the comments that named the browser client,
-      and the collection registry's kinds and notes. Each states the one rule
-      (page code reaches data only through its own app's API) and the one
-      exception (Storage on the project's own host, by path).
+      and the collection registry's kinds and notes. The root, package and
+      app `AGENTS.md`, `packages/README.md`, `docs/README.md`, the
+      architecture overview, the data-access boundary guide and the backend
+      and frontend rulebooks state the one rule (page code reaches data only
+      through its own app's API) and the one exception (Storage on the
+      project's own host, by path). The others say what replaced the browser
+      client where they named it and do not restate the exception; the scope
+      comments (`packages/database/document-scope.tsx`,
+      `packages/database/request-scope-headers.ts` and the donor dashboard
+      layout) name the own-API wrapper.
 
 ## 4. Verification
 
