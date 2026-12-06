@@ -393,10 +393,12 @@ export async function refuseMail(
   client: MailRpcClient,
   refusal: MailRefusal,
   deps: MailDependencies,
+  checkedConsent?: EmailConsentRecord,
 ): Promise<MailOutcome | null> {
   if (!isBareMailbox(refusal.recipient.email)) return unaddressableMail();
   const now = deps.now?.() ?? new Date();
-  const consent = await deps.evaluateConsent(consentInput(refusal));
+  const consent =
+    checkedConsent ?? (await deps.evaluateConsent(consentInput(refusal)));
   if (consent.allowed) return null;
   const opened = await call(client, "mail_delivery_open_anchored", {
     p_expected_tenant_id: refusal.tenantId,

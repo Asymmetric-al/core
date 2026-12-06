@@ -29,11 +29,7 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { readEntrySite } from "./website-hand-off";
-import {
-  authMailConsent,
-  deliverAuthMail,
-  type AuthMailPurpose,
-} from "../identity/auth-mail-store";
+import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
@@ -96,7 +92,7 @@ export interface MailedLink {
   };
 }
 
-const purposeOf = (link: MailedLink): AuthMailPurpose =>
+const purposeOf = (link: MailedLink) =>
   link.kind === "recovery" ? "auth_recovery" : "auth_registration";
 
 export async function issueMailedLink(
@@ -175,6 +171,7 @@ async function issueAndSend(
         tenantId: request.tenantId,
         purpose: purposeOf(link),
         requestId: randomUUID(),
+        anchor: { selector },
         recipient: { kind: "login", id: token.userId, email: token.email },
       },
       link.mail(request.sender.fromName, url),

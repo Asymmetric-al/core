@@ -134,6 +134,7 @@ export async function mailInvitationLink(
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
     requestId: randomUUID(),
+    anchor: { selector: delivery.invitation.selector },
     recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {

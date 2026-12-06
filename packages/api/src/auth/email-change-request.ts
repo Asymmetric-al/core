@@ -166,12 +166,14 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     tenantId: issue.tenantId,
     purpose: "auth_address_change_current",
     requestId,
+    anchor: { membershipId: issue.membershipId },
     recipient: { kind: "login", id: issue.userId, email: issue.currentEmail },
   };
   const toNew: AuthMailRequest = {
     tenantId: issue.tenantId,
     purpose: "auth_address_change_new",
     requestId,
+    anchor: { membershipId: issue.membershipId },
     recipient: { kind: "typed", id: issue.userId, email: issue.newEmail },
   };
   if (await refuseAuthMail(toCurrent)) return "suppressed";
@@ -210,7 +212,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
         `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
       askedCurrent = true;
       const toCurrentMail = await deliverAuthMail(
-        toCurrent,
+        { ...toCurrent, anchor: { selector: current.link.selector } },
         addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
       );
       const currentUnsent = mailNotSent(toCurrentMail);
@@ -219,7 +221,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       if (mailsNew && !currentUnsent) {
         askedNew = true;
         const toNewMail = await deliverAuthMail(
-          toNew,
+          { ...toNew, anchor: { selector: fresh.link.selector } },
           addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
         );
         if (mailNotSent(toNewMail))
