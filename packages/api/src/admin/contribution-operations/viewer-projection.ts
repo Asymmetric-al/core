@@ -101,6 +101,11 @@ export type ViewerProjectedContributionDetail = Omit<
   receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
+  legacyReceipt?: {
+    adjustmentId: string;
+    snapshotId: string | null;
+    emailAllowed: boolean;
+  } | null;
   receiptAttempt?: { id: string; status: string } | null;
 };
 

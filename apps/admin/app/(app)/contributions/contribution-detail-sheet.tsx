@@ -79,6 +79,7 @@ import {
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
 import { ReceiptFileField } from "./receipt-file-field";
+import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
 import {
   correctionDecisionThing,
   heldWriteTitle,
@@ -290,6 +291,17 @@ interface ContributionDetailSheetProps {
     stagedGiftId: string,
     contributionId: string,
     resendOf?: string,
+    currentAdjustmentId?: string,
+  ) => void;
+  legacyReceipt?: {
+    adjustmentId: string;
+    snapshotId: string | null;
+    emailAllowed: boolean;
+  } | null;
+  onPrepareLegacyPdf?: (
+    stagedGiftId: string,
+    contributionId: string,
+    adjustmentId: string,
   ) => void;
   receiptAttempt?: { id: string; status: string } | null;
   /**
@@ -566,6 +578,8 @@ export function ContributionDetailSheet({
   receiptFileVisible = false,
   correctedReceiptPending = false,
   receiptAttempt = null,
+  legacyReceipt = null,
+  onPrepareLegacyPdf,
   writeHold,
   onDecided,
 }: ContributionDetailSheetProps) {
@@ -703,7 +717,10 @@ export function ContributionDetailSheet({
         <ContributionActionsSection
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
           handleCopyTxn={handleCopyTxn}
-          canSendReceipt={canSendReceipt}
+          canSendReceipt={
+            canSendReceipt && (legacyReceipt?.emailAllowed ?? true)
+          }
+          legacyReceipt={legacyReceipt}
           receiptAttempt={receiptAttempt}
           correctedReceiptPending={correctedReceiptPending}
           receiptActionPending={receiptActionPending}
@@ -741,6 +758,21 @@ export function ContributionDetailSheet({
           designations={designations}
           crmPostStateHasSignal={crmPostStateHasSignal}
           receiptFileVisible={receiptFileVisible}
+          legacyReceipt={legacyReceipt}
+          prepareLegacyPdf={
+            canSendReceipt &&
+            onPrepareLegacyPdf &&
+            stagedGiftId &&
+            legacyReceipt &&
+            !isActionPending
+              ? () =>
+                  onPrepareLegacyPdf(
+                    stagedGiftId,
+                    contribution.id,
+                    legacyReceipt.adjustmentId,
+                  )
+              : undefined
+          }
           receiptAttempt={receiptAttempt}
           correctedReceiptPending={correctedReceiptPending}
           unconfirmed={unconfirmed}
@@ -899,6 +931,8 @@ function ContributionDetailsGrid({
   designations,
   crmPostStateHasSignal,
   receiptFileVisible,
+  legacyReceipt,
+  prepareLegacyPdf,
   unconfirmed,
 }: {
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
@@ -906,6 +940,8 @@ function ContributionDetailsGrid({
   designations: ContributionDetailSheetProps["designations"];
   crmPostStateHasSignal: boolean;
   receiptFileVisible: boolean;
+  legacyReceipt: ContributionDetailSheetProps["legacyReceipt"];
+  prepareLegacyPdf?: () => void;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
   correctedReceiptPending: boolean;
   unconfirmed: UnconfirmedFigures;
@@ -955,6 +991,21 @@ function ContributionDetailsGrid({
           <DetailField label="Receipt file">
             {correctedReceiptPending ? (
               "The corrected receipt is waiting for its verified PDF."
+            ) : legacyReceipt ? (
+              legacyReceipt.snapshotId ? (
+                <ReceiptSnapshotDownload
+                  snapshotId={legacyReceipt.snapshotId}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!prepareLegacyPdf}
+                  onClick={prepareLegacyPdf}
+                >
+                  Download current receipt PDF
+                </Button>
+              )
             ) : (
               <ReceiptFileField contributionId={contribution.id} />
             )}
@@ -1533,6 +1584,7 @@ function RetiredCrmPostingNote({
 
 function ContributionActionsSection({
   correctedReceiptPending,
+  legacyReceipt,
   missingStagedGiftWorkflow,
   handleCopyTxn,
   canSendReceipt,
@@ -1560,6 +1612,7 @@ function ContributionActionsSection({
   canSendReceipt: boolean;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
   correctedReceiptPending: boolean;
+  legacyReceipt: ContributionDetailSheetProps["legacyReceipt"];
   receiptActionPending: boolean;
   stagedGiftId: Contribution["stagedGiftId"];
   isActionPending: boolean;
@@ -1614,13 +1667,20 @@ function ContributionActionsSection({
             receiptActionPending={receiptActionPending}
             onSend={() =>
               stagedGiftId &&
-              (receiptAttempt
+              (legacyReceipt
                 ? onSendReceipt?.(
                     stagedGiftId,
                     contribution.id,
-                    receiptAttempt.id,
+                    receiptAttempt?.id,
+                    legacyReceipt.adjustmentId,
                   )
-                : onSendReceipt?.(stagedGiftId, contribution.id))
+                : receiptAttempt
+                  ? onSendReceipt?.(
+                      stagedGiftId,
+                      contribution.id,
+                      receiptAttempt.id,
+                    )
+                  : onSendReceipt?.(stagedGiftId, contribution.id))
             }
           />
         )}
@@ -1764,8 +1824,7 @@ function ReceiptAction({
             <AlertDialogHeader>
               <AlertDialogTitle>Resend receipt?</AlertDialogTitle>
               <AlertDialogDescription>
-                A receipt was already sent for this gift. The donor will get
-                another copy.
+                Send the current receipt to the donor’s current email address?
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

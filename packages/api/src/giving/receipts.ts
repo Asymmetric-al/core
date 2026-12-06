@@ -606,6 +606,8 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   stagedGiftId: string;
   snapshotId: string;
   content: ReceiptSnapshotContentV1;
+  resendOf?: string;
+  existingSubmissionKey?: string;
   beforeSend?: () => Promise<boolean>;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
@@ -636,8 +638,9 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
       source: { kind: "receipt_snapshot", id: input.snapshotId },
       stagedGiftId: gift.id,
       recipient,
-      submissionKey: receipt.idempotencyKey,
-      followUp: true,
+      submissionKey: input.existingSubmissionKey ?? receipt.idempotencyKey,
+      followUp: !input.resendOf && !input.existingSubmissionKey,
+      resendOf: input.existingSubmissionKey ? undefined : input.resendOf,
       metadata: {
         donationId: gift.donationId,
         source: "updated_donation_receipt",

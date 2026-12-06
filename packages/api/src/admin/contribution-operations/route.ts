@@ -21,7 +21,10 @@ import {
   loadCorrectionApprovalPolicy,
 } from "./correction-requests";
 import { createContributionActionDependencies } from "./dependencies";
-import { loadReceiptDeliveryContext } from "./operations";
+import {
+  currentLegacyReceiptAdjustment,
+  loadReceiptDeliveryContext,
+} from "./operations";
 import {
   hasContributionPermission,
   resolveContributionCapabilities,
@@ -206,11 +209,45 @@ export const GET = withPlatformOperation(
               detail.stagedGift.id,
             )
           : null;
+      const legacy = currentLegacyReceiptAdjustment(detail);
+      const pdfVisible = holdsReceiptSnapshotPdfCapability({
+        policy: receiptContext.policy,
+        viewerCapabilities,
+      });
+      const snapshot =
+        legacy && pdfVisible
+          ? await supabaseAdmin
+              .from("contribution_receipt_snapshots")
+              .select("id")
+              .eq("tenant_id", auth.tenantId)
+              .eq("donation_id", contributionId)
+              .eq("adjustment_id", legacy.id)
+              .in("kind", ["email", "pdf"])
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle()
+          : null;
+      if (snapshot?.error)
+        throw new Error("Could not read the current receipt snapshot.");
       const contribution = {
         ...projected,
         correctionRequests,
         receiptDelivery,
-        correctedReceiptPending: needsCorrectedReceiptFile(detail.adjustments),
+        correctedReceiptPending:
+          detail.isLineBasedGift &&
+          needsCorrectedReceiptFile(detail.adjustments),
+        legacyReceipt:
+          legacy &&
+          (pdfVisible ||
+            viewerCapabilities.includes(receiptContext.policy.emailCapability))
+            ? {
+                adjustmentId: legacy.id,
+                snapshotId: snapshot?.data?.id ?? null,
+                emailAllowed: viewerCapabilities.includes(
+                  receiptContext.policy.emailCapability,
+                ),
+              }
+            : null,
         receiptAttempt: attempt
           ? { id: attempt.id, status: attempt.status }
           : null,
