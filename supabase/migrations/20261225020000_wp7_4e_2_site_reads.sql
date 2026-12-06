@@ -1,5 +1,6 @@
 -- WP7 piece 4e, part 2 (AL-2680): the Site's own name and menu on its public
--- pages, and the page names give (one segment) and donate set free.
+-- pages, the page names give (one segment) and donate set free, and every
+-- live link to a home screened again by the home of the Site it names.
 --
 -- 1. public.read_public_site(p_host): for the home page that
 --    public.admit_public_request answers for that name, that page's Site's
@@ -30,12 +31,29 @@
 --    refused. Neither is changed.
 -- 5. A check, not a change: anon, and every role anon is a member of, holds
 --    no privilege on the tables the read reads.
+-- 6. Links to a home, screened again. 20261223050000's one-time capture
+--    screened a link to /index against the linking Site's own home, and a
+--    home by its subject alone. Here every live page and menu whose link
+--    names a home is checked against that home: the live English home of
+--    the Site the link's host names (a name of the same organization), or of
+--    the linking Site for a link with no host. A linker is withdrawn, as
+--    20261223050000 withdraws one, only when that home is live and
+--    admission's release rule refuses it (private.site_release_servable on
+--    the home's subject and stored references, at the home's own reach); an
+--    open home withdraws nothing, and a link to a name that serves no Site
+--    is left alone. A NOTICE counts the linkers withdrawn. A page that
+--    20261223050000 withdrew although the home its link names is open stays
+--    withdrawn: Web Studio shows it as withdrawn automatically, and staff
+--    publish it again.
 --
 -- Locks: CREATE FUNCTION and CREATE OR REPLACE FUNCTION (catalog only);
--- step 2 writes one row of public.field_policies (ROW EXCLUSIVE). The read is
--- callable from the moment this migration commits, whatever
--- PUBLIC_RELEASES_ENABLED says; the reload after COMMIT makes the Data API
--- see it at once.
+-- step 2 writes one row of public.field_policies (ROW EXCLUSIVE). Step 6
+-- takes SHARE on public.funds, public.missionaries and public.parties, so a
+-- fund close, a worker change or a party change waits for this commit, and
+-- EXCLUSIVE on public.site_release_heads, so publication waits and reads go
+-- on; it updates the heads it withdraws. The read is callable from the
+-- moment this migration commits, whatever PUBLIC_RELEASES_ENABLED says; the
+-- reload after COMMIT makes the Data API see it at once.
 --
 -- The way back (no rollback file ships), in this order:
 -- 1. Deploy the donor and admin apps as they were before this piece, the
@@ -51,7 +69,8 @@
 --    then run the CREATE OR REPLACE FUNCTION private.normalize_site_page_path
 --    statement of 20261223050000_wp7_restriction_rescreen_linear.sql as it
 --    stands. A page published at /give or under /donate in between stays live
---    and is no longer admitted (step 4's NOTICE counted them).
+--    and is no longer admitted (step 4's NOTICE counted them). A page or menu
+--    step 6 withdrew stays withdrawn; staff publish it again.
 --    The repository does not change: step 3 applies the file again.
 --    The drops leave the ledger row: supabase_migrations.schema_migrations
 --    still records 20261225020000. From here until step 3's dispatch,
@@ -249,6 +268,130 @@ BEGIN
   END IF;
 END
 $beneath$;
+
+LOCK TABLE public.funds, public.missionaries, public.parties IN SHARE MODE;
+LOCK TABLE public.site_release_heads IN EXCLUSIVE MODE;
+
+CREATE FUNCTION pg_temp.wp7_4e_2_link_host(p_href text)
+RETURNS text
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path = ''
+AS $$
+DECLARE
+  v_href text := p_href;
+  v_cut integer;
+  v_scheme text;
+  v_after text;
+  v_authority text;
+BEGIN
+  v_href := pg_catalog.regexp_replace(v_href, E'[\\t\\n\\r]+', '', 'g');
+  v_href := pg_catalog.regexp_replace(v_href, E'^[\\u0001-\\u0020]+|[\\u0001-\\u0020]+$', '', 'g');
+  v_cut := pg_catalog.char_length(pg_catalog.substring(v_href, '^[^?#]*'));
+  v_href := pg_catalog.replace(pg_catalog.left(v_href, v_cut), E'\\', '/')
+    || pg_catalog.substr(v_href, v_cut + 1);
+  v_scheme := pg_catalog.lower(pg_catalog.substring(v_href COLLATE "C", '^([A-Za-z][A-Za-z0-9+.-]*):'));
+  IF v_scheme IS NOT NULL THEN
+    v_after := pg_catalog.substr(v_href, pg_catalog.char_length(v_scheme) + 2);
+    IF v_scheme = 'https' AND pg_catalog.left(v_after, 2) <> '//' THEN
+      RETURN NULL;
+    ELSIF v_scheme IN ('http', 'https') THEN
+      v_authority := pg_catalog.ltrim(v_after, '/');
+    ELSE
+      RETURN NULL;
+    END IF;
+  ELSIF pg_catalog.left(v_href, 2) = '//' THEN
+    v_authority := pg_catalog.ltrim(v_href, '/');
+  ELSE
+    RETURN NULL;
+  END IF;
+  RETURN pg_catalog.lower(
+    pg_catalog.regexp_replace(
+      pg_catalog.btrim(pg_catalog.substring(v_authority, '^[^/?#]*')) COLLATE "C",
+      '\.?(:[0-9]+)?$',
+      ''
+    )
+  );
+END;
+$$;
+
+DO $home_links$
+DECLARE
+  v_withdrawn bigint;
+BEGIN
+  WITH homes AS MATERIALIZED (
+    SELECT h.tenant_id, h.site_id, h.id AS head_id,
+           private.site_release_servable(
+             r.tenant_id,
+             r.referenced_worker_ids || r.ministry_assignment_id,
+             r.referenced_fund_ids || r.fund_id,
+             r.reach
+           ) AS open
+      FROM public.site_release_heads AS h
+      JOIN public.site_releases AS r
+        ON r.tenant_id = h.tenant_id
+       AND r.id = h.release_id
+     WHERE h.doc_kind = 'page'
+       AND h.locale = 'en'
+       AND h.status = 'live'
+       AND h.path = '/'
+  ),
+  links AS MATERIALIZED (
+    SELECT h.tenant_id, h.id AS head_id, h.release_id, h.site_id, link.href,
+           pg_temp.wp7_4e_2_link_host(link.href) AS host
+      FROM public.site_release_heads AS h
+      JOIN public.site_releases AS r
+        ON r.tenant_id = h.tenant_id
+       AND r.id = h.release_id
+     CROSS JOIN LATERAL (
+       SELECT v.value #>> '{}' AS href
+         FROM pg_catalog.jsonb_path_query(r.body,
+           'strict $.** ? (@.type() == "object").keyvalue() ? (@.key == "primaryCtaHref" || @.key == "buttonHref" || @.key == "href" || @.key == "url").value') AS v(value)
+        WHERE pg_catalog.jsonb_typeof(v.value) = 'string'
+     ) AS link
+     WHERE h.status = 'live'
+  ),
+  home_links AS (
+    SELECT l.tenant_id, l.head_id, l.release_id,
+           CASE
+             WHEN l.host IS NULL THEN l.site_id
+             ELSE (
+               SELECT d.site_id
+                 FROM public.site_domains AS d
+                WHERE d.tenant_id = l.tenant_id
+                  AND d.host = l.host
+                  AND d.site_id IS NOT NULL
+             )
+           END AS target_site
+      FROM links AS l
+     CROSS JOIN LATERAL private.extract_core_links_from_body(
+       l.tenant_id, pg_catalog.jsonb_build_object('href', l.href)) AS parsed
+     WHERE '/' = ANY (parsed.page_paths)
+  ),
+  refused AS (
+    SELECT DISTINCT hl.tenant_id, hl.head_id, hl.release_id
+      FROM home_links AS hl
+      JOIN homes AS home
+        ON home.tenant_id = hl.tenant_id
+       AND home.site_id = hl.target_site
+     WHERE NOT home.open
+       AND home.head_id <> hl.head_id
+  )
+  UPDATE public.site_release_heads AS h
+     SET status = 'withdrawn', release_id = NULL, path = NULL,
+         withdrawal_cause = 'worker_restriction', head_revision = h.head_revision + 1,
+         updated_at = pg_catalog.now()
+    FROM refused AS f
+   WHERE h.status = 'live'
+     AND h.tenant_id = f.tenant_id
+     AND h.id = f.head_id
+     AND h.release_id = f.release_id;
+  GET DIAGNOSTICS v_withdrawn = ROW_COUNT;
+  RAISE NOTICE '% live pages and menus linking to a home that admission refuses are withdrawn.', v_withdrawn;
+END
+$home_links$;
+
+DROP FUNCTION pg_temp.wp7_4e_2_link_host(text);
 
 COMMIT;
 SELECT pg_notify('pgrst', 'reload schema');
