@@ -26,8 +26,8 @@ import {
   type Staff,
 } from "./wp8a-rest2a-harness";
 import {
+  receiptFileInputSchema,
   receiptFileTemplate,
-  type ReceiptFileInput,
 } from "../../../../packages/api/src/receipt-files/template";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -368,10 +368,9 @@ describe.skipIf(!ADMIN_URL)(
     function printed(row: Claimed) {
       const template = receiptFileTemplate(row.template_version);
       expect(template).not.toBe(null);
-      return template!({
-        facts: row.facts,
-        lines: row.lines,
-      } as unknown as ReceiptFileInput).html;
+      return template!(
+        receiptFileInputSchema.parse({ facts: row.facts, lines: row.lines }),
+      ).html;
     }
 
     it("(a) approval by hand, as finance staff under the guard: the posting succeeds and exactly one pending file row exists for its facts, keyed by its own ids", () =>

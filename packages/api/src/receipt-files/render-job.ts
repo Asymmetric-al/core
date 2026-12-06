@@ -1,10 +1,16 @@
-import { receiptFileTemplate, type ReceiptFileInput } from "./template";
+import { z } from "zod";
+
+import {
+  receiptFileFactsSchema,
+  receiptFileLineSchema,
+  receiptFileTemplate,
+} from "./template";
 import { assertProductionReceiptRenderMode } from "../admin/contribution-operations/receipt-pdf";
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
 } from "../pdf-templates/docraptor";
-import { asString, isRecord } from "../shared/json-coerce";
+import { isRecord } from "../shared/json-coerce";
 import {
   RECEIPT_FILE_MAX_BYTES,
   readReceiptFile,
@@ -70,47 +76,32 @@ export type ReceiptFileJobResult =
       skipped: number;
     };
 
-interface ClaimedFile {
-  id: string;
-  tenantId: string;
-  templateVersion: number;
-  storageKey: string;
-  claimToken: string;
-  stored: boolean;
-  input: ReceiptFileInput;
-}
+const claimIdentitySchema = z.object({
+  id: z.string().min(1),
+  claim_token: z.string().min(1),
+});
 
-function claimedFile(value: unknown): ClaimedFile | null {
-  if (!isRecord(value)) return null;
-  const id = asString(value.id);
-  const tenantId = asString(value.tenant_id);
-  const storageKey = asString(value.storage_key);
-  const claimToken = asString(value.claim_token);
-  const templateVersion = value.template_version;
-  if (
-    !id ||
-    !tenantId ||
-    !storageKey ||
-    !claimToken ||
-    typeof templateVersion !== "number" ||
-    !isRecord(value.facts) ||
-    !Array.isArray(value.lines)
-  ) {
-    return null;
-  }
-  return {
-    id,
-    tenantId,
-    templateVersion,
-    storageKey,
-    claimToken,
-    stored: value.stored === true,
-    input: {
-      facts: value.facts as unknown as ReceiptFileInput["facts"],
-      lines: value.lines as ReceiptFileInput["lines"],
-    },
-  };
-}
+const claimedFileSchema = claimIdentitySchema
+  .extend({
+    tenant_id: z.string().min(1),
+    template_version: z.number().int(),
+    storage_key: z.string().min(1),
+    stored: z.boolean(),
+    facts: receiptFileFactsSchema,
+    lines: z.array(receiptFileLineSchema),
+  })
+  .transform((row) => ({
+    id: row.id,
+    tenantId: row.tenant_id,
+    templateVersion: row.template_version,
+    storageKey: row.storage_key,
+    claimToken: row.claim_token,
+    stored: row.stored,
+    input: { facts: row.facts, lines: row.lines },
+  }));
+
+type ClaimedFile = z.infer<typeof claimedFileSchema>;
+type ClaimIdentity = Pick<ClaimedFile, "id" | "claimToken">;
 
 function isPdf(bytes: Uint8Array): boolean {
   return (
@@ -165,7 +156,7 @@ async function call(
 
 async function giveBack(
   client: ReceiptFileJobClient,
-  file: ClaimedFile,
+  file: ClaimIdentity,
   reason: "render_failed" | "template_unknown",
 ) {
   await call(client, "gift_receipt_file_fail", {
@@ -182,8 +173,18 @@ async function makeFile(
   renderer: ReceiptRenderer,
   value: unknown,
 ): Promise<FileOutcome> {
-  const file = claimedFile(value);
-  if (!file) return "skipped";
+  const parsed = claimedFileSchema.safeParse(value);
+  if (!parsed.success) {
+    const identity = claimIdentitySchema.safeParse(value);
+    if (!identity.success) return "skipped";
+    await giveBack(
+      client,
+      { id: identity.data.id, claimToken: identity.data.claim_token },
+      "render_failed",
+    );
+    return "failed";
+  }
+  const file = parsed.data;
 
   try {
     let bytes: Uint8Array | null;

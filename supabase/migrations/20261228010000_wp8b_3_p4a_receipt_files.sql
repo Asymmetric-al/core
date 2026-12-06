@@ -36,10 +36,23 @@
 -- new table: postings add one pending row each and the screens are as they
 -- were. The new job ships with the deploy.
 --
--- Operator words. A file that failed three times reads pending with the
--- reason render_failed and is not tried again on its own. After the cause is
--- fixed, this makes it pending again (the next run, within 30 minutes, tries
--- it up to three more times):
+-- The bound. A file is rendered at most three times. A file that failed
+-- (render_failed, template_unknown) is never chosen again on its own, whether
+-- or not an object is stored at its key. An interrupted upload, a rendering
+-- claim that lapsed with an object stored at its key, is recovered from the
+-- stored bytes, also after the third attempt, up to six attempts in all. A
+-- lapsed claim past its sixth attempt, or past its third with nothing stored,
+-- is parked as render_failed, and its stored object is left as it is.
+--
+-- The size. finish marks a file ready only when the object stored at its key
+-- records a size (metadata.size) equal to the size of the bytes the job read
+-- back. An object that records no size is refused (object_mismatch); finish
+-- does not rely on the store recording one.
+--
+-- Operator words. A parked file reads pending with the reason render_failed
+-- and is not tried again on its own. After the cause is fixed, this makes it
+-- pending again (the next run, within 30 minutes, tries it up to three more
+-- times, and a file whose object is stored is finished from the stored bytes):
 --   UPDATE public.gift_receipt_files
 --      SET pending_reason = 'awaiting_render', attempts = 0, updated_at = now()
 --    WHERE id = '<file id>' AND status = 'pending' AND pending_reason = 'render_failed';
@@ -55,7 +68,9 @@
 -- ledger row is missing", with version 20261228010000.
 --
 -- Down (operator last resort; refuses with 55000 while any file is stored or
--- any row is ready):
+-- any row is ready). Two steps, in this order.
+-- Step 1, SQL. It removes the trigger, the functions and the table, and ends
+-- with the empty bucket gift-files still in place:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DO $$ BEGIN
@@ -71,9 +86,14 @@
 --                 public.gift_receipt_file_hold();
 --   DROP TABLE public.gift_receipt_files;
 --   DROP FUNCTION private.gift_receipt_files_seed(), private.gift_receipt_files_ready_frozen();
---   DELETE FROM storage.buckets WHERE id = 'gift-files';
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
+-- Step 2, the Storage API. Storage refuses a direct DELETE on storage.buckets
+-- (its statement trigger protect_buckets_delete raises 42501), so the empty
+-- bucket is deleted through the Storage API: in the dashboard (Storage,
+-- gift-files, Delete bucket), or with the service key,
+-- DELETE /storage/v1/bucket/gift-files. Storage refuses to delete a bucket
+-- that holds an object, and step 1 refused while one existed.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -253,11 +273,14 @@ BEGIN
    WHERE r.status = 'rendering'
      AND r.claimed_at < pg_catalog.now() - INTERVAL '10 minutes'
      AND r.attempts >= 3
-     AND NOT EXISTS (
-           SELECT 1
-             FROM storage.objects AS o
-            WHERE o.bucket_id = 'gift-files'
-              AND o.name = r.storage_key
+     AND (
+           r.attempts >= 6
+           OR NOT EXISTS (
+                SELECT 1
+                  FROM storage.objects AS o
+                 WHERE o.bucket_id = 'gift-files'
+                   AND o.name = r.storage_key
+              )
          );
 
   WITH picked AS (
@@ -279,11 +302,15 @@ BEGIN
                      OR r.pending_reason IN ('awaiting_render', 'renderer_not_configured')
                    )
              )
-             OR EXISTS (
-                  SELECT 1
-                    FROM storage.objects AS o
-                   WHERE o.bucket_id = 'gift-files'
-                     AND o.name = r.storage_key
+             OR (
+                  r.status = 'rendering'
+                  AND r.attempts < 6
+                  AND EXISTS (
+                        SELECT 1
+                          FROM storage.objects AS o
+                         WHERE o.bucket_id = 'gift-files'
+                           AND o.name = r.storage_key
+                      )
                 )
            )
        AND NOT EXISTS (
@@ -396,9 +423,9 @@ END;
 $$;
 
 -- Mark a claimed file ready. This checks the row, its claim token, and that an
--- object is stored at the row's own key (with its size, where the store
--- records one). It does not read the bytes: the hash is the job's, of the
--- bytes it read back from the store.
+-- object is stored at the row's own key and records the size the job read
+-- back (an object that records no size is refused). It does not read the
+-- bytes: the hash is the job's, of the bytes it read back from the store.
 CREATE FUNCTION public.gift_receipt_file_finish(
   p_file_id UUID,
   p_claim_token UUID,
@@ -452,7 +479,8 @@ BEGIN
      AND o.name = v_row.storage_key;
 
   IF v_object_found IS NOT TRUE
-     OR (v_object_size IS NOT NULL AND v_object_size <> p_byte_size::TEXT) THEN
+     OR v_object_size IS NULL
+     OR v_object_size <> p_byte_size::TEXT THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'object_mismatch');
   END IF;
 

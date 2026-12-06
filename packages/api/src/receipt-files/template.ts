@@ -1,35 +1,40 @@
+import { z } from "zod";
+
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
 
-export type ReceiptFileLineKind = "worker" | "organization" | "fee";
+export const receiptFileLineSchema = z.object({
+  line_number: z.number().int(),
+  amount_cents: z.number().int(),
+  kind: z.enum(["worker", "organization", "fee"]),
+  name: z.string().nullable(),
+  restriction_class: z.string().nullable(),
+});
 
-export interface ReceiptFileLine {
-  line_number: number;
-  amount_cents: number;
-  kind: ReceiptFileLineKind;
-  name: string | null;
-  restriction_class: string | null;
-}
+export const receiptFileFactsSchema = z.object({
+  receipt_number: z.number().int().positive(),
+  facts_version: z.number().int().positive(),
+  fact_reason: z.string().min(1),
+  donor_legal_name: z.string().min(1),
+  donor_address: z.record(z.string(), z.unknown()).nullable(),
+  issuer_legal_name: z.string().min(1),
+  issuer_country_code: z.string().min(1),
+  issuer_tax_id: z.string().min(1),
+  currency: z.string().regex(/^[a-z]{3}$/),
+  gift_date: z.string().min(1),
+  total_amount_cents: z.number().int(),
+  tax_deductible_amount_cents: z.number().int(),
+  issued_at: z.string().min(1),
+});
 
-export interface ReceiptFileFacts {
-  receipt_number: number;
-  facts_version: number;
-  fact_reason: string;
-  donor_legal_name: string;
-  donor_address: Record<string, unknown> | null;
-  issuer_legal_name: string;
-  issuer_country_code: string;
-  issuer_tax_id: string;
-  currency: string;
-  gift_date: string;
-  total_amount_cents: number;
-  tax_deductible_amount_cents: number;
-  issued_at: string;
-}
+export const receiptFileInputSchema = z.object({
+  facts: receiptFileFactsSchema,
+  lines: z.array(receiptFileLineSchema),
+});
 
-export interface ReceiptFileInput {
-  facts: ReceiptFileFacts;
-  lines: ReceiptFileLine[];
-}
+export type ReceiptFileLine = z.infer<typeof receiptFileLineSchema>;
+export type ReceiptFileLineKind = ReceiptFileLine["kind"];
+export type ReceiptFileFacts = z.infer<typeof receiptFileFactsSchema>;
+export type ReceiptFileInput = z.infer<typeof receiptFileInputSchema>;
 
 export interface ReceiptFileHtml {
   html: string;
