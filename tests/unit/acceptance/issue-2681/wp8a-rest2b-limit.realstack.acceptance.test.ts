@@ -506,9 +506,9 @@ describe.skipIf(!ADMIN_URL)(
           );
         }));
 
-      it("a payment in the second organization does not free the first organization's count", () =>
+      it("a payment in the second organization does not free the first organization's count (the paid gift is the person's signed-in gift under the same key, which is that login's own: AL-2671 fix round H2)", () =>
         inTx(db, async () => {
-          const { fx, hostsB } = await world();
+          const { fx } = await world();
           const actor = await giver(fx.A);
           const keys = [randomUUID(), randomUUID(), randomUUID()];
           let n = 0;
@@ -516,11 +516,16 @@ describe.skipIf(!ADMIN_URL)(
             await signedIn(fx.A, actor, key, (n += 1));
             await signedIn(fx.B, actor, key, (n += 1));
             const gift = begun(
-              await begin(db, {
-                host: hostsB.site,
-                key,
-                lines: [{ fund: fx.B.fund, amount: 1000 }],
-              }),
+              await signedInStep(
+                db,
+                {
+                  host: CORE,
+                  key,
+                  lines: [{ fund: fx.B.fund, amount: 1000 }],
+                  actor,
+                },
+                "begin",
+              ),
             );
             await replica(
               db,
