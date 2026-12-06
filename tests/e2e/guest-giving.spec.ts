@@ -1,10 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
-  test,
   type Locator,
   type Page,
   type Request,
@@ -12,6 +12,8 @@ import {
 } from "@playwright/test";
 import pg from "pg";
 
+import { pressCoreLink } from "./helpers/auth-mail-core";
+import { test } from "./helpers/content-policy";
 import {
   CORE_DONOR_HOST,
   createDonorLogin,
@@ -33,6 +35,7 @@ import {
   type GivingAccounts,
   type GivingWorld,
 } from "./helpers/guest-giving";
+import { mailStub, sealSenderKey, type MailStub } from "./helpers/n2-on-mail";
 
 const DB_URL = process.env.GUEST_GIVING_E2E_DB_URL ?? "";
 const LEVEL_2 = process.env.GIVING_STRIPE_TEST_PROOF === "1";
@@ -136,14 +139,14 @@ const core = () => origin(CORE_DONOR_HOST);
 async function withDonorLogin(
   name: string,
   donorOf: string | null,
-  run: (email: string, password: string) => Promise<void>,
+  run: (email: string, password: string, loginId: string) => Promise<void>,
 ) {
   const email = `${name}-${Date.now()}@example.test`;
   const password = `Journey-${Date.now()}-pass!`;
   const login = await createDonorLogin(email, password);
   try {
     if (donorOf) await joinAsDonor(db, login, donorOf);
-    await run(email, password);
+    await run(email, password, login);
   } finally {
     await removeDonorLogin(login);
   }
@@ -1441,6 +1444,198 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     } finally {
       await removeGivingWorld(db, foreign);
     }
+  });
+});
+
+test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giving history to the account by a link mailed to the account's address", () => {
+  test.skip(LEVEL_2, "Level 1 only");
+
+  const RUN_KEY = process.env.GUEST_GIVING_RESEND_ENCRYPTION_KEY ?? "";
+  const MAIL_PORT = Number(process.env.GUEST_GIVING_MAIL_PORT || 3167);
+  const SENDER_KEY = `re_claim_${randomBytes(12).toString("hex")}`;
+  const SENDER_EMAIL = "accounts@claim-organization.test";
+  const SENDER_NAME = "Claim Organization";
+  let stub: MailStub | null = null;
+  let savedHosts: string | null = null;
+
+  test.beforeAll(async () => {
+    if (!RUN_KEY) {
+      expect(
+        process.env.CI ?? "",
+        "CI runs the claim journey through bun run test:e2e:guest-giving, with its mail catcher",
+      ).toBe("");
+      return;
+    }
+    stub = await mailStub(`http://localhost:${MAIL_PORT}`);
+    savedHosts = (
+      await db.query<{ rows: string }>(
+        "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",
+      )
+    ).rows[0]!.rows;
+    await db.query(
+      "INSERT INTO private.core_surface_hosts (surface, host) VALUES ('donor_account', $1) ON CONFLICT (surface) DO UPDATE SET host = excluded.host",
+      [`${CORE_DONOR_HOST}:${GUEST_GIVING_PORTS.donor}`],
+    );
+    await db.query(
+      "INSERT INTO public.tenant_email_settings (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted) VALUES ($1, true, true, $2, $3, $4)",
+      [
+        world.tenants.A,
+        SENDER_EMAIL,
+        SENDER_NAME,
+        sealSenderKey(SENDER_KEY, RUN_KEY),
+      ],
+    );
+  });
+
+  test.afterAll(async () => {
+    await stub?.close();
+    stub = null;
+    if (!RUN_KEY || !db) return;
+    await db.query(
+      "DELETE FROM public.tenant_email_settings WHERE tenant_id = $1",
+      [world.tenants.A],
+    );
+    if (savedHosts !== null) {
+      await db.query("DELETE FROM private.core_surface_hosts");
+      await db.query(
+        "INSERT INTO private.core_surface_hosts SELECT * FROM json_populate_recordset(NULL::private.core_surface_hosts, $1::json)",
+        [savedHosts],
+      );
+    }
+  });
+
+  async function giverDonor(tenant: string, email: string) {
+    await db.query("BEGIN");
+    try {
+      await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+        tenant,
+      ]);
+      const party = (
+        await db.query<{ p: string }>(
+          "SELECT public.donor_party_for_insert($1, null, 'Claim giver', $2) AS p",
+          [tenant, email],
+        )
+      ).rows[0]!.p;
+      await db.query(
+        "SELECT private.insert_giver_donor($1, $2, 'Claim giver', $3, null)",
+        [tenant, party, email],
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+  }
+
+  const mailTo = (email: string) =>
+    (stub?.sent ?? []).filter((sent) => sent.body.to[0] === email);
+
+  test("from the website's Donor Portal and Core's sign-in, the claim page sends one link from the organization's sender; pressing it in the same browser and adding the history makes the login the organization's donor, and the link then works no more", async ({
+    page,
+    browser,
+  }) => {
+    test.skip(
+      !RUN_KEY,
+      "outside CI the claim journey needs bun run test:e2e:guest-giving, which sets the mail catcher's key",
+    );
+    await withDonorLogin("claim", null, async (email, password, loginId) => {
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        loginId,
+      ]);
+      await giverDonor(world.tenants.A, email);
+      await page.goto(
+        `${core()}/auth/hand-off?site=${world.sites.siteA}&to=portal`,
+      );
+      await expect(page).toHaveURL(
+        (url) => url.origin === core() && url.pathname === "/login",
+      );
+      await signInOnCore(page, email, password, "/auth/claim");
+      await expect(
+        page.getByRole("heading", { name: "Add your giving history" }),
+      ).toBeVisible();
+      await expectNoSeriousAxeViolations(page);
+
+      const asked = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/account/claim",
+      );
+      await page.getByRole("button", { name: "Email me a link" }).click();
+      expect((await asked).status()).toBe(200);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Request received." }),
+      ).toBeVisible();
+
+      await expect
+        .poll(() => mailTo(email).length, { timeout: 120_000 })
+        .toBe(1);
+      expect(stub!.refused, "every mail request was well formed").toEqual([]);
+      const sent = mailTo(email)[0]!;
+      expect(sent.authorization).toBe(`Bearer ${SENDER_KEY}`);
+      expect(sent.body.from).toBe(`${SENDER_NAME} <${SENDER_EMAIL}>`);
+      expect(sent.body.subject).toBe("Add your giving history to your account");
+      const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";
+      expect(sent.body.html).toContain(`href="${link}"`);
+      const url = new URL(link);
+      expect(url.origin).toBe(core());
+      expect(url.pathname).toMatch(/^\/auth\/link\/[A-Za-z0-9_-]{43}$/);
+      expect(url.hash).toMatch(/^#v1\.[A-Za-z0-9_-]{43}$/);
+
+      expect(await pressCoreLink(page, link, url.pathname)).toBe(200);
+      await expect(
+        page.getByRole("heading", { name: "Add your giving history" }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Add your giving history" })
+        .click();
+      await expect(page).toHaveURL(
+        (landed) =>
+          landed.origin === core() && landed.pathname === "/donor-dashboard",
+        { timeout: 120_000 },
+      );
+      const linked = await db.query<{ claims: string[]; donor: boolean }>(
+        `SELECT coalesce((SELECT array_agg(c.status ORDER BY c.created_at) FROM public.account_claim_requests c
+                            JOIN auth.users u ON u.id = c.requested_by WHERE u.email = $2 AND c.tenant_id = $1), '{}') AS claims,
+                EXISTS (SELECT 1 FROM authz.memberships m JOIN auth.users u ON u.id = m.user_id
+                         WHERE u.email = $2 AND m.tenant_id = $1 AND m.role = 'donor' AND m.is_active) AS donor`,
+        [world.tenants.A, email],
+      );
+      expect(linked.rows[0]).toEqual({ claims: ["verified"], donor: true });
+
+      const replay = await page.context().newPage();
+      expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
+      await replay.close();
+      await page.goto(`${core()}/auth/claim`);
+      await expect(
+        page.getByRole("paragraph").filter({
+          hasText: "Your giving history is already on your account.",
+        }),
+      ).toBeVisible();
+
+      const elsewhere = await browser.newContext();
+      try {
+        const signedOut = await elsewhere.newPage();
+        await signedOut.goto(`${core()}/auth/claim`);
+        await expect(
+          signedOut.getByRole("link", { name: "Sign in" }),
+        ).toHaveAttribute("href", "/login?next=%2Fauth%2Fclaim");
+        const refused = await signedOut.evaluate(async () => {
+          const response = await fetch("/api/account/claim", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          return {
+            status: response.status,
+            code: (await response.json()).code,
+          };
+        });
+        expect(refused).toEqual({ status: 401, code: "CLAIM_SIGN_IN" });
+      } finally {
+        await elsewhere.close();
+      }
+      expect(mailTo(email)).toHaveLength(1);
+    });
   });
 });
 

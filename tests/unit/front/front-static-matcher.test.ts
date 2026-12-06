@@ -6,6 +6,7 @@ import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
 import {
   afterAll,
   afterEach,
@@ -36,18 +37,38 @@ const releaseRequest =
 
 type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
 
+type MatcherEntry =
+  | string
+  | {
+      source: string;
+      has?: Array<{ type: string; key: string; value?: string }>;
+      missing?: Array<{ type: string; key: string; value?: string }>;
+    };
+
+const SERVICE_WORKER_MATCHER: MatcherEntry = {
+  source: "/:path*",
+  has: [{ type: "header", key: "service-worker" }],
+};
+
 const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   getMiddlewareMatchers: (
-    matcher: string[],
+    matcher: MatcherEntry[],
     nextConfig: Record<string, unknown>,
   ) => CompiledMatcher;
 };
 
 const SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
 
-function donorProxyRunsOnRawPath(pathname: string): boolean {
+function donorProxyRunsOnRawPath(
+  pathname: string,
+  headers: Record<string, string> = {},
+): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
-  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers } as never,
+    {},
+  );
 }
 
 function donorRewriteFor(pathname: string): string | null {
@@ -105,9 +126,9 @@ const STILL_RUN = [
 ];
 
 const ADMIN_MATCHER =
-  "/((?!_next/|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
+  "/((?!_next/|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
 const MISSIONARY_MATCHER =
-  "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
+  "/((?!_next/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)";
 
 describe("the donor proxy's matcher and the dashboards' static files", () => {
   it.each(DASHBOARD_STATIC_FILES)(
@@ -134,14 +155,18 @@ describe("the donor proxy's matcher and the dashboards' static files", () => {
       (match) => JSON.parse(match[1]!) as string,
     );
     expect(literals).toHaveLength(1);
-    expect(donorModule.config).toEqual({ matcher: literals });
+    expect(donorModule.config).toEqual({
+      matcher: [...literals, SERVICE_WORKER_MATCHER],
+    });
     expect(block).toMatch(/\bmatcher:\s*\[/);
   });
 
-  it("leaves the staff and missionary matchers as they are", () => {
-    expect(adminModule.config).toEqual({ matcher: ["/", ADMIN_MATCHER] });
+  it("leaves the staff and missionary matchers as they are plus the service-worker header matcher", () => {
+    expect(adminModule.config).toEqual({
+      matcher: ["/", ADMIN_MATCHER, SERVICE_WORKER_MATCHER],
+    });
     expect(missionaryModule.config).toEqual({
-      matcher: ["/", MISSIONARY_MATCHER],
+      matcher: ["/", MISSIONARY_MATCHER, SERVICE_WORKER_MATCHER],
     });
   });
 });
@@ -306,5 +331,253 @@ describe("the root file names the donor proxy skips are the files that exist", (
     ).join("|");
     expect(literal).toContain(`|maplibre/|(?:${names})$).*)`);
     expect(literal).not.toContain("[^/]+\\.(?:");
+  });
+});
+
+const TUNNEL = "/api/monitoring";
+const DATA_TUNNEL = `/_next/data/build-1${TUNNEL}`;
+
+const BEFORE_THE_TUNNEL: Record<"admin" | "donor" | "missionary", string[]> = {
+  admin: [
+    "/",
+    "/((?!_next/|maplibre/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+  ],
+  missionary: [
+    "/",
+    "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+  ],
+  donor: [
+    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+  ],
+};
+
+const MATCHERS_NOW = {
+  admin: adminModule.config.matcher,
+  donor: donorModule.config.matcher,
+  missionary: missionaryModule.config.matcher,
+};
+
+const AROUND_THE_TUNNEL = [
+  "/",
+  "/api",
+  "/api/",
+  TUNNEL,
+  `${TUNNEL}/`,
+  `${TUNNEL}x`,
+  `${TUNNEL}/x`,
+  `${TUNNEL}.json`,
+  `${TUNNEL}.rsc`,
+  `${TUNNEL}//`,
+  "/api/Monitoring",
+  "/API/monitoring",
+  "/api//monitoring",
+  "/api/./monitoring",
+  "/api/x/../monitoring",
+  "/api/%6Donitoring",
+  "/api/monitoring%2F",
+  "/monitoring",
+  "/x/api/monitoring",
+  "/admin/api/monitoring",
+  "/missionary/api/monitoring",
+  DATA_TUNNEL,
+  `${DATA_TUNNEL}.json`,
+  "/_next/data/build-1/api/csp-report",
+  "/api/csp-report",
+  "/api/auth/sign-in",
+  "/_next/static/chunks/a.js",
+  "/admin/_next/static/chunks/a.js",
+  "/favicon.ico",
+  "/icon.svg",
+  "/maplibre/x",
+  "/login",
+  "/donor-dashboard",
+];
+
+function runsOn(
+  matcher: MatcherEntry[],
+  pathname: string,
+  basePath = "",
+  headers: Record<string, string> = {},
+): boolean {
+  const matchers = getMiddlewareMatchers(matcher, basePath ? { basePath } : {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers } as never,
+    {},
+  );
+}
+
+describe.each(["admin", "donor", "missionary"] as const)(
+  "the %s proxy leaves out the error tunnel by its exact address (AL-2671 N6 part 3c)",
+  (app) => {
+    it("skips the tunnel and its Pages data spelling, and runs everywhere else it ran before, with routing off", () => {
+      for (const pathname of AROUND_THE_TUNNEL) {
+        expect(runsOn(MATCHERS_NOW[app], pathname), pathname).toBe(
+          pathname === TUNNEL || pathname === DATA_TUNNEL
+            ? false
+            : runsOn(BEFORE_THE_TUNNEL[app], pathname),
+        );
+      }
+    });
+
+    it("skips the Pages data spelling only without .json, the form Next answers with 404 before any page", () => {
+      expect(runsOn(BEFORE_THE_TUNNEL[app], DATA_TUNNEL)).toBe(true);
+      expect(runsOn(MATCHERS_NOW[app], DATA_TUNNEL)).toBe(false);
+      expect(runsOn(MATCHERS_NOW[app], `${DATA_TUNNEL}.json`)).toBe(true);
+    });
+
+    it("differs from its matcher before the tunnel by that one exclusion", () => {
+      expect(
+        MATCHERS_NOW[app]
+          .filter((entry): entry is string => typeof entry === "string")
+          .map((entry) => entry.replace("api/monitoring$|", "")),
+      ).toEqual(BEFORE_THE_TUNNEL[app]);
+    });
+  },
+);
+
+describe.each([
+  ["admin", "/admin"],
+  ["missionary", "/missionary"],
+] as const)(
+  "the %s proxy with routing on, under its base path (AL-2671 N6 part 3c)",
+  (app, base) => {
+    it("skips only the tunnel and its Pages data spelling under its base path", () => {
+      for (const pathname of AROUND_THE_TUNNEL.map(
+        (path) => `${base}${path}`,
+      )) {
+        expect(runsOn(MATCHERS_NOW[app], pathname, base), pathname).toBe(
+          pathname === `${base}${TUNNEL}` ||
+            pathname === `${base}${DATA_TUNNEL}`
+            ? false
+            : runsOn(BEFORE_THE_TUNNEL[app], pathname, base),
+        );
+      }
+    });
+
+    it("leaves the front's proxy to forward the dashboard's tunnel with its stamp", () => {
+      expect(runsOn(MATCHERS_NOW.donor, `${base}${TUNNEL}`)).toBe(true);
+    });
+  },
+);
+
+describe("Service-Worker header refusal across proxies, static assets, and redirects (AL-2671 N6 part 3d)", () => {
+  const proxies = {
+    admin: adminModule.proxy,
+    donor: donorModule.proxy,
+    missionary: missionaryModule.proxy,
+  } as const;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["admin", "donor", "missionary"] as const)(
+    "%s proxy refuses Service-Worker: script with 403, empty body, no-store, and nosniff before auth or routing",
+    async (app) => {
+      for (const routing of ["0", "1"] as const) {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
+        const request = new NextRequest("https://app.asymmetric.al/login", {
+          headers: { "Service-Worker": "script" },
+        });
+        const response = await proxies[app](request);
+        expect(response.status).toBe(403);
+        expect(await response.text()).toBe("");
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      }
+    },
+  );
+
+  it.each([
+    [
+      "admin",
+      "",
+      [
+        "/_next/static/chunks/a.js",
+        "/maplibre/worker.js",
+        "/icon.svg",
+        "/api/monitoring",
+      ],
+    ],
+    [
+      "admin",
+      "/admin",
+      [
+        "/admin/_next/static/chunks/a.js",
+        "/admin/maplibre/worker.js",
+        "/admin/icon.svg",
+        "/admin/api/monitoring",
+      ],
+    ],
+    [
+      "donor",
+      "",
+      [
+        "/_next/static/chunks/a.js",
+        "/maplibre/worker.js",
+        "/admin/_next/static/chunks/a.js",
+        "/missionary/_next/static/chunks/a.js",
+        "/icon.svg",
+        "/api/monitoring",
+      ],
+    ],
+    [
+      "missionary",
+      "",
+      ["/_next/static/chunks/a.js", "/icon.svg", "/api/monitoring"],
+    ],
+    [
+      "missionary",
+      "/missionary",
+      [
+        "/missionary/_next/static/chunks/a.js",
+        "/missionary/icon.svg",
+        "/missionary/api/monitoring",
+      ],
+    ],
+  ] as const)(
+    "%s matcher (basePath=%j) runs on static/excluded paths when Service-Worker header is present and skips them when absent",
+    (app, basePath, paths) => {
+      for (const pathname of paths) {
+        expect(
+          runsOn(MATCHERS_NOW[app], pathname, basePath),
+          `without header: ${pathname}`,
+        ).toBe(false);
+        expect(
+          runsOn(MATCHERS_NOW[app], pathname, basePath, {
+            "service-worker": "script",
+          }),
+          `with Service-Worker header: ${pathname}`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it("excludes Service-Worker header requests from configured Next.js redirects in all three apps", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("VERCEL_TARGET_ENV", "");
+    const { nextConfig: adminConfig } =
+      await import("../../../apps/admin/next.config");
+    const donorConfig = (await import("../../../apps/donor/next.config"))
+      .default;
+    const missionaryConfig = (
+      await import("../../../apps/missionary/next.config")
+    ).default;
+
+    for (const [app, config] of [
+      ["admin", adminConfig],
+      ["donor", donorConfig],
+      ["missionary", missionaryConfig],
+    ] as const) {
+      const rules = (await config.redirects?.()) ?? [];
+      expect(rules.length, app).toBeGreaterThan(0);
+      for (const rule of rules) {
+        expect(rule.missing, `${app} redirect ${rule.source}`).toEqual(
+          expect.arrayContaining([{ type: "header", key: "service-worker" }]),
+        );
+      }
+    }
   });
 });
