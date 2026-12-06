@@ -13,7 +13,7 @@
 | `tenant_guard.release_eve_replay_artifact_deletion(uuid, uuid)`                                          | DEFINER  | none (dropped)                          |
 | `public.release_eve_replay_artifact_deletion(uuid)`                                                      | INVOKER  | none (dropped)                          |
 
-`20261224040000_eve_retention_late_findings.sql` replaces six functions with
+`20261225015000_eve_retention_late_findings.sql` replaces six functions with
 `CREATE OR REPLACE`, keeping their signatures, owners, security modes, empty
 search paths, grants and marks (`VOLATILE`, `PARALLEL UNSAFE`), each restated:
 the trigger function that gives a run summary its organization (an active hold
