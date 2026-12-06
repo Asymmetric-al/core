@@ -122,14 +122,15 @@ describe("the proof's record of violations (AL-2671 N6 part 3b, confirmation not
   });
 
   it("prints none of them when a case expects no violation and finds one", () => {
-    let message = "";
+    let printed = "";
     try {
       expect(recorded().take()).toEqual([]);
     } catch (failure) {
-      message = String((failure as Error).message);
+      const { message, actual } = failure as Error & { actual?: unknown };
+      printed = `${message} ${JSON.stringify(actual)}`;
     }
-    expect(message).toContain("upload/sign/a.png");
-    expect(message).not.toMatch(SECRETS);
+    expect(printed).toContain("upload/sign/a.png");
+    expect(printed).not.toMatch(SECRETS);
   });
 
   it("prints none of them at the end of a case that left one", () => {

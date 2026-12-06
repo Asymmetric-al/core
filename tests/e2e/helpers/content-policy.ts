@@ -8,6 +8,7 @@ import {
 import {
   describeViolation,
   redactAddress,
+  violationLog,
   type PolicyViolation,
 } from "./policy-violation";
 
@@ -115,16 +116,16 @@ async function settle(context: BrowserContext) {
 export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
   contentPolicy: [
     async ({ context }, use) => {
-      const violations: PolicyViolation[] = [];
+      const violations = violationLog();
       const answers: Promise<number>[] = [];
       const evidence: Promise<ReportEvidence>[] = [];
       await context.exposeBinding(BINDING, (_source, event: ViolationEvent) => {
-        violations.push({ seenBy: "page", ...event });
+        violations.add({ seenBy: "page", ...event });
       });
       await context.addInitScript(recordViolations, BINDING);
       context.on("request", (request) => {
         if (!isPolicyReport(request)) return;
-        violations.push(...violationsInReport(request));
+        violations.add(...violationsInReport(request));
         evidence.push(
           request
             .allHeaders()
@@ -148,7 +149,7 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       await use({
         async take() {
           await settle(context);
-          return violations.splice(0);
+          return violations.take();
         },
         async reportsAnswered() {
           return Promise.all(answers.splice(0));
@@ -159,7 +160,7 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       });
       await settle(context);
       expect(
-        violations.map(describeViolation),
+        violations.describe(),
         "no page may violate its content policy",
       ).toEqual([]);
     },
