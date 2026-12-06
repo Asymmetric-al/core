@@ -249,7 +249,7 @@ Use this map when extending behavior:
 
 Use these variables when wiring server-side defaults/webhooks:
 
-- `RESEND_API_KEY` (required for webhook signature verification and inbound body retrieval)
+- `RESEND_API_KEY` (required for webhook signature verification and retrieval of mail first stored by the webhook)
 - `RESEND_WEBHOOK_SECRET` (required for webhook signature verification)
 - `RESEND_ENCRYPTION_KEY` (required to encrypt/decrypt tenant API keys at rest)
 - `RESEND_ENCRYPTION_KEY_PREVIOUS` (optional; set only during a rotation: read,
@@ -316,6 +316,29 @@ just one. PostgreSQL derives the suppression key from the original recipient fie
 lookup use that same function. A missing key stops the send before the provider call.
 
 Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
+
+Run the release query after migration. The database push does not display counts returned by SELECT. If `unreadable` is above zero, review the matching rows in an owner session:
+
+```sql
+SELECT id, tenant_id, suppression_type, email
+FROM public.email_suppressions
+WHERE public.mail_suppression_key(email) IS NULL
+ORDER BY tenant_id, id;
+```
+
+A Unicode-letter domain, a malformed mailbox or an unsupported compatibility spelling can have no key. Such a row blocks no address the gateway can send to. The operator decides whether to retain or delete each row.
+
+If PostgreSQL reports a version change for the ICU collation after an upgrade, the owner refreshes the version and rebuilds stored keys with writers serialized. Run this in an interactive owner session to see the rewritten, merged and unreadable counts:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
+ALTER COLLATION private.mail_legacy_star REFRESH VERSION;
+REINDEX INDEX public.mail_scrub_suppressions;
+SELECT private.mail_suppressions_normalize();
+COMMIT;
+```
 
 ### Fail-closed
 
@@ -407,26 +430,19 @@ it is answered `200` with `ignored: true` and nothing is stored.
   record's organization
   ([Webhook Events for Delivery Records](#webhook-events-for-delivery-records)).
   An event with no message id, or whose message no record carries, is held.
-- Inbound mail (`email.received`) takes its organization from the connected
-  settings whose proved domain (`tenant_email_settings.inbound_domain_proven`)
-  equals one of its recipients' domains. The connect route writes the proof,
-  with the service key, only when Resend lists the sender domain as verified
-  for the key being saved; nothing else writes it, and `anon` and
-  `authenticated` hold no grant on the table. A setting saved with a key that
-  cannot list domains, or before the proof existed, has none: it still sends,
-  and its inbound mail is held with the cause `inbound_domain_unproved` until
-  an administrator connects again with a key that can list domains. Recipients
-  that match no organization, or more than one, are held with the cause
-  `inbound_no_organization` or `inbound_many_organizations`, and an inbound
-  event with no message id as `no_message`. Each answers `200`. The webhook
-  stores no inbound metadata without exactly one organization.
-- An inbound message is stored by `mail_inbound_store`, once: the first
-  organization to store it keeps it. A replay that maps to another organization
-  changes nothing, dispatches nothing, is held with the cause
-  `inbound_other_organization` and answers `200`; the database refuses a change
-  of a stored message's organization to every role but the table's owner. A
-  replay to the same organization changes no column and dispatches again, which
-  the dispatch ledger keeps idempotent. A stored message deletes its own holds.
+- For a new received message, `mail_inbound_store` reads all visible recipient
+  domains and connected sender settings in one PostgreSQL snapshot. Exactly
+  one organization must have a verified sender domain matching a recipient.
+  No connected match, only unproved matches, or multiple proved matches
+  produce `inbound_no_organization`, `inbound_domain_unproved`, or
+  `inbound_many_organizations`, respectively. A missing provider message ID
+  produces `no_message`. Resend receives HTTP 200 for a recorded hold.
+- A signed webhook replay uses the owner of the stored provider email ID,
+  even after that organization disconnects or another acquires the domain.
+  It requests the same workflow dispatch. This recovers a message whose
+  storage succeeded before its first dispatch ledger write failed. The
+  original recipients, content and owner stay on the row. A stored conflict
+  for a different event remains available to the operator.
 - The recipients are the `to`, `cc` and `bcc` addresses the event shows. Resend
   sends no envelope recipient: its `received_for` is read from the `for` clause
   of the message's `Received` headers
@@ -440,6 +456,76 @@ it is answered `200` with `ignored: true` and nothing is stored.
   call of the function answers `503` so that Resend retries. A persistence
   failure answers `503` with `webhook_persistence_failed` and a correlation id;
   database context is logged server-side only.
+
+### Release check for inbound mail
+
+Before promoting the application, run this read-only query as the database owner after migration `20261221020000` commits.
+
+```sql
+SELECT pg_catalog.count(*) AS unproved_senders
+FROM public.tenant_email_settings AS s
+WHERE s.is_connected AND (
+  s.inbound_domain_proven IS NULL OR
+  pg_catalog.lower(s.inbound_domain_proven) IS DISTINCT FROM private.mail_inbound_domain(s.default_from_email)
+);
+```
+
+A positive count stops promotion. Have the affected administrators reconnect with a key that can verify their sender domain, then repeat the query and promote when the count is zero.
+
+### Recover held replies
+
+Open **Settings → Email delivery**. A connected sender shows either the proved
+domain and verification time or the domain whose replies are held. To prove
+the domain, choose **Reconnect** and enter a Resend full-access key for the
+account that owns the verified sender domain. The current sender continues
+working while the replacement key is checked. A sending-only key can support
+outbound delivery but cannot list domains or read received mail.
+[Resend API key permissions](https://resend.com/docs/api-reference/api-keys/create-api-key).
+
+When a verified connection is saved, the connect request reads the first page of the account's
+received-mail list, up to 25 messages, and considers those received in the last
+seven days. The list already contains the addressing metadata Core needs. Core asks
+the same database store to decide ownership. It clears the message's resolved
+holds, and the dispatch ledger hands each owned message to the workflow once.
+A different organization on the same account gets no message through this
+connection. For a message first stored by recovery, the workflow reads its
+body and attachments using that organization's saved connection.
+[Resend's received mail list](https://resend.com/docs/api-reference/emails/list-received-emails).
+[Retrieve a received email](https://resend.com/docs/api-reference/emails/retrieve-received-email).
+
+The form shows progress while the check runs. If the check is interrupted or
+fails, Email delivery retains a notice. Reconnect with the account's full-access
+key to retry. Messages beyond either limit stay outside automatic recovery.
+Check the provider dashboard while the message is retained. Resend documents
+30 days for Free, Pro and Scale, and configurable retention for Enterprise.
+[Resend retention](https://resend.com/security/gdpr).
+
+The owner can run the privacy scrub in bounded batches. After the scrub
+commits, count older delivery rows whose metadata may still contain an
+address in a separate query. The migration's Release instructions give the
+SQL. Cancelling this count preserves completed batches.
+
+New gateway attempts record address format 2 in delivery metadata. A retry
+uses that attempt's format and idempotency key. Two earlier builds wrote
+unversioned attempts. For those retries Core tries the earlier display-name
+format and can try the second format under the same key if Resend answers
+HTTP 409 `invalid_idempotent_request`. Resend returns the original message
+ID for the matching payload within its 24-hour window. Core's claim window
+is 23 hours. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+The migration also corrects older attached `email.failed` events using the
+live status rule. After release, the database owner can read the original totals with
+`SELECT corrected, left_events FROM private.mail_failure_history_result;`
+A five-second lock wait or the correction's thirty-second statement limit rolls
+back this migration and stops Migrate before deployment. When writers are quieter,
+dispatch **Release** anew from branch `production`, with operation `release`
+and the same `apps` value. Never select **Re-run all jobs** or **Re-run failed jobs**
+on the stopped run. If the fresh dispatch exceeds the limit, inspect the history
+query and its plan before starting another release. [Release recovery](../../ops/release-job.md#if-a-promotion-fails-part-way).
+A failure whose delivery record cannot be identified or corrected contributes
+to the informational left count. An available later delivery, open or click,
+and a terminal bounce or complaint, retain their effect. The older schedule
+skips a corrected failure. An explicit staff retry remains available.
 
 ### Held events
 
@@ -483,10 +569,11 @@ to the record only when the call returns. Each send carries one constant tag,
   and the endpoint answers `200` with `resolutionSource: "record"`. An event
   that names another organization is logged, without any address, and not
   followed.
-- An event is one event under its verified `svix-id` or the id the build before
-  this one used (a body field, else a digest of the body). A repeat writes no
-  second row and applies the record's status, the gift and the suppression
-  again, which changes nothing.
+- The verified `svix-id` identifies a delivery of an event. A match on the
+  older build's id (a body field or a digest) also requires the same event
+  type. Before looking up the message, the database locks the provider event
+  id until commit. A redelivery sees the previous hold or attachment and can
+  finish a partially recorded event without adding another row.
 - The event's row in `email_events` keeps the organization, the event id, the
   message id, the event type and its time, and, for a record that is not a
   sign-in message, a known bounce type (`Permanent`, `Transient`, `Temporary`
@@ -498,15 +585,21 @@ to the record only when the call returns. Each send carries one constant tag,
   that no record in that organization carries. For a sign-in message (a
   purpose that starts with `auth_`) the bounce type and tokens are emptied too.
   `email_events.campaign_id` therefore stays empty; nothing writes it.
-- A delivery moves the record to `sent`, and its gift to `sent` where it reads
-  otherwise. A bounce or a complaint makes the record final and leaves the gift
-  `sent`: nothing reads a bounced receipt as delivered, and a staff re-send of
-  it answers bounced without a call.
+- Resend identifies `email.failed` by `data.email_id` and supplies the reason
+  in `data.failed.reason`. The delivery and its current gift receipt become
+  `failed`. The error code is `email.failed`. Core keeps a reason only if it
+  matches `^[a-z][a-z0-9_]{0,63}$`. [Resend's failure event](https://resend.com/docs/webhooks/emails/failed).
+- A delivery, open or click at the same provider time as a failure wins the tie. That proof or a later one restores the failed delivery and its current receipt
+  to `sent`. Acceptance (`email.sent`) and delay leave a provider failure in
+  force. A bounced or complained delivery stays final. The mail schedule
+  skips failures. A staff retry opens one follow-up per failed attempt.
+  Scheduled and unrecognized outbound event types are recorded without
+  changing the delivery or gift.
+- A bounce, complaint or suppression ends the delivery record. The gift keeps the receipt state established before the first terminal event, in provider time order. Evidence for an earlier receipt attempt updates that attempt only.
 - A bounce, a complaint or Resend's own suppression suppresses the address
   only when the record has one recipient, the event names exactly one and its
-  bare address can be read. The address is stored in one normal form,
-  `public.normalize_email` of the bare address, which a row trigger enforces
-  for every writer. Otherwise nothing is suppressed, and the reason is logged
+  address has a key. The row trigger stores the key returned by
+  `public.mail_suppression_key` for every writer. Otherwise nothing is suppressed, and the reason is logged
   without the address. The record's error text and the suppression's reason
   keep the tokens only.
 - A marked event whose message no record carries yet is held, warns once and
@@ -614,8 +707,9 @@ the step before. Call the value in use `old` and the new one `new`.
    under `new`, only where the stored value has not changed since it read it,
    and prints the same line with `"mode":"write"`. It prints no key. Run it
    with `--write --project-ref <ref>` again until it reports `changed`,
-   `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
-   decrypt under either value: find out why before step 4.
+   `conflicted` and `unreadable` all 0. A write conflict exits 1. Keep both keys configured and repeat the write
+   to rotate the concurrently saved value. An unreadable row also exits 1;
+   investigate it before step 4.
 4. **Remove.** Remove every deployment built before step 2, which writes with
    `old`, in every scope that reads the database, previews included. Promoting
    a newer deployment does not stop an older one: it keeps answering at its

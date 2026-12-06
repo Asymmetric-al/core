@@ -19,7 +19,7 @@ type Filter = {
 };
 type Write =
   | { kind: "insert"; row: Row }
-  | { kind: "upsert"; row: Row; onConflict: string }
+  | { kind: "upsert"; row: Row; onConflict: string; ignoreDuplicates?: boolean }
   | { kind: "update"; row: Row };
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -94,19 +94,33 @@ export function serviceClient(url: string) {
     let offset = 0;
     let order: { col: string; ascending: boolean } | null = null;
     let write: Write | null = null;
-    const execWrite = async (w: Write) => {
+    type ReadMode = "many" | "single" | "maybeSingle";
+    const selectResult = (rows: Row[], mode: ReadMode) => {
+      if (mode === "many") return { data: rows, error: null };
+      if (rows.length === 1) return { data: rows[0], error: null };
+      if (rows.length === 0 && mode === "maybeSingle")
+        return { data: null, error: null };
+      return {
+        data: null,
+        error: {
+          code: "PGRST116",
+          message: "JSON object requested, multiple (or no) rows returned",
+        },
+      };
+    };
+    const execWrite = async (w: Write, mode?: ReadMode) => {
+      const projection = mode ? " RETURNING " + cols : "";
       try {
-        await run(async (c) => {
+        const result = await run(async (c) => {
           const keys = Object.keys(w.row).map(ident);
           const values = keys.map((k) => param(w.row[k]));
           if (w.kind === "update") {
             const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
             const where = whereOf(filters, values);
-            await c.query(
-              `UPDATE public.${ident(table)} SET ${sets} ${where}`,
+            return c.query(
+              `UPDATE public.${ident(table)} SET ${sets} ${where}${projection}`,
               values,
             );
-            return;
           }
           const slots = keys.map((_, i) => `$${i + 1}`).join(", ");
           const conflict =
@@ -114,21 +128,27 @@ export function serviceClient(url: string) {
               ? ` ON CONFLICT (${w.onConflict
                   .split(",")
                   .map((col) => ident(col.trim()))
-                  .join(", ")}) DO UPDATE SET ${keys
-                  .map((k) => `${k} = EXCLUDED.${k}`)
-                  .join(", ")}`
+                  .join(", ")}) ${
+                  w.ignoreDuplicates
+                    ? "DO NOTHING"
+                    : `DO UPDATE SET ${keys
+                        .map((k) => `${k} = EXCLUDED.${k}`)
+                        .join(", ")}`
+                }`
               : "";
-          await c.query(
-            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}`,
+          return c.query(
+            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}${projection}`,
             values,
           );
         });
-        return { data: null, error: null };
+        return mode
+          ? selectResult(result.rows, mode)
+          : { data: null, error: null };
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
     };
-    const exec = async (mode: "many" | "single" | "maybeSingle") => {
+    const exec = async (mode: ReadMode) => {
       try {
         const rows = await run(async (c) => {
           const values: unknown[] = [];
@@ -143,17 +163,7 @@ export function serviceClient(url: string) {
           ].join(" ");
           return (await c.query(sql, values)).rows as Row[];
         });
-        if (mode === "many") return { data: rows, error: null };
-        if (rows.length === 1) return { data: rows[0], error: null };
-        if (rows.length === 0 && mode === "maybeSingle")
-          return { data: null, error: null };
-        return {
-          data: null,
-          error: {
-            code: "PGRST116",
-            message: "JSON object requested, multiple (or no) rows returned",
-          },
-        };
+        return selectResult(rows, mode);
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
@@ -163,15 +173,18 @@ export function serviceClient(url: string) {
         write = { kind: "insert", row };
         return chain;
       },
-      upsert(row: Row, options: { onConflict: string }) {
-        write = { kind: "upsert", row, onConflict: options.onConflict };
+      upsert(
+        row: Row,
+        options: { onConflict: string; ignoreDuplicates?: boolean },
+      ) {
+        write = { kind: "upsert", row, ...options };
         return chain;
       },
       update(row: Row) {
         write = { kind: "update", row };
         return chain;
       },
-      select(expr: string) {
+      select(expr = "*") {
         cols =
           expr.trim() === "*"
             ? "*"
@@ -220,8 +233,9 @@ export function serviceClient(url: string) {
         limit = n;
         return chain;
       },
-      single: () => exec("single"),
-      maybeSingle: () => exec("maybeSingle"),
+      single: () => (write ? execWrite(write, "single") : exec("single")),
+      maybeSingle: () =>
+        write ? execWrite(write, "maybeSingle") : exec("maybeSingle"),
       then<A, B>(
         resolve: (value: { data: unknown; error: unknown }) => A,
         reject?: (reason: unknown) => B,

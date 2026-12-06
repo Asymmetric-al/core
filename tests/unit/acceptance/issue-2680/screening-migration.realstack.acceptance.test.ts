@@ -5,9 +5,10 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import * as releaseDatabase from "../../../../scripts/release/release-database.mjs";
 import { ROOT, Replay } from "../issue-2674/privileges-harness";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -478,10 +479,11 @@ describe.skipIf(!ADMIN_URL)(
            INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('${VERSION}') ON CONFLICT DO NOTHING;`,
         );
         await seeded.disconnect();
+        const seededPsql = psqlConnection(seeded.url);
         const down = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
-          [seeded.url, "-X", "-f", files.down],
-          { encoding: "utf8", timeout: 60_000 },
+          [seededPsql.connection, "-X", "-f", files.down],
+          { encoding: "utf8", env: seededPsql.env, timeout: 60_000 },
         );
         expect(down.error).toBeUndefined();
         expect(down.status, down.stderr).toBe(0);
@@ -543,11 +545,12 @@ describe.skipIf(!ADMIN_URL)(
            INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('${VERSION}'), ('20991231000000');`,
         );
         await clean.disconnect();
+        const cleanPsql = psqlConnection(clean.url);
         const runDown = () =>
           spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
-            [clean.url, "-X", "-f", files.down],
-            { encoding: "utf8", timeout: 60_000 },
+            [cleanPsql.connection, "-X", "-f", files.down],
+            { encoding: "utf8", env: cleanPsql.env, timeout: 60_000 },
           );
         const refused = runDown();
         expect(refused.status).not.toBe(0);

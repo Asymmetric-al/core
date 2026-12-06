@@ -39,7 +39,9 @@ afterEach(() => {
 describe("api/auth/demo-account", () => {
   it("returns role availability on GET", async () => {
     const { GET } = await import("../../../packages/api/src/auth/demo-account");
-    const response = await GET();
+    const response = await GET(
+      new Request("http://localhost/api/auth/demo-account"),
+    );
     expect(response.status).toBe(200);
     const payload = (await response.json()) as {
       enabled: boolean;
@@ -167,7 +169,9 @@ describe("api/auth/demo-account", () => {
     const { GET, POST } =
       await import("../../../packages/api/src/auth/demo-account");
 
-    const availability = (await (await GET()).json()) as {
+    const availability = (await (
+      await GET(new Request("http://localhost/api/auth/demo-account"))
+    ).json()) as {
       availableRoles: Record<string, boolean>;
     };
     expect(availability.availableRoles.donor).toBe(true);
@@ -192,7 +196,9 @@ describe("api/auth/demo-account", () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://realproj12345.supabase.co";
 
     const { GET } = await import("../../../packages/api/src/auth/demo-account");
-    const response = await GET();
+    const response = await GET(
+      new Request("http://localhost/api/auth/demo-account"),
+    );
     expect(response.status).toBe(200);
     const payload = (await response.json()) as {
       availableRoles: Record<string, boolean>;
@@ -288,7 +294,9 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
         expect(response.headers.get("set-cookie")).toBeNull();
       }
 
-      const payload = (await (await GET()).json()) as {
+      const payload = (await (
+        await GET(new Request("http://localhost/api/auth/demo-account"))
+      ).json()) as {
         availableRoles: Record<string, boolean>;
         reason?: string;
       };
@@ -322,8 +330,11 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
       expect(body.code).toBe("DEMO_E2E_BYPASS_MISCONFIGURED");
       expect(body.detail).toMatch(/E2E_AUTH_SECRET/);
       expect(body.detail).not.toMatch(/E2E_AUTH_TENANT_ID/);
-      const reason = ((await (await GET()).json()) as { reason: string })
-        .reason;
+      const reason = (
+        (await (
+          await GET(new Request("http://localhost/api/auth/demo-account"))
+        ).json()) as { reason: string }
+      ).reason;
       expect(reason).toMatch(/E2E_AUTH_SECRET/);
       expect(reason).not.toMatch(/E2E_AUTH_TENANT_ID/);
     },
@@ -349,8 +360,11 @@ describe("api/auth/demo-account E2E bypass without a canonical E2E_AUTH_TENANT_I
       expect(body.code).toBe("DEMO_E2E_BYPASS_MISCONFIGURED");
       expect(body.detail).toMatch(/E2E_AUTH_ALLOWED_SUPABASE_REFS/);
       expect(body.detail).not.toMatch(/E2E_AUTH_TENANT_ID/);
-      const reason = ((await (await GET()).json()) as { reason: string })
-        .reason;
+      const reason = (
+        (await (
+          await GET(new Request("http://localhost/api/auth/demo-account"))
+        ).json()) as { reason: string }
+      ).reason;
       expect(reason).toMatch(/E2E_AUTH_ALLOWED_SUPABASE_REFS/);
       expect(reason).not.toMatch(/E2E_AUTH_TENANT_ID/);
     },

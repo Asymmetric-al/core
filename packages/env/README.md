@@ -56,6 +56,31 @@ while `RESEND_ENCRYPTION_KEY` rotates: tenant email keys are read with it but
 never written with it, and it must be at least 32 characters
 (`docs/guides/features/resend-integration.md`).
 
+A boolean setting takes `true` or `false`, and an empty value reads as unset
+(`emptyStringAsUndefined`). Unset or empty, each of these reads as `false`
+(`optionalBoolean` in `src/schema.ts`):
+
+- `DEMO_ONLY_LOGIN`, `GUEST_GIVING_ENABLED`, `PUBLIC_RELEASES_ENABLED`,
+  `PDF_STUDIO_NATIVE_BUILDER_ENABLED`, `ALLOW_DEMO_ACCOUNTS`,
+  `E2E_AUTH_BYPASS`;
+- `PAYOUTS_ENABLED`, `PAYOUTS_MANUAL_PROVIDER_ENABLED`,
+  `PAYOUTS_WISE_ENABLED`, `PAYOUTS_AIRWALLEX_ENABLED`,
+  `PAYOUTS_CURRENCYCLOUD_ENABLED`, `PAYOUTS_CORPAY_ENABLED`,
+  `PAYOUTS_STRIPE_GLOBAL_PAYOUTS_ENABLED`, `PAYOUTS_EXECUTION_ENABLED`,
+  `PAYOUTS_SANDBOX_ONLY`;
+- `NEXT_PUBLIC_EMAIL_STUDIO_LEGACY_UNLAYER_ENABLED`,
+  `NEXT_PUBLIC_UNLAYER_WHITE_LABEL`,
+  `NEXT_PUBLIC_PDF_STUDIO_NATIVE_BUILDER_ENABLED`,
+  `NEXT_PUBLIC_CLOUDINARY_ENABLED`, `NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED`.
+
+`PDF_STUDIO_LEGACY_UNLAYER_FALLBACK_ENABLED` alone reads as `true` when unset
+or empty (`optionalBooleanDefaultTrue`). Where validation runs, any other value
+of these settings fails and names the variable; `SKIP_ENV_VALIDATION=1` or
+`true` skips validation. Code that reads one of them from `process.env` keeps
+its own rule: release admission is on only when `PUBLIC_RELEASES_ENABLED` is
+exactly `true` (`packages/auth/release-admission.ts`), so any other value reads
+as off there.
+
 `DOCRAPTOR_API_KEY` is optional and server-only. DocRaptor examples authenticate with the API key as `user_credentials` or Basic Auth username, so keep it out of `NEXT_PUBLIC_*` variables.
 
 ## Migration Policy

@@ -11,6 +11,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
 import { expect } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+
 export const MIG = "supabase/migrations";
 export const VERSION = "20261027100000";
 export const NAME = `${VERSION}_profiles_bucket_owner_folders.sql`;
@@ -91,12 +93,13 @@ export class Stack {
   async rows(sql: string, params: unknown[] = []) {
     return (await this.db.query(sql, params)).rows as Row[];
   }
-  /** psql with the DB URI as its first argument (never PGDATABASE). */
+  /** psql with the DB connection as its first argument (never PGDATABASE). */
   psql(file: string) {
+    const { connection, env } = psqlConnection(this.url.toString());
     const r = spawnSync(
       process.env.PSQL_BIN?.trim() || "psql",
       [
-        this.url.toString(),
+        connection,
         "-X",
         "-q",
         "-v",
@@ -107,7 +110,7 @@ export class Stack {
         "-f",
         file,
       ],
-      { encoding: "utf8", timeout: 60_000 },
+      { encoding: "utf8", env, timeout: 60_000 },
     );
     // Never echo stderr: connection failures may contain credentials.
     return { status: r.status, error: r.error?.name ?? null };
