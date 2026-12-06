@@ -517,7 +517,7 @@ CREATE INDEX IF NOT EXISTS mail_scrub_test_sends ON public.email_send_logs (id)
     AND (metadata ? 'toEmail' OR metadata ? 'fromEmail');
 
 CREATE INDEX IF NOT EXISTS mail_scrub_event_errors ON public.email_send_logs (id)
-  WHERE error_code IN ('emaibounced', 'emaicomplained', 'emaisuppressed')
+  WHERE error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
     AND private.mail_error_needs_scrub(error_message);
 
 CREATE INDEX IF NOT EXISTS mail_scrub_suppressions ON public.email_suppressions (id)

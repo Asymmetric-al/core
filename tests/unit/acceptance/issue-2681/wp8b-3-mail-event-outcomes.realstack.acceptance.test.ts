@@ -841,6 +841,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
   });
   it("a slow clean event stage leaves time to clean a later delivery diagnostic", async () => {
     const { s, id, message } = await receipt();
+    const clean = await receipt();
     await db.query("BEGIN");
     try {
       await db.query(
@@ -850,6 +851,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query(
         "UPDATE public.email_send_logs SET error_code='email.bounced',error_message='550 legacy text' WHERE id=$1",
         [id],
+      );
+      await db.query(
+        "UPDATE public.email_send_logs SET error_code='email.complained',error_message='551' WHERE id=$1",
+        [clean.id],
       );
       await db.query(`CREATE OR REPLACE FUNCTION private.mail_reason_tokens(p_text text)
         RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
