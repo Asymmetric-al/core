@@ -1198,6 +1198,13 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     () => pageGifts.unknownPaymentFor(safeStorage("local"), scope),
     () => false,
   );
+  const handOffOffered = Boolean(
+    props.surface === "website" &&
+    props.accountOrigin &&
+    props.siteId &&
+    props.websiteHost &&
+    link.target,
+  );
   const giveSignedInHref =
     !giving &&
     !paymentUnknown &&
@@ -1224,6 +1231,10 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     <a className="self-start text-sm underline" href={giveSignedInHref}>
       Give signed in
     </a>
+  ) : handOffOffered ? (
+    <span aria-hidden="true" className="invisible self-start text-sm">
+      Give signed in
+    </span>
   ) : null;
   const unavailableWords = otherPaymentUnknown
     ? CHECKOUT_WORDS.unavailableUnconfirmed
