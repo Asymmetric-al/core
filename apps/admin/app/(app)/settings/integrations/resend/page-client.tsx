@@ -1,12 +1,22 @@
 "use client";
 
+import {
+  resendConnectAnswerSchema,
+  resendConnectionStateAnswerSchema,
+  resendConnectRefusalSchema,
+  resendDisconnectAnswerSchema,
+  type ResendConnectionStateAnswer,
+} from "@asym/api/email/resend-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import React, { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { toResendConnectPayload } from "./resend-form-schema";
+import {
+  toResendConnectPayload,
+  type ResendConnectFormValues,
+} from "./resend-form-schema";
 import {
   ResendConnectedView,
   ResendDisconnectedView,
@@ -15,17 +25,43 @@ import {
 import { useResendConnectForm, useResendTestForm } from "./use-resend-forms";
 
 import type {
-  ConnectResendResponse,
   DeliverabilityWarning,
   DomainAuthentication,
-  ResendConnectionStateResponse,
   SenderIdentity,
   ResendInboundProof,
-  TestSendEmailResponse,
 } from "@asym/email/types";
 
-type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
-type TestEmailStatus = "idle" | "sending" | "success" | "error";
+import {
+  isUnknownOutcome,
+  readRoute,
+  RefusedWrite,
+  unreadAnswer,
+  writeRoute,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
+import { writeTestSend } from "@/features/mission-control/test-send-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type ReadSource,
+} from "@/features/mission-control/use-reread-after-unknown";
+
+const CONNECTION_KEY = ["admin", "email", "resend-connection"] as const;
+const TEST_SEND_KEY = ["admin", "email", "resend-test-send"] as const;
+const TEST_SENDS_ARE_NEVER_READ: ReadSource = {
+  refetch: async () => ({ isSuccess: false }),
+};
+const UNREAD_SETTINGS = unreadAnswer("Email delivery settings");
+const UNKNOWN_CONNECT =
+  "Resend may have been connected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+const UNKNOWN_DISCONNECT =
+  "Resend may have been disconnected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+type ConnectionStatus =
+  "disconnected" | "connecting" | "connected" | "error" | "unread";
+type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
 
 interface ConnectionState {
   status: ConnectionStatus;
@@ -42,11 +78,79 @@ interface ConnectionState {
   error?: string;
 }
 
+type ConnectionRead =
+  | { ok: true; data: ResendConnectionStateAnswer }
+  | { ok: false; error: string };
+
+function failureText(caught: unknown, fallback: string): string {
+  return caught instanceof Error ? caught.message : fallback;
+}
+
+async function readConnection(): Promise<ConnectionRead> {
+  try {
+    const data = await readRoute(
+      () =>
+        ownApiFetch("/api/email/connect", {
+          method: "GET",
+          headers: JSON_HEADERS,
+        }),
+      resendConnectionStateAnswerSchema,
+      {
+        refused: "Failed to load Resend connection status",
+        unread: UNREAD_SETTINGS,
+      },
+    );
+    return { ok: true, data };
+  } catch (caught) {
+    return { ok: false, error: failureText(caught, UNREAD_SETTINGS) };
+  }
+}
+
+function connectionFromRead(
+  data: ResendConnectionStateAnswer,
+): ConnectionState {
+  if (!data.connected) {
+    return {
+      status: "disconnected",
+      sendReady: data.sendReady,
+      hasValidationMetadata: false,
+      persisted: data.persisted ?? true,
+      validatedAt: undefined,
+      senderIdentities: [],
+      domainAuthentication: [],
+      deliverabilityScore: 0,
+      warnings: data.warnings || [],
+      error: data.error,
+    };
+  }
+  return {
+    status: "connected",
+    inboundProof: data.inboundProof,
+    sendReady: data.sendReady,
+    hasValidationMetadata:
+      data.senderIdentities !== undefined ||
+      data.domainAuthentication !== undefined ||
+      data.deliverabilityScore !== undefined,
+    persisted: data.persisted ?? true,
+    apiKeyHint: data.apiKeyHint ?? undefined,
+    validatedAt: data.validatedAt,
+    senderIdentities: data.senderIdentities || [],
+    domainAuthentication: data.domainAuthentication || [],
+    deliverabilityScore: data.deliverabilityScore || 0,
+    warnings: data.warnings || [],
+    error: data.error,
+  };
+}
+
 export default function ResendSettingsPage() {
   const [showApiKey, setShowApiKey] = useState(false);
   const [showTestDialog, setShowTestDialog] = useState(false);
   const [testStatus, setTestStatus] = useState<TestEmailStatus>("idle");
   const [testError, setTestError] = useState<string | null>(null);
+  const testSend = useRereadAfterUnknown(
+    TEST_SEND_KEY,
+    TEST_SENDS_ARE_NEVER_READ,
+  );
   const [connection, setConnection] = useState<ConnectionState>({
     status: "disconnected",
     sendReady: false,
@@ -58,6 +162,55 @@ export default function ResendSettingsPage() {
     warnings: [],
   });
   const [isHydratingConnection, setIsHydratingConnection] = useState(true);
+  const readSeq = useRef(0);
+  const appliedRead = useRef(0);
+  const [storedSender, setStoredSender] = useState<Omit<
+    ResendConnectFormValues,
+    "apiKey"
+  > | null>(null);
+
+  const applyRead = (seq: number, read: ConnectionRead) => {
+    if (seq < appliedRead.current) return false;
+    appliedRead.current = seq;
+    if (!read.ok) {
+      setConnection((prev) => ({
+        ...prev,
+        status: "unread",
+        error: read.error,
+      }));
+      return false;
+    }
+    setConnection(connectionFromRead(read.data));
+    return true;
+  };
+
+  const reread = useRereadAfterUnknown<ResendConnectionStateAnswer>(
+    CONNECTION_KEY,
+    {
+      refetch: async () => {
+        const seq = ++readSeq.current;
+        const read = await readConnection();
+        return {
+          isSuccess: applyRead(seq, read),
+          data: read.ok ? read.data : undefined,
+        };
+      },
+    },
+    (things, stored) => {
+      if (!things.includes("connect") || !stored?.connected) return;
+      if (!(stored.persisted ?? true)) return;
+      setStoredSender({
+        fromEmail: stored.defaultFromEmail ?? "",
+        fromName: stored.defaultFromName ?? "",
+        replyToEmail: stored.replyToEmail ?? "",
+      });
+    },
+  );
+  const disconnectHeld = reread.held("disconnect");
+  const beginMountRead = useEffectEvent(() => {
+    const ticket = reread.readStarted();
+    return (isSuccess: boolean) => reread.readApplied(ticket, { isSuccess });
+  });
 
   const [previousConnection, setPreviousConnection] = useState<{
     connection: ConnectionState;
@@ -73,27 +226,17 @@ export default function ResendSettingsPage() {
       }));
 
       try {
-        const response = await ownApiFetch("/api/email/connect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(toResendConnectPayload(value)),
-        });
-
-        const data = (await response.json()) as ConnectResendResponse & {
-          error?: string;
-        };
-
-        if (!data.success) {
-          const errorMessage = data.error || "Failed to connect";
-          setConnection((prev) => ({
-            ...prev,
-            status: "error",
-            error: errorMessage,
-            warnings: data.warnings || [],
-          }));
-          toast.error("Connection failed", { description: errorMessage });
-          return;
-        }
+        const data = await writeRouteWithRefusal(
+          () =>
+            ownApiFetch("/api/email/connect", {
+              method: "POST",
+              headers: JSON_HEADERS,
+              body: JSON.stringify(toResendConnectPayload(value)),
+            }),
+          resendConnectAnswerSchema,
+          resendConnectRefusalSchema,
+          { refused: "Failed to connect", unknown: UNKNOWN_CONNECT },
+        );
 
         setPreviousConnection(null);
         setConnection({
@@ -130,13 +273,33 @@ export default function ResendSettingsPage() {
               "This environment cannot persist the connection yet, so the key remains available only until refresh.",
           });
         }
-      } catch {
+      } catch (caught) {
+        const message = failureText(caught, "Failed to connect");
+        if (isUnknownOutcome(caught)) {
+          setPreviousConnection(null);
+          setConnection((prev) => ({
+            ...prev,
+            status: "disconnected",
+            error: undefined,
+            warnings: [],
+          }));
+          toast.error("Resend may have been connected", {
+            description: message,
+          });
+          reread.afterWriteError(caught, "connect");
+          return;
+        }
+        const refusal =
+          caught instanceof RefusedWrite
+            ? resendConnectRefusalSchema.safeParse(caught.payload)
+            : null;
         setConnection((prev) => ({
           ...prev,
           status: "error",
-          error: "Network error. Please try again.",
+          error: message,
+          warnings: refusal?.success ? (refusal.data.warnings ?? []) : [],
         }));
-        toast.error("Connection failed", { description: "Network error" });
+        toast.error("Connection failed", { description: message });
       }
     },
   });
@@ -147,76 +310,81 @@ export default function ResendSettingsPage() {
       setTestError(null);
 
       try {
-        const response = await ownApiFetch("/api/email/test-send", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            apiKey: connectForm.getFieldValue("apiKey") || undefined,
-            toEmail: value.testEmail,
-            fromEmail: connectForm.getFieldValue("fromEmail") || undefined,
-            fromName: connectForm.getFieldValue("fromName") || undefined,
+        await writeTestSend(() =>
+          ownApiFetch("/api/email/test-send", {
+            method: "POST",
+            headers: JSON_HEADERS,
+            body: JSON.stringify({
+              apiKey: connectForm.getFieldValue("apiKey") || undefined,
+              toEmail: value.testEmail,
+              fromEmail: connectForm.getFieldValue("fromEmail") || undefined,
+              fromName: connectForm.getFieldValue("fromName") || undefined,
+            }),
           }),
-        });
-
-        const data = (await response.json()) as TestSendEmailResponse;
-
-        if (!data.success) {
-          const errorMessage = data.error || "Failed to send test email";
-          setTestStatus("error");
-          setTestError(errorMessage);
-          return;
-        }
+        );
 
         setTestStatus("success");
-        if (data.auditLogged === false) {
-          toast.warning("Test email sent, but audit logging failed", {
-            description:
-              data.warning ||
-              `Check ${value.testEmail} for the test email, then review server logs for the audit logging failure.`,
-          });
-          return;
-        }
-
         toast.success("Test email sent!", {
           description: `Check ${value.testEmail} for the test email`,
         });
-      } catch {
+      } catch (caught) {
+        if (isUnknownOutcome(caught)) {
+          testSend.afterWriteError(caught);
+          setTestStatus("idle");
+          return;
+        }
+        setTestError(failureText(caught, "Failed to send test email"));
         setTestStatus("error");
-        setTestError("Network error. Please try again.");
       }
     },
   });
 
-  useResendConnectionHydration({
-    setConnection,
-    connectForm,
-    setIsHydratingConnection,
-  });
+  useEffect(() => {
+    let active = true;
+    const seq = ++readSeq.current;
+    const applied = beginMountRead();
+    void readConnection().then((read) => {
+      if (!active) return;
+      if (read.ok) {
+        connectForm.reset({
+          apiKey: "",
+          fromEmail: read.data.defaultFromEmail ?? "",
+          fromName: read.data.defaultFromName ?? "",
+          replyToEmail: read.data.replyToEmail ?? "",
+        });
+      }
+      applied(applyRead(seq, read));
+      setIsHydratingConnection(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [connectForm]);
+
+  useEffect(() => {
+    if (storedSender) connectForm.reset({ apiKey: "", ...storedSender });
+  }, [connectForm, storedSender]);
 
   const handleDisconnect = async (): Promise<boolean> => {
     try {
-      const response = await ownApiFetch("/api/email/connect", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      });
-      const data = (await response.json()) as {
-        success?: boolean;
-        error?: string;
-        persisted?: boolean;
-      };
-
-      if (!response.ok || !data.success) {
-        toast.error("Disconnect failed", {
-          description: data.error || "Unable to disconnect Resend.",
-        });
-        return false;
-      }
+      const data = await writeRoute(
+        () =>
+          ownApiFetch("/api/email/connect", {
+            method: "DELETE",
+            headers: JSON_HEADERS,
+          }),
+        resendDisconnectAnswerSchema,
+        {
+          refused: "Unable to disconnect Resend.",
+          unknown: UNKNOWN_DISCONNECT,
+        },
+      );
 
       setConnection({
         status: "disconnected",
         sendReady: false,
         hasValidationMetadata: false,
-        persisted: data.persisted ?? connection.persisted,
+        persisted: data.persisted,
         validatedAt: undefined,
         senderIdentities: [],
         domainAuthentication: [],
@@ -226,11 +394,17 @@ export default function ResendSettingsPage() {
       connectForm.setFieldValue("apiKey", "");
       toast.info("Resend disconnected");
       return true;
-    } catch {
-      toast.error("Disconnect failed", {
-        description: "Network error while disconnecting Resend.",
-      });
-      return false;
+    } catch (caught) {
+      const message = failureText(caught, "Unable to disconnect Resend.");
+      if (isUnknownOutcome(caught)) {
+        toast.error("Resend may have been disconnected", {
+          description: message,
+        });
+        reread.afterWriteError(caught, "disconnect");
+      } else {
+        toast.error("Disconnect failed", { description: message });
+      }
+      throw new Error(message);
     }
   };
 
@@ -242,6 +416,12 @@ export default function ResendSettingsPage() {
       setTestStatus("idle");
       setTestError(null);
     }
+  };
+
+  const handleSendAnother = () => {
+    testSend.releaseByChoice();
+    setTestStatus("idle");
+    setTestError(null);
   };
 
   if (isHydratingConnection) {
@@ -269,10 +449,21 @@ export default function ResendSettingsPage() {
       density="compact"
     >
       <div className="flex flex-col gap-8">
+        <UnconfirmedWriteAlert
+          title={
+            disconnectHeld
+              ? "Resend may have been disconnected"
+              : "Resend may have been connected"
+          }
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
         {connection.status === "connected" ? (
           <ResendConnectedView
             canSendTestEmail={canSendTestEmail}
             connection={connection}
+            unconfirmed={disconnectHeld}
             onReconnect={() => {
               setPreviousConnection({
                 connection,
@@ -294,6 +485,7 @@ export default function ResendSettingsPage() {
           />
         ) : (
           <ResendDisconnectedView
+            connectHeld={reread.unavailable}
             connectionWarnings={connection.warnings}
             onCancelReconnect={
               previousConnection
@@ -323,115 +515,12 @@ export default function ResendSettingsPage() {
           fromEmail={String(connectForm.getFieldValue("fromEmail") ?? "")}
           fromName={String(connectForm.getFieldValue("fromName") ?? "")}
           open={showTestDialog}
-          testError={testError}
-          testStatus={testStatus}
+          testError={testSend.write?.message ?? testError}
+          testStatus={testSend.unavailable ? "unknown" : testStatus}
           onOpenChange={handleTestDialogOpenChange}
+          onSendAnother={handleSendAnother}
         />
       </div>
     </PageShell>
   );
-}
-
-function useResendConnectionHydration({
-  setConnection,
-  connectForm,
-  setIsHydratingConnection,
-}: {
-  setConnection: React.Dispatch<React.SetStateAction<ConnectionState>>;
-  connectForm: ReturnType<typeof useResendConnectForm>;
-  setIsHydratingConnection: React.Dispatch<React.SetStateAction<boolean>>;
-}) {
-  useEffect(() => {
-    let isActive = true;
-
-    async function hydrateConnectionState() {
-      try {
-        const response = await ownApiFetch("/api/email/connect", {
-          method: "GET",
-          headers: { "Content-Type": "application/json" },
-        });
-
-        const data =
-          (await response.json()) as ResendConnectionStateResponse & {
-            error?: string;
-          };
-
-        if (!isActive) {
-          return;
-        }
-
-        if (!response.ok) {
-          setConnection((prev) => ({
-            ...prev,
-            status: "error",
-            error: data.error || "Failed to load Resend connection status",
-          }));
-          return;
-        }
-
-        connectForm.reset({
-          apiKey: "",
-          fromEmail: data.defaultFromEmail ?? "",
-          fromName: data.defaultFromName ?? "",
-          replyToEmail: data.replyToEmail ?? "",
-        });
-
-        if (!data.connected) {
-          setConnection({
-            status: "disconnected",
-            sendReady: data.sendReady,
-            hasValidationMetadata: false,
-            persisted: data.persisted ?? true,
-            validatedAt: undefined,
-            senderIdentities: [],
-            domainAuthentication: [],
-            deliverabilityScore: 0,
-            warnings: data.warnings || [],
-            error: data.error,
-          });
-          return;
-        }
-
-        setConnection({
-          status: "connected",
-          inboundProof: data.inboundProof,
-          sendReady: data.sendReady,
-          hasValidationMetadata:
-            data.senderIdentities !== undefined ||
-            data.domainAuthentication !== undefined ||
-            data.deliverabilityScore !== undefined,
-          persisted: data.persisted ?? true,
-          apiKeyHint: data.apiKeyHint ?? undefined,
-          validatedAt: data.validatedAt,
-          senderIdentities: data.senderIdentities || [],
-          domainAuthentication: data.domainAuthentication || [],
-          deliverabilityScore: data.deliverabilityScore || 0,
-          warnings: data.warnings || [],
-          error: data.error,
-        });
-      } catch {
-        if (!isActive) {
-          return;
-        }
-
-        setConnection((prev) => ({
-          ...prev,
-          status: "error",
-          error: "Failed to load Resend connection status.",
-        }));
-      } finally {
-        if (isActive) {
-          setIsHydratingConnection(false);
-        }
-      }
-    }
-
-    hydrateConnectionState();
-
-    return () => {
-      isActive = false;
-    };
-  }, [connectForm, setConnection, setIsHydratingConnection]);
-
-  return {};
 }

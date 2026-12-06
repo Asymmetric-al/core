@@ -1,3 +1,4 @@
+import type { EmailTemplateRowAnswer } from "@asym/api/email/template-answers";
 import type { EmailStudioFullConfig } from "@asym/config/email-studio";
 
 export type EmailMetadata = {
@@ -9,18 +10,7 @@ export type EmailMetadata = {
 
 export type PreviewDevice = "desktop" | "mobile";
 
-export type EmailTemplateListEntry = {
-  id: string;
-  name: string;
-  builder: string;
-  builder_version: string;
-  version: number;
-  html_content: string | null;
-  text_content: string | null;
-  default_subject: string | null;
-  default_preheader: string | null;
-  design_json: unknown;
-};
+export type EmailTemplateListEntry = EmailTemplateRowAnswer;
 
 export type PreviewResult = {
   html: string;

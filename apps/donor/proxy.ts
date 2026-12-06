@@ -12,6 +12,7 @@ import {
   anonymousPassThrough,
   createAuthMiddleware,
 } from "@asym/auth/middleware";
+import { isPolicyReportAddress } from "@asym/auth/mutation-admission";
 import {
   isAnonymousDonorPath,
   isOrganizationNameRequest,
@@ -29,7 +30,10 @@ import {
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
 
-import { publicRequestHost } from "./lib/public-release-request";
+import {
+  publicRequestHost,
+  resolvePublicSitePath,
+} from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
   isPublicReleaseAdmissionOn,
@@ -111,13 +115,14 @@ async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
-  const resolved = resolveDonorPath(request.nextUrl.pathname);
+  const resolved = resolvePublicSitePath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
-    !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN) ||
+    (!isPolicyReportAddress(request) &&
+      !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN)) ||
     (resolved.transport !== "none" &&
       (resolved.pathname === "/api" || resolved.pathname.startsWith("/api/")))
   ) {
@@ -177,7 +182,20 @@ function applicationNotFound(
   });
 }
 
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
   }
@@ -212,14 +230,18 @@ export const config = {
     // council round 1: WP2a F5 and WP2b A3). Exactly these paths answer
     // without it (council round 2, AR7):
     // - `/_next/*`; `/{admin,missionary}/_next/*` with no empty, . or .. part;
+    // - `/api/monitoring`: the error tunnel, which admits its requests itself;
     // - `/maplibre/*`: the files of `public/maplibre`; any other path there
-    //   is answered by the public pages' catch-all,
-    //   `(public)/(solid)/[[...cmsSlug]]`;
+    //   is answered by the catch-all `(public)/(solid)/[[...cmsSlug]]`;
     // - the files at the root, and no other root file name: the app icon
     //   (`/icon.svg`) and `public/og-image.png` (`DONOR_ROOT_STATIC_FILES`,
     //   tied to the files by a test).
     // There the headers are the client's: the catch-all refuses every such
     // path before it reads one (`isProxySkippedPath`, the same paths).
-    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };

@@ -140,7 +140,9 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   });
   afterAll(async () => {
     try {
+      await db.query("BEGIN");
       for (const table of [
+        "workflow_work_claims",
         "workflow_dispatch_requests",
         "email_inbound_messages",
         "tenant_email_settings",
@@ -153,6 +155,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
       await db.query("DELETE FROM public.tenants WHERE id=ANY($1::uuid[])", [
         [owner, other],
       ]);
+      await db.query("COMMIT");
     } finally {
       await db.end();
     }
@@ -1915,6 +1918,33 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
       }
+    });
+    it("holds all three null recipient lists without assigning an organization", async () => {
+      const id = message(),
+        signed = eventId();
+      const result = await serviceClient(ADMIN_URL).rpc("mail_inbound_store", {
+        p_message: {
+          event_id: signed,
+          resend_email_id: id,
+          to_recipients: null,
+          cc_recipients: null,
+          bcc_recipients: null,
+        },
+      });
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({
+        stored: false,
+        held: true,
+        cause: "inbound_no_organization",
+      });
+      expect(result.data).not.toHaveProperty("tenant_id");
+      expect(await inboundRows(id)).toEqual([]);
+      expect(await holdsOf("provider_event_id", signed)).toEqual([
+        expect.objectContaining({
+          message_id: id,
+          cause: "inbound_no_organization",
+        }),
+      ]);
     });
     it("AL-2681 E1: the store resolves the envelope in one database decision", async () => {
       const owner = await side("DomainOwner");

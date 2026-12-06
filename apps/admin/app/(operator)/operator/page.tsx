@@ -18,7 +18,7 @@ export default async function OperatorAreaPage() {
   const admission = await readOperatorAdmission();
   if (!admission.admitted) notFound();
   return bindSignedInDocument(
-    <main className="mx-auto w-full max-w-3xl">
+    <main data-slot="operator-area" className="mx-auto w-full max-w-3xl">
       <PageShell title="Operator area">
         <OperatorAreaClient />
       </PageShell>

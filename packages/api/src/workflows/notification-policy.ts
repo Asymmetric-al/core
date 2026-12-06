@@ -1,6 +1,9 @@
 import type { WorkflowSummaryState } from "./summaries";
 
-export type WorkflowNotificationLevel = "urgent" | "visible";
+export const WORKFLOW_NOTIFICATION_LEVELS = ["urgent", "visible"] as const;
+
+export type WorkflowNotificationLevel =
+  (typeof WORKFLOW_NOTIFICATION_LEVELS)[number];
 
 export interface WorkflowNotificationDecision {
   level: WorkflowNotificationLevel;

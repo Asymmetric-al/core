@@ -49,7 +49,8 @@ function ProfileCard({
   policy: PublicationPolicy["mode"] | undefined;
   canSetPolicy: boolean;
 }) {
-  const { decideProfile } = useModerationActions();
+  const { decideProfile, held } = useModerationActions();
+  const decisionHeld = held.profile(revision.id);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const workerName = workerLabel(revision);
@@ -146,7 +147,7 @@ function ProfileCard({
             <>
               <Button
                 size="sm"
-                disabled={pending}
+                disabled={pending || decisionHeld}
                 focusableWhenDisabled
                 aria-label={`Approve ${revisionTarget}`}
                 onClick={() => void approve()}
@@ -159,6 +160,7 @@ function ProfileCard({
                 title={`Reject ${revisionTarget}`}
                 description="Give a reason for rejecting this revision."
                 submitLabel="Reject revision"
+                held={decisionHeld}
                 onSubmit={(reason) => decideProfile(revision, "reject", reason)}
               />
             </>
@@ -175,6 +177,7 @@ function ProfileCard({
                   : "Withdrawing this waiting revision removes it from the review queue."
               }
               submitLabel="Withdraw revision"
+              held={decisionHeld}
               onSubmit={(reason) => decideProfile(revision, "withdraw", reason)}
             />
           )}

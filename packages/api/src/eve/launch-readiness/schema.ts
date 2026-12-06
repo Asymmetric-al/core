@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
 import {
@@ -150,10 +148,4 @@ export function normalizeEveLaunchManifest(
       left.sliceId.localeCompare(right.sliceId),
     ),
   };
-}
-
-export function hashEveLaunchManifest(document: unknown): string {
-  const parsed = eveLaunchManifestDocumentSchema.parse(document);
-  const normalized = normalizeEveLaunchManifest(parsed);
-  return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }

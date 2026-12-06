@@ -1,22 +1,6 @@
 "use client";
 
-export {
-  createSupabaseCollection,
-  defineSupabaseCollection,
-  resolveSupabaseCollectionRealtime,
-} from "./supabase-collection";
-export type {
-  LazySupabaseCollection,
-  SupabaseCollectionConfig,
-  SupabaseCollectionKey,
-  SupabaseCollectionMetadata,
-  SupabaseCollectionRealtimeOption,
-} from "./supabase-collection";
-export {
-  collectionRegistry,
-  localOnlyCollectionRegistry,
-  supabaseTableCollectionRegistry,
-} from "./registry";
+export { collectionRegistry } from "./registry";
 export type {
   CollectionMutationPolicy,
   CollectionRegistryEntry,
@@ -27,29 +11,6 @@ export * from "./schemas/giving";
 export * from "./schemas/people";
 export * from "./schemas/app";
 
-export {
-  profilesCollection,
-  missionariesCollection,
-  donorsCollection,
-  assetsCollection,
-  donorActivitiesCollection,
-  donorPledgesCollection,
-  postsCollection,
-  postFiresCollection,
-  postCommentsCollection,
-  postLikesCollection,
-  postPrayersCollection,
-  fundsCollection,
-  followsCollection,
-} from "./client-db";
-
-export {
-  crmContactsCollection,
-  taskStaffCollection,
-  taskLinkedEntitiesCollection,
-  adminTasksCollection,
-  eventAttendeesCollection,
-} from "./admin-workspace";
 export { adminLocationsCollection } from "./admin-locations";
 export { donorHistoryTransactionsCollection } from "./donor-history";
 export { supportHubReadModel } from "./support-workspace";
@@ -102,13 +63,6 @@ export type {
   SupportTeam,
 } from "./support-hub";
 
-export type {
-  AdminCrmContact,
-  AdminTask,
-  AdminTaskStaffMember,
-  AdminTaskLinkedEntity,
-  AdminEventAttendee,
-} from "./admin-workspace";
 export type {
   AdminLocation,
   AdminLinkedMissionary,

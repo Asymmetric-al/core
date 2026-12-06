@@ -44,17 +44,19 @@ it("reserves every donor route and redirect while it owns that address", () => {
     config.split("];")[0]!.matchAll(/source:\s*"\/([^/"]+)/g),
     (match) => match[1],
   );
-  expect(redirects).toContain("home");
+  expect(redirects).toEqual(["home"]);
   const owned = new Set([...firstSegments(app), ...redirects]);
   for (const name of owned)
     expect(publicPage.isReservedPublicPageSlug(name!), name).toBe(true);
-  for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
-    expect(owned.has(name), name).toBe(true);
 });
 
-it("keeps the transient names out of the permanent ones", () => {
-  for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
-    expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS, name).not.toContain(name);
+it("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {
+  for (const slug of ["give", "donate", "donate/monthly"])
+    expect(publicPage.isReservedPublicPageSlug(slug), slug).toBe(false);
+  expect(publicPage.isReservedPublicPageSlug("give/monthly")).toBe(true);
+  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).toContain("missionaries");
+  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("give");
+  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("donate");
 });
 
 it("the route policy holds exactly the first segments a donor route serves", async () => {

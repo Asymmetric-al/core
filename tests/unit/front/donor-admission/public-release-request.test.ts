@@ -5,7 +5,14 @@ import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveDonorPath } from "../../../../apps/donor/lib/route-policy";
-import { donorRequest, HOME_B, resetOnMode, SITE_A, TA } from "./fixtures";
+import {
+  donorRequest,
+  HOME_B,
+  rawPathRequest,
+  resetOnMode,
+  SITE_A,
+  TA,
+} from "./fixtures";
 
 import type { Answer } from "./fixtures";
 
@@ -70,14 +77,18 @@ type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
 
 const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   getMiddlewareMatchers: (
-    matcher: string[],
+    matcher: typeof donorModule.config.matcher,
     nextConfig: Record<string, unknown>,
   ) => CompiledMatcher;
 };
 
 function proxyRunsOn(pathname: string): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
-  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers: {} } as never,
+    {},
+  );
 }
 
 const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
@@ -144,9 +155,46 @@ describe("the one predicate for a path the proxy never sees", () => {
     "/privacy",
     "/api/x.json",
     "/donor-dashboard/x.json",
+    "/api/monitoring",
+    "/api/monitoring/",
+    "/api/monitoringx",
+    "/api/monitoring/x",
+    "/api/Monitoring",
+    "/admin/api/monitoring",
   ])("decides %s as the proxy's matcher does", (path) => {
     expect(releaseRequest.isProxySkippedPath(path)).toBe(!proxyRunsOn(path));
   });
+
+  it("leaves the error tunnel's exact address to its own route, and no other spelling (AL-2671 N6 part 3c)", () => {
+    expect(releaseRequest.isProxySkippedPath("/api/monitoring")).toBe(true);
+    expect(releaseRequest.publicPagePath(["api", "monitoring"])).toBeNull();
+    for (const path of [
+      "/api/monitoring/",
+      "/api/monitoringx",
+      "/monitoring",
+    ]) {
+      expect(releaseRequest.isProxySkippedPath(path), path).toBe(false);
+    }
+  });
+});
+
+describe("the index alias with its transport suffix retained or stripped", () => {
+  it.each(["/index", "/index.rsc"])("admits %s as home", async (raw) => {
+    await donorModule.proxy(rawPathRequest(SITE_A, raw));
+    expect(
+      state.calls
+        .filter((call) => call.fn === "admit_public_request")
+        .map((call) => call.args.p_path),
+    ).toEqual(["/"]);
+  });
+  it.each(["/%69ndex", "/%69ndex.rsc", "/i%6edex", "/inde%78.rsc"])(
+    "refuses %s before admission",
+    async (raw) => {
+      const response = await donorModule.proxy(rawPathRequest(SITE_A, raw));
+      expect(response.status).toBe(404);
+      expect(state.calls).toEqual([]);
+    },
+  );
 });
 
 describe("the one host function", () => {

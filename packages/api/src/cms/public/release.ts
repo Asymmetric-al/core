@@ -6,7 +6,10 @@ import type { SiteFunctions } from "@asym/database/types";
 
 type ReleaseRead = SiteFunctions["read_public_release"];
 
+export type PublicReleaseFamily = "standard" | "missionary" | "project";
+
 export interface PublicReleasePage {
+  family: PublicReleaseFamily;
   title: string;
   summary: string | null;
   description: string | null;
@@ -31,6 +34,10 @@ function releasePage(body: unknown): PublicReleasePage {
   }
   const summary = optionalText(page.summary);
   return {
+    family:
+      page.family === "missionary" || page.family === "project"
+        ? page.family
+        : "standard",
     title,
     summary,
     description: optionalText(page.seoDescription) ?? summary,
