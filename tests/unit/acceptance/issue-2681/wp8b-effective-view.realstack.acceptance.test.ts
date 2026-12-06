@@ -4182,10 +4182,15 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         expect(readers).toHaveLength(6);
+        const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
         for (const [, qualifiedName, successorBody] of readers) {
+          const signature = signatures.find((sig) =>
+            sig.startsWith(`${qualifiedName}(`),
+          );
+          expect(signature).toBeDefined();
           const catalog = await db.query(
-            "SELECT prosrc FROM pg_proc WHERE oid=$1::regproc",
-            [qualifiedName],
+            "SELECT prosrc FROM pg_proc WHERE oid=$1::regprocedure",
+            [signature],
           );
           expect(catalog.rows[0]?.prosrc).toBe(successorBody);
           const original = upBody()
