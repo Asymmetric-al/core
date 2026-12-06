@@ -3890,95 +3890,110 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("3b item 18: an explicit page-path list reaches request and fulfil, so a listed page that names a restricted worker's live page only in that list is refused at either step", async () => {
-      const site18 = randomUUID();
-      await db.query(
-        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, '3b item 18 Site', false, 'active')",
-        [site18, id.TA],
-      );
-      const cedarSlug = `cedar-18-${site18.slice(0, 8)}`;
-      const cedarDoc = randomUUID();
-      const cedarVer = randomUUID();
-      const cedarReq = await runAs(
-        dev,
-        requestPublishSql({
-          tenant: id.TA,
-          site: site18,
-          pageDoc: cedarDoc,
-          pageVersion: cedarVer,
-          pageSlug: cedarSlug,
-          subjectKind: "missionary",
-          missionary: workerRestricted,
-          reach: "link_only",
-        }),
-      );
-      expect(cedarReq.ok, cedarReq.message).toBe(true);
-      const cedarFul = await runService(
-        fulfilPublishSql({
-          intentId: (cedarReq.row!.res as { intent_id: string }).intent_id,
-          pageDoc: cedarDoc,
-          pageVersion: cedarVer,
-          pageSlug: cedarSlug,
-          pageBody: { title: "Cedar Hope", blocks: [] },
-          digest: sha256(`3b-18-${cedarDoc}`),
-        }),
-      );
-      expect(cedarFul.ok, cedarFul.message).toBe(true);
+    it.each(["explicit path", "literal index link"] as const)(
+      "request and fulfil refuse a listed link to a restricted live Page via %s",
+      async (source) => {
+        const site18 = randomUUID();
+        await db.query(
+          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, '3b item 18 Site', false, 'active')",
+          [site18, id.TA],
+        );
+        const cedarSlug =
+          source === "literal index link"
+            ? "home"
+            : `cedar-18-${site18.slice(0, 8)}`;
+        const references =
+          source === "literal index link"
+            ? {
+                pageBody: {
+                  title: "Updates",
+                  blocks: [{ buttonHref: "/index" }],
+                },
+              }
+            : { pageRefPaths: [`/${cedarSlug}`] };
+        const cedarDoc = randomUUID();
+        const cedarVer = randomUUID();
+        const cedarReq = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: site18,
+            pageDoc: cedarDoc,
+            pageVersion: cedarVer,
+            pageSlug: cedarSlug,
+            subjectKind: "missionary",
+            missionary: workerRestricted,
+            reach: "link_only",
+          }),
+        );
+        expect(cedarReq.ok, cedarReq.message).toBe(true);
+        const cedarFul = await runService(
+          fulfilPublishSql({
+            intentId: (cedarReq.row!.res as { intent_id: string }).intent_id,
+            pageDoc: cedarDoc,
+            pageVersion: cedarVer,
+            pageSlug: cedarSlug,
+            pageBody: { title: "Cedar Hope", blocks: [] },
+            digest: sha256(`3b-18-${cedarDoc}`),
+          }),
+        );
+        expect(cedarFul.ok, cedarFul.message).toBe(true);
 
-      const refused = await runAs(
-        dev,
-        requestPublishSql({
-          tenant: id.TA,
-          site: site18,
-          pageDoc: randomUUID(),
-          pageVersion: randomUUID(),
-          pageSlug: `list-18-${site18.slice(0, 8)}`,
-          subjectKind: "standard",
-          reach: "listed",
-          pageRefPaths: [`/${cedarSlug}`],
-        }),
-      );
-      expect(refused.ok, "the explicit list must reach request").toBe(false);
-      expect(refused.message).toMatch(/cannot be published as listed/);
+        const refused = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: site18,
+            pageDoc: randomUUID(),
+            pageVersion: randomUUID(),
+            pageSlug: `list-18-${site18.slice(0, 8)}`,
+            subjectKind: "standard",
+            reach: "listed",
+            ...references,
+          }),
+        );
+        expect(refused.ok, "the reference must reach request").toBe(false);
+        expect(refused.message).toMatch(/cannot be published as listed/);
 
-      const laterDoc = randomUUID();
-      const laterVer = randomUUID();
-      const laterSlug = `later-18-${site18.slice(0, 8)}`;
-      const laterReq = await runAs(
-        dev,
-        requestPublishSql({
-          tenant: id.TA,
-          site: site18,
-          pageDoc: laterDoc,
-          pageVersion: laterVer,
-          pageSlug: laterSlug,
-          subjectKind: "standard",
-          reach: "listed",
-        }),
-      );
-      expect(laterReq.ok, laterReq.message).toBe(true);
-      const laterFul = await runService(
-        fulfilPublishSql({
-          intentId: (laterReq.row!.res as { intent_id: string }).intent_id,
-          pageDoc: laterDoc,
-          pageVersion: laterVer,
-          pageSlug: laterSlug,
-          pageBody: { title: "Updates", blocks: [] },
-          pageRefPaths: [`/${cedarSlug}`],
-          digest: sha256(`3b-18-${laterDoc}`),
-        }),
-      );
-      expect(laterFul.ok, "the explicit list must reach fulfil").toBe(false);
-      expect(laterFul.message).toMatch(/cannot be published as listed/);
-      expect(
-        (
-          await rows<{ doc_id: string }>(
-            "select doc_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and status = 'live'",
-            [id.TA, site18],
-          )
-        ).map((r) => r.doc_id),
-      ).toEqual([cedarDoc]);
-    });
+        const laterDoc = randomUUID();
+        const laterVer = randomUUID();
+        const laterSlug = `later-18-${site18.slice(0, 8)}`;
+        const laterReq = await runAs(
+          dev,
+          requestPublishSql({
+            tenant: id.TA,
+            site: site18,
+            pageDoc: laterDoc,
+            pageVersion: laterVer,
+            pageSlug: laterSlug,
+            subjectKind: "standard",
+            reach: "listed",
+          }),
+        );
+        expect(laterReq.ok, laterReq.message).toBe(true);
+        const laterFul = await runService(
+          fulfilPublishSql({
+            intentId: (laterReq.row!.res as { intent_id: string }).intent_id,
+            pageDoc: laterDoc,
+            pageVersion: laterVer,
+            pageSlug: laterSlug,
+            pageBody: { title: "Updates", blocks: [] },
+            ...references,
+            digest: sha256(`3b-18-${laterDoc}`),
+          }),
+        );
+        expect(laterFul.ok, "the reference must reach fulfil").toBe(false);
+        expect(laterFul.message).toMatch(/cannot be published as listed/);
+        expect(
+          (
+            await rows<{ doc_id: string }>(
+              "select doc_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and status = 'live'",
+              [id.TA, site18],
+            )
+          ).map((r) => r.doc_id),
+        ).toEqual([cedarDoc]);
+      },
+    );
 
     it("N1: a one-word name from any source is never matched alone at publish or on restriction", async () => {
       const siteN1 = randomUUID();
