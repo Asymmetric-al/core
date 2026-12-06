@@ -6,8 +6,9 @@ disabled and paused, and Eve's global release switch remains authoritative.
 
 ## Configuration
 
-1. Apply the Supabase migration and verify the `notification_record` retention
-   category, service-only RLS, and claim/complete functions.
+1. Apply the Supabase migrations and verify the `notification_record`
+   retention category, service-only RLS, and the guarded notification
+   commands (`20261218020150`).
 2. Configure tenant Resend settings through the existing server-side email
    connection flow. Never put a Resend key in browser configuration.
 3. Add `EVE_DISCORD_WEBHOOK_URL` only to the Eve runtime environment. Use an
@@ -24,7 +25,47 @@ disabled and paused, and Eve's global release switch remains authoritative.
 - Inspect delivery state and #419 audit events in Mission Control. Stored
   provider outcomes are classifications only; no response body is retained.
 - Retryable failures use exponential backoff and stop after three attempts or
-  envelope expiry. A one-minute static Eve schedule claims due rows atomically.
+  envelope expiry. A one-minute static Eve schedule lists the due records of
+  every organization and claims each one once, through the record itself.
+- `EVE_GITHUB_TENANT_ID` only turns the sweep on. Each record is served under
+  its own organization: that organization's channel settings, session and
+  audit identity. An organization gets a delivery only from a record of its
+  own, with its own channel enabled and not paused.
+- `EVE_DISCORD_WEBHOOK_URL` is the Discord channel of the organization that
+  `EVE_GITHUB_TENANT_ID` names, and of no other. Another organization's
+  Discord record is never posted: it ends as a terminal failure with the
+  reason `discord_channel_of_another_organization`, which names no content,
+  is audited in that organization, and is not listed again. Email is served
+  for every organization with its own sender and recipients.
+- Organizations take turns. The due list and the expired list take every
+  organization's oldest record first, then each one's second, and so on, so
+  one organization's backlog cannot hold up another's records. The hourly
+  budget of 120 deliveries (`operator-notifications`) is one for the whole
+  platform, and it is now shared in that same turn.
+- Every time in the lane is the database's. Listing, claiming, the delivery
+  deadline and the next attempt are all decided on the database's clock. A
+  claim answers the seconds left to the record's delivery deadline; the
+  worker measures the rest on its own monotonic clock and does not send a
+  record whose time is used up. A retry or a deferral is a delay of whole
+  seconds, from one second to one day, that the database adds to its own
+  clock. A worker whose wall clock is wrong sends the same records at the
+  same times.
+- The retention run removes expired records one per call within a time
+  budget, reports how many it listed, expired and left, and writes one
+  `records.expired` lifecycle row per record in the record's organization.
+  An expiry takes the lock a category hold takes, waiting at most two
+  seconds, so a hold and an expiry cannot cross. It never waits on a record
+  another transaction holds: that record is answered busy, left as it was,
+  and listed again by the next run.
+
+## Before the release
+
+The release turns the sweep from one organization to all of them. Before it,
+check which organizations already have a channel enabled and not paused
+(`eve_notification_channel_configs` with `enabled` true and `paused` false).
+Each of them starts to receive deliveries from its own due records, and only
+the organization that `EVE_GITHUB_TENANT_ID` names can use Discord. Pause any
+channel that should stay quiet until its organization is ready.
 
 ## Rollback
 

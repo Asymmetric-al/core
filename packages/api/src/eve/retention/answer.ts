@@ -66,14 +66,30 @@ export type EveRetentionClearAnswer = z.infer<
   typeof eveRetentionClearAnswerSchema
 >;
 
+const expiryRun = z.object({
+  claimedArtifacts: z.number(),
+  expiredArtifacts: z.number(),
+});
+
 export const eveRetentionExpiryAnswerSchema = z.object({
-  result: z.object({
-    claimedArtifacts: z.number(),
-    expiredArtifacts: z.number(),
-  }),
+  result: expiryRun,
   requestId: z.string(),
 });
 
 export type EveRetentionExpiryAnswer = z.infer<
   typeof eveRetentionExpiryAnswerSchema
+>;
+
+export const EVE_RETENTION_RUN_STEPS = ["notification_records"] as const;
+
+export const eveRetentionIncompleteRunAnswerSchema = z.object({
+  error: z.string(),
+  result: expiryRun.extend({
+    failedSteps: z.array(z.enum(EVE_RETENTION_RUN_STEPS)).min(1),
+  }),
+  requestId: z.string(),
+});
+
+export type EveRetentionIncompleteRunAnswer = z.infer<
+  typeof eveRetentionIncompleteRunAnswerSchema
 >;

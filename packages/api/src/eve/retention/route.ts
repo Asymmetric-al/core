@@ -4,6 +4,7 @@ import {
   type EveRetentionAnswer,
   type EveRetentionClearAnswer,
   type EveRetentionExpiryAnswer,
+  type EveRetentionIncompleteRunAnswer,
 } from "./answer";
 import {
   clearEveRetentionHold,
@@ -16,6 +17,18 @@ import { mutateEveRetentionSchema } from "./schema";
 import { loadEveRetentionAdminView } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
+
+const RUN_INCOMPLETE = {
+  notification_records: "notification records",
+} as const;
+
+function incompleteRunMessage(
+  steps: ReadonlyArray<keyof typeof RUN_INCOMPLETE>,
+) {
+  return `The retention run did not finish every step: ${steps
+    .map((step) => RUN_INCOMPLETE[step])
+    .join(", ")}.`;
+}
 
 export const GET = withPlatformOperation(
   async ({ auth, requestId, supabaseAdmin }) => {
@@ -72,16 +85,27 @@ export const POST = withPlatformOperation(
             result: { cleared: true },
             requestId,
           } satisfies EveRetentionClearAnswer);
-        case "run_expiry":
+        case "run_expiry": {
+          const run = await runEveRetentionExpiry({
+            auth,
+            platformOperator: await isPlatformOperator(),
+            supabaseAdmin,
+            ...mutation,
+          });
+          if (run.failedSteps.length > 0)
+            return NextResponse.json(
+              {
+                error: incompleteRunMessage(run.failedSteps),
+                result: run,
+                requestId,
+              } satisfies EveRetentionIncompleteRunAnswer,
+              { status: 500 },
+            );
           return NextResponse.json({
-            result: await runEveRetentionExpiry({
-              auth,
-              platformOperator: await isPlatformOperator(),
-              supabaseAdmin,
-              ...mutation,
-            }),
+            result: run,
             requestId,
           } satisfies EveRetentionExpiryAnswer);
+        }
       }
       return NextResponse.json({ result, requestId });
     } catch (error) {
