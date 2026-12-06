@@ -301,6 +301,7 @@ DECLARE
   v_gift_status TEXT;
   v_receipt_status TEXT;
   v_snapshot_adjustment UUID;
+  v_donor uuid;
   v_corrected_payment TEXT;
 BEGIN
   IF (p_consent IS NOT NULL AND (
@@ -339,11 +340,14 @@ BEGIN
   END IF;
 
   IF v_row.purpose IN ('receipt','updated_receipt') AND v_row.staged_gift_id IS NOT NULL THEN
-    SELECT g.donation_id, g.status, g.receipt_status INTO v_donation, v_gift_status, v_receipt_status
+    SELECT g.donation_id, g.status, g.receipt_status, g.donor_id INTO v_donation, v_gift_status, v_receipt_status, v_donor
       FROM public.staged_gifts AS g
      WHERE g.tenant_id = p_tenant_id
        AND g.id = v_row.staged_gift_id
        FOR NO KEY UPDATE;
+    IF NOT FOUND OR v_row.recipient_kind IS DISTINCT FROM 'donor' OR v_donor IS DISTINCT FROM v_row.recipient_id THEN
+      v_withhold := 'receipt_recipient_changed';
+    END IF;
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
@@ -681,6 +685,11 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF v_purpose IN ('receipt','updated_receipt') AND (v_recipient_kind <> 'donor' OR NOT EXISTS (
+    SELECT 1 FROM public.staged_gifts g WHERE g.tenant_id=p_tenant_id AND g.id=v_gift AND g.donor_id=v_recipient_id
+  )) THEN
+    RAISE EXCEPTION 'mail_recipient_not_found' USING ERRCODE='42501';
+  END IF;
   IF v_source_kind = 'staged_gift' AND v_source_id IS DISTINCT FROM v_gift THEN
     RAISE EXCEPTION 'mail_request_invalid'
       USING ERRCODE = '22023';
@@ -688,7 +697,8 @@ BEGIN
 
   IF v_source_kind = 'receipt_snapshot' AND NOT EXISTS (
     SELECT 1 FROM public.contribution_receipt_snapshots AS s
-     WHERE s.tenant_id = p_tenant_id AND s.id = v_source_id
+     JOIN public.staged_gifts g ON g.tenant_id=s.tenant_id AND g.donation_id=s.donation_id
+     WHERE s.tenant_id = p_tenant_id AND s.id = v_source_id AND g.id=v_gift AND s.kind='email'
   ) THEN
     RAISE EXCEPTION 'mail_source_not_found'
       USING ERRCODE = '42501';
