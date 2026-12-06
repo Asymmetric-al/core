@@ -163,6 +163,57 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     await view.findByText("Couldn't check the receipt file.");
   });
 
+  it("(bot 6) after a failed read it offers Retry, which asks again", async () => {
+    const replies = [
+      new Response(JSON.stringify({ error: "Internal error" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      }),
+      new Response(
+        JSON.stringify({
+          state: "ready",
+          receiptNumber: 1042,
+          factsVersion: 1,
+          byteSize: 2048,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    ];
+    const fetchMock = vi.fn(async () => replies.shift()!);
+    const view = renderField(fetchMock);
+    await view.findByText("Couldn't check the receipt file.");
+
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+
+    await view.findByRole("button", { name: "Download PDF" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [
+      "a ready answer without its size",
+      { state: "ready", receiptNumber: 1042, factsVersion: 1 },
+    ],
+    [
+      "a pending answer with a reason the route never gives",
+      {
+        state: "pending",
+        reason: "being_made",
+        receiptNumber: 1042,
+        factsVersion: 1,
+      },
+    ],
+    ["an answer with no state", { receiptNumber: 1042 }],
+  ])(
+    "(bot 7) %s is read with the route's schema and shows the error state",
+    async (_label, body) => {
+      const view = renderField(answer(200, body));
+      await view.findByText("Couldn't check the receipt file.");
+      expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+      expect(view.queryByText(/In the queue/)).toBeNull();
+    },
+  );
+
   it("is added to the gift detail sheet after Receipt, moving nothing, only when the server says the viewer may download receipt files, and does not poll", () => {
     const sheet = readRepoFile(
       "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx",
