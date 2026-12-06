@@ -543,10 +543,14 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       await enterAs(db, "tenant_guard", A.tenant);
       const c = (
         await db.query(
-          "insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object) values($1,'amount_mismatch','reconciliation',$2,$3,$4,false,$5,jsonb_build_object('id',$5::text)) returning id",
+          "insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object) values($1,'amount_mismatch','reconciliation',$2,$3,$4,false,$5,jsonb_build_object('id',$5::text,'status','succeeded','amount_received',7800,'currency','usd')) returning id",
           [A.tenant, op.gift.donationId, A.entity, A.account, pi],
         )
       ).rows[0];
+      const comparisons = await db.query(
+        "insert into public.payment_event_cases(tenant_id,kind,provenance,provider_account_ref,livemode,payment_object_id,provider_object) select $1,'unmatched_payment','reconciliation',$2,false,id,jsonb_build_object('id',id,'status','succeeded','amount_received',7800,'currency','usd') from unnest($3::text[]) id returning id,payment_object_id",
+        [A.tenant, A.account, [pi, paymentIntent()]],
+      );
       await role(db, null);
       const args = {
         proof: paid.id,
@@ -563,6 +567,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe("55000");
       const saved = await resolve(db, f, op.id, "adopt", args);
       expect(saved.ok, saved.message).toBe(true);
+      for (const item of comparisons.rows) {
+        expect(
+          (
+            await db.query(
+              "select resolution from public.payment_event_cases where id=$1",
+              [item.id],
+            )
+          ).rows[0].resolution,
+        ).toBe(item.payment_object_id === pi ? "adopted" : null);
+      }
       expect(
         (
           await db.query(
