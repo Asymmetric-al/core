@@ -6,9 +6,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  TENANT_RLS_CATALOG_SQL,
   buildPostedImmutabilityProbe,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 import {
@@ -490,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
     it("A2 Part 1 (realstack): narrowed UPDATE OF amount trigger, WHEN trigger, and renamed posted table are caught by catalog check and every-column owner probe", () =>
       inTx(db, async () => {
         const readSnapshot = async () => {
-          const r = await db.query(TENANT_RLS_CATALOG_SQL);
+          const r = await queryTenantRlsCatalog(db);
           const raw = Object.values(r.rows[0]!)[0];
           return typeof raw === "string"
             ? JSON.parse(raw)

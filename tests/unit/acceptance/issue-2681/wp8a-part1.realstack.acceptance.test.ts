@@ -9,10 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
   TENANT_POLICY_EXCEPTIONS_PATH,
-  TENANT_RLS_CATALOG_SQL,
   SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
@@ -1788,8 +1788,7 @@ describe.skipIf(!ADMIN_URL)(
           `DECLARE v_tenant uuid; BEGIN ${stored} PERFORM public.acc2681_rebuild(p_event_id); RETURN tenant_guard.apply_account_event(v_tenant, p_event_id, 1, NULL); END`,
         );
         const snap = JSON.parse(
-          (await db.query({ text: TENANT_RLS_CATALOG_SQL, rowMode: "array" }))
-            .rows[0][0],
+          (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
         );
         const evaluated = evaluateTenantRlsCatalog(
           snap,

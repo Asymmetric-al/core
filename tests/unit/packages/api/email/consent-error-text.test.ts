@@ -19,7 +19,9 @@ function failingAt(failing: Read) {
         ? { data: null, error: echo }
         : {
             data:
-              name === "normalize_email" ? String(args.raw).toLowerCase() : [],
+              name === "normalize_email" || name === "mail_suppression_key"
+                ? String(args.raw).toLowerCase()
+                : [],
             error: null,
           },
     from(table: string) {

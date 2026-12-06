@@ -25,11 +25,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
   ANON_DEFINER_ALLOWLIST_PATH,
-  TENANT_RLS_CATALOG_SQL,
   TENANT_POLICY_EXCEPTIONS_PATH,
   SESSION_CLAIM_REVIEW_PATH,
   TENANT_RLS_EXCEPTIONS_PATH,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
   stripComments,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
@@ -343,7 +343,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     await db.query("begin");
     try {
       if (sql) await db.query(sql);
-      const r = await db.query(TENANT_RLS_CATALOG_SQL);
+      const r = await queryTenantRlsCatalog(db);
       const snapshot = JSON.parse(
         Object.values(r.rows[0] as object)[0] as string,
       );
@@ -435,7 +435,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       );
       const after = await ownCounts();
       expect(after.wrappers).toBe(before.wrappers + 1);
-      const r = await db.query(TENANT_RLS_CATALOG_SQL);
+      const r = await queryTenantRlsCatalog(db);
       const gate = evaluateTenantRlsCatalog(
         JSON.parse(Object.values(r.rows[0] as object)[0] as string),
         json(TENANT_RLS_EXCEPTIONS_PATH),
