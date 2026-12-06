@@ -10,14 +10,31 @@ names it too. (AL-2671 N6 part 3, row 3b.)
 
 ## The headers
 
-| Header                                | Value                                                            |
-| ------------------------------------- | ---------------------------------------------------------------- |
-| `Content-Security-Policy-Report-Only` | The app's policy below; reports only, blocks nothing             |
-| `X-Content-Type-Options`              | `nosniff`                                                        |
-| `Referrer-Policy`                     | `strict-origin-when-cross-origin`                                |
-| `Permissions-Policy`                  | `camera=(), microphone=(), geolocation=()`                       |
-| `X-Frame-Options`                     | `DENY` (and `frame-ancestors 'none'` in the policy)              |
-| `X-DNS-Prefetch-Control`              | `off`; no layout preconnects or prefetches DNS to another origin |
+| Header                                | Value                                                                              |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `Content-Security-Policy-Report-Only` | The app's policy below; reports only, blocks nothing                               |
+| `X-Content-Type-Options`              | `nosniff`                                                                          |
+| `Referrer-Policy`                     | `strict-origin-when-cross-origin`                                                  |
+| `Permissions-Policy`                  | `camera=(), microphone=(), geolocation=(), interest-cohort=(), browsing-topics=()` |
+| `X-Frame-Options`                     | `DENY` (and `frame-ancestors 'none'` in the policy)                                |
+| `X-DNS-Prefetch-Control`              | `off`; no layout preconnects or prefetches DNS to another origin                   |
+
+`interest-cohort=()` and `browsing-topics=()` keep the donor app's earlier
+opt-out from interest cohorts, under its old and its current name, now on all
+three apps. A page that uses a browser permission keeps it for its own origin
+on that page only (`PAGE_PERMISSIONS` in `scripts/security/headers.mjs`): the
+Mission Control Locations map (`/mobilize/locations`, at every address it
+has) sends `geolocation=(self)`, so "Find my location" works there, and every
+other page denies it. A search of the three apps and the shared packages for
+location, camera and microphone found no other use (`navigator.geolocation`
+in `packages/ui/components/primitives/map.tsx`, rendered only by that page).
+
+The donor app no longer sends `X-XSS-Protection: 1; mode=block`: the header
+is deprecated, no current browser honours its block mode, and the content
+policy is what stands against injected script.
+
+A configured Storage or Sentry address whose host holds a wildcard is
+refused when the config is built, before any policy is written.
 
 Rules an app adds after the list win on their paths, because Next.js keeps the
 last value a path is given: the protected links (`/invite`, `/auth/link`) keep
@@ -46,7 +63,8 @@ The base policy of every app:
 - `report-uri` to the app's own report route, and no `report-to`: with
   `report-to` named, Chromium leaves `report-uri` for the Reporting API,
   whose upload did not arrive within 80 seconds in a local headless run; with
-  `report-uri` alone every browser sends each report at once.
+  `report-uri` alone, in one local headless Chromium run, each report arrived
+  at once. Other browsers were not measured.
 
 No page may make the browser evaluate a string. Zod 4 probes
 `new Function("")` when it builds an object schema, and a policy reports the
@@ -94,14 +112,33 @@ violation costs a report, not a broken page.
 `bun run test:e2e:content-policy:production` builds each app against the
 Supabase stub and runs `tests/e2e/content-policy.spec.ts` under the fixture
 in `tests/e2e/helpers/content-policy.ts`, which fails a test on any violation
-a page, a frame or a report shows: the locations map (style, tiles and
-worker), the PDF editor's script and frame, the email preview, a captured
-error, a Storage image in all three apps and a signed upload in Mission
-Control and the missionary app. Three cases cause a violation on purpose (a
-direct database read, and an upload from the donor app) and pass only when
-the page saw it and its report reached the route and got `204`. The giving
-spec runs under the same fixture, so both levels of the giving proof fail on
-a violation. `docs/ai/rules/testing.md` has the commands.
+a page, a frame or a report shows, and prints an address in a failure without
+its query or fragment: the locations map (style, tiles and worker) and its
+"Find my location", with the location denied on another page; the PDF
+editor's script and frame; the email preview; a captured error; the person's
+avatar from Storage in the missionary app's account menu; a Storage image in
+Mission Control, and in the donor app on sign-in, where the donor app's own
+host sends a signed-out visitor to its home page and to checkout (the case
+checks that it landed there); and a signed upload in Mission Control and the
+missionary app. Four cases cause a violation on purpose (a direct database
+read in Mission Control and the missionary app, and an upload from the donor
+app's sign-in page and from its protected-link doorway, which sends no
+referrer) and pass only when the page saw that violation, of that directive
+and that blocked origin, its report reached the route and got `204` on the
+origin evidence the browser sent, and no other violation happened. Each app also sends the route every refusal a report can meet over
+HTTP. The giving spec runs under the same fixture, so both levels of the
+giving proof fail on a violation. `docs/ai/rules/testing.md` has the
+commands.
+
+Not driven yet: the image and upload components that need the media upload
+API, which the Supabase stub does not serve (the update uploader and the Web
+Studio uploader; the Mission Control and donor image cases still load a
+detached image and the uploads are a direct signed `PUT`), for part 3f, which
+changes Storage; the donor public website on an organization's name and
+checkout itself, which this proof's stub cannot serve (checkout's own hosts
+run under the same fixture in the giving spec), for 3h, before the policy
+blocks; the native PDF builder, which waits on the owner (3g); and the
+test-mode Level 2 giving run, which needs keys a builder does not read.
 
 ## The report route
 
@@ -123,30 +160,54 @@ Each app answers `POST /api/csp-report` (`createPolicyReportHandler`,
   characters whatever a report holds. It never writes the page's address, a
   path, a query, the policy, a script sample or a person's data.
 
-The proxies (`packages/auth`) admit a report with no sign-in:
+The proxies (`packages/auth`) admit a report with no sign-in, only at the
+exact path the request names (`isPolicyReportAddress`), never after decoding
+it or dropping a trailing slash, and only through `admitPolicyReport`
+(`packages/auth/mutation-admission.ts`):
 
-- `createAuthMiddleware` passes `/api/csp-report` on before any session or
-  bearer read, with the session cookies and any bearer dropped.
-- `admitApiMutation` still requires the page's own origin (403 otherwise) and
-  takes the two report media types on that exact path only.
-- An organization's name admits the path anonymously, after the one name
-  lookup every request there makes. With routing on, the dashboards take it
-  behind a valid front stamp, and the operations address takes its operator
-  pages' own reports.
+- `POST` only; another method gets `405` with `Allow: POST`.
+- Positive evidence of the page's own origin, or `403`: its own `Origin`;
+  `Origin: null`, which a `POST` from a page that sends no referrer carries
+  (checkout, the protected links), with `Sec-Fetch-Site: same-origin`; no
+  `Origin` with `Sec-Fetch-Site: same-origin`; or its own `Referer`. The
+  exception `trustedMutationSource` makes for machine clients (a bearer and no
+  cookie) does not apply: the route authenticates nothing.
+- One of the two report media types, or `415`.
 
-Chromium sends a report-uri report with `Origin`, `Sec-Fetch-Site:
-same-origin`, a `Referer` and the page's cookies (seen on headless Chromium
-156), so it passes the same origin check as any other write.
+Every refusal has no body and `no-store`, as do the handler's `413` and its
+`400` for a body it cannot read. `createAuthMiddleware` and
+`anonymousPassThrough` pass an admitted report on before any session or
+bearer read, with the session cookies and any bearer dropped. An
+organization's name admits the path anonymously, after the one name lookup
+every request there makes. With routing on, the dashboards take it behind a
+valid front stamp, and the operations address takes its operator pages' own
+reports.
+
+What a browser sends, as measured: in the production proof (headless
+Chromium), every report carried the page's own `Origin`, the one from the
+protected-link doorway too, which sends no referrer and so sent no
+`Referer`; reports from the other pages also carried their own `Referer`, and
+an earlier probe (headless Chromium 156) saw `Sec-Fetch-Site: same-origin`
+and the page's cookies on them. `Origin: null` with `Sec-Fetch-Site:
+same-origin` is what the Fetch standard gives a `POST` from a no-referrer
+page; Chromium did not send it, other browsers were not measured, and the
+check admits it so that such a report is not lost.
 
 ### What a flood of reports costs
 
 Each admitted report costs one proxy run, one function run that reads at most
-64 KiB, and one log line of at most about 700 characters; on an
-organization's name, also the one name lookup any page request there costs.
-It costs no session read and no write. What bounds it:
+64 KiB, and one log line of at most about 700 characters. The 64 KiB cap is
+the handler's: before it, Next.js buffers the body for the proxy up to its
+proxy limit (`proxyClientMaxBodySize`, 10 MB by default). That setting is
+for the whole app, not one path, so it stays at its default. With routing
+on, a report under `/admin` or `/missionary` crosses two proxies, the
+front's and the dashboard's; on an organization's name it also costs the one
+name lookup any request there costs. It costs no session read and no write.
+What bounds it:
 
-- A report from another origin, or with no origin to tell, is refused in the
-  proxy, before the function runs.
+- A report from another origin, with no positive evidence of its own, by
+  another method or of another media type is refused in the proxy, before
+  the function runs.
 - The body size and the line length are fixed, and a hostile report cannot
   grow either.
 - A report-uri report is one request per violation, so a page that violates
