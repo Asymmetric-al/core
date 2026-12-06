@@ -1,0 +1,570 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
+import { createOrReuseDispatchRequest } from "../../../../packages/api/src/workflows/ledger";
+import { POST } from "../../../../packages/api/src/email/webhooks/resend";
+import type { WorkflowDispatchInput } from "../../../../packages/api/src/workflows/dispatch";
+
+const wire = vi.hoisted(() => ({
+  client: undefined as unknown,
+  dispatch: vi.fn(),
+  verify: vi.fn(),
+}));
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({ client: wire.client, error: null }),
+}));
+vi.mock("@asym/email", async (original) => ({
+  ...(await original<typeof import("@asym/email")>()),
+  verifyResendWebhookSignature: wire.verify,
+}));
+vi.mock("@asym/env", async (original) => {
+  const actual = await original<typeof import("@asym/env")>();
+  return {
+    ...actual,
+    serverEnv: new Proxy(actual.serverEnv, {
+      get: (target, k) =>
+        k === "RESEND_WEBHOOK_SECRET" || k === "RESEND_API_KEY"
+          ? "local-fixture"
+          : Reflect.get(target, k),
+    }),
+  };
+});
+vi.mock(
+  "../../../../packages/api/src/workflows/dispatch",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../packages/api/src/workflows/dispatch")
+    >()),
+    dispatchWorkflowEvent: wire.dispatch,
+  }),
+);
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies its local database",
+  () => expect(ADMIN_URL).toBeTruthy(),
+);
+describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
+  let replay: Awaited<ReturnType<typeof openMailReplay>>,
+    db: pg.Client,
+    client: ReturnType<typeof serviceClient>;
+  const owners = [randomUUID(), randomUUID()];
+  beforeAll(async () => {
+    replay = await openMailReplay(ADMIN_URL);
+    db = new pg.Client({ connectionString: replay.url });
+    await db.connect();
+    client = serviceClient(replay.url);
+    wire.client = client;
+    for (const tenant of owners) {
+      const domain = tenant + ".example";
+      await db.query(
+        "INSERT INTO public.tenants(id,name,slug) VALUES($1,'Mail',$1::uuid::text)",
+        [tenant],
+      );
+      await db.query(
+        "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
+        [tenant, "team@" + domain, domain],
+      );
+    }
+  }, 240_000);
+  beforeEach(async () => {
+    await db.query(
+      "TRUNCATE public.email_inbound_messages, public.workflow_dispatch_requests, public.workflow_work_claims, private.mail_event_holds CASCADE",
+    );
+    wire.dispatch.mockReset().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+    wire.verify.mockReset();
+  });
+  afterAll(async () => {
+    try {
+      await db?.end();
+    } finally {
+      await replay?.close();
+    }
+  });
+  const store = async (owner: string, email: string = randomUUID()) => {
+    const event = randomUUID(),
+      recipient = "reply@" + owner + ".example";
+    const result = await client.rpc("mail_inbound_store", {
+      p_message: {
+        event_id: event,
+        resend_email_id: email,
+        to_recipients: [recipient],
+      },
+    });
+    expect(result.error).toBeNull();
+    return {
+      id: result.data.id as string,
+      email,
+      event,
+      recipient,
+      tenant: owner,
+      stored: result.data.stored,
+    };
+  };
+  const webhook = (mail: Awaited<ReturnType<typeof store>>) => {
+    wire.verify.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.received",
+        created_at: new Date().toISOString(),
+        data: { email_id: mail.email, to: [mail.recipient] },
+      },
+    });
+    return POST(
+      new Request("http://localhost/api/email/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "svix-id": mail.event,
+          "svix-timestamp": "123",
+          "svix-signature": "fixture",
+        },
+        body: "{}",
+      }) as never,
+    );
+  };
+  const scan = () => runDispatchRecoveryScan({ client: client as never });
+  const sent = () =>
+    wire.dispatch.mock.calls.map(([call]: [WorkflowDispatchInput]) => [
+      call.envelope.tenantId,
+      call.envelope.subject.id,
+    ]);
+  const ledger = async () =>
+    (
+      await db.query(
+        "SELECT tenant_id, subject_id, idempotency_key, status, dispatch_attempts FROM public.workflow_dispatch_requests ORDER BY subject_id",
+      )
+    ).rows;
+  it("a scan that acquired its claim after another handoff completed rechecks the ledger", async () => {
+    const mail = await store(owners[0]!);
+    await createOrReuseDispatchRequest(client as never, {
+      tenantId: mail.tenant,
+      productArea: "email",
+      workflowName: "email/inbound-email.process.requested",
+      subject: { type: "email_inbound_message", id: mail.id },
+      idempotencyKey: "inbound-email/" + mail.email,
+    });
+    const waiting = Promise.withResolvers<void>(),
+      resume = Promise.withResolvers<void>();
+    const staleClient = {
+      ...client,
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "acquire_workflow_work_claim") {
+          waiting.resolve();
+          await resume.promise;
+        }
+        return client.rpc(name, args);
+      },
+    };
+    const stale = runDispatchRecoveryScan({ client: staleClient as never });
+    try {
+      await Promise.race([
+        waiting.promise,
+        stale.then(() => {
+          throw new Error("scan did not claim its due row");
+        }),
+      ]);
+      await scan();
+    } finally {
+      resume.resolve();
+      await stale;
+    }
+    expect(sent()).toEqual([[mail.tenant, mail.id]]);
+    expect(await ledger()).toEqual([
+      expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
+    ]);
+  });
+  it("dispatches once when two scans both discover the same unlinked message", async () => {
+    const mail = await store(owners[0]!);
+    const finish = Promise.withResolvers<void>();
+    wire.dispatch.mockImplementationOnce(async () => {
+      await finish.promise;
+      return { dispatched: true, eventIds: ["accepted"], error: null };
+    });
+
+    await db.query("BEGIN");
+    await db.query(
+      "LOCK TABLE public.workflow_dispatch_requests IN SHARE MODE",
+    );
+    const scans = [scan(), scan()];
+    const settled = Promise.allSettled(scans);
+    try {
+      try {
+        await vi.waitFor(
+          async () => {
+            const waiting = await db.query(
+              `SELECT count(*)::int AS writers FROM pg_locks
+             WHERE relation = 'public.workflow_dispatch_requests'::regclass
+               AND mode = 'RowExclusiveLock' AND NOT granted
+               AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`,
+            );
+            expect(waiting.rows).toEqual([{ writers: 2 }]);
+          },
+          { timeout: 10000 },
+        );
+      } finally {
+        await db.query("ROLLBACK");
+      }
+      expect(await Promise.race(scans)).toMatchObject({
+        scanned: 1,
+        skippedClaimed: 1,
+        dispatched: 0,
+        failed: 0,
+      });
+    } finally {
+      finish.resolve();
+      await settled;
+    }
+    expect(await Promise.all(scans)).toContainEqual(
+      expect.objectContaining({ scanned: 1, dispatched: 1, failed: 0 }),
+    );
+    expect(sent()).toEqual([[mail.tenant, mail.id]]);
+    expect(await ledger()).toEqual([
+      expect.objectContaining({
+        subject_id: mail.id,
+        status: "dispatched",
+        dispatch_attempts: 1,
+      }),
+    ]);
+  });
+  it("dispatches a stored message with no ledger request and a second scan sends nothing", async () => {
+    const mail = await store(owners[0]!);
+    expect(mail.stored).toBe(true);
+    expect(await ledger()).toEqual([]);
+    await scan();
+    await scan();
+    expect(sent()).toEqual([[mail.tenant, mail.id]]);
+    expect(await ledger()).toEqual([
+      {
+        tenant_id: mail.tenant,
+        subject_id: mail.id,
+        idempotency_key: "inbound-email/" + mail.email,
+        status: "dispatched",
+        dispatch_attempts: 1,
+      },
+    ]);
+  });
+  it("dispatches stored provider IDs at and beyond the ledger key length limit", async () => {
+    const fits = await store(owners[0]!, "💌".repeat(242));
+    const longer = await store(owners[0]!, "a".repeat(243));
+    await scan();
+    await scan();
+    expect(sent()).toEqual([
+      [fits.tenant, fits.id],
+      [longer.tenant, longer.id],
+    ]);
+    expect((await scan()).scanned).toBe(0);
+    const requests = await ledger();
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        subject_id: fits.id,
+        idempotency_key: "inbound-email/" + fits.email,
+      }),
+    );
+    expect(requests).toContainEqual(
+      expect.objectContaining({
+        subject_id: longer.id,
+        idempotency_key: "inbound-email-row/" + longer.id,
+        status: "dispatched",
+        dispatch_attempts: 1,
+      }),
+    );
+  });
+  it("takes each owner from its stored message and leaves a held envelope alone", async () => {
+    const a = await store(owners[0]!),
+      b = await store(owners[1]!),
+      held = await store(randomUUID());
+    expect(held.stored).toBe(false);
+    await db.query(
+      "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES(NULL,$1,'old@example.org')",
+      [randomUUID()],
+    );
+    expect(await scan()).toMatchObject({
+      scanned: 2,
+      dispatched: 2,
+      failed: 0,
+    });
+    expect(sent().sort()).toEqual(
+      [
+        [a.tenant, a.id],
+        [b.tenant, b.id],
+      ].sort(),
+    );
+    expect(
+      (await db.query("SELECT message_id FROM private.mail_event_holds")).rows,
+    ).toEqual([{ message_id: held.email }]);
+    expect(await ledger()).toHaveLength(2);
+  });
+  it("dispatches equal-time messages in id order on separate runs at the chosen limit", async () => {
+    const pair = [await store(owners[0]!), await store(owners[1]!)].sort(
+      (a, b) => a.id.localeCompare(b.id),
+    );
+    const ids = pair.map((mail) => mail.id);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_inbound_messages SET created_at = '2026-01-01T00:00:00Z' WHERE id = ANY($1::uuid[]) RETURNING id",
+          [ids],
+        )
+      ).rowCount,
+    ).toBe(2);
+    const one = () =>
+      runDispatchRecoveryScan({ client: client as never }, { limit: 1 });
+    for (const [index, mail] of pair.entries()) {
+      expect(await one()).toMatchObject({
+        scanned: 1,
+        dispatched: 1,
+        failed: 0,
+      });
+      expect(sent()).toHaveLength(index + 1);
+      expect(sent()[index]).toEqual([mail.tenant, mail.id]);
+    }
+    expect((await one()).scanned).toBe(0);
+    expect(await ledger()).toHaveLength(2);
+  });
+  it.each(["webhook", "scan"] as const)(
+    "keeps the %s dispatch successful when releasing its claim fails",
+    async (path) => {
+      const mail = await store(owners[0]!);
+      const rpc = client.rpc;
+      const releaseFailure = vi
+        .spyOn(client, "rpc")
+        .mockImplementation(async (name, args) => {
+          if (name === "release_workflow_work_claim")
+            throw new Error("release unavailable");
+          return rpc(name, args);
+        });
+      const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        if (path === "webhook") {
+          const response = await webhook(mail);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            accepted: true,
+            dispatch: "dispatched",
+          });
+        } else {
+          expect(await scan()).toMatchObject({
+            scanned: 1,
+            dispatched: 1,
+            failed: 0,
+          });
+        }
+        const requests = await db.query(
+          "SELECT id, status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE subject_id=$1",
+          [mail.id],
+        );
+        expect(requests.rows).toEqual([
+          expect.objectContaining({
+            status: "dispatched",
+            dispatch_attempts: 1,
+          }),
+        ]);
+        expect(warning).toHaveBeenCalledWith(
+          "[workflows] dispatch_claim_release_failed",
+          { requestId: requests.rows[0].id },
+        );
+        expect(
+          (
+            await db.query(
+              "SELECT expires_at - created_at = interval '5 minutes' AS bounded FROM public.workflow_work_claims WHERE subject_id=$1 AND status='active'",
+              [mail.id],
+            )
+          ).rows,
+        ).toEqual([{ bounded: true }]);
+        expect((await scan()).scanned).toBe(0);
+        expect(sent()).toEqual([[mail.tenant, mail.id]]);
+      } finally {
+        releaseFailure.mockRestore();
+        warning.mockRestore();
+      }
+    },
+  );
+  it("keeps the ordinary due ledger batch and leaves excess inbox work for the next scan", async () => {
+    const messages = [];
+    for (let i = 0; i < 26; i++) messages.push(await store(owners[i % 2]!));
+    const due = await createOrReuseDispatchRequest(client as never, {
+      tenantId: owners[0]!,
+      productArea: "workflows",
+      workflowName: "workflows/smoke.requested",
+      subject: { type: "smoke", id: randomUUID() },
+      idempotencyKey: "ordinary-due",
+    });
+    await scan();
+    expect(sent()).toHaveLength(26);
+    expect(sent()).toContainEqual([
+      due.request.tenantId,
+      due.request.subject.id,
+    ]);
+    expect(sent()).not.toContainEqual([messages[25]!.tenant, messages[25]!.id]);
+    await scan();
+    expect(sent()).toHaveLength(27);
+    expect(sent()).toContainEqual([messages[25]!.tenant, messages[25]!.id]);
+  });
+  it.each(["scan", "webhook"] as const)(
+    "dispatches once when a %s overlaps an in-flight handoff",
+    async (path) => {
+      const mail = await store(owners[0]!);
+      const entered = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      wire.dispatch.mockImplementationOnce(async () => {
+        entered.resolve();
+        await release.promise;
+        return { dispatched: true, eventIds: ["first"], error: null };
+      });
+      const first = scan();
+      try {
+        await Promise.race([
+          entered.promise,
+          first.then(() => {
+            throw Error("scan returned without starting a handoff");
+          }),
+        ]);
+        if (path === "scan") await scan();
+        else {
+          const response = await webhook(mail);
+          expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            dispatch: "pending",
+            tenantId: mail.tenant,
+            inboundEmailRowId: mail.id,
+          });
+        }
+      } finally {
+        release.resolve();
+        await first;
+      }
+      expect(sent()).toEqual([[mail.tenant, mail.id]]);
+      expect(await ledger()).toEqual([
+        expect.objectContaining({ status: "dispatched", dispatch_attempts: 1 }),
+      ]);
+    },
+  );
+});
+
+it.runIf(ADMIN_URL)(
+  "links historical handoffs only to their original tenant and subject during upgrade",
+  async () => {
+    const migration = "20261221030000_inbound_dispatch_recovery.sql";
+    const replay = await openMailReplay(ADMIN_URL, migration);
+    const db = new pg.Client({ connectionString: replay.url });
+    try {
+      await db.connect();
+      const a = randomUUID(),
+        b = randomUUID();
+      await db.query(
+        "INSERT INTO public.tenants(id,name,slug) SELECT id,'Mail',id::text FROM unnest($1::uuid[]) id",
+        [[a, b]],
+      );
+      const store = async (tenant: string) => {
+        const email = randomUUID();
+        const q = await db.query(
+          "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES($1,$2,'test@example.org') RETURNING id",
+          [tenant, email],
+        );
+        return { id: q.rows[0].id as string, email };
+      };
+      const linked = await store(a),
+        missing = await store(b);
+      const initial = async (tenant: string, subject: string, email: string) =>
+        (
+          await db.query(
+            "INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status) VALUES($1,'email','email/inbound-email.process.requested','email_inbound_message',$2,$3,'dispatched') RETURNING id",
+            [tenant, subject, "inbound-email/" + email],
+          )
+        ).rows[0].id;
+      const request = await initial(a, linked.id, linked.email);
+      await initial(a, missing.id, missing.email);
+      replay.apply(migration);
+      const pointer = async (id: string) =>
+        (
+          await db.query(
+            "SELECT initial_dispatch_request_id AS request FROM public.email_inbound_messages WHERE id=$1",
+            [id],
+          )
+        ).rows[0].request;
+      expect(await pointer(linked.id)).toBe(request);
+      expect(await pointer(missing.id)).toBeNull();
+      const next = await initial(b, missing.id, missing.email);
+      expect(await pointer(missing.id)).toBe(next);
+      await expect(
+        db.query("DELETE FROM public.workflow_dispatch_requests WHERE id=$1", [
+          request,
+        ]),
+      ).rejects.toMatchObject({ code: "23503" });
+      expect(await pointer(linked.id)).toBe(request);
+      expect(
+        await runDispatchRecoveryScan({
+          client: serviceClient(replay.url) as never,
+        }),
+      ).toMatchObject({
+        scanned: 0,
+        dispatched: 0,
+        failed: 0,
+      });
+      await db.query("BEGIN");
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.workflow_dispatch_requests WHERE tenant_id=$1 RETURNING id",
+            [a],
+          )
+        ).rowCount,
+      ).toBe(2);
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.email_inbound_messages WHERE tenant_id=$1 RETURNING id",
+            [a],
+          )
+        ).rows,
+      ).toEqual([{ id: linked.id }]);
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.tenants WHERE id=$1 RETURNING id",
+            [a],
+          )
+        ).rows,
+      ).toEqual([{ id: a }]);
+      await db.query("COMMIT");
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE id=$1",
+            [linked.id],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.workflow_dispatch_requests WHERE tenant_id=$1",
+            [a],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(await pointer(missing.id)).toBe(next);
+    } finally {
+      try {
+        await db.end();
+      } finally {
+        await replay.close();
+      }
+    }
+  },
+  240_000,
+);

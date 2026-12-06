@@ -1,9 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -103,8 +104,25 @@ export function readScript(relativePath: string): string {
 
 const fixtureRoots: string[] = [];
 
+export function lockHolderRunning(pid: number | undefined) {
+  if (pid === undefined) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function endLockHolder(pid: number | undefined) {
+  if (lockHolderRunning(pid)) process.kill(pid!, "SIGKILL");
+}
+
 afterEach(() => {
   for (const root of fixtureRoots.splice(0)) {
+    const holder = path.join(root, "state", "holder");
+    if (existsSync(holder))
+      endLockHolder(Number.parseInt(readFileSync(holder, "utf8"), 10));
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -126,6 +144,7 @@ export type AptRunOptions = {
   dpkgRepairStatus?: number;
   dpkgDependencyChainFailure?: boolean;
   aptFixBrokenStatus?: number;
+  lockHolder?: "first-install" | "not-started-here";
   breakClockOnTimeoutCall?: number;
   initialClockContent?: string;
   removeClockBeforeRun?: boolean;
@@ -147,7 +166,9 @@ export function aptFixture(files: Record<string, string> = {}) {
   ]) {
     mkdirSync(directory, { recursive: true });
   }
-  for (const script of aptScripts) {
+  for (const script of readdirSync("scripts/github").filter((name) =>
+    name.endsWith(".sh"),
+  )) {
     writeFileSync(
       path.join(root, "scripts", "github", script),
       readScript(`scripts/github/${script}`),
@@ -224,6 +245,12 @@ fi
 exec /usr/bin/date "$@"`,
     "apt-get": `printf 'apt-get %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 case "$1" in update|install) operation="$1" ;; *) exit 95 ;; esac
+lock_holder=""
+if [ -f "$FIXTURE_STATE/holder" ]; then read -r lock_holder < "$FIXTURE_STATE/holder"; fi
+if [ "$operation" = "install" ] && [ -n "$lock_holder" ] && kill -0 "$lock_holder" 2>/dev/null; then
+  printf 'E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process %s (apt-get)\\n' "$lock_holder" >&2
+  exit 100
+fi
 if [ "$operation" = "install" ]; then
   case " $* " in
     *" -f "*|*" --fix-broken "*)
@@ -243,6 +270,11 @@ if [ -f "$counter" ]; then read -r count < "$counter"; fi
 count=$((count + 1))
 printf '%s\\n' "$count" > "$counter"
 status=$(sed -n "\${count}p" "$FIXTURE_STATE/$operation-statuses")
+if [ "$operation" = "install" ] && [ "$count" -eq 1 ] && [ -f "$FIXTURE_STATE/lock-holder-on-first-install" ]; then
+  /usr/bin/sleep 30 > /dev/null 2>&1 < /dev/null &
+  printf '%s\\n' "$!" > "$FIXTURE_STATE/holder"
+  /usr/bin/sleep 1
+fi
 if [ "$operation" = "install" ]; then
   if [ -f "$FIXTURE_STATE/dpkg-interrupted" ]; then
     printf "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\\n" >&2
@@ -455,6 +487,12 @@ if [ -f "$FIXTURE_STATE/unreachable-hosts" ]; then
 fi
 exit "\${status:-0}"`,
     dpkg: `printf 'dpkg %s\\n' "$*" >> "$FIXTURE_STATE/calls"
+lock_holder=""
+if [ -f "$FIXTURE_STATE/holder" ]; then read -r lock_holder < "$FIXTURE_STATE/holder"; fi
+if [ -n "$lock_holder" ] && kill -0 "$lock_holder" 2>/dev/null; then
+  printf 'dpkg: error: dpkg frontend lock was locked by another process with pid %s\\n' "$lock_holder" >&2
+  exit 2
+fi
 if [ "\${1:-}" = "--configure" ] && [ "\${2:-}" = "-a" ]; then
   if [ -f "$FIXTURE_STATE/dpkg-dependency-chain-failure" ]; then
     rm -f "$FIXTURE_STATE/dpkg-interrupted"
@@ -515,6 +553,7 @@ fi`,
       dpkgRepairStatus,
       dpkgDependencyChainFailure = false,
       aptFixBrokenStatus,
+      lockHolder,
       breakClockOnTimeoutCall,
       initialClockContent = "1000.00 0.00\n",
       removeClockBeforeRun = false,
@@ -560,6 +599,16 @@ fi`,
         aptFixBrokenStatus !== undefined,
         `${aptFixBrokenStatus}\n`,
       );
+      setFlag("lock-holder-on-first-install", lockHolder === "first-install");
+      rmSync(path.join(stateDir, "holder"), { force: true });
+      if (lockHolder === "not-started-here") {
+        const foreign = spawn("/usr/bin/sleep", ["30"], {
+          detached: true,
+          stdio: "ignore",
+        });
+        foreign.unref();
+        writeFileSync(path.join(stateDir, "holder"), `${foreign.pid}\n`);
+      }
       setFlag(
         "timeout-advances",
         timeoutAdvances !== undefined,
@@ -611,6 +660,10 @@ fi`,
           ...env,
         },
       });
+      const holderPath = path.join(stateDir, "holder");
+      const holder = existsSync(holderPath)
+        ? Number.parseInt(readFileSync(holderPath, "utf8"), 10)
+        : undefined;
       const clockPath = path.join(stateDir, "clock");
       const finalClock = existsSync(clockPath)
         ? Number.parseInt(
@@ -623,6 +676,8 @@ fi`,
         stderr: result.stderr,
         stdout: result.stdout,
         error: result.error,
+        holder,
+        holderRunning: lockHolderRunning(holder),
         elapsedSeconds: Number.isNaN(finalClock)
           ? Number.NaN
           : finalClock - 1000,

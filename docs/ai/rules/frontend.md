@@ -135,7 +135,7 @@ This is current behaviour. Under the owner's decision of 21 November 2026 (OpenS
 - A navigation that crosses the segment's boundary (into it, out of it, between tenants or sub-roles) is a document load, and the helpers make it one; inside one tenant's segment navigation stays soft. Outside the segment `useDocumentScope()` and `getDocumentScope()` return `null` (`packages/database/document-scope.tsx`).
 - A page outside the segment (sign-in, the chooser, Web Studio, an API route) belongs in the one list, `OUTSIDE_TENANT_SEGMENT_ROOTS` in `packages/auth/tenant-address.ts`. A proxy's `publicRoutes` must lie in it, or the proxy refuses to build.
 - Signed-in page code does not use `'use cache'`: the tenant reaches a cached read only as an argument, in a `packages/api` read that takes it (`tenant-navigation/no-tenantless-cache`).
-- Servers of these two apps bind the loopback name `localhost`, never a loopback IP literal such as `127.0.0.1` or `::1`: there Next sends the proxy's rewrite out of the server and the proxy answers 500 (record D-19).
+- Servers of these two apps, and of the donor app, whose proxy rewrites a mistyped address on Core's names to its not-found page, bind the loopback name `localhost` or no host, never a loopback IP literal such as `127.0.0.1` or `::1`: there Next sends the proxy's rewrite out of the server and the request answers 500 (record D-19; `tests/unit/scripts/loopback-literal-starts.test.ts`).
 
 ### Frontend testing
 

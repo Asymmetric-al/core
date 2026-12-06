@@ -29,6 +29,7 @@ export const BROWSER_INSTALL = "Install Playwright Chromium";
 export const BROWSER_JOURNEYS = [
   "Run the auth email round trips",
   "Give as a guest with the switch on and Stripe.js stubbed at the network (AL-2681)",
+  "Render the public pages from their live releases with the switch on (AL-2680)",
 ];
 
 export function localSupabaseJob(): WorkflowJob {
