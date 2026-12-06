@@ -46,19 +46,59 @@ function specifiersIn(file: string, text: string): string[] {
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const specifiers: string[] = [];
-  for (const statement of source.statements) {
-    if (ts.isImportDeclaration(statement)) {
-      if (statement.importClause?.isTypeOnly) continue;
-      specifiers.push((statement.moduleSpecifier as ts.StringLiteral).text);
+  const named = (expression: ts.Expression | undefined) =>
+    specifiers.push(
+      expression && ts.isStringLiteralLike(expression)
+        ? expression.text
+        : NOT_A_LITERAL,
+    );
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
+      named(node.moduleSpecifier);
     } else if (
-      ts.isExportDeclaration(statement) &&
-      statement.moduleSpecifier &&
-      !statement.isTypeOnly
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      !node.isTypeOnly
     ) {
-      specifiers.push((statement.moduleSpecifier as ts.StringLiteral).text);
+      named(node.moduleSpecifier);
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      !node.isTypeOnly &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      named(node.moduleReference.expression);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === "require"))
+    ) {
+      named(node.arguments[0]);
     }
-  }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
   return specifiers;
+}
+
+const appAliases = new Map(
+  readdirSync(APPS).flatMap((app) => {
+    const config = join(APPS, app, "tsconfig.json");
+    if (!existsSync(config)) return [];
+    const { config: parsed } = ts.readConfigFile(config, ts.sys.readFile) as {
+      config?: { compilerOptions?: { paths?: Record<string, string[]> } };
+    };
+    const target = parsed?.compilerOptions?.paths?.["@/*"]?.[0];
+    return target ? [[app, target] as const] : [];
+  }),
+);
+
+function resolveAppAlias(from: string, specifier: string): string | null {
+  const [app] = relative(APPS, from).split(/[\\/]/);
+  const target = app ? appAliases.get(app) : undefined;
+  return target
+    ? join(APPS, app!, target.replace("*", specifier.slice("@/".length)))
+    : null;
 }
 
 const workspacePackages = new Map(
@@ -132,16 +172,18 @@ function step(from: string, specifier: string): Step {
   if (NODE_MODULES.has(specifier) || specifier === "server-only") {
     return { kind: "forbidden" };
   }
-  if (specifier.startsWith(".")) {
-    const path = resolveFile(resolve(dirname(from), specifier));
-    return path ? { kind: "file", path } : { kind: "unresolved" };
+  const target = specifier.startsWith(".")
+    ? resolve(dirname(from), specifier)
+    : specifier.startsWith("@/")
+      ? resolveAppAlias(from, specifier)
+      : specifier.startsWith("@asym/")
+        ? resolveWorkspace(specifier)
+        : undefined;
+  if (target === undefined && specifier !== NOT_A_LITERAL) {
+    return { kind: "leaf" };
   }
-  if (specifier.startsWith("@asym/")) {
-    const target = resolveWorkspace(specifier);
-    const path = target ? resolveFile(target) : null;
-    return path ? { kind: "file", path } : { kind: "unresolved" };
-  }
-  return { kind: "leaf" };
+  const path = target ? resolveFile(target) : null;
+  return path ? { kind: "file", path } : { kind: "unresolved" };
 }
 
 function forbiddenReaches(entry: string): string[] {
@@ -173,10 +215,9 @@ function answerEntries(files: string[]): string[] {
   const entries = new Set<string>();
   for (const file of files) {
     for (const specifier of runtimeSpecifiers(file)) {
-      if (!specifier.startsWith("@asym/") || !ANSWER_MODULE.test(specifier)) {
-        continue;
-      }
+      if (!ANSWER_MODULE.test(specifier)) continue;
       const next = step(file, specifier);
+      if (next.kind === "leaf" || next.kind === "forbidden") continue;
       entries.add(
         next.kind === "file"
           ? relative(ROOT, next.path)
