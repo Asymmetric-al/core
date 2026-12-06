@@ -6,8 +6,6 @@ import { APP_BASE_PATHS } from "../release/serve-under-paths.mjs";
 
 export { POLICY_REPORT_PATH };
 
-export const POLICY_REPORT_GROUP = "csp";
-
 export const STORAGE_PATHS = Object.freeze({
   images: "/storage/v1/object/public/",
   uploads: "/storage/v1/object/upload/sign/",
@@ -129,7 +127,6 @@ function basePolicy(app, { basePath = "", env = process.env } = {}) {
     "frame-src": ["'none'"],
     "worker-src": ["blob:"],
     "report-uri": [`${basePath}${POLICY_REPORT_PATH}`],
-    "report-to": [POLICY_REPORT_GROUP],
   };
 }
 
@@ -167,17 +164,10 @@ export function contentPolicy(app, options = {}) {
   return serialize(withAdds(base, page.adds));
 }
 
-/**
- * @param {string} policy
- * @param {string} basePath
- */
-function securityHeaders(policy, basePath) {
+/** @param {string} policy */
+function securityHeaders(policy) {
   return [
     { key: "Content-Security-Policy-Report-Only", value: policy },
-    {
-      key: "Reporting-Endpoints",
-      value: `${POLICY_REPORT_GROUP}="${basePath}${POLICY_REPORT_PATH}"`,
-    },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     {
@@ -204,7 +194,6 @@ export function securityHeaderRules(app, options = {}) {
   if (!Object.hasOwn(STORAGE_USE, app)) {
     throw new Error(`Unknown app for securityHeaderRules: ${String(app)}`);
   }
-  const basePath = options.basePath ?? "";
   const policyHeader = (/** @type {string | undefined} */ page) => [
     {
       key: "Content-Security-Policy-Report-Only",
@@ -214,7 +203,7 @@ export function securityHeaderRules(app, options = {}) {
   return [
     {
       source: "/(.*)",
-      headers: securityHeaders(contentPolicy(app, options), basePath),
+      headers: securityHeaders(contentPolicy(app, options)),
     },
     ...POLICY_PAGES[app].map((page) => ({
       source: pageSource(page),
