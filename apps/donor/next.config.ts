@@ -228,21 +228,6 @@ const nextConfig: NextConfig & {
         destination: "/",
         permanent: true,
       },
-      {
-        source: "/missionaries",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/donate",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/give",
-        destination: "/workers",
-        permanent: true,
-      },
     ];
   },
   ...(underPathsRewrites
