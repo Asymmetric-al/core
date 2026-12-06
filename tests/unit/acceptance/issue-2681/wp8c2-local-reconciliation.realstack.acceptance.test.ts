@@ -193,51 +193,70 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("counts matched payment evidence on a parked intake only once", () =>
-      inTx(db, async () => {
-        const { A } = await seedTwoTenants(db);
-        const caller = await staff(db, A, "finance");
-        const intake = await giftIntake(db, A);
-        const op = (await enqueue(db, A, intake.donationId)).rows[0]!
-          .id as string;
-        await claim(db, op);
-        await report(db, op, 1, {
-          result: "unknown",
-          retry_delay_seconds: 30,
-          error_code: "stripe_timeout",
-        });
-        expect(
-          (
-            await guardUpdate(
-              db,
-              A.tenant,
-              "UPDATE public.donation_saga_outbox SET status='parked' WHERE id=$1",
-              [op],
-            )
-          ).ok,
-        ).toBe(true);
-        const pi = paymentIntent();
-        await recordReference(db, intake.donationId, pi);
-        for (let i = 0; i < 2; i++) {
-          const event = await storeEvent(db, A, {
-            pi,
-            amount: intake.amount,
-            metadata: { asym_operation: op, asym_intake: intake.donationId },
+    it.each(["paid_while_parked", "paid_after_abandon"] as const)(
+      "counts %s once without a recorded payment object and checks a later reference",
+      (kind) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const caller = await staff(db, A, "finance");
+          const intake = await giftIntake(db, A);
+          const op = (await enqueue(db, A, intake.donationId)).rows[0]!
+            .id as string;
+          await claim(db, op);
+          await report(db, op, 1, {
+            result: "unknown",
+            retry_delay_seconds: 30,
+            error_code: "stripe_timeout",
           });
-          expect(await work(db, event.id)).toMatchObject({
-            outcome: "case_opened",
-            kind: "paid_while_parked",
+          expect(
+            (
+              await guardUpdate(
+                db,
+                A.tenant,
+                "UPDATE public.donation_saga_outbox SET status='parked' WHERE id=$1",
+                [op],
+              )
+            ).ok,
+          ).toBe(true);
+          const pi = paymentIntent();
+          if (kind === "paid_after_abandon") {
+            const abandoned = await db.query(
+              "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
+              [intake.donationId],
+            );
+            expect(abandoned.rowCount).toBe(1);
+          }
+          for (let i = 0; i < 2; i++) {
+            const event = await storeEvent(db, A, {
+              pi,
+              amount: intake.amount,
+              metadata: { asym_operation: op, asym_intake: intake.donationId },
+            });
+            expect(await work(db, event.id)).toMatchObject({
+              outcome: "case_opened",
+              kind,
+            });
+          }
+          await role(db, null);
+          const recorded = await db.query(
+            "SELECT stripe_payment_intent_id FROM public.donations WHERE id=$1",
+            [intake.donationId],
+          );
+          expect(recorded.rows).toEqual([{ stripe_payment_intent_id: null }]);
+          expect(
+            (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+          ).toMatchObject({
+            findings: [
+              { donationId: intake.donationId, reason: "paid_not_staged" },
+            ],
+            checkedCounts: { paid: 1, staged: 0 },
           });
-        }
-        expect(
-          (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
-        ).toMatchObject({
-          findings: [
-            { donationId: intake.donationId, reason: "paid_not_staged" },
-          ],
-          checkedCounts: { paid: 1, staged: 0 },
-        });
-      }));
+          await recordReference(db, intake.donationId, paymentIntent());
+          expect(
+            (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+          ).toMatchObject({ findings: [], checkedCounts: { paid: 0 } });
+        }),
+    );
 
     it("distinguishes a staged payment awaiting review from a posted gift", async () => {
       await inTx(db, async () => {
