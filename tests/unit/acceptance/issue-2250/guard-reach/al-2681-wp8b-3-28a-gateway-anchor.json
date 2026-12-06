@@ -1,0 +1,16 @@
+{
+  "reasons": [
+    "D-18, AL-2681: the worker proves the stored source before calling the existing open, claim, settle and repair commands. Their receipt projection, correction, donation refund and mail-error checks run in the entered organization."
+  ],
+  "entries": [
+    "private.mail_error_needs_scrub(text) EXECUTE",
+    "private.require_mail_source(uuid,uuid,jsonb) EXECUTE",
+    "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid) EXECUTE",
+    "public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean) EXECUTE",
+    "public.mail_delivery_open(uuid,jsonb) EXECUTE",
+    "public.mail_delivery_repair(uuid,text,text,uuid) EXECUTE",
+    "public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamp with time zone) EXECUTE",
+    "public.mail_receipt_donation_refunded(uuid) EXECUTE",
+    "public.receipt_attempt_can_project(uuid,uuid) EXECUTE"
+  ]
+}
