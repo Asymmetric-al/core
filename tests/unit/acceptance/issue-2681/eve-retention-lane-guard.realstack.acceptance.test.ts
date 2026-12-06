@@ -1247,8 +1247,9 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("COMMIT");
         const answer = await expiring;
         expect(answer.error).toBeNull();
-        expect(answer.rows[0]?.res).toMatchObject({
+        expect(answer.rows[0]?.res).toEqual({
           tenant_id: a.tenant,
+          audit_event_id: event,
           expired: false,
         });
         expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
