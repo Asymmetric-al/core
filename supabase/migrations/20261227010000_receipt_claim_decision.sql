@@ -302,6 +302,7 @@ DECLARE
   v_receipt_status TEXT;
   v_snapshot_adjustment UUID;
   v_donor uuid;
+  v_fully_refunded boolean;
   v_corrected_payment TEXT;
 BEGIN
   IF (p_consent IS NOT NULL AND (
@@ -340,6 +341,10 @@ BEGIN
   END IF;
 
   IF v_row.purpose IN ('receipt','updated_receipt') AND v_row.staged_gift_id IS NOT NULL THEN
+    -- Lock the donation before the staged gift, also for an ordinary receipt.
+    SELECT d.status='refunded' OR (d.refund_amount > 0 AND d.refund_amount >= d.amount) INTO v_fully_refunded
+      FROM public.donations d JOIN public.staged_gifts g ON (g.tenant_id,g.donation_id)=(d.tenant_id,d.id)
+     WHERE g.tenant_id=p_tenant_id AND g.id=v_row.staged_gift_id FOR NO KEY UPDATE OF d;
     SELECT g.donation_id, g.status, g.receipt_status, g.donor_id INTO v_donation, v_gift_status, v_receipt_status, v_donor
       FROM public.staged_gifts AS g
      WHERE g.tenant_id = p_tenant_id
@@ -377,7 +382,7 @@ BEGIN
        AND a.status = 'applied' AND a.effective_values->>'paymentStatus' IS NOT NULL
      ORDER BY a.created_at DESC, a.id DESC LIMIT 1;
   END IF;
-  IF (v_gift_status = 'refunded' OR v_corrected_payment = 'refunded')
+  IF (v_fully_refunded OR v_gift_status = 'refunded' OR v_corrected_payment = 'refunded')
      AND (v_row.purpose = 'receipt' OR v_receipt_status IS DISTINCT FROM 'sent') THEN
     v_withhold := 'gift_refunded';
   END IF;
@@ -938,6 +943,7 @@ SET search_path = ''
 AS $fn$
 DECLARE
   v_locked UUID;
+  v_fully_refunded boolean;
   v_own_created_at TIMESTAMPTZ;
   v_has_newer BOOLEAN := false;
   v_snap RECORD;
@@ -953,8 +959,8 @@ BEGIN
     RAISE EXCEPTION 'Invalid receipt snapshot kind' USING ERRCODE = '22023';
   END IF;
 
-  SELECT d.id
-    INTO v_locked
+  SELECT d.id, d.status='refunded' OR (d.refund_amount > 0 AND d.refund_amount >= d.amount)
+    INTO v_locked, v_fully_refunded
     FROM public.donations AS d
    WHERE d.tenant_id = p_tenant_id
      AND d.id = p_donation_id
@@ -1021,7 +1027,7 @@ BEGIN
          SELECT 1 FROM public.staged_gifts AS g
           WHERE g.tenant_id = p_tenant_id AND g.donation_id = p_donation_id
             AND g.receipt_status IS DISTINCT FROM 'sent'
-            AND (g.status = 'refunded' OR (
+            AND (v_fully_refunded OR g.status = 'refunded' OR (
               SELECT a.effective_values->>'paymentStatus' FROM public.contribution_adjustments AS a
                WHERE a.tenant_id = p_tenant_id AND a.donation_id = p_donation_id
                  AND a.status = 'applied' AND a.effective_values->>'paymentStatus' IS NOT NULL
