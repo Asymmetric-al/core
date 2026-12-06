@@ -249,10 +249,56 @@ const ownerOf = (accountSurface: boolean, email: string | null) =>
 const giftScope = (owner: string | null, target: CheckoutTarget | null) =>
   owner && target ? `${owner}|${target.kind}:${target.id}` : null;
 
-function holdsPaymentFor(target: CheckoutTarget | null): boolean {
+const ownedBy = (held: StoredPayment, owner: string | null) =>
+  owner !== null && (held.owner ?? "guest") === owner;
+
+function holdsPaymentFor(
+  target: CheckoutTarget | null,
+  owner: string | null,
+): boolean {
   if (typeof window === "undefined") return false;
   const stored = rememberedPayment(safeStorage("session"));
-  return Boolean(stored && sameTarget(stored, target));
+  return Boolean(
+    stored && ownedBy(stored, owner) && sameTarget(stored, target),
+  );
+}
+
+type GivingRefusal = ReturnType<typeof readRefusal>;
+
+function askGiving(
+  target: CheckoutTarget,
+  surface: CheckoutSurface,
+  sourceSiteId: string | null,
+): Promise<Response> {
+  return ownApiFetch("/api/checkout/config", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      targets: [
+        target.kind === "fund"
+          ? { fundId: target.id }
+          : { missionaryId: target.id },
+      ],
+      surface,
+      ...(sourceSiteId ? { sourceSiteId } : {}),
+    }),
+  });
+}
+
+async function refusalToGive(
+  target: CheckoutTarget | null,
+  surface: CheckoutSurface,
+  sourceSiteId: string | null,
+): Promise<GivingRefusal | null> {
+  if (!target) return readRefusal(503, { error: "giving_unavailable" });
+  try {
+    const response = await askGiving(target, surface, sourceSiteId);
+    if (response.ok) return null;
+    const body: unknown = await response.json().catch(() => ({}));
+    return readRefusal(response.status, body);
+  } catch {
+    return readRefusal(503, { error: "giving_unavailable" });
+  }
 }
 
 async function readHeld(held: StoredPayment): Promise<HeldPayment | null> {
@@ -324,6 +370,7 @@ function GiveForm(props: {
   guestInstead: GuestInstead;
   guestHref: (host: string) => string;
   wayBack: WayBack;
+  owner: string;
   scope: string | null;
   heldOutcome: Outcome | null;
   onFinal: (final: boolean) => void;
@@ -571,6 +618,33 @@ function GiveForm(props: {
       const { key, reused, digest } = claimed;
       const held = rememberedPayment(tab);
       if (held?.key === key) {
+        if (signedIn) {
+          const refusal = await refusalToGive(
+            props.client.link.target,
+            props.client.surface,
+            props.sourceSiteId,
+          );
+          if (gone()) return;
+          if (refusal) {
+            forgetPayment(tab);
+            pageGifts.release(key);
+            setOutcome({
+              key,
+              notice: {
+                tone: "error",
+                text: intakeRefusalWords(
+                  refusal,
+                  true,
+                  props.guestInstead !== null,
+                ),
+              },
+              final: false,
+              signIn: refusal.status === 401,
+              signInOnly: refusal.status === 401,
+            });
+            return;
+          }
+        }
         const current = await readHeld(held).catch(() => null);
         if (gone()) return;
         if (!current) {
@@ -704,6 +778,7 @@ function GiveForm(props: {
         account,
         publishableKey: props.config.publishableKey,
         target: props.client.link.target,
+        owner: props.owner,
       });
       if (account !== props.config.account) {
         const replayed = await readHeld({
@@ -937,14 +1012,21 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   });
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
-  const [heldAtStart] = useState(() => holdsPaymentFor(link.target));
+  const [heldAtStart] = useState(() => holdsPaymentFor(link.target, owner));
   const holdsPayment = useSyncExternalStore(
     subscribeNowhere,
     () => heldAtStart,
     () => false,
   );
   const [heldRead, setHeldRead] = useState(false);
-  const heldReading = holdsPayment && !heldRead && !held;
+  const heldGate: "wait" | "read" | "refused" =
+    !accountSurface || config.state === "ready"
+      ? "read"
+      : config.state === "loading"
+        ? "wait"
+        : "refused";
+  const heldReading =
+    holdsPayment && heldGate !== "refused" && !heldRead && !held;
   const mode: "guest" | "signed_in" =
     email && accountSurface ? "signed_in" : "guest";
 
@@ -952,10 +1034,24 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const targetValue = link.target?.id ?? null;
   useEffect(() => {
     takeSecretFromAddress();
+  }, []);
+
+  useEffect(() => {
+    const tab = safeStorage("session");
+    const stored = rememberedPayment(tab);
+    if (!stored) return;
+    if (!ownedBy(stored, owner)) {
+      forgetPayment(tab);
+      return;
+    }
     const target: CheckoutTarget | null =
       targetKind && targetValue ? { kind: targetKind, id: targetValue } : null;
-    const stored = rememberedPayment(safeStorage("session"));
-    if (!stored || !sameTarget(stored, target)) return;
+    if (!sameTarget(stored, target)) return;
+    if (heldGate === "refused") {
+      forgetPayment(tab);
+      return;
+    }
+    if (heldGate === "wait") return;
     let active = true;
     void readHeld(stored)
       .then((payment) => {
@@ -978,24 +1074,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [targetKind, targetValue]);
+  }, [targetKind, targetValue, owner, heldGate]);
 
   useEffect(() => {
     if (!link.target || signedOutOnCore) return;
     let active = true;
-    void ownApiFetch("/api/checkout/config", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        targets: [
-          link.target.kind === "fund"
-            ? { fundId: link.target.id }
-            : { missionaryId: link.target.id },
-        ],
-        surface: props.surface,
-        ...(sourceSiteId ? { sourceSiteId } : {}),
-      }),
-    })
+    void askGiving(link.target, props.surface, sourceSiteId)
       .then(async (response) => {
         const raw: unknown = await response.json().catch(() => ({}));
         if (!active) return;
@@ -1341,6 +1425,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     guestInstead={guestInstead}
                     guestHref={guestHref}
                     wayBack={wayBack}
+                    owner={owner ?? ""}
                     scope={scope}
                     heldOutcome={held}
                     onFinal={setFormFinal}

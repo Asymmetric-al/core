@@ -63,6 +63,7 @@ export type StoredPayment = {
   account: string;
   publishableKey: string;
   target: { kind: "fund" | "missionary"; id: string } | null;
+  owner?: string;
 };
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
