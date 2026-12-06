@@ -271,6 +271,22 @@ describe("chooseOrganization", () => {
     expect(choice).toEqual({ settled: true, error: null });
   });
 
+  it("does not end on a bare network error the page logs or throws, only on one that names the Payload database failure", async () => {
+    const chooser = fakeChooserPage();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.report("connect ECONNREFUSED 127.0.0.1:6379");
+    chooser.throwInPage("TypeError: fetch failed, ENETUNREACH");
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    chooser.report("Error: Payload database configuration is missing");
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
   it("leaves no wait of its own on the page once it returns, so no step of the case runs beside one", async () => {
     const chooser = fakeChooserPage();
     const choice = track(chooseOrganization(chooser.page, TENANTS.second));
