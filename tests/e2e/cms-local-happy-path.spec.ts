@@ -6,6 +6,10 @@ import {
 } from "@playwright/test";
 import sharp from "sharp";
 
+import {
+  DEMO_ADMIN_EMAIL,
+  DEMO_ADMIN_PASSWORD,
+} from "../../scripts/cms/lib/local-data.mjs";
 import { adminBaseURL, donorBaseURL } from "./base-urls";
 import { siteOf, writeHeaders } from "./helpers/web-studio";
 import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
@@ -45,17 +49,9 @@ async function expectNoPayloadFailure(page: Page) {
   expect(textMatchesPayloadDbFailure(bodyText)).toBe(false);
 }
 
-// D-18 (AL-2677, 3bd91aa9f; fix check G7): sign in through the login form
-// with the seeded login rather than the Demo Access button. On a production
-// build of the local stack the login page offered no Demo Access button (the
-// run of 21 November 2026 timed out waiting for it); the form works on every
-// build. `bun run test:e2e:cms:local` supplies the seeded login from
-// scripts/cms/lib/local-data.mjs when the environment holds none.
 async function signInAsLocalDemoAdmin(page: Page, next = "/web-studio") {
-  const email = process.env.DEMO_ADMIN_EMAIL;
-  const password = process.env.DEMO_PASSWORD;
-  if (!email || !password)
-    throw new Error("Missing local CMS seed credentials");
+  const email = process.env.DEMO_ADMIN_EMAIL || DEMO_ADMIN_EMAIL;
+  const password = process.env.DEMO_PASSWORD || DEMO_ADMIN_PASSWORD;
   await page.goto(`${adminBaseURL}/login?next=${encodeURIComponent(next)}`);
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -141,6 +137,8 @@ async function findPayloadDoc<T extends DocWithId>(
   expect(body.docs?.[0]).toBeTruthy();
   return body.docs![0];
 }
+
+test.use({ trace: "off" });
 
 test.describe("@cms-local strict local CMS happy path", () => {
   test("bodyless browser deletes remove a reaction, its post and a Studio draft (D-18: WP6 part 2b pages carry a Site and a family)", async ({

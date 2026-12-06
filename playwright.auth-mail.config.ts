@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
+import { authMailPorts } from "./scripts/e2e/auth-mail-ports.mjs";
 import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
 import {
   devServerCommand,
@@ -38,20 +39,22 @@ const SERVER_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 600_000,
 );
 
+const ports = authMailPorts();
+const cmsSpec = "**/cms-local-happy-path.spec.ts";
 const surfaces = [
   {
     app: "donor",
-    port: Number(process.env.AUTH_MAIL_DONOR_PORT || 3105),
+    port: ports.donor,
     readyPath: "/api/playwright-ready",
   },
   {
     app: "admin",
-    port: Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130),
+    port: ports.admin,
     readyPath: "/api/playwright-ready",
   },
   {
     app: "missionary",
-    port: Number(process.env.AUTH_MAIL_MISSIONARY_PORT || 4100),
+    port: ports.missionary,
     readyPath: "/login",
   },
 ] as const;
@@ -110,6 +113,7 @@ function serverCommand(app: string, port: number): string {
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: [
+    cmsSpec,
     "**/auth-password-recovery.spec.ts",
     "**/auth-sign-in-through-core.spec.ts",
     "**/auth-signup-confirmation.spec.ts",
@@ -146,6 +150,8 @@ export default defineConfig({
   },
   projects: surfaces.map(({ app, port }) => ({
     name: `auth-mail-${app}`,
+    testIgnore:
+      app === "admin" && process.env.CMS_LOCAL_STRICT === "1" ? [] : [cmsSpec],
     use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${port}` },
   })),
   webServer: surfaces.map(({ app, port, readyPath }) => ({
