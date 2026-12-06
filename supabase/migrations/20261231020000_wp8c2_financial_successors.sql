@@ -89,12 +89,12 @@ BEGIN
   IF NEW.fact_reason='worker_restricted' AND (
       prior.id IS NULL OR (NEW.donor_id,NEW.total_amount_cents,NEW.tax_deductible_amount_cents) IS DISTINCT FROM
         (prior.donor_id,prior.total_amount_cents,prior.tax_deductible_amount_cents)
-      OR (SELECT jsonb_agg(l - 'label' ORDER BY n) FROM jsonb_array_elements(NEW.lines_snapshot) WITH ORDINALITY a(l,n))
-          IS DISTINCT FROM (SELECT jsonb_agg(l - 'label' ORDER BY n) FROM jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY a(l,n))
+      OR (SELECT pg_catalog.jsonb_agg(l - 'label' ORDER BY n) FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) WITH ORDINALITY a(l,n))
+          IS DISTINCT FROM (SELECT pg_catalog.jsonb_agg(l - 'label' ORDER BY n) FROM pg_catalog.jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY a(l,n))
   ) THEN
     RAISE EXCEPTION 'A restricted reissue preserves the gift and its money.' USING ERRCODE='23514';
   END IF;
-  IF NEW.facts_version <> coalesce(prior.facts_version,0)+1 THEN
+  IF NEW.facts_version <> COALESCE(prior.facts_version,0)+1 THEN
     RAISE EXCEPTION 'Receipt version changed.' USING ERRCODE='40001';
   END IF;
   IF prior.id IS NOT NULL AND (NEW.receipt_number<>prior.receipt_number OR NEW.fact_reason='initial') THEN
@@ -131,9 +131,9 @@ REVOKE ALL ON FUNCTION private.posted_receipt_claim_current(uuid,uuid) FROM PUBL
 
 CREATE VIEW private.posted_gift_revision_state AS
  SELECT g.tenant_id, g.id AS posted_gift_id, last_change.id AS successor_id, facts.id AS current_facts_id,
-        greatest(coalesce(last_change.revision,0), coalesce(facts.facts_version,1)-1) AS revision,
-        coalesce(visibility.is_anonymous,g.is_anonymous) AS is_anonymous,
-        coalesce(last_change.action='imported_void',false) OR coalesce(facts.fact_reason='void',false) AS is_void
+        GREATEST(COALESCE(last_change.revision,0), COALESCE(facts.facts_version,1)-1) AS revision,
+        COALESCE(visibility.is_anonymous,g.is_anonymous) AS is_anonymous,
+        COALESCE(last_change.action='imported_void',false) OR COALESCE(facts.fact_reason='void',false) AS is_void
    FROM public.posted_gifts g
    LEFT JOIN LATERAL (SELECT s.id,s.revision,s.action FROM public.posted_gift_successors s
      WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id ORDER BY s.revision DESC LIMIT 1) last_change ON true
@@ -146,9 +146,9 @@ REVOKE ALL ON private.posted_gift_revision_state FROM PUBLIC,anon,authenticated,
 
 CREATE VIEW private.posted_gift_line_targets AS
  SELECT l.tenant_id,l.posted_gift_id,l.id,l.line_number,l.amount,l.is_fee_cover,
-        coalesce(transfer.fund_id,l.fund_id) AS fund_id,
-        coalesce(CASE WHEN transfer.fund_id IS NULL THEN l.missionary_id END,f.missionary_id) AS missionary_id,
-        CASE WHEN label.revision > coalesce(transfer.revision,0) THEN label.designation END AS designation
+        COALESCE(transfer.fund_id,l.fund_id) AS fund_id,
+        COALESCE(CASE WHEN transfer.fund_id IS NULL THEN l.missionary_id END,f.missionary_id) AS missionary_id,
+        CASE WHEN label.revision > COALESCE(transfer.revision,0) THEN label.designation END AS designation
    FROM public.posted_gift_lines l
    LEFT JOIN LATERAL (SELECT s.fund_id,s.revision FROM public.posted_gift_successors s
      WHERE s.tenant_id=l.tenant_id AND s.posted_gift_id=l.posted_gift_id
@@ -158,7 +158,7 @@ CREATE VIEW private.posted_gift_line_targets AS
      WHERE s.tenant_id=l.tenant_id AND s.posted_gift_id=l.posted_gift_id
        AND s.posted_gift_line_id=l.id AND s.action='designation_correction'
      ORDER BY s.revision DESC LIMIT 1) label ON true
-   LEFT JOIN public.funds f ON f.tenant_id=l.tenant_id AND f.id=coalesce(transfer.fund_id,l.fund_id);
+   LEFT JOIN public.funds f ON f.tenant_id=l.tenant_id AND f.id=COALESCE(transfer.fund_id,l.fund_id);
 REVOKE ALL ON private.posted_gift_line_targets FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 
 CREATE VIEW private.posted_gift_current_lines AS
@@ -461,14 +461,14 @@ AS $fn$
     SELECT ph.donation_id,
            pl.line_number,
            pl.fund_id,
-           coalesce(effective.designation,f.name) AS fund_name,
+           COALESCE(effective.designation,f.name) AS fund_name,
            pl.missionary_id,
            CASE
              WHEN pl.missionary_id IS NOT NULL
              THEN private.worker_public_name_for(p_tenant_id, pl.missionary_id)
            END AS worker_public_name,
            pl.is_fee_cover,
-           coalesce(effective.effective_amount_cents,pl.amount) AS amount
+           COALESCE(effective.effective_amount_cents,pl.amount) AS amount
       FROM posted_hits AS ph
       JOIN private.posted_gift_line_targets AS pl
         ON pl.tenant_id = p_tenant_id
@@ -564,77 +564,23 @@ PARALLEL UNSAFE
 SECURITY DEFINER
 SET search_path = ''
 AS $fn$
-  WITH target_gifts AS (
-    SELECT g.tenant_id,
-           g.id AS posted_gift_id,
-           g.donor_id,
-           g.gift_date
-      FROM public.posted_gifts AS g
-      JOIN private.posted_gift_revision_state AS state ON state.tenant_id=g.tenant_id AND state.posted_gift_id=g.id
-     WHERE g.tenant_id = p_tenant_id
-       AND g.tenant_id = (SELECT authz.current_tenant_id())
-       AND (SELECT authz.assignment_is('staff'))
-       AND (state.is_anonymous IS FALSE
-            OR (SELECT authz.assignment_is('staff', ARRAY['finance']::authz.staff_role[]))
-            OR (SELECT authz.assignment_is_tenant_admin()))
-       AND g.donor_id = ANY(COALESCE(p_donor_ids, ARRAY[]::UUID[]))
-  ),
-  line_entries AS (
-    SELECT e.posted_gift_id,
-           e.posted_gift_line_id,
-           COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)::BIGINT AS line_delta_cents
-      FROM target_gifts AS tg
-      JOIN public.posted_gift_entries AS e
-        ON e.tenant_id = tg.tenant_id
-       AND e.posted_gift_id = tg.posted_gift_id
-     WHERE e.posted_gift_line_id IS NOT NULL
-     GROUP BY e.posted_gift_id, e.posted_gift_line_id
-  ),
-  gift_entries AS (
-    SELECT e.posted_gift_id,
-           COALESCE(pg_catalog.sum(e.amount_delta_cents), 0)::BIGINT AS gift_delta_cents
-      FROM target_gifts AS tg
-      JOIN public.posted_gift_entries AS e
-        ON e.tenant_id = tg.tenant_id
-       AND e.posted_gift_id = tg.posted_gift_id
-     WHERE e.posted_gift_line_id IS NULL
-     GROUP BY e.posted_gift_id
-  ),
-  gift_bases AS (
-    SELECT tg.posted_gift_id,
-           tg.donor_id,
-           tg.gift_date,
-           COALESCE(
-             pg_catalog.sum(GREATEST(0::BIGINT, l.amount + COALESCE(le.line_delta_cents, 0::BIGINT))),
-             0::BIGINT
-           )::BIGINT AS gift_base_cents,
-           COALESCE(ge.gift_delta_cents, 0::BIGINT) AS gift_delta_cents
-      FROM target_gifts AS tg
-      JOIN public.posted_gift_lines AS l
-        ON l.tenant_id = tg.tenant_id
-       AND l.posted_gift_id = tg.posted_gift_id
-      LEFT JOIN line_entries AS le
-        ON le.posted_gift_id = l.posted_gift_id
-       AND le.posted_gift_line_id = l.id
-      LEFT JOIN gift_entries AS ge
-        ON ge.posted_gift_id = tg.posted_gift_id
-     WHERE NOT l.is_fee_cover
-     GROUP BY tg.posted_gift_id, tg.donor_id, tg.gift_date, ge.gift_delta_cents
-  ),
-  gift_effective AS (
-    SELECT gb.donor_id,
-           gb.gift_date,
-           CASE
-             WHEN gb.gift_base_cents <= 0 THEN 0::BIGINT
-             ELSE GREATEST(0::BIGINT, gb.gift_base_cents + gb.gift_delta_cents)::BIGINT
-           END AS gift_effective_cents
-      FROM gift_bases AS gb
-  )
-  SELECT ge.donor_id,
-         COALESCE(pg_catalog.sum(ge.gift_effective_cents), 0)::BIGINT AS posted_cents,
-         pg_catalog.max(ge.gift_date::TIMESTAMP AT TIME ZONE 'UTC') FILTER (WHERE ge.gift_effective_cents > 0) AS last_posted_at
-    FROM gift_effective AS ge
-   GROUP BY ge.donor_id;
+  SELECT g.donor_id,
+         pg_catalog.sum(lines.net_cents)::bigint AS posted_cents,
+         pg_catalog.max(g.gift_date::timestamp AT TIME ZONE 'UTC')
+           FILTER (WHERE lines.net_cents > 0) AS last_posted_at
+    FROM public.posted_gifts AS g
+    JOIN LATERAL (
+      SELECT pg_catalog.sum(v.effective_amount_cents)::bigint AS net_cents,
+             pg_catalog.bool_or(v.is_anonymous) AS anonymous
+        FROM private.posted_gift_current_lines AS v
+       WHERE v.tenant_id=g.tenant_id AND v.posted_gift_id=g.id
+    ) AS lines ON lines.net_cents IS NOT NULL
+   WHERE g.tenant_id=p_tenant_id AND g.tenant_id=(SELECT authz.current_tenant_id())
+     AND g.donor_id=ANY(COALESCE(p_donor_ids,ARRAY[]::uuid[]))
+     AND (SELECT authz.assignment_is('staff'))
+     AND (NOT lines.anonymous OR (SELECT authz.assignment_is('staff',ARRAY['finance']::authz.staff_role[]))
+          OR (SELECT authz.assignment_is_tenant_admin()))
+   GROUP BY g.donor_id;
 $fn$;
 
 CREATE OR REPLACE FUNCTION public.check_correction_receipt_claim_current(
@@ -758,7 +704,7 @@ BEGIN
   reason := private.confirm_contribution_change(p_reason,p_confirmed);
   SELECT g.* INTO gift FROM public.posted_gifts g WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift;
   IF NOT FOUND THEN RAISE EXCEPTION 'Posted gift not found.' USING ERRCODE='P0002'; END IF;
-  IF p_command IS NULL OR p_revision IS NULL OR p_revision < 0 OR jsonb_typeof(p_proposal) IS DISTINCT FROM 'object' THEN
+  IF p_command IS NULL OR p_revision IS NULL OR p_revision < 0 OR pg_catalog.jsonb_typeof(p_proposal) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'Invalid correction request.' USING ERRCODE='22023';
   END IF;
   IF gift.donation_id IS NOT NULL THEN
@@ -769,7 +715,7 @@ BEGIN
     label := pg_catalog.btrim(p_proposal->>'designation', E' \t\n\r\u000B\f\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF');
     p_proposal := pg_catalog.jsonb_set(p_proposal,'{designation}',pg_catalog.to_jsonb(label));
   END IF;
-  digest := sha256(convert_to(jsonb_build_array(p_revision,p_action,p_proposal,reason,ctx.actor_id,ctx.assignment_id)::text,'UTF8'));
+  digest := pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(p_revision,p_action,p_proposal,reason,ctx.actor_id,ctx.assignment_id)::text,'UTF8'));
   SELECT s.* INTO replay FROM public.posted_gift_successors s
    WHERE s.tenant_id=ctx.tenant_id AND s.posted_gift_id=p_gift AND s.command_id=p_command;
   IF FOUND THEN
@@ -786,7 +732,7 @@ BEGIN
   IF gift.receipt_eligibility='eligible' AND prior.id IS NULL THEN
     RAISE EXCEPTION 'Initial receipt facts missing.' USING ERRCODE='55000';
   END IF;
-  SELECT sum(v.effective_amount_cents) INTO STRICT designated FROM private.posted_gift_current_lines v
+  SELECT pg_catalog.sum(v.effective_amount_cents) INTO STRICT designated FROM private.posted_gift_current_lines v
    WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift;
   IF designated IS NULL THEN RAISE EXCEPTION 'Missing allocation.' USING ERRCODE='55000'; END IF;
 
@@ -801,7 +747,7 @@ BEGIN
   END IF;
   CASE p_action
     WHEN 'amount_correction' THEN
-      IF (p_proposal - 'amountCents'='{}'::jsonb AND jsonb_typeof(p_proposal->'amountCents')='number'
+      IF (p_proposal - 'amountCents'='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'amountCents')='number'
           AND (p_proposal->>'amountCents') ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
         RAISE EXCEPTION 'Invalid corrected amount.' USING ERRCODE='22023';
       END IF;
@@ -811,7 +757,7 @@ BEGIN
       END IF;
       delta := next_total-gift.fee_cover_amount_cents-designated;
     WHEN 'fund_correction' THEN
-      IF (p_proposal - ARRAY['fundId','lineId']='{}'::jsonb AND jsonb_typeof(p_proposal->'fundId')='string') IS NOT TRUE THEN
+      IF (p_proposal - ARRAY['fundId','lineId']='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'fundId')='string') IS NOT TRUE THEN
         RAISE EXCEPTION 'Invalid fund transfer.' USING ERRCODE='22023';
       END IF;
       SELECT f.* INTO target FROM public.funds f WHERE f.tenant_id=ctx.tenant_id AND f.id=(p_proposal->>'fundId')::uuid
@@ -821,12 +767,12 @@ BEGIN
         RAISE EXCEPTION 'Choose a different fund for a positive allocation.' USING ERRCODE='22023';
       END IF;
     WHEN 'designation_correction' THEN
-      IF (p_proposal - ARRAY['designation','lineId']='{}'::jsonb AND jsonb_typeof(p_proposal->'designation')='string'
-          AND length(label) BETWEEN 1 AND 200) IS NOT TRUE THEN
+      IF (p_proposal - ARRAY['designation','lineId']='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string'
+          AND pg_catalog.length(label) BETWEEN 1 AND 200) IS NOT TRUE THEN
         RAISE EXCEPTION 'Invalid designation.' USING ERRCODE='22023';
       END IF;
     WHEN 'anonymity_correction' THEN
-      IF (p_proposal - 'anonymous'='{}'::jsonb AND jsonb_typeof(p_proposal->'anonymous')='boolean') IS NOT TRUE THEN
+      IF (p_proposal - 'anonymous'='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'anonymous')='boolean') IS NOT TRUE THEN
         RAISE EXCEPTION 'Invalid anonymity choice.' USING ERRCODE='22023';
       END IF;
       anonymous := (p_proposal->>'anonymous')::boolean;
@@ -858,31 +804,31 @@ BEGIN
   END IF;
 
   IF prior.id IS NOT NULL THEN
-    SELECT jsonb_agg(
+    SELECT pg_catalog.jsonb_agg(
       (CASE WHEN v.posted_gift_line_id=line.posted_gift_line_id AND target.id IS NOT NULL THEN
-        (snapshot - 'restriction_class') || jsonb_build_object('fund_id',target.id,'missionary_id',v.missionary_id,
+        (snapshot - 'restriction_class') || pg_catalog.jsonb_build_object('fund_id',target.id,'missionary_id',v.missionary_id,
           'label',CASE WHEN v.missionary_id IS NULL THEN target.name ELSE private.worker_public_name_for(ctx.tenant_id,v.missionary_id) END)
-          || CASE WHEN target.fund_kind='organization' THEN jsonb_build_object('restriction_class',target.restriction_class) ELSE '{}'::jsonb END
+          || CASE WHEN target.fund_kind='organization' THEN pg_catalog.jsonb_build_object('restriction_class',target.restriction_class) ELSE '{}'::jsonb END
        WHEN v.posted_gift_line_id=line.posted_gift_line_id AND label IS NOT NULL THEN
-         snapshot || jsonb_build_object('label',v.designation)
-       ELSE snapshot END) || jsonb_build_object('amount_cents',CASE WHEN p_action='imported_void' THEN 0
-         ELSE coalesce(v.effective_amount_cents,(snapshot->>'amount_cents')::bigint) END)
+         snapshot || pg_catalog.jsonb_build_object('label',v.designation)
+       ELSE snapshot END) || pg_catalog.jsonb_build_object('amount_cents',CASE WHEN p_action='imported_void' THEN 0
+         ELSE COALESCE(v.effective_amount_cents,(snapshot->>'amount_cents')::bigint) END)
        ORDER BY n)
-      INTO next_lines FROM jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY item(snapshot,n)
+      INTO next_lines FROM pg_catalog.jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY item(snapshot,n)
       LEFT JOIN private.posted_gift_current_lines v ON v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
        AND v.line_number=(snapshot->>'line_number')::integer;
-    SELECT sum((item->>'amount_cents')::bigint) INTO next_total FROM jsonb_array_elements(next_lines) item;
+    SELECT pg_catalog.sum((item->>'amount_cents')::bigint) INTO next_total FROM pg_catalog.jsonb_array_elements(next_lines) item;
     INSERT INTO public.gift_receipt_facts(tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version,
       fact_reason,donor_legal_name,donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,
       total_amount_cents,tax_deductible_amount_cents,lines_snapshot)
     VALUES (ctx.tenant_id,p_gift,gift.legal_entity_id,prior.donor_id,prior.receipt_number,prior.facts_version+1,
       CASE WHEN p_action='imported_void' THEN 'void' ELSE 'correction' END,prior.donor_legal_name,prior.donor_address,
       prior.issuer_legal_name,prior.issuer_country_code,prior.issuer_tax_id,prior.currency,prior.gift_date,
-      next_total,greatest(0::bigint,next_total-(prior.total_amount_cents-prior.tax_deductible_amount_cents)),next_lines);
+      next_total,GREATEST(0::bigint,next_total-(prior.total_amount_cents-prior.tax_deductible_amount_cents)),next_lines);
   END IF;
   INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
   VALUES(ctx.tenant_id,ctx.actor_id,'posted_gift_corrected','posted_gift',p_gift::text,
-    jsonb_build_object('successor_id',successor,'action',p_action,'revision',state.revision+1));
+    pg_catalog.jsonb_build_object('successor_id',successor,'action',p_action,'revision',state.revision+1));
   RETURN successor;
 END $$;
 REVOKE ALL ON FUNCTION private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)
