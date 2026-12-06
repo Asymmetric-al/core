@@ -3346,6 +3346,16 @@
         "public": "---",
         "export": "---"
       },
+      "payments_window_from": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "payments_compared_at": {
         "type": "timestamp with time zone",
         "nullable": true,
@@ -6169,11 +6179,11 @@
       "body": {
         "type": "jsonb",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "screened_text": {

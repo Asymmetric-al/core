@@ -1,0 +1,80 @@
+import pg from "pg";
+import { describe, expect, it } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  isLoopbackDatabaseUrl,
+  spawnPsql,
+} from "../../../../scripts/lib/psql.mjs";
+
+const GRID = "tests/integration/supabase/staff-session-markings.sql";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migrate job's database",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "readers of the staff session in the migrated database",
+  () => {
+    it("answer by the session's state, acting as staff and as a donor", () => {
+      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+      const result = spawnPsql({
+        databaseUrl: ADMIN_URL,
+        args: ["-q", "-X", "-v", "ON_ERROR_STOP=1", "-f", GRID],
+      });
+      expect(result.status, result.stderr?.toString()).toBe(0);
+    });
+
+    it("marks no function above the leaf more strictly than one it calls", async () => {
+      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+      const { STAFF_SESSION_REACH_SQL, staffSessionMarkingProblems } =
+        await import("../../../../scripts/verify/tenant-rls-catalog.mjs");
+      const db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      try {
+        const { rows } = await db.query<{
+          reach: { leaf: boolean; volatility: string; parallel: string }[];
+        }>(`select ${STAFF_SESSION_REACH_SQL} as reach`);
+        const reach = rows[0]!.reach;
+        expect(reach.length).toBeGreaterThan(3);
+        expect(reach.find((f) => f.leaf)).toMatchObject({
+          volatility: "s",
+          parallel: "s",
+        });
+        expect(staffSessionMarkingProblems(reach)).toEqual([]);
+      } finally {
+        await db.end();
+      }
+    });
+
+    it("charges a call only with an overload that takes as many arguments as the call can pass", async () => {
+      expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+      const { STAFF_SESSION_REACH_SQL, staffSessionMarkingProblems } =
+        await import("../../../../scripts/verify/tenant-rls-catalog.mjs");
+      const db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      try {
+        await db.query("begin");
+        await db.query(`create function authz.current_tenant_id(p uuid) returns uuid language sql stable set search_path = '' as $f$ select p $f$;
+          create function private.acc2671_with_argument() returns boolean language sql stable parallel safe set search_path = '' as $f$ select private.staff_session_is_current(null, null) and authz.current_tenant_id(null::uuid) is null $f$;`);
+        const { rows } = await db.query<{
+          reach: { leaf: boolean; volatility: string; parallel: string }[];
+        }>(`select ${STAFF_SESSION_REACH_SQL} as reach`);
+        expect(staffSessionMarkingProblems(rows[0]!.reach)).toEqual([
+          {
+            code: "STAFF_SESSION_PARALLEL_SAFER",
+            function: "private.acc2671_with_argument()",
+            detail:
+              "marked PARALLEL SAFE but calls authz.current_tenant_id(p uuid), marked PARALLEL UNSAFE",
+          },
+        ]);
+      } finally {
+        await db.query("rollback");
+        await db.end();
+      }
+    });
+  },
+);

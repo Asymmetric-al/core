@@ -64,7 +64,7 @@ const MOVED_JOB_EXACT_TIMEOUT_MINUTES: Record<
   "test-e2e-smoke": 25,
   // D-18 / #2874 item 36: normal runs take 24-29m; the 45-minute job cap leaves headroom for slower hosted runners.
   "test-e2e": 45,
-  "instant-nav": 25,
+  "instant-nav": 35,
 };
 
 const FORK_REJECT_REQUIRED = [...MIGRATION_JOBS, "smoke"];

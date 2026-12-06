@@ -150,3 +150,18 @@
       Record the supersession on both sides (c2b.3).
 - [x] 11.5 Run the required-checks guard of `retire-acceptance-byte-pins`
       against the final workflows, and every test that reads them.
+
+## 12. The staff idle limit decision (AL-2671)
+
+- [x] 12.1 Red first: selection tests that a changed file under Mission
+      Control, each app's proxy, the idle reporter and its request reader,
+      `packages/database/session-activity.ts`, `packages/auth`,
+      `packages/api/src/auth`, the spec and its runner selects the staff idle
+      limit spec, and that a donor or missionary screen does not; CLI tests
+      that a Mission Control change writes `run=false` and `idle=true` and a
+      donor change `run=true` and `idle=false`; workflow tests for every pair
+      of outputs. (44 failed before the fix.) Then write `idle=` and gate the
+      spec's step on it and the shared setup on either output.
+- [x] 12.2 Record the second exception in the `development-build-policy`
+      delta, `proposal.md`, `design.md` §7 with the minutes of each choice,
+      `docs/ci.md` and `CONTRIBUTING.md`.
