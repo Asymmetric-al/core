@@ -1,5 +1,8 @@
 -- Expand before deploying the application. The previous build keeps calling its
 -- store and ledger commands; its successful ledger inserts also populate this link.
+-- Requests that predate this migration keep their existing keys. The earlier build
+-- relies on webhook retries for missing requests and the stable Inngest event ID for
+-- deduplication; deploy the claim-aware handlers before the new recovery worker.
 -- A stored row with no organization is not an accepted handoff. A failed or
 -- dead-lettered request remains the ledger scan's responsibility.
 -- Release: a 5s lock wait or 30s statement timeout rolls back the file. Dispatch
