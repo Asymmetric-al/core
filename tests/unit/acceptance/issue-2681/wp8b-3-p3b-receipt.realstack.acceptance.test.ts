@@ -603,6 +603,40 @@ describe.skipIf(!ADMIN_URL)(
         expect(p.calls).toHaveLength(1);
       },
     );
+
+    it.each(["open", "claim"] as const)(
+      "suppression at %s preserves the pointer to a newer corrected attempt",
+      async (at) => {
+        const s = await side("SuppressedPointer");
+        const first = await correctWithReceipt(s, 1900);
+        const failed = await sendCorrected(
+          s,
+          first.adjustment,
+          first.snapshotId,
+          mailDeps(ADMIN_URL, provider([refused()]).send),
+        );
+        const before = await giftReceipt(db, s.gift);
+        expect(before.receipt_send_log_id).toBe(failed.sendLogId);
+        const p = provider(),
+          deps = mailDeps(ADMIN_URL, p.send);
+        let reads = 0;
+        await staffSend(s, {
+          ...deps,
+          evaluateConsent: async (input) => {
+            const consent = await deps.evaluateConsent(input);
+            return {
+              ...consent,
+              allowed: at === "claim" && ++reads === 1,
+              reason: "do_not_contact" as const,
+            };
+          },
+        }).catch((e) => {
+          if (e.status !== 409) throw e;
+        });
+        expect(await giftReceipt(db, s.gift)).toEqual(before);
+        expect(p.calls).toHaveLength(0);
+      },
+    );
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
