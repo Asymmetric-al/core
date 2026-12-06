@@ -13,7 +13,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import * as React from "react";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import { supportWriteFailure } from "../../lib/api-client";
 
 export type ConfirmOptions = {
   title: string;
@@ -197,9 +197,10 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       setRequest(null);
     } catch (error) {
       setFailure(
-        isUnknownOutcome(error)
-          ? error.message
-          : "The deletion did not complete. Try again or cancel.",
+        supportWriteFailure(
+          error,
+          "The deletion did not complete. Try again or cancel.",
+        ),
       );
     } finally {
       busy.current = false;

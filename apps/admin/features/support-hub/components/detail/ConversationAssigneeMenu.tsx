@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
 import { UserCheck, UserMinus, UserRound, Shuffle } from "lucide-react";
+import { useEffect, useEffectEvent } from "react";
 import { toast } from "sonner";
 
 import { useSupportAgents } from "../../hooks/use-support-agents";
@@ -25,11 +26,12 @@ import {
   useApplyRoundRobinAssignment,
   useAssignSupportConversation,
 } from "../../hooks/use-support-mutations";
+import { toastSupportWriteFailure } from "../../lib/api-client";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 
 import type { SupportConversation } from "../../types";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+const ASSIGN_FAILED = "Couldn’t assign the conversation. Try again.";
 
 interface ConversationAssigneeMenuProps {
   conversation: SupportConversation;
@@ -50,10 +52,17 @@ export function ConversationAssigneeMenu({
       });
       if (!next) toast.info("No other agent is available.");
     } catch (error) {
-      if (isUnknownOutcome(error)) toast.warning(error.message);
-      else toast.error("Couldn’t assign the conversation. Try again.");
+      toastSupportWriteFailure(error, ASSIGN_FAILED);
     }
   };
+  const reportAssignFailure = useEffectEvent((error: Error) =>
+    toastSupportWriteFailure(error, ASSIGN_FAILED),
+  );
+  useEffect(() => {
+    if (assign.error) reportAssignFailure(assign.error);
+  }, [assign.error]);
+  const assignTo = (assigneeAgentId: string | null) =>
+    assign.mutate({ conversationId: conversation.id, assigneeAgentId });
 
   const assignee = conversation.assignee;
 
@@ -94,26 +103,12 @@ export function ConversationAssigneeMenu({
 
           <DropdownMenuSeparator />
           {currentAgentId ? (
-            <DropdownMenuItem
-              onClick={() =>
-                assign.mutate({
-                  conversationId: conversation.id,
-                  assigneeAgentId: currentAgentId,
-                })
-              }
-            >
+            <DropdownMenuItem onClick={() => assignTo(currentAgentId)}>
               <UserCheck className="size-3.5 text-muted-foreground" />
               Assign to me
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem
-            onClick={() =>
-              assign.mutate({
-                conversationId: conversation.id,
-                assigneeAgentId: null,
-              })
-            }
-          >
+          <DropdownMenuItem onClick={() => assignTo(null)}>
             <UserMinus className="size-3.5 text-muted-foreground" />
             Unassign
           </DropdownMenuItem>
@@ -129,12 +124,7 @@ export function ConversationAssigneeMenu({
         <DropdownMenuRadioGroup
           aria-label="Agents"
           value={assignee?.id ?? null}
-          onValueChange={(assigneeAgentId: string) =>
-            assign.mutate({
-              conversationId: conversation.id,
-              assigneeAgentId,
-            })
-          }
+          onValueChange={(assigneeAgentId: string) => assignTo(assigneeAgentId)}
         >
           {agents.map((agent) => (
             <DropdownMenuRadioItem key={agent.id} value={agent.id} closeOnClick>

@@ -39,6 +39,7 @@ import {
 } from "../../hooks/use-support-mutations";
 import { useSupportSavedViews } from "../../hooks/use-support-saved-views";
 import { SUPPORT_AGENT_SETUP_MESSAGE } from "../../lib/agent-setup";
+import { toastSupportWriteFailure } from "../../lib/api-client";
 import { useCurrentSupportAgentId } from "../../lib/current-agent";
 import { macroNeedsComposerInsert } from "../../lib/macro-runner";
 import { useSupportInboxState } from "../../lib/route-state";
@@ -49,9 +50,15 @@ import type {
   SupportSavedView,
 } from "../../types";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
-
 const HOUR_MS = 60 * 60 * 1000;
+
+async function settleWrite(write: Promise<unknown>, fallback: string) {
+  try {
+    await write;
+  } catch (error) {
+    toastSupportWriteFailure(error, fallback);
+  }
+}
 
 /**
  * Inbox-scoped command palette. Opens and closes with Ctrl/Command K (wired
@@ -136,17 +143,23 @@ export function SupportCommandPalette({
     const target = ensureSelected();
     if (!target) return;
     close();
-    await setStatus.mutateAsync({ conversationId: target.id, status });
+    await settleWrite(
+      setStatus.mutateAsync({ conversationId: target.id, status }),
+      "Couldn’t update the conversation. Try again.",
+    );
   };
 
   const handleSnooze = async (hours: number) => {
     const target = ensureSelected();
     if (!target) return;
     close();
-    await snooze.mutateAsync({
-      conversationId: target.id,
-      snoozedUntil: new Date(Date.now() + hours * HOUR_MS).toISOString(),
-    });
+    await settleWrite(
+      snooze.mutateAsync({
+        conversationId: target.id,
+        snoozedUntil: new Date(Date.now() + hours * HOUR_MS).toISOString(),
+      }),
+      "Couldn’t snooze the conversation. Try again.",
+    );
   };
 
   const handleAssignSelf = async () => {
@@ -157,20 +170,26 @@ export function SupportCommandPalette({
       return;
     }
     close();
-    await assign.mutateAsync({
-      conversationId: target.id,
-      assigneeAgentId: currentAgentId,
-    });
+    await settleWrite(
+      assign.mutateAsync({
+        conversationId: target.id,
+        assigneeAgentId: currentAgentId,
+      }),
+      "Couldn’t assign the conversation. Try again.",
+    );
   };
 
   const handleUnassign = async () => {
     const target = ensureSelected();
     if (!target) return;
     close();
-    await assign.mutateAsync({
-      conversationId: target.id,
-      assigneeAgentId: null,
-    });
+    await settleWrite(
+      assign.mutateAsync({
+        conversationId: target.id,
+        assigneeAgentId: null,
+      }),
+      "Couldn’t unassign the conversation. Try again.",
+    );
   };
 
   const handleRoundRobin = async () => {
@@ -184,8 +203,10 @@ export function SupportCommandPalette({
       });
       if (!next) toast.info("No other agent is available.");
     } catch (error) {
-      if (isUnknownOutcome(error)) toast.warning(error.message);
-      else toast.error("Couldn’t assign the conversation. Try again.");
+      toastSupportWriteFailure(
+        error,
+        "Couldn’t assign the conversation. Try again.",
+      );
     }
   };
 
@@ -201,11 +222,14 @@ export function SupportCommandPalette({
       return;
     }
     close();
-    await runMacro.mutateAsync({
-      conversationId: target.id,
-      macroId: macro.id,
-      authorAgentId: currentAgentId,
-    });
+    await settleWrite(
+      runMacro.mutateAsync({
+        conversationId: target.id,
+        macroId: macro.id,
+        authorAgentId: currentAgentId,
+      }),
+      "Couldn’t run the macro. Try again.",
+    );
   };
 
   return (

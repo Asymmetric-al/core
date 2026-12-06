@@ -16,7 +16,7 @@ import {
   supportMacroRunAnswer,
   supportMacrosAnswer,
   supportMacroWriteAnswer,
-  supportMessagesAnswer,
+  supportMessagesAnswerFor,
   supportMessageWriteAnswer,
   supportNotificationPreferencesListAnswer,
   supportNotificationPreferencesWriteAnswer,
@@ -30,10 +30,15 @@ import {
   supportTeamWriteAnswer,
 } from "@asym/api/admin/support-hub/answers";
 import {
+  matchQuery,
+  notifyManager,
   useMutation,
   useQueryClient,
+  type Query,
   type QueryClient,
+  type QueryKey,
 } from "@tanstack/react-query";
+import { useEffect, useEffectEvent } from "react";
 
 import { useSupportAgents } from "./use-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
@@ -111,6 +116,7 @@ interface RunMacroInputWithSlot extends RunMacroInput {
 interface SupportRead {
   path: string;
   schema: z.ZodType;
+  shownBy: QueryKey[];
 }
 
 interface SupportTarget {
@@ -119,15 +125,24 @@ interface SupportTarget {
 }
 
 const collectionReads = {
-  labels: supportLabelsAnswer,
-  macros: supportMacrosAnswer,
-  "canned-responses": supportCannedResponsesAnswer,
-  "saved-views": supportSavedViewsAnswer,
-  "business-hours": supportBusinessHoursListAnswer,
-  "sla-policies": supportSlaPoliciesAnswer,
-  teams: supportTeamsAnswer,
-  signatures: supportSignaturesAnswer,
-  "automation-rules": supportAutomationRulesAnswer,
+  labels: [supportLabelsAnswer, supportHubQueryKeys.labels],
+  macros: [supportMacrosAnswer, supportHubQueryKeys.macros],
+  "canned-responses": [
+    supportCannedResponsesAnswer,
+    supportHubQueryKeys.cannedResponses,
+  ],
+  "saved-views": [supportSavedViewsAnswer, supportHubQueryKeys.savedViews],
+  "business-hours": [
+    supportBusinessHoursListAnswer,
+    supportHubQueryKeys.businessHours,
+  ],
+  "sla-policies": [supportSlaPoliciesAnswer, supportHubQueryKeys.slaPolicies],
+  teams: [supportTeamsAnswer, supportHubQueryKeys.teams],
+  signatures: [supportSignaturesAnswer, supportHubQueryKeys.signatures],
+  "automation-rules": [
+    supportAutomationRulesAnswer,
+    supportHubQueryKeys.automationRules,
+  ],
 } as const;
 
 type SupportCollection = keyof typeof collectionReads;
@@ -135,11 +150,63 @@ type SupportCollection = keyof typeof collectionReads;
 export const SUPPORT_WRITE_HELD =
   "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
 
-const heldReads = new Map<string, SupportRead>();
+class SupportWriteHeld extends UnknownOutcomeError {}
+
+const heldReads = new Map<string, { read: SupportRead; since: number }>();
 
 export function forgetSupportWrites() {
   heldReads.clear();
   forgetUnconfirmedWrites();
+}
+
+type SupportHolds = ReturnType<
+  typeof useRereadAfterUnknown<ReadonlySet<string>>
+>;
+
+const watchedClients = new WeakSet<QueryClient>();
+
+function shows(read: SupportRead, query: Query) {
+  return read.shownBy.some((queryKey) =>
+    matchQuery({ queryKey, exact: true }, query),
+  );
+}
+
+function watchShownReads(
+  queryClient: QueryClient,
+  reads: Pick<SupportHolds, "readStarted" | "readApplied">,
+) {
+  if (watchedClients.has(queryClient)) return;
+  watchedClients.add(queryClient);
+  const started = new Map<string, number>();
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || heldReads.size === 0) return;
+    const { action, query } = event;
+    if (action.type === "fetch") {
+      started.set(query.queryHash, reads.readStarted());
+      return;
+    }
+    if (action.type === "error") {
+      started.delete(query.queryHash);
+      return;
+    }
+    if (action.type !== "success" || action.manual) return;
+    const ticket = started.get(query.queryHash);
+    started.delete(query.queryHash);
+    if (ticket === undefined) return;
+    const older = Array.from(heldReads).filter(
+      ([, held]) => held.since < ticket,
+    );
+    if (
+      older.length === 0 ||
+      !older.every(([, held]) => shows(held.read, query))
+    ) {
+      return;
+    }
+    const answered = new Set(older.map(([thing]) => thing));
+    notifyManager.schedule(() =>
+      reads.readApplied(ticket, { isSuccess: true, data: answered }),
+    );
+  });
 }
 
 function invalidateSupportHubCaches(queryClient: QueryClient): Promise<void> {
@@ -164,6 +231,10 @@ function conversationTarget(conversationId: string): SupportTarget {
     read: {
       path: "/api/admin/support/conversations",
       schema: supportConversationsAnswer,
+      shownBy: [
+        supportHubQueryKeys.conversations,
+        supportHubQueryKeys.conversation(conversationId),
+      ],
     },
   };
 }
@@ -173,7 +244,8 @@ function messagesTarget(conversationId: string): SupportTarget {
     thing: `messages:${conversationId}`,
     read: {
       path: conversationPath(conversationId, "messages"),
-      schema: supportMessagesAnswer,
+      schema: supportMessagesAnswerFor(conversationId),
+      shownBy: [supportHubQueryKeys.messages(conversationId)],
     },
   };
 }
@@ -182,9 +254,10 @@ function collectionTarget(
   collection: SupportCollection,
   id: string | undefined,
 ): SupportTarget {
+  const [schema, queryKey] = collectionReads[collection];
   return {
     thing: `${collection}:${id ?? "new"}`,
-    read: { path: savePath(collection), schema: collectionReads[collection] },
+    read: { path: savePath(collection), schema, shownBy: [queryKey] },
   };
 }
 
@@ -192,26 +265,66 @@ function sameRow(answered: string, sent: string | undefined): boolean {
   return sent === undefined || answered === sent;
 }
 
+async function refetchShown(
+  queryClient: QueryClient,
+  query: Query,
+): Promise<boolean> {
+  const filters = { queryKey: query.queryKey, exact: true };
+  const loadingFirst =
+    query.state.data === undefined && query.state.fetchStatus === "fetching";
+  const started = Date.now();
+  try {
+    await queryClient.refetchQueries(filters, { throwOnError: true });
+    if (loadingFirst) {
+      await queryClient.refetchQueries(filters, { throwOnError: true });
+    }
+  } catch {
+    return false;
+  }
+  return (
+    query.state.status === "success" && query.state.dataUpdatedAt >= started
+  );
+}
+
 async function readHeld(
   queryClient: QueryClient,
 ): Promise<ReadResult<ReadonlySet<string>>> {
-  const reads = new Map<string, { read: SupportRead; things: string[] }>();
-  for (const [thing, read] of heldReads) {
-    const entry = reads.get(read.path) ?? { read, things: [] };
-    entry.things.push(thing);
-    reads.set(read.path, entry);
-  }
-  const answered = new Set<string>();
-  await Promise.all(
-    Array.from(reads.values(), async ({ read, things }) => {
-      try {
-        await supportApiGet(read.path, read.schema);
-      } catch {
-        return;
-      }
-      for (const thing of things) answered.add(thing);
-    }),
+  const cache = queryClient.getQueryCache();
+  const refetches = new Map<string, Promise<boolean>>();
+  const directReads = new Map<string, Promise<boolean>>();
+  const readOf = (read: SupportRead): Promise<boolean> => {
+    const shown = read.shownBy.flatMap((queryKey) => {
+      const query = cache.find({ queryKey, exact: true });
+      return query && !query.isDisabled() ? [query] : [];
+    });
+    if (shown.length === 0) {
+      const direct =
+        directReads.get(read.path) ??
+        supportApiGet(read.path, read.schema).then(
+          () => true,
+          () => false,
+        );
+      directReads.set(read.path, direct);
+      return direct;
+    }
+    return Promise.all(
+      shown.map((query) => {
+        const refetch =
+          refetches.get(query.queryHash) ?? refetchShown(queryClient, query);
+        refetches.set(query.queryHash, refetch);
+        return refetch;
+      }),
+    ).then((results) => results.every(Boolean));
+  };
+  const reads = Array.from(
+    heldReads,
+    ([thing, held]) => [thing, readOf(held.read)] as const,
   );
+  const answered = new Set<string>();
+  for (const [thing, read] of reads) {
+    if (await read) answered.add(thing);
+  }
+  await new Promise<void>((resolve) => notifyManager.schedule(resolve));
   void invalidateSupportHubCaches(queryClient);
   return { isSuccess: answered.size > 0, data: answered };
 }
@@ -230,16 +343,22 @@ function useSupportWrite<Input, Output>(
     { refetch: () => readHeld(queryClient) },
     releaseHeld,
   );
+  const watchReads = useEffectEvent(() => watchShownReads(queryClient, holds));
+  useEffect(() => watchReads(), [queryClient]);
   return useMutation({
     mutationFn: (input: Input) =>
       heldReads.has(target(input).thing)
-        ? Promise.reject(new UnknownOutcomeError(SUPPORT_WRITE_HELD))
+        ? Promise.reject(new SupportWriteHeld(SUPPORT_WRITE_HELD))
         : send(input),
     onSuccess: () => invalidateSupportHubCaches(queryClient),
     onError: (error, input) => {
+      if (error instanceof SupportWriteHeld) {
+        holds.readAgain();
+        return;
+      }
       if (!isUnknownOutcome(error)) return;
       const { thing, read } = target(input);
-      heldReads.set(thing, read);
+      heldReads.set(thing, { read, since: holds.readStarted() });
       holds.afterWriteError(error, thing, (answered) =>
         Boolean(answered?.has(thing)),
       );
@@ -561,6 +680,7 @@ export function useSaveSupportInboxSettings() {
       read: {
         path: "/api/admin/support/inbox-settings?list=true",
         schema: supportInboxSettingsListAnswer,
+        shownBy: [supportHubQueryKeys.inboxSettings],
       },
     }),
     async (input: SaveInboxSettingsInput) =>
@@ -712,6 +832,7 @@ export function useSaveSupportNotificationPreferences() {
       read: {
         path: "/api/admin/support/notification-preferences",
         schema: supportNotificationPreferencesListAnswer,
+        shownBy: [supportHubQueryKeys.notificationPreferences],
       },
     }),
     async (input: SaveNotificationPreferencesInput) =>

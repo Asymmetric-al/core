@@ -23,8 +23,6 @@ export const BULK_RECEIPT_CREATE_UNKNOWN =
 export const BULK_RECEIPT_PROCESS_UNKNOWN =
   "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
 
-const BATCH_REFUSED = "The contribution batch request was refused.";
-
 const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
   running: true,
   complete: true,
@@ -131,10 +129,11 @@ export async function readContributionBatchResponse(
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
-    if (outcomeUnknown(response.status, body)) {
+    const refusal = readRefusalError(body);
+    if (outcomeUnknown(response.status, body) || refusal === null) {
       throw new UnknownOutcomeError(unknownMessage);
     }
-    throw new Error(readRefusalError(body) ?? BATCH_REFUSED);
+    throw new Error(refusal);
   }
 
   const parsed = parseContributionBatchResponse(body);
@@ -156,6 +155,19 @@ export async function sendContributionBatchRequest(
     throw new UnknownOutcomeError(unknownMessage);
   }
   return readContributionBatchResponse(response, unknownMessage);
+}
+
+export async function createContributionBatch(
+  send: () => Promise<BatchResponseLike>,
+): Promise<ContributionBatchApiResponse> {
+  const created = await sendContributionBatchRequest(
+    send,
+    BULK_RECEIPT_CREATE_UNKNOWN,
+  );
+  if (created.batch.status === "running" && !created.nextAction) {
+    throw new UnknownOutcomeError(BULK_RECEIPT_CREATE_UNKNOWN);
+  }
+  return created;
 }
 
 export async function continueContributionBatch(input: {

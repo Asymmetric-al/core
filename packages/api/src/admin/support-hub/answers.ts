@@ -105,11 +105,16 @@ const savedViewRow = supportSavedViewSchema.extend({
   slug: storedText,
 });
 
+const holidayRow = supportBusinessHoursSchema.shape.holidays.element.extend({
+  label: storedText,
+});
+
 const businessHoursRow = supportBusinessHoursSchema.extend({
   id: storedText,
   tenantId: storedText,
   name: storedText,
   timezone: storedText,
+  holidays: z.array(holidayRow),
 });
 
 const slaPolicyRow = supportSlaPolicySchema.extend({
@@ -150,9 +155,19 @@ export const supportConversationAnswer = z.object({
   conversation: conversationRow,
 });
 
+export const supportConversationAnswerFor = (conversationId: string) =>
+  supportConversationAnswer.refine(
+    ({ conversation }) => conversation.id === conversationId,
+  );
+
 export const supportMessagesAnswer = z.object({
   messages: z.array(messageRow),
 });
+
+export const supportMessagesAnswerFor = (conversationId: string) =>
+  supportMessagesAnswer.refine(({ messages }) =>
+    messages.every((message) => message.conversationId === conversationId),
+  );
 
 export const supportReportsAnswer = z.object({
   conversations: z.array(conversationRow),
@@ -173,7 +188,7 @@ export const supportCannedResponsesAnswer = z.object({
 
 export const supportSavedViewsAnswer = z.object({
   savedViews: z.array(savedViewRow),
-  access: settingsAccess.optional(),
+  access: settingsAccess,
 });
 
 export const supportInboxesAnswer = z.object({ inboxes: z.array(inboxRow) });
@@ -200,7 +215,7 @@ export const supportAutomationRulesAnswer = z.object({
 
 export const supportNotificationPreferencesListAnswer = z.object({
   preferences: z.array(notificationPreferencesRow),
-  access: settingsAccess.optional(),
+  access: settingsAccess,
 });
 
 export const supportConversationWriteAnswer = supportConversationAnswer;

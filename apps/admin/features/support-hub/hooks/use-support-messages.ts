@@ -1,6 +1,6 @@
 "use client";
 
-import { supportMessagesAnswer } from "@asym/api/admin/support-hub/answers";
+import { supportMessagesAnswerFor } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -38,7 +38,7 @@ export function useSupportMessages(
       (
         await supportApiGet(
           `/api/admin/support/conversations/${conversationId}/messages`,
-          supportMessagesAnswer,
+          supportMessagesAnswerFor(conversationId ?? ""),
         )
       ).messages,
     enabled: Boolean(conversationId),

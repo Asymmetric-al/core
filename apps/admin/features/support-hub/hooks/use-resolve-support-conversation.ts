@@ -2,10 +2,10 @@
 import { toast } from "sonner";
 
 import { useSetSupportConversationStatus } from "./use-support-mutations";
+import { toastSupportWriteFailure } from "../lib/api-client";
 
 import type { SupportConversation } from "../types";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 export function useResolveSupportConversation() {
   const setStatus = useSetSupportConversationStatus();
   return async (conversation: SupportConversation | undefined) => {
@@ -32,18 +32,19 @@ export function useResolveSupportConversation() {
             try {
               await setStatus.mutateAsync(previous);
             } catch (error) {
-              if (isUnknownOutcome(error)) toast.warning(error.message);
-              else
-                toast.error(
-                  "Couldn’t undo. The conversation is still resolved.",
-                );
+              toastSupportWriteFailure(
+                error,
+                "Couldn’t undo. The conversation is still resolved.",
+              );
             }
           },
         },
       });
     } catch (error) {
-      if (isUnknownOutcome(error)) toast.warning(error.message);
-      else toast.error("Couldn’t resolve the conversation. Try again.");
+      toastSupportWriteFailure(
+        error,
+        "Couldn’t resolve the conversation. Try again.",
+      );
     }
   };
 }

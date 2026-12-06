@@ -66,6 +66,7 @@ type ContributionsPageActionsComponent =
   MainBodyModule["ContributionsPageActions"];
 let ContributionsMainBody: ContributionsMainBodyComponent;
 let ContributionsPageActions: ContributionsPageActionsComponent;
+let forgetHeldBulkReceipt: MainBodyModule["forgetHeldBulkReceipt"];
 let confirmDescriptor: PropertyDescriptor | undefined;
 let cryptoDescriptor: PropertyDescriptor | undefined;
 let customEventDescriptor: PropertyDescriptor | undefined;
@@ -319,10 +320,12 @@ beforeEach(async () => {
   const mainBodyModule = await loadMainBodyModule();
   ContributionsMainBody = mainBodyModule.ContributionsMainBody;
   ContributionsPageActions = mainBodyModule.ContributionsPageActions;
+  forgetHeldBulkReceipt = mainBodyModule.forgetHeldBulkReceipt;
 });
 
 afterEach(() => {
   cleanup();
+  forgetHeldBulkReceipt();
   vi.clearAllMocks();
   if (confirmDescriptor) {
     Object.defineProperty(globalThis, "confirm", confirmDescriptor);

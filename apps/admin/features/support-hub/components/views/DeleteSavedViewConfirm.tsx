@@ -15,10 +15,9 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { useDeleteSupportSavedView } from "../../hooks/use-support-mutations";
+import { supportWriteFailure } from "../../lib/api-client";
 
 import type { SupportSavedView } from "../../types";
-
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 interface DeleteSavedViewConfirmProps {
   view: SupportSavedView | null;
@@ -49,9 +48,7 @@ export function DeleteSavedViewConfirm({
       onClose();
     } catch (error) {
       setError(
-        isUnknownOutcome(error)
-          ? error.message
-          : "Could not delete the view. Try again.",
+        supportWriteFailure(error, "Could not delete the view. Try again."),
       );
     } finally {
       busyRef.current = false;

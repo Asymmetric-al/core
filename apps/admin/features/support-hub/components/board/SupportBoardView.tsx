@@ -11,12 +11,12 @@ import {
 } from "@asym/ui/components/shadcn/dialog";
 import { cn } from "@asym/ui/lib/utils";
 import * as React from "react";
-import { toast } from "sonner";
 
 import { BoardCard } from "./BoardCard";
 import { BoardColumn } from "./BoardColumn";
 import { useBoardDnd } from "./use-board-dnd";
 import { useSetSupportConversationStatus } from "../../hooks/use-support-mutations";
+import { toastSupportWriteFailure } from "../../lib/api-client";
 import {
   SUPPORT_SNOOZE_OPTIONS,
   formatSnoozeTime,
@@ -29,8 +29,6 @@ import type {
   SupportConversation,
   SupportConversationStatus,
 } from "../../types/conversation";
-
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 interface SupportBoardViewProps {
   conversations: SupportConversation[];
@@ -147,8 +145,10 @@ export function SupportBoardView({
       setSettledMove(settled);
       setSnoozeId(null);
     } catch (error) {
-      if (isUnknownOutcome(error)) toast.warning(error.message);
-      else toast.error("Couldn’t move the conversation. Try again.");
+      toastSupportWriteFailure(
+        error,
+        "Couldn’t move the conversation. Try again.",
+      );
       // A failed snooze keeps its dialog open, and focus, for another try.
       if (!snoozedUntil)
         setSettledMove({ conversationId, status, failed: true });

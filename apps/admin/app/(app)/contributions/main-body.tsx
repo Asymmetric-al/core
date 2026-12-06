@@ -79,10 +79,8 @@ import {
 import { toast } from "sonner";
 
 import {
-  BULK_RECEIPT_CREATE_UNKNOWN,
   continueContributionBatch,
-  sendContributionBatchRequest,
-  type ContributionBatchNextAction,
+  createContributionBatch,
   type ContributionBatchResponse,
 } from "./batch-continuation";
 import {
@@ -823,10 +821,102 @@ interface HeldBulkReceipt {
   excludedCount: number;
   includeResends: boolean;
   continuation: ContributionBatchResponse | null;
-  message: string;
+  message: string | null;
+  running: Promise<ContributionBatchResponse> | null;
+  showProgress: ((processed: number) => void) | null;
 }
 
 let heldBulkReceipt: HeldBulkReceipt | null = null;
+
+export function forgetHeldBulkReceipt() {
+  heldBulkReceipt = null;
+}
+
+function toastBulkReceiptOutcome({
+  status,
+  summary,
+}: ContributionBatchResponse["batch"]) {
+  const outcome = describeBulkReceiptOutcome(status, summary);
+  if (status === "failed" || status === "cancelled") {
+    toast.error(outcome);
+  } else if (status === "complete_with_issues") {
+    toast.warning(outcome);
+  } else {
+    toast.success(outcome);
+  }
+}
+
+async function runHeldBulkReceipt(
+  held: HeldBulkReceipt,
+): Promise<ContributionBatchResponse> {
+  const current = () => heldBulkReceipt === held;
+  try {
+    const records = bulkReceiptRowsToSend(
+      planBulkReceipt(held.rows),
+      held.includeResends,
+    ).map((row) => ({
+      id: row.id,
+      receiptStatus: row.receiptStatus,
+      stagedGiftId: row.stagedGiftId,
+    }));
+    held.continuation ??= await createContributionBatch(() =>
+      ownApiFetch("/api/admin/contribution-batches", {
+        body: JSON.stringify({
+          actionType: "resend_receipt",
+          confirmationToken: held.token,
+          reason: "Bulk receipt resend requested from Contribution Hub.",
+          records,
+        }),
+        headers: {
+          "content-type": "application/json",
+        },
+        method: "POST",
+      }),
+    );
+    const body = await continueContributionBatch({
+      fetcher: ownApiFetch,
+      initialResponse: held.continuation,
+      onContinuationAction: (nextAction) => {
+        if (held.continuation) {
+          held.continuation = { batch: held.continuation.batch, nextAction };
+        }
+      },
+      onProgress: (batch) => {
+        held.continuation = {
+          batch,
+          nextAction: held.continuation?.nextAction,
+        };
+        held.showProgress?.(batch.summary.processed);
+      },
+    });
+    if (current()) {
+      heldBulkReceipt = null;
+      toastBulkReceiptOutcome(body.batch);
+    }
+    return body;
+  } catch (error) {
+    if (!current()) throw error;
+    if (isUnknownOutcome(error)) {
+      held.message = error.message;
+      toast.warning(error.message);
+    } else {
+      if (!held.continuation && held.message === null) heldBulkReceipt = null;
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not send receipts in bulk.",
+      );
+    }
+    throw error;
+  }
+}
+
+function sendHeldBulkReceipt(held: HeldBulkReceipt) {
+  held.running ??= runHeldBulkReceipt(held).finally(() => {
+    held.running = null;
+  });
+  return held.running;
+}
 
 export function ContributionsMainBody({
   data,
@@ -901,13 +991,6 @@ export function ContributionsMainBody({
     string | null
   >(null);
   const isBulkReceiptSubmittingRef = useRef(false);
-  // One token per selection, kept across retries: the server uses it as the
-  // batch's id, so a retry after a lost response gets the batch it already
-  // made instead of sending the receipts again.
-  const bulkReceiptBatchTokenRef = useRef<string | null>(null);
-  const bulkReceiptContinuationRef = useRef<ContributionBatchResponse | null>(
-    null,
-  );
 
   const summary = useMemo(() => summarizeContributions(data), [data]);
 
@@ -919,8 +1002,6 @@ export function ContributionsMainBody({
       const held = heldBulkReceipt;
       setBulkReceiptProcessedCount(null);
       if (held) {
-        bulkReceiptBatchTokenRef.current = held.token;
-        bulkReceiptContinuationRef.current = held.continuation;
         setIncludeBulkReceiptResends(held.includeResends);
         setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
         setBulkReceiptHeldMessage(held.message);
@@ -928,7 +1009,6 @@ export function ContributionsMainBody({
         setPendingBulkReceiptRows(held.rows);
         return;
       }
-      bulkReceiptContinuationRef.current = null;
       setIncludeBulkReceiptResends(false);
       setBulkReceiptBatchLock(null);
       setBulkReceiptHeldMessage(null);
@@ -985,8 +1065,6 @@ export function ContributionsMainBody({
   const handleBulkReceiptDialogOpenChange = useCallback(
     (open: boolean) => {
       if (!open && !isBulkReceiptSubmitting) {
-        bulkReceiptContinuationRef.current = null;
-        bulkReceiptBatchTokenRef.current = null;
         setBulkReceiptProcessedCount(null);
         setIncludeBulkReceiptResends(false);
         setBulkReceiptBatchLock(null);
@@ -1001,121 +1079,52 @@ export function ContributionsMainBody({
     // Send only gifts the server would receipt; the dialog listed the rest
     // as skipped, and sending them would only fail and open follow-up tasks.
     // Gifts that already have a receipt go only when the admin opted in.
-    const selectedRows = pendingBulkReceiptRows;
+    const held = heldBulkReceipt;
+    const selectedRows = held?.rows ?? pendingBulkReceiptRows;
+    const includeResends = held?.includeResends ?? includeBulkReceiptResends;
     const rows = bulkReceiptRowsToSend(
       planBulkReceipt(selectedRows),
-      includeBulkReceiptResends,
+      includeResends,
     );
     // A saved batch continues with its own records, whatever the rows say.
     if (
-      (rows.length === 0 && !bulkReceiptContinuationRef.current) ||
+      (rows.length === 0 && !held?.continuation) ||
       isBulkReceiptSubmittingRef.current
     ) {
       return;
     }
 
+    const batch = (heldBulkReceipt = held ?? {
+      token: crypto.randomUUID(),
+      rows: selectedRows,
+      excludedCount: pendingExcludedCount,
+      includeResends,
+      continuation: null,
+      message: null,
+      running: null,
+      showProgress: null,
+    });
+    batch.showProgress = setBulkReceiptProcessedCount;
     isBulkReceiptSubmittingRef.current = true;
     setIsBulkReceiptSubmitting(true);
     try {
-      let batchResponse = bulkReceiptContinuationRef.current;
-      if (!batchResponse) {
-        const confirmationToken = (bulkReceiptBatchTokenRef.current ??=
-          crypto.randomUUID());
-        batchResponse = await sendContributionBatchRequest(
-          () =>
-            ownApiFetch("/api/admin/contribution-batches", {
-              body: JSON.stringify({
-                actionType: "resend_receipt",
-                confirmationToken,
-                reason: "Bulk receipt resend requested from Contribution Hub.",
-                records: rows.map((row) => ({
-                  id: row.id,
-                  receiptStatus: row.receiptStatus,
-                  stagedGiftId: row.stagedGiftId,
-                })),
-              }),
-              headers: {
-                "content-type": "application/json",
-              },
-              method: "POST",
-            }),
-          BULK_RECEIPT_CREATE_UNKNOWN,
-        );
-        bulkReceiptContinuationRef.current = batchResponse;
-        setBulkReceiptBatchLock("saved");
-      }
-
-      const rememberContinuationAction = (
-        action: ContributionBatchNextAction,
-      ) => {
-        const currentBatch = bulkReceiptContinuationRef.current?.batch;
-        if (currentBatch) {
-          bulkReceiptContinuationRef.current = {
-            batch: currentBatch,
-            nextAction: action,
-          };
-        }
-      };
-      const body = await continueContributionBatch({
-        fetcher: ownApiFetch,
-        initialResponse: batchResponse,
-        onContinuationAction: rememberContinuationAction,
-        onProgress: (batch) => {
-          setBulkReceiptProcessedCount(batch.summary.processed);
-          bulkReceiptContinuationRef.current = {
-            batch,
-            nextAction: bulkReceiptContinuationRef.current?.nextAction,
-          };
-        },
-      });
-      const batchStatus = body.batch.status;
-      bulkReceiptContinuationRef.current = null;
-      bulkReceiptBatchTokenRef.current = null;
-      heldBulkReceipt = null;
+      await sendHeldBulkReceipt(batch);
       setBulkReceiptHeldMessage(null);
-
-      const outcome = describeBulkReceiptOutcome(
-        batchStatus,
-        body.batch.summary,
-      );
-      if (batchStatus === "failed" || batchStatus === "cancelled") {
-        toast.error(outcome);
-      } else if (batchStatus === "complete_with_issues") {
-        toast.warning(outcome);
-      } else {
-        toast.success(outcome);
-      }
       setBulkReceiptProcessedCount(null);
       setBulkReceiptBatchLock(null);
       setPendingBulkReceiptRows([]);
       setRowSelection({});
       onBulkReceiptSuccess?.();
-    } catch (error) {
+    } catch {
       // AlertDialog may request closure after its action event. Reopen it on
       // failure so the operator can retry the saved process action instead of
       // creating a second persisted batch.
       setPendingBulkReceiptRows(selectedRows);
-      const confirmationToken = bulkReceiptBatchTokenRef.current;
-      if (isUnknownOutcome(error) && confirmationToken) {
-        const continuation = bulkReceiptContinuationRef.current;
-        heldBulkReceipt = {
-          token: confirmationToken,
-          rows: selectedRows,
-          excludedCount: pendingExcludedCount,
-          includeResends: includeBulkReceiptResends,
-          continuation,
-          message: error.message,
-        };
-        setBulkReceiptBatchLock(continuation ? "saved" : "held");
-        setBulkReceiptHeldMessage(error.message);
-        toast.warning(error.message);
-      } else {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Could not send receipts in bulk.",
-        );
-      }
+      const kept = heldBulkReceipt === batch;
+      setBulkReceiptBatchLock(
+        kept ? (batch.continuation ? "saved" : "held") : null,
+      );
+      setBulkReceiptHeldMessage(kept ? batch.message : null);
     } finally {
       isBulkReceiptSubmittingRef.current = false;
       setIsBulkReceiptSubmitting(false);
