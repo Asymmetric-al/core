@@ -1,7 +1,13 @@
+import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
+
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+} from "../../shared/request-session-client";
 
 export interface PublicSiteMenuItem {
   label: string;
@@ -68,6 +74,31 @@ export async function readPublicSite(host: string): Promise<PublicSite | null> {
       name: shownText(row.data.name, MAX_NAME),
       menu: menuOf(row.data.navigation),
     };
+  } catch {
+    return null;
+  }
+}
+
+const CANONICAL_WEBSITE_HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export async function readOrganizationWebsiteHost(
+  request: Request,
+  auth: AuthenticatedContext,
+): Promise<string | null> {
+  if (!requestCarriesSupabaseSession(request)) return null;
+  const scope = requestScopeOf(auth);
+  if (!scope) return null;
+  try {
+    const client = await createRequestSessionClient(request, scope);
+    const { data, error } = await client.rpc("organization_website_host");
+    if (error || !Array.isArray(data) || data.length !== 1) return null;
+    const rawHost = (data[0] as { host?: unknown } | undefined)?.host;
+    if (typeof rawHost !== "string") return null;
+    const host = rawHost.trim().toLowerCase();
+    return host.length <= 253 && CANONICAL_WEBSITE_HOST.test(host)
+      ? host
+      : null;
   } catch {
     return null;
   }

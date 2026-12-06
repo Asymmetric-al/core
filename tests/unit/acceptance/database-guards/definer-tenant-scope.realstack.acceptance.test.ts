@@ -487,8 +487,8 @@ describe.skipIf(!ADMIN_URL)(
         }
         const assignment = (
           await db.query(
-            `INSERT INTO authz.memberships (user_id, tenant_id, role, status)
-             VALUES ($1, $2, 'donor', 'active')
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+             VALUES ($1, $2, 'donor', true)
              RETURNING id`,
             [userId, side.tenant],
           )

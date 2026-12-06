@@ -58,7 +58,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "Website",
         category: "organization",
         type: "url",
-        sample: "https://givehope.org",
+        sample: "https://example.org",
       },
     ],
   },
@@ -215,7 +215,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "Donate Link",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/donate",
+        sample: "https://example.org/#support-our-ministry",
       },
       {
         key: "profile_link",
@@ -304,6 +304,29 @@ export function getMergeTagSamples(
   return Object.fromEntries(
     getMergeTagDefinitions(registry).map((tag) => [tag.key, tag.sample]),
   );
+}
+
+const CANONICAL_SITE_HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export function organizationWebsiteMergeTagSamples(
+  host: string | null | undefined,
+): { org_website: string; donate_link: string } {
+  const normalized = host?.trim().toLowerCase() ?? "";
+  if (
+    !normalized ||
+    normalized.length > 253 ||
+    !CANONICAL_SITE_HOST.test(normalized)
+  ) {
+    return {
+      org_website: "https://example.org",
+      donate_link: "https://example.org/#support-our-ministry",
+    };
+  }
+  return {
+    org_website: `https://${normalized}`,
+    donate_link: `https://${normalized}/#support-our-ministry`,
+  };
 }
 
 export function toLegacyUnlayerMergeTags(

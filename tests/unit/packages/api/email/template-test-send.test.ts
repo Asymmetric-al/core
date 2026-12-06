@@ -425,10 +425,12 @@ describe("api/email/templates/test-send", () => {
     ]);
   });
 
-  it("replaces sample site and donate URLs with the live organization website host and never emits givehope.org or /donate", async () => {
+  it("replaces sample site and donate URLs with the live organization website host", async () => {
     const samples = getMergeTagSamples();
-    expect(samples.org_website).toBe("");
-    expect(samples.donate_link).toBe("");
+    expect(samples.org_website).toBe("https://example.org");
+    expect(samples.donate_link).toBe(
+      "https://example.org/#support-our-ministry",
+    );
 
     websiteHostState.host = "harbor.example.org";
     const liveResponse = await POST(
@@ -452,8 +454,9 @@ describe("api/email/templates/test-send", () => {
     expect(liveSent.text).toContain(
       "https://harbor.example.org/#support-our-ministry",
     );
+  });
 
-    sendEmailMock.mockClear();
+  it("never emits givehope.org or /donate when no live Site is admitted", async () => {
     websiteHostState.host = null;
     const offlineResponse = await POST(
       createRequest({

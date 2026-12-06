@@ -126,6 +126,7 @@ export type DonorPortalSnapshot = {
     pushOrgPosts: boolean;
     pushMissionaryPosts: boolean;
   };
+  organizationWebsiteHost?: string | null;
 };
 
 export type DonorPortalAddress = {
