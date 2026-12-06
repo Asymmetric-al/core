@@ -183,7 +183,7 @@ export type DonorPortalDonation = {
   refundedAmount: number;
   currency: string;
   /** Glossary status words: Paid, Received, Processing, Failed, Refunded. */
-  status: "Paid" | "Received" | "Processing" | "Failed" | "Refunded";
+  status: "Paid" | "Received" | "Processing" | "Failed" | "Refunded" | "Voided";
   type: "Recurring" | "One-Time";
   method: string;
   receiptUrl: string | null;
@@ -498,7 +498,7 @@ export function buildDonorPortalSnapshot(input: {
       postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
       continue;
     }
-    if (effectiveCents <= 0) continue;
+    if (effectiveCents <= 0 && !first.recorded_outside_asym) continue;
     const primaryLine =
       lines.find((line) => line.effective_amount_cents > 0) ?? first;
     const date = first.gift_date.includes("T")
@@ -542,7 +542,7 @@ export function buildDonorPortalSnapshot(input: {
       refundedAmountCents: 0,
       refundedAmount: 0,
       currency: normalizeCurrency(first.currency),
-      status: "Paid",
+      status: effectiveCents === 0 ? "Voided" : "Paid",
       type: "One-Time",
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
@@ -564,7 +564,11 @@ export function buildDonorPortalSnapshot(input: {
       donation.intake_format === "line_based"
         ? postedEffectiveByDonationId.get(donation.id)
         : undefined;
-    const amountCents = postedCents ?? donation.amount ?? 0;
+    const refundCents = Math.max(0, donation.refund_amount ?? 0);
+    const amountCents =
+      postedCents === undefined
+        ? (donation.amount ?? 0)
+        : postedCents + refundCents;
     const status =
       postedCents !== undefined
         ? postedCents > 0
@@ -577,15 +581,8 @@ export function buildDonorPortalSnapshot(input: {
       date,
       amountCents,
       amount: centsToDollars(amountCents),
-      refundedAmountCents:
-        postedCents !== undefined
-          ? 0
-          : Math.max(0, donation.refund_amount ?? 0),
-      refundedAmount: centsToDollars(
-        postedCents !== undefined
-          ? 0
-          : Math.max(0, donation.refund_amount ?? 0),
-      ),
+      refundedAmountCents: refundCents,
+      refundedAmount: centsToDollars(refundCents),
       currency: normalizeCurrency(donation.currency),
       status,
       type: donationType(donation),
@@ -656,7 +653,11 @@ export function buildDonorPortalSnapshot(input: {
       lineBased.has(donation.id) || importedPostedIds.has(donation.id),
   );
   const centsOf = (donations: DonorPortalDonation[]) =>
-    donations.reduce((sum, donation) => sum + donation.amountCents, 0);
+    donations.reduce(
+      (sum, donation) =>
+        sum + Math.max(0, donation.amountCents - donation.refundedAmountCents),
+      0,
+    );
   const yearOf = (donation: DonorPortalDonation) =>
     new Date(donation.date).getUTCFullYear();
   const yearToDateCents = centsOf(

@@ -17,7 +17,7 @@ export type DonorPortalDonation = {
   refundedAmount?: number;
   currency: string;
   /** Paid, Received, Processing, Failed or Refunded (glossary status words). */
-  status: "Paid" | "Received" | "Processing" | "Failed" | "Refunded";
+  status: "Paid" | "Received" | "Processing" | "Failed" | "Refunded" | "Voided";
   type: "Recurring" | "One-Time";
   method: string;
   receiptUrl: string | null;

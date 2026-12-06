@@ -21,6 +21,7 @@ import { GIFT_TYPE_LABELS, STATUS_VARIANTS, type Transaction } from "./types";
 import { makeDisplayDate } from "@/lib/dates";
 import {
   formatGiftMoney,
+  historyGiftStatus,
   originalGiftUnits,
   refundedGiftUnits,
 } from "@/lib/gift-status";
@@ -202,7 +203,11 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Status" />,
     cell: ({ row }) => {
       const status = row.original.status;
-      return <Badge variant={STATUS_VARIANTS[status]}>{status}</Badge>;
+      return (
+        <Badge variant={STATUS_VARIANTS[status]}>
+          {historyGiftStatus(row.original)}
+        </Badge>
+      );
     },
     filterFn: (row, id, value) => value.includes(row.getValue(id)),
     meta: { label: "Status" },
