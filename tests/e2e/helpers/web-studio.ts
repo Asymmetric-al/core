@@ -34,6 +34,7 @@ export const NO_IDLE_CONNECTION = { connection: "close" };
 
 const STUB_CONTROL_LIMIT_MS = 15_000;
 const HYDRATION_LIMIT_MS = 90_000;
+const LOOK_AGAIN_MS = 1_000;
 const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
@@ -221,10 +222,14 @@ function watchLanding(page: Page) {
           ]),
     ].join(", ");
 
-  const reach = (done: () => boolean) =>
+  const reach = (done: () => boolean, within?: number) =>
     new Promise<void>((resolve) => {
+      const pause =
+        within === undefined ? undefined : setTimeout(resolve, within);
       check = () => {
-        if (done()) resolve();
+        if (!done()) return;
+        clearTimeout(pause);
+        resolve();
       };
       check();
     });
@@ -243,8 +248,10 @@ function watchLanding(page: Page) {
           .or(page.getByText(DATABASE_FAILURE_TEXT))
           .first();
         const started = () => seen.sessionRead || seen.failure;
-        if (seen.load && !started() && (await failureCard.isVisible())) return;
-        await reach(() => started() || late);
+        while (seen.load && !late && !started()) {
+          if (await failureCard.isVisible()) return;
+          await reach(() => started() || late, LOOK_AGAIN_MS);
+        }
         if (!seen.load || !started()) {
           throw new Error(
             `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
