@@ -461,7 +461,7 @@ describe("chooseOrganization", () => {
 });
 
 const E2E_ROOT = path.join(process.cwd(), "tests", "e2e");
-const CHOICE_HELPER = path.join("tests", "e2e", "helpers", "web-studio.ts");
+const CHOICE_HELPER = "tests/e2e/helpers/web-studio.ts";
 const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
 const ORGANIZATION_OPTION =
   /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
@@ -482,27 +482,46 @@ function lineOf(source: string, index: number) {
   return source.slice(0, index).split("\n").length;
 }
 
+function chooserClicks(source: string) {
+  const lines: number[] = [];
+  for (const match of source.matchAll(
+    /getByRole\(\s*"button"\s*,\s*\{\s*name:/g,
+  )) {
+    const end = source.indexOf(";", match.index);
+    const statement = source.slice(match.index, end === -1 ? undefined : end);
+    if (!ORGANIZATION_OPTION.test(statement)) continue;
+    const kept = /\b(?:const|let)\s+(\w+)\s*=[\w.\s]*$/.exec(
+      source.slice(Math.max(0, match.index - 200), match.index),
+    )?.[1];
+    const clickedLater =
+      kept !== undefined &&
+      new RegExp(`\\b${kept}\\s*\\.click\\(`).test(source.slice(match.index));
+    if (statement.includes(".click(") || clickedLater) {
+      lines.push(lineOf(source, match.index));
+    }
+  }
+  return lines;
+}
+
 describe("the Web Studio chooser in browser specs", () => {
-  it("is chosen on only through the helper that waits for the reload", () => {
+  it("finds a chooser option clicked in the statement that finds it, or later through the const or let that keeps it", () => {
+    const source = [
+      'await page.getByRole("button", { name: /^Open Harbor/ }).click();',
+      "const option = page",
+      '  .getByRole("button", { name: organizationLabel(tenant) });',
+      "await option.click();",
+      'await expect(page.getByRole("button", { name: /^Open / })).toBeVisible();',
+    ].join("\n");
+    expect(chooserClicks(source)).toEqual([1, 3]);
+  });
+
+  it("is chosen on only through the helper that waits for the reload, in every spec on either path spelling", () => {
     const offenders: string[] = [];
     for (const file of e2eSources()) {
       const name = relative(file);
       if (name === CHOICE_HELPER || SWITCH_ON_PROOF.test(name)) continue;
-      const source = readFileSync(file, "utf8");
-      for (const match of source.matchAll(
-        /getByRole\(\s*"button"\s*,\s*\{\s*name:/g,
-      )) {
-        const end = source.indexOf(";", match.index);
-        const statement = source.slice(
-          match.index,
-          end === -1 ? undefined : end,
-        );
-        if (
-          ORGANIZATION_OPTION.test(statement) &&
-          statement.includes(".click(")
-        ) {
-          offenders.push(`${name}:${lineOf(source, match.index)}`);
-        }
+      for (const line of chooserClicks(readFileSync(file, "utf8"))) {
+        offenders.push(`${name}:${line}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -513,7 +532,7 @@ describe("the Web Studio chooser in browser specs", () => {
     for (const file of e2eSources()) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(
-        /\b(?:chooseOrganization|chooseNamedOrganization)\(/g,
+        /\b(?:chooseOrganization|chooseNamedOrganization|switchOrganization)\(/g,
       )) {
         const before = source.slice(0, match.index);
         if (!/(?:\bawait|\bfunction)\s*$/.test(before)) {
