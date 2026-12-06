@@ -1,22 +1,29 @@
 import { NextResponse } from "next/server";
 
-import { runGivingReconciliation } from "../../giving/staged-gifts";
-import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
-import { toErrorResponse } from "../../shared/http-errors";
-import { withPlatformOperation } from "../../shared/with-operation";
+import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
 
-export const POST = withPlatformOperation(
-  async ({ auth, requestId, supabaseAdmin }) => {
+export const POST = withOperation(
+  async ({ request, requestId, sessionClient }) => {
     try {
-      const result = await runGivingReconciliation({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        requestedByProfileId: auth.profileId,
-      });
-
-      revalidateAdminContributionsCache(auth.tenantId);
-
-      return NextResponse.json({ reconciliation: result, requestId });
+      const after = new URL(request.url).searchParams.get("after");
+      const { data, error } = await sessionClient.rpc(
+        "run_local_giving_reconciliation",
+        { p_after: after },
+      );
+      if (error) {
+        if (error.code === "22P02")
+          throw new ApiHttpError(400, "Invalid reconciliation cursor.");
+        if (error.code === "P0002")
+          throw new ApiHttpError(404, "Reconciliation cursor not found.");
+        if (error.code === "42501" || error.code === "22004")
+          throw new ApiHttpError(
+            403,
+            "Giving reconciliation requires an authorized staff assignment.",
+          );
+        throw new ApiHttpError(500, "Failed to run giving reconciliation.");
+      }
+      return NextResponse.json({ reconciliation: data, requestId });
     } catch (error) {
       return toErrorResponse(
         error,
