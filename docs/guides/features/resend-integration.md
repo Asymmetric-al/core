@@ -317,6 +317,29 @@ lookup use that same function. A missing key stops the send before the provider 
 
 Before promotion, the first event-path migration locks the suppression table and rewrites every readable historical row. Equal keys merge only within one organization and suppression type. A five-second lock timeout or a failed write rolls back the migration. The later privacy scrub cleans old reason text. The Release query counts retained unreadable addresses separately so they cannot consume later scrub passes.
 
+Run the release query after migration. The database push does not display counts returned by SELECT. If `unreadable` is above zero, review the matching rows in an owner session:
+
+```sql
+SELECT id, tenant_id, suppression_type, email
+FROM public.email_suppressions
+WHERE public.mail_suppression_key(email) IS NULL
+ORDER BY tenant_id, id;
+```
+
+A Unicode-letter domain, a malformed mailbox or an unsupported compatibility spelling can have no key. Such a row blocks no address the gateway can send to. The operator decides whether to retain or delete each row.
+
+If PostgreSQL reports a version change for the ICU collation after an upgrade, the owner refreshes the version and rebuilds stored keys with writers serialized. Run this in an interactive owner session to see the rewritten, merged and unreadable counts:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.email_suppressions IN SHARE ROW EXCLUSIVE MODE;
+ALTER COLLATION private.mail_legacy_star REFRESH VERSION;
+REINDEX INDEX public.mail_scrub_suppressions;
+SELECT private.mail_suppressions_normalize();
+COMMIT;
+```
+
 ### Fail-closed
 
 `evaluateEmailConsent()` **throws** if consent cannot be determined (a lookup
@@ -426,7 +449,9 @@ it is answered `200` with `ignored: true` and nothing is stored.
   `inbound_other_organization` and answers `200`; the database refuses a change
   of a stored message's organization to every role but the table's owner. A
   replay to the same organization changes no column and dispatches again, which
-  the dispatch ledger keeps idempotent. A stored message deletes its own holds.
+  the dispatch ledger keeps idempotent. A replay by the owning organization
+  preserves a conflict recorded for a different event. Once the mapping for
+  that event is repaired, its own replay clears the hold.
 - The recipients are the `to`, `cc` and `bcc` addresses the event shows. Resend
   sends no envelope recipient: its `received_for` is read from the `for` clause
   of the message's `Received` headers
@@ -440,6 +465,31 @@ it is answered `200` with `ignored: true` and nothing is stored.
   call of the function answers `503` so that Resend retries. A persistence
   failure answers `503` with `webhook_persistence_failed` and a correlation id;
   database context is logged server-side only.
+
+The owner can run the privacy scrub in bounded batches. After the scrub
+commits, count older delivery rows whose metadata may still contain an
+address in a separate query. The migration's Release instructions give the
+SQL. Cancelling this count preserves completed batches.
+
+New gateway attempts record address format 2 in delivery metadata. A retry
+uses that attempt's format and idempotency key. Two earlier builds wrote
+unversioned attempts. For those retries Core tries the earlier display-name
+format and can try the second format under the same key if Resend answers
+HTTP 409 `invalid_idempotent_request`. Resend returns the original message
+ID for the matching payload within its 24-hour window. Core's claim window
+is 23 hours. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
+The migration also corrects older attached `email.failed` events using the
+live status rule. After release, the database owner can read the original totals with
+`SELECT corrected, left_events FROM private.mail_failure_history_result;`
+A five-second lock wait or the correction's thirty-second statement limit rolls
+back this migration and stops Migrate before deployment. Retry the release when
+writers are quieter. If it still exceeds the limit, inspect the history query
+and its plan before retrying.
+A failure whose delivery record cannot be identified or corrected contributes
+to the informational left count. An available later delivery, open or click,
+and a terminal bounce or complaint, retain their effect. The older schedule
+skips a corrected failure. An explicit staff retry remains available.
 
 ### Held events
 
@@ -483,10 +533,11 @@ to the record only when the call returns. Each send carries one constant tag,
   and the endpoint answers `200` with `resolutionSource: "record"`. An event
   that names another organization is logged, without any address, and not
   followed.
-- An event is one event under its verified `svix-id` or the id the build before
-  this one used (a body field, else a digest of the body). A repeat writes no
-  second row and applies the record's status, the gift and the suppression
-  again, which changes nothing.
+- The verified `svix-id` identifies a delivery of an event. A match on the
+  older build's id (a body field or a digest) also requires the same event
+  type. Before looking up the message, the database locks the provider event
+  id until commit. A redelivery sees the previous hold or attachment and can
+  finish a partially recorded event without adding another row.
 - The event's row in `email_events` keeps the organization, the event id, the
   message id, the event type and its time, and, for a record that is not a
   sign-in message, a known bounce type (`Permanent`, `Transient`, `Temporary`
@@ -498,15 +549,21 @@ to the record only when the call returns. Each send carries one constant tag,
   that no record in that organization carries. For a sign-in message (a
   purpose that starts with `auth_`) the bounce type and tokens are emptied too.
   `email_events.campaign_id` therefore stays empty; nothing writes it.
-- A delivery moves the record to `sent`, and its gift to `sent` where it reads
-  otherwise. A bounce or a complaint makes the record final and leaves the gift
-  `sent`: nothing reads a bounced receipt as delivered, and a staff re-send of
-  it answers bounced without a call.
+- Resend identifies `email.failed` by `data.email_id` and supplies the reason
+  in `data.failed.reason`. The delivery and its current gift receipt become
+  `failed`. The error code is `email.failed`. Core keeps a reason only if it
+  matches `^[a-z][a-z0-9_]{0,63}$`. [Resend's failure event](https://resend.com/docs/webhooks/emails/failed).
+- A delivery, open or click at the same provider time as a failure wins the tie. That proof or a later one restores the failed delivery and its current receipt
+  to `sent`. Acceptance (`email.sent`) and delay leave a provider failure in
+  force. A bounced or complained delivery stays final. The mail schedule
+  skips failures. A staff retry opens one follow-up per failed attempt.
+  Scheduled and unrecognized outbound event types are recorded without
+  changing the delivery or gift.
+- A bounce, complaint or suppression ends the delivery record. The gift keeps the receipt state established before the first terminal event, in provider time order. Evidence for an earlier receipt attempt updates that attempt only.
 - A bounce, a complaint or Resend's own suppression suppresses the address
   only when the record has one recipient, the event names exactly one and its
-  bare address can be read. The address is stored in one normal form,
-  `public.normalize_email` of the bare address, which a row trigger enforces
-  for every writer. Otherwise nothing is suppressed, and the reason is logged
+  address has a key. The row trigger stores the key returned by
+  `public.mail_suppression_key` for every writer. Otherwise nothing is suppressed, and the reason is logged
   without the address. The record's error text and the suppression's reason
   keep the tokens only.
 - A marked event whose message no record carries yet is held, warns once and
@@ -614,8 +671,9 @@ the step before. Call the value in use `old` and the new one `new`.
    under `new`, only where the stored value has not changed since it read it,
    and prints the same line with `"mode":"write"`. It prints no key. Run it
    with `--write --project-ref <ref>` again until it reports `changed`,
-   `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
-   decrypt under either value: find out why before step 4.
+   `conflicted` and `unreadable` all 0. A write conflict exits 1. Keep both keys configured and repeat the write
+   to rotate the concurrently saved value. An unreadable row also exits 1;
+   investigate it before step 4.
 4. **Remove.** Remove every deployment built before step 2, which writes with
    `old`, in every scope that reads the database, previews included. Promoting
    a newer deployment does not stop an older one: it keeps answering at its

@@ -298,6 +298,39 @@ describe("api/email/webhooks/resend", () => {
     error: null,
   });
 
+  it("uses the failed email's provider ID and nested reason without an RFC message ID", async () => {
+    applyEventMock.mockResolvedValueOnce({
+      data: {
+        attached: true,
+        tenant_id: "tenant_record",
+        id: "delivery",
+        status: "failed",
+      },
+      error: null,
+    });
+    verifyResendWebhookSignatureMock.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.failed",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: {
+          email_id: "msg_failed",
+          failed: { reason: "reached_daily_quota" },
+        },
+      },
+    });
+    const response = await POST(createWebhookRequest({}));
+    expect(response.status).toBe(200);
+    expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+      p_event: expect.objectContaining({
+        message_id: "msg_failed",
+        event_id: "evt_1",
+        type: "email.failed",
+        failure_reason: "reached_daily_quota",
+      }),
+    });
+  });
+
   const tableCalls = () => fromMock.mock.calls.map(([table]) => table);
 
   it("AL-2681 P3b-2b: an outbound event naming an organization in its payload, metadata and tags, whose message no record carries, is held by the record function and never written under that organization", async () => {
