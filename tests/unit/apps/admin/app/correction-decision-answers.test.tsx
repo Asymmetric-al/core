@@ -265,6 +265,31 @@ describe("A correction decision reads its route's answer (rule A)", () => {
     },
   );
 
+  it("records the rejection of a stored request whose action is an older word, from its receipt", async () => {
+    answerDecision(async () =>
+      Response.json({
+        ...decisionAnswer({ id: REQUEST_ID, status: "rejected" }),
+        request: {
+          ...correctionRequestRecord({ id: REQUEST_ID, status: "rejected" }),
+          actionType: "missionary_reassignment",
+        },
+      }),
+    );
+    const view = render(panel(reads().refetch));
+    fireEvent.change(view.getByLabelText("Decision reason"), {
+      target: { value: "Wrong gift" },
+    });
+
+    fireEvent.click(buttons(view).reject);
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Correction request rejected.",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it("records an approval whose answer is its receipt", async () => {
     answerDecision(async () =>
       Response.json(decisionAnswer({ id: REQUEST_ID, status: "approved" })),
