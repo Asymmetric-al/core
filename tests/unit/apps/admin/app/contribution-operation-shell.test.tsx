@@ -2745,6 +2745,30 @@ describe("ContributionOperationShell", () => {
     ).toBeTruthy();
   });
 
+  it("does not call a refund complete when Stripe answers with a status the screen does not know", async () => {
+    const { view } = renderRefundShell("00000000-0000-4000-8000-0000000000e6", {
+      auditEventId: "audit-refund-6",
+      approvalStatus: "applied",
+      taskIds: [],
+      canonicalContribution: {},
+      providerOutcome: {
+        provider: "stripe",
+        status: "processing_hold",
+        referenceId: "re_unknown_1",
+      },
+    });
+
+    await submitRefund(view);
+
+    expect(
+      await view.findByText(/Stripe answered “processing_hold”/),
+    ).toBeTruthy();
+    expect(view.queryByText(/operation completed/i)).toBeNull();
+    expect(
+      view.queryByText("The provider refund did not complete."),
+    ).toBeNull();
+  });
+
   it("submits partial refund amounts as integer cents through the shared contract", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000d3";
     const { fetchMock, view } = renderRefundShell(donationId, {
