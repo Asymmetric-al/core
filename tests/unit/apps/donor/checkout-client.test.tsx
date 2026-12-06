@@ -45,6 +45,7 @@ const stripe = vi.hoisted(() => ({
   paymentElementOptions: [] as Array<Record<string, unknown>>,
   failLoad: false,
   retrieveGate: null as Promise<void> | null,
+  confirmGate: null as Promise<void> | null,
 }));
 
 const turnstile = vi.hoisted(() => ({
@@ -65,6 +66,7 @@ function instance(key: string, options: { stripeAccount?: string }) {
       };
     }) {
       stripe.confirms.push({ ...params, key, account: options.stripeAccount });
+      if (stripe.confirmGate) await stripe.confirmGate;
       const fields =
         (
           stripe.paymentElementOptions.at(-1)?.fields as
@@ -431,6 +433,7 @@ beforeEach(() => {
   stripe.paymentElementOptions = [];
   stripe.failLoad = false;
   stripe.retrieveGate = null;
+  stripe.confirmGate = null;
   configGate = null;
   stripe.submit.mockClear();
   turnstile.resets = 0;
@@ -3704,5 +3707,283 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     ).toBeTruthy();
     expect(screen.queryByText(UNAVAILABLE)).toBeNull();
     expect(screen.queryByTestId("payment-element")).toBeNull();
+  });
+});
+
+describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's, and is read or confirmed only while that login may still give (H3, H4, A1, A2, N2, N17)", () => {
+  const ORIGIN = "https://give.asymmetric.al";
+  const WEBSITE = "www.hope-mission.org";
+  const DANA = "dana@example.test";
+  const NO_ACCOUNT_UNCONFIRMED =
+    /isn't a donor account with this ministry.*could not confirm what happened to your earlier payment/;
+  const configReads = () =>
+    calls.filter((c) => c.url === "/api/checkout/config");
+  const noAccount: Answer = {
+    status: 403,
+    body: { error: "no_donor_account", guestGivingHost: WEBSITE },
+  };
+  const suspended: Answer = {
+    status: 503,
+    body: { error: "giving_unavailable" },
+  };
+
+  function core(
+    over: Partial<React.ComponentProps<typeof CheckoutPageClient>> = {},
+    monthly = false,
+  ) {
+    return props({
+      surface: "donor_account",
+      signedInEmail: DANA,
+      link: {
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        monthly,
+        coverFees: false,
+        sourceSiteId: SITE,
+        returnUrl: null,
+      },
+      ...over,
+    });
+  }
+
+  async function giveOnCore(outcome: Outcome) {
+    stripe.outcomes = [outcome];
+    const view = render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText(
+      outcome === "succeed"
+        ? "Your gift was received."
+        : /We lost the connection/,
+    );
+    return view;
+  }
+
+  function nextLoad(view: ReturnType<typeof render>) {
+    view.unmount();
+    newPage();
+    calls = [];
+    stripe.retrieved = [];
+    stripe.loads = [];
+  }
+
+  const quiet = () => new Promise((resolve) => setTimeout(resolve, 120));
+
+  it("H3: signed out after a signed-in gift, the next load forgets the tab's payment before any read and shows nothing of it", async () => {
+    nextLoad(await giveOnCore("succeed"));
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    render(<CheckoutPageClient {...core({ signedInEmail: null })} />);
+    expect(
+      await screen.findByRole("link", {
+        name: "Sign in to give from your account",
+      }),
+    ).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+    expect(screen.queryByText(CHECKOUT_WORDS.checkingPayment)).toBeNull();
+  });
+
+  it("H3: another login in the same tab never sees the earlier login's payment: it is forgotten unread, and the page gives as the new login", async () => {
+    nextLoad(await giveOnCore("succeed"));
+    render(
+      <CheckoutPageClient {...core({ signedInEmail: "other@example.test" })} />,
+    );
+    expect(await screen.findByTestId("payment-element")).toBeTruthy();
+    expect(screen.getByText("Giving as other@example.test")).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+  });
+
+  it("H3: a 403 no_donor_account on the next load shows its notice with no old result ahead of it, and the payment is never read", async () => {
+    nextLoad(await giveOnCore("succeed"));
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...core()} />);
+    expect(await screen.findByText(CHECKOUT_WORDS.noDonorAccount)).toBeTruthy();
+    await quiet();
+    expect(screen.queryByText("Your gift was received.")).toBeNull();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+  });
+
+  it("H4: a login whose donor assignment ended after the page loaded presses Give on its held payment: the server is asked first, nothing is read or confirmed, the payment is forgotten, and the refusal's own words are shown", async () => {
+    stripe.outcomes = ["lost"];
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText(/We lost the connection/);
+    configAnswer = noAccount;
+    stripe.retrieved = [];
+    const readsBefore = configReads().length;
+    await waitFor(() => expect(turnstile.resets).toBe(1));
+    fireEvent.click(giveButton());
+    const alert = await waitFor(() => {
+      const region = screen.getByRole("alert");
+      expect(region.textContent).toMatch(NO_ACCOUNT_UNCONFIRMED);
+      return region;
+    });
+    expect(configReads()).toHaveLength(readsBefore + 1);
+    expect(configReads().at(-1)?.body).toMatchObject({
+      surface: "donor_account",
+      targets: [{ fundId: FUND }],
+      sourceSiteId: SITE,
+    });
+    expect(stripe.confirms).toHaveLength(1);
+    expect(stripe.retrieved).toEqual([]);
+    expect(donates()).toHaveLength(1);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    expect(alert.textContent).not.toMatch(NOT_CHARGED);
+    expect(
+      within(alert).queryByRole("link", { name: /Give as a guest/ }),
+    ).toBeNull();
+  });
+
+  it("H4: an organization suspended after the page loaded: a press on the held payment reads and confirms nothing, forgets it, and says giving is unavailable and the payment unconfirmed", async () => {
+    stripe.outcomes = ["lost"];
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText(/We lost the connection/);
+    configAnswer = suspended;
+    stripe.retrieved = [];
+    await waitFor(() => expect(turnstile.resets).toBe(1));
+    fireEvent.click(giveButton());
+    expect(
+      await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
+    ).toBeTruthy();
+    expect(stripe.confirms).toHaveLength(1);
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+  });
+
+  it("H4: on the next load, a revoked login's held payment is forgotten unread, and the notice warns about the earlier payment instead of saying nothing was charged", async () => {
+    nextLoad(await giveOnCore("lost"));
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...core()} />);
+    expect(await screen.findByText(NO_ACCOUNT_UNCONFIRMED)).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+    expect(screen.queryByText(CHECKOUT_WORDS.noDonorAccount)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Give as a guest/ })).toBeNull();
+  });
+
+  it("H4: on the next load during a suspension, a signed-in held payment is forgotten unread and the page says giving is unavailable and the payment unconfirmed", async () => {
+    nextLoad(await giveOnCore("lost"));
+    configAnswer = suspended;
+    render(<CheckoutPageClient {...core()} />);
+    expect(
+      await screen.findByText(CHECKOUT_WORDS.unavailableUnconfirmed),
+    ).toBeTruthy();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).toBeNull();
+  });
+
+  it("A1: an unknown earlier payment of this login for this designation, with 403 no_donor_account, is never called unpaid and offers no guest link", async () => {
+    nextLoad(await giveOnCore("lost"));
+    window.sessionStorage.clear();
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...core()} />);
+    expect(await screen.findByText(NO_ACCOUNT_UNCONFIRMED)).toBeTruthy();
+    expect(screen.queryByText(CHECKOUT_WORDS.noDonorAccount)).toBeNull();
+    expect(screen.queryByRole("link", { name: /Give as a guest/ })).toBeNull();
+  });
+
+  it("A1: another login's unknown payment in this browser does not change this login's no-account notice", async () => {
+    nextLoad(await giveOnCore("lost"));
+    window.sessionStorage.clear();
+    configAnswer = noAccount;
+    render(
+      <CheckoutPageClient {...core({ signedInEmail: "other@example.test" })} />,
+    );
+    expect(await screen.findByText(CHECKOUT_WORDS.noDonorAccount)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: `Give as a guest on ${WEBSITE}` }),
+    ).toBeTruthy();
+  });
+
+  it("N2: a monthly link on Core with no donor account shows the no-account notice and its guest link, not 'Give once instead'", async () => {
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...core({}, true)} />);
+    expect(await screen.findByText(CHECKOUT_WORDS.noDonorAccount)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: `Give as a guest on ${WEBSITE}` }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Give once instead" }),
+    ).toBeNull();
+  });
+
+  it("A2: on the website, 'Give signed in' is not offered while a payment is being confirmed, nor while its result is unknown", async () => {
+    let release!: () => void;
+    stripe.confirmGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    stripe.outcomes = ["lost"];
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+        })}
+      />,
+    );
+    expect(
+      await screen.findByRole("link", { name: "Give signed in" }),
+    ).toBeTruthy();
+    await fillAndGive();
+    await waitFor(() => expect(stripe.confirms).toHaveLength(1));
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+    release();
+    await screen.findByText(/We lost the connection/);
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+  });
+
+  it("N17: on the website, 'Give signed in' keeps the page's public return on the website, and falls back to the website's checkout for a return elsewhere", async () => {
+    for (const [returnUrl, expected] of [
+      [`https://${WEBSITE}/about-us`, `https://${WEBSITE}/about-us`],
+      [
+        "https://elsewhere.example/page",
+        `https://${WEBSITE}/checkout?fund_id=${FUND}&amount=25.00&coverFees=0`,
+      ],
+    ] as const) {
+      const view = render(
+        <CheckoutPageClient
+          {...props({
+            accountOrigin: ORIGIN,
+            siteId: SITE,
+            websiteHost: WEBSITE,
+            link: {
+              target: { kind: "fund", id: FUND },
+              amountCents: 2500,
+              monthly: false,
+              coverFees: false,
+              sourceSiteId: null,
+              returnUrl,
+            },
+          })}
+        />,
+      );
+      const link = await screen.findByRole("link", { name: "Give signed in" });
+      expect(
+        new URL(link.getAttribute("href")!).searchParams.get("return"),
+        returnUrl,
+      ).toBe(expected);
+      view.unmount();
+    }
   });
 });
