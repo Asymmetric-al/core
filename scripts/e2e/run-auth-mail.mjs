@@ -106,14 +106,21 @@ export function authMailDeliveryEnv(env = process.env) {
 
 export function authMailCmsEnv(env) {
   const ports = authMailPorts(env);
+  const admin = `http://localhost:${ports.admin}`;
+  const donor = `http://localhost:${ports.donor}`;
   return {
     DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
+    // Let the CMS migration runner select cms_owner on this same database.
+    PAYLOAD_MIGRATION_DATABASE_URI: "",
     PAYLOAD_SECRET: randomBytes(32).toString("hex"),
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
-    CMS_BASE_URL: `http://localhost:${ports.admin}`,
-    PLAYWRIGHT_ADMIN_BASE_URL: `http://localhost:${ports.admin}`,
-    PLAYWRIGHT_BASE_URL: `http://localhost:${ports.donor}`,
+    CMS_BASE_URL: admin,
+    NEXT_PUBLIC_DONOR_URL: donor,
+    PLAYWRIGHT_ADMIN_BASE_URL: admin,
+    PLAYWRIGHT_ADMIN_URL: admin,
+    PLAYWRIGHT_BASE_URL: donor,
+    PLAYWRIGHT_DONOR_URL: donor,
     PLAYWRIGHT_MISSIONARY_BASE_URL: `http://localhost:${ports.missionary}`,
   };
 }
