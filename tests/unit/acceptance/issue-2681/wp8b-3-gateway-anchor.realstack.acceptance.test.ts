@@ -9,6 +9,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import {
   SENDER,
@@ -17,6 +18,7 @@ import {
   mailGift,
   mailSide,
   provider,
+  removeMailSides,
   type MailSide,
 } from "./wp8b-3-p3-harness";
 
@@ -360,6 +362,90 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].additional_owner,
       ).toBe(false);
+    });
+    it("an original and its replacement can both record a refusal while a gift update is waiting", async () => {
+      const blocker = new pg.Client({ connectionString: ADMIN_URL });
+      const label = "w8t-receipt-" + randomUUID();
+      const workers = [0, 1].map(
+        () =>
+          new pg.Client({
+            connectionString: ADMIN_URL,
+            application_name: label,
+          }),
+      );
+      await Promise.all([blocker, ...workers].map((c) => c.connect()));
+      let side: MailSide | undefined;
+      let pending: Promise<PromiseSettledResult<unknown>[]> | undefined;
+      try {
+        side = await mailSide(blocker, "ConcurrentAnchor");
+        const {
+          rows: [snapshot],
+        } = await blocker.query(
+          "INSERT INTO public.contribution_receipt_snapshots(tenant_id,donation_id,kind) VALUES($1,$2,'email') RETURNING id",
+          [side.tenant, side.donation],
+        );
+        const req = {
+          ...request(side),
+          consent: { allowed: false, reason: "suppressed" },
+        };
+        const replacement = {
+          ...req,
+          purpose: "updated_receipt",
+          source_kind: "receipt_snapshot",
+          source_id: snapshot.id,
+          submission_key: "updated/" + snapshot.id,
+        };
+        await blocker.query("BEGIN");
+        await blocker.query(
+          "SELECT id FROM public.staged_gifts WHERE id=$1 FOR SHARE",
+          [side.gift],
+        );
+        pending = Promise.allSettled(
+          [req, replacement].map(async (r, i) => {
+            const c = workers[i];
+            await c.query("BEGIN");
+            try {
+              await c.query("SET LOCAL statement_timeout='12s'");
+              await c.query("SET LOCAL ROLE service_role");
+              const { rows } = await c.query(
+                "SELECT public.mail_delivery_open_anchored($1,$2) AS record",
+                [r.source_id, r],
+              );
+              await c.query("COMMIT");
+              return rows[0].record;
+            } catch (err) {
+              await c.query("ROLLBACK");
+              throw err;
+            }
+          }),
+        );
+        await vi.waitFor(
+          async () => {
+            await db.query("SELECT pg_stat_clear_snapshot()");
+            const { rows } = await db.query(
+              "SELECT count(*)::int n FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",
+              [label],
+            );
+            expect(rows[0].n).toBe(2);
+          },
+          { timeout: 5000 },
+        );
+        await blocker.query("COMMIT");
+        expect(await pending).toEqual(
+          [0, 1].map(() => ({
+            status: "fulfilled",
+            value: expect.objectContaining({
+              created: true,
+              status: "suppressed",
+            }),
+          })),
+        );
+      } finally {
+        await blocker.query("ROLLBACK");
+        await pending;
+        if (side) await removeMailSides(blocker, [side]);
+        await Promise.all([blocker, ...workers].map((c) => c.end()));
+      }
     });
     it("a worker transaction already bound to one organization treats another complete source as absent", async () => {
       await open(a);
