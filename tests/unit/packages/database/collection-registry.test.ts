@@ -1,29 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  collectionRegistry,
-  supabaseTableCollectionRegistry,
-} from "../../../../packages/database/collections";
+import { collectionRegistry } from "../../../../packages/database/collections";
 
 describe("collection registry", () => {
-  it("lists every existing real Supabase table collection", () => {
+  it("lists no browser table or local-only collection: the apps read table rows through their own routes (AL-2671 N6 part 3a)", () => {
     expect(
-      supabaseTableCollectionRegistry.map((entry) => entry.name).toSorted(),
-    ).toEqual([
-      "assetsCollection",
-      "donorActivitiesCollection",
-      "donorPledgesCollection",
-      "donorsCollection",
-      "followsCollection",
-      "fundsCollection",
-      "missionariesCollection",
-      "postCommentsCollection",
-      "postFiresCollection",
-      "postLikesCollection",
-      "postPrayersCollection",
-      "postsCollection",
-      "profilesCollection",
-    ]);
+      collectionRegistry.filter(
+        (entry) =>
+          entry.kind === "supabase-table" || entry.kind === "local-only",
+      ),
+    ).toEqual([]);
   });
 
   it("keeps registry names unique", () => {
@@ -32,23 +18,10 @@ describe("collection registry", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("does not realtime-sync finance and PII tables while RLS is under review", () => {
-    const reviewTables = new Set([
-      "donors",
-      "donor_activities",
-      "donor_pledges",
-      "donations",
-      "profiles",
-    ]);
-
-    const unsafeRealtimeTables = supabaseTableCollectionRegistry.filter(
-      (entry) =>
-        entry.tableName !== undefined &&
-        reviewTables.has(entry.tableName) &&
-        entry.realtime !== "disabled",
-    );
-
-    expect(unsafeRealtimeTables).toEqual([]);
+  it("realtime-syncs no table to the browser (AL-2671 N6 part 3a)", () => {
+    expect(
+      collectionRegistry.filter((entry) => entry.realtime === "enabled"),
+    ).toEqual([]);
   });
 
   it("marks Support Hub collections as route-backed server-command reads", () => {

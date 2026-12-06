@@ -1,28 +1,5 @@
 "use client";
 
-import { type z } from "zod";
-
-import { type LazySupabaseCollection } from "./supabase-collection";
-import { assetsCollection } from "./tables/app";
-import {
-  followsCollection,
-  postCommentsCollection,
-  postFiresCollection,
-  postLikesCollection,
-  postPrayersCollection,
-  postsCollection,
-} from "./tables/content";
-import {
-  donorActivitiesCollection,
-  donorPledgesCollection,
-  fundsCollection,
-} from "./tables/giving";
-import {
-  donorsCollection,
-  missionariesCollection,
-  profilesCollection,
-} from "./tables/people";
-
 export type CollectionRegistryKind =
   | "supabase-table"
   | "derived"
@@ -50,100 +27,7 @@ export interface CollectionRegistryEntry {
   notes: string;
 }
 
-function supabaseEntry<TSchema extends z.ZodType>(
-  name: string,
-  collection: LazySupabaseCollection<TSchema>,
-  options: Pick<CollectionRegistryEntry, "rls" | "mutationPolicy" | "notes">,
-): CollectionRegistryEntry {
-  return {
-    name,
-    kind: "supabase-table",
-    tableName: collection.metadata.tableName,
-    primaryKeys: collection.metadata.keys,
-    realtime: collection.metadata.realtime ? "enabled" : "disabled",
-    ...options,
-  };
-}
-
 export const collectionRegistry = [
-  supabaseEntry("profilesCollection", profilesCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "read-only",
-    notes:
-      "Profile rows contain PII and require production-scoped RLS before live browser sync.",
-  }),
-  supabaseEntry("missionariesCollection", missionariesCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "read-only",
-    notes:
-      "Missionaries rows are server-only; product UI reads them through server routes using the service role, never browser sync (#2364).",
-  }),
-  supabaseEntry("donorsCollection", donorsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Donor PII and Stripe customer references stay behind server commands until scoped RLS/redaction is complete.",
-  }),
-  supabaseEntry("donorActivitiesCollection", donorActivitiesCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Donor activity rows can contain relationship notes, amounts, and CRM context.",
-  }),
-  supabaseEntry("donorPledgesCollection", donorPledgesCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Recurring giving and payment method state remains server-command owned.",
-  }),
-  supabaseEntry("fundsCollection", fundsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "read-only",
-    notes:
-      "Funds are visible in donor/missionary/admin UI; writes remain server-owned until RLS policy is explicit.",
-  }),
-  supabaseEntry("postsCollection", postsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "collection-crud",
-    notes:
-      "Ministry updates are normal live UI data, but publication/moderation rules still govern allowed writes.",
-  }),
-  supabaseEntry("postCommentsCollection", postCommentsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "collection-crud",
-    notes:
-      "Comments are normal live UI data once user ownership and tenant visibility policies are verified.",
-  }),
-  supabaseEntry("postLikesCollection", postLikesCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Interaction rows are browser-visible read models; writes also update counters and must stay behind RPC/server command flows.",
-  }),
-  supabaseEntry("postPrayersCollection", postPrayersCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Interaction rows are browser-visible read models; writes also update counters and must stay behind RPC/server command flows.",
-  }),
-  supabaseEntry("postFiresCollection", postFiresCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Interaction rows are browser-visible read models; writes also update counters and must stay behind RPC/server command flows.",
-  }),
-  supabaseEntry("followsCollection", followsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "collection-crud",
-    notes:
-      "Follow state is normal user-visible UI data once donor ownership policies are verified.",
-  }),
-  supabaseEntry("assetsCollection", assetsCollection, {
-    rls: "demo-review-required",
-    mutationPolicy: "server-command",
-    notes:
-      "Asset metadata is available for display only where RLS allows it; uploads, transforms, and private metadata stay server-owned.",
-  }),
   {
     name: "tenants",
     kind: "server-only",
@@ -218,15 +102,6 @@ export const collectionRegistry = [
       "Currently derived from donor portal API; migrate to live query composition or keep as server read model for receipts/payment redaction.",
   },
   {
-    name: "adminWorkspaceCollections",
-    kind: "local-only",
-    realtime: "not-applicable",
-    rls: "not-applicable",
-    mutationPolicy: "local-only",
-    notes:
-      "Seeded admin CRM/task/care/event/mobilize/team collections; classify each as real table, derived, or demo-only during migration.",
-  },
-  {
     name: "supportHubCollections",
     kind: "route-backed",
     realtime: "not-applicable",
@@ -245,11 +120,3 @@ export const collectionRegistry = [
       "Approved one-shot server read helper for bounded shared query shapes; not for commands or heavy reporting.",
   },
 ] as const satisfies readonly CollectionRegistryEntry[];
-
-export const supabaseTableCollectionRegistry = collectionRegistry.filter(
-  (entry) => entry.kind === "supabase-table",
-);
-
-export const localOnlyCollectionRegistry = collectionRegistry.filter(
-  (entry) => entry.kind === "local-only",
-);

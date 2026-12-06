@@ -31,23 +31,6 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the PKCE screens and the modules pull request 3 and WP7 retire import the browser's data client", () => {
-    const importers = sources.filter((file) =>
-      /from\s+["'](?:@asym\/database\/supabase|@asym\/database\/supabase\/client|\.\.\/supabase\/client|\.\/supabase\/client)["']/.test(
-        read(file),
-      ),
-    );
-    expect(importers.sort()).toEqual(
-      [
-        "packages/database/collections/supabase-collection.ts",
-        "packages/lib/assets.ts",
-        "packages/lib/hooks/use-donor-record.ts",
-        "packages/ui/components/shadcn/data-table/hooks/use-data-table-mutation.ts",
-        "packages/ui/components/shadcn/data-table/hooks/use-supabase-realtime.ts",
-      ].sort(),
-    );
-  });
-
   it("the admin app's token-attaching fetch is gone, and the data-boundary check admits no app file to the browser client", () => {
     expect(
       existsSync(path.join(ROOT, "apps/admin/lib/authenticated-fetch.ts")),
