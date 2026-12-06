@@ -541,6 +541,12 @@ it.runIf(ADMIN_URL)(
         const before = await compare(original, address, label);
         expect(before.matched, label).toBe(matched);
         if (!sendable || unreadable) expect(before.rewritten, label).toBeNull();
+        if (!matched && sendable) {
+          const key = await suppressionKey(reader as never, address);
+          const canonicalAlias =
+            label === "surrounding space" || label === "display name";
+          expect(before.rewritten === key, label).toBe(canonicalAlias);
+        }
         if (matched && sendable) {
           const key = await suppressionKey(reader as never, address);
           expect.soft(before.rewritten, label).toBe(key);
@@ -964,6 +970,9 @@ describe.skipIf(!ADMIN_URL)(
             eventId(),
           );
           expect(bounced.status).toBe(200);
+          expect(await recordsOf(db, s.tenant)).toContainEqual(
+            expect.objectContaining({ id: sent.record.id, status: "bounced" }),
+          );
           expect(await suppressionsOf(s.tenant)).toEqual([]);
           expect(warning).toHaveBeenCalledWith(
             expect.stringMatching(/suppression skipped/i),

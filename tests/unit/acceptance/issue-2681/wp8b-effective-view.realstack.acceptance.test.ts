@@ -4172,17 +4172,18 @@ describe.skipIf(!ADMIN_URL)(
           "public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)",
         );
         const claimBefore = before.added[claimAt];
-        const leafOrder = `       AND NOT EXISTS (
-         SELECT 1 FROM public.email_send_logs AS successor
-          WHERE successor.tenant_id = l.tenant_id AND successor.resend_of = l.id
-       )
-     ORDER BY l.requested_at DESC, l.id DESC`;
-        expect(claimBefore?.definition).toContain(leafOrder);
+        const lookup =
+          "      FROM public.correction_receipt_latest_attempt(p_tenant_id, v_snap.id) AS l;";
+        expect(claimBefore?.definition).toContain(lookup);
         const expectedAfterUp = structuredClone(before);
         expectedAfterUp.added[claimAt].definition =
           claimBefore.definition.replace(
-            leafOrder,
-            "     ORDER BY l.requested_at DESC",
+            lookup,
+            `      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.metadata->>'receiptSnapshotId' = v_snap.id::TEXT
+     ORDER BY l.requested_at DESC
+     LIMIT 1;`,
           );
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(approveBody(LATER_APPROVE_FILE));

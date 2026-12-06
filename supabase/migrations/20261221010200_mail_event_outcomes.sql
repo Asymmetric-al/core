@@ -17,14 +17,17 @@
 -- wait on one another only one after the other (on a collision, or on a
 -- shared delivery record's row), never in a cycle from these locks.
 -- Release: check delivery failures and their current receipt in the record's organization.
--- Read the NOTICE "mail failure history: corrected N, left M". Corrected counts
+-- As owner, read SELECT corrected, left_events FROM private.mail_failure_history_result;
+-- The row preserves the first committed repair totals across retries. Corrected counts
 -- delivery records. Left counts failure events without a matching eligible record.
 -- Left is informational. Older staff screens show failed and the schedule skips it.
 -- Candidate selection starts with stored email.failed events. Each uncorrected
 -- attachment reads indexed history for that tenant and provider message. The
 -- correction runs in this transaction with no error guard or provider calls.
 -- The four partial indexes scan their source tables at creation, blocking writes
--- while built. The file's 5s lock timeout aborts on contention. Scrub scans
+-- while built. The file takes an exclusive delivery-table lock first, bounded by 5s.
+-- The historical correction gets at most 30s. Either timeout rolls back the entire file.
+-- Migrate stops before deployment. Retry the same release after contention subsides. Scrub scans
 -- then visit candidate IDs and recheck their predicates under the row locks.
 -- As owner, commit the scrub before running this diagnostic in a separate transaction.
 -- The count can time out without exceeding the scrub window or undoing its batches.
@@ -51,12 +54,15 @@
 -- Down: as postgres in one transaction restore public.mail_delivery_apply_event
 -- and public.mail_inbound_store from 20261218010000, and private.mail_addresses_scrub
 -- from 20261218010100. Use CREATE OR REPLACE to preserve the existing grants.
--- Drop the four public.mail_scrub_* indexes, private.mail_error_needs_scrub(text)
+-- Restore public.mail_delivery_open(uuid,jsonb) and public.mail_delivery_repair(uuid,text,text,uuid)
+-- from 20261211010000 with CREATE OR REPLACE.
+-- Drop private.mail_failure_history_result, the four public.mail_scrub_* indexes, private.mail_error_needs_scrub(text)
 -- and private.mail_delivery_apply_status(uuid,uuid,text,text,timestamptz,text).
 -- Delivery evidence and changes already applied to receipt status remain recorded.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL ROLE postgres;
+LOCK TABLE public.email_send_logs IN EXCLUSIVE MODE;
 
 CREATE OR REPLACE FUNCTION private.mail_delivery_apply_status(
   p_tenant UUID, p_log UUID, v_message TEXT, v_type TEXT, v_occurred TIMESTAMPTZ, v_reason TEXT
@@ -73,6 +79,7 @@ DECLARE
   v_evidence RECORD;
   v_receipt_event RECORD;
   v_receipt_failed BOOLEAN := false;
+  v_terminal_receipt_sent BOOLEAN := false;
   v_receipt_reason TEXT;
   v_receipt_changed BOOLEAN := false;
 BEGIN
@@ -81,7 +88,14 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   v_initial_status := v_row.status;
   v_initial_code := v_row.error_code;
-  IF v_type = 'email.failed' THEN
+  IF v_type = 'email.failed' OR (
+    v_row.staged_gift_id IS NOT NULL
+    AND v_type IN ('email.delivered', 'email.opened', 'email.clicked',
+                   'email.bounced', 'email.suppressed', 'email.complained')
+    AND EXISTS (SELECT 1 FROM public.email_events AS e
+                 WHERE e.tenant_id = p_tenant AND e.resend_message_id = v_message
+                   AND e.event_type = 'email.failed')
+  ) THEN
     SELECT e.event_type, e.occurred_at, e.bounce_reason,
            CASE WHEN pg_catalog.jsonb_typeof(e.raw_event #> '{data,failed,reason}') = 'string'
                 THEN e.raw_event #>> '{data,failed,reason}' END AS failure_reason
@@ -110,6 +124,7 @@ BEGIN
          ORDER BY e.occurred_at DESC, (e.event_type <> 'email.failed') DESC, e.id
          LIMIT 1;
         v_receipt_failed := FOUND AND v_receipt_event.event_type = 'email.failed';
+        v_terminal_receipt_sent := NOT v_receipt_failed;
         v_receipt_reason := COALESCE(CASE WHEN v_receipt_event.occurred_at = v_occurred THEN v_reason END,
                                      v_receipt_event.failure_reason);
       END IF;
@@ -168,6 +183,7 @@ BEGIN
              updated_at = v_now
        WHERE g.tenant_id = v_row.tenant_id
          AND g.id = v_row.staged_gift_id
+         AND (g.receipt_send_log_id IS NULL OR g.receipt_send_log_id = v_row.id)
          AND g.receipt_status IS DISTINCT FROM 'sent';
     END IF;
   ELSIF v_target IN ('bounced', 'complained')
@@ -191,6 +207,13 @@ BEGIN
        AND (g.receipt_send_log_id = v_row.id OR g.receipt_send_log_id IS NULL)
        AND (g.receipt_status, g.receipt_send_log_id, g.last_error_code)
            IS DISTINCT FROM ('failed', v_row.id, 'email.failed');
+    v_receipt_changed := FOUND;
+  ELSIF v_terminal_receipt_sent THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'sent', last_error_code = NULL, last_error_message = NULL, updated_at = v_now
+     WHERE g.tenant_id = v_row.tenant_id AND g.id = v_row.staged_gift_id
+       AND g.receipt_send_log_id = v_row.id AND g.receipt_status = 'failed'
+       AND g.last_error_code = 'email.failed';
     v_receipt_changed := FOUND;
   END IF;
   RETURN v_receipt_changed OR (v_row.status, v_row.error_code) IS DISTINCT FROM (v_initial_status, v_initial_code);
@@ -408,6 +431,10 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('asym-mail-provider-event:' || v_event, 0)
+  );
+
   INSERT INTO public.email_inbound_messages (
     tenant_id, resend_email_id, event_type, from_email, subject,
     to_recipients, cc_recipients, bcc_recipients, received_at, payload
@@ -494,7 +521,7 @@ CREATE INDEX IF NOT EXISTS mail_scrub_test_sends ON public.email_send_logs (id)
     AND (metadata ? 'toEmail' OR metadata ? 'fromEmail');
 
 CREATE INDEX IF NOT EXISTS mail_scrub_event_errors ON public.email_send_logs (id)
-  WHERE error_code IN ('emaibounced', 'emaicomplained', 'emaisuppressed')
+  WHERE error_code IN ('email.bounced', 'email.complained', 'email.suppressed')
     AND private.mail_error_needs_scrub(error_message);
 
 CREATE INDEX IF NOT EXISTS mail_scrub_suppressions ON public.email_suppressions (id)
@@ -747,6 +774,292 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.mail_delivery_open(
+  p_tenant_id UUID,
+  p_request JSONB
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_purpose TEXT := p_request->>'purpose';
+  v_base TEXT := p_request->>'submission_key';
+  v_source_kind TEXT := p_request->>'source_kind';
+  v_source_id UUID := NULLIF(p_request->>'source_id', '')::UUID;
+  v_gift UUID := NULLIF(p_request->>'staged_gift_id', '')::UUID;
+  v_recipient_kind TEXT := p_request->>'recipient_kind';
+  v_recipient_id UUID := NULLIF(p_request->>'recipient_id', '')::UUID;
+  v_follow BOOLEAN := COALESCE((p_request->>'follow_up')::BOOLEAN, false);
+  v_resend_of UUID := NULLIF(p_request->>'resend_of', '')::UUID;
+  v_consent JSONB := p_request->'consent';
+  v_sender_ready BOOLEAN := COALESCE((p_request->>'sender_ready')::BOOLEAN, false);
+  v_requested_at TIMESTAMPTZ := COALESCE(
+    NULLIF(p_request->>'requested_at', '')::TIMESTAMPTZ,
+    pg_catalog.clock_timestamp()
+  );
+  v_key TEXT;
+  v_prior public.email_send_logs%ROWTYPE;
+  v_row public.email_send_logs%ROWTYPE;
+  v_status TEXT;
+  v_error TEXT;
+  v_created BOOLEAN := false;
+  v_repaired BOOLEAN := false;
+  v_answer_prior BOOLEAN := false;
+BEGIN
+  IF p_tenant_id IS NULL
+     OR v_purpose IS NULL
+     OR v_base IS NULL OR pg_catalog.length(v_base) = 0
+     OR v_source_kind IS NULL OR v_source_id IS NULL
+     OR v_recipient_kind IS NULL OR v_recipient_id IS NULL
+     OR pg_catalog.jsonb_typeof(v_consent) IS DISTINCT FROM 'object'
+     OR (v_consent->>'allowed') IS NULL THEN
+    RAISE EXCEPTION 'mail_request_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF v_gift IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.staged_gifts AS g
+     WHERE g.tenant_id = p_tenant_id AND g.id = v_gift
+  ) THEN
+    RAISE EXCEPTION 'mail_gift_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_source_kind = 'staged_gift' AND v_source_id IS DISTINCT FROM v_gift THEN
+    RAISE EXCEPTION 'mail_request_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF v_source_kind = 'receipt_snapshot' AND NOT EXISTS (
+    SELECT 1 FROM public.contribution_receipt_snapshots AS s
+     WHERE s.tenant_id = p_tenant_id AND s.id = v_source_id
+  ) THEN
+    RAISE EXCEPTION 'mail_source_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_recipient_kind = 'donor' AND NOT EXISTS (
+    SELECT 1 FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id AND d.id = v_recipient_id
+  ) THEN
+    RAISE EXCEPTION 'mail_recipient_not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_resend_of IS NOT NULL THEN
+    SELECT l.* INTO v_prior
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.id = v_resend_of
+       AND l.purpose = v_purpose
+       AND l.source_kind = v_source_kind
+       AND l.source_id = v_source_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'mail_resend_of_not_found'
+        USING ERRCODE = '42501';
+    END IF;
+    IF v_prior.status IN ('pending', 'submitting') THEN
+      v_row := v_prior;
+      v_answer_prior := true;
+    ELSE
+      v_key := v_base || '/resend/' || v_prior.id::TEXT;
+    END IF;
+  ELSIF v_follow THEN
+    SELECT l.* INTO v_prior
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.purpose = v_purpose
+       AND l.source_kind = v_source_kind
+       AND l.source_id = v_source_id
+       AND NOT EXISTS (
+         SELECT 1 FROM public.email_send_logs AS n
+          WHERE n.tenant_id = l.tenant_id AND n.resend_of = l.id
+       )
+     ORDER BY l.requested_at DESC, l.id DESC
+     LIMIT 1;
+    IF NOT FOUND THEN
+      v_key := v_base;
+    ELSIF v_prior.status IN ('failed', 'not_sent', 'suppressed') THEN
+      v_key := v_base || '/after/' || v_prior.id::TEXT;
+      v_resend_of := v_prior.id;
+    ELSE
+      v_row := v_prior;
+      v_answer_prior := true;
+    END IF;
+  ELSE
+    v_key := v_base;
+  END IF;
+
+  IF NOT v_answer_prior THEN
+    IF pg_catalog.length(v_key) > 256 THEN
+      RAISE EXCEPTION 'mail_key_too_long'
+        USING ERRCODE = '22023';
+    END IF;
+
+    v_status := CASE
+      WHEN (v_consent->>'allowed')::BOOLEAN IS NOT TRUE THEN 'suppressed'
+      WHEN NOT v_sender_ready THEN 'not_sent'
+      ELSE 'pending'
+    END;
+    v_error := CASE v_status
+      WHEN 'suppressed' THEN COALESCE(v_consent->>'reason', 'consent_refused')
+      WHEN 'not_sent' THEN 'sender_missing'
+    END;
+
+    INSERT INTO public.email_send_logs (
+      tenant_id, idempotency_key, correlation_id, status, recipient_count,
+      message_type, template_id, template_version_id, requested_at,
+      error_code, error_message, retry_count, metadata, purpose, source_kind,
+      source_id, staged_gift_id, recipient_kind, recipient_id, artifact_id,
+      consent, resend_of, request_digest
+    )
+    VALUES (
+      p_tenant_id,
+      v_key,
+      pg_catalog.gen_random_uuid()::TEXT,
+      v_status,
+      1,
+      COALESCE(p_request->>'message_type', 'transactional'),
+      NULLIF(p_request->>'template_id', ''),
+      NULLIF(p_request->>'template_version_id', '')::UUID,
+      v_requested_at,
+      v_error,
+      CASE WHEN v_status = 'not_sent' THEN 'No sender is connected for this organization.' END,
+      0,
+      COALESCE(p_request->'metadata', '{}'::JSONB),
+      v_purpose,
+      v_source_kind,
+      v_source_id,
+      v_gift,
+      v_recipient_kind,
+      v_recipient_id,
+      NULLIF(p_request->>'artifact_id', '')::UUID,
+      v_consent,
+      v_resend_of,
+      p_request->>'request_digest'
+    )
+    ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
+    RETURNING * INTO v_row;
+
+    IF FOUND THEN
+      v_created := true;
+      IF v_status = 'suppressed' AND v_gift IS NOT NULL THEN
+        UPDATE public.staged_gifts AS g
+           SET receipt_status = 'suppressed',
+               receipt_send_log_id = NULL,
+               last_error_code = v_error,
+               last_error_message = NULLIF(p_request->>'refusal_message', ''),
+               updated_at = pg_catalog.clock_timestamp()
+         WHERE g.tenant_id = p_tenant_id
+           AND g.id = v_gift
+           AND g.receipt_status IS DISTINCT FROM 'sent'
+           AND g.last_error_code IS DISTINCT FROM 'email.failed';
+      END IF;
+    ELSE
+      SELECT l.* INTO v_row
+        FROM public.email_send_logs AS l
+       WHERE l.tenant_id = p_tenant_id
+         AND l.idempotency_key = v_key;
+      IF v_row.purpose IS DISTINCT FROM v_purpose
+         OR v_row.source_kind IS DISTINCT FROM v_source_kind
+         OR v_row.source_id IS DISTINCT FROM v_source_id THEN
+        RAISE EXCEPTION 'mail_key_conflict'
+          USING ERRCODE = '23505';
+      END IF;
+    END IF;
+  END IF;
+
+  IF NOT v_created
+     AND v_row.status IN ('sent', 'bounced', 'complained')
+     AND v_row.staged_gift_id IS NOT NULL THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'sent',
+           receipt_send_log_id = v_row.id,
+           last_error_code = NULL,
+           last_error_message = NULL,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = v_row.staged_gift_id
+       AND g.receipt_status IS DISTINCT FROM 'sent'
+       AND g.last_error_code IS DISTINCT FROM 'email.failed';
+    v_repaired := FOUND;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'id', v_row.id,
+    'status', v_row.status,
+    'created', v_created,
+    'repaired', v_repaired,
+    'submission_key', v_row.idempotency_key,
+    'resend_of', v_row.resend_of,
+    'request_digest', v_row.request_digest,
+    'error_code', v_row.error_code,
+    'message_id', v_row.resend_message_id,
+    'requested_at', v_row.requested_at
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mail_delivery_repair(
+  p_tenant_id UUID,
+  p_purpose TEXT,
+  p_source_kind TEXT,
+  p_source_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row public.email_send_logs%ROWTYPE;
+  v_repaired BOOLEAN := false;
+BEGIN
+  SELECT l.* INTO v_row
+    FROM public.email_send_logs AS l
+   WHERE l.tenant_id = p_tenant_id
+     AND l.purpose = p_purpose
+     AND l.source_kind = p_source_kind
+     AND l.source_id = p_source_id
+     AND l.status IN ('sent', 'bounced', 'complained')
+   ORDER BY l.requested_at DESC, l.id DESC
+   LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('repaired', false, 'id', NULL);
+  END IF;
+
+  IF v_row.staged_gift_id IS NOT NULL THEN
+    UPDATE public.staged_gifts AS g
+       SET receipt_status = 'sent',
+           receipt_send_log_id = v_row.id,
+           last_error_code = NULL,
+           last_error_message = NULL,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = v_row.staged_gift_id
+       AND g.receipt_status IS DISTINCT FROM 'sent'
+       AND g.last_error_code IS DISTINCT FROM 'email.failed';
+    v_repaired := FOUND;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object('repaired', v_repaired, 'id', v_row.id);
+END;
+$$;
+
+CREATE TABLE IF NOT EXISTS private.mail_failure_history_result (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  corrected bigint NOT NULL,
+  left_events bigint NOT NULL
+);
+ALTER TABLE private.mail_failure_history_result ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.mail_failure_history_result FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+SELECT pg_catalog.set_config('statement_timeout',
+  LEAST(NULLIF(setting::bigint, 0), 30000)::text, true)
+  FROM pg_catalog.pg_settings WHERE name = 'statement_timeout';
 DO $$
 DECLARE
   v_corrected BIGINT;
@@ -778,6 +1091,8 @@ BEGIN
   SELECT count(*) FILTER (WHERE changed),
          COALESCE(sum(events) FILTER (WHERE changed IS NULL), 0)
     INTO v_corrected, v_left FROM results;
+  INSERT INTO private.mail_failure_history_result(corrected, left_events)
+    VALUES (v_corrected, v_left) ON CONFLICT (singleton) DO NOTHING;
   RAISE NOTICE 'mail failure history: corrected %, left %', v_corrected, v_left;
 END;
 $$;

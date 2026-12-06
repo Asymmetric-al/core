@@ -2,7 +2,8 @@
 -- A settle identifies the latest claim by its timestamp, including after completion.
 -- Older callers ignore the additional current_claim field.
 -- A correction reads the leaf of its delivery chain even when attempts share a request time.
--- On rollback also restore public.claim_correction_receipt_snapshot from 20261202020000.
+-- On rollback CREATE OR REPLACE public.claim_correction_receipt_snapshot from 20261202020000
+-- to preserve its grants, then drop public.correction_receipt_latest_attempt(uuid,uuid).
 -- Rollback: restore the seven-argument public.mail_delivery_claim and mail_delivery_settle definitions
 -- from 20261213010000_wp8b_3_p3b_1_mail_senders.sql as postgres.
 BEGIN;
@@ -58,7 +59,7 @@ BEGIN
       FROM public.staged_gifts AS g
      WHERE g.tenant_id = p_tenant_id
        AND g.id = v_row.staged_gift_id
-       FOR SHARE;
+       FOR NO KEY UPDATE;
   END IF;
 
   v_now := pg_catalog.clock_timestamp();
@@ -147,7 +148,8 @@ BEGIN
              updated_at = pg_catalog.clock_timestamp()
        WHERE g.tenant_id = p_tenant_id
          AND g.id = v_row.staged_gift_id
-         AND g.receipt_status IS DISTINCT FROM 'sent';
+         AND g.receipt_status IS DISTINCT FROM 'sent'
+         AND g.last_error_code IS DISTINCT FROM 'email.failed';
     END IF;
     RETURN pg_catalog.jsonb_build_object(
       'id', v_row.id, 'claimed', false, 'refused', true,
@@ -282,10 +284,27 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'id', v_row.id, 'status', v_row.status,
     'error_code', v_row.error_code, 'message_id', v_row.resend_message_id,
-    'current_claim', v_current_claim
+    'error_message', v_row.error_message, 'current_claim', v_current_claim
   );
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION public.correction_receipt_latest_attempt(p_tenant_id uuid, p_snapshot_id uuid)
+RETURNS TABLE(status text, requested_at timestamptz)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+    SELECT l.status, l.requested_at
+      FROM public.email_send_logs AS l
+     WHERE l.tenant_id = p_tenant_id
+       AND l.metadata->>'receiptSnapshotId' = p_snapshot_id::TEXT
+       AND NOT EXISTS (
+         SELECT 1 FROM public.email_send_logs AS successor
+          WHERE successor.tenant_id = l.tenant_id AND successor.resend_of = l.id
+       )
+     ORDER BY l.requested_at DESC, l.id DESC
+     LIMIT 1;
+$$;
+REVOKE ALL ON FUNCTION public.correction_receipt_latest_attempt(uuid,uuid) FROM PUBLIC, anon, authenticated, tenant_guard, service_role;
+GRANT EXECUTE ON FUNCTION public.correction_receipt_latest_attempt(uuid,uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.claim_correction_receipt_snapshot(
   p_tenant_id UUID,
@@ -381,15 +400,7 @@ BEGIN
 
     SELECT l.status, l.requested_at
       INTO v_last_status, v_last_requested_at
-      FROM public.email_send_logs AS l
-     WHERE l.tenant_id = p_tenant_id
-       AND l.metadata->>'receiptSnapshotId' = v_snap.id::TEXT
-       AND NOT EXISTS (
-         SELECT 1 FROM public.email_send_logs AS successor
-          WHERE successor.tenant_id = l.tenant_id AND successor.resend_of = l.id
-       )
-     ORDER BY l.requested_at DESC, l.id DESC
-     LIMIT 1;
+      FROM public.correction_receipt_latest_attempt(p_tenant_id, v_snap.id) AS l;
 
     IF v_last_status IN ('sent', 'suppressed', 'bounced', 'complained') THEN
       RETURN QUERY SELECT 'existing_terminal'::TEXT, v_snap.id, v_snap.created_at, v_snap.content, v_last_status, v_has_newer;

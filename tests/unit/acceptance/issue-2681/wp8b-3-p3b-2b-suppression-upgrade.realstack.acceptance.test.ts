@@ -47,10 +47,18 @@ it.runIf(ADMIN_URL)(
       ];
       for (const row of legacy) {
         await reader.query(
-          "INSERT INTO public.email_suppressions(tenant_id,email,suppression_type,source) VALUES ($1,$2,$3,'resend')",
+          "INSERT INTO public.email_suppressions(tenant_id,email,suppression_type,source,reason) VALUES ($1,$2,$3,'resend','original reason')",
           row,
         );
       }
+      const snapshot = async () =>
+        (
+          await reader.query(
+            "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
+          )
+        ).rows;
+      const original = await snapshot();
+      expect(original).toHaveLength(legacy.length);
       await locker.query("BEGIN");
       await locker.query(
         "SELECT id FROM public.email_suppressions WHERE tenant_id=$1 AND email=$2 FOR UPDATE",
@@ -66,30 +74,26 @@ it.runIf(ADMIN_URL)(
             deployed: null,
             rows: legacy.length,
           });
-          const { rows } = await reader.query(
-            "SELECT tenant_id, email, suppression_type FROM public.email_suppressions",
-          );
-          expect(rows).toEqual(
-            expect.arrayContaining(
-              legacy.map(([tenant_id, email, suppression_type]) => ({
-                tenant_id,
-                email,
-                suppression_type,
-              })),
-            ),
-          );
+          expect(await snapshot()).toEqual(original);
         };
-        await reader.query("BEGIN");
-        try {
-          await reader.query(
-            "UPDATE public.email_suppressions SET email='altered@example.invalid' WHERE tenant_id=$1 AND email='ONE@example.invalid' AND suppression_type='manual'",
-            [a],
-          );
-          await expect(assertUnchanged()).rejects.toMatchObject({
-            name: "AssertionError",
-          });
-        } finally {
-          await reader.query("ROLLBACK");
+        for (const change of [
+          "email='altered@example.invalid'",
+          "id=gen_random_uuid()",
+          "reason='changed reason'",
+        ]) {
+          await reader.query("BEGIN");
+          try {
+            const mutation = await reader.query(
+              `UPDATE public.email_suppressions SET ${change} WHERE tenant_id=$1 AND email='ONE@example.invalid' AND suppression_type='manual' RETURNING id`,
+              [a],
+            );
+            expect(mutation.rowCount).toBe(1);
+            await expect(assertUnchanged()).rejects.toMatchObject({
+              name: "AssertionError",
+            });
+          } finally {
+            await reader.query("ROLLBACK");
+          }
         }
         await assertUnchanged();
       } finally {

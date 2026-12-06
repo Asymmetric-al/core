@@ -110,7 +110,7 @@ export async function runReencryption(input: {
         unreadable: report.unreadable,
       }),
     );
-    return report.unreadable > 0 ? 1 : 0;
+    return report.unreadable > 0 || (write && report.conflicted > 0) ? 1 : 0;
   } catch (error) {
     if (
       typeof error === "object" &&

@@ -487,7 +487,12 @@ ID for the matching payload within its 24-hour window. Core's claim window
 is 23 hours. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
 
 The migration also corrects older attached `email.failed` events using the
-live status rule. Read the release notice for the numbers corrected and left.
+live status rule. After release, the database owner can read the original totals with
+`SELECT corrected, left_events FROM private.mail_failure_history_result;`
+A five-second lock wait or the correction's thirty-second statement limit rolls
+back this migration and stops Migrate before deployment. Retry the release when
+writers are quieter. If it still exceeds the limit, inspect the history query
+and its plan before retrying.
 A failure whose delivery record cannot be identified or corrected contributes
 to the informational left count. An available later delivery, open or click,
 and a terminal bounce or complaint, retain their effect. The older schedule
@@ -555,16 +560,13 @@ to the record only when the call returns. Each send carries one constant tag,
   in `data.failed.reason`. The delivery and its current gift receipt become
   `failed`. The error code is `email.failed`. Core keeps a reason only if it
   matches `^[a-z][a-z0-9_]{0,63}$`. [Resend's failure event](https://resend.com/docs/webhooks/emails/failed).
-- A later delivery, open or click restores the failed delivery and receipt
+- A delivery, open or click at the same provider time as a failure wins the tie. That proof or a later one restores the failed delivery and its current receipt
   to `sent`. Acceptance (`email.sent`) and delay leave a provider failure in
   force. A bounced or complained delivery stays final. The mail schedule
   skips failures. A staff retry opens one follow-up per failed attempt.
   Scheduled and unrecognized outbound event types are recorded without
   changing the delivery or gift.
-- A delivery moves the record to `sent`, and its gift to `sent` where it reads
-  otherwise. A bounce or a complaint makes the record final and leaves the gift
-  `sent`: nothing reads a bounced receipt as delivered, and a staff re-send of
-  it answers bounced without a call.
+- A bounce, complaint or suppression ends the delivery record. The gift keeps the receipt state established before the first terminal event, in provider time order. Evidence for an earlier receipt attempt updates that attempt only.
 - A bounce, a complaint or Resend's own suppression suppresses the address
   only when the record has one recipient, the event names exactly one and its
   address has a key. The row trigger stores the key returned by
@@ -676,8 +678,9 @@ the step before. Call the value in use `old` and the new one `new`.
    under `new`, only where the stored value has not changed since it read it,
    and prints the same line with `"mode":"write"`. It prints no key. Run it
    with `--write --project-ref <ref>` again until it reports `changed`,
-   `conflicted` and `unreadable` all 0. It exits 1 while a stored key does not
-   decrypt under either value: find out why before step 4.
+   `conflicted` and `unreadable` all 0. A write conflict exits 1. Keep both keys configured and repeat the write
+   to rotate the concurrently saved value. An unreadable row also exits 1;
+   investigate it before step 4.
 4. **Remove.** Remove every deployment built before step 2, which writes with
    `old`, in every scope that reads the database, previews included. Promoting
    a newer deployment does not stop an older one: it keeps answering at its

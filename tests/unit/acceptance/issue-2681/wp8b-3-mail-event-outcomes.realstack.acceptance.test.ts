@@ -241,6 +241,102 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       receipt_send_log_id: successor!.id,
     });
   });
+  it("keeps a failed successor current when its parent gets a late proof", async () => {
+    const { s, message, id } = await receipt();
+    await apply(event("email.failed", message, 1));
+    const retry = provider();
+    await send(s, retry);
+    const successor = (await recordsOf(db, s.tenant)).find(
+      (row) => row.resend_of === id,
+    )!;
+    await apply(
+      event("email.failed", String(successor.resend_message_id), 2, {
+        failure_reason: "quota",
+      }),
+    );
+    const before = await giftReceipt(db, s.gift);
+    expect(before).toMatchObject({
+      receipt_send_log_id: successor.id,
+      receipt_status: "failed",
+      last_error_message: "quota",
+    });
+    await apply(event("email.delivered", message, 3));
+    expect(
+      (await recordsOf(db, s.tenant)).find((row) => row.id === id)?.status,
+    ).toBe("sent");
+    expect(await giftReceipt(db, s.gift)).toEqual(before);
+  });
+  it("projects a delivery before a bounce in every arrival order", async () => {
+    for (const order of [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ]) {
+      const { s, message, id } = await receipt();
+      const events = [
+        event("email.failed", message, 1),
+        event("email.delivered", message, 2),
+        event("email.bounced", message, 3),
+      ];
+      for (const index of order) await apply(events[index]!);
+      expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
+      expect
+        .soft(await giftReceipt(db, s.gift), order.join(","))
+        .toMatchObject({
+          receipt_send_log_id: id,
+          receipt_status: "sent",
+          last_error_code: null,
+          last_error_message: null,
+        });
+    }
+  });
+  it.each(["open", "repair"])(
+    "keeps a failed gift on a bounced receipt %s without a send",
+    async (path) => {
+      const { s, message, id } = await receipt();
+      await apply(
+        event("email.failed", message, 1, { failure_reason: "quota" }),
+      );
+      await apply(event("email.bounced", message, 2));
+      const before = await giftReceipt(db, s.gift);
+      expect(before).toMatchObject({
+        receipt_status: "failed",
+        receipt_send_log_id: id,
+        last_error_code: "email.failed",
+      });
+      const transport = provider();
+      if (path === "open") await send(s, transport);
+      else
+        await db.query(
+          "SELECT public.mail_delivery_repair($1,'receipt','staged_gift',$2)",
+          [s.tenant, s.gift],
+        );
+      expect(transport.calls).toHaveLength(0);
+      expect(await giftReceipt(db, s.gift)).toEqual(before);
+    },
+  );
+  it.each([true, false])(
+    "delivery wins a timestamp tie (failure first: %s)",
+    async (failureFirst) => {
+      const { s, id, message } = await receipt();
+      const failure = event("email.failed", message, 1),
+        proof = event("email.delivered", message, 1);
+      for (const e of failureFirst ? [failure, proof] : [proof, failure])
+        await apply(e);
+      expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
+        status: "sent",
+        error_code: null,
+      });
+      expect(await giftReceipt(db, s.gift)).toMatchObject({
+        receipt_status: "sent",
+        receipt_send_log_id: id,
+        last_error_code: null,
+      });
+    },
+  );
   it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
     const owner = await side(),
       other = await side();
@@ -421,6 +517,94 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       );
     }
   });
+  it("stores inbound mail after the earlier hold of the same signed event commits", async () => {
+    const owner = await side(),
+      message = randomUUID(),
+      id = randomUUID(),
+      domain = owner.tenant + ".example.test";
+    await db.query(
+      "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
+      [owner.tenant, "help@" + domain, domain],
+    );
+    const a = new pg.Client({ connectionString: ADMIN_URL }),
+      b = new pg.Client({ connectionString: ADMIN_URL });
+    let storing: Promise<pg.QueryResult> | undefined;
+    try {
+      await a.connect();
+      await b.connect();
+      const pid = (await b.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+      const holder = (await a.query("SELECT pg_backend_pid() pid")).rows[0].pid;
+      await a.query("BEGIN");
+      expect(
+        await apply(
+          event("email.received", message, 1, {
+            event_id: id,
+            hold_cause: "inbound_no_organization",
+          }),
+          a,
+        ),
+      ).toMatchObject({ held: true });
+      storing = b.query("SELECT public.mail_inbound_store($1) AS answer", [
+        JSON.stringify({
+          tenant_id: owner.tenant,
+          resend_email_id: message,
+          event_id: id,
+          to_recipients: ["help@" + domain],
+        }),
+      ]);
+      let blocked = false,
+        done = false;
+      void storing.then(
+        () => {
+          done = true;
+        },
+        () => {
+          done = true;
+        },
+      );
+      for (let i = 0; i < 100 && !done; i++) {
+        blocked = (
+          await db.query("SELECT $1=ANY(pg_blocking_pids($2)) AS blocked", [
+            holder,
+            pid,
+          ])
+        ).rows[0].blocked;
+        if (blocked) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      await a.query("COMMIT");
+      expect((await storing).rows[0].answer).toMatchObject({
+        stored: true,
+        tenant_id: owner.tenant,
+      });
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM private.mail_event_holds WHERE provider_event_id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(blocked).toBe(true);
+    } finally {
+      await a.query("ROLLBACK").catch(() => undefined);
+      await storing?.catch(() => undefined);
+      await a.end();
+      await b.end();
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE provider_event_id=$1",
+        [id],
+      );
+      await db.query(
+        "DELETE FROM public.email_inbound_messages WHERE resend_email_id=$1",
+        [message],
+      );
+      await db.query(
+        "DELETE FROM public.tenant_email_settings WHERE tenant_id=$1",
+        [owner.tenant],
+      );
+    }
+  });
   it("attaches a redelivery after an uncommitted hold for the same event", async () => {
     const s = await side(),
       ack = accepted(),
@@ -530,7 +714,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const beforeReplay = await deployedStore();
     const replay = await openMailReplay(
       ADMIN_URL,
-      "20261221020000_inbound_mail_organization.sql",
+      "20261221010200_mail_event_outcomes.sql",
     );
     const history = new pg.Client({ connectionString: replay.url });
     try {
@@ -560,7 +744,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         );
       }
       await apply(event("email.delivered", delivered.message, 20));
-      await apply(event("email.bounced", bounced.message, 20));
+      await history.query(
+        "INSERT INTO public.email_events(tenant_id,resend_event_id,resend_message_id,event_type,occurred_at) VALUES ($1,$2,$3,'email.bounced','2026-01-01 00:00:20Z')",
+        [bounced.s.tenant, randomUUID(), bounced.message],
+      );
+      await history.query(
+        "UPDATE public.email_send_logs SET status='bounced', error_code='email.bounced' WHERE id=$1",
+        [bounced.id],
+      );
       await history.query(
         "UPDATE public.email_send_logs SET resend_message_id=NULL WHERE id=$1",
         [orphan.id],
@@ -569,10 +760,45 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const bounceBefore = await recordsOf(history, bounced.s.tenant);
       const rerun = () =>
         replay.apply("20261221010200_mail_event_outcomes.sql");
+      const holder = new pg.Client({ connectionString: replay.url });
+      await holder.connect();
+      try {
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT id FROM public.email_send_logs WHERE id=$1 FOR UPDATE",
+          [failed.id],
+        );
+        expect(rerun).toThrow(/lock timeout/);
+        expect(
+          (
+            await history.query(
+              "SELECT to_regclass('public.mail_scrub_event_errors') AS installed",
+            )
+          ).rows[0].installed,
+        ).toBeNull();
+        expect((await recordsOf(history, failed.s.tenant))[0]?.status).toBe(
+          "sent",
+        );
+      } finally {
+        await holder.query("ROLLBACK");
+        await holder.end();
+      }
+      await history.query(`CREATE FUNCTION public.observe_history_limit() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF (SELECT setting::int NOT BETWEEN 1 AND 30000 FROM pg_settings WHERE name='statement_timeout') THEN
+            RAISE EXCEPTION 'historical correction exceeded its configured time budget';
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER observe_history_limit BEFORE UPDATE ON public.email_send_logs
+        FOR EACH ROW EXECUTE FUNCTION public.observe_history_limit()`);
+      const first = rerun();
+      await history.query(
+        "DROP TRIGGER observe_history_limit ON public.email_send_logs",
+      );
       const live = await receipt();
       await apply(event("email.failed", live.message, 0));
       await apply(event("email.bounced", live.message, 20));
-      const first = rerun();
       expect((await recordsOf(history, failed.s.tenant))[0]).toMatchObject({
         status: "failed",
         error_code: "email.failed",
@@ -609,11 +835,20 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
             [failed.s.gift],
           )
         ).rows[0].updated_at;
+      const releaseCounts = async () =>
+        (
+          await history.query(
+            "SELECT corrected::int, left_events::int FROM private.mail_failure_history_result",
+          )
+        ).rows;
+      const expectedCounts = [{ corrected: 2, left_events: beforeLeft + 1 }];
+      expect(await releaseCounts()).toEqual(expectedCounts);
       const originalTime = await changedAt();
       expect(rerun()).toContain(
         `mail failure history: corrected 0, left ${beforeLeft + 1}`,
       );
       expect(await changedAt()).toBe(originalTime);
+      expect(await releaseCounts()).toEqual(expectedCounts);
       expect(
         (await deployedStore()) === beforeReplay,
         "the migration case preserves the active inbound store",
@@ -627,8 +862,55 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     }
   }, 240_000);
 
+  it("indexes precisely the delivery diagnostics selected by the scrub", async () => {
+    const { s, id } = await receipt();
+    const {
+      rows: [index],
+    } = await db.query(
+      "SELECT pg_get_expr(indpred,indrelid) AS predicate FROM pg_index WHERE indexrelid='public.mail_scrub_event_errors'::regclass",
+    );
+    await db.query("BEGIN");
+    try {
+      for (const code of [
+        "email.bounced",
+        "email.complained",
+        "email.suppressed",
+        "emaibounced",
+        "other",
+      ])
+        for (const reason of ["550", "550 legacy detail"]) {
+          await db.query(
+            "UPDATE public.email_send_logs SET error_code=$2,error_message=$3 WHERE id=$1",
+            [id, code, reason],
+          );
+          const {
+            rows: [match],
+          } = await db.query(
+            `SELECT (${index.predicate}) AS indexed FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2`,
+            [s.tenant, id],
+          );
+          expect
+            .soft(match.indexed, [code, reason].join("/"))
+            .toBe(code.startsWith("email.") && reason !== "550");
+          await db.query("SELECT private.mail_addresses_scrub(500,3)");
+          const after = await db.query(
+            "SELECT error_message FROM public.email_send_logs WHERE id=$1",
+            [id],
+          );
+          expect
+            .soft(
+              after.rows[0].error_message !== reason,
+              [code, reason].join("/"),
+            )
+            .toBe(match.indexed);
+        }
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
   it("a slow clean event stage leaves time to clean a later delivery diagnostic", async () => {
     const { s, id, message } = await receipt();
+    const clean = await receipt();
     await db.query("BEGIN");
     try {
       await db.query(
@@ -638,6 +920,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query(
         "UPDATE public.email_send_logs SET error_code='email.bounced',error_message='550 legacy text' WHERE id=$1",
         [id],
+      );
+      await db.query(
+        "UPDATE public.email_send_logs SET error_code='email.complained',error_message='551' WHERE id=$1",
+        [clean.id],
       );
       await db.query(`CREATE OR REPLACE FUNCTION private.mail_reason_tokens(p_text text)
         RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$

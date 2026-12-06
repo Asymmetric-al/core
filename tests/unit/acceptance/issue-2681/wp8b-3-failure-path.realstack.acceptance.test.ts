@@ -209,18 +209,22 @@ describe.skipIf(!ADMIN_URL)(
       const wait = async () =>
         (
           await db.query(
-            "SELECT waitstart::text FROM pg_locks WHERE pid = $1 AND NOT granted",
+            "SELECT (extract(epoch FROM waitstart)*1000)::float8 AS waitstart FROM pg_locks WHERE pid = $1 AND NOT granted",
             [pid],
           )
         ).rows[0]?.waitstart;
-      let first: string | undefined;
+      let first: number | undefined;
       await vi.waitFor(async () => {
         first = await wait();
         expect(first).toBeTruthy();
       });
       await db.query("SELECT pg_cancel_backend($1)", [pid]);
-      await vi.waitFor(async () => expect(await wait()).not.toBe(first));
-      return { run };
+      let recoveredAt = 0;
+      await vi.waitFor(async () => {
+        recoveredAt = await wait();
+        expect(recoveredAt).toBeGreaterThan(first!);
+      });
+      return { run, pid, observedAt: performance.now() };
     }
 
     async function pausedRun(w: pg.Client, giftId: string) {
@@ -232,6 +236,15 @@ describe.skipIf(!ADMIN_URL)(
       return { worker, run };
     }
 
+    it("refuses to report a recovery wait when only the donation is locked", () =>
+      scenario(4400, async ({ id, donation, w, s }) => {
+        await s.query("BEGIN");
+        await s.query(
+          "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
+          [donation],
+        );
+        await expect(cancelBlockedPost(w, id)).rejects.toThrow();
+      }));
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
       const observer = new pg.Client({ connectionString: ADMIN_URL });
       await observer.connect();
@@ -257,6 +270,88 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each([
+      "refunded",
+      "voided",
+      "failed",
+      "partial",
+      "claimed",
+      "pending",
+      "requires_action",
+      "succeeded",
+    ])(
+      "rechecks the committed %s state before recording a posting failure",
+      (state) =>
+        scenario(4801, async ({ fx, id, donation, w, s }) => {
+          if (["voided", "pending", "succeeded"].includes(state))
+            for (let i = 0; i < 2; i++) {
+              await prepare(w, id, "40001", false);
+              await finish(w, launch(w, AUTO_POST, [id]));
+            }
+          const before = await failuresOf(id);
+          await s.query("BEGIN");
+          await s.query(
+            "SELECT id FROM public.donations WHERE id=$1 FOR NO KEY UPDATE",
+            [donation],
+          );
+          await s.query(
+            "SELECT id FROM public.staged_gifts WHERE id=$1 FOR UPDATE",
+            [id],
+          );
+          if (["refunded", "voided", "failed"].includes(state))
+            await replica(
+              s,
+              "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
+              [id, state],
+            );
+          else if (state === "partial")
+            await replica(
+              s,
+              "UPDATE public.donations SET refund_amount=1 WHERE id=$1",
+              [donation],
+            );
+          else
+            await replica(
+              s,
+              "INSERT INTO public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,finalized_at) VALUES($1,$2,$3,1,CASE WHEN $3='claimed' THEN 'claimed' ELSE 'finalized' END,CASE WHEN $3='claimed' THEN NULL ELSE jsonb_build_object('status',$3::text) END,CASE WHEN $3='claimed' THEN NULL ELSE now() END)",
+              [fx.A.tenant, donation, state],
+            );
+          const { run } = await cancelBlockedPost(w, id);
+          await s.query("COMMIT");
+          const expected = ["claimed", "pending", "requires_action"].includes(
+            state,
+          )
+            ? { outcome: "waiting", waiting_on: "refund_reserved" }
+            : { outcome: "refused", refusal: "staged_gift_refunded_or_closed" };
+          expect(await finish(w, run)).toMatchObject(expected);
+          expect(await failuresOf(id)).toEqual(before);
+          expect(await holdsOf(db, id)).toEqual([]);
+          expect(await heldAuditOf(id)).toEqual([]);
+          expect((await db.query(AUTO_POST, [id])).rows[0].r).toMatchObject(
+            expected,
+          );
+        }),
+    );
+    it("keeps a completed hold when its final write crosses the wait budget", () =>
+      scenario(4810, async ({ id, w }) => {
+        await db.query(`CREATE FUNCTION p1_pause.delay_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.action='staged_gift_held' AND NEW.resource_id=current_setting('p1_pause.gift',true) THEN PERFORM pg_sleep(0.18); END IF; RETURN NEW; END $$`);
+        await db.query(
+          "CREATE TRIGGER round_delay_audit AFTER INSERT ON public.audit_logs FOR EACH ROW EXECUTE FUNCTION p1_pause.delay_audit()",
+        );
+        await w.query("SET lock_timeout='100ms'");
+        await prepare(w, id, "P0001", false);
+        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+          outcome: "held",
+          failed_runs: 1,
+        });
+        expect(await failuresOf(id)).toHaveLength(1);
+        expect(await holdsOf(db, id)).toHaveLength(1);
+        expect(await heldAuditOf(id)).toHaveLength(1);
+        expect((await w.query("SHOW lock_timeout")).rows[0].lock_timeout).toBe(
+          "100ms",
+        );
+      }));
     it("(a) a first failure that is not transient takes approval's locks before it counts: a session that holds the donation and then asks for the gift, in approval's order, meets no deadlock, and the gift is held", () =>
       scenario(4200, async ({ id, donation, w, s }) => {
         const { worker, run } = await pausedRun(w, id);
@@ -534,15 +629,40 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_id FROM public.contribution_approval_policies WHERE tenant_id = $1 FOR UPDATE",
             [fx.A.tenant],
           );
-          const { run } = await cancelBlockedPost(w, id);
+          const { run, pid, observedAt } = await cancelBlockedPost(w, id);
+          const end = run.then((answer) => ({
+            answer,
+            finishedAt: performance.now(),
+          }));
           const perLockDelayMs = Math.floor(budget * 0.65);
           await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
           await s.query("COMMIT");
-          await db.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
-          await db.query("COMMIT");
-          expect(await finish(w, run)).toEqual(
-            expect.stringMatching(/^55P03 /),
-          );
+          try {
+            await vi.waitFor(
+              async () => {
+                expect(
+                  (
+                    await db.query(
+                      "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting",
+                      [pid],
+                    )
+                  ).rows[0].waiting,
+                ).toBe(true);
+              },
+              { interval: 10 },
+            );
+            const { answer, finishedAt } = await end;
+            expect(answer.ok).toBe(false);
+            expect(await finish(w, run)).toEqual(
+              expect.stringMatching(/^55P03 /),
+            );
+            expect(finishedAt - observedAt).toBeGreaterThanOrEqual(
+              budget - 100,
+            );
+            expect(finishedAt - observedAt).toBeLessThan(budget + 400);
+          } finally {
+            await db.query("COMMIT");
+          }
           expect(await giftOf(db, donation)).toEqual(before);
           expect(await failuresOf(id)).toEqual([]);
           expect(await holdsOf(db, id)).toEqual([]);

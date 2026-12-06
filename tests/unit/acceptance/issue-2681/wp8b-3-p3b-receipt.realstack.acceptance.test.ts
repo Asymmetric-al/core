@@ -353,6 +353,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT outcome,last_send_status FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
           [s.tenant, s.donation, adjustment],
         );
+        const read = await db.query(
+          "SELECT status FROM public.correction_receipt_latest_attempt($1,$2)",
+          [s.tenant, snapshotId],
+        );
+        expect(read.rows).toEqual([{ status: "bounced" }]);
         expect(claim.rows[0]).toEqual({
           outcome: "existing_terminal",
           last_send_status: "bounced",
@@ -778,6 +783,80 @@ describe.skipIf(!ADMIN_URL)(
           [s.gift],
         );
 
+      it("serializes two consent refusals for distinct records of one gift", async () => {
+        const s = await side("ConcurrentRefusals");
+        const first = await ended(s, 1);
+        await age(first.id, "pending", null);
+        const copy = await db.query(
+          `INSERT INTO public.email_send_logs SELECT
+          (jsonb_populate_record(NULL::public.email_send_logs,to_jsonb(l) ||
+           jsonb_build_object('id',gen_random_uuid(),'idempotency_key',gen_random_uuid()::text))).*
+          FROM public.email_send_logs l WHERE id=$1 RETURNING id,request_digest`,
+          [first.id],
+        );
+        const ids = [first.id, copy.rows[0].id];
+        const clients = await Promise.all([serviceSession(), serviceSession()]);
+        const claims: Promise<unknown>[] = [];
+        try {
+          const pids = await Promise.all(
+            clients.map(
+              async (c) =>
+                (await c.query("SELECT pg_backend_pid() AS pid")).rows[0].pid,
+            ),
+          );
+          await db.query("BEGIN");
+          await db.query(
+            "SELECT id FROM public.staged_gifts WHERE id=$1 FOR SHARE",
+            [s.gift],
+          );
+          for (const [i, c] of clients.entries()) {
+            claims.push(
+              (async () => {
+                try {
+                  const answer = await rpcIn(c, "mail_delivery_claim", {
+                    p_tenant_id: s.tenant,
+                    p_id: ids[i],
+                    p_request_digest: copy.rows[0].request_digest,
+                    p_consent: { allowed: false, reason: "suppressed" },
+                  });
+                  await c.query("COMMIT");
+                  return answer;
+                } catch (error) {
+                  await c.query("ROLLBACK");
+                  return (error as pg.DatabaseError).code;
+                }
+              })(),
+            );
+          }
+          await vi.waitFor(
+            async () => {
+              const waiting = await db.query(
+                "SELECT count(distinct pid)::int AS n FROM pg_locks WHERE pid=ANY($1) AND NOT granted",
+                [pids],
+              );
+              expect(waiting.rows[0].n).toBe(2);
+            },
+            { interval: 10 },
+          );
+          await db.query("COMMIT");
+          expect(await Promise.all(claims)).toEqual(
+            ids.map((id) =>
+              expect.objectContaining({
+                id,
+                status: "suppressed",
+                refused: true,
+              }),
+            ),
+          );
+          expect((await giftReceipt(db, s.gift)).receipt_status).toBe(
+            "suppressed",
+          );
+        } finally {
+          await db.query("ROLLBACK");
+          await Promise.allSettled(claims);
+          await Promise.all(clients.map((c) => c.end()));
+        }
+      });
       it("a first claim waits for a refund already updating the gift and withholds the receipt", async () => {
         const s = await side("FirstClaimRefund");
         const base = serviceClient(ADMIN_URL);
