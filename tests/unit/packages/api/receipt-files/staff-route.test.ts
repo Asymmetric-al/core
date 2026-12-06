@@ -1,0 +1,446 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it, vi } from "vitest";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+
+vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withPlatformOperation: (handler: unknown) => handler,
+}));
+
+const TENANT_A = "00000000-0000-4000-8000-00000000000a";
+const TENANT_B = "00000000-0000-4000-8000-00000000000b";
+const DONATION = "00000000-0000-4000-8000-000000000101";
+const OTHER_DONATION = "00000000-0000-4000-8000-000000000102";
+const GIFT = "00000000-0000-4000-8000-000000000201";
+const GIFT_B = "00000000-0000-4000-8000-000000000202";
+const FACTS_V1 = "00000000-0000-4000-8000-000000000301";
+const FACTS_V2 = "00000000-0000-4000-8000-000000000302";
+const FACTS_B = "00000000-0000-4000-8000-000000000303";
+const FILE_V1 = "00000000-0000-4000-8000-000000000401";
+const FILE_V2 = "00000000-0000-4000-8000-000000000402";
+const SHA_V1 = "a".repeat(64);
+const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 stored receipt");
+
+type Row = Record<string, unknown>;
+
+function fakeClient(input: {
+  tables: Record<string, Row[]>;
+  objects?: Record<string, Uint8Array>;
+}) {
+  const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
+  const downloads: string[] = [];
+  return {
+    reads,
+    downloads,
+    from(table: string) {
+      const filters: Record<string, unknown> = {};
+      reads.push({ table, filters });
+      let rows = [...(input.tables[table] ?? [])];
+      const builder = {
+        select: () => builder,
+        eq: (column: string, value: unknown) => {
+          filters[column] = value;
+          rows = rows.filter((row) => row[column] === value);
+          return builder;
+        },
+        order: (column: string, options?: { ascending?: boolean }) => {
+          const direction = options?.ascending === false ? -1 : 1;
+          rows.sort(
+            (a, b) => direction * (Number(a[column]) - Number(b[column])),
+          );
+          return builder;
+        },
+        limit: (count: number) => {
+          rows = rows.slice(0, count);
+          return builder;
+        },
+        maybeSingle: async () =>
+          rows.length > 1
+            ? { data: null, error: { message: "more than one row" } }
+            : { data: rows[0] ?? null, error: null },
+      };
+      return builder;
+    },
+    storage: {
+      from(bucket: string) {
+        return {
+          download(key: string) {
+            return {
+              asStream: async () => {
+                downloads.push(`${bucket}/${key}`);
+                const bytes = input.objects?.[`${bucket}/${key}`];
+                return bytes
+                  ? { data: new Blob([bytes]).stream(), error: null }
+                  : {
+                      data: null,
+                      error: { statusCode: "404", message: "Object not found" },
+                    };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+}
+
+function policy(tenantId: string, pdfCapability: string | null = null): Row {
+  return {
+    tenant_id: tenantId,
+    default_choice: null,
+    allow_defer: null,
+    defer_reason_required: null,
+    require_delivery_action: null,
+    email_capability: null,
+    pdf_capability: pdfCapability,
+  };
+}
+
+function fileRow(input: {
+  id: string;
+  tenantId?: string;
+  factsId: string;
+  status: "pending" | "rendering" | "ready";
+  reason?: string | null;
+  templateVersion?: number;
+}): Row {
+  const tenantId = input.tenantId ?? TENANT_A;
+  const ready = input.status === "ready";
+  return {
+    id: input.id,
+    tenant_id: tenantId,
+    facts_id: input.factsId,
+    template_version: input.templateVersion ?? 1,
+    status: input.status,
+    pending_reason:
+      input.status === "pending" ? (input.reason ?? "awaiting_render") : null,
+    storage_key: `${tenantId}/${input.id}.pdf`,
+    sha256: ready ? SHA_V1 : null,
+    byte_size: ready ? PDF_BYTES.byteLength : null,
+  };
+}
+
+function baseTables(files: Row[], pdfCapability: string | null = null) {
+  return {
+    posted_gifts: [
+      { id: GIFT, tenant_id: TENANT_A, donation_id: DONATION },
+      { id: GIFT_B, tenant_id: TENANT_B, donation_id: OTHER_DONATION },
+    ],
+    gift_receipt_facts: [
+      {
+        id: FACTS_V1,
+        tenant_id: TENANT_A,
+        posted_gift_id: GIFT,
+        facts_version: 1,
+        receipt_number: 1042,
+      },
+      {
+        id: FACTS_B,
+        tenant_id: TENANT_B,
+        posted_gift_id: GIFT_B,
+        facts_version: 1,
+        receipt_number: 7,
+      },
+    ],
+    gift_receipt_files: [
+      ...files,
+      fileRow({
+        id: "00000000-0000-4000-8000-000000000409",
+        tenantId: TENANT_B,
+        factsId: FACTS_B,
+        status: "ready",
+      }),
+    ],
+    contribution_receipt_delivery_policies: [
+      policy(TENANT_A, pdfCapability),
+      policy(TENANT_B),
+    ],
+  };
+}
+
+function withVersionTwo(tables: ReturnType<typeof baseTables>) {
+  tables.gift_receipt_facts.push({
+    id: FACTS_V2,
+    tenant_id: TENANT_A,
+    posted_gift_id: GIFT,
+    facts_version: 2,
+    receipt_number: 1042,
+  });
+  return tables;
+}
+
+function staffAuth(tenantId = TENANT_A) {
+  return {
+    tenantId,
+    profileId: "profile_1",
+    userId: "user_1",
+    role: "admin",
+    isAuthenticated: true,
+    memberships: membershipsForRole("admin", tenantId),
+  };
+}
+
+async function routes() {
+  return import("../../../../../packages/api/src/receipt-files/staff-route");
+}
+
+async function call(
+  handler: unknown,
+  input: {
+    client: ReturnType<typeof fakeClient>;
+    contributionId: string;
+    auth?: ReturnType<typeof staffAuth>;
+  },
+) {
+  const run = handler as (context: {
+    supabaseAdmin: unknown;
+    auth: unknown;
+    requestId: string;
+    routeContext: { params: Promise<Record<string, string>> };
+  }) => Promise<Response>;
+  return run({
+    supabaseAdmin: input.client,
+    auth: input.auth ?? staffAuth(),
+    requestId: "req_1",
+    routeContext: {
+      params: Promise.resolve({ contributionId: input.contributionId }),
+    },
+  });
+}
+
+describe("AL-2681 P4a staff receipt-file route", () => {
+  it("holds the receipts capability the default tenant policy names", async () => {
+    const { resolveContributionCapabilities } =
+      await import("../../../../../packages/api/src/admin/contribution-operations/permissions");
+    expect(resolveContributionCapabilities(staffAuth() as never)).toContain(
+      "contributions.manage_receipts",
+    );
+  });
+
+  it("states a ready file and streams the stored bytes with private headers", async () => {
+    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+    const tables = baseTables([
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    ]);
+
+    const state = await call(GET_RECEIPT_FILE_STATE, {
+      client: fakeClient({ tables }),
+      contributionId: DONATION,
+    });
+    expect(state.status).toBe(200);
+    expect(await state.json()).toEqual({
+      state: "ready",
+      receiptNumber: 1042,
+      factsVersion: 1,
+      byteSize: PDF_BYTES.byteLength,
+    });
+
+    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
+    const pdf = await call(GET_RECEIPT_FILE_PDF, {
+      client,
+      contributionId: DONATION,
+    });
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-type")).toBe("application/pdf");
+    expect(pdf.headers.get("cache-control")).toBe("private, no-store");
+    expect(pdf.headers.get("content-disposition")).toBe(
+      'attachment; filename="receipt-1042.pdf"',
+    );
+    expect(pdf.headers.get("etag")).toBe(`"${SHA_V1}"`);
+    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(PDF_BYTES);
+    expect(client.downloads).toEqual([key]);
+    for (const read of client.reads) {
+      expect(read.filters.tenant_id).toBe(TENANT_A);
+    }
+  });
+
+  it("(b) takes the gift's current facts version first: v1 ready, v2 pending gives pending and 409, never v1's file", async () => {
+    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+    const tables = withVersionTwo(
+      baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+        fileRow({ id: FILE_V2, factsId: FACTS_V2, status: "pending" }),
+      ]),
+    );
+
+    const state = await call(GET_RECEIPT_FILE_STATE, {
+      client: fakeClient({ tables }),
+      contributionId: DONATION,
+    });
+    expect(state.status).toBe(200);
+    expect(await state.json()).toEqual({
+      state: "pending",
+      reason: "awaiting_render",
+      receiptNumber: 1042,
+      factsVersion: 2,
+    });
+
+    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
+    const pdf = await call(GET_RECEIPT_FILE_PDF, {
+      client,
+      contributionId: DONATION,
+    });
+    expect(pdf.status).toBe(409);
+    expect(await pdf.json()).toMatchObject({ code: "awaiting_render" });
+    expect(client.downloads).toEqual([]);
+  });
+
+  it("(b) a current version with no file row yet, or one being rendered, is pending and awaiting its render", async () => {
+    const { GET_RECEIPT_FILE_STATE } = await routes();
+    for (const files of [
+      [fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" })],
+      [
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+        fileRow({ id: FILE_V2, factsId: FACTS_V2, status: "rendering" }),
+      ],
+    ]) {
+      const state = await call(GET_RECEIPT_FILE_STATE, {
+        client: fakeClient({ tables: withVersionTwo(baseTables(files)) }),
+        contributionId: DONATION,
+      });
+      expect(await state.json()).toEqual({
+        state: "pending",
+        reason: "awaiting_render",
+        receiptNumber: 1042,
+        factsVersion: 2,
+      });
+    }
+  });
+
+  it.each(["renderer_not_configured", "render_failed", "template_unknown"])(
+    "states and refuses a file pending for %s",
+    async (reason) => {
+      const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+      const tables = baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "pending", reason }),
+      ]);
+      const state = await call(GET_RECEIPT_FILE_STATE, {
+        client: fakeClient({ tables }),
+        contributionId: DONATION,
+      });
+      expect(await state.json()).toEqual({
+        state: "pending",
+        reason,
+        receiptNumber: 1042,
+        factsVersion: 1,
+      });
+      const client = fakeClient({ tables });
+      const pdf = await call(GET_RECEIPT_FILE_PDF, {
+        client,
+        contributionId: DONATION,
+      });
+      expect(pdf.status).toBe(409);
+      const body = (await pdf.json()) as { code?: string; error?: string };
+      expect(body.code).toBe(reason);
+      expect(body.error).toMatch(/receipt file/i);
+      expect(client.downloads).toEqual([]);
+    },
+  );
+
+  it("answers an unknown, another organization's, a factless or a malformed contribution with the same 404", async () => {
+    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+    const tables = baseTables([
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    ]);
+    const factless = baseTables([]);
+    factless.gift_receipt_facts = factless.gift_receipt_facts.filter(
+      (row) => row.tenant_id !== TENANT_A,
+    );
+    const cases = [
+      { tables, contributionId: "00000000-0000-4000-8000-000000000999" },
+      { tables, contributionId: OTHER_DONATION },
+      { tables: factless, contributionId: DONATION },
+      { tables, contributionId: "not-a-uuid" },
+    ];
+    for (const handler of [GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF]) {
+      const bodies: unknown[] = [];
+      for (const entry of cases) {
+        const client = fakeClient({ tables: entry.tables });
+        const response = await call(handler, {
+          client,
+          contributionId: entry.contributionId,
+        });
+        expect(response.status).toBe(404);
+        bodies.push(await response.json());
+        expect(client.downloads).toEqual([]);
+      }
+      expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
+    }
+  });
+
+  it("never queries with a malformed contribution id", async () => {
+    const { GET_RECEIPT_FILE_PDF } = await routes();
+    const client = fakeClient({ tables: baseTables([]) });
+    await call(GET_RECEIPT_FILE_PDF, { client, contributionId: "1 or 1=1" });
+    expect(client.reads).toEqual([]);
+  });
+
+  it("asks for the tenant policy's PDF capability only after the current version is found", async () => {
+    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+    const files = [
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    ];
+    for (const handler of [GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF]) {
+      const refused = fakeClient({
+        tables: baseTables(files, "contributions.capability_nobody_holds"),
+        objects: {
+          [`gift-files/${TENANT_A}/${FILE_V1}.pdf`]: PDF_BYTES,
+        },
+      });
+      const response = await call(handler, {
+        client: refused,
+        contributionId: DONATION,
+      });
+      expect(response.status).toBe(403);
+      expect(refused.downloads).toEqual([]);
+      expect(refused.reads.map((read) => read.table)).not.toContain(
+        "gift_receipt_files",
+      );
+
+      const unknown = await call(handler, {
+        client: fakeClient({
+          tables: baseTables(files, "contributions.capability_nobody_holds"),
+        }),
+        contributionId: "00000000-0000-4000-8000-000000000999",
+      });
+      expect(unknown.status).toBe(404);
+    }
+  });
+
+  it("takes the organization from the session, never from the request", () => {
+    const source = readFileSync(
+      new URL(
+        "../../../../../packages/api/src/receipt-files/staff-route.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    expect(source).toContain("auth.tenantId");
+    expect(source).not.toMatch(/searchParams|request\.headers|\.json\(\)/);
+    expect(source).toContain('capability: "admin.gifts.manage"');
+    expect(source).not.toMatch(/\.rpc\(/);
+  });
+
+  it("is served at the admin contribution routes by re-export only", () => {
+    for (const [path, name] of [
+      [
+        "apps/admin/app/api/admin/contributions/[contributionId]/receipt-file/route.ts",
+        "GET_RECEIPT_FILE_STATE",
+      ],
+      [
+        "apps/admin/app/api/admin/contributions/[contributionId]/receipt-file/pdf/route.ts",
+        "GET_RECEIPT_FILE_PDF",
+      ],
+    ] as const) {
+      const source = readFileSync(
+        new URL(`../../../../../${path}`, import.meta.url),
+        "utf8",
+      );
+      expect(source.trim()).toBe(
+        `export { ${name} as GET } from "@asym/api/receipt-files/staff-route";`,
+      );
+    }
+  });
+});
