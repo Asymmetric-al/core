@@ -104,21 +104,27 @@ test("a worker's page shows the worker's frame by the alias, with the approved t
   await expectNoLegalName(page);
 });
 
-test("a project's page shows the fund's name and public note with Give to the fund by its ID, and once checkout would refuse the fund, the next request keeps the frame and drops Give", async ({
+test("a worker's project page names the fund by the worker's published name, never by the fund's staff-written name or note, with Give to the fund by its ID, and once checkout would refuse the fund, the next request keeps the frame and drops Give", async ({
   page,
 }) => {
   expect(
     await checkoutTakes(db, world.host, [{ fund_id: world.funds.project }]),
   ).toBe(true);
   expect((await page.goto(at(world.paths.project)))?.status()).toBe(200);
-  const frame = page.getByRole("region", { name: FRAME_WORDS.projectFund });
-  await expect(frame.getByText(FRAME_WORDS.projectNote)).toBeVisible();
+  const frame = page.getByRole("region", { name: FRAME_WORDS.alias });
+  await expect(
+    frame.getByRole("heading", { level: 2, name: FRAME_WORDS.alias }),
+  ).toBeVisible();
   expect(await giveAddresses(frame)).toEqual([
     `/checkout?fund_id=${world.funds.project}`,
   ]);
   await expect(
-    frame.getByRole("link", { name: `Give to ${FRAME_WORDS.projectFund}` }),
+    frame.getByRole("link", { name: `Give to ${FRAME_WORDS.alias}` }),
   ).toBeVisible();
+  const html = await page.content();
+  expect(html).not.toContain(FRAME_WORDS.projectFund);
+  expect(html).not.toContain(FRAME_WORDS.projectNote);
+  await expectNoLegalName(page);
 
   await closeFund(db, world, world.funds.project);
   expect(
@@ -126,12 +132,10 @@ test("a project's page shows the fund's name and public note with Give to the fu
   ).toBe(false);
   expect((await page.goto(at(world.paths.project)))?.status()).toBe(200);
   await expect(
-    page.getByRole("region", { name: FRAME_WORDS.projectFund }),
+    page.getByRole("region", { name: FRAME_WORDS.alias }),
   ).toBeVisible();
   await expect(
-    page
-      .getByRole("region", { name: FRAME_WORDS.projectFund })
-      .getByRole("link"),
+    page.getByRole("region", { name: FRAME_WORDS.alias }).getByRole("link"),
   ).toHaveCount(0);
 });
 

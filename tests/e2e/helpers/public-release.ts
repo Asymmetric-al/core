@@ -518,7 +518,7 @@ export const FRAME_WORDS = {
   updateLink: "a link in an update",
   partnersUpdate: "An update partners alone may read",
   projectTitle: "The water project",
-  projectFund: "Clean Water Project",
+  projectFund: "Water fund of Frames Legal Person",
   projectNote: "Wells for three villages.",
   restrictedTitle: "Partners in the north",
   restrictedAlias: "North Field Partners",

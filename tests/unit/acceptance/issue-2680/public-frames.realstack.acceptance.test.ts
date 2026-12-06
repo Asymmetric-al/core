@@ -67,6 +67,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4e part 1: the worker and project frames on the real database",
   () => {
     const id = admissionIds();
+    const sensitive = {
+      party: randomUUID(),
+      worker: randomUUID(),
+      fund: randomUUID(),
+    };
     let db: pg.Client;
     let seeded: Seeded;
     const pages: Record<string, string> = {};
@@ -82,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
       otherWorker: randomUUID(),
       otherOrganization: randomUUID(),
       restricted: randomUUID(),
+      sensitive: randomUUID(),
     };
 
     beforeAll(async () => {
@@ -95,6 +101,25 @@ describe.skipIf(!ADMIN_URL)(
           [id.parties[key], `Legal ${key}`, `Alias ${key}`],
         );
       await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Legal sensitive', 'Alias sensitive', 'sensitive', 'manual', false)`,
+        [sensitive.party, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
+        [sensitive.worker, id.TA, sensitive.party],
+      );
+      await db.query(
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
+         values ($1, $2, $2, 'Legal sensitive''s clinic fund', true, 'missionary', 'direct_link_only', $3)`,
+        [sensitive.fund, id.TA, sensitive.worker],
+      );
+      await db.query(
+        "update public.funds set name = 'Legal ok''s water fund' where id = $1",
+        [id.funds.worker],
+      );
+      await db.query(
         "update public.funds set public_note = 'A note anyone may read' where id = any($1::uuid[])",
         [
           [
@@ -103,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(
             id.funds.projectClosed,
             id.funds.restrictedWorker,
             id.funds.highRiskWorker,
+            sensitive.fund,
           ],
         ],
       );
@@ -126,6 +152,30 @@ describe.skipIf(!ADMIN_URL)(
           kind: "page",
           reach: "link_only",
           subject: { kind: "missionary", worker: id.workers.highRisk },
+        },
+        "/w-highrisk-listed": {
+          ...A,
+          path: "/w-highrisk-listed",
+          kind: "page",
+          subject: { kind: "missionary", worker: id.workers.highRisk },
+        },
+        "/w-sensitive": {
+          ...A,
+          path: "/w-sensitive",
+          kind: "page",
+          subject: { kind: "missionary", worker: sensitive.worker },
+        },
+        "/p-sensitive": {
+          ...A,
+          path: "/p-sensitive",
+          kind: "page",
+          subject: { kind: "project", fund: sensitive.fund },
+        },
+        "/p-highrisk-listed": {
+          ...A,
+          path: "/p-highrisk-listed",
+          kind: "page",
+          subject: { kind: "project", fund: id.funds.highRiskWorker },
         },
         "/p-open": {
           ...A,
@@ -193,14 +243,19 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query("savepoint seed");
       await db.query("set local session_replication_role = replica");
-      for (const key of ["ok", "restricted"] as const)
+      for (const [key, worker] of [
+        ["ok", id.workers.ok],
+        ["restricted", id.workers.restricted],
+        ["highRisk", id.workers.highRisk],
+        ["sensitive", sensitive.worker],
+      ] as const)
         await db.query(
           `insert into public.ministry_profile_revisions
              (tenant_id, ministry_assignment_id, author_user_id, story, tagline, display_name, review_state)
            values ($1, $2, $3, $4, $5, $6, 'approved')`,
           [
             id.TA,
-            id.workers[key],
+            worker,
             id.user,
             `Story of ${key}`,
             `Tagline of ${key}`,
@@ -264,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
         0,
       );
       await post(posts.restricted, id.TA, id.workers.restricted, "Hidden", 0);
+      await post(posts.sensitive, id.TA, sensitive.worker, "Sensitive", 0);
       await db.query("release savepoint seed");
       await db.query("set local session_replication_role = origin");
     });
@@ -434,9 +490,96 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("a restricted worker on a listed page, a do-not-publish or unreviewed worker, and a worker with no party read nothing", async () => {
-        for (const path of ["/w-restricted-listed", "/w-dnp", "/w-unreviewed"])
+      it("a sensitive worker's listed page reads the whole frame: the alias, the approved tagline and story, and the approved public update", async () => {
+        expect(await worker(...onA("/w-sensitive"))).toEqual([
+          {
+            worker_id: sensitive.worker,
+            name: "Alias sensitive",
+            tagline: "Tagline of sensitive",
+            story: "Story of sensitive",
+            updates: [
+              {
+                title: "Sensitive",
+                content: "Sensitive body",
+                created_at: expect.any(String),
+              },
+            ],
+          },
+        ]);
+      });
+
+      it("a restricted or high-risk worker on a listed page, and a do-not-publish or unreviewed worker, read nothing", async () => {
+        for (const path of [
+          "/w-restricted-listed",
+          "/w-highrisk-listed",
+          "/w-dnp",
+          "/w-unreviewed",
+        ])
           expect(await worker(...onA(path)), path).toEqual([]);
+      });
+
+      it("a worker whose Party row is missing, written past the foreign key, reads nothing on either frame", async () => {
+        await within(async () => {
+          const orphan = randomUUID();
+          const orphanFund = randomUUID();
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+             values ($1, $2, $3, null, $2)`,
+            [orphan, id.TA, randomUUID()],
+          );
+          await db.query(
+            `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, missionary_id)
+             values ($1, $2, $2, 'Fund of nobody', true, 'missionary', 'direct_link_only', $3)`,
+            [orphanFund, id.TA, orphan],
+          );
+          const A = { tenant: id.TA, site: id.sites.a, kind: "page" as const };
+          const own = {
+            "/w-no-party": await insertRelease(db, id, {
+              ...A,
+              path: "/w-no-party",
+              subject: { kind: "missionary", worker: orphan },
+            }),
+            "/p-no-party": await insertRelease(db, id, {
+              ...A,
+              path: "/p-no-party",
+              subject: { kind: "project", fund: orphanFund },
+            }),
+          };
+          await db.query("set local session_replication_role = origin");
+          expect(
+            await worker(id.hosts.a, "/w-no-party", own["/w-no-party"]),
+          ).toEqual([]);
+          expect(
+            await project(id.hosts.a, "/p-no-party", own["/p-no-party"]),
+          ).toEqual([]);
+        });
+      });
+
+      it("an update with no date is drawn after every dated one, without a date", async () => {
+        await within(async () => {
+          await db.query(
+            "update public.posts set review_state = 'rejected' where id = any($1::uuid[])",
+            [[posts.second, posts.third, posts.fourth]],
+          );
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            `insert into public.posts
+               (id, tenant_id, ministry_assignment_id, title, content, status, visibility,
+                review_state, worker_withheld, created_at, updated_at)
+             values ($1, $2, $3, 'Undated', 'Undated body', 'published', 'public',
+                     'approved', false, null, now())`,
+            [randomUUID(), id.TA, id.workers.ok],
+          );
+          await db.query("set local session_replication_role = origin");
+          const [frame] = await worker(...onA("/w-ok"));
+          expect(
+            frame!.updates.map((update) => [update.title, update.created_at]),
+          ).toEqual([
+            ["Newest", expect.any(String)],
+            ["Undated", null],
+          ]);
+        });
       });
 
       it("restricting the worker reads nothing on the next call, on a listed page", async () => {
@@ -493,14 +636,87 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
 
-      it("reads a publishable worker's fund by its own name", async () => {
-        expect(await project(...onA("/p-worker"))).toEqual([
-          {
-            fund_id: id.funds.worker,
-            name: "Worker fund",
-            public_note: "A note anyone may read",
-          },
-        ]);
+      it.each([
+        ["standard", "/p-worker", "ok"],
+        ["sensitive", "/p-sensitive", "sensitive"],
+      ] as const)(
+        "names a %s worker's fund as checkout does, by the worker's published name, never by its staff-written name, which here holds the person's name, and reads no note",
+        async (_label, path, key) => {
+          expect(await project(...onA(path))).toEqual([
+            {
+              fund_id: key === "ok" ? id.funds.worker : sensitive.fund,
+              name: `Alias ${key}`,
+              public_note: null,
+            },
+          ]);
+        },
+      );
+
+      it.each([
+        ["standard", "/p-worker", "ok"],
+        ["sensitive", "/p-sensitive", "sensitive"],
+      ] as const)(
+        "with no alias a %s worker's fund reads the approved profile's display name, and with neither it reads Project: never the Party's display name or the fund's own",
+        async (_label, path, key) => {
+          const party = key === "ok" ? id.parties.ok : sensitive.party;
+          const worker = key === "ok" ? id.workers.ok : sensitive.worker;
+          await within(async () => {
+            await db.query(
+              "update public.parties set public_alias = null where id = $1",
+              [party],
+            );
+            expect((await project(...onA(path)))[0]).toMatchObject({
+              name: `Profile name of ${key}`,
+              public_note: null,
+            });
+            await db.query("set local session_replication_role = replica");
+            await db.query(
+              "update public.ministry_profile_revisions set safety_withdrawn = true where ministry_assignment_id = $1",
+              [worker],
+            );
+            await db.query("set local session_replication_role = origin");
+            expect((await project(...onA(path)))[0]).toMatchObject({
+              name: "Project",
+              public_note: null,
+            });
+          });
+        },
+      );
+
+      it("a kind of worker the reads do not know is held to the strictest rule: the fund reads the alias or Project and no note, and the worker frame the alias alone", async () => {
+        await within(async () => {
+          await db.query(
+            "alter table public.parties drop constraint parties_security_level_check",
+          );
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            "update public.parties set security_level = 'unheard_of' where id = $1",
+            [id.parties.ok],
+          );
+          await db.query("set local session_replication_role = origin");
+          expect(await project(...onA("/p-worker"))).toEqual([
+            { fund_id: id.funds.worker, name: "Alias ok", public_note: null },
+          ]);
+          expect(await worker(...onA("/w-ok"))).toEqual([
+            {
+              worker_id: id.workers.ok,
+              name: "Alias ok",
+              tagline: null,
+              story: null,
+              updates: [],
+            },
+          ]);
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            "update public.parties set public_alias = null where id = $1",
+            [id.parties.ok],
+          );
+          await db.query("set local session_replication_role = origin");
+          expect(await project(...onA("/p-worker"))).toEqual([
+            { fund_id: id.funds.worker, name: "Project", public_note: null },
+          ]);
+          expect((await worker(...onA("/w-ok")))[0]!.name).toBeNull();
+        });
       });
 
       it.each([
@@ -537,8 +753,13 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("a restricted worker's fund on a listed page, a do-not-publish or unreviewed worker's fund read nothing", async () => {
-        for (const path of ["/p-restricted-listed", "/p-dnp", "/p-unreviewed"])
+      it("a restricted or high-risk worker's fund on a listed page, and a do-not-publish or unreviewed worker's fund, read nothing", async () => {
+        for (const path of [
+          "/p-restricted-listed",
+          "/p-highrisk-listed",
+          "/p-dnp",
+          "/p-unreviewed",
+        ])
           expect(await project(...onA(path)), path).toEqual([]);
       });
 
@@ -696,8 +917,8 @@ describe.skipIf(!ADMIN_URL)(
               row.project !== (row.admits && kind(row.release) === "project"),
           ),
         ).toEqual([]);
-        expect(rows.filter((row) => row.worker).length).toBe(4);
-        expect(rows.filter((row) => row.project).length).toBe(5);
+        expect(rows.filter((row) => row.worker).length).toBe(5);
+        expect(rows.filter((row) => row.project).length).toBe(6);
       }, 180_000);
 
       it("no legal name, care description or money reaches either frame, on any name, for any page", async () => {
