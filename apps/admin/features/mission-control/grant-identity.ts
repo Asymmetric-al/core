@@ -209,6 +209,23 @@ export function pressGrant<Body extends GrantBody>(
   return body;
 }
 
+export function resendGrant<Body extends GrantBody>(
+  kind: GrantKind,
+  scope: GrantScope,
+  overrideId: string,
+): Body | null {
+  const key = storeKey();
+  const { dropped, live } = parse(readStored(key));
+  const grant = keyOf(kind, scope);
+  const pending = live[grant];
+  if (pending?.body.overrideId !== overrideId) {
+    if (dropped) write(key, live);
+    return null;
+  }
+  write(key, { ...live, [grant]: { body: pending.body, retried: true } });
+  return pending.body as Body;
+}
+
 export function settleGrant(kind: GrantKind, body: GrantBody) {
   const key = storeKey();
   const entries = parse(readStored(key)).live;

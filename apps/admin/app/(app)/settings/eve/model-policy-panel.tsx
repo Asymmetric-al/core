@@ -75,6 +75,7 @@ import type { ReactNode } from "react";
 
 import {
   pressGrant,
+  resendGrant,
   refuseGrant,
   settleGrant,
   settleShownGrants,
@@ -616,7 +617,7 @@ function EveModelPolicyOverrideCard({
   onOverrideScopeIdChange: (value: string) => void;
   onOverrideScopeTypeChange: (value: "role" | "subagent") => void;
   onOverrideUsdChange: (value: string) => void;
-  onSubmit: () => void;
+  onSubmit: (resend: string | null) => boolean;
 }) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [openedFor, setOpenedFor] = useState<string | null>(null);
@@ -647,11 +648,7 @@ function EveModelPolicyOverrideCard({
     setConfirmOpen(true);
   };
   const confirm = () => {
-    if (pending !== openedFor) {
-      setShowErrors(true);
-      return;
-    }
-    onSubmit();
+    if (pending !== openedFor || !onSubmit(openedFor)) setShowErrors(true);
   };
 
   return (
@@ -957,7 +954,7 @@ function EveModelPolicyLoadedView({
   onOverrideScopeTypeChange: (value: "role" | "subagent") => void;
   onOverrideUsdChange: (value: string) => void;
   onSubmitDraft: () => void;
-  onSubmitOverride: () => void;
+  onSubmitOverride: (resend: string | null) => boolean;
 }) {
   return (
     <div className="space-y-6">
@@ -1138,31 +1135,31 @@ export function EveModelPolicyPanel() {
       setDraftError("Draft JSON must satisfy the versioned policy schema.");
     }
   };
-  const submitOverride = () => {
-    if (!data.activePolicy) return;
+  const submitOverride = (resend: string | null) => {
+    if (!data.activePolicy) return false;
     const policyId = data.activePolicy.id;
     const minutes = Number(overrideMinutes);
     const scopeId = overrideScopeId.trim();
-    mutation.mutate({
-      method: "PATCH",
-      body: pressGrant(
-        "model",
-        { scopeType: overrideScopeType, scopeId },
-        (overrideId): OverrideBody => ({
-          action: "override_budget",
-          overrideId,
-          policyId,
-          scopeType: overrideScopeType,
-          scopeId,
-          additionalUsdMicros: Math.round(Number(overrideUsd) * 1_000_000),
-          additionalInputTokens: 0,
-          additionalOutputTokens: 0,
-          additionalRequests: Number(overrideRequests),
-          expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
-          reason: overrideReason,
-        }),
-      ),
-    });
+    const scope = { scopeType: overrideScopeType, scopeId };
+    const body =
+      resend === null
+        ? pressGrant("model", scope, (overrideId): OverrideBody => ({
+            action: "override_budget",
+            overrideId,
+            policyId,
+            scopeType: overrideScopeType,
+            scopeId,
+            additionalUsdMicros: Math.round(Number(overrideUsd) * 1_000_000),
+            additionalInputTokens: 0,
+            additionalOutputTokens: 0,
+            additionalRequests: Number(overrideRequests),
+            expiresAt: new Date(Date.now() + minutes * 60_000).toISOString(),
+            reason: overrideReason,
+          }))
+        : resendGrant<OverrideBody>("model", scope, resend);
+    if (!body) return false;
+    mutation.mutate({ method: "PATCH", body });
+    return true;
   };
 
   return (
