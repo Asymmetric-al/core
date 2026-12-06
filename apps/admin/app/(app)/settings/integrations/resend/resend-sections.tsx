@@ -238,7 +238,7 @@ export function ResendConnectedView({
     connection.inboundProof?.status === "proved"
       ? connection.inboundProof.provedAt
       : null;
-  const proofTimeLabel = formatValidatedAtUtcLabel(proofTime);
+  const proofTimeLabel = formatValidatedAtUtcLabel(proofTime ?? undefined);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
 
   return (
