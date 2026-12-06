@@ -403,11 +403,16 @@ export type ContributionActionAnswer = z.infer<
   typeof contributionActionAnswerSchema
 >;
 
+type StoredCorrectionRequest = Omit<
+  ContributionCorrectionRequest,
+  "actionType"
+> & { actionType: string };
+
 const correctionRequestRecordSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
   donationId: z.string(),
-  actionType: contributionActionTypeSchema,
+  actionType: z.string(),
   payload: jsonRecord,
   reason: z.string(),
   requestedByProfileId: nullableString,
@@ -424,7 +429,7 @@ const correctionRequestRecordSchema = z.object({
   lastReminderAt: nullableString,
   escalatedAt: nullableString,
   createdAt: z.string(),
-}) satisfies z.ZodType<ContributionCorrectionRequest>;
+}) satisfies z.ZodType<StoredCorrectionRequest>;
 
 export const correctionDecisionAnswerSchema = z.object({
   request: correctionRequestRecordSchema,

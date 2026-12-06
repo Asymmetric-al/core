@@ -33,8 +33,6 @@ export const PDF_TEMPLATE_MIGRATION_STATUSES = [
 export const PDF_TEMPLATE_PAGE_SIZES = ["A4", "Letter", "Legal"] as const;
 export const PDF_TEMPLATE_ORIENTATIONS = ["portrait", "landscape"] as const;
 
-const jsonRecord = z.record(z.string(), z.unknown());
-
 export const pdfTemplateMarginsSchema = z.object({
   top: z.number(),
   right: z.number(),
@@ -42,31 +40,35 @@ export const pdfTemplateMarginsSchema = z.object({
   left: z.number(),
 });
 
+function storedOrUnavailable<T extends z.ZodType>(schema: T) {
+  return schema.nullable().catch(null);
+}
+
 export const pdfTemplateRowSchema = z.object({
   id: z.string(),
   tenant_id: z.string(),
   name: z.string(),
   description: z.string().nullable(),
   thumbnail: z.string().nullable(),
-  design: jsonRecord,
+  design: z.unknown(),
   html: z.string().nullable(),
   category: z.enum(PDF_TEMPLATE_CATEGORIES),
-  page_size: z.enum(PDF_TEMPLATE_PAGE_SIZES),
-  orientation: z.enum(PDF_TEMPLATE_ORIENTATIONS),
-  margins: pdfTemplateMarginsSchema,
-  tags: z.array(z.string()),
-  status: z.enum(PDF_TEMPLATE_STATUSES),
-  is_default: z.boolean(),
+  page_size: storedOrUnavailable(z.enum(PDF_TEMPLATE_PAGE_SIZES)),
+  orientation: storedOrUnavailable(z.enum(PDF_TEMPLATE_ORIENTATIONS)),
+  margins: storedOrUnavailable(pdfTemplateMarginsSchema),
+  tags: storedOrUnavailable(z.array(z.string())),
+  status: storedOrUnavailable(z.enum(PDF_TEMPLATE_STATUSES)),
+  is_default: z.boolean().nullable(),
   engine: z.enum(PDF_TEMPLATE_ENGINES),
   native_schema_version: z.number().nullable(),
   native_template_current_draft_version_id: z.string().nullable(),
   native_template_current_published_version_id: z.string().nullable(),
   legacy_unlayer_project_id: z.string().nullable(),
   migration_status: z.enum(PDF_TEMPLATE_MIGRATION_STATUSES),
-  migration_report: jsonRecord,
+  migration_report: z.unknown(),
   created_by: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
+  created_at: z.string().nullable(),
+  updated_at: z.string().nullable(),
 });
 
 export const pdfTemplatesAnswerSchema = z.object({

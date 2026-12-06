@@ -25,16 +25,16 @@ export const moderationAuthorSchema = z.object({
 export const moderationPostSchema = z.object({
   id: z.string(),
   title: z.string().nullable(),
-  content: z.string(),
-  post_type: z.string(),
-  status: z.string(),
+  content: z.string().nullable(),
+  post_type: z.string().nullable(),
+  status: z.string().nullable(),
   review_state: z.enum(REVIEW_STATES).nullable().optional(),
   review_reason: z.string().nullable().optional(),
   content_version: z.number().int().nullable().optional(),
   worker_withheld: z.boolean().nullable().optional(),
   ministry_assignment_id: z.string().nullable().optional(),
-  visibility: z.string(),
-  created_at: z.string(),
+  visibility: z.string().nullable(),
+  created_at: z.string().nullable(),
   like_count: count.nullable().optional(),
   prayer_count: count.nullable().optional(),
   fires_count: count.nullable().optional(),
@@ -56,7 +56,7 @@ export const moderationPostsAnswerSchema = z.object({
 export const moderationCommentSchema = z.object({
   id: z.string(),
   content: z.string(),
-  created_at: z.string(),
+  created_at: z.string().nullable(),
   author: moderationAuthorSchema.nullable(),
 });
 

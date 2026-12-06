@@ -1860,29 +1860,21 @@ function ContributionMetadataSection({
   formatDateTime: ReturnType<typeof useLocaleFormat>["formatDateTime"];
   contribution: Contribution;
 }) {
-  return (
-    <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
-      <p>
-        Created{" "}
-        {formatDateTime(contribution.createdAt, {
+  const stamp = (value: string | null) =>
+    value === null
+      ? "time unavailable"
+      : formatDateTime(value, {
           month: "short",
           day: "numeric",
           year: "numeric",
           hour: "numeric",
           minute: "2-digit",
-        })}
-      </p>
+        });
+  return (
+    <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
+      <p>Created {stamp(contribution.createdAt)}</p>
       {contribution.updatedAt !== contribution.createdAt && (
-        <p>
-          Updated{" "}
-          {formatDateTime(contribution.updatedAt, {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
-          })}
-        </p>
+        <p>Updated {stamp(contribution.updatedAt)}</p>
       )}
     </div>
   );

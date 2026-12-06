@@ -65,9 +65,15 @@ type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
-export type EmailTemplateRow = EmailTemplateRowAnswer;
+type DesignedRow<Row> = Omit<Row, "design_json" | "editor_metadata"> & {
+  design_json: Record<string, unknown>;
+  editor_metadata: Record<string, unknown>;
+};
 
-export type EmailTemplateVersionRow = EmailTemplateVersionRowAnswer;
+export type EmailTemplateRow = DesignedRow<EmailTemplateRowAnswer>;
+
+export type EmailTemplateVersionRow =
+  DesignedRow<EmailTemplateVersionRowAnswer>;
 
 export interface EmailTemplateMutationInput {
   name: string;

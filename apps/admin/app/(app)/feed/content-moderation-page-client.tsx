@@ -225,12 +225,16 @@ function Posts({
     );
   const values = (key: "visibility" | "post_type", label: string) => [
     { value: "all", label },
-    ...[...new Set(data.posts.map((post) => post[key]).filter(Boolean))].map(
-      (value) => ({
-        value,
-        label: staffLabel(value, "Unavailable"),
-      }),
-    ),
+    ...[
+      ...new Set(
+        data.posts
+          .map((post) => post[key])
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ].map((value) => ({
+      value,
+      label: staffLabel(value, "Unavailable"),
+    })),
   ];
   return (
     <div className="flex flex-col gap-4">
@@ -304,9 +308,11 @@ function Posts({
                       <Badge variant="destructive-subtle">Withheld</Badge>
                     ) : null}
                     <Badge
-                      variant={POST_STATUSES[post.status]?.variant ?? "outline"}
+                      variant={
+                        POST_STATUSES[post.status ?? ""]?.variant ?? "outline"
+                      }
                     >
-                      {POST_STATUSES[post.status]?.label ??
+                      {POST_STATUSES[post.status ?? ""]?.label ??
                         staffLabel(post.status, "Status unavailable")}
                     </Badge>
                     <Badge variant="outline">

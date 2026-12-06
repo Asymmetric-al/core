@@ -4,7 +4,6 @@ import { z } from "zod";
 import type { EmailTemplateCategory } from "@asym/email/types";
 
 const builder = z.enum(EMAIL_BUILDER_KINDS);
-const jsonRecord = z.record(z.string(), z.unknown());
 
 export const emailTemplateRowSchema = z.object({
   id: z.string(),
@@ -18,12 +17,12 @@ export const emailTemplateRowSchema = z.object({
   ] as const satisfies readonly EmailTemplateCategory[]),
   builder,
   builder_version: z.string().nullable(),
-  design_json: jsonRecord,
+  design_json: z.unknown(),
   html_content: z.string().nullable(),
   html_exported_at: z.string().nullable(),
   text_content: z.string().nullable(),
   text_exported_at: z.string().nullable(),
-  editor_metadata: jsonRecord,
+  editor_metadata: z.unknown(),
   legacy_unlayer_project_id: z.number().nullable(),
   default_subject: z.string().nullable(),
   default_preheader: z.string().nullable(),
@@ -42,12 +41,12 @@ export const emailTemplateVersionRowSchema = z.object({
   version: z.number(),
   builder,
   builder_version: z.string().nullable(),
-  design_json: jsonRecord,
+  design_json: z.unknown(),
   html_content: z.string().nullable(),
   text_content: z.string().nullable(),
   subject: z.string().nullable(),
   preheader: z.string().nullable(),
-  editor_metadata: jsonRecord,
+  editor_metadata: z.unknown(),
   created_at: z.string(),
   created_by: z.string().nullable(),
 });

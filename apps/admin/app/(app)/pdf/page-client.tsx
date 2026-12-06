@@ -1072,7 +1072,7 @@ export function PDFTemplatePickerDialog({
 }) {
   const [search, setSearch] = useState("");
   const visibleTemplates = templates.filter((template) =>
-    `${template.name} ${template.category.replaceAll("_", " ")} ${template.engine === "asym_pdf_document_builder" ? "Native document builder" : "Unlayer"} ${template.status}`
+    `${template.name} ${template.category.replaceAll("_", " ")} ${template.engine === "asym_pdf_document_builder" ? "Native document builder" : "Unlayer"} ${template.status ?? ""}`
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
@@ -1148,17 +1148,20 @@ export function PDFTemplatePickerDialog({
                       {PDF_TEMPLATE_CATEGORIES.find(
                         (category) => category.value === template.category,
                       )?.label ?? "Custom"}{" "}
-                      · {template.page_size} ·{" "}
-                      {template.orientation === "portrait"
-                        ? "Portrait"
-                        : "Landscape"}{" "}
+                      · {template.page_size ?? "Page size unavailable"} ·{" "}
+                      {template.orientation === null
+                        ? "Orientation unavailable"
+                        : template.orientation === "portrait"
+                          ? "Portrait"
+                          : "Landscape"}{" "}
                       ·{" "}
                       {template.engine === "asym_pdf_document_builder"
                         ? "Native document builder"
                         : "Unlayer"}{" "}
                       ·{" "}
                       <Badge variant="outline">
-                        {template.status.replaceAll("_", " ")}
+                        {template.status?.replaceAll("_", " ") ??
+                          "Status unavailable"}
                       </Badge>
                     </div>
                   </div>
@@ -1801,20 +1804,42 @@ export function usePDFStudioController() {
   }, [isWriteHeld, loadTemplates, readAgain]);
 
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
+    const cannotOpen = (description: string) =>
+      toast.error("This template can’t be opened", { description });
     if (template.engine === "asym_pdf_document_builder") {
-      const nativeTemplate = DocumentTemplateV1Schema.parse(template.design);
+      const stored = DocumentTemplateV1Schema.safeParse(template.design);
+      if (!stored.success) {
+        cannotOpen("Its stored design can’t be read.");
+        return;
+      }
+      const nativeTemplate = stored.data;
       setMetadata(metadataFromNativeTemplate(nativeTemplate, template.id));
       setNativeTemplateText(stringifyNativeTemplate(nativeTemplate));
       setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
       currentDesignRef.current = null;
     } else {
+      const {
+        page_size: pageSize,
+        orientation,
+        design: storedDesign,
+      } = template;
+      if (
+        pageSize === null ||
+        orientation === null ||
+        typeof storedDesign !== "object" ||
+        storedDesign === null ||
+        Array.isArray(storedDesign)
+      ) {
+        cannotOpen("Its page size, orientation or design is unavailable.");
+        return;
+      }
       setMetadata({
         id: template.id,
         name: template.name,
         description: template.description ?? "",
         category: template.category,
-        pageSize: template.page_size,
-        orientation: template.orientation,
+        pageSize,
+        orientation,
         engine: "unlayer",
       });
       const design = template.design as unknown as UnlayerDesignJSON;

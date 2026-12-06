@@ -180,7 +180,7 @@ export function ReasonDialog({
 
 type BoundVersion = {
   version: ModerationPost["content_version"];
-  content: string;
+  content: ModerationPost["content"];
   name: string;
   changed: boolean;
 };

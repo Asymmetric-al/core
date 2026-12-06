@@ -30,8 +30,8 @@ export const contributionGridRowSchema = z.object({
   currency: z.string(),
   date: z.string(),
   contributionDate: z.string(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
+  createdAt: z.string().nullable(),
+  updatedAt: z.string().nullable(),
   settlementDate: z.string().nullable(),
   depositDate: z.string().nullable(),
   status: z.union([

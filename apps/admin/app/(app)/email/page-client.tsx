@@ -699,17 +699,24 @@ function useEmailStudioAuthoringActions({
         subject: coercePreviewText(template.default_subject),
         preheader: coercePreviewText(template.default_preheader),
       });
-      if (template.builder !== "react_email") {
+      const legacy = template.builder !== "react_email";
+      if (legacy || !isRecord(template.design_json)) {
         pendingDesignRef.current = null;
         setLegacyPreviewResult(preview);
         setPreviewResult(preview);
         setInitialDesign(EMPTY_REACT_EMAIL_DESIGN);
         dispatch({ type: "editor_unmounted" });
         dispatch({ type: "set_unsaved_changes", unsaved: false });
-        toast.info("Legacy template opened read-only", {
-          description:
-            "Legacy templates cannot be edited in React Email. Showing a preview.",
-        });
+        toast.info(
+          legacy
+            ? "Legacy template opened read-only"
+            : "Template opened read-only",
+          {
+            description: legacy
+              ? "Legacy templates cannot be edited in React Email. Showing a preview."
+              : "Its stored design can’t be read, so it can’t be edited here. Showing a preview.",
+          },
+        );
         return;
       }
       const design = studioEditorDesign(template.design_json);

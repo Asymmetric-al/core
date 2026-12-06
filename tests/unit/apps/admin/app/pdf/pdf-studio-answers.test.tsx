@@ -126,7 +126,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     expect(result.current.templates).toEqual([]);
   });
 
-  it("says the same of a template status the studio does not know", async () => {
+  it("keeps a template whose status the studio does not know, with its status unavailable", async () => {
     answering(
       Response.json({
         success: true,
@@ -135,7 +135,9 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     );
     const { result } = mountController();
     await act(() => result.current.handleOpenTemplatePicker());
-    expect(result.current.templateLoadFailed).toBe(true);
+    expect(result.current.templateLoadFailed).toBe(false);
+    expect(result.current.templates).toHaveLength(1);
+    expect(result.current.templates[0]?.status).toBeNull();
   });
 
   it.each([
