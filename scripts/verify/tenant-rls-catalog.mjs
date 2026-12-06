@@ -672,7 +672,9 @@ select jsonb_build_object(
   -- narrower than every path to the leaf: it does not walk a view, a policy,
   -- a call left unqualified for the search path to resolve, or a quoted name
   -- outside [a-z0-9_$], so a function that reaches the leaf only through one
-  -- of those is not checked. auth.uid() is read as PARALLEL SAFE: its UNSAFE
+  -- of those is not checked. Empty parentheses holding a nested block comment
+  -- read as a call with arguments, so the zero-argument overload is missed
+  -- there; no body writes one. auth.uid() is read as PARALLEL SAFE: its UNSAFE
   -- mark is Supabase's default, and it reads only the two token settings a
   -- parallel worker starts with (20261119135300, the reason recorded there).
   -- Only that exact zero-argument signature is excepted, since only its body
