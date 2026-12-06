@@ -594,6 +594,12 @@ A new ordinary receipt email attaches the current ready PDF for the posted gift 
 
 A retry uses the delivery record's original provider key and payload. A receipt opened before PDF attachments were introduced can therefore finish as an attachment-free email. An accepted delivery stays accepted if staff repeat the send or the file store is unavailable. Delivery uncertainty continues to require review.
 
+Staff gift detail shows the latest receipt delivery, including bounces and spam complaints. An unknown outcome awaits provider confirmation. Staff cannot override it. Once the outcome is known, an authorized staff member can review that attempt and confirm a linked copy. The copy checks the current donor address, transactional consent, publication evidence and file. A marketing opt-out alone permits a receipt. A hard suppression or missing verified sender prevents the provider call.
+
+Legacy-header corrections retain their HTML/text workflow. Before sending, Core projects worker and fund labels using current publication permissions. Staff can reopen gift detail after a failed replacement, a PDF choice or payment re-completion to send or download the current correction. An unavailable sender leaves the financial correction applied. A posted-gift correction PDF waits for a stored version linked to the adjustment.
+
+The receipt options returned by the gift detail GET describe the gift. Each correction determines whether a delivery choice is due. Payment changes to processing or refunded require no choice before the first receipt has gone. Those payment-state operations are available through the API and batch processing.
+
 ## Webhook Events for Delivery Records
 
 Receipts and updated receipts go through the mail gateway
