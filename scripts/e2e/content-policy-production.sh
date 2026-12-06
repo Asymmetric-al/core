@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT"
+
+apps=()
+while [[ $# -gt 0 && "$1" != "--" ]]; do
+  case "$1" in
+    admin | donor | missionary) apps+=("$1") ;;
+    *)
+      echo "Unknown app: $1 (admin, donor or missionary)" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+[[ "${1:-}" == "--" ]] && shift
+[[ ${#apps[@]} -gt 0 ]] || apps=(admin missionary donor)
+
+stub_port="${CONTENT_POLICY_STUB_PORT:-24599}"
+error_port="${CONTENT_POLICY_ERROR_PORT:-24598}"
+pids=()
+cleanup() {
+  for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+}
+trap cleanup EXIT
+
+wait_for() {
+  for _ in $(seq 1 300); do
+    curl -s -o /dev/null --max-time 30 "$1" && return 0
+    sleep 1
+  done
+  echo "Nothing answered at $1" >&2
+  return 1
+}
+
+SUPABASE_STUB_PORT="$stub_port"   SUPABASE_STUB_AVATAR_URL="http://127.0.0.1:${stub_port}/storage/v1/object/public/profiles/avatars/content-policy-proof.png"   setsid node tests/e2e/fixtures/supabase-stub.mjs &
+pids+=("$!")
+wait_for "http://127.0.0.1:${stub_port}/" || exit 1
+
+CONTENT_POLICY_ERROR_PORT="$error_port" setsid node tests/e2e/fixtures/error-ingest-stub.mjs &
+pids+=("$!")
+wait_for "http://127.0.0.1:${error_port}/received" || exit 1
+
+export NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:${stub_port}"
+export NEXT_PUBLIC_SUPABASE_ANON_KEY=stub-anon-key
+export E2E_SUPABASE_STUB_URL="http://127.0.0.1:${stub_port}"
+export NEXT_PUBLIC_SENTRY_DSN="http://proof@127.0.0.1:${error_port}/1"
+unset VERCEL_ENV
+export EVE_BASE_URL=http://127.0.0.1:9 PLAYWRIGHT_REUSE_EXISTING_SERVER=1
+export PAYLOAD_SECRET="${PAYLOAD_SECRET:-content-policy-e2e-payload-secret}"
+
+status=0
+for app in "${apps[@]}"; do
+  case "$app" in
+    admin)
+      port="${CONTENT_POLICY_ADMIN_PORT:-24632}"
+      base_var=PLAYWRIGHT_ADMIN_BASE_URL
+      ready=/login
+      ;;
+    missionary)
+      port="${CONTENT_POLICY_MISSIONARY_PORT:-24642}"
+      base_var=PLAYWRIGHT_MISSIONARY_BASE_URL
+      ready=/login
+      ;;
+    donor)
+      port="${CONTENT_POLICY_DONOR_PORT:-24652}"
+      base_var=PLAYWRIGHT_DONOR_BASE_URL
+      ready=/
+      ;;
+  esac
+  echo "==> ${app}: production build against the Supabase stub"
+  rm -rf "apps/${app}/.next" packages/eve-runtime/.eve
+  node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" build || {
+    status=1
+    continue
+  }
+  NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first" \
+    setsid node scripts/run-with-ci-env.mjs -- bun run --cwd "apps/${app}" start -- \
+    --port "$port" --hostname localhost &
+  server=$!
+  pids+=("$server")
+  wait_for "http://localhost:${port}${ready}" || {
+    status=1
+    continue
+  }
+  env "${base_var}=http://localhost:${port}" \
+    node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test \
+    -c "playwright.${app}.config.ts" tests/e2e/content-policy.spec.ts \
+    --project="${app}-boneyard" --retries=0 --workers=1 "$@" || status=1
+  kill -TERM -- "-$server" 2>/dev/null || true
+done
+exit "$status"

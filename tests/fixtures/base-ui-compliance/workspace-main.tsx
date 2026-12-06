@@ -6,7 +6,10 @@ import React, { useEffect, useState } from "react";
 // eslint-disable-next-line no-restricted-imports -- AL-1931 This browser fixture mounts the real application surface; no app imports another app.
 import { DonorPortalHeader } from "../../../apps/donor/features/donor/components/donor-portal-header";
 // eslint-disable-next-line no-restricted-imports -- AL-1931 This browser fixture mounts the real application surface; no app imports another app.
-import { MissionaryLayoutShell } from "../../../apps/missionary/app/_providers/missionary-layout-shell";
+import {
+  MissionaryLayoutShell,
+  MissionaryWorkspaceChrome,
+} from "../../../apps/missionary/app/_providers/missionary-layout-shell";
 // eslint-disable-next-line no-restricted-imports -- AL-1931 This browser fixture mounts the real application surface; no app imports another app.
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
 import { createRoot } from "../../../node_modules/react-dom/client";
@@ -72,9 +75,12 @@ function WorkspaceContracts() {
       </main>
     );
 
+  const page = analytics ? <AnalyticsPage /> : content;
   return missionary ? (
-    <MissionaryLayoutShell>
-      {analytics ? <AnalyticsPage /> : content}
+    <MissionaryLayoutShell
+      workspace={<MissionaryWorkspaceChrome>{page}</MissionaryWorkspaceChrome>}
+    >
+      {page}
     </MissionaryLayoutShell>
   ) : (
     <div className="bg-background text-foreground">

@@ -74,6 +74,11 @@ function loadedPathname(): string | undefined {
   }
 }
 
+function addressPathname(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return appPathname(window.location.pathname);
+}
+
 const SegmentContext = createContext<{
   documentSegment: string | null | undefined;
   segmentOf: (pathname: string) => string | null;
@@ -161,6 +166,68 @@ export function PathSegmentBoundary({
   return (
     <SegmentContext.Provider value={value}>{children}</SegmentContext.Provider>
   );
+}
+
+function policyPageOf(pages: readonly string[], pathname: string): string {
+  const inner = stripTenantAddress(pathname);
+  return (
+    pages.find((page) => inner === page || inner.startsWith(`${page}/`)) ?? ""
+  );
+}
+
+export function DocumentPolicyBoundary({
+  pages,
+  children,
+}: {
+  pages: readonly string[];
+  children: ReactNode;
+}) {
+  const outer = useContext(SegmentContext);
+  const loaded = useMemo(() => loadedPathname() ?? addressPathname(), []);
+  const documentPage =
+    loaded === undefined ? undefined : policyPageOf(pages, loaded);
+  const value = useMemo(() => {
+    const outerSegmentOf = outer?.segmentOf ?? (() => null);
+    const outerDocument = outer ? outer.documentSegment : null;
+    return {
+      documentSegment:
+        documentPage === undefined || outerDocument === undefined
+          ? undefined
+          : `${outerDocument}|${documentPage}`,
+      segmentOf: (pathname: string) =>
+        `${outerSegmentOf(pathname)}|${policyPageOf(pages, pathname)}`,
+    };
+  }, [outer, pages, documentPage]);
+  const [crossed, setCrossed] = useState(false);
+  return (
+    <SegmentContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <PolicyPageWatcher
+          pages={pages}
+          documentPage={documentPage}
+          onCrossed={setCrossed}
+        />
+      </Suspense>
+      {crossed ? <ScopeReloadNotice /> : children}
+    </SegmentContext.Provider>
+  );
+}
+
+function PolicyPageWatcher({
+  pages,
+  documentPage,
+  onCrossed,
+}: {
+  pages: readonly string[];
+  documentPage: string | undefined;
+  onCrossed: (crossed: true) => void;
+}) {
+  const page = policyPageOf(pages, usePathname() ?? "/");
+  const crossed = documentPage !== undefined && page !== documentPage;
+  useEffect(() => {
+    if (crossed) onCrossed(true);
+  }, [crossed, onCrossed]);
+  return null;
 }
 
 export function ReloadAcrossSegment() {

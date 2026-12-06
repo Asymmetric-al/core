@@ -64,11 +64,14 @@ BEGIN
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'C4: the Party keys must be classified: %', bad; END IF;
   -- AL-2677: only the reviewed report output fields have no physical column.
+  -- AL-2680 (WP7 4e part 1): nor have the public frames' three derived fields.
   -- Both physical and derived fields retain all five surface and category checks.
   SELECT string_agg(DISTINCT p.record_type||'.'||p.field_key, ', ') INTO bad
     FROM public.field_policies p
     WHERE NOT (p.record_type='crm_report_groups' AND p.field_key IN
       ('id','tenant_id','label','net_amount_cents','gift_count','donor_count','last_gift_at','report_complete','report_gift_limit'))
+      AND NOT (p.record_type='public_worker_frames' AND p.field_key IN ('name','updates'))
+      AND NOT (p.record_type='public_project_frames' AND p.field_key='name')
       AND NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema='public'
       AND c.table_name=p.record_type AND c.column_name=p.field_key);
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'C4: baseline rows name missing columns: %',bad; END IF;
@@ -91,7 +94,9 @@ BEGIN
   -- currency_metadata.code, public over giving_source_codes.code's internal
   -- floor. AL-2680 (the WP7 4c ruling on the release ID to anon): the fourth
   -- and fifth are site_releases.id and site_release_heads.release_id, public
-  -- over the internal floors of id and release_id. C6 is unchanged.
+  -- over the internal floors of id and release_id. AL-2680 (the WP7 4e go):
+  -- the sixth and seventh are missionaries.id and funds.id, public over the
+  -- internal floor of id, for a public page's Give link. C6 is unchanged.
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='tenant_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_domains' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='primary_domain'
@@ -99,7 +104,7 @@ BEGIN
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='code'
     AND sensitivity_category::text <> CASE WHEN record_type='currency_metadata' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='id'
-    AND sensitivity_category::text <> CASE WHEN record_type='site_releases' THEN 'public' ELSE 'internal' END)
+    AND sensitivity_category::text <> CASE WHEN record_type IN ('site_releases','missionaries','funds') THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='release_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_release_heads' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id')

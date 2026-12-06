@@ -5,11 +5,24 @@ import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
+const request = vi.hoisted(() => ({
+  host: "give.example.test",
+  order: [] as string[],
+  ready: null as Promise<void> | null,
+}));
 
 vi.mock("next/headers", () => ({
   headers: async () => {
     reads.headers += 1;
-    return new Headers({ host: "give.example.test" });
+    return new Headers({ host: request.host });
+  },
+}));
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  connection: async () => {
+    request.order.push("connection");
+    await request.ready;
   },
 }));
 
@@ -24,6 +37,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     auth: {
       getUser: async () => {
         reads.user += 1;
+        request.order.push("user");
         return { data: { user: null } };
       },
     },
@@ -86,7 +100,7 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
 });
 
 describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the checkout page opens no session", () => {
-  it("a home name with a website and the account surface reads no user: zero getUser() calls, and the checkout gets no signed-in e-mail", async () => {
+  it("a name that serves a website and the account surface reads no user: zero getUser() calls, the checkout gets no signed-in e-mail, and it is the website's (AL-2671 N5 part 2 PR 2: no organization's name is the home of signed-in pages)", async () => {
     answers.rows = [
       {
         site_id: SITE,
@@ -105,12 +119,50 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
     const body = boundary.props.children as ReactElement<object>;
     const render = body.type as (props: object) => Promise<unknown>;
     const rendered = (await render(body.props)) as ReactElement<{
-      isHome: boolean;
+      surface: string;
+      siteId: string | null;
       signedInEmail?: string | null;
     }>;
     answers.rows = [];
-    expect(rendered.props.isHome).toBe(true);
+    expect(rendered.props).not.toHaveProperty("isHome");
+    expect(rendered.props.surface).toBe("website");
+    expect(rendered.props.siteId).toBe(SITE);
     expect(reads.user - before).toBe(0);
     expect(rendered.props.signedInEmail ?? null).toBeNull();
   });
+});
+
+describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the signed-in person only at request time", () => {
+  it.each(["on", "off"])(
+    "with paths %s, waits for the request with connection() before it reads the session, so a prefetch's prerender, which resolves the request's headers, never reads the session or the clock",
+    async (paths) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths === "on" ? "1" : "");
+      request.host = "give.asymmetric.al";
+      request.order.length = 0;
+      let open = () => {};
+      request.ready = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      const before = reads.user;
+      try {
+        const boundary = suspenseIn(
+          CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
+        )!;
+        const resolving = resolveAsyncElement(boundary);
+        await vi.waitFor(() => expect(request.order).toEqual(["connection"]));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(request.order).toEqual(["connection"]);
+        expect(reads.user - before).toBe(0);
+        open();
+        await resolving;
+      } finally {
+        open();
+        request.ready = null;
+        request.host = "give.example.test";
+        vi.unstubAllEnvs();
+      }
+      expect(request.order).toEqual(["connection", "user"]);
+      expect(reads.user - before).toBe(1);
+    },
+  );
 });

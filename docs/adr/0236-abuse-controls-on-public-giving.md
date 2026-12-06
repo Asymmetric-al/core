@@ -20,12 +20,14 @@ store count down: no new service is added for either control.
 
 1. **A rate limit kept in Postgres.** One system-entry SQL function keeps a
    counter in a fixed window, keyed on the Site and a hash of the caller's
-   address, or on the signed-in person for giving on the organization's home domain (amended 2026-11-24). It
+   address; a signed-in gift, given on Core's donor name, is keyed on its
+   designation's organization and that hash and also on the signed-in person
+   (amended 2026-12-06, AL-2671 N5 part 2 pull request 2; before, giving on the organization's home domain). It
    needs no new store.
 2. **One bot challenge, verified on the server,** with its secret kept
    server-side and its script allowed in the donor app's content-security policy.
-   The challenge is verified again on the home domain for a signed-in gift
-   handed over from a Site.
+   The challenge is verified again on Core's donor name for a signed-in gift
+   handed over from a Site (amended 2026-12-06, AL-2671 N5 part 2 pull request 2; before, on the home domain).
 3. **The donor server applies both before it calls the intake command.** Intake
    accepts only the inputs the plan lists and derives the tenant, the Legal Entity
    and the binding itself (ADR-0224, ADR-0234).
