@@ -148,14 +148,24 @@ describe.skipIf(!ADMIN_URL)(
           ?.res ?? null
       );
     };
-    const correctIn = async (c: pg.Client, s: MailSide, cents: number) =>
+    const correctIn = async (
+      c: pg.Client,
+      s: MailSide,
+      cents: number,
+      choice: "email" | "pdf" | null = null,
+    ) =>
       (
         await c.query(
           `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
              $1::uuid, $2::uuid, 'amount_correction', $3::jsonb,
-             'Corrected amount', NULL, 'contribution_hub', 'rev', NULL
+             'Corrected amount', NULL, 'contribution_hub', 'rev', p_confirmed_receipt_delivery => $4::jsonb
            )`,
-          [s.tenant, s.donation, JSON.stringify({ amountCents: cents })],
+          [
+            s.tenant,
+            s.donation,
+            JSON.stringify({ amountCents: cents }),
+            choice && JSON.stringify({ choice }),
+          ],
         )
       ).rows[0].adjustment_id as string;
     const correct = async (s: MailSide, cents: number) => {
@@ -439,6 +449,60 @@ describe.skipIf(!ADMIN_URL)(
       const { calls } = await correctedMail(s, corrected);
       expect(calls).toHaveLength(1);
       expect(calls[0]!.options.text).toContain("$22.00");
+    });
+
+    it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
+      const gift = await side("Decision");
+      const other = await side("Independent");
+      const correction = await serviceSession();
+      const mail = provider();
+      let sending: Promise<unknown> | undefined;
+      try {
+        const adjustment = await correctIn(correction, gift, 1700, "email");
+        sending = staffSend(gift, mailDeps(ADMIN_URL, mail.send));
+        sending.catch(() => undefined);
+        expect(await waitersOn(correction)).toBeGreaterThan(0);
+        await correction.query("COMMIT");
+        await expect(sending).rejects.toMatchObject({ status: 409 });
+        expect(mail.calls).toHaveLength(0);
+        expect(
+          (
+            await db.query(
+              "SELECT receipt_decision, receipt_action FROM public.contribution_adjustments WHERE id=$1 AND tenant_id=$2",
+              [adjustment, gift.tenant],
+            )
+          ).rows,
+        ).toEqual([
+          { receipt_decision: "replace_first", receipt_action: "email" },
+        ]);
+        expect(
+          (
+            await db.query(
+              "SELECT id FROM public.contribution_receipt_snapshots WHERE adjustment_id=$1",
+              [adjustment],
+            )
+          ).rows,
+        ).toEqual([]);
+        await staffSend(other, mailDeps(ADMIN_URL, mail.send));
+        expect(callsFor(mail, other)).toHaveLength(1);
+        const made = await snapshot(gift, adjustment, "email");
+        expect(
+          (
+            await sendCorrected(
+              gift,
+              adjustment,
+              made.snapshot_id!,
+              mailDeps(ADMIN_URL, mail.send),
+            )
+          ).status,
+        ).toBe("sent");
+        expect(callsFor(mail, gift)).toHaveLength(1);
+        expect(callsFor(mail, gift)[0]?.options.text).toContain("$17.00");
+      } finally {
+        await correction.query("ROLLBACK").catch(() => undefined);
+        await correction.end();
+        await sending?.catch(() => undefined);
+      }
     });
 
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
