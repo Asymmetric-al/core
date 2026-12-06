@@ -10,7 +10,7 @@ const ROOT_STATIC_FILES = DONOR_ROOT_STATIC_FILES.map((name) =>
 ).join("|");
 
 const PROXY_SKIPPED = new RegExp(
-  `^/(?:_next/|admin/_next/${DASHBOARD_ASSET_PARTS}|missionary/_next/${DASHBOARD_ASSET_PARTS}|maplibre/|(?:${ROOT_STATIC_FILES})$)`,
+  `^/(?:_next/|admin/_next/${DASHBOARD_ASSET_PARTS}|missionary/_next/${DASHBOARD_ASSET_PARTS}|api/monitoring$|maplibre/|(?:${ROOT_STATIC_FILES})$)`,
 );
 
 export function isProxySkippedPath(pathname: string): boolean {

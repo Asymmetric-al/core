@@ -101,8 +101,10 @@ export async function GET(
 
     return new NextResponse(`${text}\n`, {
       headers: {
+        "cache-control": "private, no-store",
         "content-disposition": `attachment; filename="giving-statement-${year}.txt"`,
         "content-type": "text/plain; charset=utf-8",
+        "x-content-type-options": "nosniff",
       },
     });
   });

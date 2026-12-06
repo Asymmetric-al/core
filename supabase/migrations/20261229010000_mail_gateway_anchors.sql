@@ -87,7 +87,7 @@ CREATE VIEW tenant_guard.mail_gateway_anchors (tenant_id, id, kind, purpose) AS
   UNION ALL SELECT r.tenant_id,r.id,'test_request','test_send' FROM private.mail_test_requests AS r
   UNION ALL SELECT i.tenant_id,i.id,'auth_request','auth_invitation' FROM public.membership_invitations AS i
   UNION ALL SELECT l.tenant_id,l.id,'auth_request','auth_' || l.kind FROM public.protected_action_links AS l
-    WHERE l.kind IN ('registration','recovery','address_change_current','address_change_new')
+    WHERE l.kind IN ('registration','recovery','account_claim','address_change_current','address_change_new')
   UNION ALL SELECT c.tenant_id,c.id,'address_change','auth_address_changed' FROM private.login_address_changes AS c
   UNION ALL SELECT m.tenant_id,m.id,'membership',side.purpose FROM authz.memberships AS m
     CROSS JOIN (VALUES ('auth_address_change_current'),('auth_address_change_new')) AS side(purpose);
@@ -99,7 +99,7 @@ CREATE FUNCTION public.mail_link_source_id(p_kind text,p_selector text)
 RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT i.id FROM public.membership_invitations i WHERE p_kind='invitation' AND i.selector=p_selector
   UNION ALL SELECT l.id FROM public.protected_action_links l WHERE l.kind=p_kind AND l.selector=p_selector
-    AND p_kind IN ('registration','recovery','address_change_current','address_change_new')
+    AND p_kind IN ('registration','recovery','account_claim','address_change_current','address_change_new')
 $$;
 REVOKE ALL ON FUNCTION public.mail_link_source_id(text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.mail_link_source_id(text,text) TO service_role;
@@ -270,7 +270,7 @@ BEGIN
     PERFORM 1 FROM authz.memberships m WHERE m.id=p_id AND m.tenant_id=p_tenant_id AND m.user_id=v_recipient
       AND m.is_active AND m.revoked_at IS NULL
       AND p_request->>'recipient_kind'=CASE v_purpose WHEN 'auth_address_change_new' THEN 'typed' ELSE 'login' END FOR SHARE;
-  ELSIF v_kind='auth_request' AND v_meta->>'anchor_kind' IS NULL AND v_purpose IN ('auth_recovery','auth_registration','auth_address_change_current','auth_address_change_new') THEN
+  ELSIF v_kind='auth_request' AND v_meta->>'anchor_kind' IS NULL AND v_purpose IN ('auth_recovery','auth_registration','auth_account_claim','auth_address_change_current','auth_address_change_new') THEN
     PERFORM 1 FROM public.protected_action_links l
       WHERE l.id=p_id AND l.tenant_id=p_tenant_id AND 'auth_'||l.kind=v_purpose AND l.recipient_user_id=v_recipient
         AND p_request->>'recipient_kind'=CASE v_purpose WHEN 'auth_address_change_new' THEN 'typed' ELSE 'login' END

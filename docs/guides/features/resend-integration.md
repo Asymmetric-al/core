@@ -126,15 +126,18 @@ Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_invitation`,
-`auth_address_change_current` and `auth_address_change_new` use source kind
-`auth_request`. An invitation names the stored invitation as its source.
-The other four name the issued link for that purpose. A refusal before an
-address-change link is issued names the requesting membership. Each call keeps
-its own nonce in the provider key, so two intentional mailings of one
+`auth_address_change_current`, `auth_address_change_new` and
+`auth_account_claim` use source kind `auth_request`. The account-claim link
+adds the organization's giving history to the account. An invitation names
+the stored invitation as its source. Recovery, registration and the two
+address-change links name their respective issued links. A refusal before
+an address-change link is issued names the requesting membership. Each call
+keeps its own nonce in the provider key, so two intentional mailings of one
 invitation remain separate. The notice to the former address,
 `auth_address_changed`, uses the applied change as both its source and the
-stored part of its key. Recovery, registration, the current address of a change
-and the notice name the login. An invitation names the inviting staff member,
+stored part of its key. Recovery, registration, the account claim, the
+current address of a change and the notice name the login. An invitation
+names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
 holds it. The mail schedule never takes up an auth record.

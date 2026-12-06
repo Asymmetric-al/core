@@ -392,14 +392,21 @@ function latestApplyFunction() {
   const head =
     "CREATE OR REPLACE FUNCTION tenant_guard.money_apply_payment_event(";
   const dir = join(repoRoot, "supabase/migrations");
-  const latest = readdirSync(dir)
+  const migrations = readdirSync(dir)
     .filter((name) => /^\d{14}_.*\.sql$/.test(name))
     .sort()
-    .filter((name) => readFileSync(join(dir, name), "utf8").includes(head))
-    .at(-1)!;
-  const sql = readFileSync(join(dir, latest), "utf8");
-  const start = sql.indexOf(head);
-  return sql.slice(start, sql.indexOf("$$;", start));
+    .reverse();
+  for (const name of migrations) {
+    const sql = readFileSync(join(dir, name), "utf8").replace(
+      /^[ \t]*--.*$/gm,
+      "",
+    );
+    const start = sql.indexOf(head);
+    if (start >= 0) return sql.slice(start, sql.indexOf("$$;", start));
+  }
+  throw new Error(
+    "No migration defines tenant_guard.money_apply_payment_event",
+  );
 }
 
 function appRouteFiles() {
