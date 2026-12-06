@@ -74,7 +74,7 @@ function workerRefusal(status: number, payload: unknown): WorkerRequestError {
   const refusal = parsed.success ? parsed.data : null;
   const code = refusal && "code" in refusal ? refusal.code : null;
   const message =
-    status === 403
+    status === 403 && code !== "FRESH_PROOF_REQUIRED"
       ? refusal && code === "NOT_PERMITTED"
         ? refusal.error
         : NOT_PERMITTED_TEXT

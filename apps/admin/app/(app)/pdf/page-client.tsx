@@ -4,7 +4,6 @@ import {
   nativePreviewAnswerSchema,
   nativeRenderAnswerSchema,
   pdfTemplateAnswerSchema,
-  pdfTemplateArchivedAnswerSchema,
   pdfTemplatesAnswerSchema,
   type PdfTemplateRowAnswer,
 } from "@asym/api/pdf-templates/answers";
@@ -144,8 +143,10 @@ import {
 } from "@/components/studio/studio-chrome";
 import {
   isUnknownOutcome,
+  readRefusalError,
   readRoute,
   writeRoute,
+  writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
@@ -1192,6 +1193,8 @@ const UNKNOWN_PDF_SAVE =
   "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
 const UNKNOWN_PDF_ARCHIVE =
   "The template may have been archived, but its answer couldn’t be read. The saved templates are being read again: check them before you try again.";
+const UNREAD_TEST_RENDER =
+  "The render may have finished, but its answer couldn’t be read. No file was saved or downloaded.";
 
 async function fetchPdfTemplates(): Promise<PDFTemplateListEntry[]> {
   const { templates } = await readRoute(
@@ -1203,9 +1206,8 @@ async function fetchPdfTemplates(): Promise<PDFTemplateListEntry[]> {
 }
 
 async function archivePdfTemplate(templateId: string): Promise<void> {
-  await writeRoute(
+  await writeRouteNoContent(
     () => ownApiFetch(`/api/pdf-templates/${templateId}`, { method: "DELETE" }),
-    pdfTemplateArchivedAnswerSchema,
     { refused: ARCHIVE_REFUSED, unknown: UNKNOWN_PDF_ARCHIVE },
   );
 }
@@ -1459,12 +1461,22 @@ export function usePDFStudioController() {
         });
         const { ok, body } = await readJsonBody<unknown>(response);
         const answer = nativeRenderAnswerSchema.safeParse(body);
-        const feedback = nativeRenderFeedback(
-          ok && answer.success,
-          answer.success ? answer.data : undefined,
-        );
-        const notify = feedback.success ? toast.success : toast.error;
-        notify(feedback.title, { description: feedback.description });
+        const said =
+          ok || response.status >= 500 ? null : readRefusalError(body);
+        if (ok && !answer.success) {
+          toast.error("Test render couldn’t be read", {
+            description: UNREAD_TEST_RENDER,
+          });
+        } else if (said) {
+          toast.error("Test render unavailable", { description: said });
+        } else {
+          const feedback = nativeRenderFeedback(
+            ok,
+            answer.success ? answer.data : undefined,
+          );
+          const notify = feedback.success ? toast.success : toast.error;
+          notify(feedback.title, { description: feedback.description });
+        }
       } catch {
         toast.error("Test render unavailable", {
           description:

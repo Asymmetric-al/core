@@ -75,7 +75,14 @@ export type DomainCheckAnswer = z.input<typeof domainCheckAnswerSchema>;
 
 export const operatorDomainRefusalSchema = z.object({
   error: z.string(),
-  code: z.string(),
+  code: z.enum([
+    "ONBOARDING_CLOSED",
+    "FORBIDDEN",
+    "NOT_FOUND",
+    "INVALID_INPUT",
+    "CONFLICT",
+    "INVALID_REASON",
+  ]),
   requestId: z.string(),
 });
 

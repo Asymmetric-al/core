@@ -81,8 +81,6 @@ export const pdfTemplateAnswerSchema = z.object({
   template: pdfTemplateRowSchema,
 });
 
-export const pdfTemplateArchivedAnswerSchema = z.null();
-
 export const nativePreviewDiagnosticSchema = z.object({
   code: z.string(),
   severity: z.enum(["info", "warning", "error"]),

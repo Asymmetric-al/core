@@ -203,6 +203,14 @@ export default function WorkflowsPageClient() {
                 detail="Did not finish"
                 tone={counts.failedOrStopped > 0 ? "critical" : "default"}
               />
+              {counts.stateNotKnown > 0 ? (
+                <MetricCard
+                  label="State not known"
+                  value={counts.stateNotKnown}
+                  detail="In a state this page doesn’t know"
+                  tone="attention"
+                />
+              ) : null}
             </MetricGrid>
             <WorkflowSummariesTable
               summaries={data.summaries}

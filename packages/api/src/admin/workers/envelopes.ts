@@ -4,6 +4,7 @@ import {
   INVITATION_MAIL_REASONS,
   INVITATION_REFUSAL_CODES,
 } from "../../auth/invitation-delivery";
+import { STAFF_REFUSAL_CODES } from "../../identity/staff-refusal-codes";
 
 export const SECURITY_LEVELS = [
   "standard",
@@ -54,7 +55,11 @@ export type WorkerErrorCode = (typeof WORKER_ERROR_CODES)[number];
 export const workerRefusalSchema = z.union([
   z.object({
     error: z.string().min(1),
-    code: z.enum([...WORKER_ERROR_CODES, ...INVITATION_REFUSAL_CODES]),
+    code: z.enum([
+      ...WORKER_ERROR_CODES,
+      ...INVITATION_REFUSAL_CODES,
+      ...STAFF_REFUSAL_CODES,
+    ]),
     requestId: z.string().optional(),
   }),
   z.object({

@@ -80,16 +80,18 @@ type StateBucket = keyof typeof STATE_BUCKETS;
 
 export function summarizeWorkflowRuns(
   runs: Pick<WorkflowSummaryRow, "state">[],
-): Record<StateBucket, number> {
+): Record<StateBucket | "stateNotKnown", number> {
   const inBucket = (bucket: StateBucket) =>
     runs.filter((run) =>
       (STATE_BUCKETS[bucket] as readonly string[]).includes(run.state),
     ).length;
+  const known = Object.values(STATE_BUCKETS).flat() as readonly string[];
   return {
     inProgress: inBucket("inProgress"),
     waitingOnStaff: inBucket("waitingOnStaff"),
     completed: inBucket("completed"),
     failedOrStopped: inBucket("failedOrStopped"),
+    stateNotKnown: runs.filter((run) => !known.includes(run.state)).length,
   };
 }
 
