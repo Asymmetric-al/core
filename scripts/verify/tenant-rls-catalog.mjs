@@ -282,8 +282,9 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
           'parallel', q.proparallel)), '[]'::jsonb) as calls
       from regexp_matches(
              regexp_replace(${BODY}, '/\\*.*?\\*/|--[^\\n]*', ' ', 'g'),
-             '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\(', 'gi') m
+             '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\((\\s*\\))?', 'gi') m
       join pg_proc q on lower(q.proname) = lower(m[2])
+        and case when m[3] is null then q.pronargs > 0 else q.pronargs = q.pronargdefaults end
       join pg_namespace qn on qn.oid = q.pronamespace and qn.nspname = coalesce(lower(m[1]), 'pg_catalog')
       where q.oid <> p.oid and (q.provolatile <> 'i' or q.proparallel <> 's')
     ) c), '[]'::jsonb)`;
