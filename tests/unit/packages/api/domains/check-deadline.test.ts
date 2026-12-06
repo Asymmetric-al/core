@@ -284,6 +284,25 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(h.record).not.toHaveBeenCalled();
   });
 
+  it("the deadline's time passes while the last lookup returns, before its timer has run: no step starts after that time, so the probe is neither signed nor sent and nothing is recorded (AL-2671 N5 part 2 PR 2 fix round, review thread 7AMCxT)", async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
+      clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1_000);
+      return { a: ["76.76.21.21"], aaaa: [], cname: [] };
+    });
+    expect(await check().outcome).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_DEADLINE_PASSED",
+      missingProof: "https",
+    });
+    expect(h.sign).not.toHaveBeenCalled();
+    expect(ports.probeTransport.fetchSignedProbe).not.toHaveBeenCalled();
+    expect(ports.probeTransport.probeRefusal).not.toHaveBeenCalled();
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
   it("a signing of the probe that never answers ends as the deadline: 503 CHECK_DEADLINE_PASSED, no probe sent, nothing recorded", async () => {
     h.sign.mockImplementation(() => never());
     expect(await atTheDeadline(check())).toMatchObject({
@@ -568,6 +587,25 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         missingProof: "refusals",
       });
     }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a record that gave up waiting on a lock (55P03, the record function's own 5-second bound) saved nothing and answers 503 CHECK_RECORD_UNAVAILABLE, saying so (AL-2671 N5 part 2 PR 2 fix round, note N8)", async () => {
+    h.record.mockReset();
+    h.record.mockRejectedValue(
+      Object.assign(new Error("canceling statement due to lock timeout"), {
+        code: "55P03",
+      }),
+    );
+    const run = check();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await run.outcome).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "CHECK_RECORD_UNAVAILABLE",
+      missingProof: "refusals",
+      message: expect.stringMatching(/nothing was recorded/i),
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 
