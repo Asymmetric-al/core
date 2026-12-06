@@ -19,6 +19,7 @@ import {
   type Caller,
 } from "./eve-human-commands-harness";
 import { finding, rowOf, runSummary } from "./eve-retention-lane-harness";
+import { Replay } from "../issue-2674/privileges-harness";
 
 const DECISION_SUMMARY =
   "notification.configuration_updated succeeded. Rationale: A platform owner changed an app-owned notification setting.. Policy: eve-email-discord-notifications-v1 (updated). Risk: External operator delivery configuration. Follow-up: Pause or disable the channel in Mission Control..";
@@ -535,6 +536,69 @@ describe.skipIf(!ADMIN_URL)(
                 `${roleName}: ${call}`,
               ).toMatchObject({ ok: false, code: "42501" });
         }));
+
+      const SERVICE_KEY_TABLES = [
+        "eve_notification_channel_configs",
+        "eve_notification_recipient_configs",
+        "eve_run_summaries",
+      ];
+      const SERVICE_KEY_TABLE_PRIVILEGES = `
+        SELECT c.relname, array_agg(a.privilege_type ORDER BY a.privilege_type) AS privileges
+          FROM pg_class AS c
+          CROSS JOIN LATERAL aclexplode(c.relacl) AS a
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY($1)
+           AND a.grantee = 'service_role'::regrole
+         GROUP BY c.relname
+         ORDER BY c.relname`;
+      const SERVICE_KEY_COLUMN_PRIVILEGES = `
+        SELECT c.relname || '.' || att.attname || ' ' || a.privilege_type AS grant
+          FROM pg_attribute AS att
+          JOIN pg_class AS c ON c.oid = att.attrelid
+          CROSS JOIN LATERAL aclexplode(att.attacl) AS a
+         WHERE c.relnamespace = 'public'::regnamespace
+           AND c.relname = ANY($1)
+           AND a.grantee = 'service_role'::regrole
+         ORDER BY 1`;
+      const SERVICE_KEY_KEEPS = [
+        { relname: "eve_notification_channel_configs", privileges: ["SELECT"] },
+        {
+          relname: "eve_notification_recipient_configs",
+          privileges: ["SELECT"],
+        },
+        {
+          relname: "eve_run_summaries",
+          privileges: ["INSERT", "SELECT", "UPDATE"],
+        },
+      ];
+
+      it("holds SELECT alone on both configuration tables and SELECT, INSERT and UPDATE on the run summaries, here and on a database replayed with the hosted default privileges", async () => {
+        expect(
+          (await db.query(SERVICE_KEY_TABLE_PRIVILEGES, [SERVICE_KEY_TABLES]))
+            .rows,
+        ).toEqual(SERVICE_KEY_KEEPS);
+        expect(
+          (await db.query(SERVICE_KEY_COLUMN_PRIVILEGES, [SERVICE_KEY_TABLES]))
+            .rows,
+        ).toEqual([]);
+
+        const hosted = new Replay(ADMIN_URL, true);
+        try {
+          await hosted.build();
+          expect(
+            await hosted.rows(SERVICE_KEY_TABLE_PRIVILEGES, [
+              SERVICE_KEY_TABLES,
+            ]),
+          ).toEqual(SERVICE_KEY_KEEPS);
+          expect(
+            await hosted.rows(SERVICE_KEY_COLUMN_PRIVILEGES, [
+              SERVICE_KEY_TABLES,
+            ]),
+          ).toEqual([]);
+        } finally {
+          await hosted.close();
+        }
+      }, 900_000);
     });
 
     describe("a monitor decision takes the organization of its monitor run", () => {
