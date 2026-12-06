@@ -365,7 +365,9 @@ BEGIN
      WHERE g.tenant_id = p_tenant_id
        AND g.id = v_row.staged_gift_id
        FOR NO KEY UPDATE;
-    IF NOT FOUND OR v_row.recipient_kind IS DISTINCT FROM 'donor' OR v_donor IS DISTINCT FROM v_row.recipient_id THEN
+    -- A changed digest already ends as unknown below, including an abandoned take-up.
+    IF (NOT FOUND OR v_row.recipient_kind IS DISTINCT FROM 'donor' OR v_donor IS DISTINCT FROM v_row.recipient_id)
+       AND p_request_digest IS NOT DISTINCT FROM v_row.request_digest THEN
       v_withhold := 'receipt_recipient_changed';
     END IF;
   END IF;
