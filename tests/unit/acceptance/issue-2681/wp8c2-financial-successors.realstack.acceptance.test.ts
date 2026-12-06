@@ -8,6 +8,9 @@ import {
   asCaller,
   attempt,
   existingDonor,
+  giftIntake,
+  giftOf,
+  pay,
   inTx,
   seedTwoTenants,
   staff,
@@ -371,7 +374,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         { facts_version: 2, admitted: true },
       ]);
       const changed = await db.query(
-        `update public.parties p set public_alias='New safe alias' from public.missionaries m
+        `update public.parties p set security_level='restricted',public_alias='New safe alias' from public.missionaries m
         where p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
         [fx.A.tenant, workerId],
       );
@@ -382,6 +385,107 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).toMatchObject({ ok: true });
       expect((await current()).at(-1)?.admitted).toBe(false);
     }));
+  it("projects a corrected designation for a publishable worker and normalizes its whitespace", () =>
+    inTx(db, async () => {
+      const transfer = await write("fund_correction", {
+        fundId: newFund,
+        lineId: original.line,
+      });
+      expect(transfer.ok, transfer.message).toBe(true);
+      expect(
+        await write(
+          "designation_correction",
+          { designation: "\u0085\u3000" },
+          1,
+        ),
+      ).toMatchObject({ ok: false, code: "22023" });
+      const result = await write(
+        "designation_correction",
+        { designation: "\u0085Training\u3000" },
+        1,
+      );
+      expect(result.ok, result.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select designation from private.posted_gift_current_lines where posted_gift_id=$1",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([{ designation: "Training" }]);
+      const facts = await db.query(
+        `select lines_snapshot->0->>'label' as label,
+        private.posted_receipt_claim_current(tenant_id,id) as admitted from public.gift_receipt_facts
+        where posted_gift_id=$1 order by facts_version desc limit 1`,
+        [original.id],
+      );
+      expect(facts.rows).toEqual([{ label: "Training", admitted: true }]);
+    }));
+  it("withholds a legacy corrected receipt claim when its posted worker label becomes unsafe", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const actor = await staff(db, A, "finance");
+      const beneficiary = await worker(db, A, "standard");
+      expect(
+        (
+          await db.query(
+            "UPDATE public.legal_entities SET tax_id='fixture' WHERE id=$1",
+            [A.entity],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const intake = await giftIntake(db, A, {
+        lines: [{ missionary: beneficiary, amount: 1000 }],
+      });
+      await pay(db, intake);
+      const stage = await giftOf(db, intake.donationId);
+      const revision = (
+        await db.query(
+          "select updated_at::text from public.staged_gifts where id=$1",
+          [stage!.id],
+        )
+      ).rows[0].updated_at;
+      const posted = await asCaller(
+        db,
+        actor,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) as posted",
+        [A.tenant, stage!.id, revision, randomUUID(), "Post eligible gift"],
+      );
+      expect(posted.ok, posted.message).toBe(true);
+      expect(posted.rows[0].posted).toMatchObject({
+        receipt_fact_id: expect.any(String),
+      });
+      const snapshot = (
+        await db.query(
+          "insert into public.contribution_receipt_snapshots(tenant_id,donation_id,kind) values($1,$2,'email') returning id",
+          [A.tenant, intake.donationId],
+        )
+      ).rows[0].id;
+      const current = async () =>
+        (
+          await db.query(
+            "select public.check_correction_receipt_claim_current($1,$2,null,$3) as current",
+            [A.tenant, intake.donationId, snapshot],
+          )
+        ).rows[0].current;
+      expect(await current()).toBe(true);
+      const change = await db.query(
+        `update public.parties p set security_level='restricted',public_alias='Safe alias' from public.missionaries m
+      where p.tenant_id=m.tenant_id and p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
+        [A.tenant, beneficiary],
+      );
+      expect(change.rowCount).toBe(1);
+      expect(await current()).toBe(false);
+      expect(
+        (
+          await db.query(
+            "select id from public.contribution_receipt_snapshots where donation_id=$1",
+            [intake.donationId],
+          )
+        ).rows,
+      ).toEqual([{ id: snapshot }]);
+    }));
+
   it.each(["origin", "replica"])(
     "refuses update, delete and truncate in %s",
     (mode) =>
