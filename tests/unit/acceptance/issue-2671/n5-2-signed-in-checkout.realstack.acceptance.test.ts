@@ -1170,7 +1170,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET LOCAL session_replication_role = origin");
           const storedKey = await keyRow(storedId);
           const storedGift = await giftRow(db, storedId);
-          const counted = (await writes(db, [w.A.tenant])).attempts;
+          const counted = (await writes(db, [w.A.tenant])).attempts ?? 0;
           expect(answer(await guestLimit(w.siteA.host, key))).toMatchObject({
             admitted: true,
           });
