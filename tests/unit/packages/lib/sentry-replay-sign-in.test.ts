@@ -92,6 +92,11 @@ const APPS = {
 
 const SIGN_IN = "replay-proof-sign-in-screen";
 const SIGN_IN_NOTE = "replay-proof-typed-on-the-sign-in-screen";
+const SIGN_IN_FORM = "replay-proof-sign-in-form";
+const SIGN_IN_EMAIL = "sign-in-only@example.invalid";
+const SIGN_IN_SECRET = "replay-proof-password-value";
+const SIGN_IN_BACKDROP = "replay-proof-backdrop-canvas";
+const CHOOSER = "replay-proof-organization-chooser";
 const PAGE = "replay-proof-page";
 const LATER = "replay-proof-later-page";
 const originalUrl = window.location.href;
@@ -138,6 +143,17 @@ afterEach(async () => {
 
 function show(screen: string) {
   document.body.innerHTML = `<main id="${screen}"><h1>${screen}</h1><input name="email" value="${screen}-typed"></main>`;
+}
+
+function showSignInShell() {
+  document.body.innerHTML = `<div data-slot="sign-in-backdrop"><canvas id="${SIGN_IN_BACKDROP}"></canvas></div><main data-slot="auth-shell" id="${SIGN_IN}"><h1>${SIGN_IN}</h1><form id="${SIGN_IN_FORM}"><input name="email" type="email" value="${SIGN_IN_EMAIL}"><input name="password" type="password" value="${SIGN_IN_SECRET}"></form></main>`;
+}
+
+function showChooser(screen: string) {
+  const main = document.createElement("main");
+  main.id = screen;
+  main.innerHTML = `<h1>${screen}</h1><ul><li><a href="/org-1">Open Acme</a></li></ul>`;
+  return main;
 }
 
 function settle() {
@@ -187,22 +203,79 @@ async function redirectWithoutTransition(pathname: string, screen: string) {
   await settle();
 }
 
+async function replaceWithRetainedSignIn(
+  client: Client,
+  pathname: string,
+  screen: string,
+) {
+  client.onRouterTransitionStart(pathname, "replace");
+  await settle();
+  window.history.replaceState({ __NA: true }, "", pathname);
+  const hiddenActivity = document.createElement("div");
+  hiddenActivity.style.display = "none";
+  while (document.body.firstChild) {
+    hiddenActivity.append(document.body.firstChild);
+  }
+  document.body.append(hiddenActivity, showChooser(screen));
+  await settle();
+}
+
+function mutateRetainedSignInForm() {
+  const form = document.getElementById(SIGN_IN_FORM);
+  const email = form?.querySelector("input[name='email']");
+  if (email) {
+    email.setAttribute("data-mutated", "sign-in-mutation");
+    (email as HTMLInputElement).value = "mutated-sign-in@example.invalid";
+  }
+  const extra = document.createElement("p");
+  extra.textContent = "mutated-sign-in-text";
+  form?.append(extra);
+}
+
 function payloadText(payload: unknown): string {
   if (typeof payload === "string") return payload;
   if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
   return JSON.stringify(payload);
 }
 
-function items(type: string): string[] {
-  return sdk.sent.flatMap(([, entries]) =>
-    entries
-      .filter(([header]) => header.type === type)
-      .map(([, payload]) => payloadText(payload)),
-  );
+function items(type: string, since = 0): string[] {
+  return sdk.sent
+    .slice(since)
+    .flatMap(([, entries]) =>
+      entries
+        .filter(([header]) => header.type === type)
+        .map(([, payload]) => payloadText(payload)),
+    );
 }
 
-function recorded(): string {
-  return items("replay_recording").join("\n");
+function recorded(since = 0): string {
+  return items("replay_recording", since).join("\n");
+}
+
+function collectNodeTagNames(value: unknown, tags: string[]) {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const entry of value) collectNodeTagNames(entry, tags);
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record.tagName === "string") {
+    tags.push(record.tagName.toLowerCase());
+  }
+  for (const child of Object.values(record)) {
+    collectNodeTagNames(child, tags);
+  }
+}
+
+function recordedTagNames(since = 0): string[] {
+  const tags: string[] = [];
+  for (const raw of items("replay_recording", since)) {
+    const newline = raw.indexOf("\n");
+    const body = newline === -1 ? raw : raw.slice(newline + 1);
+    const parsed: unknown = JSON.parse(body);
+    collectNodeTagNames(parsed, tags);
+  }
+  return tags;
 }
 
 function errorTags(): Array<Record<string, unknown> | undefined> {
@@ -233,9 +306,25 @@ async function useTheSignInScreen() {
   await errorOn(SIGN_IN);
 }
 
-function expectNothingFromSignIn() {
-  expect(recorded()).not.toContain(SIGN_IN);
-  expect(recorded()).not.toContain(SIGN_IN_NOTE);
+function expectNothingFromSignIn(since = 0) {
+  expect(recorded(since)).not.toContain(SIGN_IN);
+  expect(recorded(since)).not.toContain(SIGN_IN_NOTE);
+}
+
+function expectNoRetainedSignInDom(since = 0) {
+  const text = recorded(since);
+  expect(text).not.toContain(SIGN_IN);
+  expect(text).not.toContain(SIGN_IN_NOTE);
+  expect(text).not.toContain(SIGN_IN_FORM);
+  expect(text).not.toContain(SIGN_IN_EMAIL);
+  expect(text).not.toContain(SIGN_IN_SECRET);
+  expect(text).not.toContain(SIGN_IN_BACKDROP);
+  expect(text).not.toContain("sign-in-mutation");
+  expect(text).not.toContain("mutated-sign-in");
+  const tags = recordedTagNames(since);
+  expect(tags).not.toContain("form");
+  expect(tags).not.toContain("input");
+  expect(tags).not.toContain("canvas");
 }
 
 describe.each(["admin", "missionary"] as const)(
@@ -312,6 +401,47 @@ describe.each(["admin", "missionary"] as const)(
         await navigate(client, "/donors/later", LATER);
         await expectRecords(mode, LATER);
         expectNothingFromSignIn();
+      });
+
+      it("records no retained sign-in DOM or mutations when /login stays hidden in the document after replacing to the organization chooser", async () => {
+        sampleAs(mode);
+        window.history.replaceState({}, "", "/login");
+        showSignInShell();
+        vi.resetModules();
+        const client = (await APPS[app]()) as Client;
+        await settle();
+        await useTheSignInScreen();
+        expect(items("replay_recording")).toEqual([]);
+
+        await replaceWithRetainedSignIn(
+          client,
+          "/choose-organization",
+          CHOOSER,
+        );
+        mutateRetainedSignInForm();
+        await expectRecords(mode, CHOOSER);
+        expectNoRetainedSignInDom();
+      });
+
+      it("records no retained sign-in DOM or mutations when restarting after /login stays hidden on the organization chooser", async () => {
+        sampleAs(mode);
+        const client = await open(app, "/donors", PAGE);
+        client.onRouterTransitionStart("/login", "push");
+        await settle();
+        window.history.pushState({ __NA: true }, "", "/login");
+        showSignInShell();
+        await settle();
+        await useTheSignInScreen();
+
+        const beforeChooser = sdk.sent.length;
+        await replaceWithRetainedSignIn(
+          client,
+          "/choose-organization",
+          CHOOSER,
+        );
+        mutateRetainedSignInForm();
+        await expectRecords(mode, CHOOSER);
+        expectNoRetainedSignInDom(beforeChooser);
       });
     });
   },
