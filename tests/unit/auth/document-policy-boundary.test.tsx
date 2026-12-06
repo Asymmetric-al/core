@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +9,7 @@ import { POLICY_PAGES } from "../../../scripts/security/headers.mjs";
 
 import type { ReactNode } from "react";
 
-const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const ROOT = process.cwd();
 const TA = "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f";
 
 const nav = vi.hoisted(() => ({

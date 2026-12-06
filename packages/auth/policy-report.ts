@@ -1,4 +1,4 @@
-export const POLICY_REPORT_PATH = "/api/csp-report";
+export { POLICY_REPORT_PATH } from "./policy-pages.mjs";
 
 export const POLICY_REPORT_MEDIA_TYPES = [
   "application/csp-report",

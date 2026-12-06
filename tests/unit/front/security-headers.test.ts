@@ -49,7 +49,6 @@ const BASE = (storage: string, reportUri: string) =>
 
 const UPLOADS = ` ${SUPABASE}/storage/v1/object/upload/sign/`;
 
-/** Every policy each app can send, in full: a new host anywhere fails here. */
 const EXPECTED: Record<App, Record<string, string>> = {
   admin: {
     base: BASE(UPLOADS, "/api/csp-report"),
@@ -97,7 +96,6 @@ const FIXED = {
   "x-dns-prefetch-control": "off",
 };
 
-/** The headers Next.js sends on `pathname`: every matching rule, the last value of a key wins. */
 function headersFor(rules: Rule[], pathname: string): Record<string, string> {
   const sent: Record<string, string> = {};
   for (const rule of rules) {

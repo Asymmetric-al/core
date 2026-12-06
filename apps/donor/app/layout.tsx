@@ -1,5 +1,7 @@
 import "@asym/env";
+import { POLICY_PAGE_PATHS } from "@asym/auth/policy-pages";
 import { PortalSegmentBoundary } from "@asym/auth/portal-document";
+import { DocumentPolicyBoundary } from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
 import { MotionProvider } from "@asym/lib/motion-provider";
@@ -124,7 +126,11 @@ export default function RootLayout({
                             document load at its source (AL-2675, BR2). */}
                         <ScopeReloadNotices>
                           <PortalSegmentBoundary>
-                            {children}
+                            <DocumentPolicyBoundary
+                              pages={POLICY_PAGE_PATHS.donor}
+                            >
+                              {children}
+                            </DocumentPolicyBoundary>
                           </PortalSegmentBoundary>
                         </ScopeReloadNotices>
                       </OpenPolicyProvider>

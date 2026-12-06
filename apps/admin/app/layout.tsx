@@ -1,5 +1,9 @@
 import "@asym/env";
-import { TenantSegmentBoundary } from "@asym/auth/tenant-navigation";
+import { POLICY_PAGE_PATHS } from "@asym/auth/policy-pages";
+import {
+  DocumentPolicyBoundary,
+  TenantSegmentBoundary,
+} from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
 import { MotionProvider } from "@asym/lib/motion-provider";
@@ -68,13 +72,15 @@ export default function RootLayout({
                 new document, so no client state crosses it (AL-2675). */}
             <ScopeReloadNotices>
               <TenantSegmentBoundary>
-                <QueryProvider>
-                  <TooltipProvider delay={0}>
-                    <MotionProvider>
-                      <NuqsAdapter>{children}</NuqsAdapter>
-                    </MotionProvider>
-                  </TooltipProvider>
-                </QueryProvider>
+                <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.admin}>
+                  <QueryProvider>
+                    <TooltipProvider delay={0}>
+                      <MotionProvider>
+                        <NuqsAdapter>{children}</NuqsAdapter>
+                      </MotionProvider>
+                    </TooltipProvider>
+                  </QueryProvider>
+                </DocumentPolicyBoundary>
               </TenantSegmentBoundary>
             </ScopeReloadNotices>
             <AdminTanStackDevtools />
