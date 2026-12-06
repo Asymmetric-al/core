@@ -162,22 +162,21 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
   )
     return "limited";
   const requestId = randomUUID();
+  const membership = { membershipId: issue.membershipId };
   const toCurrent: AuthMailRequest = {
     tenantId: issue.tenantId,
     purpose: "auth_address_change_current",
     requestId,
-    anchor: { membershipId: issue.membershipId },
     recipient: { kind: "login", id: issue.userId, email: issue.currentEmail },
   };
   const toNew: AuthMailRequest = {
     tenantId: issue.tenantId,
     purpose: "auth_address_change_new",
     requestId,
-    anchor: { membershipId: issue.membershipId },
     recipient: { kind: "typed", id: issue.userId, email: issue.newEmail },
   };
-  if (await refuseAuthMail(toCurrent)) return "suppressed";
-  const deliverNew = !(await refuseAuthMail(toNew));
+  if (await refuseAuthMail(toCurrent, membership)) return "suppressed";
+  const deliverNew = !(await refuseAuthMail(toNew, membership));
   const lease = await takeLinkIssuanceLease(issue.currentEmail);
   if (!lease) return "leased";
   try {
@@ -212,8 +211,9 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
         `${linkOrigin(issued.host)}${issue.basePath}/auth/link/${side.link.selector}#v1.${side.verifier}`;
       askedCurrent = true;
       const toCurrentMail = await deliverAuthMail(
-        { ...toCurrent, anchor: { selector: current.link.selector } },
+        toCurrent,
         addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
+        { selector: current.link.selector },
       );
       const currentUnsent = mailNotSent(toCurrentMail);
       if (currentUnsent) await endUnsentLink(current.link, "address_change");
@@ -221,8 +221,9 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       if (mailsNew && !currentUnsent) {
         askedNew = true;
         const toNewMail = await deliverAuthMail(
-          { ...toNew, anchor: { selector: fresh.link.selector } },
+          toNew,
           addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
+          { selector: fresh.link.selector },
         );
         if (mailNotSent(toNewMail))
           await endUnsentLink(fresh.link, "address_change");

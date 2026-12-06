@@ -130,15 +130,15 @@ export async function mailInvitationLink(
   if (lifetimeSeconds < 60) return "unavailable";
   const mailbox = typedMailbox(delivery.email);
   if (!mailbox) return "unavailable";
+  const anchor = { selector: delivery.invitation.selector };
   const request: AuthMailRequest = {
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
     requestId: randomUUID(),
-    anchor: { selector: delivery.invitation.selector },
     recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {
-    const refused = await refuseAuthMail(request);
+    const refused = await refuseAuthMail(request, anchor);
     if (refused) return refusedFor(refused);
     if (
       !(await admitLinkRecipient(
@@ -208,6 +208,7 @@ export async function mailInvitationLink(
         const mailed = await deliverAuthMail(
           request,
           invitationMail(delivery.sender.fromName, url, delivery.role),
+          anchor,
         );
         if (mailed.status === "sent") return "sent";
         if (mailNotSent(mailed)) await endUnsentLink(link, "invitation");

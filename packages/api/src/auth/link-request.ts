@@ -171,10 +171,10 @@ async function issueAndSend(
         tenantId: request.tenantId,
         purpose: purposeOf(link),
         requestId: randomUUID(),
-        anchor: { selector },
         recipient: { kind: "login", id: token.userId, email: token.email },
       },
       link.mail(request.sender.fromName, url),
+      { selector },
     );
     if (mailed.status === "sent") return "sent";
     if (mailNotSent(mailed)) await endUnsentLink(issuedLink, link.kind);
