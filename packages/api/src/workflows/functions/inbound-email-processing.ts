@@ -2,6 +2,8 @@ import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
 import { serverEnv } from "@asym/env";
 import { NonRetriableError } from "inngest";
 
+import { decryptResendApiKey } from "../../email/crypto";
+import { readTenantEmailSettings } from "../../email/settings-store";
 import {
   listInboundAttachments,
   loadInboundEmailForWorkflow,
@@ -24,14 +26,19 @@ function getWorkflowAdminClient() {
   return requireWorkflowAdminClient("inbound_email");
 }
 
-function getProviderClient(): InboundProviderClient {
+function getProviderClient(
+  receivedViaConnection: boolean,
+): InboundProviderClient {
   const apiKey = serverEnv.RESEND_API_KEY;
-
-  if (!apiKey) {
+  if (!receivedViaConnection && !apiKey)
     throw new NonRetriableError("inbound_email_provider_unconfigured");
-  }
-
   return {
+    tenantKey: async (tenantId) => {
+      const connection = await readTenantEmailSettings(tenantId);
+      if (!connection?.is_connected || !connection.resend_api_key_encrypted)
+        throw new Error("inbound_email_connection_unavailable");
+      return decryptResendApiKey(connection.resend_api_key_encrypted);
+    },
     fetchReceivedEmail: getReceivedEmail,
     fetchAttachments: listReceivedEmailAttachments,
     apiKey,
@@ -75,6 +82,7 @@ export const inboundEmailProcessing = inngest.createFunction(
         const client = getWorkflowAdminClient();
         const row = await loadInboundEmailForWorkflow(client, target);
         return {
+          receivedViaConnection: row.received_via_connection,
           supportMessageId: row.support_message_id,
           bodyStatus: row.body_retrieval_status,
           attachmentStatus: row.attachment_retrieval_status,
@@ -90,12 +98,20 @@ export const inboundEmailProcessing = inngest.createFunction(
 
     const body = await step.run("retrieve-inbound-body", async () => {
       const client = getWorkflowAdminClient();
-      return await retrieveInboundBody(client, getProviderClient(), target);
+      return await retrieveInboundBody(
+        client,
+        getProviderClient(placeholder.receivedViaConnection),
+        target,
+      );
     });
 
     const attachments = await step.run("list-inbound-attachments", async () => {
       const client = getWorkflowAdminClient();
-      return await listInboundAttachments(client, getProviderClient(), target);
+      return await listInboundAttachments(
+        client,
+        getProviderClient(placeholder.receivedViaConnection),
+        target,
+      );
     });
 
     const routing = await step.run("route-to-support-hub", async () => {
