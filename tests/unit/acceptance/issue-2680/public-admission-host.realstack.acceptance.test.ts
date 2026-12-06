@@ -1,0 +1,129 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { admissionIds, seedAdmission } from "./public-admission-fixture";
+
+import type { Seeded } from "./public-admission-fixture";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const PATH = "/about-us";
+
+function padded(host: string, bytes: number): string {
+  return `${host}:${"0".repeat(bytes - host.length - 1)}`;
+}
+
+type Answers = {
+  verified: unknown[];
+  home: unknown[];
+  admitted: unknown[];
+  body: unknown[];
+};
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2680 WP7 4d: one host spelling rule for the four anonymous name reads, on the real database",
+  () => {
+    const id = admissionIds();
+    let db: pg.Client;
+    let seeded: Seeded;
+
+    beforeAll(async () => {
+      db = new pg.Client({ connectionString: ADMIN_URL });
+      await db.connect();
+      await db.query("begin");
+      seeded = await seedAdmission(db, id);
+      await db.query(
+        "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
+        [id.TA, id.hosts.account],
+      );
+    });
+
+    afterAll(async () => {
+      await db?.query("rollback").catch(() => undefined);
+      await db?.end();
+    });
+
+    async function asAnon(sql: string, params: unknown[]): Promise<unknown[]> {
+      await db.query("savepoint read");
+      try {
+        await db.query("set local role anon");
+        return (await db.query(sql, params)).rows;
+      } finally {
+        await db.query("rollback to savepoint read");
+      }
+    }
+
+    async function answers(host: string | null): Promise<Answers> {
+      const release = seeded.releases[PATH]!;
+      return {
+        verified: await asAnon(
+          "select tenant_id, site_id from public.resolve_verified_host($1)",
+          [host],
+        ),
+        home: await asAnon(
+          "select primary_domain from public.resolve_home_host($1)",
+          [host],
+        ),
+        admitted: await asAnon(
+          "select tenant_id, release_id, listed from public.admit_public_request($1, $2)",
+          [host, PATH],
+        ),
+        body: await asAnon(
+          "select body from public.read_public_release($1, $2, $3)",
+          [host, PATH, release],
+        ),
+      };
+    }
+
+    it("answers the Site's own name through all four (guard)", async () => {
+      const own = await answers(id.hosts.a);
+      expect(own.verified).toEqual([{ tenant_id: id.TA, site_id: id.sites.a }]);
+      expect(own.home).toEqual([{ primary_domain: id.hosts.account }]);
+      expect(own.admitted).toEqual([
+        { tenant_id: id.TA, release_id: seeded.releases[PATH], listed: true },
+      ]);
+      expect(own.body).toHaveLength(1);
+    });
+
+    it("spells the long names at the byte lengths they are named for (guard)", () => {
+      expect(Buffer.byteLength(padded(id.hosts.a, 300))).toBe(300);
+      expect(Buffer.byteLength(padded(id.hosts.a, 301))).toBe(301);
+    });
+
+    it.each<[string, (host: string) => string]>([
+      ["with a port", (host) => `${host}:3168`],
+      ["with a trailing dot", (host) => `${host}.`],
+      ["with a trailing dot and a port", (host) => `${host}.:3168`],
+      ["in upper case", (host) => host.toUpperCase()],
+      ["at 300 bytes", (host) => padded(host, 300)],
+    ])(
+      "the name %s reaches the same organization through all four",
+      async (_label, spell) => {
+        const spelled = spell(id.hosts.a);
+        expect(await answers(spelled), spelled).toEqual(
+          await answers(id.hosts.a),
+        );
+      },
+    );
+
+    it.each<[string, (host: string) => string | null]>([
+      ["at 301 bytes", (host) => padded(host, 301)],
+      ["empty", () => ""],
+      ["null", () => null],
+    ])(
+      "the name %s reaches nothing through all four",
+      async (_label, spell) => {
+        const spelled = spell(id.hosts.a);
+        expect(await answers(spelled), String(spelled)).toEqual({
+          verified: [],
+          home: [],
+          admitted: [],
+          body: [],
+        });
+      },
+    );
+  },
+);

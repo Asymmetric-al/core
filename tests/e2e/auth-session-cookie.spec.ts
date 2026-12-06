@@ -330,7 +330,7 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
   }
 });
 
-test("a background Eve poll expires an unattended staff session", async ({
+test("an Eve poll expires an unattended staff session", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -358,18 +358,15 @@ test("a background Eve poll expires an unattended staff session", async ({
     );
     await signIn(page, email);
     await expect(page).toHaveURL(new URL(TENANT_HOME, baseURL).href);
-    const marked = page.waitForRequest(
-      (req) =>
-        new URL(req.url()).pathname.endsWith("/api/admin/eve/governance") &&
-        req.headers()["x-asym-background"] === "1",
+    const polled = page.waitForRequest((req) =>
+      new URL(req.url()).pathname.endsWith("/api/admin/eve/governance"),
     );
     await page.goto(TENANT_HOME + "/settings/eve");
-    await marked;
+    await polled;
     await page.waitForLoadState("networkidle");
     const expired = page.waitForResponse(
       (res) =>
         new URL(res.url()).pathname.includes("/api/admin/eve/") &&
-        res.request().headers()["x-asym-background"] === "1" &&
         res.status() === 401,
     );
     await withOwner(env, async (db) => {

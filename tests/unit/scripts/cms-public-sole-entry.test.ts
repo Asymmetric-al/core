@@ -37,7 +37,9 @@ describe("public code path scoping", () => {
       isPublicCodePath("apps/donor/app/(public)/(solid)/privacy/page.tsx"),
     ).toBe(true);
     expect(
-      isPublicCodePath("apps/donor/app/(public)/(solid)/[...cmsSlug]/page.tsx"),
+      isPublicCodePath(
+        "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx",
+      ),
     ).toBe(true);
   });
 
@@ -234,6 +236,113 @@ describe("imports reachable from public code paths", () => {
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain(`${helperFile}:2`);
     expect(violations[0]).toContain("[payload-local-api-read]");
+  });
+});
+
+describe("no public route calls the CMS over HTTP or reads the cms schema", () => {
+  const PUBLIC_PAGE_FILE =
+    "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx";
+  const HELPER_FILE = "apps/donor/lib/public-release-request.ts";
+  const RETIRED_CLIENT_FILE = "apps/donor/lib/cms/client.ts";
+
+  it.each([
+    [
+      "a fetch from the CMS base URL",
+      "export async function read() {\n  return fetch(`${process.env.CMS_BASE_URL}/pages`);\n}\n",
+      "[cms-http-call]",
+    ],
+    [
+      "a fetch of the CMS public API",
+      'export async function read() {\n  return fetch("/api/cms/public/pages?slug=x");\n}\n',
+      "[cms-http-call]",
+    ],
+    [
+      "a read of the CMS base URL",
+      "export const base = process.env.CMS_BASE_URL;\n",
+      "[cms-http-call]",
+    ],
+    [
+      "a read of the cms schema",
+      'export async function read(client) {\n  return client.schema("cms").from("pages").select();\n}\n',
+      "[cms-schema-read]",
+    ],
+  ])("flags %s in the public catch-all", (_label, source, rule) => {
+    const violations = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([[PUBLIC_PAGE_FILE, source]]),
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(PUBLIC_PAGE_FILE);
+    expect(violations[0]).toContain(rule);
+  });
+
+  it("flags a CMS fetch in a helper the public catch-all imports", () => {
+    const violations = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([
+        [
+          PUBLIC_PAGE_FILE,
+          'import { read } from "@/lib/public-release-request";\nexport default read;\n',
+        ],
+        [
+          HELPER_FILE,
+          "export async function read() {\n  return fetch(`${process.env.CMS_BASE_URL}/pages`);\n}\n",
+        ],
+      ]),
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain(`${HELPER_FILE}:2`);
+    expect(violations[0]).toContain("[cms-http-call]");
+  });
+
+  it("leaves the retired client alone while no public route imports it", () => {
+    const violations = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE, RETIRED_CLIENT_FILE],
+      new Map([
+        [PUBLIC_PAGE_FILE, "export default function Page() {}\n"],
+        [RETIRED_CLIENT_FILE, repoFile(RETIRED_CLIENT_FILE)],
+      ]),
+    );
+    expect(violations).toEqual([]);
+  });
+
+  it("does not flag the environment schema's mapping of the variable, but flags a fetch built from it", () => {
+    const mapping = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([
+        [PUBLIC_PAGE_FILE, 'import "@/lib/public-release-request";\n'],
+        [
+          HELPER_FILE,
+          "export const env = { CMS_BASE_URL: process.env.CMS_BASE_URL };\n",
+        ],
+      ]),
+    );
+    expect(mapping).toEqual([]);
+
+    const fetched = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([
+        [
+          PUBLIC_PAGE_FILE,
+          "const env = { CMS_BASE_URL: process.env.CMS_BASE_URL };\nexport const read = () => fetch(env.CMS_BASE_URL);\n",
+        ],
+      ]),
+    );
+    expect(fetched).toHaveLength(1);
+    expect(fetched[0]).toContain(`${PUBLIC_PAGE_FILE}:2`);
+  });
+
+  it("does not flag an ordinary fetch or another schema", () => {
+    const violations = collectCmsPublicSoleEntryViolationsFromSources(
+      [PUBLIC_PAGE_FILE],
+      new Map([
+        [
+          PUBLIC_PAGE_FILE,
+          'export async function read(client) {\n  await fetch("https://example.org/feed");\n  return client.schema("public").from("x").select();\n}\n',
+        ],
+      ]),
+    );
+    expect(violations).toEqual([]);
   });
 });
 

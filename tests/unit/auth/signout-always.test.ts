@@ -5,7 +5,7 @@ import { POST as signOut } from "../../../packages/api/src/auth/signout";
 const REF = "example";
 const CURRENT = `__Host-sb-${REF}-auth-token`;
 const PRE_RELEASE = `sb-${REF}-auth-token`;
-const HOST = "donor.ministry.org";
+const HOST = "donor.asymmetric.al";
 
 const base64url = (text: string) => Buffer.from(text).toString("base64url");
 

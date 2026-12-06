@@ -19,7 +19,7 @@ const hold = {
     media: [],
   },
   changed: false,
-} as Ledger["holds"][string];
+} satisfies Ledger["holds"][string];
 
 describe("WP7 1e, issue 2850 item 31: the retained ledger does not grow for ever", () => {
   it("keeps the hold and the revision of the update open in the composer only: every other update's outcome is known from its row when it is opened again", () => {

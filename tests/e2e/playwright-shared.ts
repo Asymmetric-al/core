@@ -61,7 +61,7 @@ export const DONOR_SURFACE: BoneyardSurface = {
   projectName: "donor-boneyard",
   defaultPort: 3000,
   baseUrlEnvVars: ["PLAYWRIGHT_DONOR_BASE_URL", "QA_DONOR_BASE_URL"],
-  serverHostname: "127.0.0.1",
+  serverHostname: "localhost",
   skipWebServerWhenBaseUrlConfigured: true,
 };
 

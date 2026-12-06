@@ -15,12 +15,20 @@ const BUILD_AND_START_TIMEOUT_MS = Number(
 
 const REUSE_SERVER = !LEVEL_2 && shouldReuseExistingServer(process.env);
 
+const IPV4_FIRST = [
+  process.env.NODE_OPTIONS?.trim(),
+  "--dns-result-order=ipv4first",
+]
+  .filter(Boolean)
+  .join(" ");
+
 function builtServerCommand(app: string, port: number, hostname: string) {
   return `bun run --cwd apps/${app} build && bun run --cwd apps/${app} start -- --port ${port} --hostname ${hostname}`;
 }
 
 const givingEnv: Record<string, string | undefined> = {
   ...process.env,
+  NODE_OPTIONS: IPV4_FIRST,
   E2E_AUTH_BYPASS: "false",
   SKIP_ENV_VALIDATION: undefined,
   EVE_BASE_URL: process.env.EVE_BASE_URL || "http://127.0.0.1:9",
@@ -43,12 +51,6 @@ const givingEnv: Record<string, string | undefined> = {
 
 const adminEnv: Record<string, string | undefined> = {
   ...givingEnv,
-  NODE_OPTIONS: [
-    process.env.NODE_OPTIONS?.trim(),
-    "--dns-result-order=ipv4first",
-  ]
-    .filter(Boolean)
-    .join(" "),
   OPERATIONS_NAMES: `localhost:${GUEST_GIVING_PORTS.admin}`,
 };
 
@@ -79,7 +81,7 @@ export default defineConfig({
       command: builtServerCommand(
         "donor",
         GUEST_GIVING_PORTS.donor,
-        "127.0.0.1",
+        "localhost",
       ),
       url: `http://127.0.0.1:${GUEST_GIVING_PORTS.donor}/api/playwright-ready`,
       env: givingEnv as Record<string, string>,

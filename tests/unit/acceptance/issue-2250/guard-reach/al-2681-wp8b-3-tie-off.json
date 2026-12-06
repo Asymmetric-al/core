@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "D-18, AL-2681: private.auto_post_refund_or_deferred(uuid,uuid,uuid) lets tenant_guard check the same tenant's refund attempts and deferred payment events during posting and failure recovery before it records a failure.",
+    "D-18, AL-2681: private.limit_auto_post_lock_wait(timestamp with time zone) lets tenant_guard set the transaction-local lock timeout to the remaining recovery budget before each lock."
+  ],
+  "entries": [
+    "private.auto_post_refund_or_deferred(uuid,uuid,uuid) EXECUTE",
+    "private.limit_auto_post_lock_wait(timestamp with time zone) EXECUTE"
+  ]
+}
