@@ -397,6 +397,60 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe("23514");
       await role(db, null);
     }));
+  it("reconciles the adopted object while reporting a distinct paid case on its original intake", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "admin"),
+        op = await operation(A, true),
+        pi = paymentIntent();
+      await recordReference(db, op.gift.donationId, pi);
+      const addPaidCase = async (id: string) => {
+        const ev = await evidence(
+          A,
+          op.id,
+          id,
+          "payment_intent.succeeded",
+          10300,
+          7800,
+        );
+        await enterAs(db, "tenant_guard", A.tenant);
+        await db.query(
+          "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,'paid_while_parked',$2,$3,$4,$5)",
+          [A.tenant, ev.id, id, op.gift.donationId, A.entity],
+        );
+        await role(db, null);
+        return ev.id;
+      };
+      const proof = await addPaidCase(pi);
+      expect(
+        (
+          await resolve(db, f, op.id, "adopt", {
+            proof,
+            lines: [{ fund_id: A.fund, amount: 7800 }],
+          })
+        ).ok,
+      ).toBe(true);
+      const reconcile = async () =>
+        (
+          await asCaller(
+            db,
+            f,
+            "select public.run_local_giving_reconciliation(null) r",
+            [],
+          )
+        ).rows[0].r;
+      expect(await reconcile()).toMatchObject({
+        status: "succeeded",
+        findings: [],
+      });
+      await addPaidCase(paymentIntent());
+      expect(await reconcile()).toMatchObject({
+        status: "failed",
+        findings: [
+          { donationId: op.gift.donationId, reason: "paid_not_staged" },
+        ],
+      });
+    }));
   it.each([true, false])(
     "opens a fresh decision after another terminal claim at the same attempt (unknown=%s)",
     (unknown) =>
