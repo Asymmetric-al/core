@@ -14,6 +14,10 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import {
+  DEMO_ADMIN_EMAIL,
+  DEMO_ADMIN_PASSWORD,
+} from "../cms/lib/local-data.mjs";
 import { authMailPorts } from "./auth-mail-ports.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -112,6 +116,8 @@ export function authMailCmsEnv(env) {
     DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_MIGRATION_DATABASE_URI: "",
+    DEMO_ADMIN_EMAIL: env.DEMO_ADMIN_EMAIL || DEMO_ADMIN_EMAIL,
+    DEMO_PASSWORD: env.DEMO_PASSWORD || DEMO_ADMIN_PASSWORD,
     PAYLOAD_SECRET: randomBytes(32).toString("hex"),
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
     CMS_BASE_URL: admin,
