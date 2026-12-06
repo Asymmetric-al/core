@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -228,6 +229,15 @@ describe("a payment account write whose outcome is unknown is never offered agai
         json(
           onboarding({
             onboardingUrl: "https://connect.stripe.com@evil.example/setup/x",
+          }),
+        ),
+    ],
+    [
+      "an onboarding address on Stripe's host at another port",
+      async () =>
+        json(
+          onboarding({
+            onboardingUrl: "https://connect.stripe.com:8443/setup/x",
           }),
         ),
     ],
@@ -551,6 +561,30 @@ describe("a payment account write whose outcome is unknown is never offered agai
     expect(
       unavailable(screen.getByRole("button", { name: "Save tax ID" })),
     ).toBe(false);
+  });
+
+  it("keeps a save unconfirmed when a read that succeeds arrives after a newer one that failed, since the screen shows the newer", async () => {
+    const older = heldRead();
+    mocks.ownApiFetch
+      .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
+      .mockResolvedValueOnce(cutOff('{"result":'))
+      .mockImplementationOnce(() => older.promise)
+      .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503));
+    render(<PaymentAccountsPage />);
+    await saveTaxId("98-7654321");
+    expect(await screen.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("Accounts are unavailable.")).toBeTruthy();
+
+    await act(async () => {
+      older.answer(json(accounts([{ ...entity, tax_id: "98-7654321" }])));
+      await new Promise((settled) => setTimeout(settled, 20));
+    });
+
+    expect(screen.getByText("Accounts are unavailable.")).toBeTruthy();
+    expect(screen.getByText(UNKNOWN_CHANGE)).toBeTruthy();
   });
 });
 
