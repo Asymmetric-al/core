@@ -711,6 +711,29 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         given_cents: 5500,
       });
     }));
+  it("subtracts a later 1001-cent named refund once from the historical corrected allocations", () =>
+    inTx(db, async () => {
+      const f = await fixture([3000, 3000], true);
+      const g = (
+        await db.query(
+          "select id from public.posted_gifts where donation_id=$1",
+          [f.donation],
+        )
+      ).rows[0].id;
+      await db.query(
+        "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,amount_delta_cents,effective_at,created_at) values($1,$2,$3,'usd','correction_delta','opening-correction',1000,now()-interval '1 day',now()-interval '1 day')",
+        [f.A.tenant, g, f.A.entity],
+      );
+      await db.query(
+        "insert into public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,source_key,amount_delta_cents) select tenant_id,posted_gift_id,id,legal_entity_id,currency,'refund_reversal','named-debit',-1001 from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
+        [g],
+      );
+      const balances = await db.query(
+        "select effective_amount_cents::int cents from private.posted_gift_current_lines where posted_gift_id=$1 order by line_number",
+        [g],
+      );
+      expect(balances.rows).toEqual([{ cents: 2499 }, { cents: 3500 }]);
+    }));
   it("uses the remaining fee when correcting the gift and zeroes the fee after a full refund", () =>
     inTx(db, async () => {
       const f = await fixture([9900, 100], true, true);
