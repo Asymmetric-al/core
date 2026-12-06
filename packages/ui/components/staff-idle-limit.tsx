@@ -137,6 +137,7 @@ export function StaffIdleLimit({
   );
   const anchor = useRef(firstAnchor);
   const [now, setNow] = useState(() => serverNow(firstAnchor));
+  const [clockBase] = useState(sentNow);
   const sentAt = useRef(0);
   const inFlight = useRef<Promise<unknown> | null>(null);
   const warningOpen = useRef(false);
@@ -193,7 +194,7 @@ export function StaffIdleLimit({
   const signal = useCallback(
     (force: boolean) => {
       if (inFlight.current) return inFlight.current;
-      const at = Date.now();
+      const at = clockBase.wall + performance.now() - clockBase.elapsed;
       if (
         !force &&
         at - lastSentAt(at, sentAt.current) < STAFF_ACTIVITY_EVERY_MS
@@ -211,7 +212,7 @@ export function StaffIdleLimit({
       inFlight.current = sending;
       return sending;
     },
-    [ask],
+    [ask, clockBase],
   );
 
   useEffect(() => {

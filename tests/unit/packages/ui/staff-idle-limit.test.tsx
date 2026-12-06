@@ -607,7 +607,7 @@ describe("the time an answer took to arrive", () => {
 describe("a device clock moved back while the page is open", () => {
   const HOURS = 60 * MINUTE;
 
-  it("does not hold back a present person's next input", async () => {
+  it("holds a present person's next input back no longer than the five-minute spacing", async () => {
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -619,7 +619,7 @@ describe("a device clock moved back while the page is open", () => {
     await advance(0);
     expect(calls("POST")).toHaveLength(1);
     vi.setSystemTime(Date.now() - 3 * HOURS);
-    await advance(MINUTE);
+    await advance(5 * MINUTE);
     person("pointerdown");
     await advance(0);
     expect(calls("POST")).toHaveLength(2);
