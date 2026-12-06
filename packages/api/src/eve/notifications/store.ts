@@ -397,6 +397,8 @@ export function refusesEveRun(error: { message: string; code?: string }) {
 
 class EveOrganizationMismatch extends Error {}
 
+export class EveNotificationReportRefusal extends Error {}
+
 async function askOnceMore(
   ask: () => PromiseLike<RpcAnswer>,
   mayRepeat: () => boolean = () => true,
@@ -423,14 +425,17 @@ type ClaimReading =
 function readClaim(
   data: unknown,
   notificationId: string,
-  askedAtMs: number,
+  timing: { askedAtMs: number; answeredAtMs: number },
   anchorTenantId?: string,
 ): ClaimReading {
   const answer = claimAnswerSchema.parse(data);
-  if ("outcome" in answer) return { kind: "gone" };
   const mismatch = new EveOrganizationMismatch(
     "Notification claim answered for another organization.",
   );
+  if ("outcome" in answer) {
+    if (answer.notification_id !== notificationId) throw mismatch;
+    return { kind: "gone" };
+  }
   if (
     answer.notification_id !== notificationId ||
     (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId)
@@ -443,7 +448,8 @@ function readClaim(
   if (answer.delivery_seconds_left !== undefined) {
     record.deliveryWindow = {
       secondsLeft: answer.delivery_seconds_left,
-      measuredFromMs: askedAtMs,
+      measuredFromMs: timing.askedAtMs,
+      answeredAtMs: timing.answeredAtMs,
     };
   }
   return { kind: "claimed", record };
@@ -453,13 +459,17 @@ export async function claimEveNotificationRecord(input: {
   notificationId: string;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveNotificationRecord | null> {
-  const askedAt = performance.now();
+  const askedAtMs = performance.now();
   const { data, error } = await askClaim(
     input.supabaseAdmin,
     input.notificationId,
   );
+  const answeredAtMs = performance.now();
   if (error) throw new Error(error.message);
-  const reading = readClaim(data, input.notificationId, askedAt);
+  const reading = readClaim(data, input.notificationId, {
+    askedAtMs,
+    answeredAtMs,
+  });
   return reading.kind === "claimed" ? reading.record : null;
 }
 
@@ -486,11 +496,12 @@ export async function claimDueEveNotificationRecords(input: {
   if (error) throw new Error(error.message);
   const run: EveNotificationClaimRun = { failed: [], records: [], skipped: 0 };
   for (const anchor of anchorListSchema.parse(data ?? [])) {
-    let askedAt = performance.now();
+    let askedAtMs = performance.now();
     const answer = await askOnceMore(() => {
-      askedAt = performance.now();
+      askedAtMs = performance.now();
       return askClaim(input.supabaseAdmin, anchor.id);
     });
+    const answeredAtMs = performance.now();
     if (answer.error) {
       if (refusesEveRun(answer.error)) {
         run.refusal = answer.error.message;
@@ -506,7 +517,7 @@ export async function claimDueEveNotificationRecords(input: {
       const reading = readClaim(
         answer.data,
         anchor.id,
-        askedAt,
+        { askedAtMs, answeredAtMs },
         anchor.tenant_id,
       );
       if (reading.kind === "claimed") run.records.push(reading.record);
@@ -540,19 +551,22 @@ async function requireStoredOrganization(
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (data && data.tenant_id !== record.tenantId)
-    throw new Error(
+    throw new EveNotificationReportRefusal(
       "Notification report names another organization than its record.",
     );
 }
 
 function requireReportEcho(data: unknown, record: EveNotificationRecord) {
   const answer = reportAnswerSchema.parse(data);
-  if ("outcome" in answer) throw new Error("stale_eve_notification_lease");
+  if ("outcome" in answer)
+    throw new EveNotificationReportRefusal("stale_eve_notification_lease");
   if (
     answer.tenant_id !== record.tenantId ||
     answer.notification_id !== record.id
   )
-    throw new Error("Notification report answered for another organization.");
+    throw new EveNotificationReportRefusal(
+      "Notification report answered for another organization.",
+    );
 }
 
 export async function expireEveNotificationRecords(input: {
@@ -577,12 +591,14 @@ export async function expireEveNotificationRecords(input: {
   const anchors = listed.slice(0, page);
   let attempted = 0;
   let busy = 0;
+  let refusal: string | undefined;
   const run = { expired: 0, failed: 0, skipped: 0 };
   const failures: EveNotificationClaimFailure[] = [];
   const fail = (notificationId: string, reason: string) => {
     run.failed += 1;
     failures.push({ notificationId, reason });
   };
+  const mismatch = "Notification expiry answered for another organization.";
   for (const anchor of anchors) {
     if (now() - startedAt >= budgetMs) break;
     const answer = await askOnceMore(
@@ -594,7 +610,10 @@ export async function expireEveNotificationRecords(input: {
     );
     attempted += 1;
     if (answer.error) {
-      if (refusesEveRun(answer.error)) throw new Error(answer.error.message);
+      if (refusesEveRun(answer.error)) {
+        refusal = answer.error.message;
+        break;
+      }
       fail(anchor.id, answer.error.message);
       continue;
     }
@@ -603,15 +622,19 @@ export async function expireEveNotificationRecords(input: {
       fail(anchor.id, "Notification expiry answer was not readable.");
       continue;
     }
+    if (
+      outcome.data.notification_id !== anchor.id ||
+      ("tenant_id" in outcome.data &&
+        outcome.data.tenant_id !== anchor.tenant_id)
+    ) {
+      fail(anchor.id, mismatch);
+      refusal = mismatch;
+      break;
+    }
     if ("outcome" in outcome.data) {
       run.skipped += 1;
       continue;
     }
-    if (
-      outcome.data.tenant_id !== anchor.tenant_id ||
-      outcome.data.notification_id !== anchor.id
-    )
-      throw new Error("Notification expiry answered for another organization.");
     if (outcome.data.busy) {
       busy += 1;
       run.skipped += 1;
@@ -627,7 +650,9 @@ export async function expireEveNotificationRecords(input: {
       listed.length > page ||
       attempted < anchors.length ||
       run.failed > 0 ||
-      busy > 0,
+      busy > 0 ||
+      refusal !== undefined,
+    ...(refusal === undefined ? {} : { refusal }),
   };
 }
 
@@ -638,6 +663,7 @@ export type EveNotificationExpiryRun = {
   listed: number;
   remaining: boolean;
   skipped: number;
+  refusal?: string;
 };
 
 export async function completeEveNotificationAttempt(input: {

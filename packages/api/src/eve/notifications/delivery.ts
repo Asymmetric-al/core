@@ -22,6 +22,7 @@ import {
   renderEveEmailNotification,
 } from "./envelope";
 import {
+  EveNotificationReportRefusal,
   completeEveNotificationAttempt,
   deferEveNotificationAttempt,
   enqueueEveNotificationRecord,
@@ -64,12 +65,37 @@ function boundedDelaySeconds(seconds: number) {
   );
 }
 
-function deliveryMsLeft(
-  window: NonNullable<EveNotificationRecord["deliveryWindow"]>,
-) {
+type DeliveryWindow = NonNullable<EveNotificationRecord["deliveryWindow"]>;
+
+function deliveryMsLeft(window: DeliveryWindow) {
   return (
     window.secondsLeft * 1_000 - (performance.now() - window.measuredFromMs)
   );
+}
+
+function msUntilSurelyClosed(window: DeliveryWindow) {
+  return window.secondsLeft * 1_000 - (performance.now() - window.answeredAtMs);
+}
+
+export class EveNotificationDeliveredUnrecorded extends Error {
+  constructor() {
+    super(
+      "The provider accepted the notification; its delivery is unrecorded.",
+    );
+  }
+}
+
+async function recordDelivered(complete: () => Promise<void>) {
+  try {
+    await complete();
+  } catch (first) {
+    if (first instanceof EveNotificationReportRefusal) throw first;
+    await complete().catch((second: unknown) => {
+      throw second instanceof EveNotificationReportRefusal
+        ? second
+        : new EveNotificationDeliveredUnrecorded();
+    });
+  }
 }
 
 export function resolveEveNotificationAttemptState(input: {
@@ -587,6 +613,26 @@ export async function deliverEveNotificationRecord(input: {
       supabaseAdmin: input.supabaseAdmin,
     });
   };
+  const deferUntilSurelyClosed = async () => {
+    await deferEveNotificationAttempt({
+      delaySeconds: boundedDelaySeconds(msUntilSurelyClosed(window) / 1_000),
+      providerResponseClass: "deadline_unconfirmed",
+      record: input.record,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+    await auditNotification({
+      action: "notification.delivery_deferred",
+      evidence: {
+        attempt: input.record.attemptCount + 1,
+        channel: input.record.channel,
+        providerResponseClass: "deadline_unconfirmed",
+      },
+      identity: input.identity,
+      recordId: input.record.id,
+      result: "skipped",
+      supabaseAdmin: input.supabaseAdmin,
+    });
+  };
   const gateNowMs = performance.timeOrigin + performance.now();
   const gate = evaluateEveNotificationGate({
     config: input.config,
@@ -596,6 +642,14 @@ export async function deliverEveNotificationRecord(input: {
     severity: input.record.envelope.severity,
     sourcePolicyVersion: input.record.envelope.policyVersion,
   });
+  if (
+    !gate.allowed &&
+    gate.reason === "notification_expired" &&
+    msUntilSurelyClosed(window) > 0
+  ) {
+    await deferUntilSurelyClosed();
+    return;
+  }
   if (!gate.allowed) {
     await endSuppressed(gate.reason);
     return;
@@ -661,6 +715,10 @@ export async function deliverEveNotificationRecord(input: {
     result: "started",
     supabaseAdmin: input.supabaseAdmin,
   });
+  if (deliveryMsLeft(window) <= 0 && msUntilSurelyClosed(window) > 0) {
+    await deferUntilSurelyClosed();
+    return;
+  }
   if (deliveryMsLeft(window) <= 0) {
     await endSuppressed("notification_expired");
     return;
@@ -742,15 +800,17 @@ export async function deliverEveNotificationRecord(input: {
     outcome,
     retryBaseSeconds: input.config.retryBaseSeconds,
   });
-  await completeEveNotificationAttempt({
-    errorCode: outcome.errorCode,
-    providerMessageId: outcome.messageId,
-    providerResponseClass: outcome.responseClass,
-    record: input.record,
-    retryDelaySeconds: attempt.retryDelaySeconds,
-    status: attempt.status,
-    supabaseAdmin: input.supabaseAdmin,
-  });
+  const complete = () =>
+    completeEveNotificationAttempt({
+      errorCode: outcome.errorCode,
+      providerMessageId: outcome.messageId,
+      providerResponseClass: outcome.responseClass,
+      record: input.record,
+      retryDelaySeconds: attempt.retryDelaySeconds,
+      status: attempt.status,
+      supabaseAdmin: input.supabaseAdmin,
+    });
+  await (outcome.success ? recordDelivered(complete) : complete());
   await auditNotification({
     action: outcome.success
       ? "notification.delivery_succeeded"
