@@ -87,7 +87,7 @@ async function currentReceiptAttachment(
   if (
     row?.status !== "ready" ||
     !row.sha256 ||
-    !row.storage_key ||
+    row.storage_key !== `${gift.tenantId}/${row.id}.pdf` ||
     row.byte_size <= 0 ||
     row.byte_size > RECEIPT_FILE_MAX_BYTES
   )
@@ -135,6 +135,9 @@ export async function receiptMailPayload(
     gift.id,
     submission.followUp ? undefined : submission.submissionKey,
   );
+  if (submission.takeUp && !existing) {
+    throw new Error("The swept delivery could not be found for this receipt.");
+  }
   if (existing) {
     const active =
       existing.status === "pending" || existing.status === "submitting";
@@ -145,7 +148,7 @@ export async function receiptMailPayload(
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
     );
-    if (!nextAttempt && !(active && fileRequired)) {
+    if ((submission.takeUp || !nextAttempt) && !(active && fileRequired)) {
       return { existingKey: existing.idempotency_key };
     }
   }
