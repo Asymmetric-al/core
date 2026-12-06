@@ -53,7 +53,6 @@ type Claimed = {
   lines: Array<Record<string, unknown>>;
 };
 
-/** The operator statement the migration's header gives for a thrice-failed file. */
 function operatorReset(fileId: string) {
   const text = readFileSync(MIGRATION, "utf8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
@@ -203,7 +202,6 @@ describe.skipIf(!ADMIN_URL)(
       ).rows as Row[];
     }
 
-    /** Puts this test's open rows ahead of any committed by other runs. */
     async function first(tenant: string) {
       await role(db, null);
       await db.query(
