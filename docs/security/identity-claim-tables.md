@@ -203,12 +203,15 @@ and W5-R5) changes `account_claim_requests`:
 ## Since WP5's claim, pull request A (AL-2678)
 
 `20261226010000_wp5_claim_a_proof.sql` adds `donor_email_revision_at_issue`,
-the claimed donor's address revision (`public.donors.email_revision`) at the
-token step. The token step writes it beside `donor_email_at_issue`, and the
-redemption compares both, so a donor whose address changed since, even back
-to the same address, is refused. The command role may also update that
-column. Only an address a gift or staff proved (`public.donors.email_source`)
-is claimable. A login's new request in an organization closes its open claims
-there (status `expired`, `resolved_at` set), so a login holds at most one
-open claim in an organization; a start that meets another of the login's
-starts under way records `claim_already_open` and opens nothing.
+the claimed donor's address revision at the token step, read from the private
+table `private.donor_email_provenance`, which no API role can read or write.
+The token step writes it beside `donor_email_at_issue`, and the redemption
+compares both, so a donor whose address changed since, even back to the same
+address, is refused. The command role may also update that column. Only an
+address a gift or staff proved is claimable, and the token step and the
+redemption both refuse a record another login gave to or is giving to under
+that address. A login's new request in an organization closes its open
+claims there (status `expired`, `resolved_at` set) after locking them without
+waiting, so a login holds at most one open claim in an organization; a start
+that meets another of the login's starts under way, or an open claim the
+token step holds, records `claim_already_open` and opens nothing.
