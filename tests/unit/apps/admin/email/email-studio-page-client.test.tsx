@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { getAdminSurfaceQueryKey } from "@asym/database/query-keys";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -26,6 +27,8 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EmailStudio from "../../../../../apps/admin/app/(app)/email/page-client";
+import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const editorHandle = vi.hoisted(() => {
   const handle = {
@@ -383,6 +386,7 @@ describe("EmailStudio page", () => {
   afterEach(() => {
     cleanup();
     getQueryClient().clear();
+    forgetUnconfirmedWrites();
     vi.unstubAllGlobals();
     setPlatform("other");
   });
@@ -1993,6 +1997,71 @@ describe("EmailStudio page", () => {
       expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(0);
       expect(
         unavailable(screen.getByRole("button", { name: /save template/i })),
+      ).toBe(false);
+    });
+
+    it("after an unknown save whose read fails too, says in the Save dialog and on the page that it is still not confirmed, and Read again releases Save once the templates are read", async () => {
+      getQueryClient().setQueryDefaults(
+        getAdminSurfaceQueryKey("emailTemplates"),
+        { retry: false },
+      );
+      let readable = false;
+      const fetchMock = stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "Internal error" }),
+          });
+        }
+        if (method === "GET" && url === "/api/email/templates") {
+          return Promise.resolve(
+            readable
+              ? jsonOk(mixedTemplatesResponse())
+              : {
+                  ok: false,
+                  status: 503,
+                  json: async () => ({ error: "Unavailable" }),
+                },
+          );
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(
+        within(dialog).getByText("Template may have been saved"),
+      ).toBeTruthy();
+      expect(within(dialog).getByText(UNKNOWN_SAVE)).toBeTruthy();
+      expect(
+        unavailable(
+          within(dialog).getByRole("button", { name: /save template/i }),
+        ),
+      ).toBe(true);
+
+      await dismissDialog();
+      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(screen.getByText("Template may have been saved")).toBeTruthy();
+
+      readable = true;
+      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+      await waitFor(() =>
+        expect(screen.queryByText("Template may have been saved")).toBeNull(),
+      );
+      expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(2);
+      fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+      expect(
+        unavailable(
+          await screen.findByRole("button", { name: /save template/i }),
+        ),
       ).toBe(false);
     });
 

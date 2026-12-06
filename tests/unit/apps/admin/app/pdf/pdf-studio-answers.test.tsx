@@ -1,6 +1,14 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { toast } from "sonner";
 import {
   afterEach,
@@ -12,6 +20,7 @@ import {
   vi,
 } from "vitest";
 
+import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 vi.hoisted(() => {
@@ -182,6 +191,59 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     await waitFor(() => expect(second.result.current.isWriteHeld).toBe(false));
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    [
+      "save",
+      "Template may have been saved",
+      UNKNOWN_SAVE,
+      async (controller: ReturnType<typeof mountController>) => {
+        await act(() => controller.result.current.handleConfirmSave());
+      },
+    ],
+    [
+      "archive",
+      "Template may have been archived",
+      UNKNOWN_ARCHIVE,
+      async (controller: ReturnType<typeof mountController>) => {
+        act(() =>
+          controller.result.current.setMetadata((previous) => ({
+            ...previous,
+            id: "6f7a1c2e-0000-4000-8000-000000000001",
+          })),
+        );
+        await act(() => controller.result.current.handleDelete());
+      },
+    ],
+  ])(
+    "says on the page that an unknown %s is still not confirmed while the templates cannot be read, and Read again releases it",
+    async (_thing, title, message, write) => {
+      const fetchMock = answering(
+        Response.json({ error: "Internal server error" }, { status: 500 }),
+        readFailed(),
+      );
+      const controller = mountController();
+      await write(controller);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      controller.unmount();
+
+      fetchMock.mockResolvedValueOnce(readFailed());
+      render(<studio.default />);
+
+      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.getByText(message)).toBeTruthy();
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ success: true, templates: [templateRow()] }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      expect(screen.queryByText(READ_FAILED_TOO)).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+    },
+  );
 
   it("keeps a refused save a failure in the route's words, with Save still available", async () => {
     const fetchMock = answering(
