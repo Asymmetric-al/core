@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -88,6 +88,47 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     );
     const down = section(DECLINE, "Down");
     for (const line of ["BEGIN;", "SET LOCAL lock_timeout = '5s';", "COMMIT;"])
+      expect(down).toContain(line);
+  });
+});
+
+describe("AL-2681 PR 2901 review, outcome 2: the comparison window's migration carries what a release needs when it stops", () => {
+  const windowMigration = () => {
+    const names = readdirSync(M).filter((name) =>
+      name.endsWith("_wp8c1_comparison_window.sql"),
+    );
+    expect(names).toHaveLength(1);
+    return readFileSync(`${M}${names[0]}`, "utf8");
+  };
+
+  it("takes ACCESS EXCLUSIVE on payment_provider_accounts before any other statement, once, and says so", () => {
+    const sql = windowMigration();
+    expect(section(sql, "Locks")).toMatch(
+      /ACCESS EXCLUSIVE on public\.payment_provider_accounts/,
+    );
+    expect(statements(sql)[0]).toBe(
+      "LOCK TABLE public.payment_provider_accounts IN ACCESS EXCLUSIVE MODE;",
+    );
+    expect(sql.match(/^LOCK TABLE/gm)).toHaveLength(1);
+  });
+
+  it("says what a build from before it does, gives a read-only committed check that never errors, and a Down in its own transaction that replaces the guard's functions as their owner", () => {
+    const sql = windowMigration();
+    expect(header(sql)).toMatch(/A build from before this file/);
+    const recovery = section(sql, "Recovery");
+    expect(recovery).toContain(
+      "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid = 'public.payment_provider_accounts'::regclass AND attname = 'payments_window_from' AND NOT attisdropped)",
+    );
+    expect(recovery).toContain("If the migration committed but its");
+    const down = section(sql, "Down");
+    for (const line of [
+      "BEGIN;",
+      "SET LOCAL lock_timeout = '5s';",
+      "LOCK TABLE public.payment_provider_accounts IN ACCESS EXCLUSIVE MODE;",
+      "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;",
+      "RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
+      "COMMIT;",
+    ])
       expect(down).toContain(line);
   });
 });

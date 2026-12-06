@@ -358,11 +358,7 @@ export function SessionDocument({
     readRetired,
     readNotRetired,
   );
-  return isRetired || (typeof window !== "undefined" && retired) ? (
-    <ScopeReloadNotice cause="refused" />
-  ) : (
-    children
-  );
+  return isRetired ? <ScopeReloadNotice cause="refused" /> : children;
 }
 
 export function BrowserSessionDocument({ children }: { children: ReactNode }) {

@@ -1,6 +1,7 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type ResendValidationSnapshot } from "@asym/email/types";
 
+import { decryptResendApiKey } from "./crypto";
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { StoredTenantEmailKeys } from "./key-rotation";
@@ -21,6 +22,9 @@ export interface TenantEmailSettingsRow {
   tenant_id: string;
   is_connected: boolean;
   connection_verified_at: string | null;
+  last_error: string | null;
+  inbound_domain_proven: string | null;
+  inbound_domain_proven_at: string | null;
   default_from_email: string | null;
   default_from_name: string | null;
   reply_to_email: string | null;
@@ -104,6 +108,9 @@ export async function readTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "last_error",
+        "inbound_domain_proven",
+        "inbound_domain_proven_at",
         "default_from_email",
         "default_from_name",
         "reply_to_email",
@@ -166,7 +173,9 @@ export async function upsertTenantEmailSettings(
         tenant_id: input.tenantId,
         is_connected: true,
         connection_verified_at: new Date().toISOString(),
-        last_error: null,
+        last_error: input.inboundDomainProven
+          ? "inbound_recovery_pending"
+          : null,
         default_from_email: input.defaultFromEmail,
         default_from_name: input.defaultFromName,
         reply_to_email: input.replyToEmail ?? null,
@@ -194,6 +203,9 @@ export async function upsertTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "last_error",
+        "inbound_domain_proven",
+        "inbound_domain_proven_at",
         "default_from_email",
         "default_from_name",
         "reply_to_email",
@@ -218,7 +230,34 @@ export async function upsertTenantEmailSettings(
     throw new ApiHttpError(500, error.message);
   }
 
-  return data as unknown as TenantEmailSettingsRow;
+  const saved = data as unknown as TenantEmailSettingsRow;
+  if (!saved.inbound_domain_proven || !saved.connection_verified_at)
+    return saved;
+  let recoveryError: string | null = null;
+  try {
+    const { recoverInboundReplies } = await import("./inbound-recovery");
+    await recoverInboundReplies(
+      supabaseAdmin,
+      saved.tenant_id,
+      saved.connection_verified_at,
+      decryptResendApiKey(input.encryptedApiKey),
+    );
+  } catch {
+    recoveryError = "inbound_recovery_incomplete";
+  }
+  try {
+    const result = await supabaseAdmin
+      .from(TENANT_EMAIL_SETTINGS_TABLE)
+      .update({ last_error: recoveryError })
+      .eq("tenant_id", saved.tenant_id)
+      .eq("connection_verified_at", saved.connection_verified_at)
+      .eq("last_error", "inbound_recovery_pending");
+    if (result.error)
+      return { ...saved, last_error: recoveryError ?? saved.last_error };
+  } catch {
+    return { ...saved, last_error: recoveryError ?? saved.last_error };
+  }
+  return { ...saved, last_error: recoveryError };
 }
 
 export async function disconnectTenantEmailSettings(
@@ -249,6 +288,9 @@ export async function disconnectTenantEmailSettings(
         "tenant_id",
         "is_connected",
         "connection_verified_at",
+        "last_error",
+        "inbound_domain_proven",
+        "inbound_domain_proven_at",
         "default_from_email",
         "default_from_name",
         "reply_to_email",
@@ -276,6 +318,11 @@ export async function disconnectTenantEmailSettings(
   return (data as TenantEmailSettingsRow | null) ?? null;
 }
 
+type StoredKeyRow = Pick<
+  TenantEmailSettingsRow,
+  "tenant_id" | "resend_api_key_encrypted"
+>;
+
 export const storedTenantEmailKeys: StoredTenantEmailKeys = {
   async list(afterTenantId, limit) {
     const holdingKey = getAdminSupabaseClient()
@@ -291,15 +338,18 @@ export const storedTenantEmailKeys: StoredTenantEmailKeys = {
       .limit(limit);
     if (error)
       throw new ApiHttpError(500, error.message, undefined, error.code);
-    return (
-      (data ?? []) as Array<{
-        tenant_id: string;
-        resend_api_key_encrypted: string;
-      }>
-    ).map((row) => ({
-      tenantId: row.tenant_id,
-      encryptedApiKey: row.resend_api_key_encrypted,
-    }));
+    const rows: StoredKeyRow[] = data ?? [];
+    return rows.map((row) => {
+      if (row.resend_api_key_encrypted === null)
+        throw new ApiHttpError(
+          500,
+          "A tenant email settings row read for its stored key holds none.",
+        );
+      return {
+        tenantId: row.tenant_id,
+        encryptedApiKey: row.resend_api_key_encrypted,
+      };
+    });
   },
 
   async replace(tenantId, expected, next) {

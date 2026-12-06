@@ -53,10 +53,9 @@ function createPublicAdmissionClient(): PublicAdmissionClient | null {
   return client;
 }
 
-async function askWithin(
-  client: PublicAdmissionClient,
-  args: AdmissionFunction["Args"],
-): Promise<Answer | null> {
+export async function withinPublicReadDeadline<T>(
+  read: (signal: AbortSignal) => PromiseLike<T>,
+): Promise<T | null> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<null>((resolve) => {
@@ -66,10 +65,7 @@ async function askWithin(
     }, VERIFIED_NAME_TIMEOUT_MS);
   });
   try {
-    const call = Promise.resolve(
-      client.rpc("admit_public_request", args).abortSignal(controller.signal),
-    );
-    return await Promise.race([call, timedOut]);
+    return await Promise.race([read(controller.signal), timedOut]);
   } finally {
     clearTimeout(timer);
   }
@@ -109,7 +105,11 @@ export async function admitPublicRequest(
   try {
     const admissionClient = client ?? createPublicAdmissionClient();
     if (!admissionClient) return UNAVAILABLE;
-    answer = await askWithin(admissionClient, { p_host: host, p_path: path });
+    answer = await withinPublicReadDeadline((signal) =>
+      admissionClient
+        .rpc("admit_public_request", { p_host: host, p_path: path })
+        .abortSignal(signal),
+    );
   } catch {
     return UNAVAILABLE;
   }

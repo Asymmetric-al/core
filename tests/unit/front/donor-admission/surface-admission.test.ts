@@ -144,7 +144,7 @@ async function expectAccountPathsRefused(host: string) {
 
 describe("on: per-surface path admission across bare-b, site-a, second-a and ready-b", () => {
   it("bare-b, with no website surface, refuses every path", async () => {
-    for (const path of ["/", "/about-us", "/privacy", "/terms"]) {
+    for (const path of ["/privacy", "/terms", "/cookies", "/help/about"]) {
       state.lookups = [];
       state.sessionReads = 0;
       await expectRefused(
@@ -159,15 +159,8 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
     await expectAccountPathsRefused(BARE_B);
   });
 
-  it("site-a forwards website and both paths with A and refuses every account path before the lookup", async () => {
-    for (const path of [
-      "/",
-      "/about-us",
-      "/privacy",
-      "/terms",
-      "/cookies",
-      "/help/about",
-    ]) {
+  it("site-a forwards the public code routes with A and refuses every account path before the lookup", async () => {
+    for (const path of ["/privacy", "/terms", "/cookies", "/help/about"]) {
       const res = await donorModule.proxy(
         donorRequest(SITE_A, path, { headers: { [NAME]: TB } }),
       );
@@ -177,8 +170,8 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
     await expectAccountPathsRefused(SITE_A);
   });
 
-  it("second-a forwards website paths with A and refuses every account path before the lookup", async () => {
-    const home = await donorModule.proxy(donorRequest(SECOND_A, "/"));
+  it("second-a forwards a public code route with A and refuses every account path before the lookup", async () => {
+    const home = await donorModule.proxy(donorRequest(SECOND_A, "/privacy"));
     expect(home.headers.get("x-middleware-next")).toBe("1");
     expect(forwarded(home, NAME)).toBe(TA);
     await expectAccountPathsRefused(SECOND_A);

@@ -1725,12 +1725,12 @@ describe("evaluateTenantRlsCatalog: command schemas never use auth (A9)", () => 
 
 describe("TENANT_RLS_CATALOG_SQL", () => {
   it("reads SQL-standard bodies and search paths that name a command schema, and checks column grants", () => {
-    // Commands, wrappers and request-tenant helpers (AL-2675, record D-18) read
-    // the deparsed SQL-standard body; since AL-2671 N6 so does the digest that
-    // pins each session reader caller's body (one more reader, none fewer).
+    // Commands, wrappers, request-tenant helpers (AL-2675, D-18), the session
+    // reader callers' digest (AL-2671 N6) and the staff session reach's two
+    // reads (N6 tie-off) read the deparsed SQL-standard body; none fewer.
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(5);
+    ).toHaveLength(7);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );
@@ -3904,6 +3904,70 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(
       evalCodes(baseSnap([], 1), listed("contribution_refund_attempts")),
     ).toContain("STALE_HAS_POLICY contribution_refund_attempts");
+  });
+
+  it("A1 lane (AL-2681 notification lane fix round, item 1): excuses the lane's five tables only before 20261218020150, by a guard function that file creates and no policy can stand in for, and fails closed once it has run", () => {
+    const lane = [
+      "eve_notification_attempts",
+      "eve_notification_channel_configs",
+      "eve_notification_records",
+      "eve_retention_holds",
+      "eve_retention_lifecycle_events",
+    ];
+    const entries = (
+      tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+        table: string;
+        closedByMigration: string;
+        closedMarkerSql: string;
+      }>
+    ).filter((e) => lane.includes(e.table));
+    expect(entries.map((e) => e.table).sort()).toEqual(lane);
+    for (const entry of entries) {
+      expect(entry).toEqual({
+        table: entry.table,
+        closedByMigration: "20261218020150_notification_lane_guard.sql",
+        closedMarkerSql:
+          "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
+      });
+      expect(TENANT_RLS_CATALOG_SQL).toContain(`('${entry.table}', `);
+    }
+
+    const snap = (retiredOpen: string[], policies: number) => ({
+      tables: lane.map((name) => table(name, { policies })),
+      definers: [],
+      commands: [],
+      wrappers: [],
+      grants: [],
+      policies: [],
+      published: [],
+      retired_rls_exceptions_open: retiredOpen,
+      posted_tables: [],
+      posted_immutability_expected: [],
+      posted_triggers: [],
+      posted_mutation_grants: [],
+    });
+    const codes = (s: Record<string, unknown>, exc = listed()) =>
+      evaluateTenantRlsCatalog(
+        s,
+        exc,
+        allow(),
+        { entries: [] },
+        [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    expect(codes(snap(lane, 0))).toEqual([]);
+    expect(codes(snap([], 0)).sort()).toEqual(
+      lane.map((name) => `NO_POLICY_UNLISTED ${name}`),
+    );
+    expect(codes(snap([], 1))).toEqual([]);
+    expect(codes(snap(lane.slice(1), 0))).toEqual([
+      `NO_POLICY_UNLISTED ${lane[0]}`,
+    ]);
   });
 
   it("T6: posted_triggers renders trigger function identity schema-qualified regardless of search_path", () => {
