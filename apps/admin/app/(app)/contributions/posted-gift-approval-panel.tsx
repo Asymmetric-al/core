@@ -363,7 +363,8 @@ export function PostedGiftApprovalPanel({
       return response.json();
     },
   });
-  if (query.data === null) return null;
+  const gift = query.data;
+  if (gift === null) return null;
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
       <h3 id={heading} className="font-medium">
@@ -380,27 +381,24 @@ export function PostedGiftApprovalPanel({
           </AlertDescription>
         </Alert>
       )}
-      {query.isSuccess && query.data && (
+      {query.isSuccess && gift && (
         <>
-          {query.data.requests.length === 0 ? (
+          {gift.requests.length === 0 ? (
             <p>No change requests.</p>
           ) : (
             <ul className="flex flex-col gap-3">
-              {query.data.requests.map((r) => (
+              {gift.requests.map((r) => (
                 <ChangeRow
                   key={r.id}
                   request={r}
-                  gift={query.data}
+                  gift={gift}
                   onSaved={() => void query.refetch()}
                 />
               ))}
             </ul>
           )}
-          {query.data.canRequest && (
-            <RequestForm
-              gift={query.data}
-              onSaved={() => void query.refetch()}
-            />
+          {gift.canRequest && (
+            <RequestForm gift={gift} onSaved={() => void query.refetch()} />
           )}
         </>
       )}

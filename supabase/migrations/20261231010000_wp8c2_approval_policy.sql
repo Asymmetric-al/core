@@ -10,7 +10,7 @@
 -- Down: roll back the app first; revoke EXECUTE on the four public wrappers and
 -- four tenant_guard entries from authenticated. Keep columns, constraints,
 -- policy, grants to owners, indexes and all stored decisions. Deploy forward
--- to restore service. No approval is an instruction to replay money on rollback.
+-- to restore service. After commit, SELECT pg_catalog.pg_notify('pgrst','reload schema');
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE public.contribution_correction_requests
@@ -261,9 +261,15 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION public.set_contribution_approval_policy(p_mode text, p_stronger text[], p_suppressed text[], p_reason text, p_confirmed boolean)
-RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
-  SELECT tenant_guard.set_contribution_approval_policy(authz.current_tenant_id(), p_mode, p_stronger, p_suppressed, p_reason, p_confirmed);
-$$;
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  v_requested_tenant uuid := authz.request_tenant_id();
+BEGIN
+  IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE='42501';
+  END IF;
+  RETURN tenant_guard.set_contribution_approval_policy(v_requested_tenant, p_mode, p_stronger, p_suppressed, p_reason, p_confirmed);
+END $$;
 ALTER FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.set_contribution_approval_policy(text, text[], text[], text, boolean),
   tenant_guard.set_contribution_approval_policy(uuid, text, text[], text[], text, boolean) FROM PUBLIC, anon, authenticated, service_role;
@@ -271,9 +277,15 @@ GRANT EXECUTE ON FUNCTION public.set_contribution_approval_policy(text, text[], 
   tenant_guard.set_contribution_approval_policy(uuid, text, text[], text[], text, boolean) TO authenticated;
 
 CREATE FUNCTION public.request_contribution_change(p_gift_id uuid, p_action text, p_proposal jsonb, p_reason text, p_confirmed boolean, p_key uuid, p_direct boolean)
-RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
-  SELECT tenant_guard.request_contribution_change(authz.current_tenant_id(), p_gift_id, p_action, p_proposal, p_reason, p_confirmed, p_key, p_direct);
-$$;
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  v_requested_tenant uuid := authz.request_tenant_id();
+BEGIN
+  IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE='42501';
+  END IF;
+  RETURN tenant_guard.request_contribution_change(v_requested_tenant, p_gift_id, p_action, p_proposal, p_reason, p_confirmed, p_key, p_direct);
+END $$;
 ALTER FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.request_contribution_change(uuid, text, jsonb, text, boolean, uuid, boolean),
   tenant_guard.request_contribution_change(uuid, uuid, text, jsonb, text, boolean, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
@@ -281,9 +293,15 @@ GRANT EXECUTE ON FUNCTION public.request_contribution_change(uuid, text, jsonb, 
   tenant_guard.request_contribution_change(uuid, uuid, text, jsonb, text, boolean, uuid, boolean) TO authenticated;
 
 CREATE FUNCTION public.decide_contribution_change_request(p_request_id uuid, p_decision text, p_reason text, p_confirmed boolean)
-RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
-  SELECT tenant_guard.decide_contribution_change_request(authz.current_tenant_id(), p_request_id, p_decision, p_reason, p_confirmed);
-$$;
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  v_requested_tenant uuid := authz.request_tenant_id();
+BEGIN
+  IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE='42501';
+  END IF;
+  RETURN tenant_guard.decide_contribution_change_request(v_requested_tenant, p_request_id, p_decision, p_reason, p_confirmed);
+END $$;
 ALTER FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.decide_contribution_change_request(uuid, text, text, boolean),
   tenant_guard.decide_contribution_change_request(uuid, uuid, text, text, boolean) FROM PUBLIC, anon, authenticated, service_role;
@@ -291,9 +309,15 @@ GRANT EXECUTE ON FUNCTION public.decide_contribution_change_request(uuid, text, 
   tenant_guard.decide_contribution_change_request(uuid, uuid, text, text, boolean) TO authenticated;
 
 CREATE FUNCTION public.read_contribution_change_approvals(p_gift_id uuid, p_by_donation boolean)
-RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
-  SELECT tenant_guard.read_contribution_change_approvals(authz.current_tenant_id(), p_gift_id, p_by_donation);
-$$;
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  v_requested_tenant uuid := authz.request_tenant_id();
+BEGIN
+  IF v_requested_tenant IS NULL OR authz.request_assignment_id() IS NULL THEN
+    RAISE EXCEPTION 'Active assignment required.' USING ERRCODE='42501';
+  END IF;
+  RETURN tenant_guard.read_contribution_change_approvals(v_requested_tenant, p_gift_id, p_by_donation);
+END $$;
 ALTER FUNCTION public.read_contribution_change_approvals(uuid, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_contribution_change_approvals(uuid, boolean),
   tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated, service_role;
@@ -301,3 +325,5 @@ GRANT EXECUTE ON FUNCTION public.read_contribution_change_approvals(uuid, boolea
   tenant_guard.read_contribution_change_approvals(uuid, uuid, boolean) TO authenticated;
 
 COMMIT;
+
+SELECT pg_catalog.pg_notify('pgrst', 'reload schema');
