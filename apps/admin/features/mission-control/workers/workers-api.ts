@@ -1,6 +1,10 @@
 "use client";
 
 import {
+  membershipInvitationListSchema,
+  type MembershipInvitationSummary,
+} from "@asym/api/admin/members/invitation-answer";
+import {
   FAILURE_TEXT,
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
@@ -53,6 +57,10 @@ export const WORKERS_QUERY_KEY = ["admin", "workers"] as const;
 
 export function workerQueryKey(assignmentId: string) {
   return [...WORKERS_QUERY_KEY, assignmentId] as const;
+}
+
+export function invitationQueryKey(assignmentId: string) {
+  return [...workerQueryKey(assignmentId), "invitation"] as const;
 }
 
 export const SECURITY_CHANGE = "security";
@@ -229,6 +237,16 @@ export function useCreateWorker() {
       void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
     },
   });
+}
+
+export async function readInvitations(): Promise<
+  MembershipInvitationSummary[]
+> {
+  const answer = await getJson(
+    "/api/admin/members/invitations",
+    membershipInvitationListSchema,
+  );
+  return answer.invitations;
 }
 
 export function useInviteWorker(assignmentId: string) {

@@ -10,7 +10,7 @@ import {
 import { ownApiFetch } from "@asym/database/own-api";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { toResendConnectPayload } from "./resend-form-schema";
@@ -174,6 +174,10 @@ export default function ResendSettingsPage() {
     },
   });
   const disconnectHeld = reread.held("disconnect");
+  const beginMountRead = useEffectEvent(() => {
+    const ticket = reread.readStarted();
+    return (isSuccess: boolean) => reread.readApplied(ticket, { isSuccess });
+  });
 
   const [previousConnection, setPreviousConnection] = useState<{
     connection: ConnectionState;
@@ -300,6 +304,7 @@ export default function ResendSettingsPage() {
   useEffect(() => {
     let active = true;
     const seq = ++readSeq.current;
+    const applied = beginMountRead();
     void readConnection().then((read) => {
       if (!active) return;
       if (read.ok) {
@@ -310,7 +315,7 @@ export default function ResendSettingsPage() {
           replyToEmail: read.data.replyToEmail ?? "",
         });
       }
-      applyRead(seq, read);
+      applied(applyRead(seq, read));
       setIsHydratingConnection(false);
     });
     return () => {

@@ -78,7 +78,7 @@ function WorkerControls({
           <RevealDialog worker={worker} />
         ) : null}
         {canInvite && !worker.hasLogin ? (
-          <InviteDialog worker={worker} read={read} />
+          <InviteDialog worker={worker} />
         ) : null}
       </div>
       <RestrictionEffects />

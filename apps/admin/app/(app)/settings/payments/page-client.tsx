@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
@@ -215,12 +216,17 @@ export default function PaymentAccountsPage() {
   );
   const isHeld = (act: HeldAct, entityId: string) =>
     reread.held(heldKey(act, entityId));
+  const beginMountRead = useEffectEvent(() => {
+    const ticket = reread.readStarted();
+    return (isSuccess: boolean) => reread.readApplied(ticket, { isSuccess });
+  });
 
   useEffect(() => {
     let active = true;
     const seq = ++readSeq.current;
+    const applied = beginMountRead();
     void fetchPaymentAccounts().then((result) => {
-      if (active) applyAccountsResult(seq, result);
+      if (active) applied(applyAccountsResult(seq, result));
     });
     return () => {
       active = false;

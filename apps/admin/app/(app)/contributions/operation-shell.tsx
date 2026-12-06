@@ -2226,7 +2226,11 @@ function useContributionOperationSession({
       const failure = classifyOperationRequestError(error);
       setPhase(failure);
       if (isUnknownOutcome(error)) {
-        detailReread.afterWriteError(error, operation.actionType);
+        detailReread.afterWriteError(
+          error,
+          operation.actionType,
+          (read) => read?.id === donationId,
+        );
         void invalidateContributionOperationQueries(queryClient);
         return;
       }

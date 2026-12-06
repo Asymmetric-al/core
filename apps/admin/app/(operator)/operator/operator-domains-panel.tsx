@@ -17,7 +17,7 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import {
   ACTION_REFUSED,
@@ -83,16 +83,20 @@ export function OperatorDomainsPanel() {
   const [firstHost, setFirstHost] = useState("");
   const [startReason, setStartReason] = useState("");
   const [attachReason, setAttachReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const busy = acting || loading;
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const lastLoad = useRef(0);
+  const selectedTenantId = useRef("");
 
   async function loadTenant(
     targetTenantId: string,
     options?: { preserveFeedback?: boolean },
-  ): Promise<boolean> {
+  ): Promise<OperatorDomains | null> {
     const trimmed = targetTenantId.trim();
-    if (!trimmed) return false;
+    if (!trimmed) return null;
     if (trimmed !== loadedTenantId) {
       setLoadedTenantId(null);
       setState(null);
@@ -100,32 +104,40 @@ export function OperatorDomainsPanel() {
       setStartReason("");
       setAttachReason("");
     }
-    setBusy(true);
+    const load = ++lastLoad.current;
+    const current = () =>
+      load === lastLoad.current && selectedTenantId.current === trimmed;
+    setLoading(true);
     if (!options?.preserveFeedback) {
       setError(null);
       setMessage(null);
     }
     try {
       const read = await readOperatorDomains(trimmed);
-      setLoadedTenantId(trimmed);
-      setState(read);
-      return true;
+      if (current()) {
+        setLoadedTenantId(trimmed);
+        setState(read);
+      }
+      return read;
     } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Could not load organization domains.",
-      );
-      return false;
+      if (current()) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not load organization domains.",
+        );
+      }
+      return null;
     } finally {
-      setBusy(false);
+      if (load === lastLoad.current) setLoading(false);
     }
   }
 
   const reread = useRereadAfterUnknown(operatorDomainsKey(loadedTenantId), {
-    refetch: async () => ({
-      isSuccess: loadedTenantId ? await loadTenant(loadedTenantId) : false,
-    }),
+    refetch: async () => {
+      const read = loadedTenantId ? await loadTenant(loadedTenantId) : null;
+      return read ? { isSuccess: true, data: read } : { isSuccess: false };
+    },
   });
 
   async function act(
@@ -133,7 +145,7 @@ export function OperatorDomainsPanel() {
     send: (tenant: string) => Promise<ActOutcome>,
   ) {
     if (!loadedTenantId || tenantId.trim() !== loadedTenantId) return;
-    setBusy(true);
+    setActing(true);
     setError(null);
     setMessage(null);
     try {
@@ -146,12 +158,18 @@ export function OperatorDomainsPanel() {
       await loadTenant(loadedTenantId, { preserveFeedback: true });
     } catch (caught) {
       if (isUnconfirmedWrite(caught)) {
-        reread.afterWriteError(caught, thing);
+        reread.afterWriteError(
+          caught,
+          thing,
+          (read) =>
+            read !== undefined &&
+            read.omitted_rows.domains + read.omitted_rows.attempts === 0,
+        );
       } else {
         setError(caught instanceof Error ? caught.message : ACTION_REFUSED);
       }
     } finally {
-      setBusy(false);
+      setActing(false);
     }
   }
 
@@ -185,6 +203,7 @@ export function OperatorDomainsPanel() {
                 onChange={(event) => {
                   const nextValue = event.target.value;
                   setTenantId(nextValue);
+                  selectedTenantId.current = nextValue.trim();
                   if (
                     loadedTenantId !== null &&
                     nextValue.trim() !== loadedTenantId
