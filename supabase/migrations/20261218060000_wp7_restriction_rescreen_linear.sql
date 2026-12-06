@@ -1,10 +1,14 @@
--- Re-screen each live Site head against one snapshot of the tenant's
--- withheld names and current page subjects. Existing builds keep calling
--- the same restriction and publish functions. No table is rewritten here.
--- CREATE OR REPLACE preserves the postgres owner and existing execute ACL.
--- Rollback: restore private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)
--- from 20261204010000_wp7_3b_publish_screening.sql in one transaction.
--- A rollback preserves every withdrawal already committed.
+-- Re-screen live heads once under the existing publication lock. The three
+-- replacement functions retain their owners, security modes and execute ACLs.
+-- Existing app builds keep using the same entry points. Publication now rejects
+-- the exact index slug, including intents fulfilled by an older build. Draft
+-- documents and immutable releases are retained; live index heads are withdrawn.
+-- Deployment: the head check needs ACCESS EXCLUSIVE on site_release_heads for
+-- the cleanup, count and validation; lock_timeout bounds acquisition.
+-- Rollback in one transaction: drop site_release_heads_index_reserved, restore
+-- normalize_site_page_path from 20261213020000, and restore extract_core_links_from_body
+-- and withdraw_site_releases_for_parties from 20261204010000. Withdrawn heads
+-- stay withdrawn. Editors may rename and publish their documents again.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -202,5 +206,391 @@ BEGIN
      );
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION private.normalize_site_page_path(p_slug TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_segments TEXT[];
+  v_seg TEXT;
+  v_first TEXT;
+BEGIN
+  IF p_slug IS NULL
+     OR p_slug IN ('', 'index')
+     OR pg_catalog.octet_length(p_slug) > 200 THEN
+    RETURN NULL;
+  END IF;
+  IF p_slug = 'home' THEN
+    RETURN '/' COLLATE "C";
+  END IF;
+  IF pg_catalog.left(p_slug, 1) = '/' OR pg_catalog.right(p_slug, 1) = '/' THEN
+    RETURN NULL;
+  END IF;
+  v_segments := pg_catalog.string_to_array(p_slug, '/');
+  IF pg_catalog.cardinality(v_segments) < 1 OR pg_catalog.cardinality(v_segments) > 10 THEN
+    RETURN NULL;
+  END IF;
+  FOREACH v_seg IN ARRAY v_segments LOOP
+    IF v_seg IS NULL
+       OR pg_catalog.char_length(v_seg) < 1
+       OR pg_catalog.char_length(v_seg) > 80
+       OR (v_seg COLLATE "C") !~ '^[a-z0-9]+(-[a-z0-9]+)*$' THEN
+      RETURN NULL;
+    END IF;
+  END LOOP;
+  v_first := v_segments[1];
+  IF v_first = ANY (ARRAY[
+       '_next', 'admin', 'api', 'auth', 'care', 'checkout', 'cookies',
+       'donate', 'donor-dashboard', 'forgot-password', 'funds', 'give',
+       'help', 'home', 'invite', 'lang', 'login', 'maplibre', 'missionaries',
+       'missionary', 'no-access', 'privacy', 'projects', 'register', 'sign',
+       'terms', 'web-studio', 'workers'
+     ]) THEN
+    RETURN NULL;
+  END IF;
+  RETURN ('/' || p_slug) COLLATE "C";
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.extract_core_links_from_body(
+  p_tenant_id UUID,
+  p_body JSONB
+)
+RETURNS TABLE (
+  worker_ids UUID[],
+  fund_ids UUID[],
+  page_paths TEXT[],
+  unreadable_links TEXT[]
+)
+LANGUAGE plpgsql
+STABLE
+ROWS 1
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_workers UUID[] := '{}'::UUID[];
+  v_funds UUID[] := '{}'::UUID[];
+  v_paths TEXT[] := '{}'::TEXT[];
+  v_unreadable TEXT[] := '{}'::TEXT[];
+  v_written TEXT;
+  v_href TEXT;
+  v_cut INTEGER;
+  v_scheme TEXT;
+  v_after_scheme TEXT;
+  v_authority TEXT;
+  v_host TEXT;
+  v_rest TEXT;
+  v_no_frag TEXT;
+  v_raw_path TEXT;
+  v_raw_query TEXT;
+  v_pair TEXT;
+  v_eq_pos INTEGER;
+  v_key TEXT;
+  v_val TEXT;
+  v_tok TEXT;
+  v_segs TEXT[];
+  v_clean_segs TEXT[];
+  v_seg TEXT;
+  v_slice TEXT[];
+  v_slice_idx INTEGER;
+  v_cand_id TEXT;
+  v_reading INTEGER;
+  v_page_segs TEXT[];
+  v_page_path TEXT;
+  v_uuid_re CONSTANT TEXT := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+  v_locale_re CONSTANT TEXT := '^[a-z]{2}(-[a-z0-9]{2,8})?$';
+  v_page_seg_re CONSTANT TEXT := '^[a-z0-9]+(-[a-z0-9]+)*$';
+  v_space_edges CONSTANT TEXT := E'^[\\t\\n\\u000b\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+|[\\t\\n\\u000b\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+$';
+BEGIN
+  IF p_body IS NULL OR pg_catalog.jsonb_typeof(p_body) <> 'object' THEN
+    RETURN QUERY SELECT '{}'::UUID[], '{}'::UUID[], '{}'::TEXT[], '{}'::TEXT[];
+    RETURN;
+  END IF;
+
+  FOR v_href IN
+    WITH RECURSIVE nodes(val) AS (
+      SELECT p_body
+      UNION ALL
+      SELECT CASE
+        WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN e.value
+        WHEN pg_catalog.jsonb_typeof(n.val) = 'array' THEN a.elem
+      END
+      FROM nodes AS n
+      LEFT JOIN LATERAL pg_catalog.jsonb_each(
+        CASE WHEN pg_catalog.jsonb_typeof(n.val) = 'object' THEN n.val ELSE '{}'::JSONB END
+      ) AS e(key, value) ON pg_catalog.jsonb_typeof(n.val) = 'object'
+      LEFT JOIN LATERAL pg_catalog.jsonb_array_elements(
+        CASE WHEN pg_catalog.jsonb_typeof(n.val) = 'array' THEN n.val ELSE '[]'::JSONB END
+      ) AS a(elem) ON pg_catalog.jsonb_typeof(n.val) = 'array'
+      WHERE pg_catalog.jsonb_typeof(n.val) IN ('object', 'array')
+    )
+    SELECT DISTINCT e.value
+      FROM nodes AS n
+      CROSS JOIN LATERAL pg_catalog.jsonb_each_text(n.val) AS e(key, value)
+     WHERE pg_catalog.jsonb_typeof(n.val) = 'object'
+       AND e.key IN ('primaryCtaHref', 'buttonHref', 'href', 'url')
+       AND e.value IS NOT NULL
+  LOOP
+    v_written := v_href;
+    v_href := pg_catalog.regexp_replace(v_href, E'[\\t\\n\\r]+', '', 'g');
+    v_href := pg_catalog.regexp_replace(v_href, E'^[\\u0001-\\u0020]+|[\\u0001-\\u0020]+$', '', 'g');
+    IF v_href = '' OR pg_catalog.left(v_href, 1) = '#' THEN
+      CONTINUE;
+    END IF;
+
+    v_cut := pg_catalog.char_length(pg_catalog.substring(v_href, '^[^?#]*'));
+    v_href := pg_catalog.replace(pg_catalog.left(v_href, v_cut), E'\\', '/')
+      || pg_catalog.substr(v_href, v_cut + 1);
+
+    v_scheme := pg_catalog.lower(pg_catalog.substring(v_href COLLATE "C", '^([A-Za-z][A-Za-z0-9+.-]*):'));
+    v_host := NULL;
+    v_authority := NULL;
+    IF v_scheme IS NOT NULL THEN
+      v_after_scheme := pg_catalog.substr(v_href, pg_catalog.char_length(v_scheme) + 2);
+      IF v_scheme = 'https' AND pg_catalog.left(v_after_scheme, 2) <> '//' THEN
+        v_rest := v_after_scheme;
+      ELSIF v_scheme IN ('http', 'https') THEN
+        v_authority := pg_catalog.ltrim(v_after_scheme, '/');
+      ELSE
+        CONTINUE;
+      END IF;
+    ELSIF pg_catalog.left(v_href, 2) = '//' THEN
+      v_authority := pg_catalog.ltrim(v_href, '/');
+    ELSE
+      v_rest := v_href;
+    END IF;
+
+    IF v_authority IS NOT NULL THEN
+      v_after_scheme := v_authority;
+      v_authority := pg_catalog.substring(v_after_scheme, '^[^/?#]*');
+      IF v_authority = '' THEN
+        CONTINUE;
+      END IF;
+      IF (v_authority COLLATE "C") !~ '^[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
+         OR COALESCE(pg_catalog.substring(v_authority COLLATE "C", ':([0-9]{1,5})$')::INTEGER, 0) > 65535 THEN
+        v_unreadable := v_unreadable || v_written;
+        CONTINUE;
+      END IF;
+      v_host := v_authority;
+      v_rest := pg_catalog.substr(v_after_scheme, pg_catalog.char_length(v_authority) + 1);
+      IF v_rest = '' THEN
+        v_rest := '/';
+      END IF;
+    END IF;
+
+    IF NOT private.is_core_publish_host(p_tenant_id, v_host) THEN
+      CONTINUE;
+    END IF;
+
+    v_no_frag := pg_catalog.split_part(v_rest, '#', 1);
+    v_raw_path := pg_catalog.split_part(v_no_frag, '?', 1);
+    v_raw_query := CASE
+      WHEN pg_catalog.strpos(v_no_frag, '?') > 0
+        THEN pg_catalog.substr(v_no_frag, pg_catalog.strpos(v_no_frag, '?') + 1)
+      ELSE ''
+    END;
+
+    IF v_raw_query <> '' THEN
+      FOREACH v_pair IN ARRAY pg_catalog.string_to_array(v_raw_query, '&') LOOP
+        v_eq_pos := pg_catalog.strpos(v_pair, '=');
+        IF v_eq_pos <= 1 THEN
+          CONTINUE;
+        END IF;
+        v_key := pg_catalog.lower(private.plain_link_text(
+          pg_catalog.replace(pg_catalog.left(v_pair, v_eq_pos - 1), '+', ' ')
+        ));
+        v_val := private.plain_link_text(
+          pg_catalog.replace(pg_catalog.substr(v_pair, v_eq_pos + 1), '+', ' ')
+        );
+        IF v_key = ANY (ARRAY[
+          'missionary_id', 'workerid', 'missionaryid', 'worker_id',
+          'assignmentid', 'assignment_id', 'ministry_assignment_id'
+        ]) THEN
+          FOREACH v_tok IN ARRAY pg_catalog.string_to_array(v_val, ',') LOOP
+            v_tok := pg_catalog.lower(pg_catalog.regexp_replace(v_tok, v_space_edges, '', 'g'));
+            IF (v_tok COLLATE "C") ~ v_uuid_re THEN
+              v_workers := v_workers || v_tok::UUID;
+            END IF;
+          END LOOP;
+        ELSIF v_key = ANY (ARRAY['fund_id', 'fundid']) THEN
+          FOREACH v_tok IN ARRAY pg_catalog.string_to_array(v_val, ',') LOOP
+            v_tok := pg_catalog.lower(pg_catalog.regexp_replace(v_tok, v_space_edges, '', 'g'));
+            IF (v_tok COLLATE "C") ~ v_uuid_re THEN
+              v_funds := v_funds || v_tok::UUID;
+            END IF;
+          END LOOP;
+        END IF;
+      END LOOP;
+    END IF;
+
+    v_clean_segs := '{}'::TEXT[];
+    IF pg_catalog.left(v_raw_path, 1) = '/' THEN
+      v_raw_path := pg_catalog.substr(v_raw_path, 2);
+    END IF;
+    v_segs := pg_catalog.string_to_array(v_raw_path, '/');
+    IF v_segs IS NOT NULL THEN
+      FOREACH v_seg IN ARRAY v_segs LOOP
+        IF pg_catalog.lower(v_seg) IN ('.', '%2e') THEN
+          CONTINUE;
+        END IF;
+        IF pg_catalog.lower(v_seg) IN ('..', '.%2e', '%2e.', '%2e%2e') THEN
+          IF pg_catalog.cardinality(v_clean_segs) > 0 THEN
+            v_clean_segs := v_clean_segs[1:pg_catalog.cardinality(v_clean_segs) - 1];
+          END IF;
+          CONTINUE;
+        END IF;
+        v_clean_segs := v_clean_segs || v_seg;
+      END LOOP;
+    END IF;
+    v_segs := v_clean_segs;
+    v_clean_segs := '{}'::TEXT[];
+    FOREACH v_seg IN ARRAY v_segs LOOP
+      v_seg := pg_catalog.lower(pg_catalog.regexp_replace(private.plain_link_text(v_seg), v_space_edges, '', 'g'));
+      IF v_seg <> '' THEN
+        v_clean_segs := v_clean_segs || v_seg;
+      END IF;
+    END LOOP;
+
+    FOR v_slice_idx IN 1..3 LOOP
+      IF v_slice_idx = 1 THEN
+        v_slice := v_clean_segs;
+      ELSIF v_slice_idx = 2 THEN
+        IF pg_catalog.cardinality(v_clean_segs) >= 2
+           AND ((v_clean_segs[1] COLLATE "C") ~ v_locale_re
+                OR v_clean_segs[1] IN ('admin', 'missionary')) THEN
+          v_slice := v_clean_segs[2:pg_catalog.cardinality(v_clean_segs)];
+        ELSE
+          CONTINUE;
+        END IF;
+      ELSE
+        IF pg_catalog.cardinality(v_clean_segs) >= 3
+           AND (
+             ((v_clean_segs[1] COLLATE "C") ~ v_locale_re AND v_clean_segs[2] IN ('admin', 'missionary'))
+             OR (v_clean_segs[1] IN ('admin', 'missionary') AND (v_clean_segs[2] COLLATE "C") ~ v_locale_re)
+           ) THEN
+          v_slice := v_clean_segs[3:pg_catalog.cardinality(v_clean_segs)];
+        ELSE
+          CONTINUE;
+        END IF;
+      END IF;
+
+      IF pg_catalog.cardinality(v_slice) >= 2 THEN
+        IF v_slice[1] IN ('workers', 'missionaries') THEN
+          v_cand_id := v_slice[2];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] IN ('funds', 'projects') THEN
+          v_cand_id := v_slice[2];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_funds := v_funds || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'care' AND v_slice[2] = 'directory' AND pg_catalog.cardinality(v_slice) >= 3 THEN
+          v_cand_id := v_slice[3];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'api' AND v_slice[2] = 'missionaries' AND pg_catalog.cardinality(v_slice) >= 3 THEN
+          v_cand_id := v_slice[3];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'api' AND v_slice[2] = 'admin' AND pg_catalog.cardinality(v_slice) >= 4
+              AND v_slice[3] = 'workers' THEN
+          v_cand_id := v_slice[4];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        ELSIF v_slice[1] = 'api' AND v_slice[2] = 'admin' AND pg_catalog.cardinality(v_slice) >= 5
+              AND v_slice[3] = 'member-care' AND v_slice[4] = 'directory' THEN
+          v_cand_id := v_slice[5];
+          IF (v_cand_id COLLATE "C") ~ v_uuid_re THEN
+            v_workers := v_workers || v_cand_id::UUID;
+          END IF;
+        END IF;
+      END IF;
+    END LOOP;
+
+    FOR v_reading IN 1..2 LOOP
+      IF v_reading = 1 THEN
+        v_page_segs := v_clean_segs;
+      ELSIF pg_catalog.cardinality(v_clean_segs) >= 1
+            AND (v_clean_segs[1] COLLATE "C") ~ v_locale_re THEN
+        v_page_segs := v_clean_segs[2:pg_catalog.cardinality(v_clean_segs)];
+      ELSE
+        CONTINUE;
+      END IF;
+      v_page_path := NULL;
+      IF (v_reading = 1 AND (v_segs = ARRAY['index'] OR v_segs = ARRAY['index', '']))
+         OR pg_catalog.cardinality(v_page_segs) = 0
+         OR (pg_catalog.cardinality(v_page_segs) = 1 AND v_page_segs[1] = 'home') THEN
+        v_page_path := '/' COLLATE "C";
+      ELSIF v_page_segs[1] NOT IN ('workers', 'missionaries', 'funds', 'projects', 'care')
+            AND NOT EXISTS (
+              SELECT 1
+                FROM pg_catalog.unnest(v_page_segs) AS ps(seg)
+               WHERE pg_catalog.char_length(ps.seg) > 80
+                  OR (ps.seg COLLATE "C") !~ v_page_seg_re
+            ) THEN
+        v_page_path := private.normalize_site_page_path(
+          pg_catalog.array_to_string(v_page_segs, '/')
+        );
+      END IF;
+      IF v_page_path IS NOT NULL THEN
+        v_paths := v_paths || v_page_path;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  RETURN QUERY
+  SELECT
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT w ORDER BY w) FROM pg_catalog.unnest(v_workers) AS uw(w) WHERE w IS NOT NULL),
+      '{}'::UUID[]
+    ),
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT f ORDER BY f) FROM pg_catalog.unnest(v_funds) AS uf(f) WHERE f IS NOT NULL),
+      '{}'::UUID[]
+    ),
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT (p COLLATE "C") ORDER BY (p COLLATE "C")) FROM pg_catalog.unnest(v_paths) AS up(p) WHERE p IS NOT NULL),
+      '{}'::TEXT[]
+    ),
+    COALESCE(
+      (SELECT pg_catalog.array_agg(DISTINCT (u COLLATE "C") ORDER BY (u COLLATE "C")) FROM pg_catalog.unnest(v_unreadable) AS uu(u) WHERE u IS NOT NULL),
+      '{}'::TEXT[]
+    );
+END;
+$$;
+
+
+LOCK TABLE public.site_release_heads IN ACCESS EXCLUSIVE MODE;
+DO $reserve_index$
+DECLARE
+  v_withdrawn BIGINT;
+  v_remaining BIGINT;
+BEGIN
+  UPDATE public.site_release_heads
+     SET status = 'withdrawn', release_id = NULL, path = NULL,
+         withdrawal_cause = 'manual', head_revision = head_revision + 1,
+         updated_at = pg_catalog.now()
+   WHERE doc_kind = 'page' AND status = 'live' AND path = '/index';
+  GET DIAGNOSTICS v_withdrawn = ROW_COUNT;
+  SELECT pg_catalog.count(*) INTO v_remaining
+    FROM public.site_release_heads
+   WHERE doc_kind = 'page' AND status = 'live' AND path = '/index';
+  RAISE NOTICE 'Reserved /index: % live page heads withdrawn, % remain', v_withdrawn, v_remaining;
+  IF v_remaining <> 0 THEN RAISE EXCEPTION 'Live /index head remains'; END IF;
+END
+$reserve_index$;
+
+ALTER TABLE public.site_release_heads ADD CONSTRAINT site_release_heads_index_reserved
+  CHECK (doc_kind <> 'page' OR status <> 'live' OR path <> '/index');
 
 COMMIT;

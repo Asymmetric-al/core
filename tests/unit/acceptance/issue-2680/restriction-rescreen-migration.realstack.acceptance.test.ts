@@ -33,7 +33,7 @@ interface Head {
 async function heads(db: pg.Client) {
   return (
     await db.query<Head>(
-      "select id, tenant_id, release_id, status, path, withdrawal_cause, head_revision from public.site_release_heads order by id",
+      "select id, tenant_id, release_id, status, path, withdrawal_cause, head_revision::int as head_revision from public.site_release_heads order by id",
     )
   ).rows;
 }
