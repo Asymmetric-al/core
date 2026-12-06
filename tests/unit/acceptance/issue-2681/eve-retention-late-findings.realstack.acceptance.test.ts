@@ -388,7 +388,8 @@ describe.skipIf(!ADMIN_URL)(
             (answer as { error: unknown; rows: Array<{ res: unknown }> }).error,
           ).toBeNull();
           expect(
-            (answer as { rows: Array<{ res: unknown }> }).rows[0]?.res,
+            (answer as { error: unknown; rows: Array<{ res: unknown }> })
+              .rows[0]?.res,
           ).toMatchObject({ tenant_id: a.tenant, finding_id: foundA.finding });
         }
       } finally {
