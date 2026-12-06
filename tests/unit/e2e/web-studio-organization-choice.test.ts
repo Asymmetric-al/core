@@ -33,6 +33,8 @@ function fakeChooserPage() {
     showCard = resolve;
   });
   let lookHeld: Promise<void> | undefined;
+  let readyStateHeld: Promise<void> | undefined;
+  const readyStateChecks: Array<() => boolean> = [];
   const locator = {
     or: () => locator,
     first: () => locator,
@@ -59,7 +61,10 @@ function fakeChooserPage() {
           }
         : locator,
     getByText: () => locator,
-    waitForFunction: async () => {},
+    waitForFunction: (predicate: () => boolean) => {
+      readyStateChecks.push(predicate);
+      return tracked(readyStateHeld ?? Promise.resolve());
+    },
   };
   const request = (url: string, navigation: boolean, frame: object) => ({
     url: () => url,
@@ -81,7 +86,12 @@ function fakeChooserPage() {
     otherFrame,
     navigate,
     commit,
+    readyStateChecks,
     pendingCalls: () => pending.size,
+    listeners: () =>
+      events
+        .eventNames()
+        .reduce((sum, name) => sum + events.listenerCount(name), 0),
     showFailureCard() {
       cardShown = true;
       showCard();
@@ -95,6 +105,13 @@ function fakeChooserPage() {
         lookHeld = undefined;
         release();
       };
+    },
+    holdReadyState() {
+      let release!: () => void;
+      readyStateHeld = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
     },
     report(text: string) {
       events.emit("console", { text: () => text });
@@ -148,6 +165,7 @@ async function flush() {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("chooseOrganization", () => {
@@ -269,6 +287,7 @@ describe("chooseOrganization", () => {
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
     expect(chooser.pendingCalls()).toBe(0);
+    expect(chooser.listeners()).toBe(0);
   });
 
   it("ends on a database failure the page it lands on reports in its console, and not on one reported before it", async () => {
@@ -316,7 +335,7 @@ describe("chooseOrganization", () => {
     expect(choice).toEqual({ settled: true, error: null });
   });
 
-  it("leaves no wait of its own on the page once it returns, so no step of the case runs beside one", async () => {
+  it("leaves no wait and no listener of its own on the page once it returns, so no step of the case runs beside one", async () => {
     const chooser = fakeChooserPage();
     const choice = track(chooseOrganization(chooser.page, TENANTS.second));
     await flush();
@@ -326,6 +345,51 @@ describe("chooseOrganization", () => {
     await flush();
     expect(choice).toEqual({ settled: true, error: null });
     expect(chooser.pendingCalls()).toBe(0);
+    expect(chooser.listeners()).toBe(0);
+  });
+
+  it("returns only once the document it lands on is complete", async () => {
+    const chooser = fakeChooserPage();
+    const releaseReadyState = chooser.holdReadyState();
+    const choice = track(chooseOrganization(chooser.page, TENANTS.second));
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.readSession();
+    await flush();
+    expect(choice.settled).toBe(false);
+    const [complete] = chooser.readyStateChecks;
+    vi.stubGlobal("document", { readyState: "interactive" });
+    expect(complete?.()).toBe(false);
+    vi.stubGlobal("document", { readyState: "complete" });
+    expect(complete?.()).toBe(true);
+
+    releaseReadyState();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
+  });
+
+  it("does not return while the case's whileChoosing steps are still running", async () => {
+    const chooser = fakeChooserPage();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const choice = track(
+      chooseOrganization(chooser.page, TENANTS.second, {
+        whileChoosing: () => held,
+      }),
+    );
+    await flush();
+    chooser.requestDocument("/web-studio");
+    chooser.load();
+    chooser.readSession();
+    await flush();
+    expect(choice.settled).toBe(false);
+
+    release();
+    await flush();
+    expect(choice).toEqual({ settled: true, error: null });
   });
 
   it("runs the steps a case takes while the choice is on its way after the click, then waits for the reload", async () => {
@@ -372,6 +436,8 @@ describe("chooseOrganization", () => {
     expect(String(choice.error)).toMatch(
       /did not load again.*no load, no session read/,
     );
+    expect(chooser.pendingCalls()).toBe(0);
+    expect(chooser.listeners()).toBe(0);
   });
 
   it("leaves no look of its own in flight when its time runs out", async () => {
