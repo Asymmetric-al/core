@@ -3757,7 +3757,7 @@
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "is_default": {
