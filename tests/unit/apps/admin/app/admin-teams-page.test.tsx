@@ -1243,10 +1243,13 @@ describe("a members write whose outcome is unknown is never offered again until 
       json: async () => ({ users: [{ ...sam("hr"), updated_at: CHANGED_AT }] }),
     });
 
-    const change = await view.findByRole("button", {
-      name: "Change role for Sam Staff",
-    });
-    await waitFor(() => expect(unavailable(change)).toBe(false));
+    await waitFor(() =>
+      expect(
+        unavailable(
+          view.getByRole("button", { name: "Change role for Sam Staff" }),
+        ),
+      ).toBe(false),
+    );
     expect(view.queryByText("Not confirmed")).toBeNull();
   });
 

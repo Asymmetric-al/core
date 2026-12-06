@@ -30,12 +30,14 @@ import { EveSectionEmpty, formatStatusLabel } from "./section-states";
 
 import {
   isIncompleteWrite,
-  isUnknownOutcome,
   readRoute,
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+
+const UNFINISHED_RUN = "Retention run did not finish";
 
 const QUERY_KEY = ["admin", "eve", "retention"] as const;
 const RETENTION_ROUTE = "/api/admin/eve/retention";
@@ -107,9 +109,10 @@ export function EveRetentionPanel() {
     async onSuccess() {
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    onError: reread.afterWriteError,
+    onError: (error) => reread.afterWriteError(error),
   });
   const actsUnavailable = mutation.isPending || reread.unavailable;
+  const settled = reread.settledError(mutation.error);
 
   return (
     <Card id="eve-retention">
@@ -132,16 +135,24 @@ export function EveRetentionPanel() {
             <AlertDescription>{query.error.message}</AlertDescription>
           </Alert>
         ) : null}
-        {mutation.isError ? (
+        <UnconfirmedWriteAlert
+          title={
+            reread.write?.incomplete
+              ? UNFINISHED_RUN
+              : "Retention action not confirmed"
+          }
+          write={reread.write}
+          readFailed={reread.readFailed}
+          onReadAgain={reread.readAgain}
+        />
+        {settled ? (
           <Alert variant="destructive">
             <AlertTitle>
-              {isUnknownOutcome(mutation.error)
-                ? "Retention action not confirmed"
-                : isIncompleteWrite(mutation.error)
-                  ? "Retention run did not finish"
-                  : "Retention action not applied"}
+              {isIncompleteWrite(settled)
+                ? UNFINISHED_RUN
+                : "Retention action not applied"}
             </AlertTitle>
-            <AlertDescription>{mutation.error.message}</AlertDescription>
+            <AlertDescription>{settled.message}</AlertDescription>
           </Alert>
         ) : null}
 

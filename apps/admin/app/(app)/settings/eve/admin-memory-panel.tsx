@@ -78,13 +78,16 @@ import type {
 } from "@asym/api/eve/admin-memory/types";
 
 import {
-  isUnknownOutcome,
   readRefusalError,
   readRoute,
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
-import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type UnconfirmedWrite,
+} from "@/features/mission-control/use-reread-after-unknown";
 
 type ResponseBody = EveAdminMemoryAnswer;
 interface EntryMutationIntent {
@@ -363,7 +366,7 @@ export function EveAdminMemoryPanel() {
         setContent("");
       }
     },
-    onError: reread.afterWriteError,
+    onError: (error) => reread.afterWriteError(error),
   });
   const busy = mutation.isPending || reread.unavailable;
   const normalizedQuery = queryText.trim().toLowerCase();
@@ -380,6 +383,12 @@ export function EveAdminMemoryPanel() {
     <section className="space-y-6" aria-labelledby="eve-memory-title">
       <MemoryProfileSection
         mutation={mutation}
+        refused={reread.settledError(mutation.error)}
+        unconfirmed={{
+          write: reread.write,
+          readFailed: reread.readFailed,
+          onReadAgain: reread.readAgain,
+        }}
         busy={busy}
         title={title}
         setTitle={setTitle}
@@ -430,6 +439,8 @@ export function EveAdminMemoryPanel() {
 
 function MemoryProfileSection({
   mutation,
+  refused,
+  unconfirmed,
   busy,
   title,
   setTitle,
@@ -439,6 +450,12 @@ function MemoryProfileSection({
   setContent,
 }: {
   mutation: UseMutationResult<ResponseBody, Error, Mutation, unknown>;
+  refused: Error | null;
+  unconfirmed: {
+    write: UnconfirmedWrite | undefined;
+    readFailed: boolean;
+    onReadAgain: () => void;
+  };
   busy: boolean;
   title: string;
   setTitle: Dispatch<SetStateAction<string>>;
@@ -482,14 +499,16 @@ function MemoryProfileSection({
             before storage. Rejected values are not copied into audit logs.
           </AlertDescription>
         </Alert>
-        {mutation.error ? (
+        <UnconfirmedWriteAlert
+          title="Memory change not confirmed"
+          write={unconfirmed.write}
+          readFailed={unconfirmed.readFailed}
+          onReadAgain={unconfirmed.onReadAgain}
+        />
+        {refused ? (
           <Alert variant="destructive">
-            <AlertTitle>
-              {isUnknownOutcome(mutation.error)
-                ? "Memory change not confirmed"
-                : "Memory was not changed"}
-            </AlertTitle>
-            <AlertDescription>{mutation.error.message}</AlertDescription>
+            <AlertTitle>Memory was not changed</AlertTitle>
+            <AlertDescription>{refused.message}</AlertDescription>
           </Alert>
         ) : null}
         <form

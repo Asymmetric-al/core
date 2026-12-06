@@ -59,11 +59,17 @@ import {
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type BindingStatus = PaymentBindingStatus;
 type LegalEntityPaymentAccount = PaymentLegalEntity;
 type PaymentAccountsResponse = PaymentAccountsAnswer;
 
+const ACCOUNTS_KEY = ["admin", "payment-accounts"] as const;
 const UNREAD_ACCOUNTS = unreadAnswer("Payment accounts");
 const UNKNOWN_ONBOARDING =
   "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
@@ -72,8 +78,18 @@ type HeldAct = "onboarding" | "taxId";
 
 const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
 
-type TaxIdInputs =
-  { reset: "all" } | { reset: "none" } | { reset: "entity"; entityId: string };
+function without<T>(record: Record<string, T>, ids: Iterable<string>) {
+  const next = { ...record };
+  for (const id of ids) delete next[id];
+  return next;
+}
+
+function toggled(set: ReadonlySet<string>, id: string, on: boolean) {
+  const next = new Set(set);
+  if (on) next.add(id);
+  else next.delete(id);
+  return next;
+}
 
 function failureText(caught: unknown, fallback: string): string {
   return caught instanceof Error ? caught.message : fallback;
@@ -138,13 +154,14 @@ export default function PaymentAccountsPage() {
   const [livemode, setLivemode] = useState(false);
   const [entities, setEntities] = useState<LegalEntityPaymentAccount[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [taxIds, setTaxIds] = useState<Record<string, string>>({});
   const [taxIdReasons, setTaxIdReasons] = useState<Record<string, string>>({});
   const [taxIdErrors, setTaxIdErrors] = useState<Record<string, string>>({});
-  const [savingTaxIdFor, setSavingTaxIdFor] = useState<string | null>(null);
-  const [heldUntilRead, setHeldUntilRead] = useState<Record<string, number>>(
-    {},
+  const [savingTaxIds, setSavingTaxIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
   const readSeq = useRef(0);
   const appliedRead = useRef(0);
@@ -157,76 +174,62 @@ export default function PaymentAccountsPage() {
   const applyAccountsResult = (
     seq: number,
     result: FetchPaymentAccountsResult,
-    inputs: TaxIdInputs,
   ) => {
-    if (seq < appliedRead.current) return;
+    if (seq < appliedRead.current) return false;
     appliedRead.current = seq;
+    setLoading(false);
     if (!result.ok) {
       setLoadError(result.error);
-      setLoading(false);
-      return;
+      return false;
     }
-    const nextEntities = result.data.legalEntities;
-    const stored = Object.fromEntries(
-      nextEntities.map((entity) => [entity.id, entity.tax_id ?? ""]),
-    );
     setConfigured(result.data.configured);
     setLivemode(result.data.livemode);
-    setEntities(nextEntities);
-    if (inputs.reset === "all") {
-      setTaxIds(stored);
-      setTaxIdErrors({});
-    } else if (inputs.reset === "entity") {
-      setTaxIds((prev) => ({
-        ...prev,
-        [inputs.entityId]: stored[inputs.entityId] ?? "",
-      }));
-    }
-    setHeldUntilRead((prev) =>
-      Object.fromEntries(
-        Object.entries(prev).filter(([, readAfter]) => readAfter > seq),
-      ),
-    );
+    setEntities(result.data.legalEntities);
     setLoadError(null);
-    setLoading(false);
+    return true;
   };
 
-  const readAccounts = async (inputs: TaxIdInputs) => {
+  const readAccounts = async () => {
     const seq = ++readSeq.current;
-    applyAccountsResult(seq, await fetchPaymentAccounts(), inputs);
+    const result = await fetchPaymentAccounts();
+    return { applied: applyAccountsResult(seq, result), ok: result.ok };
   };
 
-  const rereadAfterUnknown = (
-    act: HeldAct,
-    entityId: string,
-    inputs: TaxIdInputs,
-  ) => {
-    const seq = ++readSeq.current;
-    setHeldUntilRead((prev) => ({ ...prev, [heldKey(act, entityId)]: seq }));
-    void fetchPaymentAccounts().then((result) =>
-      applyAccountsResult(seq, result, inputs),
-    );
+  const dropDrafts = (entityIds: string[]) => {
+    setTaxIds((prev) => without(prev, entityIds));
+    setTaxIdErrors((prev) => without(prev, entityIds));
   };
 
+  const reread = useRereadAfterUnknown(
+    ACCOUNTS_KEY,
+    { refetch: () => readAccounts().then(({ ok }) => ({ isSuccess: ok })) },
+    (things) =>
+      dropDrafts(
+        things
+          .filter((thing) => thing.startsWith("taxId:"))
+          .map((thing) => thing.slice("taxId:".length)),
+      ),
+  );
   const isHeld = (act: HeldAct, entityId: string) =>
-    Object.hasOwn(heldUntilRead, heldKey(act, entityId));
+    reread.held(heldKey(act, entityId));
 
   useEffect(() => {
     let active = true;
     const seq = ++readSeq.current;
     void fetchPaymentAccounts().then((result) => {
-      if (!active) return;
-      applyAccountsResult(seq, result, { reset: "all" });
+      if (active) applyAccountsResult(seq, result);
     });
     return () => {
       active = false;
     };
   }, []);
 
-  const handleRefresh = async () => {
+  const handleRefresh = () => {
     setLoading(true);
     setLoadError(null);
-    await readAccounts({ reset: "all" });
+    setTaxIds({});
+    setTaxIdErrors({});
+    reread.readAgain();
   };
 
   const handleStartOnboarding = async (entity: LegalEntityPaymentAccount) => {
@@ -239,7 +242,7 @@ export default function PaymentAccountsPage() {
       return;
     }
 
-    setSubmittingId(entity.id);
+    setSubmittingIds((prev) => toggled(prev, entity.id, true));
     try {
       const answer = await writeRoute(
         () =>
@@ -260,14 +263,14 @@ export default function PaymentAccountsPage() {
         toast.error("Stripe onboarding may have started", {
           description: caught.message,
         });
-        rereadAfterUnknown("onboarding", entity.id, { reset: "none" });
+        reread.afterWriteError(caught, heldKey("onboarding", entity.id));
         return;
       }
       toast.error("Unable to start Stripe onboarding", {
         description: failureText(caught, "Request failed."),
       });
     } finally {
-      setSubmittingId(null);
+      setSubmittingIds((prev) => toggled(prev, entity.id, false));
     }
   };
 
@@ -276,7 +279,7 @@ export default function PaymentAccountsPage() {
     entity: LegalEntityPaymentAccount,
   ) => {
     event.preventDefault();
-    const taxId = (taxIds[entity.id] ?? "").trim();
+    const taxId = (taxIds[entity.id] ?? entity.tax_id ?? "").trim();
     const reason = (taxIdReasons[entity.id] ?? "").trim();
     if (!taxId) {
       const message = "Enter a tax identifier before saving.";
@@ -291,12 +294,8 @@ export default function PaymentAccountsPage() {
       return;
     }
 
-    setTaxIdErrors((prev) => {
-      const next = { ...prev };
-      delete next[entity.id];
-      return next;
-    });
-    setSavingTaxIdFor(entity.id);
+    setTaxIdErrors((prev) => without(prev, [entity.id]));
+    setSavingTaxIds((prev) => toggled(prev, entity.id, true));
     try {
       const receipt = await writeRoute(
         () =>
@@ -319,25 +318,24 @@ export default function PaymentAccountsPage() {
       toast.success("Tax identifier saved", {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
-      void readAccounts({ reset: "entity", entityId: entity.id });
+      void readAccounts().then(({ applied }) => {
+        if (applied) dropDrafts([entity.id]);
+      });
     } catch (caught) {
       const message = failureText(caught, "Request failed.");
-      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
       if (isUnknownOutcome(caught)) {
         toast.error("Tax identifier may have been saved", {
           description: message,
         });
-        rereadAfterUnknown("taxId", entity.id, {
-          reset: "entity",
-          entityId: entity.id,
-        });
+        reread.afterWriteError(caught, heldKey("taxId", entity.id));
         return;
       }
+      setTaxIdErrors((prev) => ({ ...prev, [entity.id]: message }));
       toast.error("Unable to save tax identifier", {
         description: message,
       });
     } finally {
-      setSavingTaxIdFor(null);
+      setSavingTaxIds((prev) => toggled(prev, entity.id, false));
     }
   };
 
@@ -348,6 +346,12 @@ export default function PaymentAccountsPage() {
       density="compact"
     >
       <div className="flex flex-col gap-6">
+        <UnconfirmedWriteAlert
+          title="Payment account change not confirmed"
+          write={reread.write}
+          readFailed={reread.readFailed}
+        />
+
         {onboardingNotice === "return" ? (
           <Alert>
             <CheckCircle2 aria-hidden="true" className="size-4" />
@@ -379,7 +383,18 @@ export default function PaymentAccountsPage() {
           <Alert variant="destructive">
             <AlertTriangle aria-hidden="true" className="size-4" />
             <AlertTitle>Unable to load payment accounts</AlertTitle>
-            <AlertDescription>{loadError}</AlertDescription>
+            <AlertDescription>
+              <p>{loadError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleRefresh}
+              >
+                <RefreshCw aria-hidden="true" className="size-3.5" />
+                Refresh
+              </Button>
+            </AlertDescription>
           </Alert>
         ) : (
           <>
@@ -406,7 +421,7 @@ export default function PaymentAccountsPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => void handleRefresh()}
+                onClick={handleRefresh}
               >
                 <RefreshCw aria-hidden="true" className="size-3.5" />
                 Refresh
@@ -450,7 +465,8 @@ export default function PaymentAccountsPage() {
                   const taxIdReasonInputId = `tax-id-reason-${entity.id}`;
                   const taxIdErrorId = `tax-id-error-${entity.id}`;
                   const taxIdError = taxIdErrors[entity.id] ?? null;
-                  const savingTaxId = savingTaxIdFor === entity.id;
+                  const savingTaxId = savingTaxIds.has(entity.id);
+                  const submitting = submittingIds.has(entity.id);
                   const taxIdHeld = isHeld("taxId", entity.id);
                   const onboardingHeld = isHeld("onboarding", entity.id);
 
@@ -466,19 +482,29 @@ export default function PaymentAccountsPage() {
                             </CardDescription>
                           </div>
                           <Badge
-                            variant={statusBadgeVariant(
-                              current?.status ?? null,
-                            )}
+                            variant={
+                              onboardingHeld
+                                ? "outline"
+                                : statusBadgeVariant(current?.status ?? null)
+                            }
                           >
-                            {current
-                              ? `${STATUS_LABELS[current.status]} (v${current.version})`
-                              : "Not connected"}
+                            {onboardingHeld
+                              ? NOT_CONFIRMED
+                              : current
+                                ? `${STATUS_LABELS[current.status]} (v${current.version})`
+                                : "Not connected"}
                           </Badge>
                         </div>
                       </CardHeader>
 
                       <CardContent className="flex flex-col gap-4">
-                        {current ? (
+                        {onboardingHeld ? (
+                          <p className="text-sm text-muted-foreground">
+                            Whether Stripe onboarding started for this legal
+                            entity is not confirmed until what is stored has
+                            been read.
+                          </p>
+                        ) : current ? (
                           <dl className="grid gap-2 text-sm sm:grid-cols-3">
                             <div>
                               <dt className="text-muted-foreground">
@@ -521,7 +547,7 @@ export default function PaymentAccountsPage() {
                               </FieldLabel>
                               <Input
                                 id={taxIdInputId}
-                                value={taxIds[entity.id] ?? ""}
+                                value={taxIds[entity.id] ?? entity.tax_id ?? ""}
                                 maxLength={64}
                                 aria-invalid={Boolean(taxIdError) || undefined}
                                 aria-describedby={
@@ -610,7 +636,7 @@ export default function PaymentAccountsPage() {
                                 }))
                               }
                               placeholder="e.g. Initial Stripe Connect onboarding for US entity"
-                              disabled={submittingId === entity.id}
+                              disabled={submitting}
                             />
                           </Field>
                         ) : null}
@@ -620,12 +646,10 @@ export default function PaymentAccountsPage() {
                         <CardFooter>
                           <Button
                             type="button"
-                            disabled={
-                              submittingId === entity.id || onboardingHeld
-                            }
+                            disabled={submitting || onboardingHeld}
                             onClick={() => void handleStartOnboarding(entity)}
                           >
-                            {submittingId === entity.id ? (
+                            {submitting ? (
                               <Loader2
                                 aria-hidden="true"
                                 className="size-4 animate-spin"

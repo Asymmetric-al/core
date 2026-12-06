@@ -49,6 +49,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type ReactNode,
   type SetStateAction,
 } from "react";
 
@@ -68,12 +69,12 @@ import {
   useUnresolvedGrants,
 } from "@/features/mission-control/grant-identity";
 import {
-  isUnknownOutcome,
   readRoute,
   RefusedWrite,
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 const NUMBER_FORMATTER_1 = new Intl.NumberFormat();
@@ -238,11 +239,7 @@ export function EveApprovalBudgetPanel() {
           <AlertDescription>
             <p>{query.error.message}</p>
             {query.data ? <p>The lists below may be out of date.</p> : null}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void query.refetch()}
-            >
+            <Button variant="outline" size="sm" onClick={reread.readAgain}>
               Try again
             </Button>
           </AlertDescription>
@@ -250,6 +247,15 @@ export function EveApprovalBudgetPanel() {
       ) : null}
       <ApprovalPolicySection
         mutation={mutation}
+        refused={reread.settledError(mutation.error)}
+        unconfirmed={
+          <UnconfirmedWriteAlert
+            title="Policy change not confirmed"
+            write={reread.write}
+            readFailed={reread.readFailed}
+            onReadAgain={query.isError ? undefined : reread.readAgain}
+          />
+        }
         busy={busy}
         actionId={actionId}
         setActionId={setActionId}
@@ -279,6 +285,8 @@ export function EveApprovalBudgetPanel() {
 
 function ApprovalPolicySection({
   mutation,
+  refused,
+  unconfirmed,
   busy,
   actionId,
   setActionId,
@@ -287,6 +295,8 @@ function ApprovalPolicySection({
   matchingApproval,
 }: {
   mutation: UseMutationResult<ResponseBody, Error, MutationBody, unknown>;
+  refused: Error | null;
+  unconfirmed: ReactNode;
   busy: boolean;
   actionId:
     | "engineering.review_artifact.write"
@@ -354,14 +364,11 @@ function ApprovalPolicySection({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
-        {mutation.error ? (
+        {unconfirmed}
+        {refused ? (
           <Alert variant="destructive">
-            <AlertTitle>
-              {isUnknownOutcome(mutation.error)
-                ? "Policy change not confirmed"
-                : "Policy mutation failed closed"}
-            </AlertTitle>
-            <AlertDescription>{mutation.error.message}</AlertDescription>
+            <AlertTitle>Policy mutation failed closed</AlertTitle>
+            <AlertDescription>{refused.message}</AlertDescription>
           </Alert>
         ) : null}
         {mutation.data?.mutation ? (

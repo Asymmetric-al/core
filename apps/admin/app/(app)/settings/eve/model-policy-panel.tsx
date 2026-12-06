@@ -70,6 +70,7 @@ import type {
   EveModelPolicyAdminView,
   EveModelPolicyRecord,
 } from "@asym/api/eve/model-policy/types";
+import type { ReactNode } from "react";
 
 import {
   pressGrant,
@@ -79,12 +80,12 @@ import {
   useUnresolvedGrants,
 } from "@/features/mission-control/grant-identity";
 import {
-  isUnknownOutcome,
   readRoute,
   RefusedWrite,
   unreadAnswer,
   writeRoute,
 } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type EveModelPolicyResponse = EveModelPolicyAnswer;
@@ -851,9 +852,11 @@ function EveModelPolicyLoadedView({
   onOverrideUsdChange,
   onSubmitDraft,
   onSubmitOverride,
+  unconfirmed,
   unresolved,
 }: {
   data: EveModelPolicyAdminView;
+  unconfirmed: ReactNode;
   unresolved: OverrideBody[];
   draftError?: string;
   draftText: string;
@@ -901,14 +904,11 @@ function EveModelPolicyLoadedView({
           </div>
         </CardHeader>
         <CardContent>
+          {unconfirmed}
           {mutation.error || draftError ? (
             <Alert variant="destructive" className="mb-4">
               <AlertTriangle aria-hidden="true" className="size-4" />
-              <AlertTitle>
-                {!draftError && isUnknownOutcome(mutation.error)
-                  ? "Model-policy update not confirmed"
-                  : "Model-policy update failed"}
-              </AlertTitle>
+              <AlertTitle>Model-policy update failed</AlertTitle>
               <AlertDescription>
                 {draftError ?? mutation.error?.message}
               </AlertDescription>
@@ -1019,12 +1019,22 @@ export function EveModelPolicyPanel() {
     );
   }
 
+  const unconfirmed = (onReadAgain?: () => void) => (
+    <UnconfirmedWriteAlert
+      title="Model-policy update not confirmed"
+      write={reread.write}
+      readFailed={reread.readFailed}
+      onReadAgain={onReadAgain}
+    />
+  );
+
   if (query.isError || !query.data) {
     return (
       <div className="space-y-6">
+        {unconfirmed()}
         <EveModelPolicyLoadError
           message={query.error?.message}
-          onRetry={() => void query.refetch()}
+          onRetry={reread.readAgain}
         />
         <EveUnavailableSections
           sections={MODEL_POLICY_SECTIONS}
@@ -1077,10 +1087,11 @@ export function EveModelPolicyPanel() {
       draftError={draftError}
       draftText={draftText}
       mutation={{
-        error: mutation.error,
+        error: reread.settledError(mutation.error),
         isPending: mutation.isPending || reread.unavailable,
         mutate: mutation.mutate,
       }}
+      unconfirmed={unconfirmed(reread.readAgain)}
       overrideMinutes={overrideMinutes}
       overrideReason={overrideReason}
       overrideRequests={overrideRequests}
