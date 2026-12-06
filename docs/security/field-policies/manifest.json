@@ -2215,6 +2215,7 @@
         "type": "uuid",
         "nullable": false,
         "category": "public",
+        "semantic_category": "internal",
         "mission_control": "ve-",
         "donor": "---",
         "missionary": "---",

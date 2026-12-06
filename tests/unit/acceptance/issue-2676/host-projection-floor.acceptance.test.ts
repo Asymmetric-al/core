@@ -4,7 +4,7 @@ import manifest from "../../../../docs/security/field-policies/manifest.json";
 import * as census from "../../../../scripts/verify/field-policy-census.mjs";
 
 describe("anonymous host projection", () => {
-  it("pins the seven same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor; AL-2680: the WP7 4c ruling on the release ID to anon adds site_releases.id and site_release_heads.release_id, public over the internal floors of id and release_id; AL-2680: the WP7 4e go adds missionaries.id and funds.id, public over the internal floor of id, because a public page's Give link carries the one checkout already accepts)", () => {
+  it("pins the seven same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor; AL-2680: the WP7 4c ruling on the release ID to anon adds site_releases.id and site_release_heads.release_id, public over the internal floors of id and release_id; AL-2680: the WP7 4e go adds missionaries.id and funds.id, public over the internal floor of id, because a public page's Give link carries the one checkout already accepts, and missionaries.id keeps the census's semantic class, internal)", () => {
     expect(census.HOST_PROJECTION_FLOORS).toEqual({
       "site_domains.tenant_id": { category: "public", floor: "internal" },
       "donor_portal_hosts.primary_domain": {
@@ -24,6 +24,7 @@ describe("anonymous host projection", () => {
       type: "uuid",
       nullable: false,
       category: "public",
+      semantic_category: "internal",
       mission_control: "ve-",
       donor: "---",
       missionary: "---",
