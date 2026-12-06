@@ -388,10 +388,11 @@ BEGIN
   END IF;
 
   IF v_withhold IS NULL AND v_row.purpose = 'receipt' AND v_donation IS NOT NULL AND EXISTS (
-    SELECT 1 FROM public.contribution_adjustments AS a
-     WHERE a.tenant_id = p_tenant_id AND a.donation_id = v_donation
-       AND a.status = 'applied' AND a.receipt_decision IN ('replace_first','follow_up')
-       AND a.receipt_action IN ('email','pdf')
+    SELECT 1 FROM (
+      SELECT a.receipt_decision,a.receipt_action FROM public.contribution_adjustments AS a
+       WHERE a.tenant_id=p_tenant_id AND a.donation_id=v_donation AND a.status='applied'
+       ORDER BY a.created_at DESC,a.id DESC LIMIT 1
+    ) AS latest WHERE latest.receipt_decision IN ('replace_first','follow_up') AND latest.receipt_action IN ('email','pdf')
   ) THEN
     v_withhold := 'receipt_superseded';
   END IF;
