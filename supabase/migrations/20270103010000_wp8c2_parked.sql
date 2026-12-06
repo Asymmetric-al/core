@@ -953,9 +953,11 @@ BEGIN
    UPDATE public.payment_event_cases c SET resolution='adopted',resolution_reason=reason,resolved_by=ctx.actor_id,resolved_assignment_id=ctx.assignment_id,
     resolved_at=clock_timestamp(),resolution_details=jsonb_build_object('evidence_event_id',v_proof,'donation_id',v_target)
     WHERE c.tenant_id=p_tenant_id AND c.resolved_at IS NULL AND
-     ((p_kind='event_case' AND c.id=p_id) OR (c.payment_object_id=pi AND c.donation_id IS NOT DISTINCT FROM v_source AND
-       (c.event_id=v_proof OR (c.event_id IS NULL AND c.provenance='reconciliation' AND c.provider_account_ref=v_account
-         AND c.livemode=v_mode AND c.kind IN ('amount_mismatch','unmatched_payment')))));
+     ((p_kind='event_case' AND c.id=p_id) OR (c.payment_object_id=pi AND (
+       (c.event_id=v_proof AND c.donation_id IS NOT DISTINCT FROM v_source)
+       OR (c.event_id IS NULL AND c.provenance='reconciliation' AND c.provider_account_ref=v_account AND c.livemode=v_mode
+         AND (c.donation_id=v_source OR c.donation_id IS NULL) AND c.kind IN ('amount_mismatch','unmatched_payment','effect_missing_in_core')
+         AND c.provider_object @> jsonb_build_object('id',pi,'status','succeeded','amount_received',obj->'amount_received','currency',obj->>'currency')))));
  END IF;
  INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
  VALUES(p_tenant_id,ctx.actor_id,'parked_provider_work_resolved',p_kind,p_id::text,jsonb_build_object('outcome',v_decision,'generation',p_generation,'assignment_id',ctx.assignment_id));
