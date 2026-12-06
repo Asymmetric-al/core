@@ -3,6 +3,7 @@
     "AL-2681: the guarded staff commands page parked evidence, validate its signed account and mode, apply the field policy and hold an exceptional collection for review."
   ],
   "entries": [
+    "private.parked_checkout_matches(uuid,uuid,uuid,jsonb) EXECUTE",
     "private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb) EXECUTE",
     "private.parked_payment_proof(uuid,uuid,text,boolean) EXECUTE",
     "private.parked_visible_fields() EXECUTE",

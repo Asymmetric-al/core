@@ -6,6 +6,7 @@
 | `private.parked_visible_fields()`                                                                | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.parked_work_page(uuid,timestamptz,uuid,integer)`                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.parked_payment_proof(uuid,uuid,text,boolean)`                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.parked_checkout_matches(uuid,uuid,uuid,jsonb)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb)`                                | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.apply_payment_outcome(uuid,uuid,integer)`                                          | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.parked_provider_work(uuid,timestamptz,uuid,integer)`                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
