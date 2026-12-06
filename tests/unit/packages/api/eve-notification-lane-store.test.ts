@@ -457,6 +457,60 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     ).rejects.toThrow("organization");
   });
 
+  it.each([
+    {
+      label: "busy, for another organization",
+      answer: {
+        tenant_id: T2,
+        notification_id: R1,
+        claimed: false,
+        busy: true,
+      },
+    },
+    {
+      label: "not due, for another record",
+      answer: { tenant_id: T1, notification_id: R3, claimed: false },
+    },
+  ])(
+    "N6: a claim answered $label is checked against its anchor like a claimed one, and ends the run with that cause",
+    async ({ answer }) => {
+      const { rpc, supabaseAdmin } = client({
+        due_eve_notification_records: () => [
+          { id: R1, tenant_id: T1 },
+          { id: R2, tenant_id: T2 },
+        ],
+        claim_eve_notification_record: () => answer,
+      });
+
+      const run = await claimDueEveNotificationRecords({
+        limit: 10,
+        supabaseAdmin,
+      });
+
+      expect(run).toEqual({
+        failed: [],
+        records: [],
+        skipped: 0,
+        refusal: "Notification claim answered for another organization.",
+      });
+      expect(rpc).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("N6: a single claim answered not due for another record is refused", async () => {
+    const { supabaseAdmin } = client({
+      claim_eve_notification_record: () => ({
+        tenant_id: T1,
+        notification_id: R3,
+        claimed: false,
+      }),
+    });
+
+    await expect(
+      claimEveNotificationRecord({ notificationId: R1, supabaseAdmin }),
+    ).rejects.toThrow("another organization");
+  });
+
   it("completes and defers through the record alone, refuses a record that names another organization than its stored one before the database is asked to change it, and refuses a record that is gone", async () => {
     const { rpc, supabaseAdmin } = client({
       complete_eve_notification_attempt: () => ({
