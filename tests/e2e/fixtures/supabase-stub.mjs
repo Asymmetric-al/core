@@ -46,7 +46,8 @@
 // where the function answers expired once the provider session is gone; and
 // `current_user_assignments` returns every membership whatever the session's
 // state, where the real function drops the staff organizations of a session
-// that is not current.
+// that is not current; another live role in the same organization keeps that
+// organization in the set, its staff row with it.
 //
 // Usage: node tests/e2e/fixtures/supabase-stub.mjs
 //   (port: SUPABASE_STUB_PORT, default 33998; bound to 127.0.0.1)
