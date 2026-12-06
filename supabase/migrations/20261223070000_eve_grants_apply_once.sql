@@ -47,7 +47,7 @@
 --   SELECT to_regprocedure('public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261218050000.
+-- 20261223070000.
 --
 -- Down, only after the build that calls these functions is rolled back, so
 -- that the build in use calls the old functions again. Grants written
