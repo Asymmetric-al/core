@@ -114,8 +114,6 @@ const S_PATHS: Record<string, string> = {
     "admin/contribution-operations/operations.ts admin/contribution-operations/receipt-pdf.ts",
   email_inbound_messages:
     "workflows/adapters/inbound-routing.ts workflows/summaries.ts",
-  email_send_logs:
-    "admin/contributions/replay.ts admin/contribution-operations/correction-requests.ts",
   email_suppressions: "email/consent.ts",
   email_template_system_bindings:
     "admin/contribution-operations/notifications/store.ts",
@@ -178,7 +176,7 @@ export const D = words(`
   mission_control_task_reminders pledge_charge_attempts
 `);
 export const F = words(`
-  contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_refund_attempts
+  email_send_logs contribution_adjustments contribution_approval_policies contribution_correction_requests contribution_corrections contribution_refund_attempts
   crm_table_named_views crm_table_tenant_defaults crm_table_user_preferences donor_merge_candidates
   assets audit_logs campaigns crm_command_logs crm_notes donation_saga_outbox
   crm_record_links donation_crm_links donations donor_feed_preferences
