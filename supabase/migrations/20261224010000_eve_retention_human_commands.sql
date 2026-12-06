@@ -14,9 +14,9 @@
 --    and whether it is metadata only, for the guard; a postgres-owned
 --    definer, so the guard reads one category and not the global table.
 -- 3. What the guard may do for the commands, and nothing more: read the
---    run's initiator; insert a pending artifact, complete it and delete it;
---    read a hold's id, insert a hold and clear it. Its existing grants on the
---    four retention tables stay.
+--    run's initiator; read an artifact's kind, insert a pending artifact,
+--    complete it and delete it; read a hold's id, insert a hold and clear it.
+--    Its existing grants on the four retention tables stay.
 -- 4. Five guard-owned definers, each opening with
 --    tenant_guard.begin_human_command(<tenant>, 'eve.manage'):
 --    prepare_eve_replay_artifact(tenant, run, kind, summary) chooses the id,
@@ -31,6 +31,14 @@
 --    organization. A run, artifact, record or hold of another organization
 --    answers as missing (or, for a run, eve_replay_run_owner_mismatch) and
 --    nothing changes there.
+--    Each refuses what the route refuses, so a caller who calls it directly
+--    can do nothing more: complete needs the type, the size and the hash, and
+--    the type of the artifact's kind (text/plain for debug, application/json
+--    for replay), or answers 22023 invalid_eve_replay_artifact_upload;
+--    abandon removes no artifact that an active artifact or category hold of
+--    the organization keeps (eve_replay_artifact_held), and writes an
+--    artifact.abandoned lifecycle row; clear needs a reason that is not
+--    blank, or answers 22023 invalid_eve_retention_hold_reason.
 -- 5. Five public wrappers of the same names (SECURITY INVOKER, authenticated
 --    only) pass authz.request_tenant_id() and the caller's arguments.
 -- 6. The service-key functions they replace are dropped:
@@ -44,8 +52,13 @@
 --    them (packages/api/src/eve/retention/store.ts, control.ts), and the
 --    retention run's invoker lists read them. Its INSERT, UPDATE and DELETE
 --    there go.
+-- 8. The lifecycle actions of public.eve_retention_lifecycle_events gain
+--    artifact.abandoned, abandon's record. The check is replaced whole and
+--    every stored row is checked against it.
 --
 -- Observed PostgreSQL 17 locks (guarded by SET LOCAL lock_timeout = '5s'):
+--   - ACCESS EXCLUSIVE on public.eve_retention_lifecycle_events, whose check
+--     is replaced and which is read whole to check it, until the commit
 --   - ACCESS EXCLUSIVE on the replaced, dropped and new functions, and SHARE
 --     UPDATE EXCLUSIVE on those whose owner, grants or comment change
 --   - ACCESS SHARE on public.eve_retention_categories and authz.memberships,
@@ -60,10 +73,22 @@
 -- Between this migration and the deploy, the older build's calls of the
 -- dropped functions (storing an artifact, setting or clearing a hold) answer
 -- an error and write nothing; its retention page, downloads and retention
--- runs work as before.
+-- runs work as before. So no retention run is started between this migration
+-- and the promotion of apps/admin: meanwhile nobody can place a hold before
+-- it. A hold that exists before the migration is honoured throughout. An
+-- upload in flight on the older build leaves one pending row with no file,
+-- which expires by itself.
 --
 -- Down, an operator's last resort, only after the build that calls these
--- commands is rolled back. Rows written meanwhile stay. As written:
+-- commands is rolled back. Rows written meanwhile stay, and the lifecycle
+-- actions keep artifact.abandoned, which those rows may hold. It leaves each
+-- function it restores as it was before this migration: created by postgres,
+-- which owns it, from the text named, then the same REVOKE and GRANT as
+-- there, so only service_role may execute the four service-key functions,
+-- and public.assert_eve_retention_actor keeps no grant but the one hosted
+-- default privileges give service_role. authz.assignment_capabilities is
+-- replaced in place, keeps its grants and takes back its comment. As
+-- written:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
 --   DROP FUNCTION public.prepare_eve_replay_artifact(uuid, text, text);
@@ -80,7 +105,8 @@
 --   RESET ROLE;
 --   DROP FUNCTION private.eve_retention_category(text);
 --   REVOKE SELECT (initiated_by_profile_id) ON TABLE public.eve_run_summaries FROM tenant_guard;
---   REVOKE INSERT (id, tenant_id, owner_profile_id, run_id, category, artifact_kind,
+--   REVOKE SELECT (artifact_kind),
+--     INSERT (id, tenant_id, owner_profile_id, run_id, category, artifact_kind,
 --     storage_path, redacted_summary, expires_at),
 --     UPDATE (content_type, byte_size, sha256, uploaded_at), DELETE
 --     ON TABLE public.eve_replay_artifacts FROM tenant_guard;
@@ -91,16 +117,31 @@
 --   GRANT INSERT, UPDATE, DELETE ON TABLE public.eve_replay_artifacts,
 --     public.eve_retention_holds, public.eve_retention_lifecycle_events,
 --     public.eve_retention_categories TO service_role;
---   re-run, verbatim, the CREATE OR REPLACE FUNCTION of
---     public.assert_eve_retention_actor(uuid, uuid, text) from 20261119135600,
---     public.prepare_eve_replay_artifact(uuid, uuid, uuid, text, uuid, text, text, text),
---     public.complete_eve_replay_artifact(uuid, uuid, uuid, text, text, bigint, text) and
---     public.clear_eve_retention_hold(uuid, uuid, uuid, text, text) from
---     20260718022535 with their REVOKE and GRANT there, and
---     public.set_eve_retention_hold(uuid, uuid, text, text, text, text, text)
---     from 20261223010000 with its REVOKE and GRANT there;
---   re-run, verbatim, the CREATE OR REPLACE FUNCTION of
---     authz.assignment_capabilities(uuid) from 20261126200200;
+--   <20261119135600_wp2c_eve_actor_checks_operator_list.sql lines 121-163, verbatim>
+--   REVOKE ALL ON FUNCTION public.assert_eve_retention_actor(UUID, UUID, TEXT)
+--     FROM PUBLIC, anon, authenticated;
+--   <20260718022535_eve_retention_replay_tracer.sql lines 157-215, verbatim>
+--   REVOKE ALL ON FUNCTION public.prepare_eve_replay_artifact(UUID, UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION public.prepare_eve_replay_artifact(UUID, UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT)
+--     TO service_role;
+--   <20260718022535_eve_retention_replay_tracer.sql lines 217-248, verbatim>
+--   REVOKE ALL ON FUNCTION public.complete_eve_replay_artifact(UUID, UUID, UUID, TEXT, TEXT, BIGINT, TEXT)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION public.complete_eve_replay_artifact(UUID, UUID, UUID, TEXT, TEXT, BIGINT, TEXT)
+--     TO service_role;
+--   <20260718022535_eve_retention_replay_tracer.sql lines 341-371, verbatim>
+--   REVOKE ALL ON FUNCTION public.clear_eve_retention_hold(UUID, UUID, UUID, TEXT, TEXT)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION public.clear_eve_retention_hold(UUID, UUID, UUID, TEXT, TEXT)
+--     TO service_role;
+--   <20261223010000_eve_retention_lane_guard.sql lines 1007-1093, verbatim>
+--   REVOKE ALL ON FUNCTION public.set_eve_retention_hold(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT)
+--     FROM PUBLIC, anon, authenticated, service_role;
+--   GRANT EXECUTE ON FUNCTION public.set_eve_retention_hold(UUID, UUID, TEXT, TEXT, TEXT, TEXT, TEXT)
+--     TO service_role;
+--   <20261126200200_wp5_rest_add_partner.sql lines 100-224, verbatim: the
+--     function and its comment>
 --   COMMIT;
 --   SELECT pg_notify('pgrst', 'reload schema');
 
@@ -263,7 +304,8 @@ GRANT EXECUTE ON FUNCTION private.eve_retention_category(TEXT) TO tenant_guard;
 
 -- 3. What the guard may do for the commands.
 GRANT SELECT (initiated_by_profile_id) ON TABLE public.eve_run_summaries TO tenant_guard;
-GRANT INSERT (id, tenant_id, owner_profile_id, run_id, category, artifact_kind,
+GRANT SELECT (artifact_kind),
+  INSERT (id, tenant_id, owner_profile_id, run_id, category, artifact_kind,
     storage_path, redacted_summary, expires_at),
   UPDATE (content_type, byte_size, sha256, uploaded_at),
   DELETE
@@ -272,6 +314,15 @@ GRANT SELECT (id),
   INSERT (id, tenant_id, hold_type, scope_type, target_id, reason, set_by_profile_id),
   UPDATE (status, cleared_by_profile_id, cleared_reason, cleared_at, updated_at)
   ON TABLE public.eve_retention_holds TO tenant_guard;
+
+-- 8. Abandon's lifecycle record.
+ALTER TABLE public.eve_retention_lifecycle_events
+  DROP CONSTRAINT eve_retention_lifecycle_events_action_check,
+  ADD CONSTRAINT eve_retention_lifecycle_events_action_check CHECK (action IN (
+    'artifact.registered', 'artifact.uploaded', 'artifact.expiry_claimed',
+    'artifact.expired', 'artifact.abandoned', 'hold.set', 'hold.cleared',
+    'records.expired', 'category.updated'
+  ));
 
 -- 6. The service-key functions the commands replace.
 DROP FUNCTION public.prepare_eve_replay_artifact(UUID, UUID, UUID, TEXT, UUID, TEXT, TEXT, TEXT);
@@ -368,21 +419,35 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_actor UUID;
+  v_kind TEXT;
+  v_type TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
   v_actor := private.caller_profile_id();
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
   END IF;
+  IF p_content_type IS NULL OR p_byte_size IS NULL OR p_sha256 IS NULL THEN
+    RAISE EXCEPTION 'invalid_eve_replay_artifact_upload' USING ERRCODE = '22023';
+  END IF;
+  SELECT artifact.artifact_kind INTO v_kind
+    FROM public.eve_replay_artifacts AS artifact
+   WHERE artifact.id = p_artifact_id
+     AND artifact.tenant_id = v_ctx.tenant_id
+     AND artifact.owner_profile_id = v_actor
+     AND artifact.status = 'upload_pending'
+     FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_replay_artifact'; END IF;
+  v_type := CASE v_kind WHEN 'debug' THEN 'text/plain' ELSE 'application/json' END;
+  IF p_content_type <> v_type THEN
+    RAISE EXCEPTION 'invalid_eve_replay_artifact_upload' USING ERRCODE = '22023';
+  END IF;
   UPDATE public.eve_replay_artifacts AS artifact SET
       content_type = p_content_type, byte_size = p_byte_size,
       sha256 = pg_catalog.lower(p_sha256), status = 'available',
       uploaded_at = pg_catalog.now(), updated_at = pg_catalog.now()
    WHERE artifact.id = p_artifact_id
-     AND artifact.tenant_id = v_ctx.tenant_id
-     AND artifact.owner_profile_id = v_actor
-     AND artifact.status = 'upload_pending';
-  IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_replay_artifact'; END IF;
+     AND artifact.tenant_id = v_ctx.tenant_id;
   INSERT INTO public.eve_retention_lifecycle_events (
     tenant_id, actor_profile_id, action, target_type, target_id, detail
   ) VALUES (
@@ -406,18 +471,41 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_actor UUID;
+  v_category TEXT;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'eve.manage');
   v_actor := private.caller_profile_id();
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
   END IF;
-  DELETE FROM public.eve_replay_artifacts AS artifact
+  -- The row lock orders abandon with set_eve_retention_hold, which locks the
+  -- artifact rows a hold would keep before it inserts the hold.
+  SELECT artifact.category INTO v_category
+    FROM public.eve_replay_artifacts AS artifact
    WHERE artifact.id = p_artifact_id
      AND artifact.tenant_id = v_ctx.tenant_id
      AND artifact.owner_profile_id = v_actor
-     AND artifact.status = 'upload_pending';
+     AND artifact.status = 'upload_pending'
+     FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'missing_eve_replay_artifact'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.eve_retention_holds AS hold
+     WHERE hold.tenant_id = v_ctx.tenant_id
+       AND hold.status = 'active'
+       AND ((hold.scope_type = 'artifact' AND hold.target_id = p_artifact_id::TEXT)
+         OR (hold.scope_type = 'category' AND hold.target_id = v_category))
+  ) THEN
+    RAISE EXCEPTION 'eve_replay_artifact_held';
+  END IF;
+  DELETE FROM public.eve_replay_artifacts AS artifact
+   WHERE artifact.id = p_artifact_id
+     AND artifact.tenant_id = v_ctx.tenant_id;
+  INSERT INTO public.eve_retention_lifecycle_events (
+    tenant_id, actor_profile_id, action, target_type, target_id, detail
+  ) VALUES (
+    v_ctx.tenant_id, v_actor, 'artifact.abandoned', 'artifact', p_artifact_id::TEXT,
+    pg_catalog.jsonb_build_object('category', v_category)
+  );
   RETURN pg_catalog.jsonb_build_object('artifactId', p_artifact_id, 'abandoned', true);
 END;
 $$;
@@ -543,6 +631,9 @@ BEGIN
   v_actor := private.caller_profile_id();
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'eve: the caller has no profile' USING ERRCODE = '42501';
+  END IF;
+  IF p_reason IS NULL OR pg_catalog.btrim(p_reason) = '' THEN
+    RAISE EXCEPTION 'invalid_eve_retention_hold_reason' USING ERRCODE = '22023';
   END IF;
   SELECT hold.scope_type, hold.target_id
     INTO v_scope_type, v_target_id
@@ -693,10 +784,12 @@ COMMENT ON FUNCTION public.prepare_eve_replay_artifact(UUID, TEXT, TEXT) IS
   'chooses its id, Storage path and expiry (AL-2681).';
 COMMENT ON FUNCTION public.complete_eve_replay_artifact(UUID, TEXT, BIGINT, TEXT) IS
   'Eve human command (eve.manage): marks the caller''s own pending artifact '
-  'of the request''s organization uploaded (AL-2681).';
+  'of the request''s organization uploaded, with the type of its kind, its '
+  'size and its hash (AL-2681).';
 COMMENT ON FUNCTION public.abandon_eve_replay_artifact(UUID) IS
   'Eve human command (eve.manage): removes only a pending artifact of the '
-  'request''s organization that the caller registered and could complete (AL-2681).';
+  'request''s organization that the caller registered and could complete, '
+  'and that no hold keeps, and records its removal (AL-2681).';
 COMMENT ON FUNCTION public.set_eve_retention_hold(TEXT, TEXT, TEXT, TEXT) IS
   'Eve human command (eve.manage): sets a retention hold on a target of the '
   'request''s organization (AL-2681).';

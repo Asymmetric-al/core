@@ -1861,6 +1861,31 @@ one transaction (`BEGIN; ... COMMIT;`) as role `postgres` with
 `app.current_tenant_id` unset or equal to `<tenant_id>`, in order: (1) record
 the established organization on that one row (`UPDATE public.donors SET tenant_id = '<tenant_id>'::uuid WHERE id = '<donor_id>'::uuid AND tenant_id IS NULL AND party_id IS NULL;`; no trigger on `public.donors` creates a Party on `UPDATE` because `donors_fill_party_after_insert_temp` is `AFTER INSERT` only, and `zz_wp5_assignment_key_update` derives `ministry_assignment_id` automatically; if `<tenant_id>` already has a donor row with the same `profile_id` under `donors_tenant_id_profile_id_key` or normalized email under `donors_tenant_email_normalized_uidx`, PostgreSQL refuses with `23505` — roll back, stop, and report the collision to the repository owner out of band with no donor ID or personal detail logged); (2) in the same transaction, set `party_id` on that same row by passing `<tenant_id>` explicitly (never the row's old null `tenant_id`): `UPDATE public.donors AS d SET party_id = public.donor_party_for_insert('<tenant_id>'::uuid, d.profile_id, d.name, d.email) WHERE d.id = '<donor_id>'::uuid AND d.tenant_id = '<tenant_id>'::uuid AND d.party_id IS NULL;`, preserving `d.profile_id` and satisfying `donors_party_requires_tenant` and `donors_party_same_tenant_fk`, then `COMMIT;`. Report any row that no evidence places in a single organization to the repository owner out of band with no donor ID or personal detail logged, never guess, and hold the release until the count is `0`. Once repaired, run `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again (and re-run `SELECT * FROM private.ministry_assignment_key_report();` after any null-tenant repair), confirm the null-Party count reads **`0`** and assignment keys read **`0` `invalid` and `0` `pending`**, and start a fresh dispatch of the **Release** workflow from branch `production` (`operation: release`), never GitHub's **Re-run**. Its committed-check and recovery are in the file's header ("Recovery."), with "If the migration committed but its ledger row is missing" above.
 
+### Eve retention commands (AL-2681 pull request A: `20261224010000`)
+
+`20261224010000_eve_retention_human_commands.sql` makes storing an Eve replay
+artifact and setting or clearing a retention hold human commands under
+`eve.manage`, and drops the service-key functions that did them. Until
+`apps/admin` is promoted, the older build's calls of those functions answer an
+error and write nothing; its retention page, downloads and retention runs work
+as before.
+
+For a release that carries it:
+
+- No retention run is started between the migration and the promotion of
+  `apps/admin`: meanwhile nobody can place a hold before it. The run has no
+  schedule; only a platform operator starts it, by hand, from Mission
+  Control's retention page. A hold that exists before the migration is
+  honoured throughout. An upload in flight on the older build leaves one
+  pending row with no file, which expires by itself.
+- It locks `public.eve_retention_lifecycle_events` in `ACCESS EXCLUSIVE` mode
+  until it commits, because it replaces the table's check on actions and reads
+  every stored row to check it. `lock_timeout` (5s) bounds the wait for the
+  lock: a long reader makes it stop with `55P03` before anything is applied;
+  dispatch the release again when the retention tables are quiet.
+- Its committed-check, its observed locks and its Down are in the file's
+  header.
+
 ### The database's certificate
 
 Every connection the job opens to a hosted database checks the server's

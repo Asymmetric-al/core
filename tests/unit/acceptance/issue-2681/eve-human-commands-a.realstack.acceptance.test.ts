@@ -23,6 +23,7 @@ import {
   auditEvent,
   hold,
   lifecycleOf,
+  removeRetentionOrgs,
   replayArtifact,
   rowOf,
   runSummary,
@@ -309,6 +310,127 @@ describe.skipIf(!ADMIN_URL)(
           expect(await retentionState(db, adminA.tenant)).toEqual(before);
         }));
 
+      it("clears a hold only with a reason: a missing or blank reason is refused and the hold stays active", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const held = answer(await setHold(adminA, "category", "audit_record"))
+            .holdId as string;
+          const before = await retentionState(db, A);
+
+          for (const reason of [null, "", "   "])
+            expect(
+              await asCaller(
+                db,
+                adminA,
+                "SELECT public.clear_eve_retention_hold($1::uuid, $2::text) AS r",
+                [held, reason],
+              ),
+            ).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_retention_hold_reason",
+            });
+
+          expect(await retentionState(db, A)).toEqual(before);
+          expect(await rowOf(db, "eve_retention_holds", held)).toMatchObject({
+            status: "active",
+            cleared_reason: null,
+          });
+        }));
+
+      it("completes an artifact only with its type, its size and its hash: one missing, or a type not of the artifact's kind, is refused and the artifact stays pending", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const replay = answer(await prepare(adminA)).artifactId as string;
+          const debug = answer(await prepare(adminA, null, "debug"))
+            .artifactId as string;
+          const before = await retentionState(db, A);
+          const completeWith = (
+            id: string,
+            type: string | null,
+            size: number | null,
+            sha: string | null,
+          ) =>
+            asCaller(
+              db,
+              adminA,
+              "SELECT public.complete_eve_replay_artifact($1::uuid, $2::text, $3::bigint, $4::text) AS r",
+              [id, type, size, sha],
+            );
+
+          for (const [id, type, size, sha] of [
+            [replay, null, 42, SHA],
+            [replay, "application/json", null, SHA],
+            [replay, "application/json", 42, null],
+            [replay, "text/plain", 42, SHA],
+            [debug, "application/json", 42, SHA],
+          ] as const)
+            expect(await completeWith(id, type, size, sha)).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_replay_artifact_upload",
+            });
+
+          expect(await retentionState(db, A)).toEqual(before);
+          expect(
+            answer(await completeWith(debug, "text/plain", 7, SHA)),
+          ).toEqual({ artifactId: debug, completed: true });
+        }));
+
+      it("abandons nothing a hold keeps: an artifact hold or a category hold of A keeps the pending artifact, refused with nothing changed; B's hold on the category keeps nothing of A's", () =>
+        inTx(db, async () => {
+          const { A, adminA, adminB } = await world();
+          const byArtifact = answer(await prepare(adminA)).artifactId as string;
+          const byCategory = answer(await prepare(adminA)).artifactId as string;
+          const free = answer(await prepare(adminA)).artifactId as string;
+          await hold(db, own(adminB), "category", "replay_artifact");
+
+          expect(answer(await abandon(adminA, free))).toEqual({
+            artifactId: free,
+            abandoned: true,
+          });
+
+          answer(await setHold(adminA, "artifact", byArtifact));
+          let before = await retentionState(db, A);
+          expect(await abandon(adminA, byArtifact)).toMatchObject({
+            ok: false,
+            message: "eve_replay_artifact_held",
+          });
+          expect(await retentionState(db, A)).toEqual(before);
+
+          await hold(db, own(adminA), "category", "replay_artifact");
+          before = await retentionState(db, A);
+          expect(await abandon(adminA, byCategory)).toMatchObject({
+            ok: false,
+            message: "eve_replay_artifact_held",
+          });
+          expect(await retentionState(db, A)).toEqual(before);
+          for (const kept of [byArtifact, byCategory])
+            expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject(
+              { tenant_id: A, status: "upload_pending" },
+            );
+        }));
+
+      it("abandoning leaves its own lifecycle record beside the registration, naming A and the caller", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const dropped = answer(await prepare(adminA)).artifactId as string;
+
+          answer(await abandon(adminA, dropped));
+
+          expect(
+            (await lifecycleOf(db, [dropped])).map((l) => [
+              l.action,
+              l.tenant_id,
+              l.actor_profile_id,
+              l.target_type,
+            ]),
+          ).toEqual([
+            ["artifact.abandoned", A, adminA.user, "artifact"],
+            ["artifact.registered", A, adminA.user, "artifact"],
+          ]);
+        }));
+
       it("a platform operator who holds the flag acts as any administrator", () =>
         inTx(db, async () => {
           const { A } = await world();
@@ -363,6 +485,99 @@ describe.skipIf(!ADMIN_URL)(
           expect(await retentionState(db, A)).toEqual(beforeA);
           expect(await retentionState(db, B)).toEqual(beforeB);
         }));
+
+      it("names B's artifact, run, record or hold from A while B holds their row locks: each answers as an absent id does, without waiting, and nothing changes in A or B (committed fixtures, removed after)", async () => {
+        const A = await eveOrg(db, "A, B locked");
+        const B = await eveOrg(db, "B, locked");
+        const adminA = await caller(db, A, "admin");
+        const adminB = await caller(db, B, "admin");
+        const pendingB = await replayArtifact(db, own(adminB), {
+          status: "upload_pending",
+        });
+        const availableB = await replayArtifact(db, own(adminB));
+        const runB = await runSummary(db, adminB.user);
+        const eventB = await auditEvent(db, B);
+        const holdB = await hold(db, own(adminB), "category", "audit_record");
+        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        await holder.connect();
+        try {
+          await holder.query("BEGIN");
+          for (const [table, id] of [
+            ["eve_replay_artifacts", pendingB],
+            ["eve_replay_artifacts", availableB],
+            ["eve_run_summaries", runB],
+            ["eve_audit_events", eventB],
+            ["eve_retention_holds", holdB],
+          ] as const)
+            await holder.query(
+              `SELECT 1 FROM public.${table} WHERE id = $1 FOR UPDATE`,
+              [id],
+            );
+
+          await inTx(db, async () => {
+            await db.query("SET LOCAL lock_timeout = '6s'");
+            const beforeA = await retentionState(db, A);
+            const beforeB = await retentionState(db, B);
+            const absent = randomUUID();
+            const timed = async (ask: () => Promise<Answer>) => {
+              const started = performance.now();
+              const { ok, code, message } = await ask();
+              return { ok, code, message, ms: performance.now() - started };
+            };
+            const asks = [
+              ["complete", (id: string) => complete(adminA, id), pendingB],
+              ["abandon", (id: string) => abandon(adminA, id), pendingB],
+              ["prepare on a run", (id: string) => prepare(adminA, id), runB],
+              [
+                "hold an artifact",
+                (id: string) => setHold(adminA, "artifact", id),
+                availableB,
+              ],
+              [
+                "hold an audit event",
+                (id: string) => setHold(adminA, "audit_event", id),
+                eventB,
+              ],
+              [
+                "hold a run summary",
+                (id: string) => setHold(adminA, "run_summary", id),
+                runB,
+              ],
+              ["clear a hold", (id: string) => clearHold(adminA, id), holdB],
+            ] as const;
+
+            for (const [label, ask, foreign] of asks) {
+              const viaForeign = await timed(() => ask(foreign));
+              const viaAbsent = await timed(() => ask(absent));
+              expect(viaAbsent.ok, label).toBe(false);
+              expect({
+                label,
+                ok: viaForeign.ok,
+                code: viaForeign.code,
+                message: viaForeign.message,
+              }).toEqual({
+                label,
+                ok: false,
+                code: viaAbsent.code,
+                message: viaAbsent.message,
+              });
+              expect({
+                label,
+                waited: Math.max(viaForeign.ms, viaAbsent.ms) > 2_000,
+              }).toEqual({ label, waited: false });
+            }
+            expect(await retentionState(db, A)).toEqual(beforeA);
+            expect(await retentionState(db, B)).toEqual(beforeB);
+          });
+        } finally {
+          await holder.query("ROLLBACK").catch(() => undefined);
+          await holder.end();
+          await removeRetentionOrgs(db, [
+            { tenant: A, profile: adminA.user },
+            { tenant: B, profile: adminB.user },
+          ]);
+        }
+      });
 
       it("refuses another person's pending artifact and run in A as missing", () =>
         inTx(db, async () => {
