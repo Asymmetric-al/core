@@ -274,11 +274,13 @@ function watchLanding(page: Page) {
 
 /**
  * Picks an organization on the Web Studio chooser and returns once the page
- * it lands on has loaded again and started: the app pushes that page, then
- * loads the document again, and the browser never sends a navigation that
- * starts while that load commits. `whileChoosing` holds what a case does
- * between the click and that load. It leaves nothing of its own waiting on
- * the page when it returns: every pending Playwright wait checks the case's
+ * it lands on has loaded again and started: its own document answered its
+ * session read, or showed or reported the Payload database failure. With
+ * `CORE_SERVE_UNDER_PATHS` off the app pushes that page, then loads the
+ * document again, and a navigation sent while that load commits can be
+ * lost. `whileChoosing` holds what a case does between the click and that
+ * load. It leaves nothing of its own waiting on the page when it returns:
+ * every pending Playwright action or retrying locator wait checks the case's
  * locator handlers, and two checks at once can run a handler twice.
  */
 export async function chooseNamedOrganization(
