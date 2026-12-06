@@ -599,6 +599,8 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(adminCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
       ...securityHeaderRules("admin").map((rule) => rule.source),
+      "/api/admin/members/invitations",
+      "/api/admin/workers/:assignmentId/invite",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -685,6 +687,8 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(adminCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("1");
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
       ...securityHeaderRules("admin").map((rule) => rule.source),
+      "/api/admin/members/invitations",
+      "/api/admin/workers/:assignmentId/invite",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
