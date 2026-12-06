@@ -112,6 +112,7 @@ const MANIFEST_ID = "43700000-0000-4000-8000-000000000006";
 const LAUNCH_ID = "43700000-0000-4000-8000-000000000007";
 const GRANTEE = "43700000-0000-4000-8000-000000000009";
 const NOT_AN_OPERATOR = "A confirmed platform operator is required.";
+const ATTESTATION = "43700000-0000-4000-8000-000000000011";
 
 function evidence(reference: string): EveLaunchEvidence {
   return {
@@ -169,7 +170,7 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
         created_at: "2026-07-18T10:30:00.000Z",
         created_by_profile_id: "43700000-0000-4000-8000-000000000002",
         document: params.p_document,
-        evaluation: params.p_evaluation,
+        evaluation: READY,
         id: MANIFEST_ID,
         status: "evidence_passed",
         tenant_id: "43700000-0000-4000-8000-000000000001",
@@ -213,6 +214,11 @@ beforeEach(() => {
       data: rpcResult(fn, params),
       error: null,
     }),
+  );
+  rpc.mockImplementation(async (fn: string) =>
+    fn === "attest_eve_launch_runtime"
+      ? { data: ATTESTATION, error: null }
+      : { data: null, error: { message: `unexpected ${fn}` } },
   );
   const document = manifest();
   loadManifest.mockResolvedValue({
@@ -369,13 +375,61 @@ describe("the launch steps of the platform need the shared operator check", () =
       const response = await post(body);
       expect(response.status).toBe(200);
       expect(confirmed).toHaveBeenCalledTimes(1);
-      expect(rpc).not.toHaveBeenCalled();
+      if (fn === "activate_eve_launch_manifest") {
+        expect(rpc).toHaveBeenCalledOnce();
+        expect(rpc).toHaveBeenCalledWith("attest_eve_launch_runtime", {
+          p_tenant_id: "tenant",
+          p_manifest_id: MANIFEST_ID,
+          p_operator_id: "login",
+          p_target: TARGET,
+        });
+        expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
+          p_attestation_id: ATTESTATION,
+        });
+        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(
+          "p_deployment_id",
+        );
+      } else expect(rpc).not.toHaveBeenCalled();
       expect(sessionRpc).toHaveBeenCalledTimes(1);
       expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
       for (const key of NO_ORGANIZATION_OR_ACTOR)
         expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
     },
   );
+
+  it("does not activate when the server cannot attest its deployment", async () => {
+    confirmed.mockResolvedValue(true);
+    rpc.mockResolvedValue({ data: null, error: { message: "refused" } });
+    const response = await post(steps[2]![1]);
+    expect(response.status).toBe(500);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(sessionRpc).not.toHaveBeenCalled();
+  });
+
+  it("answers a launch record that already exists (23505) with 409", async () => {
+    confirmed.mockResolvedValue(false);
+    sessionRpc.mockResolvedValue({
+      data: null,
+      error: { code: "23505", message: "eve_launch_manifest_exists" },
+    });
+    const response = await post({ kind: "manifest", document: manifest() });
+    expect(response.status).toBe(409);
+  });
+
+  it("answers an operator whose staff session has ended with 401 SESSION_EXPIRED", async () => {
+    confirmed.mockResolvedValue(true);
+    sessionRpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        hint: "SESSION_EXPIRED",
+        message: "Staff verification required.",
+      },
+    });
+    const response = await post(steps[0]![1]);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+  });
 
   it("lets a tenant administrator submit a manifest and engage emergency off, without the operator check", async () => {
     confirmed.mockResolvedValue(false);

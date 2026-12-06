@@ -10,6 +10,7 @@ import {
   asRoleInTx,
   attempt,
   caller,
+  endSessions,
   eveOrg,
   humanContext,
   inTx,
@@ -20,8 +21,24 @@ import {
   type Caller,
 } from "./eve-human-commands-harness";
 import { Replay } from "../issue-2674/privileges-harness";
+import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
+import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
+import {
+  EVE_LAUNCH_COMPOSITION_CHECK_IDS,
+  EVE_LAUNCH_REVERSAL_CHECK_IDS,
+  EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_SLICE_IDS,
+} from "../../../../packages/api/src/eve/launch-readiness/types";
+
+import type { EveLaunchManifestDocument } from "../../../../packages/api/src/eve/launch-readiness/types";
 
 type Options = { aal?: string; headers?: Record<string, string> | null };
+type Target = { stateVersion: number; policyVersion: number };
+type ManifestOptions = Options & { doc?: unknown; hash?: string };
+type ActivateOptions = Options & {
+  runtime?: Record<string, unknown>;
+  attestation?: string;
+};
 
 const POLICY_HASH = "d".repeat(64);
 const EVAL_REVISION = "c".repeat(64);
@@ -101,6 +118,9 @@ describe.skipIf(!ADMIN_URL)(
       return answer;
     }
 
+    const compactToken = () =>
+      ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(".");
+
     const unordered = (rows: unknown[][]) =>
       rows.map((row) => JSON.stringify(row)).sort();
 
@@ -158,49 +178,86 @@ describe.skipIf(!ADMIN_URL)(
       return { policyVersion, stateVersion: (await governance()).version };
     }
 
-    function document(target: { stateVersion: number; policyVersion: number }) {
+    function launchTarget(target: Target) {
       return {
-        schemaVersion: "eve-launch-manifest-v1",
-        generatedAt: new Date(Date.now() - 60_000).toISOString(),
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        target: {
-          environment: "production",
-          revision: REVISION,
-          deploymentId: "dpl-eve-c",
-          migrationVersion: MIGRATION,
-          governanceStateVersion: target.stateVersion,
-          policyVersion: target.policyVersion,
-          modelPolicyRevision: POLICY_HASH,
-          evalConfigRevision: EVAL_REVISION,
-        },
+        deploymentId: "dpl-eve-c",
+        environment: "production" as const,
+        evalConfigRevision: EVAL_REVISION,
+        governanceStateVersion: target.stateVersion,
+        migrationVersion: MIGRATION,
+        modelPolicyRevision: POLICY_HASH,
+        policyVersion: target.policyVersion,
+        revision: REVISION,
       };
     }
 
-    const EVALUATION = {
-      ready: true,
-      blockers: [],
-      evidenceCount: 72,
-      evaluatedAt: new Date().toISOString(),
-    };
+    function document(target: Target): EveLaunchManifestDocument {
+      const now = Date.now();
+      const launch = launchTarget(target);
+      const proof = (reference: string) => ({
+        digest: "e".repeat(64),
+        expiresAt: new Date(now + 3_600_000).toISOString(),
+        kind: "test_report" as const,
+        observedAt: new Date(now - 120_000).toISOString(),
+        reference,
+        result: "passed" as const,
+        summary: "Passed on the launch target.",
+        target: launch,
+      });
+      return {
+        composition: EVE_LAUNCH_COMPOSITION_CHECK_IDS.map((checkId) => ({
+          checkId,
+          evidence: proof(`composition/${checkId}`),
+        })),
+        expiresAt: new Date(now + 3_600_000).toISOString(),
+        generatedAt: new Date(now - 60_000).toISOString(),
+        observations: ["Launch fixture."],
+        reversal: EVE_LAUNCH_REVERSAL_CHECK_IDS.map((checkId) => ({
+          checkId,
+          evidence: proof(`reversal/${checkId}`),
+        })),
+        runbooks: (
+          Object.keys(EVE_LAUNCH_RUNBOOKS) as Array<
+            keyof typeof EVE_LAUNCH_RUNBOOKS
+          >
+        ).map((runbookId) => ({
+          evidence: proof(`runbook/${runbookId}`),
+          owner: "Eve operations",
+          path: EVE_LAUNCH_RUNBOOKS[runbookId],
+          runbookId,
+        })),
+        schemaVersion: "eve-launch-manifest-v1",
+        slices: EVE_LAUNCH_SLICE_IDS.map((sliceId) => ({
+          acceptanceEvidence: proof(`slice/${sliceId}/acceptance`),
+          implementationRevision: REVISION,
+          operationalEvidence: proof(`slice/${sliceId}/operational`),
+          responsibleReviewer: "Eve release reviewer",
+          runbookId: "activation" as const,
+          sliceId,
+          status: "implemented" as const,
+        })),
+        target: launch,
+      };
+    }
 
     const createManifest = (
       who: Caller,
-      target: { stateVersion: number; policyVersion: number },
-      hash = randomUUID().replaceAll("-", "").padEnd(64, "0"),
-      options: Options = {},
-    ) =>
-      asCaller(
+      target: Target,
+      options: ManifestOptions = {},
+    ) => {
+      const doc = options.doc ?? document(target);
+      return asCaller(
         db,
         who,
-        "SELECT public.create_eve_launch_manifest($1::uuid, $2::jsonb, $3::jsonb, $4) AS r",
+        "SELECT public.create_eve_launch_manifest($1::uuid, $2::jsonb, $3) AS r",
         [
           randomUUID(),
-          JSON.stringify(document(target)),
-          JSON.stringify(EVALUATION),
-          hash,
+          JSON.stringify(doc),
+          options.hash ?? hashEveLaunchManifest(doc),
         ],
         options.headers ?? null,
       );
+    };
 
     const emergencyOff = async (who: Caller, options: Options = {}) =>
       asCaller(
@@ -249,28 +306,48 @@ describe.skipIf(!ADMIN_URL)(
         options,
       );
 
+    async function attest(
+      who: Caller,
+      manifest: unknown,
+      runtime: Record<string, unknown>,
+    ) {
+      const attested = await asService(
+        "SELECT public.attest_eve_launch_runtime($1::uuid, $2::uuid, $3::uuid, $4::jsonb) AS r",
+        [who.tenant, manifest, who.user, JSON.stringify(runtime)],
+      );
+      if (!attested.ok)
+        throw new Error(
+          `attestation refused: ${attested.code} ${attested.message}`,
+        );
+      return attested.rows[0]!.r as string;
+    }
+
     const activate = async (
       who: Caller,
       manifest: Record<string, unknown>,
-      target: { stateVersion: number; policyVersion: number },
-      options: Options = {},
-    ) =>
-      asOperator(
+      target: Target,
+      options: ActivateOptions = {},
+    ) => {
+      const attestation =
+        options.attestation ??
+        (await attest(
+          who,
+          manifest.id,
+          options.runtime ?? launchTarget(target),
+        ));
+      return asOperator(
         who,
-        `SELECT public.activate_eve_launch_manifest($1::uuid, $2, 'production', $3, 'dpl-eve-c', $4,
-           $5::bigint, $6, $7, $8::bigint, 'Every readiness check passed.') AS r`,
+        `SELECT public.activate_eve_launch_manifest($1::uuid, $2, $3::uuid, $4::bigint,
+           'Every readiness check passed.') AS r`,
         [
           manifest.id,
           manifest.content_hash,
-          REVISION,
-          MIGRATION,
-          target.policyVersion,
-          POLICY_HASH,
-          EVAL_REVISION,
+          attestation,
           (await governance()).version,
         ],
         options,
       );
+    };
 
     const closeCanary = (
       who: Caller,
@@ -675,7 +752,7 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           for (const refused of [
-            await createManifest(adminA, target, undefined, humanElsewhere),
+            await createManifest(adminA, target, humanElsewhere),
             await emergencyOff(adminA, humanElsewhere),
             await releaseControl(opA, "disable", operatorElsewhere),
             await grantPermission(
@@ -772,6 +849,300 @@ describe.skipIf(!ADMIN_URL)(
           expect(await governance()).toEqual(governed);
         }),
       );
+    });
+
+    async function readyManifest(world: {
+      A: string;
+      adminA: Caller;
+      opA: Caller;
+      opA2: Caller;
+    }) {
+      const target = await readyGovernance();
+      const created = answer(await createManifest(world.adminA, target));
+      await grantRow(world.A, world.opA.user, "release.review");
+      await grantRow(world.A, world.opA2.user, "release.review");
+      await grantRow(world.A, world.opA.user, "release.activate");
+      await grantRow(world.A, world.opA2.user, "release.activate");
+      answer(await review(world.opA, created.id as string, "release"));
+      answer(await review(world.opA2, created.id as string, "security"));
+      const manifest = (await launchState(world.A)).manifests[0]!;
+      expect(manifest.status).toBe("ready");
+      return { target, manifest };
+    }
+
+    describe("the database derives readiness and the hash, and checks them again at activation", () => {
+      it("a complete document is stored with the evaluation and hash the server computes for it", () =>
+        inTx(db, async () => {
+          const { adminA } = await world();
+          const target = await readyGovernance();
+          const doc = document(target);
+          const manifest = answer(
+            await createManifest(adminA, target, { doc }),
+          );
+          expect(manifest).toMatchObject({
+            status: "evidence_passed",
+            content_hash: hashEveLaunchManifest(doc),
+            evaluation: { ready: true, blockers: [], evidenceCount: 72 },
+          });
+        }));
+
+      it("an incomplete document, an unknown key and a hash that is not the document's are refused (22023), writing nothing", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const target = await readyGovernance();
+          const before = await launchState(A);
+          const incomplete = {
+            schemaVersion: "eve-launch-manifest-v1",
+            generatedAt: new Date(Date.now() - 60_000).toISOString(),
+            expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+            target: launchTarget(target),
+          };
+          const tokenSummary = document(target);
+          tokenSummary.composition[0]!.evidence.summary = compactToken();
+          for (const doc of [
+            incomplete,
+            { ...document(target), note: "unknown key" },
+            tokenSummary,
+          ])
+            expect(
+              await createManifest(adminA, target, {
+                doc,
+                hash: "a".repeat(64),
+              }),
+            ).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_launch_manifest",
+            });
+          expect(
+            await createManifest(adminA, target, { hash: "a".repeat(64) }),
+          ).toMatchObject({
+            ok: false,
+            code: "22023",
+            message: "eve_launch_manifest_hash_mismatch",
+          });
+          expect(await launchState(A)).toEqual(before);
+        }));
+
+      it("a missing slice or a failed evidence item is stored not ready with the server's blockers, and is not reviewed", () =>
+        inTx(db, async () => {
+          const { A, adminA, opA } = await world();
+          const target = await readyGovernance();
+          await grantRow(A, opA.user, "release.review");
+          const missing = document(target);
+          missing.slices = missing.slices.filter(
+            (slice) => slice.sliceId !== "436",
+          );
+          const failed = document(target);
+          failed.reversal[0]!.evidence.result = "failed";
+          const late = document(target);
+          late.runbooks[0]!.evidence.observedAt = new Date(
+            Date.now() - 30_000,
+          ).toISOString();
+
+          for (const doc of [missing, failed, late]) {
+            const server = evaluateEveLaunchReadiness({ document: doc });
+            expect(server.ready).toBe(false);
+            const manifest = answer(
+              await createManifest(adminA, target, { doc }),
+            );
+            expect(manifest).toMatchObject({
+              status: "not_ready",
+              evaluation: {
+                ready: false,
+                blockers: server.blockers,
+                evidenceCount: server.evidenceCount,
+              },
+            });
+            expect(
+              await review(opA, manifest.id as string, "release"),
+            ).toMatchObject({
+              ok: false,
+              code: "55000",
+              message: "eve_launch_not_ready",
+            });
+          }
+          expect((await launchState(A)).reviews).toEqual([]);
+        }));
+
+      it("activation spends one fresh attestation of this deployment by this operator: another deployment, a stale, unknown or other operator's attestation is refused (55000) and release stays off", () =>
+        inTx(db, async () => {
+          const w = await world();
+          const { target, manifest } = await readyManifest(w);
+          const governed = await governance();
+          const stale = await attest(w.opA, manifest.id, launchTarget(target));
+          await db.query(
+            "UPDATE private.eve_launch_runtime_attestations SET attested_at = now() - interval '6 minutes' WHERE id = $1",
+            [stale],
+          );
+          const others = await attest(
+            w.opA2,
+            manifest.id,
+            launchTarget(target),
+          );
+
+          for (const options of [
+            {
+              runtime: {
+                ...launchTarget(target),
+                deploymentId: "dpl-eve-c-next",
+              },
+            },
+            { runtime: { ...launchTarget(target), revision: "a".repeat(40) } },
+            { attestation: stale },
+            { attestation: others },
+            { attestation: randomUUID() },
+          ] as ActivateOptions[])
+            expect(
+              await activate(w.opA, manifest, target, options),
+            ).toMatchObject({
+              ok: false,
+              code: "55000",
+              message: "eve_launch_target_mismatch",
+            });
+          expect(await governance()).toEqual(governed);
+          expect((await launchState(w.A)).records).toEqual([]);
+
+          expect(answer(await activate(w.opA, manifest, target))).toEqual({
+            launchId: expect.any(String),
+            stateVersion: governed.version + 1,
+          });
+          const audit = (await launchState(w.A)).audit.find(
+            (row) => row.action === "launch.activated",
+          )!;
+          expect(JSON.parse(audit.evidence_summary as string)).toMatchObject({
+            deploymentId: "dpl-eve-c",
+            attestationId: expect.any(String),
+          });
+        }));
+
+      it("only the service key attests a runtime, and only a well-formed target", () =>
+        inTx(db, async () => {
+          const w = await world();
+          const target = await readyGovernance();
+          const call =
+            "SELECT public.attest_eve_launch_runtime($1::uuid, $2::uuid, $3::uuid, $4::jsonb) AS r";
+          const params = [
+            w.A,
+            randomUUID(),
+            w.opA.user,
+            JSON.stringify(launchTarget(target)),
+          ];
+          expect(await asCaller(db, w.opA, call, params)).toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+          expect(await asRoleInTx(db, "anon", call, params)).toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+          expect(
+            await asService(call, [
+              w.A,
+              randomUUID(),
+              w.opA.user,
+              JSON.stringify({ ...launchTarget(target), extra: true }),
+            ]),
+          ).toMatchObject({
+            ok: false,
+            code: "22023",
+            message: "invalid_eve_launch_runtime_attestation",
+          });
+        }));
+
+      it("an evidence item that expired after the manifest was made stops activation, though the manifest has not expired", () =>
+        inTx(db, async () => {
+          const w = await world();
+          const { target, manifest } = await readyManifest(w);
+          const lapsed = manifest.document as EveLaunchManifestDocument;
+          lapsed.composition[0]!.evidence.expiresAt = new Date(
+            Date.now() - 60_000,
+          ).toISOString();
+          await db.query(
+            "UPDATE public.eve_launch_manifests SET document = $2::jsonb, content_hash = $3 WHERE id = $1",
+            [
+              manifest.id,
+              JSON.stringify(lapsed),
+              hashEveLaunchManifest(lapsed),
+            ],
+          );
+          const governed = await governance();
+          expect(
+            await activate(
+              w.opA,
+              { ...manifest, content_hash: hashEveLaunchManifest(lapsed) },
+              target,
+            ),
+          ).toMatchObject({
+            ok: false,
+            code: "55000",
+            message: "eve_launch_not_ready",
+          });
+          expect(await governance()).toEqual(governed);
+          expect((await launchState(w.A)).records).toEqual([]);
+        }));
+
+      it("a review summary or permission reason shaped like a compact web token is refused (22023), with no review, grant or audit row", () =>
+        inTx(db, async () => {
+          const { A, adminA, opA, opA2 } = await world();
+          const target = await readyGovernance();
+          const manifest = answer(await createManifest(adminA, target));
+          await grantRow(A, opA.user, "release.review");
+          const before = await launchState(A);
+          for (const refused of [
+            await asOperator(
+              opA,
+              "SELECT public.review_eve_launch_manifest($1::uuid, 'release', 'approved', $2) AS r",
+              [manifest.id, compactToken()],
+            ),
+            await asOperator(
+              opA,
+              "SELECT public.grant_eve_launch_permission($1::uuid, 'release.review', true, $2) AS r",
+              [opA2.user, `Reviewer ${compactToken()}`],
+            ),
+          ])
+            expect(refused).toMatchObject({ ok: false, code: "22023" });
+          expect(await launchState(A)).toEqual(before);
+        }));
+
+      it("an operator whose staff session has ended is refused with the hint SESSION_EXPIRED, writing nothing", () =>
+        inTx(db, async () => {
+          const { A, adminA, opA } = await world();
+          const target = await readyGovernance();
+          const manifest = answer(await createManifest(adminA, target));
+          await grantRow(A, opA.user, "release.review");
+          const before = await launchState(A);
+          const ctx = await humanContext(db, opA);
+          await endSessions(db, opA);
+          await db.query(
+            `SELECT set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true),
+                    set_config('app.current_tenant_id', '', true)`,
+            [
+              JSON.stringify({ ...JSON.parse(ctx.claims), aal: "aal2" }),
+              ctx.headers,
+            ],
+          );
+          await db.query("SET LOCAL ROLE authenticated");
+          await db.query("SAVEPOINT ended_session");
+          const refusal = await db
+            .query(
+              "SELECT public.review_eve_launch_manifest($1::uuid, 'release', 'approved', 'Evidence verified.') AS r",
+              [manifest.id],
+            )
+            .then(
+              () => null,
+              (error: { code?: string; hint?: string }) => error,
+            );
+          await db.query("ROLLBACK TO SAVEPOINT ended_session");
+          await db.query("RESET ROLE");
+          expect(refusal).toMatchObject({
+            code: "42501",
+            hint: "SESSION_EXPIRED",
+          });
+          expect(await launchState(A)).toEqual(before);
+        }));
     });
 
     describe("the worker commands act in the organization of the stored row", () => {
@@ -907,6 +1278,35 @@ describe.skipIf(!ADMIN_URL)(
             inA,
           ]);
           expect((await launchState(B)).manifests).toEqual([]);
+        }));
+
+      it("a manifest removed meanwhile answers gone, and another organization's manifest is still refused (42501)", () =>
+        inTx(db, async () => {
+          const { A, B, adminB } = await world();
+          const inB = await expiredManifest(B, adminB.user);
+          const gone = randomUUID();
+          expect(
+            answer(
+              await asService(
+                "SELECT tenant_guard.expire_eve_launch_manifest($1::uuid, $2::uuid) AS r",
+                [A, gone],
+              ),
+            ),
+          ).toEqual({
+            tenant_id: A,
+            manifest_id: gone,
+            removed: false,
+            gone: true,
+          });
+          expect(
+            await asService(
+              "SELECT tenant_guard.expire_eve_launch_manifest($1::uuid, $2::uuid) AS r",
+              [A, inB],
+            ),
+          ).toMatchObject({ ok: false, code: "42501" });
+          expect((await launchState(B)).manifests.map((m) => m.id)).toEqual([
+            inB,
+          ]);
         }));
     });
 
@@ -1082,6 +1482,12 @@ describe.skipIf(!ADMIN_URL)(
               initiator_type: "authenticated_admin",
             }),
           ]);
+          expect(
+            JSON.parse(after.audit[0]!.evidence_summary as string),
+          ).toMatchObject({
+            overrideId: id,
+            justification: "One-hour emergency allowance.",
+          });
           expect(await budgetState(B)).toEqual(beforeB);
         }));
 
@@ -1148,6 +1554,82 @@ describe.skipIf(!ADMIN_URL)(
           expect(await budgetState(B)).toEqual(beforeB);
         }),
       );
+
+      const rawGrant = (
+        who: Caller,
+        id: string,
+        subject: string,
+        expires: string,
+        reason: string,
+      ) =>
+        asCaller(
+          db,
+          who,
+          `SELECT public.apply_eve_budget_emergency_override($1::uuid, 'expensive_feature',
+             $2, 1, 0, 0, 0, $3::timestamptz, $4) AS r`,
+          [id, subject, expires, reason],
+        );
+
+      it("an identity already used is answered as reused before its scope and limits are checked, in A and from B, and nothing changes", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, adminB } = await world();
+          await permit(A, adminA);
+          await permit(B, adminB);
+          const mine = randomUUID();
+          const theirs = randomUUID();
+          answer(await budgetGrant(adminA, mine));
+          answer(await budgetGrant(adminB, theirs));
+          const beforeA = await budgetState(A);
+          const beforeB = await budgetState(B);
+          const past = new Date(Date.now() - 3_600_000).toISOString();
+
+          for (const reused of [
+            await rawGrant(
+              adminA,
+              mine,
+              "no-such-subject",
+              expiresAt(),
+              "Retry.",
+            ),
+            await rawGrant(adminA, mine, "policy-tracer", past, "Retry."),
+            await rawGrant(
+              adminA,
+              theirs,
+              "no-such-subject",
+              expiresAt(),
+              "Retry.",
+            ),
+            await rawGrant(adminA, theirs, "policy-tracer", past, "Retry."),
+          ])
+            expect(reused).toMatchObject({
+              ok: false,
+              code: "23505",
+              message: "eve_budget_override_identity_reused",
+            });
+          expect(await budgetState(A)).toEqual(beforeA);
+          expect(await budgetState(B)).toEqual(beforeB);
+        }));
+
+      it("a reason shaped like a compact web token is refused (22023), and no grant, decision or audit row is written", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          await permit(A, adminA);
+          const before = await budgetState(A);
+          expect(
+            await rawGrant(
+              adminA,
+              randomUUID(),
+              "policy-tracer",
+              expiresAt(),
+              `Approved by ${compactToken()}`,
+            ),
+          ).toMatchObject({
+            ok: false,
+            code: "22023",
+            message: "invalid_eve_budget_emergency_override",
+          });
+          expect(await budgetState(A)).toEqual(before);
+        }));
     });
 
     describe("the service key", () => {
@@ -1187,14 +1669,20 @@ describe.skipIf(!ADMIN_URL)(
             ).toMatchObject({ ok: true });
 
           for (const call of [
-            `SELECT public.create_eve_launch_manifest('${randomUUID()}', '{}', '{}', '${"a".repeat(64)}')`,
+            `SELECT public.create_eve_launch_manifest('${randomUUID()}', '{}', '${"a".repeat(64)}')`,
             "SELECT public.engage_eve_emergency_off(1, 'x')",
             "SELECT public.set_eve_release_control('disable', 1, 'x')",
             `SELECT public.grant_eve_launch_permission('${opB.user}', 'release.review', true, 'x')`,
             `SELECT public.review_eve_launch_manifest('${manifest}', 'release', 'approved', 'x')`,
             `SELECT public.close_eve_launch_canary('${launch}', 'failed', '{}', 'x')`,
             `SELECT public.apply_eve_budget_emergency_override('${randomUUID()}', 'expensive_feature', 'policy-tracer', 1, 0, 0, 0, now() + interval '1 hour', 'x')`,
-            `SELECT tenant_guard.create_eve_launch_manifest('${A}', '${randomUUID()}', '{}', '{}', '${"a".repeat(64)}')`,
+            `SELECT tenant_guard.create_eve_launch_manifest('${A}', '${randomUUID()}', '{}', '${"a".repeat(64)}')`,
+            "SELECT private.eve_launch_manifest_check('{}', now())",
+            "SELECT private.eve_launch_value_ok('target', '{}')",
+            "SELECT private.eve_launch_canonical('manifest', '{}')",
+            `SELECT private.eve_launch_manifest_tenant('${manifest}')`,
+            `SELECT private.eve_budget_override_identity_used('${randomUUID()}')`,
+            "SELECT count(*) FROM private.eve_launch_runtime_attestations",
             `SELECT tenant_guard.engage_eve_emergency_off('${A}', 1, 'x')`,
             `SELECT platform.set_eve_release_control('${A}', 'disable', 1, 'x')`,
             `SELECT private.eve_release_stop('${A}', 'emergency_off', 1, 'x', 'x', NULL, 'admin', NULL)`,
@@ -1224,6 +1712,8 @@ describe.skipIf(!ADMIN_URL)(
           "public.has_eve_launch_permission(uuid, uuid, text)",
           "public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)",
           "public.create_eve_budget_emergency_override(text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)",
+          "public.create_eve_launch_manifest(uuid, jsonb, jsonb, text)",
+          "public.activate_eve_launch_manifest(uuid, text, text, text, text, text, bigint, text, text, bigint, text)",
         ])
           expect(await present(gone), gone).toBe(false);
         for (const kept of [

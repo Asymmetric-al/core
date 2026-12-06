@@ -225,15 +225,14 @@ describe("Eve final launch readiness", () => {
     await createEveLaunchManifestRecord({
       contentHash: "c".repeat(64),
       document,
-      evaluation,
       sessionClient: { rpc } as unknown as RequestSessionClient,
     });
 
     expect(rpc).toHaveBeenCalledOnce();
+    expect(rpc.mock.calls[0]![1]).not.toHaveProperty("p_evaluation");
     expect(rpc).toHaveBeenCalledWith("create_eve_launch_manifest", {
       p_content_hash: "c".repeat(64),
       p_document: document,
-      p_evaluation: evaluation,
       p_manifest_id: expect.any(String),
     });
   });
