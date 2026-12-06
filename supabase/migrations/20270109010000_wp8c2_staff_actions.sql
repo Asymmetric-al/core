@@ -61,7 +61,7 @@ non_fee_lines AS (
   SELECT g.tenant_id,
          g.id AS posted_gift_id,
          l.id AS posted_gift_line_id,
-         l.line_number,
+         l.line_number,l.amount AS original_cents,
          l.designation,
          l.fund_id,
          l.missionary_id,
@@ -86,7 +86,7 @@ non_fee_lines AS (
    WHERE NOT l.is_fee_cover
 ),
 weighted AS (
-  SELECT n.*,
+  SELECT n.*,sum(n.original_cents) OVER (PARTITION BY n.tenant_id,n.posted_gift_id) AS original_total,
          pg_catalog.sum(n.line_after_direct_cents) OVER (PARTITION BY n.tenant_id, n.posted_gift_id)::BIGINT AS gift_base_cents,
          GREATEST(
            0::BIGINT,
@@ -98,11 +98,12 @@ allocated AS (
   SELECT w.*,
          CASE
            WHEN w.gift_delta_cents = 0 THEN w.line_after_direct_cents
-           WHEN w.gift_base_cents <= 0 THEN 0::BIGINT
+           WHEN w.gift_base_cents <= 0 THEN pg_catalog.div(w.gift_target_cents::numeric*w.original_cents,w.original_total)::bigint
            ELSE pg_catalog.div(w.gift_target_cents::numeric * w.line_after_direct_cents::numeric,w.gift_base_cents)::bigint
          END AS base_share_cents,
          CASE
-           WHEN w.gift_delta_cents = 0 OR w.gift_base_cents <= 0 THEN 0::NUMERIC
+           WHEN w.gift_delta_cents = 0 THEN 0::NUMERIC
+           WHEN w.gift_base_cents <= 0 THEN mod(w.gift_target_cents::numeric*w.original_cents,w.original_total)
            ELSE pg_catalog.mod(
              w.gift_target_cents::NUMERIC * w.line_after_direct_cents::NUMERIC,
              w.gift_base_cents::NUMERIC
@@ -115,7 +116,7 @@ ranked AS (
          (a.gift_target_cents - pg_catalog.sum(a.base_share_cents) OVER (PARTITION BY a.tenant_id, a.posted_gift_id))::BIGINT AS leftover_cents,
          pg_catalog.row_number() OVER (
            PARTITION BY a.tenant_id, a.posted_gift_id
-           ORDER BY a.share_remainder DESC, a.line_after_direct_cents DESC, a.line_number ASC
+           ORDER BY a.share_remainder DESC, CASE WHEN a.gift_base_cents<=0 THEN a.original_cents ELSE a.line_after_direct_cents END DESC, a.line_number ASC
          ) AS share_rank
     FROM allocated AS a
 )
@@ -130,7 +131,6 @@ SELECT r.tenant_id,
        CASE
          WHEN state.is_void THEN 0::bigint
          WHEN r.gift_delta_cents = 0 THEN r.line_after_direct_cents
-         WHEN r.gift_base_cents <= 0 THEN 0::BIGINT
          WHEN r.share_rank <= r.leftover_cents THEN (r.base_share_cents + 1::BIGINT)::BIGINT
          ELSE r.base_share_cents
        END AS effective_amount_cents,
@@ -193,7 +193,9 @@ AS $function$
              THEN private.worker_public_name_for(p_tenant_id, pl.missionary_id)
            END AS worker_public_name,
            pl.is_fee_cover,
-           CASE WHEN pl.is_fee_cover AND state.is_void THEN 0::bigint ELSE COALESCE(effective.effective_amount_cents,pl.amount) END AS amount
+           CASE WHEN state.is_void THEN 0::bigint WHEN pl.is_fee_cover THEN
+           greatest(0,pl.amount+coalesce((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e WHERE e.tenant_id=pl.tenant_id AND e.posted_gift_line_id=pl.id),0))::bigint
+           ELSE effective.effective_amount_cents END AS amount
       FROM posted_hits AS ph
       JOIN private.posted_gift_revision_state state ON state.tenant_id=p_tenant_id AND state.posted_gift_id=ph.posted_gift_id
       JOIN private.posted_gift_line_targets AS pl
@@ -821,6 +823,2008 @@ CREATE POLICY tenant_guard_isolation ON private.posted_refund_reservations TO te
 REVOKE ALL ON private.staff_refund_activation,private.posted_refund_reservations FROM PUBLIC,anon,authenticated,service_role;
 GRANT SELECT ON private.staff_refund_activation TO tenant_guard;
 GRANT SELECT,INSERT,UPDATE(state,refund_id) ON private.posted_refund_reservations TO tenant_guard;
+CREATE OR REPLACE FUNCTION private.write_posted_correction(ctx tenant_guard.command_context, p_gift uuid, p_revision integer, p_command uuid, p_action text, p_proposal jsonb, p_reason text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ VOLATILE PARALLEL UNSAFE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+
+  gift public.posted_gifts%ROWTYPE;
+  state private.posted_gift_revision_state%ROWTYPE;
+  prior public.gift_receipt_facts%ROWTYPE;
+  replay public.posted_gift_successors%ROWTYPE;
+  line private.posted_gift_current_lines%ROWTYPE;
+  target public.funds%ROWTYPE;
+  successor uuid;
+  digest bytea;
+  reason text;
+  designated bigint; fee_remaining bigint;
+  delta bigint := 0;
+  label text;
+  anonymous boolean;
+  next_lines jsonb;
+  next_total bigint;
+BEGIN
+  IF ctx.tenant_id IS DISTINCT FROM authz.request_tenant_id() OR ctx.assignment_id IS DISTINCT FROM authz.request_assignment_id()
+    OR ctx.actor_id IS DISTINCT FROM tenant_guard.caller_id() THEN RAISE EXCEPTION 'Staff context changed' USING ERRCODE='42501'; END IF;
+  reason:=p_reason;
+  SELECT g.* INTO gift FROM public.posted_gifts g WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Posted gift not found.' USING ERRCODE='P0002'; END IF;
+  IF p_command IS NULL OR p_revision IS NULL OR p_revision < 0 OR pg_catalog.jsonb_typeof(p_proposal) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Invalid correction request.' USING ERRCODE='22023';
+  END IF;
+  IF p_action='fund_correction' AND COALESCE(p_proposal->>'fundId','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
+    RAISE EXCEPTION 'Invalid target fund.' USING ERRCODE='22023';
+  END IF;
+  IF p_action IN ('designation_correction','fund_correction') THEN
+    -- Restriction takes the worker lock before serializing the gift.
+    PERFORM p.id FROM public.parties p JOIN public.missionaries m ON m.tenant_id=p.tenant_id AND m.party_id=p.id
+     WHERE p.tenant_id=ctx.tenant_id AND m.id IN (
+       SELECT v.missionary_id FROM private.posted_gift_current_lines v
+        WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
+       UNION ALL SELECT f.missionary_id FROM public.funds f WHERE f.tenant_id=ctx.tenant_id AND f.id::text=p_proposal->>'fundId'
+     ) ORDER BY p.id FOR SHARE OF p;
+  END IF;
+  IF gift.donation_id IS NOT NULL THEN
+    PERFORM 1 FROM public.donations d WHERE d.tenant_id=ctx.tenant_id AND d.id=gift.donation_id FOR NO KEY UPDATE;
+  END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_gift::text,2681));
+  IF p_action='designation_correction' AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string' THEN
+    label := pg_catalog.btrim(p_proposal->>'designation', E' \t\n\r\u000B\f\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF');
+    p_proposal := pg_catalog.jsonb_set(p_proposal,'{designation}',pg_catalog.to_jsonb(label));
+  END IF;
+  digest := pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(p_revision,p_action,p_proposal,reason,ctx.actor_id,ctx.assignment_id)::text,'UTF8'));
+  SELECT s.* INTO replay FROM public.posted_gift_successors s
+   WHERE s.tenant_id=ctx.tenant_id AND s.posted_gift_id=p_gift AND s.command_id=p_command;
+  IF FOUND THEN
+    IF replay.command_digest<>digest THEN
+      RAISE EXCEPTION 'Command already used for a different correction.' USING ERRCODE='23505';
+    END IF;
+    RETURN replay.id;
+  END IF;
+  SELECT s.* INTO STRICT state FROM private.posted_gift_revision_state s WHERE s.tenant_id=ctx.tenant_id AND s.posted_gift_id=p_gift;
+  IF p_action<>'anonymity_correction' AND EXISTS (SELECT 1 FROM private.posted_refund_reservations r
+    WHERE r.tenant_id=ctx.tenant_id AND r.posted_gift_id=p_gift AND r.state='held') THEN
+    RAISE EXCEPTION 'Refund pending for this gift' USING ERRCODE='55000'; END IF;
+  IF p_revision<>state.revision THEN RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001'; END IF;
+  IF state.is_void THEN RAISE EXCEPTION 'Gift already voided.' USING ERRCODE='55000'; END IF;
+  SELECT f.* INTO prior FROM public.gift_receipt_facts f WHERE f.tenant_id=ctx.tenant_id AND f.posted_gift_id=p_gift
+   ORDER BY f.facts_version DESC LIMIT 1;
+  IF gift.receipt_eligibility='eligible' AND prior.id IS NULL THEN
+    RAISE EXCEPTION 'Initial receipt facts missing.' USING ERRCODE='55000';
+  END IF;
+  SELECT pg_catalog.sum(v.effective_amount_cents) INTO STRICT designated FROM private.posted_gift_current_lines v
+   WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift;
+  IF designated IS NULL THEN RAISE EXCEPTION 'Missing allocation.' USING ERRCODE='55000'; END IF;
+
+  IF p_action IN ('fund_correction','designation_correction') THEN
+    BEGIN
+      SELECT v.* INTO STRICT line FROM private.posted_gift_current_lines v
+       WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
+         AND (NOT p_proposal ? 'lineId' OR v.posted_gift_line_id=(p_proposal->>'lineId')::uuid);
+    EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation THEN
+      RAISE EXCEPTION 'Select one allocation of this gift.' USING ERRCODE='22023';
+    END;
+  END IF;
+  CASE p_action
+    WHEN 'amount_correction' THEN
+      IF (p_proposal - 'amountCents'='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'amountCents')='number'
+          AND (p_proposal->>'amountCents') ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid corrected amount.' USING ERRCODE='22023';
+      END IF;
+      next_total := (p_proposal->>'amountCents')::bigint;
+      SELECT coalesce(sum(l.amount+coalesce((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
+       WHERE e.tenant_id=l.tenant_id AND e.posted_gift_line_id=l.id),0)),0) INTO fee_remaining
+       FROM public.posted_gift_lines l WHERE l.tenant_id=ctx.tenant_id AND l.posted_gift_id=p_gift AND l.is_fee_cover;
+      IF next_total<=fee_remaining THEN
+        RAISE EXCEPTION 'A correction needs positive designated money.' USING ERRCODE='22023';
+      END IF;
+      delta := next_total-fee_remaining-designated;
+    WHEN 'fund_correction' THEN
+      IF (p_proposal - ARRAY['fundId','lineId']='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'fundId')='string') IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid fund transfer.' USING ERRCODE='22023';
+      END IF;
+      SELECT f.* INTO target FROM public.funds f WHERE f.tenant_id=ctx.tenant_id AND f.id=(p_proposal->>'fundId')::uuid
+       AND f.legal_entity_id=gift.legal_entity_id AND f.currency=gift.currency AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover FOR SHARE;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Fund not available.' USING ERRCODE='P0002'; END IF;
+      IF line.effective_amount_cents=0 OR target.id IS NOT DISTINCT FROM line.fund_id THEN
+        RAISE EXCEPTION 'Choose a different fund for a positive allocation.' USING ERRCODE='22023';
+      END IF;
+    WHEN 'designation_correction' THEN
+      IF (p_proposal - ARRAY['designation','lineId']='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string'
+          AND pg_catalog.length(label) BETWEEN 1 AND 200) IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid designation.' USING ERRCODE='22023';
+      END IF;
+    WHEN 'anonymity_correction' THEN
+      IF (p_proposal - 'anonymous'='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'anonymous')='boolean') IS NOT TRUE THEN
+        RAISE EXCEPTION 'Invalid anonymity choice.' USING ERRCODE='22023';
+      END IF;
+      anonymous := (p_proposal->>'anonymous')::boolean;
+    WHEN 'imported_void' THEN
+      IF gift.posting_kind<>'import' OR p_proposal<>'{}'::jsonb THEN
+        RAISE EXCEPTION 'An imported gift is required.' USING ERRCODE='22023';
+      END IF;
+      SELECT -(gift.amount + COALESCE(pg_catalog.sum(e.amount_delta_cents),0)) INTO delta
+        FROM public.posted_gift_entries e
+       WHERE e.tenant_id=ctx.tenant_id AND e.posted_gift_id=p_gift;
+    ELSE RAISE EXCEPTION 'Unknown correction.' USING ERRCODE='22023';
+  END CASE;
+
+  INSERT INTO public.posted_gift_successors(tenant_id,posted_gift_id,revision,previous_id,command_id,command_digest,
+    action,posted_gift_line_id,previous_fund_id,fund_id,designation,is_anonymous,reason,actor_user_id,actor_assignment_id)
+  VALUES (ctx.tenant_id,p_gift,state.revision+1,state.successor_id,p_command,digest,p_action,line.posted_gift_line_id,
+    CASE WHEN target.id IS NOT NULL THEN line.fund_id END,target.id,label,anonymous,reason,ctx.actor_id,ctx.assignment_id)
+  RETURNING id INTO successor;
+  IF target.id IS NOT NULL THEN
+    INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,
+      amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
+    VALUES (ctx.tenant_id,p_gift,line.posted_gift_line_id,gift.legal_entity_id,gift.currency,'correction_delta',
+      -line.effective_amount_cents,successor::text||':from',ctx.actor_id,ctx.assignment_id,reason),
+      (ctx.tenant_id,p_gift,line.posted_gift_line_id,gift.legal_entity_id,gift.currency,'correction_delta',
+       line.effective_amount_cents,successor::text||':to',ctx.actor_id,ctx.assignment_id,reason);
+  ELSIF p_action='amount_correction' AND delta<>0 THEN
+    -- Fix the correction on its lines at this revision. Subsequent debits subtract
+    -- from these cents once and cannot redistribute an earlier correction.
+    INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,
+      amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
+    SELECT ctx.tenant_id,p_gift,a.id,gift.legal_entity_id,gift.currency,'correction_delta',
+      a.adjustment,successor::text||':'||a.id,ctx.actor_id,ctx.assignment_id,reason
+    FROM (
+      SELECT x.id,(x.base+(row_number() OVER(ORDER BY x.rem DESC,x.weight DESC,x.line_number)
+        <= next_total-fee_remaining-sum(x.base) OVER())::integer-x.balance)::bigint AS adjustment
+      FROM (
+        SELECT w.*,pg_catalog.div((next_total-fee_remaining)::numeric*w.weight,sum(w.weight) OVER()) AS base,
+           mod((next_total-fee_remaining)::numeric*w.weight,sum(w.weight) OVER()) AS rem
+        FROM (SELECT l.id,l.line_number,v.effective_amount_cents AS balance,
+           CASE WHEN designated>0 THEN v.effective_amount_cents ELSE l.amount END AS weight
+          FROM private.posted_gift_current_lines v JOIN public.posted_gift_lines l ON l.tenant_id=v.tenant_id AND l.id=v.posted_gift_line_id
+          WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift) w
+      ) x
+    ) a WHERE a.adjustment<>0;
+  ELSIF delta<>0 THEN
+    INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,
+      amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
+    VALUES (ctx.tenant_id,p_gift,gift.legal_entity_id,gift.currency,'correction_delta',
+      delta,successor::text,ctx.actor_id,ctx.assignment_id,reason);
+  END IF;
+
+  IF prior.id IS NOT NULL AND p_action<>'anonymity_correction' AND prior.fact_reason<>'void' THEN
+    SELECT pg_catalog.jsonb_agg(
+      (CASE WHEN v.posted_gift_line_id=line.posted_gift_line_id AND target.id IS NOT NULL THEN
+        (snapshot - 'restriction_class') || pg_catalog.jsonb_build_object('fund_id',target.id,'missionary_id',v.missionary_id,
+          'label',CASE WHEN v.missionary_id IS NULL THEN target.name ELSE private.worker_public_name_for(ctx.tenant_id,v.missionary_id) END)
+          || CASE WHEN target.fund_kind='organization' THEN pg_catalog.jsonb_build_object('restriction_class',target.restriction_class) ELSE '{}'::jsonb END
+       WHEN v.posted_gift_line_id=line.posted_gift_line_id AND label IS NOT NULL THEN
+         snapshot || pg_catalog.jsonb_build_object('label',v.designation)
+       ELSE snapshot END) || pg_catalog.jsonb_build_object('amount_cents',CASE WHEN p_action='imported_void' THEN 0
+         ELSE COALESCE(v.effective_amount_cents,(snapshot->>'amount_cents')::bigint) END)
+       ORDER BY n)
+      INTO next_lines FROM pg_catalog.jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY item(snapshot,n)
+      LEFT JOIN private.posted_gift_current_lines v ON v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
+       AND v.line_number=(snapshot->>'line_number')::integer;
+    SELECT pg_catalog.sum((item->>'amount_cents')::bigint) INTO next_total FROM pg_catalog.jsonb_array_elements(next_lines) item;
+    PERFORM private.append_posted_gift_successor(prior,pg_catalog.gen_random_uuid(),
+      CASE WHEN p_action='imported_void' THEN 'void' ELSE 'correction' END,next_total,
+      GREATEST(0::bigint,next_total-(prior.total_amount_cents-prior.tax_deductible_amount_cents)),next_lines);
+  END IF;
+  INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
+  VALUES(ctx.tenant_id,ctx.actor_id,'posted_gift_corrected','posted_gift',p_gift::text,
+    pg_catalog.jsonb_build_object('successor_id',successor,'action',p_action,'revision',state.revision+1));
+  RETURN successor;
+END $function$;
+
+REVOKE ALL ON FUNCTION private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text) TO tenant_guard;
+-- Readers and the reducer use exactly the same posted line balances, including a partially refunded fee.
+CREATE OR REPLACE FUNCTION private.posted_refundable_balances(p_gift uuid)
+RETURNS TABLE(tenant_id uuid,posted_gift_id uuid,posted_gift_line_id uuid,line_number integer,cents bigint)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT v.tenant_id,v.posted_gift_id,v.posted_gift_line_id,v.line_number,v.effective_amount_cents FROM private.posted_gift_current_lines v
+ WHERE v.tenant_id=(SELECT tenant_guard.current_tenant_id()) AND v.posted_gift_id=p_gift
+ UNION ALL SELECT l.tenant_id,l.posted_gift_id,l.id,l.line_number,CASE WHEN st.is_void THEN 0 ELSE greatest(0,l.amount+coalesce((
+   SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e WHERE e.tenant_id=l.tenant_id AND e.posted_gift_line_id=l.id),0))::bigint END
+ FROM public.posted_gift_lines l JOIN private.posted_gift_revision_state st ON st.tenant_id=l.tenant_id AND st.posted_gift_id=l.posted_gift_id
+ WHERE l.tenant_id=(SELECT tenant_guard.current_tenant_id()) AND l.posted_gift_id=p_gift AND l.is_fee_cover
+$$;
+REVOKE ALL ON FUNCTION private.posted_refundable_balances(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.posted_refundable_balances(uuid) TO tenant_guard;
+CREATE OR REPLACE FUNCTION private.refundable_gift_lines(p_gift uuid)
+RETURNS TABLE(tenant_id uuid,posted_gift_id uuid,posted_gift_line_id uuid,line_number integer,cents bigint)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT * FROM private.posted_refundable_balances(p_gift)
+$$;
+CREATE OR REPLACE FUNCTION private.unreserved_refund_lines(p_gift uuid)
+RETURNS TABLE(tenant_id uuid,posted_gift_id uuid,posted_gift_line_id uuid,line_number integer,cents bigint)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT l.tenant_id,l.posted_gift_id,l.posted_gift_line_id,l.line_number,greatest(0,l.cents-coalesce((
+   SELECT sum((r.allocations->>l.posted_gift_line_id::text)::bigint) FROM private.posted_refund_reservations r
+   WHERE r.tenant_id=l.tenant_id AND r.posted_gift_id=p_gift AND r.state='held'),0))::bigint
+ FROM private.refundable_gift_lines(p_gift) l
+$$;
+REVOKE ALL ON FUNCTION private.unreserved_refund_lines(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.unreserved_refund_lines(uuid) TO tenant_guard;
+CREATE OR REPLACE FUNCTION private.refund_allocations(p_tenant uuid, p_gift uuid, p_amount bigint, p_named jsonb)
+ RETURNS TABLE(line_id uuid, cents bigint)
+ LANGUAGE plpgsql
+ STABLE PARALLEL UNSAFE SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+DECLARE available bigint;
+BEGIN
+ IF p_named IS NOT NULL THEN
+   IF pg_catalog.jsonb_typeof(p_named)<>'object' OR p_amount IS DISTINCT FROM
+     (SELECT sum(n.value::bigint) FROM pg_catalog.jsonb_each_text(p_named) n)
+     OR EXISTS(SELECT 1 FROM pg_catalog.jsonb_each_text(p_named) n LEFT JOIN private.unreserved_refund_lines(p_gift) l
+       ON l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND l.posted_gift_line_id=n.key::uuid
+       WHERE l.cents IS NULL OR n.value::bigint NOT BETWEEN 1 AND l.cents) THEN
+     RAISE EXCEPTION 'Invalid named refund allocation' USING ERRCODE='22023';
+   END IF;
+   RETURN QUERY SELECT n.key::uuid,n.value::bigint FROM pg_catalog.jsonb_each_text(p_named) n;
+   RETURN;
+ END IF;
+ SELECT sum(l.cents) INTO available FROM private.unreserved_refund_lines(p_gift) l
+   WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift;
+ IF p_amount NOT BETWEEN 1 AND COALESCE(available,0) THEN
+   RAISE EXCEPTION 'Refund exceeds current gift balance' USING ERRCODE='22023';
+ END IF;
+ RETURN QUERY WITH shares AS (
+   SELECT l.posted_gift_line_id,l.line_number,l.cents AS balance,
+     pg_catalog.div(l.cents::numeric*p_amount,available)::bigint AS base,mod(l.cents::numeric*p_amount,available) AS remainder
+   FROM private.unreserved_refund_lines(p_gift) l WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND l.cents>0
+ ), ranked AS (
+   SELECT s.*,row_number() OVER(ORDER BY remainder DESC,balance DESC,line_number) AS rank,
+     p_amount-sum(base) OVER() AS extras FROM shares s
+ )
+ SELECT r.posted_gift_line_id,r.base+(r.rank<=r.extras)::int FROM ranked r WHERE r.base>0 OR r.rank<=r.extras;
+END $function$;
+
+CREATE OR REPLACE FUNCTION private.available_dispute_cents(p_tenant uuid, p_donation uuid, p_dispute text, p_refund text, p_attempt uuid)
+ RETURNS bigint
+ LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+ SELECT greatest(0,least(
+   d.amount-greatest(coalesce(d.refund_amount,0)-coalesce((SELECT max(a.requested_amount) FROM public.contribution_refund_attempts a
+     WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.state='finalized' AND a.provider_outcome->>'status'='local_update_failed'
+       AND a.provider_reference_id=p_refund AND p_refund=ANY(d.stripe_refund_ids) AND d.refund_amount>=a.requested_amount),0),coalesce(r.confirmed,0)+coalesce(a.recorded,0))-coalesce(q.lost,0),
+   coalesce((SELECT g.amount+coalesce((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
+       WHERE e.tenant_id=g.tenant_id AND e.posted_gift_id=g.id),0)
+     FROM public.posted_gifts g WHERE g.tenant_id=p_tenant AND g.donation_id=p_donation),d.amount))
+   -coalesce(r.pending,0)-coalesce(q.reserved,0)-coalesce(a.claimed,0)-coalesce((SELECT sum(v.amount) FROM private.posted_refund_reservations v
+    WHERE v.tenant_id=p_tenant AND v.donation_id=p_donation AND v.state='held'
+      AND (p_refund IS NULL OR v.refund_id IS DISTINCT FROM p_refund)
+      AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=v.tenant_id AND f.donation_id=v.donation_id
+        AND f.refund_id=v.refund_id AND f.state='pending')),0))::bigint
+ FROM public.donations d
+ CROSS JOIN LATERAL (SELECT sum(f.amount) FILTER(WHERE f.state='confirmed' OR seen.in_donation) AS confirmed,
+     sum(f.amount) FILTER(WHERE f.state='pending' AND NOT seen.in_donation AND f.refund_id IS DISTINCT FROM p_refund) AS pending
+   FROM private.gift_refunds f
+   -- A late pending event can describe a refund already applied to the donation.
+   CROSS JOIN LATERAL (SELECT (f.state='pending' AND d.refund_amount>0 AND f.refund_id=ANY(d.stripe_refund_ids)
+     AND EXISTS(SELECT 1 FROM public.contribution_refund_attempts ra
+       WHERE ra.tenant_id=f.tenant_id AND ra.donation_id=f.donation_id AND ra.provider_reference_id=f.refund_id
+         AND ra.requested_amount=f.amount AND ra.provider_outcome->>'status'='local_update_failed')) IS TRUE AS in_donation) seen
+   WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id) r
+ CROSS JOIN LATERAL (SELECT sum(c.amount_cents) FILTER(WHERE c.status='lost') AS lost,
+     sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved
+   FROM public.gift_disputes c WHERE c.tenant_id=d.tenant_id AND c.donation_id=d.id) q
+ -- A successful provider refund can fail before or after the donation update.
+ -- Only credit overlap with its aggregate for the same recorded refund ID.
+ CROSS JOIN LATERAL (SELECT sum(ra.requested_amount) FILTER (WHERE NOT reflected.in_donation) AS claimed,
+     sum(ra.requested_amount) FILTER (WHERE reflected.in_donation) AS recorded
+    FROM public.contribution_refund_attempts ra
+    CROSS JOIN LATERAL (SELECT (ra.provider_outcome->>'status'='local_update_failed'
+      AND ra.provider_reference_id=ANY(d.stripe_refund_ids) AND d.refund_amount>0) IS TRUE AS in_donation) reflected
+    WHERE ra.tenant_id=d.tenant_id AND ra.donation_id=d.id AND ra.id IS DISTINCT FROM p_attempt
+      AND (p_refund IS NULL OR ra.provider_reference_id IS DISTINCT FROM p_refund)
+      AND (ra.state='claimed' OR ra.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))
+      AND NOT EXISTS(SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id
+        AND f.refund_id=ra.provider_reference_id AND f.state IN ('pending','confirmed'))) a
+ WHERE d.tenant_id=p_tenant AND d.id=p_donation
+$function$;
+CREATE OR REPLACE FUNCTION private.valid_refund_lines(p_tenant uuid,p_gift uuid,p_amount bigint,p_lines jsonb)
+RETURNS boolean LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ IF jsonb_typeof(p_lines) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
+ IF EXISTS(SELECT 1 FROM jsonb_each(p_lines) a WHERE a.key !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+   OR jsonb_typeof(a.value)<>'number' OR a.value::text !~ '^[1-9][0-9]{0,14}$') THEN RETURN false; END IF;
+ PERFORM a.line_id FROM private.refund_allocations(p_tenant,p_gift,p_amount,p_lines) a;
+ RETURN true;
+EXCEPTION WHEN invalid_parameter_value THEN RETURN false;
+END $$;
+REVOKE ALL ON FUNCTION private.valid_refund_lines(uuid,uuid,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.valid_refund_lines(uuid,uuid,bigint,jsonb) TO tenant_guard;
+CREATE OR REPLACE FUNCTION private.reserve_posted_refund(ctx tenant_guard.command_context,p_gift uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+DECLARE intake record; binding text; prior record; allocations jsonb; digest bytea; params jsonb; op uuid:=pg_catalog.gen_random_uuid();
+BEGIN
+ PERFORM private.require_fresh_staff_proof(ctx.tenant_id,ctx.actor_id);
+ SELECT b.status INTO binding FROM public.posted_gifts g JOIN public.donations d ON d.tenant_id=g.tenant_id AND d.id=g.donation_id
+ JOIN public.payment_account_bindings b ON b.tenant_id=d.tenant_id AND b.id=d.payment_account_binding_id AND b.provider_account_ref=d.provider_account_ref AND b.livemode=d.livemode
+ WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift AND g.posting_kind='online_intake' FOR SHARE OF b;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Online gift not found' USING ERRCODE='P0002'; END IF;
+ SELECT d.id,d.status,d.stripe_payment_intent_id,d.provider_account_ref,d.livemode,d.currency INTO STRICT intake
+ FROM public.donations d JOIN public.posted_gifts g ON g.tenant_id=d.tenant_id AND g.donation_id=d.id
+ WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift FOR NO KEY UPDATE OF d;
+ PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_gift::text,2681));
+ digest:=pg_catalog.sha256(pg_catalog.convert_to(jsonb_build_array(ctx.actor_id,ctx.assignment_id,p_amount,p_lines,p_reason)::text,'UTF8'));
+ SELECT r.operation_id,r.command_digest INTO prior FROM private.posted_refund_reservations r
+ WHERE r.tenant_id=ctx.tenant_id AND r.posted_gift_id=p_gift AND r.command_id=p_command;
+ IF FOUND THEN
+   IF prior.command_digest<>digest THEN RAISE EXCEPTION 'Refund command already used' USING ERRCODE='23505'; END IF;
+   RETURN jsonb_build_object('id',prior.operation_id,'status','queued');
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM private.staff_refund_activation a WHERE a.tenant_id=ctx.tenant_id)
+ OR binding NOT IN ('active','restricted') OR intake.status<>'completed' OR intake.stripe_payment_intent_id IS NULL THEN
+   RAISE EXCEPTION 'Refund unavailable' USING ERRCODE='55000'; END IF;
+ IF EXISTS(SELECT 1 FROM public.gift_disputes c WHERE c.tenant_id=ctx.tenant_id AND c.donation_id=intake.id AND c.status='open') THEN
+   RAISE EXCEPTION 'Gift has an open dispute' USING ERRCODE='55000'; END IF;
+ IF p_command IS NULL OR p_amount IS NULL OR p_amount NOT BETWEEN 1 AND private.available_dispute_cents(ctx.tenant_id,intake.id,NULL,NULL,NULL) THEN
+   RAISE EXCEPTION 'Refund exceeds available balance' USING ERRCODE='22023'; END IF;
+ IF p_lines IS NOT NULL THEN
+   IF jsonb_typeof(p_lines)<>'object' THEN RAISE EXCEPTION 'Invalid refund allocations' USING ERRCODE='22023'; END IF;
+   IF EXISTS(SELECT 1 FROM jsonb_each(p_lines) a WHERE a.key !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+     OR jsonb_typeof(a.value)<>'number' OR a.value::text !~ '^[1-9][0-9]{0,14}$') THEN
+     RAISE EXCEPTION 'Invalid refund allocations' USING ERRCODE='22023'; END IF;
+ END IF;
+ SELECT jsonb_object_agg(a.line_id,a.cents) INTO STRICT allocations FROM private.refund_allocations(ctx.tenant_id,p_gift,p_amount,p_lines) a;
+ params:=jsonb_build_object('amount',p_amount,'payment_intent',intake.stripe_payment_intent_id,'metadata',jsonb_build_object('asym_operation',op,'asym_intake',intake.id));
+ INSERT INTO public.donation_saga_outbox(id,tenant_id,donation_id,amount,currency,idempotency_key,status,next_attempt_at,request_kind,provider_account_ref,livemode,request_params,request_digest)
+ VALUES(op,ctx.tenant_id,intake.id,p_amount,intake.currency,'gift:'||intake.id||':refund:'||op,'queued',clock_timestamp(),'refund',intake.provider_account_ref,intake.livemode,params,encode(sha256(convert_to(params::text,'UTF8')),'hex'));
+ INSERT INTO private.posted_refund_reservations(tenant_id,posted_gift_id,donation_id,command_id,operation_id,amount,allocations,command_digest)
+ VALUES(ctx.tenant_id,p_gift,intake.id,p_command,op,p_amount,allocations,digest);
+ INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
+ VALUES(ctx.tenant_id,ctx.actor_id,'posted_refund_requested','posted_gift',p_gift::text,jsonb_build_object('operation_id',op,'assignment_id',ctx.assignment_id,'reason',p_reason,'amount',p_amount));
+ RETURN jsonb_build_object('id',op,'status','queued');
+END $$;
+REVOKE ALL ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.posted_action_needs_approval(p_tenant uuid,p_action text)
+RETURNS boolean LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT coalesce((SELECT p_action=ANY(p.stronger_approval_categories) OR
+   (p.ownership_mode='separation_of_duties' AND NOT p_action=ANY(p.suppressed_gates))
+   FROM public.contribution_approval_policies p WHERE p.tenant_id=p_tenant FOR SHARE),true)
+$$;
+REVOKE ALL ON FUNCTION private.posted_action_needs_approval(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.posted_action_needs_approval(uuid,text) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.posted_action_revision(p_tenant uuid,p_gift uuid)
+RETURNS integer LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT s.revision FROM private.posted_gift_revision_state s WHERE s.tenant_id=p_tenant AND p_tenant=tenant_guard.current_tenant_id() AND s.posted_gift_id=p_gift
+$$;
+REVOKE ALL ON FUNCTION private.posted_action_revision(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.posted_action_revision(uuid,uuid) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+CREATE OR REPLACE FUNCTION tenant_guard.request_gift_refund(p_tenant_id uuid,p_gift_id uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text,p_confirmed boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ctx tenant_guard.command_context; reason text;
+BEGIN
+ ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.run_refunds');
+ IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.run_refunds');
+ reason:=private.confirm_contribution_change(p_reason,p_confirmed);
+ IF NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.id=p_gift_id) THEN RAISE EXCEPTION 'Gift not found' USING ERRCODE='P0002'; END IF;
+ IF private.posted_action_needs_approval(p_tenant_id,'refund') THEN RETURN jsonb_build_object('status','approval_required'); END IF;
+ RETURN private.reserve_posted_refund(ctx,p_gift_id,p_amount,p_lines,p_command,reason);
+END $$;
+CREATE OR REPLACE FUNCTION tenant_guard.correct_posted_gift(p_tenant_id uuid,p_gift_id uuid,p_revision integer,p_command uuid,p_action text,p_proposal jsonb,p_reason text,p_confirmed boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ctx tenant_guard.command_context; reason text; id uuid;
+BEGIN
+ ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.apply_corrections');
+ IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.apply_corrections');
+ reason:=private.confirm_contribution_change(p_reason,p_confirmed);
+ IF NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.id=p_gift_id) THEN RAISE EXCEPTION 'Gift not found' USING ERRCODE='P0002'; END IF;
+ IF private.posted_action_needs_approval(p_tenant_id,p_action) THEN RETURN jsonb_build_object('status','approval_required'); END IF;
+ id:=private.write_posted_correction(ctx,p_gift_id,p_revision,p_command,p_action,p_proposal,reason);
+ RETURN jsonb_build_object('id',id,'status','applied');
+END $$;
+REVOKE ALL ON FUNCTION tenant_guard.request_gift_refund(uuid,uuid,bigint,jsonb,uuid,text,boolean),tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.request_gift_refund(uuid,uuid,bigint,jsonb,uuid,text,boolean),tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+CREATE OR REPLACE FUNCTION public.request_gift_refund(p_gift_id uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text,p_confirmed boolean)
+RETURNS jsonb LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT tenant_guard.request_gift_refund(authz.request_tenant_id(),p_gift_id,p_amount,p_lines,p_command,p_reason,p_confirmed)
+$$;
+CREATE OR REPLACE FUNCTION public.correct_posted_gift(p_gift_id uuid,p_revision integer,p_command uuid,p_action text,p_proposal jsonb,p_reason text,p_confirmed boolean)
+RETURNS jsonb LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT tenant_guard.correct_posted_gift(authz.request_tenant_id(),p_gift_id,p_revision,p_command,p_action,p_proposal,p_reason,p_confirmed)
+$$;
+REVOKE ALL ON FUNCTION public.request_gift_refund(uuid,bigint,jsonb,uuid,text,boolean),public.correct_posted_gift(uuid,integer,uuid,text,jsonb,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.request_gift_refund(uuid,bigint,jsonb,uuid,text,boolean),public.correct_posted_gift(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated;
+
+GRANT SELECT(expected_revision),INSERT(expected_revision) ON public.contribution_correction_requests TO tenant_guard;
+UPDATE public.contribution_correction_requests r SET expected_revision=s.revision::text FROM private.posted_gift_revision_state s
+ WHERE r.tenant_id=s.tenant_id AND r.posted_gift_id=s.posted_gift_id AND r.status='decision_pending' AND r.expected_revision IS NULL;
+CREATE OR REPLACE FUNCTION private.preposted_refund_matches(p_tenant uuid,p_donation uuid)
+RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS (SELECT 1 FROM public.donations d WHERE d.tenant_id=p_tenant AND d.id=p_donation
+   AND d.refund_amount BETWEEN 1 AND d.amount-1 AND d.refund_amount=(
+     SELECT sum(f.amount) FROM private.gift_refunds f WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id
+       AND f.account=d.provider_account_ref AND f.livemode=d.livemode AND f.currency=d.currency AND f.state='confirmed' AND NOT f.posted)
+   AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.state='pending'))
+$$;
+REVOKE ALL ON FUNCTION private.preposted_refund_matches(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.preposted_refund_matches(uuid,uuid) TO tenant_guard,service_role;
+CREATE OR REPLACE FUNCTION private.auto_post_refund_or_deferred(p_tenant_id uuid, p_staged_gift_id uuid, p_donation_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_donation RECORD;
+BEGIN
+  IF EXISTS(SELECT 1 FROM public.gift_disputes c WHERE c.tenant_id=p_tenant_id AND c.donation_id=p_donation_id AND c.status='open') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome','waiting','waiting_on','dispute_reserved','tenant_id',p_tenant_id,'staged_gift_id',p_staged_gift_id);
+  END IF;
+  SELECT d.stripe_payment_intent_id, d.provider_account_ref, d.livemode INTO v_donation
+    FROM public.donations AS d WHERE d.tenant_id = p_tenant_id AND d.id = p_donation_id;
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.donation_id = p_donation_id
+       AND (
+         r.state = 'claimed'
+         OR (
+           r.state = 'finalized'
+           AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
+         )
+       )
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'waiting',
+      'waiting_on', 'refund_reserved',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.donation_id = p_donation_id
+       AND r.state = 'finalized'
+       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
+       AND NOT EXISTS(SELECT 1 FROM private.gift_refunds f JOIN public.donations d ON d.tenant_id=f.tenant_id AND d.id=f.donation_id
+         WHERE f.tenant_id=r.tenant_id AND f.donation_id=r.donation_id AND f.refund_id=r.provider_reference_id AND f.amount=r.requested_amount
+           AND f.account=d.provider_account_ref AND f.livemode=d.livemode AND f.currency=d.currency AND f.state='confirmed' AND NOT f.posted
+           AND r.provider_outcome->>'status' IN ('local_update_failed','succeeded'))
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'refused',
+      'refusal', 'staged_gift_refunded_or_closed',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+
+  IF (
+    v_donation.stripe_payment_intent_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+        FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = p_tenant_id
+         AND e.processing_status NOT IN ('processed', 'ignored')
+         AND e.provider_account_id = v_donation.provider_account_ref
+         AND e.livemode = v_donation.livemode
+         AND (
+           e.event_type LIKE 'charge.refund%'
+           OR e.event_type LIKE 'refund.%'
+           OR e.event_type LIKE 'charge.dispute.%'
+         )
+         AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
+    )
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.mission_control_task_links AS l
+      JOIN public.mission_control_tasks AS t
+        ON t.id = l.task_id
+       AND t.tenant_id = p_tenant_id
+     WHERE l.tenant_id = p_tenant_id
+       AND l.record_type = 'donation'
+       AND l.record_id = p_donation_id::TEXT
+       AND t.issue_type = 'payment_event_deferred'
+       AND t.status NOT IN ('resolved', 'closed', 'completed')
+  ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'waiting',
+      'waiting_on', 'deferred_event',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+CREATE OR REPLACE FUNCTION tenant_guard.auto_post_staged_gift(p_tenant_id uuid, p_staged_gift_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant_status TEXT;
+  v_policy RECORD;
+  v_donation_id UUID;
+  v_donation RECORD;
+  v_gift RECORD;
+  v_entity RECORD;
+  v_donor RECORD;
+  v_workers UUID[];
+  v_restricted UUID[];
+  v_large TEXT;
+  v_holds JSONB;
+  v_recorded JSONB;
+  v_line_total BIGINT;
+  v_fee_total BIGINT;
+  v_lines_snapshot JSONB;
+  v_eligibility TEXT;
+  v_ineligibility TEXT;
+  v_gift_date DATE;
+  v_now TIMESTAMPTZ;
+  v_posted_gift_id UUID;
+  v_receipt_fact_id UUID;
+  v_receipt_number BIGINT;
+  v_seen INTEGER;
+  v_failed_sqlstate TEXT;
+  v_failed_runs INTEGER;
+  v_count_only BOOLEAN;
+  v_lock_timeout TEXT;
+  v_deadline TIMESTAMPTZ;
+  v_answer JSONB;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001',
+            DETAIL = 'Automatic posting runs only at READ COMMITTED.';
+  END IF;
+
+  SELECT g.donation_id
+    INTO v_donation_id
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = p_tenant_id
+     AND g.id = p_staged_gift_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not_found'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_seen := private.auto_post_failed_runs(p_tenant_id, p_staged_gift_id);
+
+  BEGIN
+    v_tenant_status := private.share_lock_tenant(p_tenant_id);
+
+    IF (v_tenant_status = 'active') IS NOT TRUE THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'organization_inactive',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT cp.auto_posting_enabled,
+           cp.auto_posting_version,
+           cp.large_gift_threshold_cents
+      INTO v_policy
+      FROM public.contribution_approval_policies AS cp
+     WHERE cp.tenant_id = p_tenant_id
+       FOR SHARE;
+
+    IF NOT FOUND OR v_policy.auto_posting_enabled IS NOT TRUE THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'auto_posting_off',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT d.id,
+           d.status,
+           d.legal_entity_id,
+           d.payment_account_binding_id,
+           d.provider_account_ref,
+           d.livemode,
+           d.stripe_payment_intent_id,
+           d.is_anonymous,
+           d.gift_date,
+           d.created_at,
+           d.refund_amount,
+           d.site_id,
+           d.entry_surface,
+           d.source_code_id
+      INTO v_donation
+      FROM public.donations AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.id = v_donation_id
+       FOR NO KEY UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'not_found'
+        USING ERRCODE = '42501';
+    END IF;
+
+    SELECT g.id,
+           g.donor_id,
+           g.legal_entity_id,
+           g.amount,
+           g.currency,
+           g.status
+      INTO v_gift
+      FROM public.staged_gifts AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = p_staged_gift_id
+       FOR UPDATE;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'not_found'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF v_gift.status = 'posted'
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS pg
+          WHERE pg.tenant_id = p_tenant_id
+            AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation.id)
+       ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'already_posted',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF v_gift.status IN ('refunded', 'voided', 'failed')
+       OR v_donation.status = 'refunded'
+       OR (COALESCE(v_donation.refund_amount,0)>0 AND NOT private.preposted_refund_matches(p_tenant_id,v_donation_id)) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_refunded_or_closed',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF v_donation.status IS DISTINCT FROM 'completed' THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'waiting',
+        'waiting_on', 'payment_not_final',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF v_gift.donor_id IS NULL THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_donor_required',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+        FROM public.staged_gift_holds AS h
+       WHERE h.tenant_id = p_tenant_id
+         AND h.staged_gift_id = p_staged_gift_id
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', '[]'::JSONB,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    v_answer := private.auto_post_refund_or_deferred(p_tenant_id, p_staged_gift_id, v_donation_id);
+    IF v_answer IS NOT NULL THEN
+      RETURN v_answer;
+    END IF;
+
+    SELECT pg_catalog.sum(a.amount),
+           COALESCE(pg_catalog.sum(a.amount) FILTER (WHERE a.is_fee_cover), 0)
+      INTO v_line_total, v_fee_total
+      FROM public.staged_gift_allocations AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id;
+
+    IF v_line_total IS NULL OR v_line_total <> v_gift.amount THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'staged_gift_allocations_unbalanced',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
+      INTO v_workers
+      FROM (
+        SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
+          FROM public.staged_gift_allocations AS a
+         WHERE a.tenant_id = p_tenant_id
+           AND a.staged_gift_id = p_staged_gift_id
+      ) AS w
+     WHERE w.missionary_id IS NOT NULL;
+
+    PERFORM 1
+       FROM public.parties AS p
+      WHERE p.tenant_id = p_tenant_id
+        AND p.id IN (
+          SELECT m.party_id
+            FROM public.missionaries AS m
+           WHERE m.tenant_id = p_tenant_id
+             AND m.id = ANY (v_workers)
+        )
+      ORDER BY p.id
+        FOR SHARE OF p;
+
+    SELECT COALESCE(pg_catalog.array_agg(w.missionary_id ORDER BY w.missionary_id), ARRAY[]::UUID[])
+      INTO v_restricted
+      FROM pg_catalog.unnest(v_workers) AS w(missionary_id)
+      LEFT JOIN public.missionaries AS m
+        ON m.tenant_id = p_tenant_id
+       AND m.id = w.missionary_id
+      LEFT JOIN public.parties AS p
+        ON p.tenant_id = m.tenant_id
+       AND p.id = m.party_id
+     WHERE (p.security_level IN ('standard', 'sensitive')) IS NOT TRUE;
+
+    v_holds := '[]'::JSONB;
+    IF pg_catalog.cardinality(v_restricted) > 0 THEN
+      v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'reason', 'restricted_worker',
+        'details', pg_catalog.jsonb_build_object('missionary_ids', pg_catalog.to_jsonb(v_restricted))));
+    END IF;
+
+    v_large := private.money_large_gift_hold(v_gift.amount, v_gift.currency, v_policy.large_gift_threshold_cents);
+    IF v_large IS NOT NULL THEN
+      v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'reason', v_large,
+        'details', pg_catalog.jsonb_build_object(
+          'amount', v_gift.amount,
+          'currency', v_gift.currency,
+          'threshold_cents', v_policy.large_gift_threshold_cents)));
+    END IF;
+
+    v_now := pg_catalog.clock_timestamp();
+
+    IF pg_catalog.jsonb_array_length(v_holds) > 0 THEN
+      INSERT INTO public.staged_gift_holds (
+        tenant_id,
+        staged_gift_id,
+        donation_id,
+        legal_entity_id,
+        reason,
+        details
+      )
+      SELECT p_tenant_id,
+             p_staged_gift_id,
+             v_donation.id,
+             v_gift.legal_entity_id,
+             h.value ->> 'reason',
+             h.value -> 'details'
+        FROM pg_catalog.jsonb_array_elements(v_holds) AS h;
+
+      UPDATE public.staged_gifts AS g
+         SET review_reason = 'held',
+             updated_at = v_now
+       WHERE g.tenant_id = p_tenant_id
+         AND g.id = p_staged_gift_id;
+
+      SELECT pg_catalog.jsonb_agg(h.value -> 'reason')
+        INTO v_recorded
+        FROM pg_catalog.jsonb_array_elements(v_holds) AS h;
+
+      INSERT INTO public.audit_logs (
+        tenant_id,
+        user_id,
+        action,
+        resource_type,
+        resource_id,
+        details
+      )
+      VALUES (
+        p_tenant_id,
+        NULL,
+        'staged_gift_held',
+        'staged_gift',
+        p_staged_gift_id::TEXT,
+        pg_catalog.jsonb_build_object(
+          'held_by_mode', 'auto',
+          'auto_posting_policy_version', v_policy.auto_posting_version,
+          'reasons', v_recorded
+        )
+      );
+
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', v_recorded,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT le.legal_name, le.country_code, le.tax_id
+      INTO v_entity
+      FROM public.legal_entities AS le
+     WHERE le.tenant_id = p_tenant_id
+       AND le.id = v_gift.legal_entity_id;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'legal_entity_not_found',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    SELECT dn.name, dn.address
+      INTO v_donor
+      FROM public.donors AS dn
+     WHERE dn.tenant_id = p_tenant_id
+       AND dn.id = v_gift.donor_id;
+
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'donor_not_found',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+    IF v_entity.country_code IS DISTINCT FROM 'US' THEN
+      v_eligibility := 'issuer_not_supported';
+      v_ineligibility := 'issuer_not_supported';
+    ELSIF v_entity.tax_id IS NULL OR pg_catalog.btrim(v_entity.tax_id) = '' THEN
+      v_eligibility := 'issuer_tax_id_missing';
+      v_ineligibility := 'issuer_tax_id_missing';
+    ELSIF v_donor.name IS NULL OR pg_catalog.btrim(v_donor.name) = '' THEN
+      v_eligibility := 'donor_legal_name_missing';
+      v_ineligibility := 'donor_legal_name_missing';
+    ELSE
+      v_eligibility := 'eligible';
+      v_ineligibility := NULL;
+    END IF;
+
+    v_gift_date := COALESCE(v_donation.gift_date, (v_donation.created_at AT TIME ZONE 'UTC')::DATE);
+
+    INSERT INTO public.posted_gifts (
+      tenant_id,
+      donation_id,
+      staged_gift_id,
+      source_occurrence_key,
+      posting_kind,
+      donor_id,
+      legal_entity_id,
+      payment_account_binding_id,
+      is_anonymous,
+      amount,
+      fee_cover_amount_cents,
+      currency,
+      gift_date,
+      site_id,
+      entry_surface,
+      source_code_id,
+      recorded_outside_asym,
+      import_batch_id,
+      receipt_eligibility,
+      receipt_ineligibility_reason,
+      posted_by_mode,
+      posted_by_user_id,
+      posted_by_assignment_id,
+      auto_posting_policy_version,
+      posted_at
+    )
+    VALUES (
+      p_tenant_id,
+      v_donation.id,
+      p_staged_gift_id,
+      'donation:' || v_donation.id::TEXT,
+      'online_intake',
+      v_gift.donor_id,
+      v_gift.legal_entity_id,
+      v_donation.payment_account_binding_id,
+      COALESCE(v_donation.is_anonymous, false),
+      v_gift.amount,
+      v_fee_total,
+      v_gift.currency,
+      v_gift_date,
+      v_donation.site_id,
+      v_donation.entry_surface,
+      v_donation.source_code_id,
+      false,
+      NULL,
+      v_eligibility,
+      v_ineligibility,
+      'auto',
+      NULL,
+      NULL,
+      v_policy.auto_posting_version,
+      v_now
+    )
+    RETURNING id INTO v_posted_gift_id;
+
+    INSERT INTO public.posted_gift_lines (
+      tenant_id,
+      posted_gift_id,
+      legal_entity_id,
+      currency,
+      line_number,
+      fund_id,
+      missionary_id,
+      is_fee_cover,
+      amount
+    )
+    SELECT p_tenant_id,
+           v_posted_gift_id,
+           v_gift.legal_entity_id,
+           v_gift.currency,
+           a.line_number,
+           a.fund_id,
+           a.missionary_id,
+           a.is_fee_cover,
+           a.amount
+      FROM public.staged_gift_allocations AS a
+     WHERE a.tenant_id = p_tenant_id
+       AND a.staged_gift_id = p_staged_gift_id
+     ORDER BY a.line_number;
+
+    v_receipt_fact_id := NULL;
+    v_receipt_number := NULL;
+
+    IF v_eligibility = 'eligible' THEN
+      v_lines_snapshot := private.receipt_fact_lines(p_tenant_id, p_staged_gift_id);
+
+      INSERT INTO public.legal_entity_receipt_sequences (
+        tenant_id,
+        legal_entity_id,
+        next_number,
+        updated_at
+      )
+      VALUES (
+        p_tenant_id,
+        v_gift.legal_entity_id,
+        2,
+        v_now
+      )
+      ON CONFLICT (tenant_id, legal_entity_id) DO UPDATE
+        SET next_number = public.legal_entity_receipt_sequences.next_number + 1,
+            updated_at = v_now
+      RETURNING next_number - 1 INTO v_receipt_number;
+
+      INSERT INTO public.gift_receipt_facts (
+        tenant_id,
+        posted_gift_id,
+        legal_entity_id,
+        donor_id,
+        receipt_number,
+        facts_version,
+        fact_reason,
+        donor_legal_name,
+        donor_address,
+        issuer_legal_name,
+        issuer_country_code,
+        issuer_tax_id,
+        currency,
+        gift_date,
+        total_amount_cents,
+        tax_deductible_amount_cents,
+        lines_snapshot,
+        issued_at
+      )
+      VALUES (
+        p_tenant_id,
+        v_posted_gift_id,
+        v_gift.legal_entity_id,
+        v_gift.donor_id,
+        v_receipt_number,
+        1,
+        'initial',
+        pg_catalog.btrim(v_donor.name),
+        v_donor.address,
+        v_entity.legal_name,
+        v_entity.country_code,
+        v_entity.tax_id,
+        v_gift.currency,
+        v_gift_date,
+        v_gift.amount,
+        v_gift.amount,
+        v_lines_snapshot,
+        v_now
+      )
+      RETURNING id INTO v_receipt_fact_id;
+    END IF;
+
+    UPDATE public.staged_gifts AS g
+       SET status = 'posted',
+           posted_at = v_now,
+           updated_at = v_now
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = p_staged_gift_id;
+
+    INSERT INTO public.audit_logs (
+      tenant_id,
+      user_id,
+      action,
+      resource_type,
+      resource_id,
+      details
+    )
+    VALUES (
+      p_tenant_id,
+      NULL,
+      'staged_gift_posted',
+      'posted_gift',
+      v_posted_gift_id::TEXT,
+      pg_catalog.jsonb_build_object(
+        'posted_by_mode', 'auto',
+        'auto_posting_policy_version', v_policy.auto_posting_version,
+        'staged_gift_id', p_staged_gift_id,
+        'receipt_eligibility', v_eligibility,
+        'receipt_fact_id', v_receipt_fact_id,
+        'receipt_number', v_receipt_number
+      )
+    );
+
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'posted',
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id,
+      'posted_gift_id', v_posted_gift_id,
+      'auto_posting_policy_version', v_policy.auto_posting_version,
+      'receipt_eligibility', v_eligibility,
+      'receipt_fact_id', v_receipt_fact_id,
+      'receipt_number', v_receipt_number
+    );
+  EXCEPTION
+    WHEN query_canceled OR OTHERS THEN
+      GET STACKED DIAGNOSTICS v_failed_sqlstate = RETURNED_SQLSTATE;
+  END;
+
+  v_lock_timeout := pg_catalog.current_setting('lock_timeout');
+  v_deadline := pg_catalog.clock_timestamp() + LEAST(
+    INTERVAL '3 seconds', NULLIF(v_lock_timeout::INTERVAL, INTERVAL '0')
+  );
+
+  <<recover>>
+  BEGIN
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    v_tenant_status := private.share_lock_tenant(p_tenant_id);
+
+    IF (v_tenant_status = 'active') IS NOT TRUE THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'refused',
+        'refusal', 'organization_inactive',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    SELECT cp.auto_posting_enabled,
+           cp.auto_posting_version,
+           cp.large_gift_threshold_cents
+      INTO v_policy
+      FROM public.contribution_approval_policies AS cp
+     WHERE cp.tenant_id = p_tenant_id
+       FOR SHARE;
+
+    IF NOT FOUND OR v_policy.auto_posting_enabled IS NOT TRUE THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'auto_posting_off',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
+    v_count_only := v_failed_sqlstate IN ('40001', '40P01', '55P03', '57014') AND v_seen < 2;
+    IF NOT v_count_only THEN
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
+      PERFORM 1
+         FROM public.donations AS d
+        WHERE d.tenant_id = p_tenant_id
+          AND d.id = v_donation_id
+          FOR NO KEY UPDATE;
+    END IF;
+
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    SELECT g.id,
+           g.legal_entity_id,
+           g.status
+      INTO v_gift
+      FROM public.staged_gifts AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = p_staged_gift_id
+       FOR UPDATE;
+
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    IF v_gift.status = 'posted'
+       OR EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS pg
+          WHERE pg.tenant_id = p_tenant_id
+            AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation_id)
+       ) THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'already_posted',
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
+    SELECT d.status, d.refund_amount INTO v_donation FROM public.donations AS d
+     WHERE d.tenant_id = p_tenant_id AND d.id = v_donation_id;
+    IF v_gift.status IN ('refunded', 'voided', 'failed') OR v_donation.status = 'refunded'
+       OR (COALESCE(v_donation.refund_amount,0)>0 AND NOT private.preposted_refund_matches(p_tenant_id,v_donation_id)) THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'refused', 'refusal', 'staged_gift_refunded_or_closed',
+        'tenant_id', p_tenant_id, 'staged_gift_id', p_staged_gift_id);
+      EXIT recover;
+    END IF;
+
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    IF EXISTS (
+      SELECT 1
+        FROM public.staged_gift_holds AS h
+       WHERE h.tenant_id = p_tenant_id
+         AND h.staged_gift_id = p_staged_gift_id
+         AND h.resolved_at IS NULL
+    ) THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', '[]'::JSONB,
+        'failed_sqlstate', v_failed_sqlstate,
+        'failed_runs', private.auto_post_failed_runs(p_tenant_id, p_staged_gift_id),
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
+    v_answer := private.auto_post_refund_or_deferred(p_tenant_id, p_staged_gift_id, v_donation_id);
+    IF v_answer IS NOT NULL THEN
+      EXIT recover;
+    END IF;
+
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    v_failed_runs := private.count_auto_post_failure(
+      p_tenant_id, p_staged_gift_id, v_seen, v_failed_sqlstate);
+
+    IF v_count_only THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'failed',
+        'failed_sqlstate', v_failed_sqlstate,
+        'failed_runs', v_failed_runs,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+      EXIT recover;
+    END IF;
+
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    IF EXISTS (
+      SELECT 1
+        FROM public.staged_gift_holds AS h
+       WHERE h.tenant_id = p_tenant_id
+         AND h.staged_gift_id = p_staged_gift_id
+         AND h.reason = 'auto_post_failed'
+    ) THEN
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', '[]'::JSONB,
+        'failed_sqlstate', v_failed_sqlstate,
+        'failed_runs', v_failed_runs,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    ELSE
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
+      INSERT INTO public.staged_gift_holds (
+        tenant_id,
+        staged_gift_id,
+        donation_id,
+        legal_entity_id,
+        reason,
+        details
+      )
+      VALUES (
+        p_tenant_id,
+        p_staged_gift_id,
+        v_donation_id,
+        v_gift.legal_entity_id,
+        'auto_post_failed',
+        pg_catalog.jsonb_build_object(
+          'sqlstate', v_failed_sqlstate,
+          'failed_runs', v_failed_runs
+        )
+      );
+
+      v_now := pg_catalog.clock_timestamp();
+
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
+      UPDATE public.staged_gifts AS g
+         SET review_reason = 'held',
+             updated_at = v_now
+       WHERE g.tenant_id = p_tenant_id
+         AND g.id = p_staged_gift_id;
+
+      PERFORM private.limit_auto_post_lock_wait(v_deadline);
+      INSERT INTO public.audit_logs (
+        tenant_id,
+        user_id,
+        action,
+        resource_type,
+        resource_id,
+        details
+      )
+      VALUES (
+        p_tenant_id,
+        NULL,
+        'staged_gift_held',
+        'staged_gift',
+        p_staged_gift_id::TEXT,
+        pg_catalog.jsonb_build_object(
+          'held_by_mode', 'auto',
+          'auto_posting_policy_version', v_policy.auto_posting_version,
+          'reasons', pg_catalog.jsonb_build_array('auto_post_failed'),
+          'failed_sqlstate', v_failed_sqlstate,
+          'failed_runs', v_failed_runs
+        )
+      );
+
+      v_answer := pg_catalog.jsonb_build_object(
+        'outcome', 'held',
+        'recorded', pg_catalog.jsonb_build_array('auto_post_failed'),
+        'failed_sqlstate', v_failed_sqlstate,
+        'failed_runs', v_failed_runs,
+        'tenant_id', tenant_guard.current_tenant_id(),
+        'staged_gift_id', p_staged_gift_id
+      );
+    END IF;
+
+  END recover;
+  PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, true);
+  RETURN v_answer;
+END;
+$function$;
+CREATE OR REPLACE FUNCTION tenant_guard.approve_and_post_staged_gift(p_tenant_id uuid, p_staged_gift_id uuid, p_expected_updated_at timestamp with time zone, p_idempotency_key uuid, p_reason text)
+ RETURNS jsonb
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_tenant_status TEXT;
+  v_assignment RECORD;
+  v_assignment_found BOOLEAN;
+  v_capability_held BOOLEAN;
+  v_reason TEXT;
+  v_key TEXT;
+  v_payload JSONB;
+  v_digest TEXT;
+  v_reason_digest TEXT;
+  v_donation_id UUID;
+  v_donation RECORD;
+  v_gift RECORD;
+  v_gift_found BOOLEAN;
+  v_log RECORD;
+  v_entity RECORD;
+  v_donor RECORD;
+  v_line_count BIGINT;
+  v_line_total BIGINT;
+  v_fee_total BIGINT;
+  v_lines_snapshot JSONB;
+  v_eligibility TEXT;
+  v_ineligibility TEXT;
+  v_gift_date DATE;
+  v_now TIMESTAMPTZ;
+  v_profile_id UUID;
+  v_posted_gift_id UUID;
+  v_receipt_fact_id UUID;
+  v_receipt_number BIGINT;
+  v_workers UUID[];
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.apply_corrections');
+
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required'
+      USING ERRCODE = '25001';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_assignment
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = v_ctx.assignment_id
+     FOR SHARE;
+  v_assignment_found := FOUND;
+
+  v_capability_held := 'contributions.apply_corrections' = ANY (authz.assignment_capabilities(v_ctx.assignment_id));
+
+  IF (v_tenant_status = 'active') IS NOT TRUE
+     OR (
+       v_assignment_found
+       AND v_assignment.user_id = v_ctx.actor_id
+       AND v_assignment.tenant_id = v_ctx.tenant_id
+       AND v_assignment.is_active
+       AND v_assignment.revoked_at IS NULL
+     ) IS NOT TRUE
+     OR v_capability_held IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: the caller no longer holds the authority this command requires'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_reason := pg_catalog.btrim(
+    COALESCE(p_reason, ''),
+    E' \t\n\r\u000B\f\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'
+  );
+  IF (pg_catalog.char_length(v_reason) BETWEEN 3 AND 500) IS NOT TRUE THEN
+    RAISE EXCEPTION 'staged_gift_approve_reason_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_staged_gift_id IS NULL
+     OR p_expected_updated_at IS NULL
+     OR p_idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'staged_gift_approve_input_invalid'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_key := p_idempotency_key::TEXT;
+  v_payload := pg_catalog.jsonb_build_object(
+    'staged_gift_id', p_staged_gift_id,
+    'expected_updated_at', p_expected_updated_at AT TIME ZONE 'UTC',
+    'reason', v_reason
+  );
+  v_digest := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(v_payload::TEXT, 'UTF8')),
+    'hex'
+  );
+  v_reason_digest := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(v_reason, 'UTF8')),
+    'hex'
+  );
+
+  SELECT g.donation_id
+    INTO v_donation_id
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.id = p_staged_gift_id;
+
+  IF NOT FOUND THEN
+    IF private.staged_gift_is_legacy(v_ctx.tenant_id, p_staged_gift_id) THEN
+      RAISE EXCEPTION 'legacy_staged_gift_refused'
+        USING ERRCODE = '23514';
+    END IF;
+    RAISE EXCEPTION 'staged_gift_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT d.id,
+         d.status,
+         d.amount,
+         d.currency,
+         d.legal_entity_id,
+         d.payment_account_binding_id,
+         d.provider_account_ref,
+         d.livemode,
+         d.stripe_payment_intent_id,
+         d.is_anonymous,
+         d.gift_date,
+         d.created_at,
+         d.refund_amount,
+         d.site_id,
+         d.entry_surface,
+         d.source_code_id
+    INTO v_donation
+    FROM public.donations AS d
+   WHERE d.tenant_id = v_ctx.tenant_id
+     AND d.id = v_donation_id
+     FOR NO KEY UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'staged_gift_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT g.id,
+         g.donation_id,
+         g.donor_id,
+         g.legal_entity_id,
+         g.amount,
+         g.currency,
+         g.status,
+         g.updated_at
+    INTO v_gift
+    FROM public.staged_gifts AS g
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.id = p_staged_gift_id
+     FOR UPDATE;
+  v_gift_found := FOUND;
+
+  IF NOT v_gift_found THEN
+    RAISE EXCEPTION 'staged_gift_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT l.id, l.action, l.actor_user_id, l.resource_id, l.command_payload, l.result_summary
+    INTO v_log
+    FROM public.crm_command_logs AS l
+   WHERE l.tenant_id = v_ctx.tenant_id
+     AND l.idempotency_key = v_key;
+
+  IF FOUND THEN
+    IF v_log.action IS DISTINCT FROM 'contributions.staged_gift.approve_and_post'
+       OR v_log.actor_user_id IS DISTINCT FROM v_ctx.actor_id
+       OR v_log.resource_id IS DISTINCT FROM p_staged_gift_id::TEXT
+       OR v_log.command_payload IS DISTINCT FROM pg_catalog.jsonb_build_object('sha256', v_digest) THEN
+      RAISE EXCEPTION 'approve_idempotency_key_conflict'
+        USING ERRCODE = '23505';
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object(
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id,
+      'posted_gift_id', (v_log.result_summary ->> 'posted_gift_id')::UUID,
+      'receipt_eligibility', v_log.result_summary ->> 'receipt_eligibility',
+      'receipt_fact_id', NULLIF(v_log.result_summary ->> 'receipt_fact_id', '')::UUID,
+      'receipt_number', NULLIF(v_log.result_summary ->> 'receipt_number', '')::BIGINT,
+      'duplicate', true
+    );
+  END IF;
+
+  IF v_gift.status = 'posted'
+     OR EXISTS (
+       SELECT 1
+         FROM public.posted_gifts AS pg
+        WHERE pg.tenant_id = v_ctx.tenant_id
+          AND (pg.staged_gift_id = p_staged_gift_id OR pg.donation_id = v_donation.id)
+     ) THEN
+    RAISE EXCEPTION 'staged_gift_already_posted'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_gift.status IN ('refunded', 'voided', 'failed')
+     OR v_donation.status = 'refunded'
+     OR (COALESCE(v_donation.refund_amount,0)>0 AND NOT (
+       v_donation.refund_amount<v_gift.amount AND v_donation.refund_amount=(
+         SELECT COALESCE(sum(f.amount),0) FROM private.gift_refunds f WHERE f.tenant_id=v_ctx.tenant_id
+          AND f.donation_id=v_donation.id AND f.state='confirmed' AND NOT f.posted))) THEN
+    RAISE EXCEPTION 'staged_gift_refunded_or_closed'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_donation.status IS DISTINCT FROM 'completed' THEN
+    RAISE EXCEPTION 'staged_gift_unpaid'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_gift.updated_at IS DISTINCT FROM p_expected_updated_at THEN
+    RAISE EXCEPTION 'staged_gift_stale_revision'
+      USING ERRCODE = '40001';
+  END IF;
+
+  IF v_gift.donor_id IS NULL THEN
+    RAISE EXCEPTION 'staged_gift_donor_required'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.staged_gift_holds AS h
+     WHERE h.tenant_id = v_ctx.tenant_id
+       AND h.staged_gift_id = p_staged_gift_id
+       AND h.resolved_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_held'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.donation_id = v_donation.id
+       AND (
+         r.state = 'claimed'
+         OR (
+           r.state = 'finalized'
+           AND COALESCE(r.provider_outcome ->> 'status', '') IN ('pending', 'requires_action')
+         )
+       )
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_refund_reserved'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM public.contribution_refund_attempts AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.donation_id = v_donation.id
+       AND r.state = 'finalized'
+       AND COALESCE(r.provider_outcome ->> 'status', '') NOT IN ('failed', 'canceled', 'pending', 'requires_action')
+       AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=r.tenant_id
+         AND f.donation_id=r.donation_id AND f.account=v_donation.provider_account_ref AND f.livemode=v_donation.livemode
+         AND f.refund_id=r.provider_reference_id AND f.amount=r.requested_amount AND f.state='confirmed'
+         AND f.currency=v_gift.currency AND NOT f.posted AND r.provider_outcome->>'status' IN ('succeeded','local_update_failed'))
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_refunded_or_closed'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF (
+    v_donation.stripe_payment_intent_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+        FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = v_ctx.tenant_id
+         AND e.processing_status NOT IN ('processed', 'ignored')
+         AND e.provider_account_id = v_donation.provider_account_ref
+         AND e.livemode = v_donation.livemode
+         AND (
+           e.event_type LIKE 'charge.refund%'
+           OR e.event_type LIKE 'refund.%'
+           OR e.event_type LIKE 'charge.dispute.%'
+         )
+         AND e.raw_payload -> 'data' -> 'object' ->> 'payment_intent' = v_donation.stripe_payment_intent_id
+    )
+  ) OR EXISTS (
+    SELECT 1
+      FROM public.mission_control_task_links AS l
+      JOIN public.mission_control_tasks AS t
+        ON t.id = l.task_id
+       AND t.tenant_id = v_ctx.tenant_id
+     WHERE l.tenant_id = v_ctx.tenant_id
+       AND l.record_type = 'donation'
+       AND l.record_id = v_donation.id::TEXT
+       AND t.issue_type = 'payment_event_deferred'
+       AND t.status NOT IN ('resolved', 'closed', 'completed')
+  ) THEN
+    RAISE EXCEPTION 'staged_gift_deferred_event'
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT pg_catalog.count(*),
+         COALESCE(pg_catalog.sum(a.amount), 0),
+         COALESCE(pg_catalog.sum(a.amount) FILTER (WHERE a.is_fee_cover), 0)
+    INTO v_line_count, v_line_total, v_fee_total
+    FROM public.staged_gift_allocations AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.staged_gift_id = p_staged_gift_id;
+
+  IF v_line_count < 1 OR v_line_total <> v_gift.amount THEN
+    RAISE EXCEPTION 'staged_gift_allocations_unbalanced'
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT COALESCE(pg_catalog.array_agg(DISTINCT w.missionary_id), ARRAY[]::UUID[])
+    INTO v_workers
+    FROM (
+      SELECT private.line_worker_id(a.tenant_id, a.missionary_id, a.fund_id) AS missionary_id
+        FROM public.staged_gift_allocations AS a
+       WHERE a.tenant_id = v_ctx.tenant_id
+         AND a.staged_gift_id = p_staged_gift_id
+    ) AS w
+   WHERE w.missionary_id IS NOT NULL;
+
+  PERFORM 1
+     FROM public.parties AS p
+    WHERE p.tenant_id = v_ctx.tenant_id
+      AND p.id IN (
+        SELECT m.party_id
+          FROM public.missionaries AS m
+         WHERE m.tenant_id = v_ctx.tenant_id
+           AND m.id = ANY (v_workers)
+      )
+    ORDER BY p.id
+      FOR SHARE OF p;
+
+  SELECT le.legal_name, le.country_code, le.tax_id
+    INTO v_entity
+    FROM public.legal_entities AS le
+   WHERE le.tenant_id = v_ctx.tenant_id
+     AND le.id = v_gift.legal_entity_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'legal_entity_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT dn.name, dn.address
+    INTO v_donor
+    FROM public.donors AS dn
+   WHERE dn.tenant_id = v_ctx.tenant_id
+     AND dn.id = v_gift.donor_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'donor_not_found'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_entity.country_code IS DISTINCT FROM 'US' THEN
+    v_eligibility := 'issuer_not_supported';
+    v_ineligibility := 'issuer_not_supported';
+  ELSIF v_entity.tax_id IS NULL OR pg_catalog.btrim(v_entity.tax_id) = '' THEN
+    v_eligibility := 'issuer_tax_id_missing';
+    v_ineligibility := 'issuer_tax_id_missing';
+  ELSIF v_donor.name IS NULL OR pg_catalog.btrim(v_donor.name) = '' THEN
+    v_eligibility := 'donor_legal_name_missing';
+    v_ineligibility := 'donor_legal_name_missing';
+  ELSE
+    v_eligibility := 'eligible';
+    v_ineligibility := NULL;
+  END IF;
+
+  v_gift_date := COALESCE(v_donation.gift_date, (v_donation.created_at AT TIME ZONE 'UTC')::DATE);
+  v_now := pg_catalog.clock_timestamp();
+  v_profile_id := private.caller_profile_id();
+
+  INSERT INTO public.posted_gifts (
+    tenant_id,
+    donation_id,
+    staged_gift_id,
+    source_occurrence_key,
+    posting_kind,
+    donor_id,
+    legal_entity_id,
+    payment_account_binding_id,
+    is_anonymous,
+    amount,
+    fee_cover_amount_cents,
+    currency,
+    gift_date,
+    site_id,
+    entry_surface,
+    source_code_id,
+    recorded_outside_asym,
+    import_batch_id,
+    receipt_eligibility,
+    receipt_ineligibility_reason,
+    posted_by_mode,
+    posted_by_user_id,
+    posted_by_assignment_id,
+    auto_posting_policy_version,
+    posted_at
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_donation.id,
+    p_staged_gift_id,
+    'donation:' || v_donation.id::TEXT,
+    'online_intake',
+    v_gift.donor_id,
+    v_gift.legal_entity_id,
+    v_donation.payment_account_binding_id,
+    COALESCE(v_donation.is_anonymous, false),
+    v_gift.amount,
+    v_fee_total,
+    v_gift.currency,
+    v_gift_date,
+    v_donation.site_id,
+    v_donation.entry_surface,
+    v_donation.source_code_id,
+    false,
+    NULL,
+    v_eligibility,
+    v_ineligibility,
+    'human',
+    v_ctx.actor_id,
+    v_ctx.assignment_id,
+    NULL,
+    v_now
+  )
+  RETURNING id INTO v_posted_gift_id;
+
+  INSERT INTO public.posted_gift_lines (
+    tenant_id,
+    posted_gift_id,
+    legal_entity_id,
+    currency,
+    line_number,
+    fund_id,
+    missionary_id,
+    is_fee_cover,
+    amount
+  )
+  SELECT v_ctx.tenant_id,
+         v_posted_gift_id,
+         v_gift.legal_entity_id,
+         v_gift.currency,
+         a.line_number,
+         a.fund_id,
+         a.missionary_id,
+         a.is_fee_cover,
+         a.amount
+    FROM public.staged_gift_allocations AS a
+   WHERE a.tenant_id = v_ctx.tenant_id
+     AND a.staged_gift_id = p_staged_gift_id
+   ORDER BY a.line_number;
+
+  v_receipt_fact_id := NULL;
+  v_receipt_number := NULL;
+
+  IF v_eligibility = 'eligible' THEN
+    v_lines_snapshot := private.receipt_fact_lines(v_ctx.tenant_id, p_staged_gift_id);
+
+    INSERT INTO public.legal_entity_receipt_sequences (
+      tenant_id,
+      legal_entity_id,
+      next_number,
+      updated_at
+    )
+    VALUES (
+      v_ctx.tenant_id,
+      v_gift.legal_entity_id,
+      2,
+      v_now
+    )
+    ON CONFLICT (tenant_id, legal_entity_id) DO UPDATE
+      SET next_number = public.legal_entity_receipt_sequences.next_number + 1,
+          updated_at = v_now
+    RETURNING next_number - 1 INTO v_receipt_number;
+
+    INSERT INTO public.gift_receipt_facts (
+      tenant_id,
+      posted_gift_id,
+      legal_entity_id,
+      donor_id,
+      receipt_number,
+      facts_version,
+      fact_reason,
+      donor_legal_name,
+      donor_address,
+      issuer_legal_name,
+      issuer_country_code,
+      issuer_tax_id,
+      currency,
+      gift_date,
+      total_amount_cents,
+      tax_deductible_amount_cents,
+      lines_snapshot,
+      issued_at
+    )
+    VALUES (
+      v_ctx.tenant_id,
+      v_posted_gift_id,
+      v_gift.legal_entity_id,
+      v_gift.donor_id,
+      v_receipt_number,
+      1,
+      'initial',
+      pg_catalog.btrim(v_donor.name),
+      v_donor.address,
+      v_entity.legal_name,
+      v_entity.country_code,
+      v_entity.tax_id,
+      v_gift.currency,
+      v_gift_date,
+      v_gift.amount,
+      v_gift.amount,
+      v_lines_snapshot,
+      v_now
+    )
+    RETURNING id INTO v_receipt_fact_id;
+  END IF;
+
+  UPDATE public.staged_gifts AS g
+     SET status = 'posted',
+         posted_at = v_now,
+         posted_by_profile_id = v_profile_id,
+         reviewed_at = COALESCE(g.reviewed_at, v_now),
+         reviewed_by_profile_id = COALESCE(g.reviewed_by_profile_id, v_profile_id),
+         updated_at = v_now
+   WHERE g.tenant_id = v_ctx.tenant_id
+     AND g.id = p_staged_gift_id;
+
+  INSERT INTO public.crm_command_logs (
+    tenant_id,
+    actor_user_id,
+    actor_profile_id,
+    action,
+    resource_type,
+    resource_id,
+    idempotency_key,
+    status,
+    command_payload,
+    result_summary
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    v_profile_id,
+    'contributions.staged_gift.approve_and_post',
+    'staged_gift',
+    p_staged_gift_id::TEXT,
+    v_key,
+    'succeeded',
+    pg_catalog.jsonb_build_object('sha256', v_digest),
+    pg_catalog.jsonb_build_object(
+      'posted_gift_id', v_posted_gift_id,
+      'receipt_eligibility', v_eligibility,
+      'receipt_fact_id', v_receipt_fact_id,
+      'receipt_number', v_receipt_number
+    )
+  );
+
+  INSERT INTO public.audit_logs (
+    tenant_id,
+    user_id,
+    action,
+    resource_type,
+    resource_id,
+    details
+  )
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'staged_gift_posted',
+    'posted_gift',
+    v_posted_gift_id::TEXT,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'staged_gift_id', p_staged_gift_id,
+      'receipt_eligibility', v_eligibility,
+      'receipt_fact_id', v_receipt_fact_id,
+      'receipt_number', v_receipt_number,
+      'reason_sha256', v_reason_digest
+    )
+  );
+
+  RETURN pg_catalog.jsonb_build_object(
+    'tenant_id', tenant_guard.current_tenant_id(),
+    'staged_gift_id', p_staged_gift_id,
+    'posted_gift_id', v_posted_gift_id,
+    'receipt_eligibility', v_eligibility,
+    'receipt_fact_id', v_receipt_fact_id,
+    'receipt_number', v_receipt_number,
+    'duplicate', false
+  );
+END;
+$function$;
+CREATE OR REPLACE FUNCTION tenant_guard.reduce_deferred_dispute(p_tenant_id uuid, p_event_id uuid, p_attempt integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+ e record; obj jsonb; c public.gift_disputes%ROWTYPE; intake record; stage uuid; gift uuid; task uuid;
+ provider_id text; provider_status text; next_state text; amount bigint; decision text; prior_state text;
+BEGIN
+ PERFORM tenant_guard.enter(p_tenant_id);
+ SELECT s.id,s.provider_account_id,s.livemode,s.stripe_event_id,s.event_type,s.raw_payload,s.event_created_at,s.processing_status,
+   s.process_attempts,s.processing_outcome,s.next_attempt_at INTO e FROM public.stripe_connect_events s
+ WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id FOR NO KEY UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Dispute unavailable' USING ERRCODE='42501'; END IF;
+ IF (p_attempt=e.process_attempts AND (e.processing_outcome->>'dispute_attempt')::integer=p_attempt) IS NOT TRUE THEN
+   RAISE EXCEPTION 'Dispute attempt changed' USING ERRCODE='55000';
+ END IF;
+ IF e.processing_status='processed' THEN RETURN e.processing_outcome; END IF;
+ IF (e.processing_status='deferred' AND e.processing_outcome->>'outcome'='dispute_claimed' AND e.next_attempt_at>pg_catalog.clock_timestamp() AND e.event_type LIKE 'charge.dispute.%') IS NOT TRUE THEN
+   RAISE EXCEPTION 'Dispute claim expired' USING ERRCODE='55000';
+ END IF;
+ decision:='applied';
+ obj:=e.raw_payload#>'{data,object}'; provider_id:=obj->>'id'; provider_status:=obj->>'status';
+ next_state:=CASE WHEN provider_status IN ('warning_needs_response','warning_under_review') THEN 'warning'
+   WHEN provider_status IN ('warning_closed','prevented') THEN 'closed'
+   WHEN provider_status IN ('needs_response','under_review') THEN 'open' WHEN provider_status IN ('lost','won') THEN provider_status END;
+ task:=(e.processing_outcome->>'task_id')::uuid;
+ IF (e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type AND e.raw_payload->>'account'=e.provider_account_id
+     AND e.raw_payload->'livemode'=pg_catalog.to_jsonb(e.livemode) AND obj->>'object'='dispute' AND provider_id ~ '^(dp|du)_[A-Za-z0-9]+$'
+     AND obj->>'payment_intent' ~ '^pi_[A-Za-z0-9]+$' AND pg_catalog.jsonb_typeof(obj->'amount')='number'
+     AND obj->>'amount' ~ '^[1-9][0-9]{0,14}$' AND next_state IS NOT NULL
+     AND (NOT (obj?'livemode') OR obj->'livemode'=pg_catalog.to_jsonb(e.livemode))) IS NOT TRUE THEN
+   decision:='needs_review';
+ ELSE
+   amount:=(obj->>'amount')::bigint;
+   SELECT d.id,d.currency,d.amount,d.legal_entity_id INTO intake FROM public.donations d WHERE d.tenant_id=p_tenant_id
+    AND d.provider_account_ref=e.provider_account_id AND d.livemode=e.livemode AND d.stripe_payment_intent_id=obj->>'payment_intent';
+   IF intake.id IS NULL THEN decision:='waiting_for_evidence';
+   ELSIF obj->>'currency' IS DISTINCT FROM intake.currency OR amount>intake.amount THEN decision:='needs_review';
+   ELSE
+     SELECT s.id INTO stage FROM public.staged_gifts s WHERE s.tenant_id=p_tenant_id AND s.donation_id=intake.id;
+     PERFORM l.id FROM public.email_send_logs l WHERE l.tenant_id=p_tenant_id AND l.staged_gift_id=stage
+       AND l.purpose IN ('receipt','updated_receipt') ORDER BY l.id FOR NO KEY UPDATE;
+     PERFORM d.id FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=intake.id
+       AND d.provider_account_ref=e.provider_account_id AND d.livemode=e.livemode AND d.stripe_payment_intent_id=obj->>'payment_intent' FOR NO KEY UPDATE;
+     IF NOT FOUND THEN RAISE EXCEPTION 'Payment anchor changed' USING ERRCODE='40001'; END IF;
+     PERFORM s.id FROM public.staged_gifts s WHERE s.tenant_id=p_tenant_id AND s.id=stage FOR NO KEY UPDATE;
+     SELECT g.id INTO gift FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.donation_id=intake.id;
+     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(e.provider_account_id||e.livemode::text||provider_id,2681));
+     SELECT d.* INTO c FROM public.gift_disputes d WHERE d.tenant_id=p_tenant_id AND d.provider_account_ref=e.provider_account_id
+       AND d.livemode=e.livemode AND d.dispute_id=provider_id FOR UPDATE;
+     prior_state:=c.status;
+     IF c.id IS NOT NULL AND (c.donation_id<>intake.id OR c.amount_cents<>amount OR c.currency<>intake.currency) THEN decision:='needs_review';
+     ELSIF c.status='won' OR (c.status='lost' AND next_state<>'won')
+       OR (next_state IN ('warning','open','closed') AND e.event_created_at<c.observed_at)
+       OR (c.status='open' AND provider_status LIKE 'warning_%')
+       OR (c.status='closed' AND next_state='warning') THEN
+       NULL;
+     ELSIF c.status=next_state THEN
+       UPDATE public.gift_disputes d SET observed_at=e.event_created_at,last_event_id=p_event_id
+        WHERE d.tenant_id=p_tenant_id AND d.id=c.id AND d.observed_at<e.event_created_at;
+     ELSIF next_state IN ('lost','won') AND stage IS NULL THEN decision:='waiting_for_evidence';
+     ELSIF next_state IN ('open','lost') AND amount>private.available_dispute_cents(p_tenant_id,intake.id,provider_id,NULL,NULL) THEN
+       decision:='needs_review';
+     ELSE
+       IF c.id IS NULL THEN
+         INSERT INTO public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,amount_cents,currency,status,last_event_id,observed_at)
+         VALUES(p_tenant_id,intake.id,e.provider_account_id,e.livemode,obj->>'payment_intent',provider_id,amount,intake.currency,next_state,p_event_id,e.event_created_at)
+         RETURNING * INTO c;
+       ELSE
+         UPDATE public.gift_disputes d SET status=next_state,last_event_id=p_event_id,observed_at=greatest(c.observed_at,e.event_created_at)
+          WHERE d.tenant_id=p_tenant_id AND d.id=c.id RETURNING * INTO c;
+       END IF;
+       IF gift IS NOT NULL AND (next_state='lost' OR (next_state='won' AND prior_state='lost' AND c.loss_posted)) THEN
+         PERFORM private.book_gift_effect(p_tenant_id,gift,intake.id,provider_id,amount,NULL,'dispute',next_state='won');
+         UPDATE public.gift_disputes d SET loss_posted=(next_state='lost') WHERE d.tenant_id=p_tenant_id AND d.id=c.id;
+       ELSIF gift IS NULL AND (next_state='lost' OR (next_state='won' AND prior_state='lost')) THEN
+         INSERT INTO public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details)
+         VALUES(p_tenant_id,stage,intake.id,intake.legal_entity_id,'dispute_review',pg_catalog.jsonb_build_object('case_id',c.id))
+         ON CONFLICT(tenant_id,staged_gift_id,reason) WHERE resolved_at IS NULL DO NOTHING;
+         UPDATE public.staged_gifts s SET status='needs_review',review_reason='held' WHERE s.tenant_id=p_tenant_id AND s.id=stage AND s.status NOT IN ('posted','refunded','voided','failed');
+       END IF;
+     END IF;
+   END IF;
+ END IF;
+ UPDATE public.stripe_connect_events s SET processing_status=CASE WHEN decision='applied' THEN 'processed' ELSE 'deferred' END,
+   processing_outcome=s.processing_outcome||pg_catalog.jsonb_build_object('outcome',decision),
+   next_attempt_at=pg_catalog.clock_timestamp()+interval '30 minutes',updated_at=pg_catalog.clock_timestamp()
+ WHERE s.tenant_id=p_tenant_id AND s.id=p_event_id;
+ IF decision='applied' THEN
+   UPDATE public.mission_control_tasks t SET issue_type='payment_dispute' WHERE t.tenant_id=p_tenant_id AND t.id=task
+     AND t.issue_type='payment_event_deferred' AND NOT EXISTS(
+       SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id
+       WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.event_type NOT LIKE 'charge.dispute.%');
+   -- Release the posting barrier on a shared task only when its other evidence
+   -- has settled. Open disputes still reserve their own amount on the intake.
+   UPDATE public.mission_control_tasks t SET issue_type='payment_refund_review'
+    WHERE t.tenant_id=p_tenant_id AND t.id=task AND t.issue_type='payment_event_deferred'
+      AND NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s
+        ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id
+        WHERE l.tenant_id=p_tenant_id AND l.task_id=task AND l.record_type='stripe_connect_event' AND s.processing_status='deferred')
+      AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f
+        WHERE f.tenant_id=p_tenant_id AND f.donation_id=intake.id AND (f.state='pending' OR (f.state='failed' AND gift IS NULL)));
+   UPDATE public.mission_control_tasks t SET description=pg_catalog.format(
+     'Payment dispute %s. Disputed amount %s minor units (%s). Reserved %s minor units.',
+     c.status,pg_catalog.to_char(c.amount_cents,'FM999,999,999,999,990'),pg_catalog.upper(c.currency),
+     pg_catalog.to_char(c.reserved_cents,'FM999,999,999,999,990'))
+    WHERE t.tenant_id=p_tenant_id AND t.id=task AND t.issue_type='payment_dispute' AND c.id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM public.mission_control_task_links l JOIN public.stripe_connect_events s
+        ON s.tenant_id=l.tenant_id AND s.id::text=l.record_id WHERE l.tenant_id=p_tenant_id AND l.task_id=task
+        AND l.record_type='stripe_connect_event' AND s.raw_payload#>>'{data,object,id}' IS DISTINCT FROM provider_id);
+   IF stage IS NOT NULL AND gift IS NULL AND next_state IN ('closed','won') AND prior_state='open' AND c.status=next_state THEN
+     PERFORM tenant_guard.auto_post_staged_gift(p_tenant_id,stage);
+   END IF;
+ END IF;
+ RETURN pg_catalog.jsonb_build_object('outcome',decision);
+END $function$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 CREATE UNIQUE INDEX IF NOT EXISTS posted_refund_provider_identity ON private.posted_refund_reservations(tenant_id,donation_id,refund_id) WHERE refund_id IS NOT NULL;
 CREATE OR REPLACE FUNCTION private.release_unsent_posted_refund() RETURNS trigger
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
@@ -1427,7 +3431,7 @@ AS $function$
       AND g.status NOT IN ('posted', 'refunded', 'voided', 'failed')
       AND g.donor_id IS NOT NULL
       AND d.status = 'completed'
-      AND COALESCE(d.refund_amount, 0) = 0
+      AND (COALESCE(d.refund_amount,0)=0 OR private.preposted_refund_matches(d.tenant_id,d.id))
       AND EXISTS (
         SELECT 1
           FROM public.tenants AS t
@@ -1509,434 +3513,6 @@ AS $function$
     ORDER BY a.reconciled_at NULLS FIRST, a.id
     LIMIT p_limit);
 $function$;
-CREATE OR REPLACE FUNCTION private.write_posted_correction(ctx tenant_guard.command_context, p_gift uuid, p_revision integer, p_command uuid, p_action text, p_proposal jsonb, p_reason text)
- RETURNS uuid
- LANGUAGE plpgsql
- VOLATILE PARALLEL UNSAFE SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-DECLARE
-
-  gift public.posted_gifts%ROWTYPE;
-  state private.posted_gift_revision_state%ROWTYPE;
-  prior public.gift_receipt_facts%ROWTYPE;
-  replay public.posted_gift_successors%ROWTYPE;
-  line private.posted_gift_current_lines%ROWTYPE;
-  target public.funds%ROWTYPE;
-  successor uuid;
-  digest bytea;
-  reason text;
-  designated bigint; fee_remaining bigint;
-  delta bigint := 0;
-  label text;
-  anonymous boolean;
-  next_lines jsonb;
-  next_total bigint;
-BEGIN
-  IF ctx.tenant_id IS DISTINCT FROM authz.request_tenant_id() OR ctx.assignment_id IS DISTINCT FROM authz.request_assignment_id()
-    OR ctx.actor_id IS DISTINCT FROM tenant_guard.caller_id() THEN RAISE EXCEPTION 'Staff context changed' USING ERRCODE='42501'; END IF;
-  reason:=p_reason;
-  SELECT g.* INTO gift FROM public.posted_gifts g WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Posted gift not found.' USING ERRCODE='P0002'; END IF;
-  IF p_command IS NULL OR p_revision IS NULL OR p_revision < 0 OR pg_catalog.jsonb_typeof(p_proposal) IS DISTINCT FROM 'object' THEN
-    RAISE EXCEPTION 'Invalid correction request.' USING ERRCODE='22023';
-  END IF;
-  IF p_action='fund_correction' AND COALESCE(p_proposal->>'fundId','') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN
-    RAISE EXCEPTION 'Invalid target fund.' USING ERRCODE='22023';
-  END IF;
-  IF p_action IN ('designation_correction','fund_correction') THEN
-    -- Restriction takes the worker lock before serializing the gift.
-    PERFORM p.id FROM public.parties p JOIN public.missionaries m ON m.tenant_id=p.tenant_id AND m.party_id=p.id
-     WHERE p.tenant_id=ctx.tenant_id AND m.id IN (
-       SELECT v.missionary_id FROM private.posted_gift_current_lines v
-        WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
-       UNION ALL SELECT f.missionary_id FROM public.funds f WHERE f.tenant_id=ctx.tenant_id AND f.id::text=p_proposal->>'fundId'
-     ) ORDER BY p.id FOR SHARE OF p;
-  END IF;
-  IF gift.donation_id IS NOT NULL THEN
-    PERFORM 1 FROM public.donations d WHERE d.tenant_id=ctx.tenant_id AND d.id=gift.donation_id FOR NO KEY UPDATE;
-  END IF;
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_gift::text,2681));
-  IF p_action='designation_correction' AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string' THEN
-    label := pg_catalog.btrim(p_proposal->>'designation', E' \t\n\r\u000B\f\u0085\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF');
-    p_proposal := pg_catalog.jsonb_set(p_proposal,'{designation}',pg_catalog.to_jsonb(label));
-  END IF;
-  digest := pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.jsonb_build_array(p_revision,p_action,p_proposal,reason,ctx.actor_id,ctx.assignment_id)::text,'UTF8'));
-  SELECT s.* INTO replay FROM public.posted_gift_successors s
-   WHERE s.tenant_id=ctx.tenant_id AND s.posted_gift_id=p_gift AND s.command_id=p_command;
-  IF FOUND THEN
-    IF replay.command_digest<>digest THEN
-      RAISE EXCEPTION 'Command already used for a different correction.' USING ERRCODE='23505';
-    END IF;
-    RETURN replay.id;
-  END IF;
-  SELECT s.* INTO STRICT state FROM private.posted_gift_revision_state s WHERE s.tenant_id=ctx.tenant_id AND s.posted_gift_id=p_gift;
-  IF p_action<>'anonymity_correction' AND EXISTS (SELECT 1 FROM private.posted_refund_reservations r
-    WHERE r.tenant_id=ctx.tenant_id AND r.posted_gift_id=p_gift AND r.state='held') THEN
-    RAISE EXCEPTION 'Refund pending for this gift' USING ERRCODE='55000'; END IF;
-  IF p_revision<>state.revision THEN RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001'; END IF;
-  IF state.is_void THEN RAISE EXCEPTION 'Gift already voided.' USING ERRCODE='55000'; END IF;
-  SELECT f.* INTO prior FROM public.gift_receipt_facts f WHERE f.tenant_id=ctx.tenant_id AND f.posted_gift_id=p_gift
-   ORDER BY f.facts_version DESC LIMIT 1;
-  IF gift.receipt_eligibility='eligible' AND prior.id IS NULL THEN
-    RAISE EXCEPTION 'Initial receipt facts missing.' USING ERRCODE='55000';
-  END IF;
-  SELECT pg_catalog.sum(v.effective_amount_cents) INTO STRICT designated FROM private.posted_gift_current_lines v
-   WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift;
-  IF designated IS NULL THEN RAISE EXCEPTION 'Missing allocation.' USING ERRCODE='55000'; END IF;
-
-  IF p_action IN ('fund_correction','designation_correction') THEN
-    BEGIN
-      SELECT v.* INTO STRICT line FROM private.posted_gift_current_lines v
-       WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
-         AND (NOT p_proposal ? 'lineId' OR v.posted_gift_line_id=(p_proposal->>'lineId')::uuid);
-    EXCEPTION WHEN no_data_found OR too_many_rows OR invalid_text_representation THEN
-      RAISE EXCEPTION 'Select one allocation of this gift.' USING ERRCODE='22023';
-    END;
-  END IF;
-  CASE p_action
-    WHEN 'amount_correction' THEN
-      IF (p_proposal - 'amountCents'='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'amountCents')='number'
-          AND (p_proposal->>'amountCents') ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
-        RAISE EXCEPTION 'Invalid corrected amount.' USING ERRCODE='22023';
-      END IF;
-      next_total := (p_proposal->>'amountCents')::bigint;
-      SELECT coalesce(sum(l.amount+coalesce((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
-       WHERE e.tenant_id=l.tenant_id AND e.posted_gift_line_id=l.id),0)),0) INTO fee_remaining
-       FROM public.posted_gift_lines l WHERE l.tenant_id=ctx.tenant_id AND l.posted_gift_id=p_gift AND l.is_fee_cover;
-      IF next_total<=fee_remaining THEN
-        RAISE EXCEPTION 'A correction needs positive designated money.' USING ERRCODE='22023';
-      END IF;
-      delta := next_total-fee_remaining-designated;
-    WHEN 'fund_correction' THEN
-      IF (p_proposal - ARRAY['fundId','lineId']='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'fundId')='string') IS NOT TRUE THEN
-        RAISE EXCEPTION 'Invalid fund transfer.' USING ERRCODE='22023';
-      END IF;
-      SELECT f.* INTO target FROM public.funds f WHERE f.tenant_id=ctx.tenant_id AND f.id=(p_proposal->>'fundId')::uuid
-       AND f.legal_entity_id=gift.legal_entity_id AND f.currency=gift.currency AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover FOR SHARE;
-      IF NOT FOUND THEN RAISE EXCEPTION 'Fund not available.' USING ERRCODE='P0002'; END IF;
-      IF line.effective_amount_cents=0 OR target.id IS NOT DISTINCT FROM line.fund_id THEN
-        RAISE EXCEPTION 'Choose a different fund for a positive allocation.' USING ERRCODE='22023';
-      END IF;
-    WHEN 'designation_correction' THEN
-      IF (p_proposal - ARRAY['designation','lineId']='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'designation')='string'
-          AND pg_catalog.length(label) BETWEEN 1 AND 200) IS NOT TRUE THEN
-        RAISE EXCEPTION 'Invalid designation.' USING ERRCODE='22023';
-      END IF;
-    WHEN 'anonymity_correction' THEN
-      IF (p_proposal - 'anonymous'='{}'::jsonb AND pg_catalog.jsonb_typeof(p_proposal->'anonymous')='boolean') IS NOT TRUE THEN
-        RAISE EXCEPTION 'Invalid anonymity choice.' USING ERRCODE='22023';
-      END IF;
-      anonymous := (p_proposal->>'anonymous')::boolean;
-    WHEN 'imported_void' THEN
-      IF gift.posting_kind<>'import' OR p_proposal<>'{}'::jsonb THEN
-        RAISE EXCEPTION 'An imported gift is required.' USING ERRCODE='22023';
-      END IF;
-      SELECT -(gift.amount + COALESCE(pg_catalog.sum(e.amount_delta_cents),0)) INTO delta
-        FROM public.posted_gift_entries e
-       WHERE e.tenant_id=ctx.tenant_id AND e.posted_gift_id=p_gift;
-    ELSE RAISE EXCEPTION 'Unknown correction.' USING ERRCODE='22023';
-  END CASE;
-
-  INSERT INTO public.posted_gift_successors(tenant_id,posted_gift_id,revision,previous_id,command_id,command_digest,
-    action,posted_gift_line_id,previous_fund_id,fund_id,designation,is_anonymous,reason,actor_user_id,actor_assignment_id)
-  VALUES (ctx.tenant_id,p_gift,state.revision+1,state.successor_id,p_command,digest,p_action,line.posted_gift_line_id,
-    CASE WHEN target.id IS NOT NULL THEN line.fund_id END,target.id,label,anonymous,reason,ctx.actor_id,ctx.assignment_id)
-  RETURNING id INTO successor;
-  IF target.id IS NOT NULL THEN
-    INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,
-      amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
-    VALUES (ctx.tenant_id,p_gift,line.posted_gift_line_id,gift.legal_entity_id,gift.currency,'correction_delta',
-      -line.effective_amount_cents,successor::text||':from',ctx.actor_id,ctx.assignment_id,reason),
-      (ctx.tenant_id,p_gift,line.posted_gift_line_id,gift.legal_entity_id,gift.currency,'correction_delta',
-       line.effective_amount_cents,successor::text||':to',ctx.actor_id,ctx.assignment_id,reason);
-  ELSIF p_action='amount_correction' AND delta<>0 THEN
-    -- Fix the correction on its lines at this revision. Subsequent debits subtract
-    -- from these cents once and cannot redistribute an earlier correction.
-    INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,
-      amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
-    SELECT ctx.tenant_id,p_gift,a.id,gift.legal_entity_id,gift.currency,'correction_delta',
-      a.adjustment,successor::text||':'||a.id,ctx.actor_id,ctx.assignment_id,reason
-    FROM (
-      SELECT x.id,(x.base+(row_number() OVER(ORDER BY x.rem DESC,x.weight DESC,x.line_number)
-        <= next_total-fee_remaining-sum(x.base) OVER())::integer-x.balance)::bigint AS adjustment
-      FROM (
-        SELECT w.*,pg_catalog.div((next_total-fee_remaining)::numeric*w.weight,sum(w.weight) OVER()) AS base,
-           mod((next_total-fee_remaining)::numeric*w.weight,sum(w.weight) OVER()) AS rem
-        FROM (SELECT l.id,l.line_number,v.effective_amount_cents AS balance,
-           CASE WHEN designated>0 THEN v.effective_amount_cents ELSE l.amount END AS weight
-          FROM private.posted_gift_current_lines v JOIN public.posted_gift_lines l ON l.tenant_id=v.tenant_id AND l.id=v.posted_gift_line_id
-          WHERE v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift) w
-      ) x
-    ) a WHERE a.adjustment<>0;
-  ELSIF delta<>0 THEN
-    INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,
-      amount_delta_cents,source_key,actor_user_id,actor_assignment_id,entry_reason)
-    VALUES (ctx.tenant_id,p_gift,gift.legal_entity_id,gift.currency,'correction_delta',
-      delta,successor::text,ctx.actor_id,ctx.assignment_id,reason);
-  END IF;
-
-  IF prior.id IS NOT NULL AND p_action<>'anonymity_correction' AND prior.fact_reason<>'void' THEN
-    SELECT pg_catalog.jsonb_agg(
-      (CASE WHEN v.posted_gift_line_id=line.posted_gift_line_id AND target.id IS NOT NULL THEN
-        (snapshot - 'restriction_class') || pg_catalog.jsonb_build_object('fund_id',target.id,'missionary_id',v.missionary_id,
-          'label',CASE WHEN v.missionary_id IS NULL THEN target.name ELSE private.worker_public_name_for(ctx.tenant_id,v.missionary_id) END)
-          || CASE WHEN target.fund_kind='organization' THEN pg_catalog.jsonb_build_object('restriction_class',target.restriction_class) ELSE '{}'::jsonb END
-       WHEN v.posted_gift_line_id=line.posted_gift_line_id AND label IS NOT NULL THEN
-         snapshot || pg_catalog.jsonb_build_object('label',v.designation)
-       ELSE snapshot END) || pg_catalog.jsonb_build_object('amount_cents',CASE WHEN p_action='imported_void' THEN 0
-         ELSE COALESCE(v.effective_amount_cents,(snapshot->>'amount_cents')::bigint) END)
-       ORDER BY n)
-      INTO next_lines FROM pg_catalog.jsonb_array_elements(prior.lines_snapshot) WITH ORDINALITY item(snapshot,n)
-      LEFT JOIN private.posted_gift_current_lines v ON v.tenant_id=ctx.tenant_id AND v.posted_gift_id=p_gift
-       AND v.line_number=(snapshot->>'line_number')::integer;
-    SELECT pg_catalog.sum((item->>'amount_cents')::bigint) INTO next_total FROM pg_catalog.jsonb_array_elements(next_lines) item;
-    PERFORM private.append_posted_gift_successor(prior,pg_catalog.gen_random_uuid(),
-      CASE WHEN p_action='imported_void' THEN 'void' ELSE 'correction' END,next_total,
-      GREATEST(0::bigint,next_total-(prior.total_amount_cents-prior.tax_deductible_amount_cents)),next_lines);
-  END IF;
-  INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
-  VALUES(ctx.tenant_id,ctx.actor_id,'posted_gift_corrected','posted_gift',p_gift::text,
-    pg_catalog.jsonb_build_object('successor_id',successor,'action',p_action,'revision',state.revision+1));
-  RETURN successor;
-END $function$;
-
-REVOKE ALL ON FUNCTION private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text) TO tenant_guard;
-CREATE OR REPLACE FUNCTION private.refundable_gift_lines(p_gift uuid)
- RETURNS TABLE(tenant_id uuid, posted_gift_id uuid, posted_gift_line_id uuid, line_number integer, cents bigint)
- LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER
- SET search_path TO ''
-AS $function$
- WITH balances AS (
-   SELECT l.tenant_id,l.id,l.posted_gift_id,l.line_number,l.is_fee_cover,
-     GREATEST(0,l.amount+COALESCE((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
-       WHERE e.tenant_id=l.tenant_id AND e.posted_gift_line_id=l.id),0)) AS balance
-   FROM public.posted_gift_lines l WHERE l.tenant_id=(SELECT tenant_guard.current_tenant_id()) AND l.posted_gift_id=p_gift
- ), designated AS (
-   SELECT b.*,sum(balance) OVER() AS original,
-     COALESCE((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
-       WHERE e.tenant_id=b.tenant_id AND e.posted_gift_id=p_gift AND e.posted_gift_line_id IS NULL),0) AS change
-   FROM balances b WHERE NOT b.is_fee_cover
- ), shares AS (
-   SELECT d.*,GREATEST(0,original+change) AS target,
-     COALESCE(div(GREATEST(0,original+change)*balance,NULLIF(original,0)),0) AS base,
-     mod(GREATEST(0,original+change)*balance,NULLIF(original,0)) AS remainder
-   FROM designated d
- )
- SELECT s.tenant_id,s.posted_gift_id,s.id,s.line_number,
-   CASE WHEN original=0 THEN 0 ELSE base+(row_number() OVER(ORDER BY remainder DESC,balance DESC,s.line_number)
-      <=target-sum(base) OVER())::int END::bigint FROM shares s
- UNION ALL SELECT b.tenant_id,b.posted_gift_id,b.id,b.line_number,b.balance::bigint FROM balances b WHERE b.is_fee_cover
-$function$;
-CREATE OR REPLACE FUNCTION private.unreserved_refund_lines(p_gift uuid)
-RETURNS TABLE(tenant_id uuid,posted_gift_id uuid,posted_gift_line_id uuid,line_number integer,cents bigint)
-LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
- SELECT l.tenant_id,l.posted_gift_id,l.posted_gift_line_id,l.line_number,greatest(0,l.cents-coalesce((
-   SELECT sum((r.allocations->>l.posted_gift_line_id::text)::bigint) FROM private.posted_refund_reservations r
-   WHERE r.tenant_id=l.tenant_id AND r.posted_gift_id=p_gift AND r.state='held'),0))::bigint
- FROM private.refundable_gift_lines(p_gift) l
-$$;
-REVOKE ALL ON FUNCTION private.unreserved_refund_lines(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.unreserved_refund_lines(uuid) TO tenant_guard;
-CREATE OR REPLACE FUNCTION private.refund_allocations(p_tenant uuid, p_gift uuid, p_amount bigint, p_named jsonb)
- RETURNS TABLE(line_id uuid, cents bigint)
- LANGUAGE plpgsql
- STABLE PARALLEL UNSAFE SECURITY INVOKER
- SET search_path TO ''
-AS $function$
-DECLARE available bigint;
-BEGIN
- IF p_named IS NOT NULL THEN
-   IF pg_catalog.jsonb_typeof(p_named)<>'object' OR p_amount IS DISTINCT FROM
-     (SELECT sum(n.value::bigint) FROM pg_catalog.jsonb_each_text(p_named) n)
-     OR EXISTS(SELECT 1 FROM pg_catalog.jsonb_each_text(p_named) n LEFT JOIN private.unreserved_refund_lines(p_gift) l
-       ON l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND l.posted_gift_line_id=n.key::uuid
-       WHERE l.cents IS NULL OR n.value::bigint NOT BETWEEN 1 AND l.cents) THEN
-     RAISE EXCEPTION 'Invalid named refund allocation' USING ERRCODE='22023';
-   END IF;
-   RETURN QUERY SELECT n.key::uuid,n.value::bigint FROM pg_catalog.jsonb_each_text(p_named) n;
-   RETURN;
- END IF;
- SELECT sum(l.cents) INTO available FROM private.unreserved_refund_lines(p_gift) l
-   WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift;
- IF p_amount NOT BETWEEN 1 AND COALESCE(available,0) THEN
-   RAISE EXCEPTION 'Refund exceeds current gift balance' USING ERRCODE='22023';
- END IF;
- RETURN QUERY WITH shares AS (
-   SELECT l.posted_gift_line_id,l.line_number,l.cents AS balance,
-     pg_catalog.div(l.cents::numeric*p_amount,available)::bigint AS base,mod(l.cents::numeric*p_amount,available) AS remainder
-   FROM private.unreserved_refund_lines(p_gift) l WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND l.cents>0
- ), ranked AS (
-   SELECT s.*,row_number() OVER(ORDER BY remainder DESC,balance DESC,line_number) AS rank,
-     p_amount-sum(base) OVER() AS extras FROM shares s
- )
- SELECT r.posted_gift_line_id,r.base+(r.rank<=r.extras)::int FROM ranked r WHERE r.base>0 OR r.rank<=r.extras;
-END $function$;
-
-CREATE OR REPLACE FUNCTION private.available_dispute_cents(p_tenant uuid, p_donation uuid, p_dispute text, p_refund text, p_attempt uuid)
- RETURNS bigint
- LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
- SET search_path TO ''
-AS $function$
- SELECT greatest(0,least(
-   d.amount-greatest(coalesce(d.refund_amount,0)-coalesce((SELECT max(a.requested_amount) FROM public.contribution_refund_attempts a
-     WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.state='finalized' AND a.provider_outcome->>'status'='local_update_failed'
-       AND a.provider_reference_id=p_refund AND p_refund=ANY(d.stripe_refund_ids) AND d.refund_amount>=a.requested_amount),0),coalesce(r.confirmed,0)+coalesce(a.recorded,0))-coalesce(q.lost,0),
-   coalesce((SELECT g.amount+coalesce((SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
-       WHERE e.tenant_id=g.tenant_id AND e.posted_gift_id=g.id),0)
-     FROM public.posted_gifts g WHERE g.tenant_id=p_tenant AND g.donation_id=p_donation),d.amount))
-   -coalesce(r.pending,0)-coalesce(q.reserved,0)-coalesce(a.claimed,0)-coalesce((SELECT sum(v.amount) FROM private.posted_refund_reservations v
-    WHERE v.tenant_id=p_tenant AND v.donation_id=p_donation AND v.state='held'
-      AND (p_refund IS NULL OR v.refund_id IS DISTINCT FROM p_refund)
-      AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=v.tenant_id AND f.donation_id=v.donation_id
-        AND f.refund_id=v.refund_id AND f.state='pending')),0))::bigint
- FROM public.donations d
- CROSS JOIN LATERAL (SELECT sum(f.amount) FILTER(WHERE f.state='confirmed' OR seen.in_donation) AS confirmed,
-     sum(f.amount) FILTER(WHERE f.state='pending' AND NOT seen.in_donation AND f.refund_id IS DISTINCT FROM p_refund) AS pending
-   FROM private.gift_refunds f
-   -- A late pending event can describe a refund already applied to the donation.
-   CROSS JOIN LATERAL (SELECT (f.state='pending' AND d.refund_amount>0 AND f.refund_id=ANY(d.stripe_refund_ids)
-     AND EXISTS(SELECT 1 FROM public.contribution_refund_attempts ra
-       WHERE ra.tenant_id=f.tenant_id AND ra.donation_id=f.donation_id AND ra.provider_reference_id=f.refund_id
-         AND ra.requested_amount=f.amount AND ra.provider_outcome->>'status'='local_update_failed')) IS TRUE AS in_donation) seen
-   WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id) r
- CROSS JOIN LATERAL (SELECT sum(c.amount_cents) FILTER(WHERE c.status='lost') AS lost,
-     sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved
-   FROM public.gift_disputes c WHERE c.tenant_id=d.tenant_id AND c.donation_id=d.id) q
- -- A successful provider refund can fail before or after the donation update.
- -- Only credit overlap with its aggregate for the same recorded refund ID.
- CROSS JOIN LATERAL (SELECT sum(ra.requested_amount) FILTER (WHERE NOT reflected.in_donation) AS claimed,
-     sum(ra.requested_amount) FILTER (WHERE reflected.in_donation) AS recorded
-    FROM public.contribution_refund_attempts ra
-    CROSS JOIN LATERAL (SELECT (ra.provider_outcome->>'status'='local_update_failed'
-      AND ra.provider_reference_id=ANY(d.stripe_refund_ids) AND d.refund_amount>0) IS TRUE AS in_donation) reflected
-    WHERE ra.tenant_id=d.tenant_id AND ra.donation_id=d.id AND ra.id IS DISTINCT FROM p_attempt
-      AND (p_refund IS NULL OR ra.provider_reference_id IS DISTINCT FROM p_refund)
-      AND (ra.state='claimed' OR ra.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed'))
-      AND NOT EXISTS(SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=d.tenant_id AND f.donation_id=d.id
-        AND f.refund_id=ra.provider_reference_id AND f.state IN ('pending','confirmed'))) a
- WHERE d.tenant_id=p_tenant AND d.id=p_donation
-$function$;
-CREATE OR REPLACE FUNCTION private.valid_refund_lines(p_tenant uuid,p_gift uuid,p_amount bigint,p_lines jsonb)
-RETURNS boolean LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
-BEGIN
- IF jsonb_typeof(p_lines) IS DISTINCT FROM 'object' THEN RETURN false; END IF;
- IF EXISTS(SELECT 1 FROM jsonb_each(p_lines) a WHERE a.key !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-   OR jsonb_typeof(a.value)<>'number' OR a.value::text !~ '^[1-9][0-9]{0,14}$') THEN RETURN false; END IF;
- PERFORM a.line_id FROM private.refund_allocations(p_tenant,p_gift,p_amount,p_lines) a;
- RETURN true;
-EXCEPTION WHEN invalid_parameter_value THEN RETURN false;
-END $$;
-REVOKE ALL ON FUNCTION private.valid_refund_lines(uuid,uuid,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.valid_refund_lines(uuid,uuid,bigint,jsonb) TO tenant_guard;
-CREATE OR REPLACE FUNCTION private.reserve_posted_refund(ctx tenant_guard.command_context,p_gift uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
-DECLARE intake record; binding text; prior record; allocations jsonb; digest bytea; params jsonb; op uuid:=pg_catalog.gen_random_uuid();
-BEGIN
- PERFORM private.require_fresh_staff_proof(ctx.tenant_id,ctx.actor_id);
- SELECT b.status INTO binding FROM public.posted_gifts g JOIN public.donations d ON d.tenant_id=g.tenant_id AND d.id=g.donation_id
- JOIN public.payment_account_bindings b ON b.tenant_id=d.tenant_id AND b.id=d.payment_account_binding_id AND b.provider_account_ref=d.provider_account_ref AND b.livemode=d.livemode
- WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift AND g.posting_kind='online_intake' FOR SHARE OF b;
- IF NOT FOUND THEN RAISE EXCEPTION 'Online gift not found' USING ERRCODE='P0002'; END IF;
- SELECT d.id,d.status,d.stripe_payment_intent_id,d.provider_account_ref,d.livemode,d.currency INTO STRICT intake
- FROM public.donations d JOIN public.posted_gifts g ON g.tenant_id=d.tenant_id AND g.donation_id=d.id
- WHERE g.tenant_id=ctx.tenant_id AND g.id=p_gift FOR NO KEY UPDATE OF d;
- PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_gift::text,2681));
- digest:=pg_catalog.sha256(pg_catalog.convert_to(jsonb_build_array(ctx.actor_id,ctx.assignment_id,p_amount,p_lines,p_reason)::text,'UTF8'));
- SELECT r.operation_id,r.command_digest INTO prior FROM private.posted_refund_reservations r
- WHERE r.tenant_id=ctx.tenant_id AND r.posted_gift_id=p_gift AND r.command_id=p_command;
- IF FOUND THEN
-   IF prior.command_digest<>digest THEN RAISE EXCEPTION 'Refund command already used' USING ERRCODE='23505'; END IF;
-   RETURN jsonb_build_object('id',prior.operation_id,'status','queued');
- END IF;
- IF NOT EXISTS(SELECT 1 FROM private.staff_refund_activation a WHERE a.tenant_id=ctx.tenant_id)
- OR binding NOT IN ('active','restricted') OR intake.status<>'completed' OR intake.stripe_payment_intent_id IS NULL THEN
-   RAISE EXCEPTION 'Refund unavailable' USING ERRCODE='55000'; END IF;
- IF EXISTS(SELECT 1 FROM public.gift_disputes c WHERE c.tenant_id=ctx.tenant_id AND c.donation_id=intake.id AND c.status='open') THEN
-   RAISE EXCEPTION 'Gift has an open dispute' USING ERRCODE='55000'; END IF;
- IF p_command IS NULL OR p_amount IS NULL OR p_amount NOT BETWEEN 1 AND private.available_dispute_cents(ctx.tenant_id,intake.id,NULL,NULL,NULL) THEN
-   RAISE EXCEPTION 'Refund exceeds available balance' USING ERRCODE='22023'; END IF;
- IF p_lines IS NOT NULL THEN
-   IF jsonb_typeof(p_lines)<>'object' THEN RAISE EXCEPTION 'Invalid refund allocations' USING ERRCODE='22023'; END IF;
-   IF EXISTS(SELECT 1 FROM jsonb_each(p_lines) a WHERE a.key !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-     OR jsonb_typeof(a.value)<>'number' OR a.value::text !~ '^[1-9][0-9]{0,14}$') THEN
-     RAISE EXCEPTION 'Invalid refund allocations' USING ERRCODE='22023'; END IF;
- END IF;
- SELECT jsonb_object_agg(a.line_id,a.cents) INTO STRICT allocations FROM private.refund_allocations(ctx.tenant_id,p_gift,p_amount,p_lines) a;
- params:=jsonb_build_object('amount',p_amount,'payment_intent',intake.stripe_payment_intent_id,'metadata',jsonb_build_object('asym_operation',op,'asym_intake',intake.id));
- INSERT INTO public.donation_saga_outbox(id,tenant_id,donation_id,amount,currency,idempotency_key,status,next_attempt_at,request_kind,provider_account_ref,livemode,request_params,request_digest)
- VALUES(op,ctx.tenant_id,intake.id,p_amount,intake.currency,'gift:'||intake.id||':refund:'||op,'queued',clock_timestamp(),'refund',intake.provider_account_ref,intake.livemode,params,encode(sha256(convert_to(params::text,'UTF8')),'hex'));
- INSERT INTO private.posted_refund_reservations(tenant_id,posted_gift_id,donation_id,command_id,operation_id,amount,allocations,command_digest)
- VALUES(ctx.tenant_id,p_gift,intake.id,p_command,op,p_amount,allocations,digest);
- INSERT INTO public.audit_logs(tenant_id,user_id,action,resource_type,resource_id,details)
- VALUES(ctx.tenant_id,ctx.actor_id,'posted_refund_requested','posted_gift',p_gift::text,jsonb_build_object('operation_id',op,'assignment_id',ctx.assignment_id,'reason',p_reason,'amount',p_amount));
- RETURN jsonb_build_object('id',op,'status','queued');
-END $$;
-REVOKE ALL ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) TO tenant_guard;
-
-CREATE OR REPLACE FUNCTION private.posted_action_needs_approval(p_tenant uuid,p_action text)
-RETURNS boolean LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
- SELECT coalesce((SELECT p_action=ANY(p.stronger_approval_categories) OR
-   (p.ownership_mode='separation_of_duties' AND NOT p_action=ANY(p.suppressed_gates))
-   FROM public.contribution_approval_policies p WHERE p.tenant_id=p_tenant FOR SHARE),true)
-$$;
-REVOKE ALL ON FUNCTION private.posted_action_needs_approval(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.posted_action_needs_approval(uuid,text) TO tenant_guard;
-
-CREATE OR REPLACE FUNCTION private.posted_action_revision(p_tenant uuid,p_gift uuid)
-RETURNS integer LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
- SELECT s.revision FROM private.posted_gift_revision_state s WHERE s.tenant_id=p_tenant AND p_tenant=tenant_guard.current_tenant_id() AND s.posted_gift_id=p_gift
-$$;
-REVOKE ALL ON FUNCTION private.posted_action_revision(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.posted_action_revision(uuid,uuid) TO tenant_guard;
-
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-CREATE OR REPLACE FUNCTION tenant_guard.request_gift_refund(p_tenant_id uuid,p_gift_id uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text,p_confirmed boolean)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
-DECLARE ctx tenant_guard.command_context; reason text;
-BEGIN
- ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.run_refunds');
- IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
- PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.run_refunds');
- reason:=private.confirm_contribution_change(p_reason,p_confirmed);
- IF NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.id=p_gift_id) THEN RAISE EXCEPTION 'Gift not found' USING ERRCODE='P0002'; END IF;
- IF private.posted_action_needs_approval(p_tenant_id,'refund') THEN RETURN jsonb_build_object('status','approval_required'); END IF;
- RETURN private.reserve_posted_refund(ctx,p_gift_id,p_amount,p_lines,p_command,reason);
-END $$;
-CREATE OR REPLACE FUNCTION tenant_guard.correct_posted_gift(p_tenant_id uuid,p_gift_id uuid,p_revision integer,p_command uuid,p_action text,p_proposal jsonb,p_reason text,p_confirmed boolean)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
-DECLARE ctx tenant_guard.command_context; reason text; id uuid;
-BEGIN
- ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.apply_corrections');
- IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
- PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.apply_corrections');
- reason:=private.confirm_contribution_change(p_reason,p_confirmed);
- IF NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.id=p_gift_id) THEN RAISE EXCEPTION 'Gift not found' USING ERRCODE='P0002'; END IF;
- IF private.posted_action_needs_approval(p_tenant_id,p_action) THEN RETURN jsonb_build_object('status','approval_required'); END IF;
- id:=private.write_posted_correction(ctx,p_gift_id,p_revision,p_command,p_action,p_proposal,reason);
- RETURN jsonb_build_object('id',id,'status','applied');
-END $$;
-REVOKE ALL ON FUNCTION tenant_guard.request_gift_refund(uuid,uuid,bigint,jsonb,uuid,text,boolean),tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.request_gift_refund(uuid,uuid,bigint,jsonb,uuid,text,boolean),tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-CREATE OR REPLACE FUNCTION public.request_gift_refund(p_gift_id uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text,p_confirmed boolean)
-RETURNS jsonb LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
- SELECT tenant_guard.request_gift_refund(authz.request_tenant_id(),p_gift_id,p_amount,p_lines,p_command,p_reason,p_confirmed)
-$$;
-CREATE OR REPLACE FUNCTION public.correct_posted_gift(p_gift_id uuid,p_revision integer,p_command uuid,p_action text,p_proposal jsonb,p_reason text,p_confirmed boolean)
-RETURNS jsonb LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
- SELECT tenant_guard.correct_posted_gift(authz.request_tenant_id(),p_gift_id,p_revision,p_command,p_action,p_proposal,p_reason,p_confirmed)
-$$;
-REVOKE ALL ON FUNCTION public.request_gift_refund(uuid,bigint,jsonb,uuid,text,boolean),public.correct_posted_gift(uuid,integer,uuid,text,jsonb,text,boolean) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.request_gift_refund(uuid,bigint,jsonb,uuid,text,boolean),public.correct_posted_gift(uuid,integer,uuid,text,jsonb,text,boolean) TO authenticated;
-
-GRANT SELECT(expected_revision),INSERT(expected_revision) ON public.contribution_correction_requests TO tenant_guard;
-UPDATE public.contribution_correction_requests r SET expected_revision=s.revision::text FROM private.posted_gift_revision_state s
- WHERE r.tenant_id=s.tenant_id AND r.posted_gift_id=s.posted_gift_id AND r.status='decision_pending' AND r.expected_revision IS NULL;
 CREATE OR REPLACE FUNCTION private.apply_refund_evidence(p_tenant uuid, p_event uuid, p_object jsonb, p_donation uuid, p_pi text,p_named jsonb)
  RETURNS text
  LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER

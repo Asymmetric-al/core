@@ -657,6 +657,7 @@ describe.skipIf(!ADMIN_URL)(
         const after = await counts();
         expect(Number(after.entries)).toBe(Number(before.entries) + 1);
         expect(after.operations).toBe(before.operations);
+        await db.query("BEGIN");
         expect(answer(await decision(admin, r.id)).status).toBe("approved");
         expect(await counts()).toEqual(after);
         expect(
