@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import {
   acquireWorkClaim,
@@ -144,7 +145,12 @@ function createScanClientMock(options: ScanClientOptions) {
     in: batchIn,
   });
 
-  const from = vi.fn().mockReturnValue({ select, update });
+  const inbox = strictTableClient({ email_inbound_messages: [] });
+  const from = vi.fn((table: string) =>
+    table === "workflow_dispatch_requests"
+      ? { select, update }
+      : inbox.from(table),
+  );
 
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).
