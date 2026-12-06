@@ -484,6 +484,58 @@ describe.skipIf(!ADMIN_URL)(
         expect(recorder.calls).toHaveLength(0);
       },
     );
+
+    it.each(["status", "amount"] as const)(
+      "withholds a replacement when only the donation's refund %s is recorded",
+      async (signal) => {
+        const s = await side("DonationRefund");
+        const first = await correctWithReceipt(s, 1800);
+        const sql = serviceClient(ADMIN_URL),
+          p = provider();
+        const reader = {
+          ...sql,
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            if (name === "mail_delivery_claim") {
+              const set =
+                signal === "status"
+                  ? "status='refunded'"
+                  : "refund_amount=amount";
+              expect(
+                (
+                  await db.query(
+                    "UPDATE public.donations SET " +
+                      set +
+                      " WHERE tenant_id=$1 AND id=$2 RETURNING id",
+                    [s.tenant, s.donation],
+                  )
+                ).rowCount,
+              ).toBe(1);
+            }
+            return sql.rpc(name, args);
+          },
+        };
+        const answer = await sendUpdatedReceiptSnapshotEmail({
+          supabaseAdmin: reader as never,
+          tenantId: s.tenant,
+          stagedGiftId: s.gift,
+          snapshotId: first.snapshotId,
+          content: await storedContent(first.snapshotId),
+          mail: mailDeps(ADMIN_URL, p.send),
+        });
+        expect(answer.status).toBe("withheld");
+        expect(p.calls).toHaveLength(0);
+        expect(
+          (
+            await db.query(
+              "SELECT outcome,last_send_status FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
+              [s.tenant, s.donation, first.adjustment],
+            )
+          ).rows,
+        ).toEqual([
+          { outcome: "existing_not_sent", last_send_status: "withheld" },
+        ]);
+      },
+    );
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
