@@ -775,7 +775,7 @@ active_fallback_host=""
 can_fallback=0
 official_origin=$(format_source_origin "$OFFICIAL_ARCHIVE_URI")
 
-if [ "${APT_USE_IMAGE_MIRROR:-0}" = "1" ]; then
+if [ "${APT_USE_IMAGE_MIRROR:-0}" = "1" ] || { [ "${APT_PREFER_IMAGE_MIRROR:-0}" = "1" ] && [ -n "$fallback_mirror" ]; }; then
   if [ -z "$fallback_mirror" ]; then
     echo "No qualified runner image mirror is available" >&2
     exit 1

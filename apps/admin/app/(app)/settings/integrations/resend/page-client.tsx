@@ -28,6 +28,7 @@ import type {
   DeliverabilityWarning,
   DomainAuthentication,
   SenderIdentity,
+  ResendInboundProof,
 } from "@asym/email/types";
 
 import {
@@ -62,6 +63,7 @@ interface ConnectionState {
   sendReady: boolean;
   hasValidationMetadata: boolean;
   persisted: boolean;
+  inboundProof?: ResendInboundProof;
   apiKeyHint?: string;
   validatedAt?: string;
   senderIdentities: SenderIdentity[];
@@ -118,6 +120,7 @@ function connectionFromRead(
   }
   return {
     status: "connected",
+    inboundProof: data.inboundProof,
     sendReady: data.sendReady,
     hasValidationMetadata:
       data.senderIdentities !== undefined ||
@@ -197,6 +200,11 @@ export default function ResendSettingsPage() {
   });
   const disconnectHeld = reread.held("disconnect");
 
+  const [previousConnection, setPreviousConnection] = useState<{
+    connection: ConnectionState;
+    sender: { fromEmail: string; fromName: string; replyToEmail: string };
+  } | null>(null);
+
   const connectForm = useResendConnectForm({
     onSubmit: async (value) => {
       setConnection((prev) => ({
@@ -218,8 +226,10 @@ export default function ResendSettingsPage() {
           { refused: "Failed to connect", unknown: UNKNOWN_CONNECT },
         );
 
+        setPreviousConnection(null);
         setConnection({
           status: "connected",
+          inboundProof: data.inboundProof,
           sendReady: data.sendReady,
           hasValidationMetadata:
             data.senderIdentities !== undefined ||
@@ -254,6 +264,7 @@ export default function ResendSettingsPage() {
       } catch (caught) {
         const message = failureText(caught, "Failed to connect");
         if (isUnknownOutcome(caught)) {
+          setPreviousConnection(null);
           setConnection((prev) => ({
             ...prev,
             status: "disconnected",
@@ -431,6 +442,22 @@ export default function ResendSettingsPage() {
             canSendTestEmail={canSendTestEmail}
             connection={connection}
             unconfirmed={disconnectHeld}
+            onReconnect={() => {
+              setPreviousConnection({
+                connection,
+                sender: {
+                  fromEmail: connectForm.getFieldValue("fromEmail"),
+                  fromName: connectForm.getFieldValue("fromName"),
+                  replyToEmail: connectForm.getFieldValue("replyToEmail") ?? "",
+                },
+              });
+              setConnection({
+                ...connection,
+                status: "disconnected",
+                error: undefined,
+              });
+              setShowApiKey(false);
+            }}
             onDisconnect={handleDisconnect}
             onOpenTestDialog={() => handleTestDialogOpenChange(true)}
           />
@@ -438,6 +465,19 @@ export default function ResendSettingsPage() {
           <ResendDisconnectedView
             connectHeld={reread.unavailable}
             connectionWarnings={connection.warnings}
+            onCancelReconnect={
+              previousConnection
+                ? () => {
+                    connectForm.reset({
+                      ...previousConnection.sender,
+                      apiKey: "",
+                    });
+                    setConnection(previousConnection.connection);
+                    setPreviousConnection(null);
+                    setShowApiKey(false);
+                  }
+                : undefined
+            }
             connectionError={connection.error}
             connectionStatus={connection.status}
             form={connectForm}

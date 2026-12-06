@@ -15,6 +15,7 @@ import {
   type ConnectResendRequest,
   type DeliverabilityWarning,
   type DomainAuthentication,
+  type ResendInboundProof,
 } from "@asym/email/types";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -29,6 +30,7 @@ import {
   disconnectTenantEmailSettings,
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
+  type TenantEmailSettingsRow,
   upsertTenantEmailSettings,
 } from "./settings-store";
 import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
@@ -45,6 +47,19 @@ function provenInboundDomain(
   )
     ? senderDomain
     : null;
+}
+
+function inboundProof(settings: TenantEmailSettingsRow): ResendInboundProof {
+  const domain =
+    extractEmailAddress(settings.default_from_email)?.split("@")[1] ?? null;
+  if (domain && domain === settings.inbound_domain_proven?.toLowerCase()) {
+    return {
+      status: "proved",
+      domain,
+      provedAt: settings.inbound_domain_proven_at,
+    };
+  }
+  return { status: "unproved", domain };
 }
 
 const connectResendSchema = z.object({
@@ -113,6 +128,29 @@ function getRevalidationRequiredWarning(): DeliverabilityWarning {
   };
 }
 
+const RECOVERY_INCOMPLETE: DeliverabilityWarning = {
+  code: "INBOUND_RECOVERY_INCOMPLETE",
+  severity: "warning",
+  message:
+    "Recent replies could not all be recovered. Connect again with a full-access key to retry.",
+};
+const RECOVERY_PENDING: DeliverabilityWarning = {
+  code: "INBOUND_RECOVERY_PENDING",
+  severity: "info",
+  message:
+    "Core is checking recent replies. If this notice persists, connect again to retry.",
+};
+
+function warningsForInboundRecovery(
+  status: string | null,
+): DeliverabilityWarning[] {
+  return status === "inbound_recovery_incomplete"
+    ? [RECOVERY_INCOMPLETE]
+    : status === "inbound_recovery_pending"
+      ? [RECOVERY_PENDING]
+      : [];
+}
+
 export async function GET(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
@@ -168,17 +206,21 @@ export async function GET(request: NextRequest) {
       storedSettings.validation_snapshot,
     );
 
+    const recoveryWarnings = warningsForInboundRecovery(
+      storedSettings.last_error,
+    );
     if (!validationSnapshot) {
       return NextResponse.json(
         {
           success: true,
           connected: true,
+          inboundProof: inboundProof(storedSettings),
           sendReady: false,
           apiKeyHint: storedSettings.resend_api_key_hint,
           defaultFromEmail: storedSettings.default_from_email,
           defaultFromName: storedSettings.default_from_name,
           replyToEmail: storedSettings.reply_to_email,
-          warnings: [getRevalidationRequiredWarning()],
+          warnings: [getRevalidationRequiredWarning(), ...recoveryWarnings],
           persisted: true,
         } satisfies ResendConnectionStateAnswer,
         { status: 200 },
@@ -189,6 +231,7 @@ export async function GET(request: NextRequest) {
       {
         success: true,
         connected: true,
+        inboundProof: inboundProof(storedSettings),
         sendReady: isResendValidationSendReady(validationSnapshot),
         apiKeyHint: storedSettings.resend_api_key_hint,
         validatedAt: validationSnapshot.validatedAt,
@@ -198,7 +241,7 @@ export async function GET(request: NextRequest) {
         senderIdentities: validationSnapshot.senderIdentities,
         domainAuthentication: validationSnapshot.domainAuthentication,
         deliverabilityScore: validationSnapshot.deliverabilityScore,
-        warnings: validationSnapshot.warnings,
+        warnings: [...validationSnapshot.warnings, ...recoveryWarnings],
         persisted: true,
       } satisfies ResendConnectionStateAnswer,
       { status: 200 },
@@ -246,11 +289,12 @@ export async function POST(request: NextRequest) {
     }
 
     const validationSnapshot = createResendValidationSnapshot(validation);
+    let proof: ResendInboundProof | undefined;
     let persisted = true;
     let warnings = validationSnapshot.warnings;
 
     try {
-      await upsertTenantEmailSettings({
+      const settings = await upsertTenantEmailSettings({
         tenantId: ctx.tenantId,
         defaultFromEmail: body.defaultFromEmail,
         defaultFromName: body.defaultFromName,
@@ -267,6 +311,11 @@ export async function POST(request: NextRequest) {
           validation.domainAuthentication,
         ),
       });
+      proof = inboundProof(settings);
+      warnings = [
+        ...warnings,
+        ...warningsForInboundRecovery(settings.last_error),
+      ];
     } catch (error) {
       if (!isTenantEmailSettingsStorageUnavailable(error)) {
         throw error;
@@ -283,6 +332,7 @@ export async function POST(request: NextRequest) {
           ...validationSnapshot,
           warnings,
         }),
+        inboundProof: proof,
         connectionId: persisted ? `${ctx.tenantId}:resend` : undefined,
         apiKeyHint: getApiKeyHint(body.apiKey),
         validatedAt: validationSnapshot.validatedAt,
