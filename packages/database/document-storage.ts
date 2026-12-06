@@ -1,14 +1,18 @@
-import { DOCUMENT_RELOAD_CLAIM_KEYS } from "./document-reload-claim";
+import {
+  DOCUMENT_RELOAD_CLAIM_KEYS,
+  pruneRefusedDocumentReloadClaims,
+} from "./document-reload-claim";
 import { getDocumentScope } from "./document-scope";
+import { readBrowserSessionSignal } from "./document-session";
 
 /**
  * A key in browser storage for this document's person and tenant (plan 5.2,
  * "The browser data layer is scoped…": keys in browser storage carry the
- * person and the tenant; WP2b, AL-2675), or `null` when the document has no
- * scope. Read when each key is needed and never remembered. With `null`,
+ * document's person and tenant, because storage outlives the document load
+ * that switching organization performs; WP2b, AL-2675). Without a scope,
  * nothing is stored or read: browser storage outlives the document load that
- * switching organization performs, so a key without the scope would hand one
- * person's or organization's rows to the next page.
+ * leaves the tenant, so an unscoped key would belong to every person and
+ * organization on this browser.
  */
 export function documentStorageKey(base: string): string | null {
   const scope = getDocumentScope();
@@ -27,6 +31,11 @@ const STAFF_IDLE_STORAGE_KEYS = [
 
 export interface ClearScopedBrowserStorageOptions {
   reloadClaims?: "all" | "crossing";
+  owner?: string | null;
+  liveOwner?: string | null;
+  userId?: string | null;
+  explicitSignOut?: boolean;
+  currentHref?: string | null;
 }
 
 function readBrowserStorage(kind: "local" | "session"): Storage | null {
@@ -71,17 +80,57 @@ function parseJsonRecord(raw: string | null): Record<string, unknown> | null {
   }
 }
 
+function shouldClearSignedInCheckoutRecord(
+  recordOwner: unknown,
+  retiringOwner: string | null,
+  liveOwner: string | null,
+  hasDifferentLiveSession: boolean,
+): boolean {
+  const entryOwner =
+    typeof recordOwner === "string" && recordOwner.length > 0
+      ? recordOwner
+      : null;
+  if (entryOwner) {
+    if (
+      liveOwner !== null &&
+      entryOwner === liveOwner &&
+      (retiringOwner === null || retiringOwner !== liveOwner)
+    ) {
+      return false;
+    }
+    if (retiringOwner !== null) {
+      return entryOwner === retiringOwner;
+    }
+    return liveOwner === null || entryOwner !== liveOwner;
+  }
+  return !hasDifferentLiveSession;
+}
+
 export function clearScopedBrowserStorage(
   options: ClearScopedBrowserStorageOptions = {},
 ): void {
   const reloadClaims = options.reloadClaims ?? "all";
+  const retiringOwner = options.owner ?? null;
+  const liveOwner =
+    options.liveOwner !== undefined
+      ? options.liveOwner
+      : (readBrowserSessionSignal() ?? null);
+  const hasDifferentLiveSession =
+    liveOwner !== null &&
+    (retiringOwner === null || liveOwner !== retiringOwner);
+  const userId = options.userId ?? null;
+  const explicitSignOut = options.explicitSignOut === true;
   const removedSignedInGiftKeys = new Set<string>();
 
   const local = readBrowserStorage("local");
   if (local) {
     for (const key of listStorageKeys(local)) {
       if (SCOPED_LOCAL_KEY_PATTERN.test(key)) {
-        safeRemove(local, key);
+        if (!hasDifferentLiveSession) {
+          safeRemove(local, key);
+        } else if (userId && key.includes(`::${userId}::`)) {
+          safeRemove(local, key);
+        }
         continue;
       }
       if (key.startsWith(CHECKOUT_GIFT_KEY_PREFIX)) {
@@ -92,7 +141,15 @@ export function clearScopedBrowserStorage(
           raw = null;
         }
         const entry = parseJsonRecord(raw);
-        if (entry?.mode === "signed_in") {
+        if (
+          entry?.mode === "signed_in" &&
+          shouldClearSignedInCheckoutRecord(
+            entry.owner,
+            retiringOwner,
+            liveOwner,
+            hasDifferentLiveSession,
+          )
+        ) {
           if (typeof entry.key === "string" && entry.key !== "") {
             removedSignedInGiftKeys.add(entry.key);
           }
@@ -100,9 +157,11 @@ export function clearScopedBrowserStorage(
         }
       }
     }
-    safeRemove(local, WEB_STUDIO_CLIPBOARD_KEY);
-    for (const key of STAFF_IDLE_STORAGE_KEYS) {
-      safeRemove(local, key);
+    if (!hasDifferentLiveSession) {
+      safeRemove(local, WEB_STUDIO_CLIPBOARD_KEY);
+      for (const key of STAFF_IDLE_STORAGE_KEYS) {
+        safeRemove(local, key);
+      }
     }
   }
 
@@ -115,17 +174,29 @@ export function clearScopedBrowserStorage(
       rawPayment = null;
     }
     const payment = parseJsonRecord(rawPayment);
-    if (
-      payment &&
-      (payment.mode === "signed_in" ||
-        (typeof payment.key === "string" &&
-          removedSignedInGiftKeys.has(payment.key)))
-    ) {
-      safeRemove(session, CHECKOUT_GIFT_PAYMENT_KEY);
+    if (payment && payment.mode !== "guest") {
+      const clearSignedIn =
+        payment.mode === "signed_in" &&
+        shouldClearSignedInCheckoutRecord(
+          payment.owner,
+          retiringOwner,
+          liveOwner,
+          hasDifferentLiveSession,
+        );
+      const clearLegacyUntagged =
+        payment.mode === undefined &&
+        ((explicitSignOut && !hasDifferentLiveSession) ||
+          (typeof payment.key === "string" &&
+            removedSignedInGiftKeys.has(payment.key)));
+      if (clearSignedIn || clearLegacyUntagged) {
+        safeRemove(session, CHECKOUT_GIFT_PAYMENT_KEY);
+      }
     }
     safeRemove(session, DOCUMENT_RELOAD_CLAIM_KEYS.crossing);
     if (reloadClaims === "all") {
       safeRemove(session, DOCUMENT_RELOAD_CLAIM_KEYS.refused);
+    } else {
+      pruneRefusedDocumentReloadClaims(options.currentHref);
     }
   }
 }

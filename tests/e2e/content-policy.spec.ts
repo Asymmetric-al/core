@@ -342,7 +342,9 @@ async function tunnelRefusesWithNoBody(
 async function refusesServiceWorkerRequests(
   request: APIRequestContext,
   entryPath: string,
-  extraStaticPaths: readonly string[],
+  extraStaticPaths: ReadonlyArray<
+    string | { path: string; expectedBody: string }
+  >,
   redirectPath: string,
 ) {
   const entry = await request.fetch(entryPath, { maxRedirects: 0 });
@@ -352,11 +354,21 @@ async function refusesServiceWorkerRequests(
     chunkMatch,
     `expected a built /_next/static JS chunk in ${entryPath}`,
   ).not.toBeNull();
-  const staticPaths = [chunkMatch![0], ...extraStaticPaths];
+  const staticChecks = [
+    { path: chunkMatch![0], expectedBody: null },
+    ...extraStaticPaths.map((item) =>
+      typeof item === "string" ? { path: item, expectedBody: null } : item,
+    ),
+  ];
 
-  for (const assetPath of staticPaths) {
+  for (const { path: assetPath, expectedBody } of staticChecks) {
     const ordinary = await request.fetch(assetPath, { maxRedirects: 0 });
     expect(ordinary.status(), `ordinary ${assetPath}`).toBe(200);
+    if (expectedBody !== null) {
+      expect(await ordinary.text(), `ordinary body ${assetPath}`).toContain(
+        expectedBody,
+      );
+    }
 
     const refused = await request.fetch(assetPath, {
       headers: { "Service-Worker": "script" },
@@ -892,8 +904,14 @@ test.describe("the donor app on its production build", () => {
       process.env.CORE_SERVE_UNDER_PATHS === "1"
         ? [
             "/maplibre/maplibre-gl-worker.mjs",
-            "/admin/_next/static/chunks/proof.js",
-            "/missionary/_next/static/chunks/proof.js",
+            {
+              path: "/admin/_next/static/chunks/proof.js",
+              expectedBody: "admin-static-proof",
+            },
+            {
+              path: "/missionary/_next/static/chunks/proof.js",
+              expectedBody: "missionary-static-proof",
+            },
           ]
         : ["/maplibre/maplibre-gl-worker.mjs"];
     await refusesServiceWorkerRequests(

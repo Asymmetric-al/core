@@ -4,6 +4,8 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { isDocumentSessionAuthorityWithheld } from "@asym/database/document-scope";
+import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
@@ -35,6 +37,7 @@ import {
   forgetPayment,
   pageGifts,
   rememberedPayment,
+  canRestoreHeldPayment,
   rememberPayment,
   safeStorage,
   takeSecretFromAddress,
@@ -237,10 +240,23 @@ async function retrieve(
 const targetId = (target: CheckoutTarget | null) =>
   target ? `${target.kind}:${target.id}` : null;
 
-function holdsPaymentFor(target: CheckoutTarget | null): boolean {
-  if (typeof window === "undefined") return false;
+function liveCheckoutOwner(): string | null {
+  return readBrowserSessionSignal() ?? null;
+}
+
+function holdsPaymentFor(
+  target: CheckoutTarget | null,
+  currentMode: "guest" | "signed_in",
+): boolean {
+  if (typeof window === "undefined" || isDocumentSessionAuthorityWithheld()) {
+    return false;
+  }
   const stored = rememberedPayment(safeStorage("session"));
-  return Boolean(stored && sameTarget(stored, target));
+  return Boolean(
+    stored &&
+    sameTarget(stored, target) &&
+    canRestoreHeldPayment(stored, currentMode, liveCheckoutOwner()),
+  );
 }
 
 async function readHeld(held: StoredPayment): Promise<HeldPayment | null> {
@@ -536,9 +552,14 @@ function GiveForm(props: {
       setRepeat(null);
       const tab = safeStorage("session");
       const shared = safeStorage("local");
+      const owner =
+        props.mode === "signed_in"
+          ? (liveCheckoutOwner() ?? undefined)
+          : undefined;
       const claimed = await pageGifts.claim(giftInputs(), shared, {
         tab,
         target: targetId(props.client.link.target),
+        owner,
         signal,
       });
       if (gone()) return;
@@ -548,7 +569,11 @@ function GiveForm(props: {
       }
       const { key, reused, digest } = claimed;
       const held = rememberedPayment(tab);
-      if (held?.key === key) {
+      if (
+        held?.key === key &&
+        !isDocumentSessionAuthorityWithheld() &&
+        canRestoreHeldPayment(held, props.mode, liveCheckoutOwner())
+      ) {
         const current = await readHeld(held).catch(() => null);
         if (gone()) return;
         if (!current) {
@@ -678,6 +703,7 @@ function GiveForm(props: {
         publishableKey: props.config.publishableKey,
         target: props.client.link.target,
         mode: props.mode,
+        ...(owner ? { owner } : {}),
       });
       if (account !== props.config.account) {
         const replayed = await readHeld({
@@ -915,7 +941,13 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   });
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
-  const [heldAtStart] = useState(() => holdsPaymentFor(link.target));
+  const email = props.signedInEmail ?? null;
+  const initialMode: "guest" | "signed_in" =
+    email && (props.isHome || accountSurface) ? "signed_in" : "guest";
+  const [mode, setMode] = useState<"guest" | "signed_in">(initialMode);
+  const [heldAtStart] = useState(() =>
+    holdsPaymentFor(link.target, initialMode),
+  );
   const holdsPayment = useSyncExternalStore(
     subscribeNowhere,
     () => heldAtStart,
@@ -923,19 +955,24 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   );
   const [heldRead, setHeldRead] = useState(false);
   const heldReading = holdsPayment && !heldRead && !held;
-  const email = props.signedInEmail ?? null;
-  const [mode, setMode] = useState<"guest" | "signed_in">(
-    email && (props.isHome || accountSurface) ? "signed_in" : "guest",
-  );
 
   const targetKind = link.target?.kind ?? null;
   const targetValue = link.target?.id ?? null;
   useEffect(() => {
     takeSecretFromAddress();
+    if (isDocumentSessionAuthorityWithheld()) return;
     const target: CheckoutTarget | null =
       targetKind && targetValue ? { kind: targetKind, id: targetValue } : null;
-    const stored = rememberedPayment(safeStorage("session"));
+    const tab = safeStorage("session");
+    const stored = rememberedPayment(tab);
     if (!stored || !sameTarget(stored, target)) return;
+    const liveOwner = liveCheckoutOwner();
+    if (!canRestoreHeldPayment(stored, initialMode, liveOwner)) {
+      if (stored.mode === "signed_in" && stored.owner !== liveOwner) {
+        forgetPayment(tab);
+      }
+      return;
+    }
     let active = true;
     void readHeld(stored)
       .then((payment) => {
@@ -958,7 +995,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [targetKind, targetValue]);
+  }, [initialMode, targetKind, targetValue]);
 
   useEffect(() => {
     if (!link.target) return;

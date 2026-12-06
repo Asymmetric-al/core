@@ -460,6 +460,8 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       }),
     );
 
+    const { signOutClientSession } =
+      await import("../../../packages/auth/client-session");
     const result = await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
       redirect: vi.fn(),
@@ -503,6 +505,8 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       }),
     );
 
+    const { signOutClientSession } =
+      await import("../../../packages/auth/client-session");
     const result = await signOutClientSession({
       signOutOnServer: async () => {
         document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
@@ -549,7 +553,9 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       .mockRejectedValueOnce(new Error("network down"));
     vi.stubGlobal("fetch", fetchMock);
 
-    const states: ClientAuthState[] = [];
+    const { subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+    const states: Array<{ user: unknown }> = [];
     const unsubscribe503 = subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
     });

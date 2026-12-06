@@ -150,13 +150,23 @@ if printf '%s\n' "${apps[@]}" | grep -qx "donor"; then
       const http = require("node:http");
       const port = Number(process.argv[1]);
       http.createServer((req, res) => {
-        if (req.url && /^\/(?:admin|missionary)\/_next\//.test(req.url)) {
+        if (req.url === "/admin/_next/static/chunks/proof.js") {
           res.writeHead(200, { "content-type": "application/javascript" });
-          res.end("export {};");
+          res.end("export const surface = \"admin-static-proof\";");
           return;
         }
-        res.writeHead(200, { "content-type": "text/plain" });
-        res.end("ok");
+        if (req.url === "/missionary/_next/static/chunks/proof.js") {
+          res.writeHead(200, { "content-type": "application/javascript" });
+          res.end("export const surface = \"missionary-static-proof\";");
+          return;
+        }
+        if (req.url === "/") {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("ok");
+          return;
+        }
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("not found");
       }).listen(port, "127.0.0.1");
     ' "$dashboard_stub_port" &
     dashboard_stub_pid="$!"

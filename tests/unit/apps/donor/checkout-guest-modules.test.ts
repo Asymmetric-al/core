@@ -1430,7 +1430,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     const claimB = await book.claim(
       { ...base, contact: { email: "b@example.test" }, mode: "signed_in" },
       shared,
-      { tab, owner: "sig-b", now: 2, newKey: () => "key-b" } as never,
+      { tab, owner: "sig-b", now: 2, newKey: () => "key-b" },
     );
     expect(claimA.state).toBe("held");
     expect(claimB.state).toBe("held");
@@ -1461,6 +1461,6 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
       ) => void
     )(shared, tab, { owner: "sig-a", liveOwner: "sig-b" });
 
-    expect(heldGiftKeys(shared)).toEqual(["key-b"]);
+    expect(mod.heldGiftKeys(shared)).toEqual(["key-b"]);
   });
 });

@@ -477,6 +477,7 @@ describe.each(["admin", "missionary"] as const)(
         expect(replay.getRecordingMode()).toBeUndefined();
         expect(container._stopRecording).toBeUndefined();
 
+        container.flushImmediate = origFlush;
         releaseFlush();
         await promotion;
         await settle();
