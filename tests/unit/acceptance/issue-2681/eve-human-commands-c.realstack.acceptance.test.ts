@@ -956,13 +956,16 @@ describe.skipIf(!ADMIN_URL)(
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
               false,
             );
-            expect(await createManifest(adminA, target, { doc })).toMatchObject(
-              {
-                ok: false,
-                code: "22023",
-                message: "invalid_eve_launch_manifest",
-              },
-            );
+            expect(
+              await createManifest(adminA, target, {
+                doc,
+                hash: "a".repeat(64),
+              }),
+            ).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_launch_manifest",
+            });
           }
           expect(await launchState(A)).toEqual(before);
         }));
