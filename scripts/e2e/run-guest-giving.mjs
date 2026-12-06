@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,6 +10,15 @@ const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
+
+export function guestGivingMailEnv(env = process.env) {
+  return {
+    GUEST_GIVING_RESEND_ENCRYPTION_KEY:
+      env.GUEST_GIVING_RESEND_ENCRYPTION_KEY?.trim() ||
+      randomBytes(32).toString("hex"),
+    GUEST_GIVING_MAIL_PORT: env.GUEST_GIVING_MAIL_PORT?.trim() || "3167",
+  };
+}
 
 export function guestGivingEnvFromStatus(output) {
   const stack = authMailEnvFromStatus(output);
@@ -39,7 +49,12 @@ function main(args) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
     return 1;
   }
-  const env = { ...process.env, ...suiteEnv, STRIPE_SECRET_KEY: "" };
+  const env = {
+    ...process.env,
+    ...suiteEnv,
+    ...guestGivingMailEnv(),
+    STRIPE_SECRET_KEY: "",
+  };
   delete env.GIVING_STRIPE_TEST_PROOF;
   const run = spawnSync(
     process.execPath,

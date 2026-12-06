@@ -74,6 +74,7 @@ const SELF_SERVICE: AuthMailPurpose[] = [
   "auth_address_change_current",
   "auth_address_change_new",
   "auth_address_changed",
+  "auth_account_claim",
 ];
 
 function recording(inner: ReturnType<typeof serviceClient>) {
@@ -255,6 +256,36 @@ describe.skipIf(!ADMIN_URL)(
         idempotencyKey: records[0]!.idempotency_key,
         tags: [{ name: "asym_record", value: "1" }],
       });
+    });
+
+    it("AL-2678 WP5 claim B: an account claim's link makes one auth_account_claim record naming the login, from one auth request, holding no address, and one call under the record's key", async () => {
+      const s = await side("AccountClaim");
+      const user = await login(s.email);
+      const p = useProvider();
+      const request = ask(s, "auth_account_claim", {
+        kind: "login",
+        id: user,
+        email: s.email,
+      });
+      const outcome = await deliverAuthMail(
+        request,
+        recoveryMail("Org Account Claim", LINK),
+      );
+      expect(outcome).toMatchObject({ status: "sent", called: true });
+      const records = await recordsOf(db, s.tenant);
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        purpose: "auth_account_claim",
+        source_kind: "auth_request",
+        source_id: request.requestId,
+        recipient_kind: "login",
+        recipient_id: user,
+        staged_gift_id: null,
+        status: "sent",
+        idempotency_key: `auth/${s.tenant}/${request.requestId}/auth_account_claim`,
+      });
+      expect(JSON.stringify(records)).not.toContain(s.email);
+      expect(p.calls).toHaveLength(1);
     });
 
     it.each(["bounce", "spam", "manual"])(
