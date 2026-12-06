@@ -37,6 +37,7 @@ function answer(result: Attempt) {
     id: string;
     status: string;
     reason?: string;
+    requests: Array<{ id: string; canDecide: boolean }>;
   };
 }
 
@@ -367,6 +368,120 @@ describe.skipIf(!ADMIN_URL)(
           const r = await asCaller(db, admin, readSql, [gift.id], headers);
           expect(r).toMatchObject({ ok: false, code: "42501", rows: [] });
         }
+      }));
+
+    it("can reject a refund after the requester loses refund authority", () =>
+      inTx(db, async () => {
+        const r = answer(await request(admin, gift.id, "refund"));
+        expect(
+          (
+            await db.query(
+              "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
+              [admin.assignment],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await decision(second, r.id)).toMatchObject({
+          ok: false,
+          code: "42501",
+        });
+        expect(answer(await decision(second, r.id, "reject"))).toMatchObject({
+          id: r.id,
+          status: "refused",
+        });
+      }));
+    it.each([
+      [
+        "set_contribution_approval_policy",
+        "$1,'one_approver','{}','{}','Checked configuration',true",
+      ],
+      [
+        "request_contribution_change",
+        "$1,$2,'amount_correction','{\"amountCents\":150}','Review correction',true,gen_random_uuid(),false",
+      ],
+      [
+        "decide_contribution_change_request",
+        "$1,$2,'reject','Review request',true",
+      ],
+      ["read_contribution_change_approvals", "$1,$2,false"],
+    ])("requires an explicit assignment on a direct %s call", (name, args) =>
+      inTx(db, async () => {
+        const r = await asCaller(
+          db,
+          second,
+          `SELECT tenant_guard.${name}(${args})`,
+          args.includes("$2") ? [fx.A.tenant, gift.id] : [fx.A.tenant],
+          { "x-asym-tenant": fx.A.tenant },
+        );
+        expect(r).toMatchObject({ ok: false, code: "42501", rows: [] });
+      }),
+    );
+    it("shows a requester only their own request on a shared posted gift", () =>
+      inTx(db, async () => {
+        const own = answer(await request(asker));
+        const other = answer(await request(admin));
+        expect(
+          answer(await asCaller(db, asker, readSql, [gift.id])).requests,
+        ).toEqual([expect.objectContaining({ id: own.id, canDecide: false })]);
+        const visible = answer(
+          await asCaller(db, second, readSql, [gift.id]),
+        ).requests;
+        expect(visible).toHaveLength(2);
+        expect(visible).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: own.id }),
+            expect.objectContaining({ id: other.id }),
+          ]),
+        );
+      }));
+    it("validates and stores the Unicode-trimmed designation", () =>
+      inTx(db, async () => {
+        const proposed = (designation: string) =>
+          asCaller(db, asker, requestSql, [
+            gift.id,
+            "designation_correction",
+            { designation },
+            "Review designation",
+            true,
+            randomUUID(),
+            false,
+          ]);
+        expect(await proposed("\u0085\u3000")).toMatchObject({
+          ok: false,
+          code: "22023",
+        });
+        const r = answer(await proposed("\u0085Training\u3000"));
+        expect(
+          (
+            await db.query(
+              "SELECT payload->>'designation' AS label FROM public.contribution_correction_requests WHERE id=$1",
+              [r.id],
+            )
+          ).rows,
+        ).toEqual([{ label: "Training" }]);
+      }));
+    it("allows an approver to refuse a request whose requester profile has gone", () =>
+      inTx(db, async () => {
+        const r = answer(await request(asker));
+        expect(
+          (
+            await db.query(
+              "UPDATE public.contribution_correction_requests SET requested_by_profile_id=NULL WHERE id=$1",
+              [r.id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        const read = await asCaller(db, admin, readSql, [gift.id]);
+        expect(answer(read).requests).toEqual([
+          expect.objectContaining({ id: r.id, canDecide: true }),
+        ]);
+        expect(await decision(admin, r.id)).toMatchObject({
+          ok: false,
+          code: "42501",
+        });
+        expect(answer(await decision(admin, r.id, "reject"))).toMatchObject({
+          status: "refused",
+        });
       }));
 
     it("limits EXECUTE to the two owners and the signed-in API role", async () => {
