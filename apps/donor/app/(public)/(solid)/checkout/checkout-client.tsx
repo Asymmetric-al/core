@@ -104,6 +104,7 @@ type Outcome = {
   key?: string;
   wayBack?: boolean;
   guestHost?: string;
+  refusal?: GivingRefusal;
 };
 
 type WayBack = { host: string; href: string } | null;
@@ -391,6 +392,7 @@ function GiveForm(props: {
   owner: string;
   scope: string | null;
   heldOutcome: Outcome | null;
+  paymentUnknown: boolean;
   onFinal: (final: boolean) => void;
   onBusy?: (busy: boolean) => void;
 }) {
@@ -775,6 +777,7 @@ function GiveForm(props: {
           known: completed,
           signIn: response.status === 401,
           signInOnly: mayHavePayment,
+          refusal,
           ...(guestHost ? { guestHost } : {}),
         });
         return;
@@ -861,7 +864,15 @@ function GiveForm(props: {
     );
   }
 
-  const guestOffer = shown?.signInOnly ? null : props.guestInstead;
+  const refusedThen =
+    shown?.refusal && !shown.signInOnly && props.paymentUnknown
+      ? shown.refusal
+      : null;
+  const noticeText = refusedThen
+    ? intakeRefusalWords(refusedThen, true, props.guestInstead !== null)
+    : shown?.notice.text;
+  const guestOffer =
+    shown?.signInOnly || refusedThen ? null : props.guestInstead;
   const guestButton = guestOffer ? (
     <a
       className="text-sm underline"
@@ -970,13 +981,13 @@ function GiveForm(props: {
             variant={shown.notice.tone === "error" ? "destructive" : "default"}
             role="none"
           >
-            <AlertDescription>{shown.notice.text}</AlertDescription>
+            <AlertDescription>{noticeText}</AlertDescription>
             {shown.wayBack && props.wayBack ? (
               <div className="mt-3">
                 <WayBackLink wayBack={props.wayBack} />
               </div>
             ) : null}
-            {shown.guestHost ? (
+            {shown.guestHost && !refusedThen ? (
               <div className="mt-3">
                 <GuestGivingLink
                   host={shown.guestHost}
@@ -1236,15 +1247,15 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         href: wayBackHref(wayBackHost, link.returnUrl) ?? "",
       }
     : null;
-  const guestInstead: GuestInstead =
-    accountSurface && wayBackHost && link.target
-      ? { href: guestHref(wayBackHost) }
-      : null;
   const paymentUnknown = useSyncExternalStore(
     subscribeShared,
     () => pageGifts.unknownPaymentFor(safeStorage("local"), scope),
     () => false,
   );
+  const guestInstead: GuestInstead =
+    accountSurface && wayBackHost && link.target && !paymentUnknown
+      ? { href: guestHref(wayBackHost) }
+      : null;
   const handOffOffered = Boolean(
     props.surface === "website" &&
     props.accountOrigin &&
@@ -1495,6 +1506,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                     owner={owner ?? ""}
                     scope={scope}
                     heldOutcome={held}
+                    paymentUnknown={paymentUnknown}
                     onFinal={setFormFinal}
                     onBusy={setGiving}
                   />
