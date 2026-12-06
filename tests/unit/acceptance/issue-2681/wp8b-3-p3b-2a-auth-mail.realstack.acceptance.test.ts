@@ -1,6 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import pg from "pg";
+import {
+  storedMailLink,
+  storedMailInvitation,
+  storedMailChange,
+} from "./wp8b-3-auth-mail-sources";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
@@ -225,11 +230,17 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("Recovery");
       const user = await login(s.email);
       const p = useProvider();
-      const request = ask(s, "auth_recovery", {
-        kind: "login",
-        id: user,
-        email: s.email,
-      });
+      const link = await storedMailLink(
+        db,
+        s.tenant,
+        user,
+        s.email,
+        "recovery",
+      );
+      const request = {
+        ...ask(s, "auth_recovery", { kind: "login", id: user, email: s.email }),
+        anchor: { selector: link.selector },
+      };
       const outcome = await deliverAuthMail(
         request,
         recoveryMail("Org Recovery", LINK),
@@ -240,7 +251,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(records[0]).toMatchObject({
         purpose: "auth_recovery",
         source_kind: "auth_request",
-        source_id: request.requestId,
+        source_id: link.id,
         recipient_kind: "login",
         recipient_id: user,
         staged_gift_id: null,
