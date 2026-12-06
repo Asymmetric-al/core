@@ -47,7 +47,13 @@
 --    check, begin and checked_begin call tenant_guard.check_signed_in_
 --    repeat_gift, begin_line_gift and begin_checked_line_gift with the
 --    donor_account surface. Nothing is written, no earlier gift is read and
---    no payment can begin before both locks are held.
+--    no payment can begin before both locks are held. A key is one giver's:
+--    those four steps get 'login:<user>:' and the key's SHA-256 in hex in
+--    place of the client's key (a key that is not 1 to 200 characters
+--    without a control character goes on as null and is refused 22023
+--    client_key_invalid), so the same key sent by another login is another
+--    key in the request lookup, the limiter's exemption, the advisory lock
+--    and the repeat check's row. A guest key is unchanged.
 -- 5. public.signed_in_gift_for_fund(fund, step, request) and
 --    public.signed_in_gift_for_worker(worker, step, request): SECURITY
 --    INVOKER worker wrappers with an empty search path and no tenant
@@ -781,6 +787,7 @@ DECLARE
   v_way TEXT;
   v_user UUID;
   v_confirmed BOOLEAN;
+  v_key TEXT;
   v_first JSONB;
   v_fee BIGINT;
   v_anonymous BOOLEAN;
@@ -860,6 +867,12 @@ BEGIN
             DETAIL = 'A signed-in gift names the verified signed-in giver.';
   END IF;
 
+  v_key := CASE WHEN pg_catalog.char_length(p_request ->> 'key') BETWEEN 1 AND 200
+                     AND (p_request ->> 'key') !~ '[[:cntrl:]]'
+                THEN 'login:' || v_user::TEXT || ':'
+                     || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_request ->> 'key', 'UTF8')), 'hex')
+           END;
+
   IF private.lock_donor_assignment(p_tenant_id, v_user) IS NOT TRUE
      OR private.own_giving_record(p_tenant_id, v_user, p_request -> 'actor') IS NOT TRUE THEN
     RAISE EXCEPTION 'donor_assignment_required'
@@ -894,7 +907,7 @@ BEGIN
 
   IF p_step = 'limit' THEN
     RETURN private.take_intake_attempt_for(
-      p_tenant_id, 'account:' || p_tenant_id::TEXT, p_request ->> 'address', p_request ->> 'key', v_user
+      p_tenant_id, 'account:' || p_tenant_id::TEXT, p_request ->> 'address', v_key, v_user
     );
   END IF;
 
@@ -904,7 +917,7 @@ BEGIN
 
   IF p_step = 'check' THEN
     RETURN tenant_guard.check_signed_in_repeat_gift(
-      p_tenant_id, 'donor_account', p_request ->> 'key', p_request -> 'lines', v_fee, v_user,
+      p_tenant_id, 'donor_account', v_key, p_request -> 'lines', v_fee, v_user,
       CASE WHEN pg_catalog.jsonb_typeof(p_request -> 'provider') = 'object' THEN p_request -> 'provider' END
     );
   END IF;
@@ -914,14 +927,14 @@ BEGIN
 
   IF p_step = 'begin' THEN
     RETURN tenant_guard.begin_line_gift(
-      p_tenant_id, p_request ->> 'host', 'donor_account', p_request ->> 'key', p_request -> 'lines', v_fee,
+      p_tenant_id, p_request ->> 'host', 'donor_account', v_key, p_request -> 'lines', v_fee,
       p_request ->> 'payment_method', v_anonymous, p_request ->> 'source_code', p_request -> 'contact',
       p_request -> 'actor', v_site
     );
   END IF;
 
   RETURN tenant_guard.begin_checked_line_gift(
-    p_tenant_id, p_request ->> 'host', 'donor_account', p_request ->> 'key', p_request -> 'lines', v_fee,
+    p_tenant_id, p_request ->> 'host', 'donor_account', v_key, p_request -> 'lines', v_fee,
     p_request ->> 'payment_method', v_anonymous, p_request ->> 'source_code', p_request -> 'contact',
     p_request -> 'actor', v_site, p_request ->> 'repeat_check'
   );
