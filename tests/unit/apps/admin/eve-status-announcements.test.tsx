@@ -32,12 +32,12 @@ describe("Eve asynchronous status feedback", () => {
     [
       EveNotificationsPanel,
       /No eligible platform-owner|No notification delivery/,
-      "Could not load Eve notifications.",
+      "Read unavailable",
     ],
     [
       EveRetentionPanel,
       /No replay artifacts|No retention holds/,
-      "Could not load Eve retention state.",
+      "Read unavailable",
     ],
     [
       EveAdminMemoryPanel,

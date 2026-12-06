@@ -13,6 +13,8 @@ import {
 } from "../../../../../apps/admin/app/(app)/crm/gift-inline-action-controls";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 
+import { fullContributionDetail } from "./contribution-detail-fixture";
+
 import type { CrmGiftInlineActionEntry } from "@asym/database/types";
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000811";
@@ -20,6 +22,7 @@ const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000812";
 
 function makeApproveDetail() {
   return {
+    ...fullContributionDetail(DONATION_ID),
     id: DONATION_ID,
     tenantId: "tenant-1",
     revision: "rev-approve-1",
@@ -88,12 +91,6 @@ function makeApproveDetail() {
         replayContext: null,
       },
     },
-    designations: {
-      basis: "staged_allocations",
-      lines: [],
-      totalCents: 10_000,
-      reconciles: true,
-    },
     receipt: { status: "pending", statementStatus: null },
     refund: { status: "none", amount: 0, refundedAt: null },
     recurring: {
@@ -112,6 +109,8 @@ function makeApproveDetail() {
       twentyRecordId: null,
     },
     crm: {
+      postStatus: null,
+      twentyRecordId: null,
       parent: { status: null, twentyRecordId: null, lastError: null },
       designationRecords: [],
       failedScopes: [],
@@ -214,12 +213,13 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
               auditEventId: "audit-1",
               taskIds: [],
             },
+            requestId: "req-approve",
           }),
         };
       }
       return {
         ok: true,
-        json: async () => ({ contribution: detail }),
+        json: async () => ({ contribution: detail, requestId: "req-approve" }),
       };
     });
     Object.defineProperty(globalThis, "fetch", {

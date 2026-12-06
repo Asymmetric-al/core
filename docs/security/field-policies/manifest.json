@@ -52,6 +52,40 @@
     }
   ],
   "derived_record_types": {
+    "public_worker_frames": {
+      "name": {
+        "type": "text",
+        "nullable": true,
+        "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      },
+      "updates": {
+        "type": "jsonb",
+        "nullable": false,
+        "category": "public",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      }
+    },
+    "public_project_frames": {
+      "name": {
+        "type": "text",
+        "nullable": false,
+        "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "v--",
+        "export": "---"
+      }
+    },
     "crm_report_groups": {
       "id": {
         "type": "text",
@@ -2180,11 +2214,12 @@
       "id": {
         "type": "uuid",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
+        "semantic_category": "internal",
         "mission_control": "ve-",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "tenant_id": {
@@ -2853,11 +2888,11 @@
       "id": {
         "type": "uuid",
         "nullable": false,
-        "category": "internal",
+        "category": "public",
         "mission_control": "v--",
         "donor": "---",
         "missionary": "---",
-        "public": "---",
+        "public": "v--",
         "export": "---"
       },
       "tenant_id": {

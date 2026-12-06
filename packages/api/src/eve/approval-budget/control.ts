@@ -34,8 +34,13 @@ function verifiedIdentityParams(identity: EveVerifiedAuditIdentity) {
     p_initiator_id: identity.initiatorId,
   };
 }
+const ALLOWANCE_IDENTITY_REUSED =
+  "This allowance was already asked for with other contents. Nothing new was applied: start a new allowance instead.";
+
 function mapError(error: { message: string } | null): never {
   const message = error?.message ?? "eve_approval_budget_mutation_failed";
+  if (message.includes("eve_budget_override_identity_reused"))
+    throw new ApiHttpError(409, ALLOWANCE_IDENTITY_REUSED);
   if (message.includes("permission_required"))
     throw new ApiHttpError(
       403,
@@ -180,14 +185,16 @@ export async function createEveBudgetEmergencyOverride(input: {
   additionalUsdMicros: number;
   auth: AuthenticatedContext;
   expiresAt: string;
+  overrideId: string;
   reason: string;
   scopeId: string;
   scopeType: EveBudgetScopeType;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<string> {
   const { data, error } = await input.supabaseAdmin.rpc(
-    "create_eve_budget_emergency_override",
+    "apply_eve_budget_emergency_override",
     {
+      p_override_id: input.overrideId,
       p_scope_type: input.scopeType,
       p_scope_id: input.scopeId,
       p_additional_requests: input.additionalRequests,

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
   identity,
@@ -8,6 +9,7 @@ import {
   unconfirmed,
   stubServer,
   mount,
+  WORKER,
 } from "./review-queue-fixture";
 
 it("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
@@ -417,3 +419,170 @@ it.each([
     );
   },
 );
+
+describe("an unconfirmed decision holds its item until a read shows it (note 7)", () => {
+  const RIVER = {
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    ministry_assignment_id: WORKER,
+    display_name: "River",
+    story: "Working with families",
+    tagline: "Serving",
+    review_state: "submitted",
+    photo_asset_id: null,
+    worker: {
+      display_name: "River",
+      public_alias: null,
+      security_level: "standard",
+      security_level_source: "manual",
+      do_not_publish: false,
+    },
+  };
+  const down = () => Response.json({ error: "Down" }, { status: 500 });
+
+  async function heldNotice(text: string) {
+    const alert = (await screen.findByText(text)).closest(
+      "[role='alert']",
+    ) as HTMLElement;
+    expect(await within(alert).findByText(READ_FAILED_TOO)).toBeTruthy();
+    expect(within(alert).queryByRole("button", { name: "Dismiss" })).toBeNull();
+    return alert;
+  }
+
+  function leaveAndReturn(view: { unmount: () => void }) {
+    view.unmount();
+    getQueryClient().clear();
+    return mount();
+  }
+
+  const unavailable = (element: HTMLElement) =>
+    element.hasAttribute("disabled") ||
+    element.getAttribute("aria-disabled") === "true";
+
+  it("keeps an update held after a lost rejection whose read failed, with no Dismiss, across leaving the page, until a read shows it", async () => {
+    const { faults, reads } = stubServer();
+    faults.push("dropped");
+    const view = mount();
+    await screen.findByText("Waiting update");
+    reads.fail = true;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Names a partner church" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Don’t approve" }),
+    );
+    await heldNotice(unconfirmed("Clinic opens"));
+    leaveAndReturn(view);
+    const alert = await heldNotice(unconfirmed("Clinic opens"));
+    reads.fail = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    await screen.findByText("Waiting update");
+    await waitFor(() =>
+      expect(screen.queryByText(unconfirmed("Clinic opens"))).toBeNull(),
+    );
+    expect(
+      unavailable(
+        screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps a profile revision held after a lost decision whose read failed, across leaving the page, until its revision is read", async () => {
+    const profiles = { fail: false };
+    stubServer({
+      profiles: () =>
+        profiles.fail
+          ? down()
+          : Response.json({ revisions: [RIVER], hasMore: false }),
+      profileDecision: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    const view = mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    await screen.findByText("Working with families");
+    profiles.fail = true;
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Approve waiting revision for River",
+      }),
+    );
+    const text =
+      "Couldn’t confirm your decision on River. Check its status before trying again.";
+    await heldNotice(text);
+    leaveAndReturn(view);
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    const alert = await heldNotice(text);
+    profiles.fail = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    await screen.findByText("Working with families");
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+  });
+
+  it("keeps a publication policy whose change was lost unavailable while the policies cannot be read, across leaving the page", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    const policies = { fail: true };
+    const { faults } = stubServer({
+      profiles: () => Response.json({ revisions: [RIVER], hasMore: false }),
+      policies: () =>
+        policies.fail ? down() : Response.json({ policies: [] }),
+    });
+    faults.push("lost");
+    const view = mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Profile publication policy for River",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Field review" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save policy" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const text =
+      "Couldn’t confirm whether your change to River’s publication policy went through. Check the policy before you try again.";
+    await heldNotice(text);
+    const trigger = () =>
+      screen.getByRole("button", {
+        name: "Profile publication policy for River",
+      });
+    expect(unavailable(trigger())).toBe(true);
+    leaveAndReturn(view);
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+    await screen.findByText("Working with families");
+    const alert = await heldNotice(text);
+    expect(unavailable(trigger())).toBe(true);
+    policies.fail = false;
+    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+    expect(unavailable(trigger())).toBe(false);
+  });
+
+  it("keeps an update held when the reads succeed but neither list shows it", async () => {
+    const { faults, queue } = stubServer();
+    faults.push("dropped");
+    mount();
+    await screen.findByText("Waiting update");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Don’t approve Clinic opens" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Names a partner church" },
+    });
+    queue.waiting.id = "another-update";
+    queue.live.id = "another-live";
+    queue.held.id = "another-held";
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Don’t approve" }),
+    );
+    await heldNotice(unconfirmed("Clinic opens"));
+  });
+});

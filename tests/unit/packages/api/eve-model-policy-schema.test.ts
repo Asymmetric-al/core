@@ -52,6 +52,7 @@ describe("Eve model-policy schemas", () => {
   it("enforces emergency override amount and duration ceilings", () => {
     const base = {
       action: "override_budget" as const,
+      overrideId: "00000000-0000-4000-8000-000000000010",
       policyId: "00000000-0000-4000-8000-000000000001",
       scopeType: "role" as const,
       scopeId: "agent",
@@ -87,5 +88,13 @@ describe("Eve model-policy schemas", () => {
         expiresAt: new Date(Date.now() - 60_000).toISOString(),
       }).success,
     ).toBe(false);
+    for (const overrideId of [undefined, "press-1"])
+      expect(
+        mutateEveModelPolicySchema.safeParse({
+          ...base,
+          overrideId,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        }).success,
+      ).toBe(false);
   });
 });
