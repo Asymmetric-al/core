@@ -1,0 +1,363 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  apply,
+  asCaller,
+  blockedBy,
+  claim,
+  claimEvent,
+  enqueue,
+  giftIntake,
+  giftOf,
+  inTx,
+  makeDue,
+  paymentIntent,
+  pidOf,
+  replica,
+  report,
+  role,
+  rowOf,
+  seedTwoTenants,
+  staff,
+  storeEvent,
+  windowEndsIn,
+  type Side,
+  type Staff,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  beforeAll(() => db.connect());
+  afterAll(() => db.end());
+  async function operation(side: Side, unknown = false) {
+    const gift = await giftIntake(db, side);
+    const queued = await enqueue(db, side, gift.donationId);
+    expect(queued.ok).toBe(true);
+    const id = queued.rows[0].id as string;
+    await replica(
+      db,
+      "update public.donation_saga_outbox set max_attempts=1 where id=$1",
+      [id],
+    );
+    const sent = await claim(db, id, 900);
+    expect(sent.outcome).toBe("claimed");
+    const result = await report(db, id, Number(sent.attempt), {
+      result: unknown ? "unknown" : "not_performed",
+      retry_delay_seconds: 30,
+    });
+    expect(result.outcome).toBe(unknown ? "parked" : "dead_letter");
+    return { id, gift };
+  }
+  const read = (
+    c: pg.Client,
+    who: Staff,
+    limit = 50,
+    before: string | null = null,
+    id: string | null = null,
+  ) =>
+    asCaller(c, who, "select public.parked_provider_work($1,$2,$3) r", [
+      before,
+      id,
+      limit,
+    ]);
+  const resolve = (
+    c: pg.Client,
+    who: Staff,
+    id: string,
+    action: string,
+    opts: {
+      generation?: number;
+      kind?: string;
+      proof?: string;
+      lines?: unknown;
+    } = {},
+  ) =>
+    asCaller(
+      c,
+      who,
+      "select public.resolve_parked_provider_work($1,$2,$3,$4,$5,true,$6,$7::jsonb) r",
+      [
+        opts.kind ?? "operation",
+        id,
+        opts.generation ?? 1,
+        action,
+        "Reviewed payment evidence",
+        opts.proof ?? null,
+        opts.lines ? JSON.stringify(opts.lines) : null,
+      ],
+    );
+  async function evidence(
+    side: Side,
+    op: string,
+    pi = paymentIntent(),
+    type = "payment_intent.succeeded",
+    amount = 10300,
+    received?: number,
+  ) {
+    const owner = (
+      await db.query(
+        "select donation_id from public.donation_saga_outbox where id=$1",
+        [op],
+      )
+    ).rows[0];
+    return storeEvent(db, side, {
+      pi,
+      type,
+      amount,
+      received,
+      metadata: { asym_operation: op, asym_intake: owner?.donation_id },
+    });
+  }
+  it("pages two organizations independently, projects provider references and fences a foreign or unauthorized decision", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db),
+        finance = await staff(db, A, "finance"),
+        foreign = await staff(db, B, "finance"),
+        limited = await staff(db, A, "development");
+      const a = await operation(A),
+        a2 = await operation(A, true),
+        b = await operation(B);
+      const first = await read(db, finance, 1);
+      expect(first.ok, first.message).toBe(true);
+      const page = first.rows[0].r;
+      expect(page.items).toHaveLength(1);
+      const second = await read(
+        db,
+        finance,
+        1,
+        page.next.createdAt,
+        page.next.id,
+      );
+      expect(second.ok).toBe(true);
+      expect(new Set([page.items[0].id, second.rows[0].r.items[0].id])).toEqual(
+        new Set([a.id, a2.id]),
+      );
+      expect(
+        (await read(db, foreign)).rows[0].r.items.map(
+          (r: { id: string }) => r.id,
+        ),
+      ).toEqual([b.id]);
+      expect((await read(db, limited)).code).toBe("42501");
+      expect((await resolve(db, foreign, a.id, "abandon")).code).toBe("P0002");
+      expect((await resolve(db, limited, a.id, "retry")).code).toBe("42501");
+      expect((await rowOf(db, a.id)).status).toBe("dead_letter");
+      await db.query(
+        "update public.field_policies set visible=false where surface='mission_control' and record_type='donations' and field_key='provider_account_ref'",
+      );
+      expect(JSON.stringify((await read(db, finance)).rows)).not.toContain(
+        A.account,
+      );
+      await db.query("set local enable_seqscan=off");
+      const plan = (
+        await db.query(
+          "explain (format json) select id from public.donation_saga_outbox where tenant_id=$1 and kind='provider_request' and status in ('parked','dead_letter') and (created_at,id)<(now(),$2::uuid) order by created_at desc,id desc limit 51",
+          [A.tenant, randomUUID()],
+        )
+      ).rows[0];
+      expect(JSON.stringify(plan)).toContain("parked_provider_operation_page");
+    }));
+  it("raises the allowance on each new dead letter, never resets attempts, and refuses a partly fitting lease", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "finance"),
+        op = await operation(A);
+      expect((await resolve(db, f, op.id, "retry")).rows[0]?.r).toMatchObject({
+        outcome: "retried",
+      });
+      expect((await resolve(db, f, op.id, "retry")).rows[0]?.r).toMatchObject({
+        outcome: "retried",
+      });
+      const before = await rowOf(db, op.id);
+      expect(before.attempt_count).toBe(1);
+      expect(before.max_attempts).toBe(2);
+      await makeDue(db, op.id);
+      const next = await claim(db, op.id, 900);
+      expect(
+        (
+          await report(db, op.id, Number(next.attempt), {
+            result: "not_performed",
+            retry_delay_seconds: 30,
+          })
+        ).outcome,
+      ).toBe("dead_letter");
+      await windowEndsIn(db, op.id, 899);
+      expect(
+        (await resolve(db, f, op.id, "retry", { generation: 2 })).code,
+      ).toBe("55000");
+      await windowEndsIn(db, op.id, 1800);
+      expect((await resolve(db, f, op.id, "retry", { generation: 2 })).ok).toBe(
+        true,
+      );
+      const after = await rowOf(db, op.id);
+      expect(after.attempt_count).toBe(2);
+      expect(after.max_attempts).toBe(3);
+    }));
+  it("adopts the signed success once through payment apply and rejects a different tenant's proof", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db),
+        f = await staff(db, A, "finance"),
+        op = await operation(A, true),
+        pi = paymentIntent();
+      expect(
+        (
+          await resolve(db, f, op.id, "adopt", {
+            proof: (await evidence(B, op.id)).id,
+          })
+        ).ok,
+      ).toBe(false);
+      const paid = await evidence(A, op.id, pi);
+      const claim = await claimEvent(db, paid.id);
+      expect((await apply(db, paid.id, Number(claim.attempt))).outcome).toBe(
+        "case_evidence",
+      );
+      const result = await resolve(db, f, op.id, "adopt", { proof: paid.id });
+      expect(result.ok, result.message).toBe(true);
+      expect(result.rows[0].r.outcome).toBe("adopted");
+      expect(
+        (await resolve(db, f, op.id, "adopt", { proof: paid.id })).ok,
+      ).toBe(true);
+      expect(await giftOf(db, op.gift.donationId)).toBeDefined();
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.payment_observations where event_id=$1",
+            [paid.id],
+          )
+        ).rows[0].n,
+      ).toBe(1);
+    }));
+  it("requires proof to abandon, closes the unpaid intake, and holds repeated later successes on one open contradiction", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "finance"),
+        op = await operation(A, true),
+        pi = paymentIntent();
+      expect((await resolve(db, f, op.id, "abandon")).code).toBe("55000");
+      const proof = await evidence(A, op.id, pi, "payment_intent.canceled");
+      expect(
+        (await resolve(db, f, op.id, "abandon", { proof: proof.id })).ok,
+      ).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select status,abandoned_by from public.donations where id=$1",
+            [op.gift.donationId],
+          )
+        ).rows[0],
+      ).toEqual({ status: "abandoned", abandoned_by: "staff" });
+      for (let i = 0; i < 2; i++) {
+        const e = await evidence(A, op.id, pi),
+          c = await claimEvent(db, e.id);
+        await apply(db, e.id, Number(c.attempt));
+        expect(
+          (
+            await db.query(
+              "select processing_status from public.stripe_connect_events where id=$1",
+              [e.id],
+            )
+          ).rows[0].processing_status,
+        ).toBe("dead_letter");
+      }
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.payment_event_cases where tenant_id=$1 and donation_id=$2 and kind='operation_contradiction' and resolved_at is null",
+            [A.tenant, op.gift.donationId],
+          )
+        ).rows[0].n,
+      ).toBe(1);
+      expect(await giftOf(db, op.gift.donationId)).toBeUndefined();
+    }));
+  it("holds an actual partial capture against the original signed evidence and the staff allocation, without a fee or posting", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        f = await staff(db, A, "finance"),
+        op = await operation(A, true);
+      const paid = await evidence(
+          A,
+          op.id,
+          paymentIntent(),
+          "payment_intent.succeeded",
+          10300,
+          9000,
+        ),
+        lease = await claimEvent(db, paid.id);
+      expect((await apply(db, paid.id, Number(lease.attempt))).outcome).toBe(
+        "contradiction",
+      );
+      expect(
+        (
+          await resolve(db, f, op.id, "adopt", {
+            proof: paid.id,
+            lines: [{ fund_id: A.fund, amount: 9001 }],
+          })
+        ).code,
+      ).toBe("22023");
+      const ans = await resolve(db, f, op.id, "adopt", {
+        proof: paid.id,
+        lines: [{ fund_id: A.fund, amount: 9000 }],
+      });
+      expect(ans.ok, ans.message).toBe(true);
+      const held = await db.query(
+        "select s.amount::int cents,s.status,s.allocation_status,a.amount::int allocated,a.is_fee_cover from public.staged_gifts s join public.staged_gift_allocations a on a.staged_gift_id=s.id and a.tenant_id=s.tenant_id where s.tenant_id=$1 and s.donation_id=$2",
+        [A.tenant, ans.rows[0].r.donationId],
+      );
+      expect(held.rows).toEqual([
+        {
+          cents: 9000,
+          status: "needs_review",
+          allocation_status: "needs_review",
+          allocated: 9000,
+          is_fee_cover: false,
+        },
+      ]);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.posted_gifts where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+    }));
+  it("serializes opposite resolutions on a real row lock", async () => {
+    await db.query("begin");
+    let f: Staff, id: string;
+    try {
+      const { A } = await seedTwoTenants(db);
+      f = await staff(db, A, "finance");
+      id = (await operation(A)).id;
+      await db.query("commit");
+    } catch (e) {
+      await db.query("rollback");
+      throw e;
+    }
+    const other = new pg.Client({ connectionString: ADMIN_URL });
+    await other.connect();
+    try {
+      await db.query("begin");
+      await other.query("begin");
+      const right = await pidOf(other);
+      expect((await resolve(db, f, id, "retry")).ok).toBe(true);
+      const loser = resolve(other, f, id, "abandon");
+      try {
+        expect(await blockedBy(db, right)).toBe(true);
+      } finally {
+        await db.query("commit");
+      }
+      expect((await loser).code).toBe("55000");
+      await other.query("commit");
+      expect((await rowOf(db, id)).status).toBe("retry_wait");
+    } finally {
+      await db.query("rollback");
+      await other.query("rollback");
+      await other.end();
+    }
+  });
+});
