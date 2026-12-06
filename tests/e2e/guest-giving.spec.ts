@@ -984,7 +984,6 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(
           carried,
         );
-        await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
         await expect(
           page.getByText(WORDS.monthly).filter({ visible: true }),
         ).toBeVisible();
@@ -992,6 +991,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           page.getByRole("button", { name: /^Give \$/ }),
         ).toHaveCount(0);
         await page.getByRole("button", { name: "Give once instead" }).click();
+        await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
         await expect(
           page.getByText(`Your gift goes to ${JOURNEY_WORKER_ALIAS}.`),
         ).toBeVisible();
