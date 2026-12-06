@@ -773,4 +773,43 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       );
       expect(facts.rows.map((r) => r.cents)).toEqual([10000, 6500, 10000]);
     }));
+  it.each(["refund", "dispute"] as const)(
+    "reuses the finance task for the same gift when the %s arrives first",
+    (first) =>
+      inTx(db, async () => {
+        const f = await gift();
+        const dispute = () =>
+          defer(f.A, f.pi, disputeId(), "warning_under_review", 2500);
+        const refund = () =>
+          defer(
+            f.A,
+            f.pi,
+            "re_" + randomUUID().replaceAll("-", ""),
+            "succeeded",
+            1000,
+            "refund.updated",
+          );
+        const a = await (first === "refund" ? refund() : dispute());
+        const b = await (first === "refund" ? dispute() : refund());
+        expect(b.task).toBe(a.task);
+        await drain(db, a.id, first);
+        await drain(db, b.id, first === "refund" ? "dispute" : "refund");
+        expect(
+          (
+            await db.query(
+              "select issue_type,status from public.mission_control_tasks where tenant_id=$1 and id=$2",
+              [f.A.tenant, a.task],
+            )
+          ).rows,
+        ).toEqual([{ issue_type: "payment_refund_review", status: "open" }]);
+        const other = await defer(
+          f.A,
+          f.pi,
+          disputeId(),
+          "needs_response",
+          500,
+        );
+        expect(other.task).not.toBe(a.task);
+      }),
+  );
 });
