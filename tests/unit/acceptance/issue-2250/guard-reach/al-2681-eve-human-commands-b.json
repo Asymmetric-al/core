@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2681 Eve human commands B: the notification setting commands read the governance state's version and test a recipient's eligibility through these postgres-owned definers, not the global table, profiles or memberships."
+  ],
+  "entries": [
+    "private.eve_governance_version() EXECUTE",
+    "private.eve_notification_recipient_eligible(uuid,uuid) EXECUTE"
+  ]
+}

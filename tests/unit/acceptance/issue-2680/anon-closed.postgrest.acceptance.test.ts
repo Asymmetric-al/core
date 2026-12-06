@@ -1,10 +1,9 @@
-import { spawnSync } from "node:child_process";
-
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
 import {
   anon,
+  publishable,
   required,
   url,
 } from "../issue-2678/identity-keys.postgrest-fixture";
@@ -18,20 +17,9 @@ const CLOSED = [
   "posts",
 ] as const;
 
-function stackPublishableKey() {
-  const status = spawnSync(
-    process.execPath,
-    ["scripts/supabase-cli.mjs", "status", "-o", "env"],
-    { encoding: "utf8" },
-  );
-  if (status.status !== 0) return undefined;
-  return /^PUBLISHABLE_KEY="?([^"\r\n]+?)"?$/m.exec(status.stdout)?.[1];
-}
-
 describe.skipIf(!required && !(url && anon))(
   "AL-2680 WP7 4b NA-06: anon reads none of the six content tables through the data API",
   () => {
-    const publishable = url && anon ? stackPublishableKey() : undefined;
     const keys = [
       ["the publishable key", publishable],
       ["the legacy anon key", anon],

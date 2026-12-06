@@ -6,14 +6,11 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { AlertCircle, Check, FileCode, Monitor } from "lucide-react";
 
+import type { NativePreviewDiagnostic } from "@asym/api/pdf-templates/answers";
+
 export interface NativePreviewState {
   html: string;
-  diagnostics: Array<{
-    code: string;
-    severity: "info" | "warning" | "error";
-    message: string;
-    path?: string[];
-  }>;
+  diagnostics: readonly NativePreviewDiagnostic[];
   status: "idle" | "loading" | "success" | "error";
   error: string | null;
 }

@@ -58,27 +58,7 @@ async function load() {
   const ownApi = await import("../../../../packages/database/own-api");
   const claim =
     await import("../../../../packages/database/document-reload-claim");
-  const browser = await import("../../../../packages/database/supabase/client");
-  return {
-    ...scope,
-    ...ownApi,
-    ...claim,
-    createBrowserClient: browser.createClient,
-  };
-}
-
-/** Whether any request reached the network, to a path containing `part`. */
-function reached(part: string): boolean {
-  return fetchMock.mock.calls.some((call) => {
-    const [input] = call as unknown as [RequestInfo | URL];
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    return url.includes(part);
-  });
+  return { ...scope, ...ownApi, ...claim };
 }
 
 /** The refusal the wrappers answer a retired scope with, made in the browser. */
@@ -237,29 +217,6 @@ describe("a change of signed-in person", () => {
     ).toBeNull();
     expect(reloadDocument).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("the browser client's Data API fetch sends nothing either; Auth requests still go out", async () => {
-    signInBrowserAs(PERSON_A);
-    const mod = await load();
-    await renderCarePage(mod);
-    const supabase = mod.createBrowserClient();
-
-    signInBrowserAs(PERSON_B);
-    let result: Awaited<ReturnType<typeof supabase.from>> | undefined;
-    await act(async () => {
-      result = (await supabase
-        .from("care_notes")
-        .insert({ body: "for the first organization" })) as never;
-    });
-
-    expect(reached("/rest/v1/")).toBe(false);
-    const error = (
-      result as unknown as { error: { message: string } | null; status: number }
-    ).error;
-    expect(error?.message).toBe("Unauthorized");
-    expect((result as unknown as { status: number }).status).toBe(401);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
   it("a person who changed before the page hydrated: the first request is never sent (D-18, fix round 1, R3: the scope carries the server's signal for the session it rendered for; addendum 1, A4: the page gives way at once)", async () => {

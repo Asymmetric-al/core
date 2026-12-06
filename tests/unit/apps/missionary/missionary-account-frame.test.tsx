@@ -56,11 +56,6 @@ vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
   usePendingFollowRequestCount: () => ({ data: undefined }),
 }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-  }),
-}));
 
 // eslint-disable-next-line no-restricted-imports -- AL-1976: Test actual Missionary account composition rather than a replacement shell.
 import LoginLoading from "../../../../apps/missionary/app/(auth)/login/loading";
