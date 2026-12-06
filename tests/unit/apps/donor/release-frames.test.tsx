@@ -1,0 +1,212 @@
+/** @vitest-environment jsdom */
+import { cleanup, render, screen, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const HOST = "site-a.example.org";
+const R1 = "00000000-0000-4000-8000-0000000000a1";
+const WORKER = "00000000-0000-4000-8000-0000000000b1";
+const FUND = "00000000-0000-4000-8000-0000000000c1";
+
+const state = vi.hoisted(() => ({
+  worker: null as unknown,
+  project: null as unknown,
+  accepted: new Set<string>(),
+  reads: [] as unknown[][],
+  asked: [] as unknown[][],
+}));
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    prefetch: _prefetch,
+    ...rest
+  }: {
+    href: string;
+    children: ReactNode;
+    prefetch?: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@asym/api/cms/public", () => ({
+  readPublicWorkerFrame: async (...args: unknown[]) => {
+    state.reads.push(["worker", ...args]);
+    return state.worker;
+  },
+  readPublicProjectFrame: async (...args: unknown[]) => {
+    state.reads.push(["project", ...args]);
+    return state.project;
+  },
+}));
+
+vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
+  acceptedGivingTargets: async (...args: unknown[]) => {
+    state.asked.push(args);
+    return state.accepted;
+  },
+}));
+
+const { WorkerFrame, ProjectFrame } =
+  await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/release-frames");
+
+const PROPS = {
+  host: HOST,
+  path: "/w-ok",
+  releaseId: R1,
+  pageTitle: "Serving in the hills",
+};
+
+const FRAME = {
+  workerId: WORKER,
+  name: "Alias ok",
+  tagline: "Water for every village",
+  story: ["We dig wells.", "We train local teams."],
+  updates: [
+    {
+      title: "A new well",
+      paragraphs: ["The well is finished.", "Thank you."],
+      createdAt: "2026-12-01T10:00:00+00:00",
+    },
+    {
+      title: null,
+      paragraphs: ["Visit our site <a href=x>here</a>"],
+      createdAt: "2026-11-20T10:00:00+00:00",
+    },
+  ],
+};
+
+beforeEach(() => {
+  state.worker = FRAME;
+  state.project = { fundId: FUND, name: "Clean water", publicNote: "Wells." };
+  state.accepted = new Set([WORKER, FUND]);
+  state.reads = [];
+  state.asked = [];
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+async function show(node: Promise<ReactNode>) {
+  const rendered = await node;
+  if (rendered === null) return null;
+  return render(<>{rendered}</>);
+}
+
+describe("AL-2680 WP7 4e: the worker frame", () => {
+  it("reads the frame by host, path and release ID and shows the name, tagline, story and updates, with no heading of the first rank", async () => {
+    const view = await show(WorkerFrame(PROPS));
+    expect(state.reads).toEqual([["worker", HOST, "/w-ok", R1]]);
+    const frame = screen.getByRole("region", { name: "Alias ok" });
+    expect(
+      within(frame).getByRole("heading", { level: 2, name: "Alias ok" }),
+    ).toBeTruthy();
+    for (const words of [
+      "Water for every village",
+      "We dig wells.",
+      "We train local teams.",
+      "The well is finished.",
+      "Thank you.",
+    ])
+      expect(within(frame).getByText(words)).toBeTruthy();
+    expect(
+      within(frame).getByRole("heading", { name: "A new well" }),
+    ).toBeTruthy();
+    expect(
+      frame.querySelector('time[datetime="2026-12-01T10:00:00+00:00"]'),
+    ).not.toBeNull();
+    expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
+  });
+
+  it("shows an update's text as text: the only link is Give, and no image or embed is drawn", async () => {
+    const view = await show(WorkerFrame(PROPS));
+    expect(screen.getByText("Visit our site <a href=x>here</a>")).toBeTruthy();
+    const links = view!.container.querySelectorAll("a");
+    expect([...links].map((link) => link.getAttribute("href"))).toEqual([
+      `/checkout?missionary_id=${WORKER}`,
+    ]);
+    expect(
+      view!.container.querySelector("img, iframe, video, embed, object"),
+    ).toBeNull();
+  });
+
+  it("offers Give to the worker by the ID the frame read, named for the worker, when checkout takes the gift", async () => {
+    await show(WorkerFrame(PROPS));
+    expect(state.asked).toEqual([[HOST, [{ missionary_id: WORKER }]]]);
+    expect(
+      screen
+        .getByRole("link", { name: "Give to Alias ok" })
+        .getAttribute("href"),
+    ).toBe(`/checkout?missionary_id=${WORKER}`);
+  });
+
+  it("offers no Give when checkout would not take the gift now, and keeps the rest", async () => {
+    state.accepted = new Set();
+    const view = await show(WorkerFrame(PROPS));
+    expect(screen.getByText("We dig wells.")).toBeTruthy();
+    expect(view!.container.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("names nobody when the frame has no name: a plain heading, and Give named for the page", async () => {
+    state.worker = {
+      workerId: WORKER,
+      name: null,
+      tagline: null,
+      story: [],
+      updates: [],
+    };
+    const view = await show(WorkerFrame(PROPS));
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Support this work" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Give to Serving in the hills" })
+        .getAttribute("href"),
+    ).toBe(`/checkout?missionary_id=${WORKER}`);
+    expect(view!.container.textContent).not.toContain("Alias");
+  });
+
+  it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
+    state.worker = null;
+    expect(await WorkerFrame(PROPS)).toBeNull();
+    expect(state.asked).toEqual([]);
+  });
+});
+
+describe("AL-2680 WP7 4e: the project frame", () => {
+  const PROJECT = { ...PROPS, path: "/p-open", pageTitle: "Clean water" };
+
+  it("reads the frame and shows the fund's name and note, and offers Give to the fund by its ID", async () => {
+    await show(ProjectFrame(PROJECT));
+    expect(state.reads).toEqual([["project", HOST, "/p-open", R1]]);
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Clean water" }),
+    ).toBeTruthy();
+    expect(screen.getByText("Wells.")).toBeTruthy();
+    expect(state.asked).toEqual([[HOST, [{ fund_id: FUND }]]]);
+    expect(
+      screen
+        .getByRole("link", { name: "Give to Clean water" })
+        .getAttribute("href"),
+    ).toBe(`/checkout?fund_id=${FUND}`);
+  });
+
+  it("offers no Give when checkout would not take the gift now", async () => {
+    state.accepted = new Set();
+    const view = await show(ProjectFrame(PROJECT));
+    expect(screen.getByText("Clean water")).toBeTruthy();
+    expect(view!.container.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("is left out, asking checkout nothing, when the frame reads nothing", async () => {
+    state.project = null;
+    expect(await ProjectFrame(PROJECT)).toBeNull();
+    expect(state.asked).toEqual([]);
+  });
+});

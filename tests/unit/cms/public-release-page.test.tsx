@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +47,19 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@asym/api/cms/public", () => ({ readPublicRelease }));
+vi.mock("@asym/api/cms/public", () => ({
+  readPublicRelease,
+  readPublicWorkerFrame: async () => null,
+  readPublicProjectFrame: async () => null,
+}));
+
+vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
+  acceptedGivingTargets: async () => new Set(),
+}));
+
+vi.mock("@asym/api/donate/public-organization-funds", () => ({
+  listPublicOrganizationFundsForHost: async () => [],
+}));
 
 const PAGE_MODULE =
   "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page";
@@ -299,6 +312,109 @@ describe("the public page draws the release through the block registry", () => {
     expect(html).toContain("a link that must not run");
     expect(html).not.toContain("javascript:");
     expect(html).not.toContain('href="#"');
+  });
+});
+
+describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund list, each in a boundary of its own", () => {
+  const ROUTE = "../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]";
+
+  type Element = { type: unknown; props: Record<string, unknown> };
+
+  function elements(node: unknown): Element[] {
+    if (Array.isArray(node)) return node.flatMap(elements);
+    if (node === null || typeof node !== "object" || !("props" in node))
+      return [];
+    const element = node as Element;
+    return [element, ...elements(element.props.children)];
+  }
+
+  async function tree(cmsSlug?: string[]) {
+    const page = await loadPage();
+    return elements(await page.default(propsFor(cmsSlug)));
+  }
+
+  async function parts() {
+    const frames = (await import(`${ROUTE}/release-frames`)) as Record<
+      string,
+      unknown
+    >;
+    const list = (await import(`${ROUTE}/support-our-ministry`)) as Record<
+      string,
+      unknown
+    >;
+    return {
+      WorkerFrame: frames.WorkerFrame,
+      ProjectFrame: frames.ProjectFrame,
+      SupportOurMinistry: list.SupportOurMinistry,
+    };
+  }
+
+  function boundaryOf(all: Element[], type: unknown) {
+    return all.filter(
+      (element) =>
+        element.type === Suspense &&
+        elements(element.props.children).some((child) => child.type === type),
+    );
+  }
+
+  it.each<[string, string, "WorkerFrame" | "ProjectFrame"]>([
+    ["a worker's page", "missionary", "WorkerFrame"],
+    ["a project's page", "project", "ProjectFrame"],
+  ])(
+    "%s holds that frame alone, given the admitted name, path and release ID and the page's title",
+    async (_label, family, frame) => {
+      state.page = { ...ABOUT, family };
+      const all = await tree(["about-us"]);
+      const kinds = await parts();
+      const other = frame === "WorkerFrame" ? "ProjectFrame" : "WorkerFrame";
+      const held = all.filter((element) => element.type === kinds[frame]);
+      expect(held.map((element) => element.props)).toEqual([
+        {
+          host: HOST,
+          path: "/about-us",
+          releaseId: R1,
+          pageTitle: ABOUT.title,
+        },
+      ]);
+      expect(boundaryOf(all, kinds[frame])).toHaveLength(1);
+      expect(all.some((element) => element.type === kinds[other])).toBe(false);
+      expect(
+        all.some((element) => element.type === kinds.SupportOurMinistry),
+      ).toBe(false);
+    },
+  );
+
+  it("a standard page holds no frame", async () => {
+    const all = await tree(["about-us"]);
+    const kinds = await parts();
+    expect(
+      all.filter((element) =>
+        [
+          kinds.WorkerFrame,
+          kinds.ProjectFrame,
+          kinds.SupportOurMinistry,
+        ].includes(element.type),
+      ),
+    ).toEqual([]);
+  });
+
+  it("the home page holds the organization's fund list for the admitted name, in a boundary of its own", async () => {
+    const all = await tree(undefined);
+    const kinds = await parts();
+    expect(
+      all
+        .filter((element) => element.type === kinds.SupportOurMinistry)
+        .map((element) => element.props),
+    ).toEqual([{ host: HOST }]);
+    expect(boundaryOf(all, kinds.SupportOurMinistry)).toHaveLength(1);
+  });
+
+  it("draws one heading of the first rank, the page's title: the frames and the list draw none of their own", async () => {
+    const page = await loadPage();
+    const html = renderToStaticMarkup(
+      await page.default(propsFor(["about-us"])),
+    );
+    expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
   });
 });
 
