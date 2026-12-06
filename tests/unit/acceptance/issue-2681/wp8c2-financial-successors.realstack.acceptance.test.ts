@@ -621,7 +621,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(change.rowCount).toBe(1);
       expect(await current()).toBe(false);
       const delivery = await db.query(
-        "select exists(select from pg_proc p where p.oid=to_regprocedure('public.mail_delivery_claim(uuid,uuid,text)') and p.prosrc like '%check_correction_receipt_claim_current%') as installed",
+        "select exists(select from pg_proc p where p.oid=to_regprocedure('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)') and p.prosrc like '%check_correction_receipt_claim_current%') as installed",
       );
       if (delivery.rows[0].installed) {
         const log = await db.query(

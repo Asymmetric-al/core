@@ -180,6 +180,7 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_lines",
   "posted_gift_entries",
   "gift_receipt_facts",
+  "posted_gift_successors",
 ]);
 export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
   Object.freeze({
@@ -489,6 +490,11 @@ posted_identities as (
                where con.conrelid = c.oid and con.conname = 'gift_receipt_facts_gift_version_key'
              )
              then 'gift_receipt_facts'
+           when (n.nspname = 'public' and c.relname = 'posted_gift_successors')
+             or exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='previous_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='command_digest')
+             then 'posted_gift_successors'
          end as canonical
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
@@ -760,7 +766,8 @@ select jsonb_build_object(
       (1, 'posted_gifts'),
       (2, 'posted_gift_lines'),
       (3, 'posted_gift_entries'),
-      (4, 'gift_receipt_facts')
+      (4, 'gift_receipt_facts'),
+      (5, 'posted_gift_successors')
     ) as t(ord, name)
     where (
       t.name in ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries')
@@ -780,7 +787,8 @@ select jsonb_build_object(
         or to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null
         or exists (select 1 from posted_identities pi where pi.canonical = 'gift_receipt_facts')
       )
-    )), '[]'::jsonb),
+    ) or (t.name = 'posted_gift_successors' and (to_regprocedure('private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)') is not null
+      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))), '[]'::jsonb),
   'posted_triggers', coalesce((
     select jsonb_agg(jsonb_build_object(
       'table', pi.table_name,
