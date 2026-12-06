@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import type { Page, Route } from "@playwright/test";
-import type pg from "pg";
+import { expect, type Page, type Route } from "@playwright/test";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
 import { assertStripeTestModeKey } from "../../../packages/api/src/stripe/test-mode-key";
+
+import type pg from "pg";
 
 export const GUEST_GIVING_PORTS = {
   donor: Number(process.env.GUEST_GIVING_DONOR_PORT || 3165),
@@ -406,6 +407,36 @@ export async function removeDonorLogin(id: string) {
     method: "DELETE",
     headers: auth.headers,
   });
+}
+
+export const CORE_DONOR_HOST = "localhost";
+
+export async function joinAsDonor(db: pg.Client, user: string, tenant: string) {
+  await db.query(
+    `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+     VALUES ($1, $2, 'donor', true)`,
+    [user, tenant],
+  );
+}
+
+export async function signInOnCore(
+  page: Page,
+  email: string,
+  password: string,
+  next: string,
+) {
+  const core = origin(CORE_DONOR_HOST);
+  await page.goto(`${core}/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const landing = new URL(next, core);
+  await page.waitForURL((url) => url.pathname === landing.pathname);
+  const landed = new URL(page.url());
+  expect(landed.origin).toBe(landing.origin);
+  expect([...landed.searchParams].sort()).toEqual(
+    [...landing.searchParams].sort(),
+  );
 }
 
 export const STRIPE_JS_STUB = `(() => {
