@@ -801,6 +801,40 @@ describe.skipIf(!ADMIN_URL)(
         expect(await snapshotsOf(id)).toEqual(frozen);
       }));
 
+    it("(note 1) a lock held on the file table does not hold up a posting: the trigger's wait is bounded, the posting succeeds without a file row, and the next claim seeds it", async () => {
+      const other = new pg.Client({ connectionString: ADMIN_URL });
+      await other.connect();
+      try {
+        await inTx(db, async () => {
+          const { fx, financeA, general } = await world();
+          const id = await paidGift(fx.A, {
+            lines: [{ fund: general, amount: 2500 }],
+          });
+          await other.query("BEGIN");
+          await other.query(
+            "LOCK TABLE public.gift_receipt_files IN SHARE MODE",
+          );
+          await role(db, null);
+          await db.query("SET LOCAL statement_timeout = '5s'");
+
+          await approved(financeA, id);
+          await other.query("ROLLBACK");
+          await role(db, null);
+          await db.query("SET LOCAL statement_timeout = 0");
+          expect(await factsOf(id)).toHaveLength(1);
+          expect(await filesOf(id)).toEqual([]);
+
+          expect(await claim(25, fx.A.tenant)).toHaveLength(1);
+          expect(await filesOf(id)).toEqual([
+            expect.objectContaining({ status: "rendering", attempts: 1 }),
+          ]);
+        });
+      } finally {
+        await other.query("ROLLBACK").catch(() => null);
+        await other.end();
+      }
+    });
+
     it("hold: with no production renderer, waiting files read renderer_not_configured and nothing is claimed; once a renderer runs they are claimed", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
