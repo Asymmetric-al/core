@@ -255,6 +255,33 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     ).toBe("sent");
     expect(await giftReceipt(db, s.gift)).toEqual(before);
   });
+  it("projects a delivery before a bounce in every arrival order", async () => {
+    for (const order of [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ]) {
+      const { s, message, id } = await receipt();
+      const events = [
+        event("email.failed", message, 1),
+        event("email.delivered", message, 2),
+        event("email.bounced", message, 3),
+      ];
+      for (const index of order) await apply(events[index]!);
+      expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
+      expect
+        .soft(await giftReceipt(db, s.gift), order.join(","))
+        .toMatchObject({
+          receipt_send_log_id: id,
+          receipt_status: "sent",
+          last_error_code: null,
+          last_error_message: null,
+        });
+    }
+  });
   it("an owner replay keeps the conflict hold until that very event is repaired", async () => {
     const owner = await side(),
       other = await side();
