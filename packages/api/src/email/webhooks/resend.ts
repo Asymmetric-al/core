@@ -590,8 +590,6 @@ async function receiveInboundEvent(
     );
     dispatchOutcome = dispatch.outcome;
   } catch {
-    // Without a ledger record the handoff would be unrecoverable, so let
-    // the provider retry: inbound storage is replay-safe by design.
     return NextResponse.json(
       {
         accepted: false,

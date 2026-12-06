@@ -13,7 +13,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "ilike" | "is" | "in" | "notnull";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
@@ -41,7 +41,14 @@ function whereOf(filters: Filter[], values: unknown[]) {
     if (f.op === "notnull") return `${ident(f.col)} IS NOT NULL`;
     values.push(f.val);
     if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
-    const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
+    const op =
+      f.op === "eq"
+        ? "="
+        : f.op === "neq"
+          ? "<>"
+          : f.op === "lte"
+            ? "<="
+            : "ILIKE";
     return `${ident(f.col)} ${op} $${values.length}`;
   });
   return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
@@ -92,7 +99,7 @@ export function serviceClient(url: string) {
     let cols = "*";
     let limit: number | null = null;
     let offset = 0;
-    let order: { col: string; ascending: boolean } | null = null;
+    const orders: { col: string; ascending: boolean }[] = [];
     let write: Write | null = null;
     type ReadMode = "many" | "single" | "maybeSingle";
     const selectResult = (rows: Row[], mode: ReadMode) => {
@@ -155,8 +162,11 @@ export function serviceClient(url: string) {
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
             whereOf(filters, values),
-            order
-              ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
+            orders.length
+              ? "ORDER BY " +
+                orders
+                  .map((o) => ident(o.col) + (o.ascending ? " ASC" : " DESC"))
+                  .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
             offset > 0 ? `OFFSET ${offset}` : "",
@@ -198,6 +208,10 @@ export function serviceClient(url: string) {
         filters.push({ op: "eq", col, val });
         return chain;
       },
+      lte(col: string, val: unknown) {
+        filters.push({ op: "lte", col, val });
+        return chain;
+      },
       neq(col: string, val: unknown) {
         filters.push({ op: "neq", col, val });
         return chain;
@@ -226,7 +240,7 @@ export function serviceClient(url: string) {
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
-        order = { col, ascending: options?.ascending ?? true };
+        orders.push({ col, ascending: options?.ascending ?? true });
         return chain;
       },
       limit(n: number) {
