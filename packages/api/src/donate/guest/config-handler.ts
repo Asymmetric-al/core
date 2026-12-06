@@ -1,14 +1,16 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { z } from "zod";
 
+import { noDonorAccount, type GuestActor } from "./intake-handler";
+
+export type GivingConfigCommand =
+  | "checkout_giving_config"
+  | "signed_in_gift_for_fund"
+  | "signed_in_gift_for_worker";
+
 export type GivingConfigRpc = (
-  fn: "checkout_giving_config",
-  args: {
-    p_host: string;
-    p_targets: Array<Record<string, string>>;
-    p_surface: "website" | "donor_account";
-    p_source_site: string | null;
-  },
+  fn: GivingConfigCommand,
+  args: Record<string, unknown>,
 ) => Promise<{
   data: unknown;
   error: { code?: string; message: string } | null;
@@ -18,6 +20,7 @@ export type GivingConfigDeps = {
   enabled: () => boolean;
   publishableKey: () => string | undefined;
   rpc: () => GivingConfigRpc | null;
+  resolveActor?: (request: Request) => Promise<GuestActor | null>;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,13 +45,13 @@ const bodySchema = z.object({
   sourceSiteId: z.string().max(100).nullish(),
 });
 
-const rowsSchema = z.tuple([
-  z.object({
-    connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
-    way_back_host: z.string().min(1).max(300).nullable(),
-    recipient_name: z.string().nullish(),
-  }),
-]);
+const configRowSchema = z.object({
+  connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
+  way_back_host: z.string().min(1).max(300).nullable(),
+  recipient_name: z.string().nullish(),
+});
+
+const rowsSchema = z.tuple([configRowSchema]);
 
 const NAME_MAX = 300;
 
@@ -64,6 +67,8 @@ const shownName = (name: string | null | undefined) =>
 
 const unavailable = () =>
   Response.json({ error: "giving_unavailable" }, { status: 503 });
+
+type ConfigRow = z.infer<typeof configRowSchema>;
 
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
@@ -92,40 +97,79 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     }
     const parsed = bodySchema.safeParse(raw);
     if (!parsed.success) return unavailable();
-    if (
-      parsed.data.surface === "donor_account" &&
-      isOrganizationNameRequest(request)
-    )
-      return unavailable();
+    const targets = parsed.data.targets.map((target): Record<string, string> =>
+      target.fundId
+        ? { fund_id: target.fundId }
+        : { missionary_id: target.missionaryId ?? "" },
+    );
+    const sourceSite =
+      parsed.data.sourceSiteId && UUID.test(parsed.data.sourceSiteId)
+        ? parsed.data.sourceSiteId
+        : null;
 
-    let answer: Awaited<ReturnType<GivingConfigRpc>>;
-    try {
-      answer = await rpc("checkout_giving_config", {
-        p_host: host,
-        p_targets: parsed.data.targets.map((target): Record<string, string> =>
-          target.fundId
-            ? { fund_id: target.fundId }
-            : { missionary_id: target.missionaryId ?? "" },
-        ),
-        p_surface: parsed.data.surface,
-        p_source_site:
-          parsed.data.sourceSiteId && UUID.test(parsed.data.sourceSiteId)
-            ? parsed.data.sourceSiteId
-            : null,
+    const answered = (row: ConfigRow) =>
+      Response.json({
+        publishableKey,
+        connectedAccountId: row.connected_account_id,
+        wayBackHost: row.way_back_host,
+        recipientName: shownName(row.recipient_name),
       });
+
+    if (isOrganizationNameRequest(request)) {
+      if (parsed.data.surface === "donor_account") return unavailable();
+      let answer: Awaited<ReturnType<GivingConfigRpc>>;
+      try {
+        answer = await rpc("checkout_giving_config", {
+          p_host: host,
+          p_targets: targets,
+          p_surface: "website",
+          p_source_site: sourceSite,
+        });
+      } catch {
+        return unavailable();
+      }
+      if (answer.error) return unavailable();
+      const rows = rowsSchema.safeParse(answer.data);
+      return rows.success ? answered(rows.data[0]) : unavailable();
+    }
+
+    if (parsed.data.surface !== "donor_account") return unavailable();
+
+    let actor: GuestActor | null;
+    try {
+      actor = (await deps.resolveActor?.(request)) ?? null;
     } catch {
       return unavailable();
     }
-    if (answer.error) return unavailable();
-    const rows = rowsSchema.safeParse(answer.data);
-    if (!rows.success) return unavailable();
+    if (!actor)
+      return Response.json({ error: "sign_in_required" }, { status: 401 });
 
-    const [row] = rows.data;
-    return Response.json({
-      publishableKey,
-      connectedAccountId: row.connected_account_id,
-      wayBackHost: row.way_back_host,
-      recipientName: shownName(row.recipient_name),
-    });
+    const first = parsed.data.targets[0]!;
+    const wrapper: GivingConfigCommand = first.fundId
+      ? "signed_in_gift_for_fund"
+      : "signed_in_gift_for_worker";
+    const anchor = first.fundId
+      ? { p_fund_id: first.fundId }
+      : { p_missionary_id: first.missionaryId };
+    const step = async (name: string) => {
+      try {
+        return await rpc(wrapper, {
+          ...anchor,
+          p_step: name,
+          p_request: { host, actor, targets, source_site: sourceSite },
+        });
+      } catch {
+        return { data: null, error: { message: "rpc_failed" } };
+      }
+    };
+    const answer = await step("config");
+    if (
+      answer.error?.code === "42501" &&
+      answer.error.message === "donor_assignment_required"
+    )
+      return noDonorAccount(await step("guest_way"));
+    if (answer.error) return unavailable();
+    const row = configRowSchema.safeParse(answer.data);
+    return row.success ? answered(row.data) : unavailable();
   };
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type EveAdminMemoryAnswer } from "./answer";
 import {
   createEveAdminMemory,
   deleteEveAdminMemory,
@@ -77,7 +78,7 @@ export const GET = withPlatformOperation(
       return NextResponse.json({
         ...(await view({ auth, supabaseAdmin, ...search })),
         requestId,
-      });
+      } satisfies EveAdminMemoryAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -102,7 +103,11 @@ export const POST = withPlatformOperation(
         ...parsed,
       });
       return NextResponse.json(
-        { ...(await view({ auth, supabaseAdmin })), mutation, requestId },
+        {
+          ...(await view({ auth, supabaseAdmin })),
+          mutation,
+          requestId,
+        } satisfies EveAdminMemoryAnswer,
         { status: mutation.stored ? 201 : 422 },
       );
     } catch (error) {
@@ -133,7 +138,11 @@ export const PATCH = withPlatformOperation(
             }),
             { stored: true as const });
       return NextResponse.json(
-        { ...(await view({ auth, supabaseAdmin })), mutation, requestId },
+        {
+          ...(await view({ auth, supabaseAdmin })),
+          mutation,
+          requestId,
+        } satisfies EveAdminMemoryAnswer,
         { status: "stored" in mutation && !mutation.stored ? 422 : 200 },
       );
     } catch (error) {
@@ -159,7 +168,7 @@ export const DELETE = withPlatformOperation(
         ...(await view({ auth, supabaseAdmin })),
         mutation: { deleted: true },
         requestId,
-      });
+      } satisfies EveAdminMemoryAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

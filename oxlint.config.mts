@@ -243,7 +243,7 @@ const tableEngine = {
 const uiClients = {
   patterns: [
     banned(
-      "Client-side surfaces must consume Supabase via @asym/database wrappers, not @supabase/* directly.",
+      "Client-side surfaces must not import @supabase/*: page code reaches data through its own app's API (@asym/database/hooks).",
       "@supabase/*",
     ),
   ],

@@ -2,6 +2,13 @@ import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
 import {
+  type EveRetentionAnswer,
+  type EveRetentionClearAnswer,
+  type EveRetentionExpiryAnswer,
+  type EveRetentionIncompleteRunAnswer,
+  incompleteRunMessage,
+} from "./answer";
+import {
   clearEveRetentionHold,
   createEveReplayDownload,
   runEveRetentionExpiry,
@@ -17,22 +24,6 @@ import {
   type RequestSessionClient,
 } from "../../shared/request-session-client";
 import { withPlatformOperation } from "../../shared/with-operation";
-
-const RUN_INCOMPLETE = {
-  artifacts: "replay artifacts",
-  records: "audit events and run summaries",
-  unowned_records: "records of no organization",
-  notification_records: "notification records",
-  launch_manifests: "launch manifests",
-} as const;
-
-function incompleteRunMessage(
-  steps: ReadonlyArray<keyof typeof RUN_INCOMPLETE>,
-) {
-  return `The retention run did not finish every step: ${steps
-    .map((step) => RUN_INCOMPLETE[step])
-    .join(", ")}.`;
-}
 
 async function callerSession(
   auth: AuthenticatedContext,
@@ -74,7 +65,7 @@ export const GET = withPlatformOperation(
           ownerProfileId: auth.profileId,
         })),
         requestId,
-      });
+      } satisfies EveRetentionAnswer);
     } catch (error) {
       return toErrorResponse(error, "Failed to load Eve retention.", requestId);
     }
@@ -132,8 +123,10 @@ export const POST = withPlatformOperation(
             reason: mutation.reason,
             sessionClient: caller.sessionClient,
           });
-          result = { cleared: true };
-          break;
+          return NextResponse.json({
+            result: { cleared: true },
+            requestId,
+          } satisfies EveRetentionClearAnswer);
         }
         case "run_expiry": {
           const run = await runEveRetentionExpiry({
@@ -148,11 +141,13 @@ export const POST = withPlatformOperation(
                 error: incompleteRunMessage(run.failedSteps),
                 result: run,
                 requestId,
-              },
+              } satisfies EveRetentionIncompleteRunAnswer,
               { status: 500 },
             );
-          result = run;
-          break;
+          return NextResponse.json({
+            result: run,
+            requestId,
+          } satisfies EveRetentionExpiryAnswer);
         }
       }
       return NextResponse.json({ result, requestId });

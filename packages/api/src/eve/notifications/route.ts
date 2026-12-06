@@ -17,6 +17,8 @@ import { createEveAuditStore } from "../audit/store";
 import { EVE_ENGINEERING_FINDING_SEVERITIES } from "../engineering-monitors/types";
 import { loadEveGovernanceSnapshot } from "../governance";
 
+import type { EveNotificationsAnswer } from "./answer";
+
 const mutationSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("channel"),
@@ -64,7 +66,7 @@ export const GET = withPlatformOperation(
           tenantId: auth.tenantId,
         })),
         requestId,
-      });
+      } satisfies EveNotificationsAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -143,7 +145,7 @@ export const PATCH = withPlatformOperation(
           tenantId: auth.tenantId,
         })),
         requestId,
-      });
+      } satisfies EveNotificationsAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

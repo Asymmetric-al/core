@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/schema";
+import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
   EVE_LAUNCH_CANARY_IDS,
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,

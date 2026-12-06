@@ -9,12 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({ signUp: vi.fn() }));
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth }),
-}));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
@@ -22,7 +18,6 @@ import { RegisterScreen } from "../../../../packages/ui/components/auth/Register
 const registrationRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
-  auth.signUp.mockRejectedValue(new Error("The browser called the provider."));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -74,7 +69,6 @@ describe.each([
           email: "ada@example.com",
         }),
       );
-      expect(auth.signUp).not.toHaveBeenCalled();
       const status = await screen.findByRole("status");
       expect(status.textContent).toContain(
         "If ada@example.com can register here, we’ve sent it a link",
