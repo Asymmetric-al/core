@@ -1,9 +1,13 @@
 -- Apply signed connected-account refunds from the existing money schedule.
--- DDL takes ACCESS EXCLUSIVE on payment_observations for its widened check.
--- CREATE INDEX takes SHARE on stripe_connect_events; policies/privileges and the
--- posting trigger lock email_send_logs, staged_gifts and the new private tables.
--- Runtime locks the event, intake, receipt delivery rows, staged gift, gift advisory
--- key (2681) and refund identity. No network operation runs under these locks.
+-- The observations CHECK takes ACCESS EXCLUSIVE on payment_observations, then
+-- SHARE UPDATE EXCLUSIVE for validation. CREATE INDEX takes SHARE on
+-- stripe_connect_events. New private tables and indexes take ACCESS EXCLUSIVE on
+-- their own objects. Foreign keys take SHARE ROW EXCLUSIVE on tenants, donations,
+-- stripe_connect_events, email_send_logs and gift_receipt_facts. Adding the trigger
+-- takes SHARE ROW EXCLUSIVE on staged_gifts; new policies lock email_send_logs.
+-- Legacy import reads donations, contribution_refund_attempts and stripe_raw_events and writes its
+-- private markers. Runtime locks the event, delivery rows, stage, intake, refund
+-- identity and gift advisory key (2681). No provider call runs under these locks.
 -- Recovery probe: SELECT to_regprocedure('public.reduce_deferred_refund(uuid,integer)');
 -- Down: remove the refund_event branch of money_due_work to defer subsequent
 -- evidence; retain the ledger, deduplication keys, pending holds and receipt links.
@@ -14,7 +18,7 @@ CREATE TABLE private.gift_refunds (
  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT, donation_id uuid NOT NULL, account text NOT NULL, livemode boolean NOT NULL,
  refund_id text NOT NULL CHECK (refund_id ~ '^re_[A-Za-z0-9]+$'),
  amount bigint CHECK (amount>0), currency text NOT NULL,
- state text NOT NULL CHECK (state IN ('pending','confirmed','failed','legacy')),
+ state text NOT NULL CHECK (state IN ('pending','confirmed','failed')),
  posted boolean NOT NULL DEFAULT false, named_lines jsonb,
  first_event_id uuid, last_event_id uuid,
  PRIMARY KEY(account,livemode,refund_id),
@@ -50,7 +54,8 @@ GRANT SELECT,INSERT ON private.refund_receipt_corrections TO tenant_guard;
 CREATE TABLE private.legacy_refund_effects (
  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
  donation_id uuid NOT NULL, payment_intent text NOT NULL, refund_id text NOT NULL,
- amount bigint CHECK (amount>0), currency text NOT NULL,
+ amount bigint CHECK (amount>0), currency text NOT NULL, account text, livemode boolean,
+ CHECK ((account IS NULL)=(livemode IS NULL)),
  PRIMARY KEY(tenant_id,donation_id,refund_id),
  FOREIGN KEY(tenant_id,donation_id) REFERENCES public.donations(tenant_id,id) ON DELETE RESTRICT
 );
@@ -63,14 +68,29 @@ REVOKE ALL ON private.legacy_refund_effects FROM PUBLIC,anon,authenticated,servi
 GRANT SELECT ON private.legacy_refund_effects TO tenant_guard;
 CREATE FUNCTION private.import_legacy_refund_effects() RETURNS void
 LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
- INSERT INTO private.legacy_refund_effects(tenant_id,donation_id,payment_intent,refund_id,amount,currency)
+ INSERT INTO private.legacy_refund_effects(tenant_id,donation_id,payment_intent,refund_id,amount,currency,account,livemode)
  SELECT d.tenant_id,d.id,d.stripe_payment_intent_id,refs.id,
-   CASE WHEN a.provider_outcome->>'status'='succeeded' AND d.refund_amount>=a.requested_amount THEN a.requested_amount END,d.currency
+   CASE WHEN a.provider_outcome->>'status'='succeeded' AND d.refund_amount>=a.requested_amount THEN a.requested_amount END,d.currency,anchor.account,anchor.livemode
  FROM public.donations d CROSS JOIN LATERAL (
    SELECT unnest(d.stripe_refund_ids) AS id UNION
    SELECT v.provider_reference_id FROM public.contribution_refund_attempts v
     WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.state='finalized' AND v.provider_outcome->>'status'='succeeded'
  ) refs LEFT JOIN public.contribution_refund_attempts a ON a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=refs.id
+ LEFT JOIN LATERAL (
+   SELECT CASE WHEN count(*)=1 THEN min(match.account) END AS account,
+          CASE WHEN count(*)=1 THEN bool_and(match.livemode) END AS livemode
+   FROM (SELECT DISTINCT h.stripe_account AS account,h.livemode FROM public.stripe_raw_events h
+     WHERE h.tenant_id=d.tenant_id AND h.donation_id=d.id AND h.payment_intent_id=d.stripe_payment_intent_id
+      AND h.processing_status='processed' AND h.signature_header_present AND h.stripe_account IS NOT NULL
+      AND h.raw_payload->>'account'=h.stripe_account AND h.raw_payload->'livemode'=pg_catalog.to_jsonb(h.livemode)
+      AND h.raw_payload->>'type'=h.event_type AND h.raw_payload#>>'{data,object,payment_intent}'=h.payment_intent_id
+      AND EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(CASE WHEN h.event_type='charge.refunded'
+        AND pg_catalog.jsonb_typeof(h.raw_payload#>'{data,object,refunds,data}')='array' THEN h.raw_payload#>'{data,object,refunds,data}'
+        ELSE pg_catalog.jsonb_build_array(h.raw_payload#>'{data,object}') END) item
+        WHERE item->>'object'='refund' AND item->>'id'=refs.id AND item->>'status'='succeeded'
+          AND item->>'currency'=d.currency AND item->'amount'=pg_catalog.to_jsonb(a.requested_amount))
+     LIMIT 2) match
+ ) anchor ON true
  WHERE d.intake_format='legacy_header' AND d.tenant_id IS NOT NULL AND d.stripe_payment_intent_id IS NOT NULL AND refs.id ~ '^re_[A-Za-z0-9]+$'
  ON CONFLICT DO NOTHING
 $$;
@@ -257,10 +277,6 @@ BEGIN
  IF d.intake_format='line_based' AND stage IS NULL THEN RETURN 'waiting_for_payment'; END IF;
  SELECT f.* INTO r FROM private.gift_refunds f WHERE f.tenant_id=p_tenant AND f.account=e.provider_account_id AND f.livemode=e.livemode AND f.refund_id=refund FOR UPDATE;
  IF FOUND AND (r.donation_id<>p_donation OR r.currency<>d.currency OR r.amount<>amount) THEN RETURN 'needs_review'; END IF;
- IF r.state='legacy' THEN
-   IF status IN ('failed','canceled') OR r.amount IS NULL THEN RETURN 'needs_review'; END IF;
-   RETURN 'already_recorded';
- END IF;
  IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN RETURN 'already_recorded'; END IF;
  prior_state:=r.state;
  IF r.refund_id IS NULL THEN
@@ -800,16 +816,18 @@ BEGIN
  PERFORM d.id FROM public.donations d WHERE d.id=intake AND d.tenant_id=p_tenant_id AND d.provider_account_ref=e.provider_account_id AND d.livemode=e.livemode AND d.stripe_payment_intent_id=pi FOR NO KEY UPDATE;
  IF NOT FOUND THEN intake:=NULL; END IF;
  task:=(e.processing_outcome->>'task_id')::uuid;
- IF EXISTS(SELECT 1 FROM private.legacy_refund_effects f WHERE f.tenant_id=p_tenant_id AND f.payment_intent=pi
+ IF (e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=pg_catalog.to_jsonb(e.livemode)
+   AND e.raw_payload->>'type'=e.event_type) IS NOT TRUE THEN review:=true;
+ ELSIF e.event_type IN ('refund.created','refund.updated','charge.refund.updated') AND obj->>'object'='refund' AND obj->>'status'='succeeded' AND EXISTS(
+   SELECT 1 FROM private.legacy_refund_effects f WHERE f.tenant_id=p_tenant_id AND f.payment_intent=pi AND f.refund_id=obj->>'id'
+     AND f.account=e.provider_account_id AND f.livemode=e.livemode AND f.currency=obj->>'currency' AND pg_catalog.to_jsonb(f.amount)=obj->'amount'
+ ) THEN result:='already_recorded';
+ ELSIF EXISTS(SELECT 1 FROM private.legacy_refund_effects f WHERE f.tenant_id=p_tenant_id AND f.payment_intent=pi
+    AND (f.account IS NULL OR (f.account=e.provider_account_id AND f.livemode=e.livemode))
     AND (f.refund_id=obj->>'id' OR (e.event_type='charge.refunded' AND f.refund_id IN
         (SELECT v->>'id' FROM pg_catalog.jsonb_array_elements(CASE WHEN pg_catalog.jsonb_typeof(obj->'refunds'->'data')='array'
-         THEN obj->'refunds'->'data' ELSE '[]'::jsonb END) v)))) THEN
-   -- An old merchant credential has no Connect identity. Keep the signed event
-   -- and its review task without charging its amount to a second gift.
-   review:=true;
+         THEN obj->'refunds'->'data' ELSE '[]'::jsonb END) v)))) THEN review:=true;
  ELSIF intake IS NULL THEN wait_again:=true;
- ELSIF (e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=pg_catalog.to_jsonb(e.livemode)
-   AND e.raw_payload->>'type'=e.event_type) IS NOT TRUE THEN review:=true;
  ELSE
    IF e.event_type='charge.refunded' THEN
      IF obj->>'object' IS DISTINCT FROM 'charge' THEN review:=true; END IF;
@@ -828,7 +846,7 @@ BEGIN
    END LOOP;
    IF e.event_type='charge.refunded' THEN
      SELECT COALESCE(sum(f.amount),0) INTO known FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id
-       AND f.donation_id=intake AND f.state IN ('confirmed','legacy');
+       AND f.donation_id=intake AND f.state='confirmed';
      wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;
    END IF;
  END IF;
