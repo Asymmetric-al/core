@@ -42,7 +42,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("ROLLBACK");
     });
 
-    async function call(fn: string, args: unknown[]) {
+    async function call(
+      fn: string,
+      args: unknown[],
+      expectedOrganization?: string,
+    ) {
+      if (expectedOrganization !== undefined)
+        args = [expectedOrganization, ...args];
       await db.query("SAVEPOINT rpc");
       try {
         await db.query("SET LOCAL ROLE service_role");
@@ -110,6 +116,131 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows;
     }
+    it.each(["prepare", "open", "claim", "settle", "repair"] as const)(
+      "in a fresh transaction %s refuses an intact foreign source as an absent one",
+      async (command) => {
+        const login = randomUUID();
+        await db.query("INSERT INTO auth.users(id) VALUES($1)", [login]);
+        let member = "";
+        for (const org of [a, b]) {
+          const { rows } = await db.query(
+            "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true) RETURNING id",
+            [login, org.tenant],
+          );
+          if (org === b) member = rows[0].id;
+        }
+        const {
+          rows: [setting],
+        } = await db.query(
+          "INSERT INTO public.tenant_email_settings(tenant_id) VALUES($1) RETURNING id",
+          [b.tenant],
+        );
+        const valid = await call("mail_delivery_open", [b.tenant, request(b)]);
+        const digest = request(b).request_digest;
+        const lease =
+          command === "settle" || command === "repair"
+            ? await call("mail_delivery_claim", [
+                b.tenant,
+                valid.id,
+                digest,
+                null,
+                null,
+                null,
+                false,
+              ])
+            : null;
+        if (command === "repair") {
+          await call("mail_delivery_settle", [
+            b.tenant,
+            valid.id,
+            "sent",
+            "test-message",
+            null,
+            null,
+            lease.claimed_at,
+          ]);
+          expect(
+            (
+              await db.query(
+                "UPDATE public.staged_gifts SET receipt_status='pending',receipt_send_log_id=NULL WHERE id=$1 RETURNING id",
+                [b.gift],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+        const nonce = randomUUID();
+        const absent = randomUUID();
+        const invoke = (missing: boolean) => {
+          switch (command) {
+            case "prepare":
+              return call(
+                "mail_prepare_test_request",
+                [missing ? absent : member, setting.id, nonce],
+                a.tenant,
+              );
+            case "open":
+              return call(
+                "mail_delivery_open_anchored",
+                [
+                  missing ? absent : b.gift,
+                  { ...request(b), submission_key: "new/" + b.gift },
+                ],
+                a.tenant,
+              );
+            case "claim":
+              return call(
+                "mail_delivery_claim_anchored",
+                [
+                  missing ? absent : valid.id,
+                  b.gift,
+                  digest,
+                  null,
+                  null,
+                  null,
+                  false,
+                ],
+                a.tenant,
+              );
+            case "settle":
+              return call(
+                "mail_delivery_settle_anchored",
+                [
+                  missing ? absent : valid.id,
+                  b.gift,
+                  "sent",
+                  "new-message",
+                  null,
+                  null,
+                  lease.claimed_at,
+                ],
+                a.tenant,
+              );
+            case "repair":
+              return call(
+                "mail_delivery_repair_anchored",
+                [missing ? absent : b.gift, "receipt", b.gift],
+                a.tenant,
+              );
+          }
+        };
+        const state = async () =>
+          (
+            await db.query(
+              `SELECT
+          nullif(current_setting('app.current_tenant_id',true),'') AS bound,
+          (SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM public.email_send_logs l WHERE tenant_id=ANY($1::uuid[])) AS ledger,
+          (SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM private.mail_test_requests r WHERE tenant_id=ANY($1::uuid[])) AS requests,
+          (SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM public.staged_gifts g WHERE tenant_id=ANY($1::uuid[])) AS gifts`,
+              [[a.tenant, b.tenant]],
+            )
+          ).rows[0];
+        const before = await state();
+        expect(before.bound).toBeNull();
+        await expect(invoke(true)).rejects.toMatchObject(denied);
+        await expect(invoke(false)).rejects.toMatchObject(denied);
+        expect(await state()).toEqual(before);
+      },
+    );
     it("requires a durable purpose-specific source for notices, tests and sign-in mail", async () => {
       async function id(sql: string, args: unknown[]) {
         return String((await db.query(sql + " RETURNING id", args)).rows[0].id);
