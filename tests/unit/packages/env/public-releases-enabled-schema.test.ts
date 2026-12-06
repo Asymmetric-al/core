@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const BASE = {
@@ -65,4 +67,14 @@ describe("PUBLIC_RELEASES_ENABLED is unset, true or false, and nothing else buil
       );
     },
   );
+
+  it("each app's build hashes the variable, so a changed value is never served from the build cache (PR 3028 review, note 14)", () => {
+    const buildEnv = (file: string): string[] | undefined =>
+      JSON.parse(readFileSync(file, "utf8")).tasks?.build?.env;
+    expect(buildEnv("turbo.json")).toContain("PUBLIC_RELEASES_ENABLED");
+    for (const app of ["admin", "donor", "missionary"]) {
+      const env = buildEnv(`apps/${app}/turbo.json`);
+      if (env) expect(env[0], app).toBe("$TURBO_EXTENDS$");
+    }
+  });
 });

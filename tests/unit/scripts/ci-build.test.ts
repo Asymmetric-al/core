@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -479,4 +479,55 @@ describe("prerender diagnostics after a failed CI build", () => {
           getAppBuildStep(donor, { platform, strict }).args.join(" "),
         ).not.toContain("debug-prerender");
   });
+});
+
+describe("the build command a release runs on Vercel refuses PUBLIC_RELEASES_ENABLED before its first step and cache lookup, whatever SKIP_ENV_VALIDATION says (PR 3028 review B1, note 13)", () => {
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0))
+      rmSync(root, { recursive: true, force: true });
+  });
+
+  const vercelDonorBuild = (value: string) => {
+    const noTools = mkdtempSync(path.join(os.tmpdir(), "ci-build-no-tools-"));
+    roots.push(noTools);
+    const result = spawnSync(
+      process.execPath,
+      ["scripts/verify/ci-build.mjs", "--app", "donor"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          VERCEL: "1",
+          VERCEL_ENV: "production",
+          VERCEL_TARGET_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          PUBLIC_RELEASES_ENABLED: value,
+          PATH: noTools,
+        },
+      },
+    );
+    return { status: result.status, out: `${result.stdout}${result.stderr}` };
+  };
+
+  it.each(["", "yes", "TRUE", "true "])(
+    "%j stops `bun run build:donor` with the variable named, before any step starts",
+    (value) => {
+      const build = vercelDonorBuild(value);
+      expect(build.status, build.out).toBe(1);
+      expect(build.out).toContain(
+        "PUBLIC_RELEASES_ENABLED must be true or false, or unset.",
+      );
+      expect(build.out).not.toContain("==> CI build:");
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "true passes the check, and the build goes on to its first step",
+    () => {
+      const build = vercelDonorBuild("true");
+      expect(build.out).toContain("==> CI build: shared packages");
+      expect(build.out).not.toContain("PUBLIC_RELEASES_ENABLED");
+    },
+  );
 });
