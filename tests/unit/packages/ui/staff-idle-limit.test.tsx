@@ -823,6 +823,9 @@ describe("round 2 of the reporter's notes", () => {
   });
 
   it("a tab mounted before the device clock moved times another tab's renewal by its own clock, and leaves at the deadline it was told", async () => {
+    h.ownApiFetch.mockImplementation(async () => {
+      throw new TypeError("offline");
+    });
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(10 * MINUTE);
     vi.setSystemTime(Date.now() - 30 * MINUTE);
