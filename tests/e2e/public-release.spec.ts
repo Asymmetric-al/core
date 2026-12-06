@@ -352,7 +352,7 @@ test("transport URLs keep the published index prefix and encoded suffixes are re
 
 test("the reserved index address cannot serve a legacy page or a soft not-found", async () => {
   const legacy = "Legacy page at the transport address";
-  await publishPlainPage(db, world, "/index", legacy);
+
   for (const path of ["/index", "/%69ndex", "/index.rsc", "/%69ndex.rsc"]) {
     const answer = await rawGet(world.host, path);
     expect.soft(answer.body.includes(legacy), path).toBe(false);

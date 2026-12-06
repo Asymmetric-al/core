@@ -127,12 +127,29 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       );
       expect(archived?.status).toBe("withdrawn");
       expect(old.find((row) => row.id === archived!.id)?.path).toBeNull();
+      const legacyIndex = await add("/index", { title: "Old index" });
+      const legacyHead = (await heads(db)).find(
+        (head) => head.release_id === legacyIndex,
+      )!;
+      expect(legacyHead.status).toBe("live");
       await db.query(await readFile(file, "utf8"));
-      expect(await heads(db)).toEqual(before);
+      const afterUpgrade = await heads(db);
+      expect(
+        afterUpgrade.find((head) => head.id === legacyHead.id),
+      ).toMatchObject({
+        status: "withdrawn",
+        release_id: null,
+        path: null,
+        withdrawal_cause: "manual",
+        head_revision: legacyHead.head_revision + 1,
+      });
+      expect(afterUpgrade.filter((head) => head.id !== legacyHead.id)).toEqual(
+        before,
+      );
       const result = await afterRestriction(db, world);
-      expect(result).toEqual(old);
+      expect(result.filter((head) => head.id !== legacyHead.id)).toEqual(old);
       console.info(
-        `Compared ${result.length} release heads against the predecessor.`,
+        `Compared ${old.length} release heads against the predecessor.`,
       );
     } finally {
       await replay.close();
