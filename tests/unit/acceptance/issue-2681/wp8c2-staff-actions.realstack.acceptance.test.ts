@@ -198,4 +198,152 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
       expect((await correct(f.admin, f.gift, key, 1)).ok).toBe(true);
     }));
+  async function machine(sql: string, args: unknown[]) {
+    await role(db, null);
+    await db.query("select set_config('app.current_tenant_id','',true)");
+    await role(db, "service_role");
+    const result = await attempt(db, sql, args);
+    await role(db, null);
+    expect(result.ok, result.message).toBe(true);
+    return result.rows[0].r;
+  }
+  async function signed(
+    f: Awaited<ReturnType<typeof fixture>>,
+    kind: "refund" | "dispute",
+    id: string,
+    status: string,
+    amount: number,
+    operation?: string,
+  ) {
+    const type =
+      kind === "dispute" ? "charge.dispute.updated" : "refund.updated";
+    const e = await storeEvent(db, f.A, {
+      type,
+      payload: (base) => ({
+        ...base,
+        data: {
+          object: {
+            object: kind,
+            id,
+            status,
+            amount,
+            currency: "usd",
+            livemode: false,
+            payment_intent: f.pi,
+            ...(operation
+              ? {
+                  metadata: {
+                    asym_operation: operation,
+                    asym_intake: f.intake.donationId,
+                  },
+                }
+              : {}),
+          },
+        },
+      }),
+    });
+    const c = await claimEvent(db, e.id);
+    await machine("select public.defer_payment_event($1,$2) r", [
+      e.id,
+      c.attempt,
+    ]);
+    const job = await machine(`select public.claim_deferred_${kind}($1) r`, [
+      e.id,
+    ]);
+    return machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
+      e.id,
+      job.attempt,
+    ]);
+  }
+  it("keeps a linked refund reserved until signed settlement even if the webhook beats the worker report", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const r = await refund(f.admin, f.gift, 7000);
+      expect(r.ok, r.message).toBe(true);
+      const op = r.rows[0].r.id;
+      const sent = await claim(db, op, 900);
+      expect(sent.outcome).toBe("claimed");
+      const id = "re_" + randomUUID().replaceAll("-", "");
+      await signed(f, "refund", id, "requires_action", 7000, op);
+      expect(
+        await report(db, op, Number(sent.attempt), {
+          result: "succeeded",
+          provider_object_id: id,
+        }),
+      ).toMatchObject({ outcome: "already_linked" });
+      expect((await refund(f.other, f.gift, 5000)).code).toBe("22023");
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.posted_gift_entries where posted_gift_id=$1",
+            [f.gift],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+      await signed(f, "refund", id, "succeeded", 7000, op);
+      await signed(f, "refund", id, "succeeded", 7000, op);
+      expect(
+        (
+          await db.query(
+            "select sum(amount_delta_cents)::int cents from public.posted_gift_entries where posted_gift_id=$1",
+            [f.gift],
+          )
+        ).rows[0].cents,
+      ).toBe(-7000);
+      await signed(f, "refund", id, "failed", 7000, op);
+      expect((await refund(f.other, f.gift, 10000)).ok).toBe(true);
+    }));
+  it("keeps corrected effective, receipt and refundable line cents equal after a refund", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await setPolicy(f.admin, "one_approver");
+      const change = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Updated amount',true) r",
+        [f.gift, randomUUID(), { amountCents: 6000 }],
+      );
+      expect(change.ok, change.message).toBe(true);
+      await signed(
+        f,
+        "refund",
+        "re_" + randomUUID().replaceAll("-", ""),
+        "succeeded",
+        1001,
+      );
+      const data = await db.query(
+        "select l.effective_amount_cents::int cents, (f.lines_snapshot->(l.line_number-1)->>'amount_cents')::int receipt from private.posted_gift_current_lines l join lateral (select lines_snapshot from public.gift_receipt_facts where posted_gift_id=l.posted_gift_id order by facts_version desc limit 1) f on true where l.posted_gift_id=$1 order by l.line_number",
+        [f.gift],
+      );
+      expect(data.rows).toEqual([
+        { cents: 2999, receipt: 2999 },
+        { cents: 2000, receipt: 2000 },
+      ]);
+    }));
+  it("attributes the positive residual to the corrected lines after a full original dispute loss", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await setPolicy(f.admin, "one_approver");
+      const change = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Updated amount',true) r",
+        [f.gift, randomUUID(), { amountCents: 12000 }],
+      );
+      expect(change.ok, change.message).toBe(true);
+      await signed(
+        f,
+        "dispute",
+        "du_" + randomUUID().replaceAll("-", ""),
+        "lost",
+        10000,
+      );
+      const rows = await db.query(
+        "select effective_amount_cents::int cents from private.posted_gift_current_lines where posted_gift_id=$1 order by line_number",
+        [f.gift],
+      );
+      expect(rows.rows).toEqual([{ cents: 1200 }, { cents: 800 }]);
+    }));
 });
