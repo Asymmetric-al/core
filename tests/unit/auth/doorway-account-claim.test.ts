@@ -212,7 +212,9 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
       expect(response.headers.get("location")).toBe("/donor-dashboard");
       expect(clearsLanding(response)).toBe(true);
       expect(h.consume).toHaveBeenCalledOnce();
-      expect(h.advance).not.toHaveBeenCalled();
+      expect(h.advance.mock.calls).toEqual(
+        failure === "unavailable" ? [[USER.id]] : [],
+      );
     },
   );
 

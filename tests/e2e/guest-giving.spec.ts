@@ -1660,6 +1660,15 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       });
       await expect(dualOrgPage).toHaveURL(core() + "/no-access");
       await dualOrgPage.close();
+      const revoked = await db.query(
+        "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
+        [loginId],
+      );
+      expect(revoked.rowCount).toBe(2);
+      const revokedPage = await page.context().newPage();
+      await revokedPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
+      await expect(revokedPage).toHaveURL(core() + "/no-access");
+      await revokedPage.close();
 
       const elsewhere = await browser.newContext();
       try {

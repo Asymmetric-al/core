@@ -74,6 +74,7 @@ it("hands claim over to a fixed Core path with only a verified entry Site", asyn
     host: A_NAME,
     siteId: SITE_A,
     to: "claim",
+    returnUrl: RETURN,
     env: { NEXT_PUBLIC_DONOR_URL: "https://" + CORE },
   });
   expect(href).toBe(`https://${CORE}/auth/hand-off?site=${SITE_A}&to=claim`);
