@@ -241,6 +241,34 @@ describe("current corrected receipt availability", () => {
       state.snapshots.find((row) => row.id === result.snapshotId)
         ?.adjustment_id,
     ).toBe("completed");
+    const earlier = String(state.emailSendLogs.at(-1)!.id);
+    sendEmailMock.mockResolvedValueOnce(delivered);
+    const linked = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "email",
+      resendOf: earlier,
+    });
+    expect(linked.status).toBe("emailed");
+    expect(Object.keys(linked).sort()).toEqual([
+      "affectedFields",
+      "confirmed",
+      "reason",
+      "requested",
+      "snapshotId",
+      "status",
+    ]);
+    expect(state.emailSendLogs.at(-1)).toMatchObject({ resend_of: earlier });
+    const calls = sendEmailMock.mock.calls.length;
+    expect(
+      (
+        await deliverCurrentLegacyReceipt({
+          ...request,
+          choice: "email",
+          resendOf: earlier,
+        })
+      ).status,
+    ).toBe("emailed");
+    expect(sendEmailMock).toHaveBeenCalledTimes(calls);
     expect(state.adjustments).toHaveLength(count);
   });
   it("keeps the applied correction when no verified sender is configured", async () => {
@@ -274,13 +302,11 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
       dependencies: {
         sendReceipt,
         appendAuditEvent: vi.fn().mockResolvedValue("audit"),
-        loadContributionDetail: vi
-          .fn()
-          .mockResolvedValue({
-            id: DONATION_ID,
-            isLineBasedGift: true,
-            stagedGift: { id: "staged-1", status: "refunded" },
-          }),
+        loadContributionDetail: vi.fn().mockResolvedValue({
+          id: DONATION_ID,
+          isLineBasedGift: true,
+          stagedGift: { id: "staged-1", status: "refunded" },
+        }),
       },
     });
     expect(result.providerOutcome).toMatchObject({
