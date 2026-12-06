@@ -6,6 +6,7 @@ import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
 import { getMiddlewareRouteMatcher } from "next/dist/shared/lib/router/utils/middleware-route-matcher";
 import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { NextRequest } from "next/server";
 import {
   afterAll,
   afterEach,
@@ -36,18 +37,38 @@ const releaseRequest =
 
 type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
 
+type MatcherEntry =
+  | string
+  | {
+      source: string;
+      has?: Array<{ type: string; key: string; value?: string }>;
+      missing?: Array<{ type: string; key: string; value?: string }>;
+    };
+
+const SERVICE_WORKER_MATCHER: MatcherEntry = {
+  source: "/:path*",
+  has: [{ type: "header", key: "service-worker" }],
+};
+
 const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   getMiddlewareMatchers: (
-    matcher: string[],
+    matcher: MatcherEntry[],
     nextConfig: Record<string, unknown>,
   ) => CompiledMatcher;
 };
 
 const SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
 
-function donorProxyRunsOnRawPath(pathname: string): boolean {
+function donorProxyRunsOnRawPath(
+  pathname: string,
+  headers: Record<string, string> = {},
+): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
-  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers } as never,
+    {},
+  );
 }
 
 function donorRewriteFor(pathname: string): string | null {
@@ -134,14 +155,18 @@ describe("the donor proxy's matcher and the dashboards' static files", () => {
       (match) => JSON.parse(match[1]!) as string,
     );
     expect(literals).toHaveLength(1);
-    expect(donorModule.config).toEqual({ matcher: literals });
+    expect(donorModule.config).toEqual({
+      matcher: [...literals, SERVICE_WORKER_MATCHER],
+    });
     expect(block).toMatch(/\bmatcher:\s*\[/);
   });
 
-  it("leaves the staff and missionary matchers as they are", () => {
-    expect(adminModule.config).toEqual({ matcher: ["/", ADMIN_MATCHER] });
+  it("leaves the staff and missionary matchers as they are plus the service-worker header matcher", () => {
+    expect(adminModule.config).toEqual({
+      matcher: ["/", ADMIN_MATCHER, SERVICE_WORKER_MATCHER],
+    });
     expect(missionaryModule.config).toEqual({
-      matcher: ["/", MISSIONARY_MATCHER],
+      matcher: ["/", MISSIONARY_MATCHER, SERVICE_WORKER_MATCHER],
     });
   });
 });
@@ -368,9 +393,18 @@ const AROUND_THE_TUNNEL = [
   "/donor-dashboard",
 ];
 
-function runsOn(matcher: string[], pathname: string, basePath = ""): boolean {
+function runsOn(
+  matcher: MatcherEntry[],
+  pathname: string,
+  basePath = "",
+  headers: Record<string, string> = {},
+): boolean {
   const matchers = getMiddlewareMatchers(matcher, basePath ? { basePath } : {});
-  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers } as never,
+    {},
+  );
 }
 
 describe.each(["admin", "donor", "missionary"] as const)(
@@ -394,7 +428,9 @@ describe.each(["admin", "donor", "missionary"] as const)(
 
     it("differs from its matcher before the tunnel by that one exclusion", () => {
       expect(
-        MATCHERS_NOW[app].map((entry) => entry.replace("api/monitoring$|", "")),
+        MATCHERS_NOW[app]
+          .filter((entry): entry is string => typeof entry === "string")
+          .map((entry) => entry.replace("api/monitoring$|", "")),
       ).toEqual(BEFORE_THE_TUNNEL[app]);
     });
   },
@@ -424,3 +460,142 @@ describe.each([
     });
   },
 );
+
+describe("Service-Worker header refusal across proxies, static assets, and redirects (AL-2671 N6 part 3d)", () => {
+  const proxies = {
+    admin: adminModule.proxy,
+    donor: donorModule.proxy,
+    missionary: missionaryModule.proxy,
+  } as const;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each(["admin", "donor", "missionary"] as const)(
+    "%s proxy refuses Service-Worker: script with 403, empty body, no-store, and nosniff before auth or routing",
+    async (app) => {
+      for (const routing of ["0", "1"] as const) {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
+        const request = new NextRequest("https://app.asymmetric.al/login", {
+          headers: { "Service-Worker": "script" },
+        });
+        const response = await proxies[app](request);
+        expect(response.status).toBe(403);
+        expect(await response.text()).toBe("");
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      }
+    },
+  );
+
+  it.each([
+    [
+      "admin",
+      "",
+      [
+        "/_next/static/chunks/a.js",
+        "/maplibre/worker.js",
+        "/icon.svg",
+        "/api/monitoring",
+      ],
+    ],
+    [
+      "admin",
+      "/admin",
+      [
+        "/admin/_next/static/chunks/a.js",
+        "/admin/maplibre/worker.js",
+        "/admin/icon.svg",
+        "/admin/api/monitoring",
+      ],
+    ],
+    [
+      "donor",
+      "",
+      [
+        "/_next/static/chunks/a.js",
+        "/maplibre/worker.js",
+        "/admin/_next/static/chunks/a.js",
+        "/missionary/_next/static/chunks/a.js",
+        "/icon.svg",
+        "/api/monitoring",
+      ],
+    ],
+    [
+      "missionary",
+      "",
+      ["/_next/static/chunks/a.js", "/icon.svg", "/api/monitoring"],
+    ],
+    [
+      "missionary",
+      "/missionary",
+      [
+        "/missionary/_next/static/chunks/a.js",
+        "/missionary/icon.svg",
+        "/missionary/api/monitoring",
+      ],
+    ],
+  ] as const)(
+    "%s matcher (basePath=%j) runs on static/excluded paths when Service-Worker header is present and skips them when absent",
+    (app, basePath, paths) => {
+      for (const pathname of paths) {
+        expect(
+          runsOn(MATCHERS_NOW[app], pathname, basePath),
+          `without header: ${pathname}`,
+        ).toBe(false);
+        expect(
+          runsOn(MATCHERS_NOW[app], pathname, basePath, {
+            "service-worker": "script",
+          }),
+          `with Service-Worker header: ${pathname}`,
+        ).toBe(true);
+      }
+    },
+  );
+
+  it("excludes Service-Worker header requests from configured Next.js redirects in all three apps", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("VERCEL_TARGET_ENV", "");
+    const { nextConfig: adminConfig } =
+      await import("../../../apps/admin/next.config");
+    const donorConfig = (await import("../../../apps/donor/next.config"))
+      .default;
+    const missionaryConfig = (
+      await import("../../../apps/missionary/next.config")
+    ).default;
+
+    for (const [app, config, fewest] of [
+      ["admin", adminConfig, 1],
+      ["donor", donorConfig, 0],
+      ["missionary", missionaryConfig, 1],
+    ] as const) {
+      const rules = (await config.redirects?.()) ?? [];
+      expect(rules.length, app).toBeGreaterThanOrEqual(fewest);
+      for (const rule of rules) {
+        expect(rule.missing, `${app} redirect ${rule.source}`).toEqual(
+          expect.arrayContaining([{ type: "header", key: "service-worker" }]),
+        );
+      }
+    }
+  });
+
+  it("donor refuses a Service-Worker request for /home before its proxy redirects /home to /", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+    const ordinary = await donorModule.proxy(
+      new NextRequest("https://app.asymmetric.al/home"),
+    );
+    expect(ordinary.status).toBe(308);
+    expect(new URL(ordinary.headers.get("location") ?? "").pathname).toBe("/");
+
+    const refused = await donorModule.proxy(
+      new NextRequest("https://app.asymmetric.al/home", {
+        headers: { "Service-Worker": "script" },
+      }),
+    );
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("location")).toBeNull();
+    expect(await refused.text()).toBe("");
+  });
+});
