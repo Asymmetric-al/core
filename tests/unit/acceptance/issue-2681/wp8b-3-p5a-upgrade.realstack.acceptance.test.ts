@@ -7,7 +7,7 @@ import {
   mailDeps,
   mailSide,
   provider,
-  serviceClient,
+  receiptClockClient,
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
@@ -26,7 +26,8 @@ it.runIf(ADMIN_URL)(
       await db.connect();
       const late = await mailSide(db, "LaterReceipt"),
         early = await mailSide(db, "EarlierReceipt"),
-        absent = await mailSide(db, "AbsentReceipt");
+        absent = await mailSide(db, "AbsentReceipt"),
+        refunded = await mailSide(db, "LaterRefund");
       const correct = async (
         gift: typeof late,
         values: Record<string, unknown>,
@@ -41,7 +42,12 @@ it.runIf(ADMIN_URL)(
       const recorder = provider([accepted(), accepted()]);
       const send = (gift: typeof late) =>
         sendStagedGiftReceipt({
-          supabaseAdmin: serviceClient(replay.url) as never,
+          supabaseAdmin: receiptClockClient(
+            replay.url,
+            async () =>
+              (await db.query("SELECT clock_timestamp()::text AS at")).rows[0]
+                .at,
+          ) as never,
           tenantId: gift.tenant,
           stagedGiftId: gift.gift,
           mail: mailDeps(replay.url, recorder.send),
@@ -49,6 +55,10 @@ it.runIf(ADMIN_URL)(
       await db.query(
         "UPDATE public.donations SET status='processing' WHERE id=$1",
         [late.donation],
+      );
+      await db.query(
+        "SELECT public.apply_contribution_adjustment_locked($1,$2,'payment_state_correction','{\"paymentStatus\":\"processing\"}'::jsonb,'Earlier status',NULL,'api','rev')",
+        [late.tenant, late.donation],
       );
       const first = await correct(
         late,
@@ -67,16 +77,35 @@ it.runIf(ADMIN_URL)(
         { amountCents: 1800 },
         "amount_correction",
       );
+      const fourth = await correct(
+        refunded,
+        { amountCents: 1800 },
+        "amount_correction",
+      );
+      await send(refunded);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.donations SET status='refunded',refund_amount=amount WHERE tenant_id=$1 AND id=$2 RETURNING id",
+            [refunded.tenant, refunded.donation],
+          )
+        ).rowCount,
+      ).toBe(1);
       replay.apply(migration);
       const decisions = await db.query(
         "SELECT id,receipt_decision FROM public.contribution_adjustments WHERE id=ANY($1::uuid[])",
-        [[first, second, third]],
+        [[first, second, third, fourth]],
       );
       expect(
         Object.fromEntries(
           decisions.rows.map((row) => [row.id, row.receipt_decision]),
         ),
-      ).toEqual({ [first]: "not_due", [second]: "follow_up", [third]: null });
+      ).toEqual({
+        [first]: "not_due",
+        [second]: "follow_up",
+        [third]: null,
+        [fourth]: null,
+      });
       const grants =
         await db.query(`SELECT role, bool_and(has_function_privilege(role,signature,'execute')) AS all_callable,
         bool_or(has_function_privilege(role,signature,'execute')) AS any_callable
@@ -89,7 +118,7 @@ it.runIf(ADMIN_URL)(
         { role: "authenticated", all_callable: false, any_callable: false },
         { role: "service_role", all_callable: true, any_callable: true },
       ]);
-      expect(recorder.calls).toHaveLength(2);
+      expect(recorder.calls).toHaveLength(3);
     } finally {
       try {
         await db.end();
