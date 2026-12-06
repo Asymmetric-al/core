@@ -195,7 +195,7 @@ describe.skipIf(!ADMIN_URL)(
         policyId: string,
         contents: {
           person?: Person;
-          tenant?: string;
+          tenant?: string | null;
           requests?: number;
           reason?: string;
         } = {},
@@ -213,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
             expiresAt,
             contents.reason ?? "Emergency allowance.",
             person,
-            contents.tenant ?? TA,
+            contents.tenant === undefined ? TA : contents.tenant,
           ],
         );
       }
@@ -235,6 +235,19 @@ describe.skipIf(!ADMIN_URL)(
           const id = randomUUID();
           const first = await grant(id, policyId);
           const again = await grant(id, policyId);
+
+          expect(first).toEqual({ rows: [{ granted: id }], error: null });
+          expect(again).toEqual({ rows: [{ granted: id }], error: null });
+          expect(await grants([id])).toBe(1);
+          expect(await audits()).toBe(1);
+        }));
+
+      it("applies one identity a platform operator sends twice, with no organization, once, and answers both with it", () =>
+        tx(async () => {
+          const policyId = await activePolicy();
+          const id = randomUUID();
+          const first = await grant(id, policyId, { tenant: null });
+          const again = await grant(id, policyId, { tenant: null });
 
           expect(first).toEqual({ rows: [{ granted: id }], error: null });
           expect(again).toEqual({ rows: [{ granted: id }], error: null });
