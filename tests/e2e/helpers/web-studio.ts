@@ -231,28 +231,25 @@ function watchLanding(page: Page) {
 
   return {
     landed: async () => {
-      let limit: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<never>((_, reject) => {
-        limit = setTimeout(() => {
-          reject(
-            new Error(
-              `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
-            ),
-          );
-        }, HYDRATION_LIMIT_MS);
-      });
+      let late = false;
+      const limit = setTimeout(() => {
+        late = true;
+        check();
+      }, HYDRATION_LIMIT_MS);
       try {
-        await Promise.race([reach(() => seen.load), late]);
-        if (seen.sessionRead || seen.failure) return;
+        await reach(() => seen.load || late);
         const failureCard = page
           .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
           .or(page.getByText(DATABASE_FAILURE_TEXT))
           .first();
-        if (await Promise.race([failureCard.isVisible(), late])) return;
-        await Promise.race([
-          reach(() => seen.sessionRead || seen.failure),
-          late,
-        ]);
+        const started = () => seen.sessionRead || seen.failure;
+        if (seen.load && !started() && (await failureCard.isVisible())) return;
+        await reach(() => started() || late);
+        if (!seen.load || !started()) {
+          throw new Error(
+            `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
+          );
+        }
       } finally {
         clearTimeout(limit);
       }
