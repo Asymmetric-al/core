@@ -30,6 +30,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
@@ -99,12 +100,13 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         .map((f) => `${H.MIG}/${f}`),
       "supabase/seed.sql",
     ];
+    const { connection, env } = psqlConnection(url.toString());
     for (const file of files) {
       // Same foundation transaction boundary as CI's supabase-migrations.mjs.
       const r = spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
-          url.toString(),
+          connection,
           "-X",
           "-q",
           "-v",
@@ -115,7 +117,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           "-f",
           file,
         ],
-        { encoding: "utf8", timeout: 30_000 },
+        { encoding: "utf8", env, timeout: 30_000 },
       );
       expect(r.status, `${file}: ${r.error?.message ?? r.stderr}`).toBe(0);
     }

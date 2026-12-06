@@ -35,6 +35,15 @@ function outcomeFixtures(db: pg.Client, url: string) {
     sides.push(s);
     return s;
   };
+  const inboundAddress = async (owner: MailSide) => {
+    const domain = `${owner.tenant}.example.test`;
+    const email = `help@${domain}`;
+    await db.query(
+      "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,$3)",
+      [owner.tenant, email, domain],
+    );
+    return email;
+  };
   const send = (s: MailSide, p: ReturnType<typeof provider>) =>
     sendStagedGiftReceipt({
       supabaseAdmin: (url === ADMIN_URL
@@ -78,14 +87,12 @@ function outcomeFixtures(db: pg.Client, url: string) {
     return { s, p, id: log!.id, message: String(log!.resend_message_id) };
   };
 
-  return { sides, side, send, apply, event, receipt };
+  return { sides, side, inboundAddress, send, apply, event, receipt };
 }
 describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
-  const { sides, side, send, apply, event, receipt } = outcomeFixtures(
-    db,
-    ADMIN_URL,
-  );
+  const { sides, side, inboundAddress, send, apply, event, receipt } =
+    outcomeFixtures(db, ADMIN_URL);
 
   beforeAll(async () => {
     await db.connect();
@@ -93,6 +100,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
   }, MAIL_PART_WAIT_MS);
   afterAll(async () => {
     try {
+      await db.query(
+        "DELETE FROM public.tenant_email_settings WHERE tenant_id=ANY($1::uuid[])",
+        [sides.map((s) => s.tenant)],
+      );
       await removeMailSides(db, sides);
     } finally {
       try {
@@ -440,6 +451,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const message = randomUUID(),
       first = randomUUID(),
       conflict = randomUUID();
+    const recipient = await inboundAddress(owner);
     const store = async (tenant: string, id: string) =>
       (
         await db.query(
@@ -447,6 +459,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           [
             JSON.stringify({
               tenant_id: tenant,
+              to_recipients: [recipient],
               resend_email_id: message,
               event_id: id,
             }),
@@ -571,11 +584,13 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       message = randomUUID(),
       legacy = randomUUID(),
       current = randomUUID();
+    const recipient = await inboundAddress(owner);
     const store = async (tenant: string, id: string, older?: string) =>
       (
         await db.query("SELECT public.mail_inbound_store($1::jsonb) AS r", [
           JSON.stringify({
             tenant_id: tenant,
+            to_recipients: [recipient],
             resend_email_id: message,
             event_id: id,
             legacy_event_id: older,

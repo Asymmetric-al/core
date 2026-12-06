@@ -17,14 +17,12 @@
 | `public.mail_delivery_repair(uuid, text, text, uuid)`                                       | INVOKER  | `postgres` (owner), `service_role`     |
 | `public.claim_correction_receipt_snapshot(uuid, uuid, uuid, text, jsonb, boolean, integer)` | DEFINER  | `postgres` (owner), `service_role`     |
 
-`20261221010000_auto_post_failure_recovery.sql` rechecks eligibility under the posting locks and caps each subsequent wait at the time left in the handler's budget. The helper reads the clock and sets the transaction-local lock timeout.
+`20261221010000_auto_post_failure_recovery.sql` rechecks eligibility under the posting locks and caps each subsequent wait at the time left in the handler's budget. `private.limit_auto_post_lock_wait` reads the clock and sets the transaction-local lock timeout. Both the posting and recovery paths call `private.auto_post_refund_or_deferred` to check the donation's refund attempts and deferred payment events under the current tenant's permissions.
 
 `20261221010100_receipt_claim_refund.sql` checks the first receipt claim and take-up under a gift lock that conflicts with a refund update. Its settle identifies the latest claim by timestamp and keeps a late provider success.
 
 `20261221010200_mail_event_outcomes.sql` preserves these functions' grants.
-The event function locks the signed event ID before looking up a delivery,
-matches an older ID by event type, and applies provider failures to the
-current receipt. An owner replay preserves another event's organization
+Both `public.mail_delivery_apply_event` and `public.mail_inbound_store` acquire the same transaction-level advisory lock for the signed event ID before looking up a delivery or an inbound message. The outbound function matches an older ID by event type and applies provider failures to the current receipt. The replacement `public.mail_delivery_open` and `public.mail_delivery_repair` preserve that failure when reopening or repairing a receipt sends no mail. An owner replay preserves another event's organization
 conflict. The scrub reports its batches. The separate Release query counts
 other historical metadata after commit.
 

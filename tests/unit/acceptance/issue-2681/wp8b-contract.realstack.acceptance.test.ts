@@ -5,10 +5,6 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  checkMigrationOrder,
-  listSourceMigrations,
-} from "../../../../scripts/release/migration-heads.mjs";
 import { inTx, role } from "./wp8a-p2r1a-harness";
 import { person } from "./wp8a-rest1-harness";
 import {
@@ -16,13 +12,17 @@ import {
   IN_MIGRATE_JOB,
   begin,
   begun,
-  blockedBy,
   guestContact,
   launch,
   pidOf,
   rest2aWorld,
   twoSessions,
 } from "./wp8a-rest2a-harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import {
+  checkMigrationOrder,
+  listSourceMigrations,
+} from "../../../../scripts/release/migration-heads.mjs";
 
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
 const source = () => readFileSync(FILE, "utf8");
@@ -984,10 +984,11 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query(
           "LOCK TABLE public.donation_saga_outbox IN ACCESS SHARE MODE",
         );
+        const { connection, env } = psqlConnection(ADMIN_URL);
         const run = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
-          [ADMIN_URL, "-X", "-f", DOWN_FILE],
-          { encoding: "utf8", timeout: 120_000 },
+          [connection, "-X", "-f", DOWN_FILE],
+          { encoding: "utf8", env, timeout: 120_000 },
         );
         expect(run.error).toBeUndefined();
         expect(run.status).not.toBe(0);
