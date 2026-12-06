@@ -851,6 +851,47 @@ describe("a kill switch whose answer cannot be read is never offered again until
     expect(screen.queryByText(NOT_CONFIRMED_STATE)).toBeNull();
   });
 
+  it.each([
+    ["another switch", { switchKey: "github_actions", enabled: true }],
+    ["the other direction", { switchKey: "force_approval", enabled: false }],
+  ])(
+    "reads an answer whose receipt names %s as an answer it cannot read, and reads again at once",
+    async (_case, named) => {
+      const reread = held();
+      const answer = governanceView(true, 2);
+      const calls = serving(path, {
+        GET: [{ body: governanceView(false, 1) }, reread.reply],
+        PATCH: [
+          {
+            body: {
+              ...answer,
+              mutation: {
+                auditId: "audit-1",
+                changed: true,
+                killSwitchState: answer.system.killSwitchState,
+                stateVersion: 2,
+                updatedAt: AT,
+                ...named,
+              },
+            },
+          },
+        ],
+      });
+      show(EveGovernancePage);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Engage: Force approval" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Confirm engage" }),
+      );
+
+      await waitFor(() =>
+        expect(calls.filter((method) => method === "GET")).toHaveLength(2),
+      );
+      expect(await screen.findByText(NOT_CONFIRMED_STATE)).toBeTruthy();
+    },
+  );
+
   it("never shows the switch's old state while its answer is unknown, and a screen mounted again keeps it unconfirmed and reads again at once", async () => {
     const reread = held();
     const calls = serving(path, {

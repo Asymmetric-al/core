@@ -1206,6 +1206,81 @@ describe("a members write whose outcome is unknown is never offered again until 
     },
   );
 
+  async function revokeMember() {
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Revoke Sam Staff" }),
+    );
+    fireEvent.change(view.getByLabelText("Reason"), {
+      target: { value: "Left the organization" },
+    });
+    fireEvent.click(view.getByRole("button", { name: "Revoke membership" }));
+    return view;
+  }
+
+  const OTHER_MEMBERSHIP = "00000000-0000-4000-8000-00000000a0b9";
+
+  it.each([
+    {
+      write: "role change",
+      url: "/api/admin/members/role",
+      list: "users" as const,
+      start: changeRole,
+      result: {
+        changed: true,
+        tenant_id: "t-1",
+        user_id: "u-other",
+        membership_id: "00000000-0000-4000-8000-00000000a0ba",
+        previous_membership_id: OTHER_MEMBERSHIP,
+        role: "staff",
+        staff_role: "finance",
+        is_tenant_admin: false,
+        updated_at: "2026-11-23T10:00:00.000Z",
+      },
+    },
+    {
+      write: "membership revoke",
+      url: "/api/admin/members/revoke",
+      list: "users" as const,
+      start: revokeMember,
+      result: {
+        changed: true,
+        tenant_id: "t-1",
+        user_id: "u-other",
+        membership_id: OTHER_MEMBERSHIP,
+        revoked_at: "2026-11-23T10:00:00.000Z",
+      },
+    },
+    {
+      write: "invitation revoke",
+      url: "/api/admin/members/invitations/inv-pending-1/revoke",
+      list: "invitations" as const,
+      start: revokeInvitation,
+      result: {
+        invitation_id: "inv-other-1",
+        tenant_id: "t-1",
+        status: "revoked",
+        revoked_at: "2026-11-23T10:00:00.000Z",
+      },
+    },
+  ])(
+    "reads an answer to the $write that names another row as an answer it cannot read, and reads the list again",
+    async ({ url, list, start, result }) => {
+      const reads = serving({
+        url,
+        answer: async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ result }),
+        }),
+      });
+      const view = await start();
+
+      expect(await view.findByText(UNKNOWN_CHANGE)).toBeTruthy();
+      await waitFor(() => expect(reads[list]).toBe(2));
+    },
+  );
+
   it("says a role change that threw after it was sent may have been made, never the exception's words or a plain retry", async () => {
     const reads = serving({ url: "/api/admin/members/role", answer: thrown });
     const view = await changeRole();
