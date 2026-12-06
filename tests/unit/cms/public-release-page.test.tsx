@@ -337,6 +337,24 @@ describe("the public page reads its release by host, path and release ID", () =>
       "proxy-skipped /og-image.png path",
       { host: HOST, "x-asym-pathname": "/og-image.png" },
     ],
+    [
+      "spoofed x-asym-pathname without server-verified proxy proof",
+      {
+        host: HOST,
+        "x-asym-pathname": "/",
+        "x-asym-release-id": R1,
+      },
+    ],
+    [
+      "spoofed x-asym-pathname with forged proxy proof",
+      {
+        host: HOST,
+        "x-asym-pathname": "/",
+        "x-asym-release-id": R1,
+        "x-asym-site-chrome":
+          "v1.9999999999.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      },
+    ],
   ])(
     "gates Site chrome so %s does not call readPublicSite or render Site chrome",
     async (_label, values) => {
@@ -350,6 +368,12 @@ describe("the public page reads its release by host, path and release ID", () =>
       expect(footerHtml).toBe("");
     },
   );
+
+  it("includes x-asym-pathname in PAGE_SCOPE_HEADERS so common header stripping removes spoofed pathnames", async () => {
+    const { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } =
+      await import("../../../packages/auth/request-headers");
+    expect(PAGE_SCOPE_HEADERS).toContain(PATHNAME_HEADER);
+  });
 
   it.each<[string, unknown]>([
     ["a Site whose name cannot be shown", { name: null, menu: [] }],

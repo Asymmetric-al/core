@@ -257,9 +257,16 @@ test("a path the proxy skips, sent with a forged live release ID after that rele
   expect(warm.body).toContain(WORDS.aboutSummary);
   const before = await databaseReads(db);
   const beforeSite = await siteReads();
-  for (const path of ["/maplibre/about-us", "/og-image.png"]) {
+  for (const path of [
+    "/maplibre/about-us",
+    "/maplibre/missing-asset.png",
+    "/og-image.png",
+  ]) {
     const forged = await rawGet(world.host, path, {
       "x-asym-release-id": world.releases.about,
+      "x-asym-pathname": "/",
+      "x-asym-site-chrome":
+        "v1.9999999999.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
     });
     expect(forged.body, path).not.toContain(WORDS.aboutSummary);
     expect(forged.body, path).not.toContain(SITE_NAME);
@@ -673,6 +680,99 @@ test("clicking a link in an already-open browser drops a restricted worker's men
     await db.query("DELETE FROM public.site_release_heads WHERE id = $1", [
       tempHeadId,
     ]);
+    await setMenu("live");
+    await db.query("DELETE FROM public.missionaries WHERE id = $1", [workerId]);
+    await db.query("DELETE FROM public.parties WHERE id = $1", [partyId]);
+  }
+});
+
+test("clicking a link to a cold body miss (notFound) after worker restriction clears the retained Site chrome in the already-open browser", async ({
+  page,
+}) => {
+  const workerMenuLabel = "Meet Restricted Cold Worker";
+  const coldPath = "/cold-miss-after-restrict";
+  const coldMenuLabel = "Cold destination";
+  const partyId = randomUUID();
+  const workerId = randomUUID();
+  const entity = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+      [world.tenant],
+    )
+  ).rows[0]!.id;
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+     VALUES ($1, $2, 'Cold Menu Worker', 'Cold Menu Worker', 'standard', 'manual', false)`,
+    [partyId, world.tenant],
+  );
+  await db.query(
+    `INSERT INTO public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+     VALUES ($1, $2, $3, null, $4)`,
+    [workerId, world.tenant, partyId, entity],
+  );
+  const coldRelease = await publishPlainPage(
+    db,
+    world,
+    coldPath,
+    "Cold page title",
+  );
+  await setMenu("withdrawn");
+  const tempMenu = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      workers: [workerId],
+      body: {
+        label: "Main",
+        items: [
+          { label: coldMenuLabel, href: coldPath },
+          { label: workerMenuLabel, href: "/worker-01" },
+        ],
+      },
+    },
+  );
+  const tempHeadId = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    )
+  ).rows[0]!.id;
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(at("/"));
+    await expectHome(page);
+    const banner = page.getByRole("banner");
+    const footer = page.getByRole("contentinfo");
+    await expect(banner).toContainText(SITE_NAME);
+    await expect(banner).toContainText(workerMenuLabel);
+    await expect(footer).toContainText(SITE_NAME);
+
+    await db.query(
+      "UPDATE public.parties SET security_level = 'restricted' WHERE tenant_id = $1 AND id = $2",
+      [world.tenant, partyId],
+    );
+    await withNoReleaseRow(db, async () => {
+      await banner.getByRole("link", { name: coldMenuLabel }).click();
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Page not found" }),
+      ).toBeVisible();
+      await expect(banner).not.toContainText(workerMenuLabel);
+      await expect(banner).not.toContainText(coldMenuLabel);
+      await expect(banner).not.toContainText(SITE_NAME);
+      await expect(footer).not.toContainText(SITE_NAME);
+    });
+  } finally {
+    await db.query("DELETE FROM public.site_release_heads WHERE id = $1", [
+      tempHeadId,
+    ]);
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [coldRelease],
+    );
     await setMenu("live");
     await db.query("DELETE FROM public.missionaries WHERE id = $1", [workerId]);
     await db.query("DELETE FROM public.parties WHERE id = $1", [partyId]);

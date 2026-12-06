@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import GlobalNotFound from "../../../../apps/donor/app/global-not-found";
 import PublicPageNotFound from "../../../../apps/donor/app/(public)/(solid)/not-found";
@@ -12,8 +12,16 @@ import {
   Footer,
   FooterBrand,
 } from "../../../../packages/ui/components/public/footer";
+import {
+  SiteChromeProvider,
+  SiteFooterBrandSlot,
+  SiteNavbar,
+} from "../../../../packages/ui/components/public/navbar";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function hrefsOf(html: string) {
   const document = new DOMParser().parseFromString(html, "text/html");
@@ -61,6 +69,40 @@ describe("the donor not-found pages", () => {
 
   it("the public not-found page carries no static link: its portal link streams in from the website's one helper", () => {
     expect(hrefsOf(renderToStaticMarkup(<PublicPageNotFound />))).toEqual([]);
+  });
+
+  it("the public not-found page clears retained Site header, menu and footer chrome inside the mounted public layout", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const retained = {
+      name: "Harbor Light Mission",
+      menu: [{ label: "Worker Restricted", href: "/worker-restricted" }],
+    };
+    render(
+      <SiteChromeProvider>
+        <SiteNavbar site={retained} />
+        <main>
+          <PublicPageNotFound />
+        </main>
+        <footer>
+          <SiteFooterBrandSlot initialName={retained.name} />
+        </footer>
+      </SiteChromeProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("banner").textContent).not.toContain(
+        "Worker Restricted",
+      );
+      expect(screen.getByRole("banner").textContent).not.toContain(
+        "Harbor Light Mission",
+      );
+      expect(screen.getByRole("contentinfo").textContent).not.toContain(
+        "Harbor Light Mission",
+      );
+    });
   });
 
   it("the Site's own not-found page has one heading and leads to the Site's home and nowhere else", () => {
