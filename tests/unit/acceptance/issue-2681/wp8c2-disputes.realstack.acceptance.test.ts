@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, it, beforeAll, afterAll, expect } from "vitest";
@@ -107,9 +108,11 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     status: string,
     amount: number,
     type = "charge.dispute.updated",
+    created?: number,
   ) {
     const e = await storeEvent(db, side, {
       type,
+      created,
       payload: (base) => ({
         ...base,
         data: {
@@ -499,5 +502,134 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows,
       ).toEqual([]);
       expect(JSON.stringify(donor.rows)).not.toContain(id);
+    }));
+  it("does not post on an inquiry close or release a chargeback on an older closure", () =>
+    inTx(db, async () => {
+      const f = await gift(false),
+        id = disputeId();
+      const change = async (status: string, created: number) =>
+        drain(
+          db,
+          (
+            await defer(
+              f.A,
+              f.pi,
+              id,
+              status,
+              3500,
+              "charge.dispute.updated",
+              created,
+            )
+          ).id,
+        );
+      await change("warning_needs_response", 100);
+      await change("warning_closed", 110);
+      expect.soft((await giftOf(db, f.donation))!.status).not.toBe("posted");
+      await change("needs_response", 120);
+      await change("under_review", 160);
+      await change("prevented", 140);
+      expect((await db.query(read, [f.donation])).rows[0]).toMatchObject({
+        status: "open",
+        reserved_cents: 3500,
+      });
+    }));
+  it("shows the current outcome on the finance task and keeps case identities out of donor and worker access", () =>
+    inTx(db, async () => {
+      const f = await gift(),
+        id = disputeId();
+      const e = await defer(f.A, f.pi, id, "lost", 3500);
+      await drain(db, e.id);
+      const task = (
+        await db.query(
+          "select title,description from public.mission_control_tasks where id=$1",
+          [e.task],
+        )
+      ).rows[0];
+      expect(task.description).toContain("3,500");
+      expect(task.description.toLowerCase()).toContain("lost");
+      expect(task.description).not.toContain(id);
+      const limited = await staff(db, f.A, "development");
+      const hidden = await asCaller(db, limited, read, [f.donation]);
+      expect(hidden.ok).toBe(true);
+      expect(hidden.rows).toEqual([]);
+      for (const mode of ["anon", "authenticated"]) {
+        expect(
+          (
+            await db.query(
+              "select has_function_privilege($1,'public.reduce_deferred_dispute(uuid,integer)','execute') allowed",
+              [mode],
+            )
+          ).rows[0].allowed,
+        ).toBe(false);
+      }
+    }));
+  it("a late event cannot spend an expired dispute attempt, including after success", () =>
+    inTx(db, async () => {
+      const f = await gift(),
+        e = await defer(f.A, f.pi, disputeId(), "needs_response", 3500);
+      const claim = () =>
+        command(db, "select public.claim_deferred_dispute($1) r", [e.id]);
+      const first = await claim();
+      expect(await claim()).toMatchObject({ claimed: false, terminal: false });
+      await db.query(
+        "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
+        [e.id],
+      );
+      const second = await claim();
+      const reduce = (attempt: unknown) =>
+        command(db, "select public.reduce_deferred_dispute($1,$2) r", [
+          e.id,
+          attempt,
+        ]);
+      await expect(reduce(first.attempt)).rejects.toThrow("55000");
+      await reduce(second.attempt);
+      await expect(reduce(first.attempt)).rejects.toThrow("55000");
+      expect(await reduce(second.attempt)).toMatchObject({
+        outcome: "applied",
+      });
+    }));
+  it("retains an open reservation and signed evidence while Down pauses the drain", () =>
+    inTx(db, async () => {
+      const f = await gift(false, false),
+        id = disputeId();
+      await drain(db, (await defer(f.A, f.pi, id, "needs_response", 8000)).id);
+      const next = await defer(f.A, f.pi, id, "won", 8000);
+      const rollback = readFileSync(
+        "supabase/migrations/rollback_20270102010000_wp8c2_disputes.sql",
+        "utf8",
+      );
+      await db.query(
+        rollback.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""),
+      );
+      expect(
+        (
+          await db.query(
+            "select id from public.money_due_work(100) where kind='dispute_event' and id=$1",
+            [next.id],
+          )
+        ).rows,
+      ).toEqual([]);
+      await expect(
+        command(db, "select public.claim_deferred_dispute($1) r", [next.id]),
+      ).rejects.toThrow("42501");
+      expect((await db.query(read, [f.donation])).rows[0]).toMatchObject({
+        status: "open",
+        reserved_cents: 8000,
+      });
+      expect(
+        (
+          await db.query(
+            "select processing_status from public.stripe_connect_events where id=$1",
+            [next.id],
+          )
+        ).rows[0].processing_status,
+      ).toBe("deferred");
+      await expect(
+        command(
+          db,
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,2500,$3) a",
+          [f.A.tenant, f.donation, randomUUID()],
+        ),
+      ).rejects.toThrow("23514");
     }));
 });
