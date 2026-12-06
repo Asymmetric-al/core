@@ -451,6 +451,39 @@ describe.skipIf(!ADMIN_URL)(
       expect(calls[0]!.options.text).toContain("$22.00");
     });
 
+    it.each(["mail_delivery_open", "mail_delivery_claim"])(
+      "requires the current gift donor at %s",
+      async (boundary) => {
+        const s = await side("DonorRelink");
+        const recorder = provider();
+        const client = serviceClient(ADMIN_URL);
+        const run = staffSend(s, mailDeps(ADMIN_URL, recorder.send), {
+          ...client,
+          rpc: async (name, args) => {
+            if (name === boundary)
+              expect(
+                (
+                  await db.query(
+                    "UPDATE public.staged_gifts SET donor_id=NULL WHERE tenant_id=$1 AND id=$2 RETURNING id",
+                    [s.tenant, s.gift],
+                  )
+                ).rowCount,
+              ).toBe(1);
+            return client.rpc(name, args);
+          },
+        });
+        if (boundary === "mail_delivery_open") {
+          await expect(run).rejects.toMatchObject({ code: "42501" });
+          expect(await firstReceipts(s)).toEqual([]);
+        } else {
+          expect((await run).status).toBe("not_sent");
+          expect(await firstReceipts(s)).toMatchObject([
+            { status: "not_sent", error_code: "receipt_recipient_changed" },
+          ]);
+        }
+        expect(recorder.calls).toHaveLength(0);
+      },
+    );
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
