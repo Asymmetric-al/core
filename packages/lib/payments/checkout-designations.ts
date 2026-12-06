@@ -252,7 +252,6 @@ function extractInternalPagePaths(segments: readonly string[]): string[] {
 
 function readInternalPagePath(active: readonly string[]): string | null {
   if (active.length === 0) return "/";
-  if (active.length === 1 && active[0] === "index") return null;
   if (active.length === 1 && active[0] === "home") return "/";
   if (active.length > 10) return null;
   const first = active[0] ?? "";

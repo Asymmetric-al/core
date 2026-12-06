@@ -531,6 +531,10 @@ BEGIN
          OR pg_catalog.cardinality(v_page_segs) = 0
          OR (pg_catalog.cardinality(v_page_segs) = 1 AND v_page_segs[1] = 'home') THEN
         v_page_path := '/' COLLATE "C";
+      -- Keep the previous candidate for other spellings and locale readings.
+      -- The reserved Page cannot supply a live target at that path.
+      ELSIF v_page_segs = ARRAY['index'] THEN
+        v_page_path := '/index' COLLATE "C";
       ELSIF v_page_segs[1] NOT IN ('workers', 'missionaries', 'funds', 'projects', 'care')
             AND NOT EXISTS (
               SELECT 1
