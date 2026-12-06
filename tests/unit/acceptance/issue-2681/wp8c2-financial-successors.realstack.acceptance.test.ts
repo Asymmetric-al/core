@@ -351,6 +351,33 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         await attempt(db, factsCopy, [original.id, "worker_restricted", 1000]),
       ).toMatchObject({ ok: false, code: "23514" });
     }));
+  it("withholds a pre-P1 worker fund snapshot without a missionary_id", () =>
+    inTx(db, async () => {
+      const legacy = factsCopy.replace(
+        "jsonb_set(lines_snapshot,'{0,label}',",
+        "jsonb_set(jsonb_set(lines_snapshot,'{0,fund_id}',to_jsonb($4::uuid)),'{0,label}',",
+      );
+      expect(
+        (await attempt(db, legacy, [original.id, "correction", 1000, newFund]))
+          .ok,
+      ).toBe(true);
+      expect(
+        (
+          await db.query(
+            "update public.parties p set security_level='restricted',public_alias='Restricted alias' from public.missionaries m where m.tenant_id=$1 and m.id=$2 and p.tenant_id=m.tenant_id and p.id=m.party_id",
+            [fx.A.tenant, workerId],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await db.query(
+            "select private.posted_receipt_claim_current(tenant_id,id) admitted from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1",
+            [original.id],
+          )
+        ).rows[0].admitted,
+      ).toBe(false);
+    }));
   it("keeps anonymity-only changes out of receipt history", () =>
     inTx(db, async () => {
       const result = await write("anonymity_correction", { anonymous: true });
@@ -594,7 +621,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(change.rowCount).toBe(1);
       expect(await current()).toBe(false);
       const delivery = await db.query(
-        "select to_regprocedure('public.mail_receipt_donation_refunded(uuid)') is not null as installed",
+        "select exists(select from pg_proc p where p.oid=to_regprocedure('public.mail_delivery_claim(uuid,uuid,text)') and p.prosrc like '%check_correction_receipt_claim_current%') as installed",
       );
       if (delivery.rows[0].installed) {
         const log = await db.query(
