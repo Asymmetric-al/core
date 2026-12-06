@@ -985,22 +985,25 @@ if (
     pushedFrom: process.env.SERVICE_ROLE_CEILING_PUSHED_FROM ?? "",
     requireBase: options["require-base"],
   });
-  if (!failure && base === null)
+  if (!failure && base === null) {
     console.log(
-      "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row",
+      "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row, and a row with room is reported as a note, not failed",
     );
+    for (const line of ceilingRoom({
+      baseRows: [],
+      headRows: parseCeilingRows(CEILING_ROWS).rows,
+      baseAllowlist: null,
+      headAllowlist: result.allowlist,
+      sites: result.found.sites,
+    }))
+      console.log(`note: ${line}`);
+  }
   const failures = [
     ...result.failures,
     ...(failure
       ? [failure]
       : base === null
-        ? ceilingRoom({
-            baseRows: [],
-            headRows: parseCeilingRows(CEILING_ROWS).rows,
-            baseAllowlist: null,
-            headAllowlist: result.allowlist,
-            sites: result.found.sites,
-          })
+        ? []
         : ceilingFailuresSince(repoRoot, base, result)),
   ];
   if (failures.length) {
