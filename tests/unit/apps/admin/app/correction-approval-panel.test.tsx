@@ -132,7 +132,7 @@ describe("CorrectionApprovalPanel", () => {
       .fn()
       .mockResolvedValueOnce(
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
           funds: [],
@@ -140,7 +140,7 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "posted",
+              id: "10000000-0000-4000-8000-000000000002",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Check donation",
@@ -184,7 +184,7 @@ describe("CorrectionApprovalPanel", () => {
       "fetch",
       vi.fn(async () =>
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
           funds: [],
@@ -192,7 +192,7 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "posted",
+              id: "10000000-0000-4000-8000-000000000002",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Posted request",
@@ -223,7 +223,7 @@ describe("CorrectionApprovalPanel", () => {
       .fn()
       .mockResolvedValueOnce(
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
           funds: [],
@@ -262,6 +262,58 @@ describe("CorrectionApprovalPanel", () => {
     expect((amount as HTMLInputElement).value).toBe("150");
   });
 
+  it("retains the draft and key when a successful execution response is indeterminate", async () => {
+    const giftId = "10000000-0000-4000-8000-000000000001";
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          giftId,
+          currency: "usd",
+          imported: false,
+          funds: [],
+          lines: [],
+          revision: 0,
+          directActions: ["amount_correction"],
+          canRequest: true,
+          canRefund: false,
+          requests: [],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ accepted: true }))
+      .mockResolvedValueOnce(Response.json({ id: giftId, status: "applied" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const v = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId={giftId}
+          correctionRequests={[]}
+          receiptDelivery={null}
+        />
+      </QueryProvider>,
+    );
+    const input = await v.findByLabelText("Amount in cents");
+    fireEvent.change(input, { target: { value: "800" } });
+    fireEvent.change(v.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(v.getByRole("checkbox", { name: "Confirm this request" }));
+    fireEvent.click(v.getByRole("button", { name: "Apply correction" }));
+    expect((await v.findByRole("alert")).textContent).toMatch(
+      /could not confirm/i,
+    );
+    expect((input as HTMLInputElement).value).toBe("800");
+    fireEvent.click(v.getByRole("button", { name: "Apply correction" }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3),
+    );
+    const posted = fetchMock.mock.calls
+      .filter((c) => c[1]?.method === "POST")
+      .map((c) => JSON.parse(c[1].body));
+    expect(posted).toHaveLength(2);
+    expect(posted[1]).toEqual(posted[0]);
+    expect(posted[0]).toMatchObject({ execute: true, revision: 0 });
+  });
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [
