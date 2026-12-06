@@ -9,6 +9,8 @@ import {
   LOWER_UUID,
   MIN_SEND_MS,
   PAYMENT_INTENT_ID,
+  REFUND_ID,
+  type RefundRequest,
   REPORT_RESERVE_MS,
   claimedSchema,
   retryDelaySeconds,
@@ -69,6 +71,9 @@ export type CancelPaymentInput = {
 
 export type PaymentProviderAdapter = {
   createPayment(input: CreatePaymentInput): Promise<PaymentProviderAnswer>;
+  refundPayment?(
+    input: Omit<CreatePaymentInput, "params"> & { params: RefundRequest },
+  ): Promise<PaymentProviderAnswer>;
   cancelPayment(input: CancelPaymentInput): Promise<PaymentProviderAnswer>;
 };
 
@@ -106,7 +111,10 @@ export type RunProviderOperationInput = {
 const answerSchema = z.union([
   z.strictObject({
     result: z.literal("succeeded"),
-    providerObjectId: z.string().regex(PAYMENT_INTENT_ID),
+    providerObjectId: z.union([
+      z.string().regex(PAYMENT_INTENT_ID),
+      z.string().regex(REFUND_ID),
+    ]),
   }),
   z.strictObject({
     result: z.enum(["refused", "not_performed", "unknown"]),
@@ -167,13 +175,26 @@ function sendable(claimed: ClaimedOperation, operationId: string): boolean {
   )
     return false;
   const request = claimed.request;
-  if (claimed.request_kind === "create_payment" && "metadata" in request)
+  if (
+    claimed.request_kind === "refund" &&
+    "metadata" in request &&
+    "payment_intent" in request
+  )
+    return (
+      request.metadata.asym_operation === operationId &&
+      claimed.idempotency_key ===
+        `gift:${request.metadata.asym_intake}:refund:${operationId}`
+    );
+  if (claimed.request_kind === "create_payment" && "currency" in request)
     return (
       request.metadata.asym_operation === operationId &&
       claimed.idempotency_key ===
         `gift:${request.metadata.asym_intake}:create_payment`
     );
-  if (claimed.request_kind === "cancel_payment" && "payment_intent" in request)
+  if (
+    claimed.request_kind === "cancel_payment" &&
+    "cancellation_reason" in request
+  )
     return CANCEL_KEY.test(claimed.idempotency_key);
   return false;
 }
@@ -273,14 +294,28 @@ export async function runProviderOperation({
       timeoutMs: Math.floor(Math.min(CALL_TIMEOUT_MS, remaining)),
       remainingMs,
     };
-    const given =
-      "payment_intent" in request
-        ? await adapter.cancelPayment({ ...common, params: request })
-        : await adapter.createPayment({ ...common, params: request });
+    let given: PaymentProviderAnswer;
+    if ("cancellation_reason" in request) {
+      given = await adapter.cancelPayment({ ...common, params: request });
+    } else if ("payment_intent" in request) {
+      if (!adapter.refundPayment)
+        return finish(false, {
+          result: "not_performed",
+          errorCode: "refund_worker_unavailable",
+        });
+      given = await adapter.refundPayment({ ...common, params: request });
+    } else {
+      given = await adapter.createPayment({ ...common, params: request });
+    }
     const parsed = answerSchema.safeParse(given);
-    answer = parsed.success
-      ? parsed.data
-      : { result: "unknown", errorCode: "adapter_fault" };
+    const reference =
+      checked.data.request_kind === "refund" ? REFUND_ID : PAYMENT_INTENT_ID;
+    answer =
+      parsed.success &&
+      (parsed.data.result !== "succeeded" ||
+        reference.test(parsed.data.providerObjectId))
+        ? parsed.data
+        : { result: "unknown", errorCode: "adapter_fault" };
   } catch {
     answer = { result: "unknown", errorCode: "adapter_fault" };
   }
