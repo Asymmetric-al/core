@@ -68,10 +68,10 @@ async function siteNotFound(
   headers.delete(ROLE_CLASS_HEADER);
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
-  headers.set(
-    SITE_CHROME_STAMP_HEADER,
-    await signSiteChromeProof(host, SITE_NOT_FOUND_ROUTE),
-  );
+  const siteChromeStamp = await signSiteChromeProof(host, SITE_NOT_FOUND_ROUTE);
+  if (siteChromeStamp) {
+    headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
+  }
   return NextResponse.rewrite(new URL(SITE_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store", "X-Robots-Tag": "noindex" },
     request: { headers },
@@ -95,7 +95,7 @@ export async function admitOnOrganizationName(
   const response = await anonymousPassThrough(request, pathname, "donor", {
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
-    siteChromeStamp,
+    ...(siteChromeStamp ? { siteChromeStamp } : {}),
   });
   if (admission.listed === false) {
     response.headers.set("X-Robots-Tag", "noindex");

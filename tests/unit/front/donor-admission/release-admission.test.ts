@@ -145,6 +145,7 @@ beforeEach(() => {
   state.calls = [];
   state.admit = knownAdmission;
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
 });
 
 afterEach(() => {

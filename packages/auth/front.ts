@@ -23,6 +23,7 @@ import {
   PAGE_SCOPE_HEADERS,
   PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
+  SITE_CHROME_STAMP_HEADER,
   TENANT_REWRITE_HEADER,
 } from "./request-headers";
 import { isStaffExpiryRedirect } from "./staff-session";
@@ -439,6 +440,7 @@ export async function admitExemptRequest(
     if (roleClass) headers.set(ROLE_CLASS_HEADER, roleClass);
     else headers.delete(ROLE_CLASS_HEADER);
     headers.delete(ADDRESS_PREFIX_HEADER);
+    headers.delete(SITE_CHROME_STAMP_HEADER);
     headers.delete(TENANT_REWRITE_HEADER);
   } else {
     headers.delete(ROLE_CLASS_HEADER);

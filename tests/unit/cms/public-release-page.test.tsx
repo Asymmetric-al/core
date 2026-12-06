@@ -178,7 +178,9 @@ async function liveHeaders(extra: Record<string, string> = {}) {
   const host = extra.host ?? HOST;
   const pathname = extra["x-asym-pathname"] ?? "/about-us";
   const stamp =
-    extra["x-asym-site-chrome"] ?? (await signSiteChromeProof(host, pathname));
+    extra["x-asym-site-chrome"] ??
+    (await signSiteChromeProof(host, pathname)) ??
+    "";
   return new Headers({
     host,
     "x-asym-release-id": R1,
@@ -190,6 +192,7 @@ async function liveHeaders(extra: Record<string, string> = {}) {
 
 beforeEach(async () => {
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
   state.headers = await liveHeaders();
   state.headerReads = 0;
   state.page = ABOUT;
@@ -388,8 +391,11 @@ describe("the public page reads its release by host, path and release ID", () =>
       "/about-us",
     );
     const otherPathStamp = await signSiteChromeProof(HOST, "/privacy");
+    expect(otherHostStamp).not.toBeNull();
+    expect(otherPathStamp).not.toBeNull();
     const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
     for (const stamp of [otherHostStamp, otherPathStamp]) {
+      if (!stamp) throw new Error("expected non-null proof");
       state.headers = new Headers({
         host: HOST,
         "x-asym-pathname": "/about-us",
