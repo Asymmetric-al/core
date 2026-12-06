@@ -341,6 +341,7 @@ let calls: Call[] = [];
 let donateAnswers: Answer[] = [];
 let configAnswer: Answer;
 let configGate: Promise<void> | null;
+let donateGate: Promise<void> | null;
 let verified: Set<string>;
 let completedKeys: Set<string>;
 let completeNextKey: boolean;
@@ -457,6 +458,7 @@ beforeEach(() => {
   stripe.confirmGate = null;
   documentSession.retired = false;
   configGate = null;
+  donateGate = null;
   stripe.submit.mockClear();
   turnstile.resets = 0;
   turnstile.issued = 0;
@@ -482,6 +484,7 @@ beforeEach(() => {
           status: configAnswer.status,
         });
       }
+      if (donateGate) await donateGate;
       const token = String(body.challengeToken ?? "");
       if (!token || verified.has(token))
         return new Response(JSON.stringify({ error: "challenge_failed" }), {
@@ -4556,6 +4559,102 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     render(<CheckoutPageClient {...core()} />);
     await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
     expect(heldOwner()).toBe(`user:${userIdOf(DANA)}`);
+  });
+
+  const DANA_SCOPE = `user:${userIdOf(DANA)}|fund:${FUND}`;
+  function plantSending(target: string) {
+    const name = `${GIFT_KEY_PREFIX}${"b".repeat(64)}`;
+    window.localStorage.setItem(
+      name,
+      JSON.stringify({
+        key: "sending-tab-key",
+        at: Date.now(),
+        handedOut: false,
+        known: false,
+        sending: true,
+        target,
+      }),
+    );
+    return name;
+  }
+  const giftEntry = () => {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const name = window.localStorage.key(i);
+      if (name?.startsWith(GIFT_KEY_PREFIX))
+        return JSON.parse(window.localStorage.getItem(name) ?? "{}") as {
+          sending?: boolean;
+        };
+    }
+    return null;
+  };
+
+  it("PR 3 rule 5: while another tab's intake for this login and designation is in flight, the ready form offers no 'Give as a guest instead'", async () => {
+    withWayBack();
+    plantSending(DANA_SCOPE);
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await quiet();
+    expect(guestLinks()).toEqual([]);
+  });
+
+  it("PR 3 rule 5: an open ready form learns of another tab's intake in flight through the storage event and drops 'Give as a guest instead'", async () => {
+    withWayBack();
+    render(<CheckoutPageClient {...core()} />);
+    expect(
+      await screen.findByRole("link", { name: "Give as a guest instead" }),
+    ).toBeTruthy();
+    const name = plantSending(DANA_SCOPE);
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: name }));
+    });
+    await waitFor(() => expect(guestLinks()).toEqual([]));
+  });
+
+  it("PR 3 rule 5: on an organization's website, while another tab's guest intake for this designation is in flight, 'Give signed in' is withheld", async () => {
+    plantSending(`guest|fund:${FUND}`);
+    render(<CheckoutPageClient {...website()} />);
+    await screen.findByTestId("payment-element");
+    await quiet();
+    expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull();
+  });
+
+  it("PR 3 rule 5: a 403 no_donor_account while another tab's intake is in flight never says nothing was charged and offers no guest link", async () => {
+    plantSending(DANA_SCOPE);
+    configAnswer = noAccount;
+    render(<CheckoutPageClient {...core()} />);
+    expect(await screen.findByText(NO_ACCOUNT_UNCONFIRMED)).toBeTruthy();
+    expect(guestLinks()).toEqual([]);
+  });
+
+  it("PR 3 rule 5: this tab marks its intake as in flight just before it sends, and clears the mark once the answer arrives", async () => {
+    stripe.outcomes = ["succeed"];
+    let release!: () => void;
+    donateGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(donates()).toHaveLength(1));
+    expect(giftEntry()?.sending).toBe(true);
+    release();
+    await screen.findByText("Your gift was received.");
+    expect(giftEntry()?.sending ?? false).toBe(false);
+  });
+
+  it("PR 3 rule 5: a request that fails in transit leaves the mark, so other tabs stay cautious", async () => {
+    donateAnswers = [{ status: 0, body: null }];
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText(/We lost the connection/);
+    expect(giftEntry()?.sending).toBe(true);
   });
 
   it("PR 3 rule 8, control: a marker written in the old form for this login's address still withholds every guest way", async () => {
