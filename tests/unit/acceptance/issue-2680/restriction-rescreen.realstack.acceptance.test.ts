@@ -25,6 +25,10 @@ async function measure(headCount: number) {
   await db.connect();
   const giving = await createGivingWorld(db, journeyAccounts());
   const world = await seedReleaseWorld(db, giving, headCount - 4);
+  await db.query(
+    "update public.parties set public_alias = 'Field team' where tenant_id = $1 and id = $2",
+    [world.tenant, world.restrictParty],
+  );
   try {
     expect(await liveHeads(db, world.tenant)).toBe(headCount);
     await db.query("BEGIN");

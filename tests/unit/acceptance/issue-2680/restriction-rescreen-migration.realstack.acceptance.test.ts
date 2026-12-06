@@ -62,6 +62,10 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       const db = await replay.db();
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 2);
+      await db.query(
+        "update public.parties set public_alias = 'Field team' where tenant_id = $1 and id = $2",
+        [world.tenant, world.restrictParty],
+      );
       const add = (
         path: string,
         body: unknown,
@@ -108,7 +112,10 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         const initial = before.find((row) => row.release_id === release);
         expect(initial).toBeDefined();
         const result = old.find((row) => row.id === initial!.id);
-        expect(result).toMatchObject({ status, withdrawal_cause: cause });
+        expect(result, initial!.path ?? initial!.id).toMatchObject({
+          status,
+          withdrawal_cause: cause,
+        });
       };
       for (const id of [world.releases.restrict, text, indirect, menu])
         expected(id, "withdrawn", "worker_restriction");
