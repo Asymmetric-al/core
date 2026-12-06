@@ -18,8 +18,8 @@ const references = z
   .array(
     z.object({
       line_number: z.number().int().positive(),
-      missionary_id: z.uuid().nullish(),
-      fund_id: z.uuid().nullish(),
+      missionary_id: z.guid().nullish(),
+      fund_id: z.guid().nullish(),
     }),
   )
   .nonempty();
