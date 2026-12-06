@@ -760,6 +760,48 @@ describe.skipIf(!ADMIN_URL)(
         await waiting.end();
       }
     });
+    it.each(["accepted", "unanswered"] as const)(
+      "a refund during the corrected provider call preserves its %s outcome on replay",
+      async (outcome) => {
+        const gift = await side("RefundDuringCorrected");
+        const first = await correctWithReceipt(gift, 1800);
+        const recorder = provider([
+          async () => {
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.staged_gifts SET status='refunded' WHERE tenant_id=$1 AND id=$2 RETURNING id",
+                  [gift.tenant, gift.gift],
+                )
+              ).rowCount,
+            ).toBe(1);
+            return outcome === "accepted" ? accepted() : noAnswer();
+          },
+        ]);
+        const delivery = await sendCorrected(
+          gift,
+          first.adjustment,
+          first.snapshotId,
+          mailDeps(ADMIN_URL, recorder.send),
+        );
+        expect(delivery.status).toBe(
+          outcome === "accepted" ? "sent" : "in_progress",
+        );
+        const snapshotReplay = await db.query(
+          "SELECT outcome,last_send_status FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
+          [gift.tenant, gift.donation, first.adjustment],
+        );
+        expect(snapshotReplay.rows).toEqual([
+          outcome === "accepted"
+            ? { outcome: "existing_terminal", last_send_status: "sent" }
+            : { outcome: "existing_unrecognized", last_send_status: "unknown" },
+        ]);
+        expect(recorder.calls).toHaveLength(1);
+        expect((await recordsOf(db, gift.tenant))[0]!.status).toBe(
+          outcome === "accepted" ? "sent" : "submitting",
+        );
+      },
+    );
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
       const s = await side("CorrectionFirst");
       const correction = await serviceSession();
