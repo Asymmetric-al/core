@@ -857,6 +857,50 @@ describe("the model-policy allowance form acts on what it showed, and the allowa
     expect(sent).toHaveLength(0);
   });
 
+  it("sends nothing when the allowance it opened to send again has expired by Confirm though the screen still shows it: no new identity or expiry is made, and the dialog closes", async () => {
+    const sent = grantRoute(
+      path,
+      () => policyView([]),
+      () => ({ body: policyView([]) }),
+    );
+    show(EveModelPolicyPanel);
+    await screen.findByLabelText("Reason");
+    const earlier = seedAllowance(60_000);
+    expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Bounded review allowance" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review emergency override" }),
+    );
+    expect(await screen.findByRole("alertdialog")).toBeTruthy();
+
+    const now = Date.now.bind(Date);
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => now() + 120_000);
+    try {
+      expect(screen.getByText(NOT_CONFIRMED)).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm bounded override" }),
+      );
+
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      await waitFor(() => {
+        expect(sent).toHaveLength(0);
+        expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+      });
+      expect(
+        storedNow().filter(([key]) =>
+          key.startsWith("asym.admin.unresolved-grants"),
+        ),
+      ).toEqual([]);
+      expect(earlier).toMatch(IDENTITY);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("finds the earlier allowance for a scope typed with spaces, and sends that allowance again", async () => {
     const sent = grantRoute(
       path,
