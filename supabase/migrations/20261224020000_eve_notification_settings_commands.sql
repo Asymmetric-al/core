@@ -126,7 +126,7 @@
 --   RESET ROLE;
 --   GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 --   SET LOCAL ROLE tenant_guard;
---   <20261224010000_eve_retention_human_commands.sql lines 406-511, verbatim:
+--   <20261224010000_eve_retention_human_commands.sql lines 411-516, verbatim:
 --     complete_eve_replay_artifact and abandon_eve_replay_artifact as they were>
 --   REVOKE ALL ON FUNCTION tenant_guard.complete_eve_replay_artifact(UUID, UUID, TEXT, BIGINT, TEXT),
 --     tenant_guard.abandon_eve_replay_artifact(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
@@ -134,7 +134,7 @@
 --     tenant_guard.abandon_eve_replay_artifact(UUID, UUID) TO authenticated;
 --   RESET ROLE;
 --   REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
---   <20261224010000_eve_retention_human_commands.sql lines 789-792, verbatim: the
+--   <20261224010000_eve_retention_human_commands.sql lines 794-797, verbatim: the
 --     abandon's comment>
 --   REVOKE UPDATE (expires_at) ON TABLE public.eve_replay_artifacts FROM tenant_guard;
 --   GRANT DELETE ON TABLE public.eve_replay_artifacts TO tenant_guard;
