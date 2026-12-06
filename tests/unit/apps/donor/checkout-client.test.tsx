@@ -12,12 +12,23 @@ import {
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as DocumentScope from "@asym/database/document-scope";
 import type * as OwnApi from "@asym/database/own-api";
 
 vi.mock("@asym/database/own-api", async (importOriginal) => ({
   ...(await importOriginal<typeof OwnApi>()),
   ownApiFetch: (path: string, init?: RequestInit) =>
     globalThis.fetch(path, init),
+}));
+
+const documentSession = vi.hoisted(() => ({ retired: false }));
+
+vi.mock("@asym/database/document-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof DocumentScope>()),
+  readDocumentScopeForSend: () =>
+    documentSession.retired
+      ? { kind: "retired" as const }
+      : { kind: "unscoped" as const },
 }));
 
 type Intent = {
@@ -44,6 +55,7 @@ const stripe = vi.hoisted(() => ({
   elementsOptions: [] as unknown[],
   paymentElementOptions: [] as Array<Record<string, unknown>>,
   failLoad: false,
+  loadGate: null as Promise<void> | null,
   retrieveGate: null as Promise<void> | null,
   confirmGate: null as Promise<void> | null,
 }));
@@ -146,6 +158,7 @@ function instance(key: string, options: { stripeAccount?: string }) {
 vi.mock("@stripe/stripe-js", () => ({
   loadStripe: async (key: string, options: { stripeAccount?: string }) => {
     stripe.loads.push({ key, options });
+    if (stripe.loadGate) await stripe.loadGate;
     if (stripe.failLoad) throw new Error("Stripe.js failed to load");
     return instance(key, options);
   },
@@ -432,8 +445,10 @@ beforeEach(() => {
   stripe.elementsOptions = [];
   stripe.paymentElementOptions = [];
   stripe.failLoad = false;
+  stripe.loadGate = null;
   stripe.retrieveGate = null;
   stripe.confirmGate = null;
+  documentSession.retired = false;
   configGate = null;
   stripe.submit.mockClear();
   turnstile.resets = 0;
@@ -4241,5 +4256,64 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
       expect(screen.queryByRole("link", { name: "Give signed in" })).toBeNull(),
     );
     expect(screen.getByText("Give signed in").tagName).toBe("SPAN");
+  });
+
+  function gate() {
+    let open!: () => void;
+    const shut = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { shut, open };
+  }
+
+  it("PR 3 rule 1: a session that ends while the held payment's recheck is answered, with no new props, stops the press before Stripe reads or confirms anything", async () => {
+    await lostOnCore();
+    stripe.retrieved = [];
+    const config = gate();
+    configGate = config.shut;
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url === "/api/checkout/config"),
+      ).toHaveLength(2),
+    );
+    documentSession.retired = true;
+    config.open();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("PR 3 rule 1: a session that ends while Stripe reads the held payment, with no new props, confirms nothing", async () => {
+    await lostOnCore();
+    const read = gate();
+    stripe.retrieveGate = read.shut;
+    fireEvent.click(giveButton());
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.url === "/api/checkout/config"),
+      ).toHaveLength(2),
+    );
+    await quiet();
+    documentSession.retired = true;
+    read.open();
+    await quiet();
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it("PR 3 rule 1: on the next load, a session that ends while Stripe's library loads reads nothing", async () => {
+    const first = await lostOnCore();
+    first.unmount();
+    newPage();
+    stripe.retrieved = [];
+    stripe.loads = [];
+    const load = gate();
+    stripe.loadGate = load.shut;
+    render(<CheckoutPageClient {...core()} />);
+    await waitFor(() => expect(stripe.loads.length).toBeGreaterThan(1));
+    documentSession.retired = true;
+    load.open();
+    await quiet();
+    expect(stripe.retrieved).toEqual([]);
   });
 });
