@@ -5,6 +5,7 @@ const sources = {
   apiUrl: (s) => s.NEXT_PUBLIC_SUPABASE_URL,
   databaseUrl: (s) => s.E2E_AUTH_MAIL_DB_URL,
   mailUrl: (s) => s.E2E_AUTH_MAIL_URL,
+  publishableKey: (s) => s.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   anonKey: (s) => s.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   serviceRoleKey: (s) => s.SUPABASE_SERVICE_ROLE_KEY,
 };

@@ -158,12 +158,19 @@ on:
       - packages/api/src/admin/contribution-operations/**
       - tests/unit/workflows/local-supabase.test.ts
       # The round trips themselves.
+      - apps/admin/src/cms/**
+      - apps/admin/src/cms-ui/**
+      - tests/e2e/cms-local-happy-path.spec.ts
+      - tests/e2e/helpers/cms-local-login.ts
+      - scripts/cms/seed-fixtures.mjs
+      - scripts/cms/lib/cms-fixtures.mjs
       - playwright.auth-mail.config.ts
       - tests/e2e/auth-password-recovery.spec.ts
       - tests/e2e/auth-sign-in-through-core.spec.ts
       - tests/e2e/auth-signup-confirmation.spec.ts
       - tests/e2e/auth-two-organizations.spec.ts
       - tests/e2e/helpers/auth-mail.ts
+      - scripts/e2e/auth-mail-ports.mjs
       - scripts/e2e/run-auth-mail.mjs
       - playwright.guest-giving.config.ts
       - tests/e2e/guest-giving.spec.ts
@@ -550,9 +557,11 @@ jobs:
         timeout-minutes: 40
         env:
           CI: "1"
+          CMS_LOCAL_STRICT: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: >-
           bun run test:e2e:auth-mail
+          tests/e2e/cms-local-happy-path.spec.ts
           tests/e2e/auth-add-partner.spec.ts
           tests/e2e/auth-operator-area.spec.ts
           tests/e2e/auth-request-scope-reads.spec.ts

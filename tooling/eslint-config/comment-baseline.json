@@ -2001,7 +2001,7 @@
   "tests/unit/packages/api/eve-model-policy-permissions.test.ts": 2,
   "tests/unit/packages/api/eve-model-policy-route.test.ts": 5,
   "tests/unit/packages/api/eve-notification-recipient-preferences.test.ts": 4,
-  "tests/unit/packages/api/eve-retention-control.test.ts": 6,
+  "tests/unit/packages/api/eve-retention-control.test.ts": 2,
   "tests/unit/packages/api/eve-sandbox-guardrails.test.ts": 4,
   "tests/unit/packages/api/eve-shared-context.test.ts": 2,
   "tests/unit/packages/api/feed-preferences.test.ts": 8,
