@@ -421,30 +421,6 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("(a) when the file row cannot be written the posting still succeeds, and the next claim seeds the missing row", () =>
-      inTx(db, async () => {
-        const { fx, financeA, general } = await world();
-        const id = await paidGift(fx.A, {
-          lines: [{ fund: general, amount: 2500 }],
-        });
-        await role(db, null);
-        await db.query("SET LOCAL lock_timeout = '2s'");
-        await db.query(
-          "ALTER TABLE public.gift_receipt_files ADD CONSTRAINT p4a_test_refuses_every_row CHECK (false) NOT VALID",
-        );
-
-        await approved(financeA, id);
-        expect(await factsOf(id)).toHaveLength(1);
-        expect(await filesOf(id)).toEqual([]);
-
-        await role(db, null);
-        await db.query(
-          "ALTER TABLE public.gift_receipt_files DROP CONSTRAINT p4a_test_refuses_every_row",
-        );
-        await claim(25, fx.A.tenant);
-        expect(await filesOf(id)).toHaveLength(1);
-      }));
-
     it("(c)(d) the race: a lapsed claim is taken again with a new token; the old token, a missing object and a wrong size are refused; the row then holds the stored bytes' hash, a repeat does nothing, a different hash raises, and a ready row never changes", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
@@ -932,7 +908,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await snapshotsOf(id)).toEqual(frozen);
       }));
 
-    it("(note 1) a lock held on the file table does not hold up a posting: the trigger's wait is bounded, the posting succeeds without a file row, and the next claim seeds it", async () => {
+    it("(a)(note 1) when the file row cannot be written, because another session holds a lock on the file table, the posting still succeeds: the trigger's wait is bounded, no file row is written, and the next claim seeds it", async () => {
       const other = new pg.Client({ connectionString: ADMIN_URL });
       await other.connect();
       try {
@@ -1094,17 +1070,27 @@ describe.skipIf(!ADMIN_URL)(
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint) service_role",
           "public.gift_receipt_file_hold() service_role",
         ]);
-        expect(
+        const tableGrants = async () =>
           (
             await db.query(
-              `SELECT grantee, privilege_type
-                 FROM information_schema.role_table_grants
-                WHERE table_schema = 'public' AND table_name = 'gift_receipt_files'
-                  AND grantee IN ('PUBLIC', 'anon', 'authenticated', 'service_role', 'tenant_guard')
+              `SELECT COALESCE(g.rolname, 'PUBLIC') AS grantee, a.privilege_type
+                 FROM pg_catalog.pg_class AS c
+                 CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) AS a
+                 LEFT JOIN pg_catalog.pg_roles AS g ON g.oid = a.grantee
+                WHERE c.oid = 'public.gift_receipt_files'::regclass
+                  AND (a.grantee = 0
+                       OR g.rolname IN ('anon', 'authenticated', 'service_role', 'tenant_guard'))
                 ORDER BY 1, 2`,
             )
-          ).rows,
-        ).toEqual([{ grantee: "service_role", privilege_type: "SELECT" }]);
+          ).rows;
+        expect(await tableGrants()).toEqual([
+          { grantee: "service_role", privilege_type: "SELECT" },
+        ]);
+        await db.query("GRANT SELECT ON public.gift_receipt_files TO PUBLIC");
+        expect(await tableGrants()).toEqual([
+          { grantee: "PUBLIC", privilege_type: "SELECT" },
+          { grantee: "service_role", privilege_type: "SELECT" },
+        ]);
         expect(
           (
             await db.query(

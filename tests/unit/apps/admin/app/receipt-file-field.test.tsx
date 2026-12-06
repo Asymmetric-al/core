@@ -214,32 +214,25 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     },
   );
 
-  it("is added to the gift detail sheet after Receipt, moving nothing, only when the server says the viewer may download receipt files, and does not poll", () => {
-    const sheet = readRepoFile(
-      "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx",
+  it("does not poll: its query has no refetch interval and does not refetch on focus", async () => {
+    const view = renderField(
+      answer(200, {
+        state: "pending",
+        reason: "awaiting_render",
+        receiptNumber: 1042,
+        factsVersion: 1,
+      }),
     );
-    const receipt = sheet.indexOf('<DetailField label="Receipt">');
-    const file = sheet.indexOf('<DetailField label="Receipt file">');
-    const importReview = sheet.indexOf('<DetailField label="Import review">');
-    expect(receipt).toBeGreaterThan(-1);
-    expect(file).toBeGreaterThan(receipt);
-    expect(importReview).toBeGreaterThan(file);
-    expect(sheet).toContain(
-      "<ReceiptFileField contributionId={contribution.id} />",
-    );
-    expect(sheet).toMatch(
-      /\{receiptFileVisible && \(\s*<DetailField label="Receipt file">\s*<ReceiptFileField contributionId=\{contribution\.id\} \/>/,
-    );
+    await view.findByText(/In the queue/);
+    const [query] = getQueryClient()
+      .getQueryCache()
+      .getAll()
+      .filter((entry) => entry.queryKey.includes("receipt-file"));
+    expect(query).toBeDefined();
+    expect(query!.options).toMatchObject({ refetchOnWindowFocus: false });
     expect(
-      readRepoFile(
-        "apps/admin/app/(app)/contributions/contribution-detail-overlay.tsx",
-      ),
-    ).toContain(
-      "receiptFileVisible={detailQuery.data?.receiptFileVisible === true}",
-    );
-    expect(
-      readRepoFile("apps/admin/app/(app)/contributions/receipt-file-field.tsx"),
-    ).not.toContain("refetchInterval");
+      (query!.options as { refetchInterval?: unknown }).refetchInterval,
+    ).toBeUndefined();
   });
 
   it("uses the shared Button and Skeleton, and no one-off colors", () => {

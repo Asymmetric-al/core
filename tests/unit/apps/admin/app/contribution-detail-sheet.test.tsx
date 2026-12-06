@@ -1840,4 +1840,69 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
     );
     expect(receiptFileTerms(shown)).toHaveLength(1);
   });
+
+  it("with a ready answer, sits right after Receipt, moves no other field, and offers Download PDF", async () => {
+    const contribution = boneyardContributionsFixture[0]!;
+    const fetchDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "fetch",
+    );
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            state: "ready",
+            receiptNumber: 1042,
+            factsVersion: 1,
+            byteSize: 2048,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const terms = (view: ReturnType<typeof render>) =>
+      [...view.container.ownerDocument.querySelectorAll("dt")].map(
+        (node) => node.textContent ?? "",
+      );
+    try {
+      const hidden = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+        />,
+      );
+      const before = terms(hidden);
+      cleanup();
+
+      const shown = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          receiptFileVisible
+        />,
+      );
+      const after = terms(shown);
+      expect(after.indexOf("Receipt file")).toBe(after.indexOf("Receipt") + 1);
+      expect(after.filter((term) => term !== "Receipt file")).toEqual(before);
+
+      const [term] = receiptFileTerms(shown);
+      const field = term!.nextElementSibling as HTMLElement;
+      expect(
+        await within(field).findByRole("button", { name: "Download PDF" }),
+      ).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/admin/contributions/${encodeURIComponent(contribution.id)}/receipt-file`,
+        expect.anything(),
+      );
+    } finally {
+      if (fetchDescriptor) {
+        Object.defineProperty(globalThis, "fetch", fetchDescriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, "fetch");
+      }
+    }
+  });
 });

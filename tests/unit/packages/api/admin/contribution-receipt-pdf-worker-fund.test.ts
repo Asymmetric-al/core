@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderContributionReceiptSnapshotPdf } from "../../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { DocRaptorClient } from "@asym/docraptor-client";
@@ -27,29 +28,24 @@ const ALIAS = "Field partner";
 type Row = Record<string, unknown>;
 
 function stub(tables: Record<string, Row[]>) {
+  const strict = strictTableClient(tables);
   const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const client = {
     from(table: string) {
       const filters: Record<string, unknown> = {};
       reads.push({ table, filters });
-      let rows = [...(tables[table] ?? [])];
-      const builder = {
-        select: () => builder,
-        eq: (column: string, value: unknown) => {
-          filters[column] = value;
-          rows = rows.filter((row) => row[column] === value);
-          return builder;
-        },
-        in: (column: string, values: unknown[]) => {
-          filters[`${column}:in`] = values;
-          rows = rows.filter((row) => values.includes(row[column]));
-          return builder;
-        },
-        maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-        then: <T>(onfulfilled: (value: { data: Row[]; error: null }) => T) =>
-          Promise.resolve({ data: rows, error: null }).then(onfulfilled),
+      const query = strict.from(table);
+      const eq = query.eq.bind(query);
+      const inList = query.in.bind(query);
+      query.eq = (column: string, value: unknown) => {
+        filters[column] = value;
+        return eq(column, value);
       };
-      return builder;
+      query.in = (column: string, values: readonly unknown[]) => {
+        filters[`${column}:in`] = values;
+        return inList(column, values);
+      };
+      return query;
     },
   };
   return { client: client as unknown as AdminSupabaseClient, reads };

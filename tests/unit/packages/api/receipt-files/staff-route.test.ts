@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { receiptFileStateSchema } from "../../../../../packages/api/src/receipt-files/staff-state";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
@@ -28,6 +30,7 @@ function fakeClient(input: {
   tables: Record<string, Row[]>;
   objects?: Record<string, Uint8Array>;
 }) {
+  const strict = strictTableClient(input.tables);
   const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const downloads: string[] = [];
   return {
@@ -36,31 +39,13 @@ function fakeClient(input: {
     from(table: string) {
       const filters: Record<string, unknown> = {};
       reads.push({ table, filters });
-      let rows = [...(input.tables[table] ?? [])];
-      const builder = {
-        select: () => builder,
-        eq: (column: string, value: unknown) => {
-          filters[column] = value;
-          rows = rows.filter((row) => row[column] === value);
-          return builder;
-        },
-        order: (column: string, options?: { ascending?: boolean }) => {
-          const direction = options?.ascending === false ? -1 : 1;
-          rows.sort(
-            (a, b) => direction * (Number(a[column]) - Number(b[column])),
-          );
-          return builder;
-        },
-        limit: (count: number) => {
-          rows = rows.slice(0, count);
-          return builder;
-        },
-        maybeSingle: async () =>
-          rows.length > 1
-            ? { data: null, error: { message: "more than one row" } }
-            : { data: rows[0] ?? null, error: null },
+      const query = strict.from(table);
+      const eq = query.eq.bind(query);
+      query.eq = (column: string, value: unknown) => {
+        filters[column] = value;
+        return eq(column, value);
       };
-      return builder;
+      return query;
     },
     storage: {
       from(bucket: string) {
@@ -237,12 +222,14 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       contributionId: DONATION,
     });
     expect(state.status).toBe(200);
-    expect(await state.json()).toEqual({
+    const body: unknown = await state.json();
+    expect(body).toEqual({
       state: "ready",
       receiptNumber: 1042,
       factsVersion: 1,
       byteSize: PDF_BYTES.byteLength,
     });
+    expect(receiptFileStateSchema.parse(body)).toEqual(body);
 
     const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
     const pdf = await call(GET_RECEIPT_FILE_PDF, {
