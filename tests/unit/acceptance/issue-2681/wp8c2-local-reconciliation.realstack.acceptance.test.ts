@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -218,6 +219,88 @@ describe.skipIf(!ADMIN_URL)(
         );
       });
     });
+
+    it.each([
+      "expired session",
+      "suspended organization",
+      "absent assignment",
+    ] as const)(
+      "matches the auto-posting settings command for an %s",
+      async (state) =>
+        inTx(db, async () => {
+          const caller = await staff(db, fx.A, "admin");
+          const session = await createProviderSession(
+            db,
+            caller.user,
+            caller.tenant,
+          );
+          if (state === "expired session") {
+            expect(
+              (
+                await db.query(
+                  "UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1",
+                  [session],
+                )
+              ).rowCount,
+            ).toBe(1);
+          } else if (state === "suspended organization") {
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+                  [caller.tenant],
+                )
+              ).rowCount,
+            ).toBe(1);
+          } else {
+            expect(
+              (
+                await db.query(
+                  "UPDATE authz.memberships SET is_active=false WHERE id=$1",
+                  [caller.assignment],
+                )
+              ).rowCount,
+            ).toBe(1);
+          }
+          await db.query(
+            "SELECT set_config('request.jwt.claims',$1,true),set_config('request.headers',$2,true)",
+            [
+              JSON.stringify({
+                role: "authenticated",
+                sub: caller.user,
+                session_id: session,
+              }),
+              JSON.stringify({
+                "x-asym-tenant": caller.tenant,
+                "x-asym-assignment": caller.assignment,
+              }),
+            ],
+          );
+          await role(db, "authenticated");
+          async function denial(sql: string, params: unknown[]) {
+            await db.query("SAVEPOINT refused_read");
+            try {
+              await db.query(sql, params);
+              return null;
+            } catch (error) {
+              const e = error as pg.DatabaseError;
+              return { code: e.code, hint: e.hint };
+            } finally {
+              await db.query("ROLLBACK TO SAVEPOINT refused_read");
+              await db.query("RELEASE SAVEPOINT refused_read");
+            }
+          }
+          const expected = await denial(
+            "SELECT public.set_auto_posting_enabled($1,false,'Review setting')",
+            [caller.tenant],
+          );
+          expect(expected).toEqual({
+            code: "42501",
+            hint: state === "expired session" ? "SESSION_EXPIRED" : undefined,
+          });
+          expect(await denial(readPage, [null])).toEqual(expected);
+        }),
+    );
 
     it("gives two simultaneous callers the same findings, without recording a second run", async () => {
       const second = new pg.Client({ connectionString: ADMIN_URL });
