@@ -178,6 +178,12 @@ file applied and not recorded, and the next run applies it again (see
    it keeps retrying within those 18 attempts. A live check that fails stops
    the job like a failed promotion: see
    [If a promotion fails part way](#if-a-promotion-fails-part-way).
+
+   Before a release, check that `PUBLIC_RELEASES_ENABLED` on the donor
+   project's Production environment is `true` or `false`. Anything else reads
+   as off, and nothing says so for an empty value; any other value, such as
+   `yes` or `True`, fails where the environment is validated.
+
 7. **Register job functions** (optional, `RELEASE_REGISTER_JOB_FUNCTIONS`):
    a `PUT` to the admin app's Inngest serve route, because Git deployment no
    longer triggers a sync (council reservation 7). The step sends
@@ -404,25 +410,6 @@ Serving under paths: a stop while the switch is being turned on or off leaves th
 Sign-in's rollback floor with the switch on: the dashboards key Core's sign-in limit on the visitor's address in donor's stamp (N4 1b). So donor is never rolled back to a build that signs a stamp without that address (a `v1` signer, any build before N4 1b) while the dashboards run N4 1b or later: they would still admit its stamp, and every password sign-in on them would answer `503`, with no address to key the limit on. Compatible: donor on N4 1b or later with dashboards that verify `v2`. When dashboard sign-in must stay available, donor's rollback build is one that signs the visitor's address.
 
 The job has no rollback of its own.
-
-### If a staged build stops on PUBLIC_RELEASES_ENABLED
-
-`PUBLIC_RELEASES_ENABLED` is unset, `true` or `false`
-([environments](./environments.md)). Any other value, an empty one included,
-stops the build of each selected app whose project holds it. The build
-command, `bun run build:<app>` (`scripts/verify/ci-build.mjs`), refuses the
-value before its first step and before Turbo looks in its cache, whatever
-`SKIP_ENV_VALIDATION` says. Its line in the Vercel build log names the app
-and the variable. The deploy step then reports
-`<app>: the staged build ended ERROR; nothing was promoted.` The database is
-already migrated, which every release allows (expand, then contract), and all
-three domains still serve the previous apps.
-
-To recover, set the variable on that project's Production environment to
-`true` or `false`, or remove it for the default (off). Then dispatch
-**Release** anew from branch `production` with operation `release` and
-`apps: all`, never **Re-run** on the failed run. Check that all three apps
-were built and that each production domain serves its new deployment ID.
 
 ### Rollback note after WP4b part 1 (Member Care)
 

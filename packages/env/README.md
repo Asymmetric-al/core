@@ -60,7 +60,7 @@ A boolean setting takes `true` or `false`, and an empty value reads as unset
 (`emptyStringAsUndefined`). Unset or empty, each of these reads as `false`
 (`optionalBoolean` in `src/schema.ts`):
 
-- `DEMO_ONLY_LOGIN`, `GUEST_GIVING_ENABLED`,
+- `DEMO_ONLY_LOGIN`, `GUEST_GIVING_ENABLED`, `PUBLIC_RELEASES_ENABLED`,
   `PDF_STUDIO_NATIVE_BUILDER_ENABLED`, `ALLOW_DEMO_ACCOUNTS`,
   `E2E_AUTH_BYPASS`;
 - `PAYOUTS_ENABLED`, `PAYOUTS_MANUAL_PROVIDER_ENABLED`,
@@ -74,14 +74,12 @@ A boolean setting takes `true` or `false`, and an empty value reads as unset
   `NEXT_PUBLIC_CLOUDINARY_ENABLED`, `NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED`.
 
 `PDF_STUDIO_LEGACY_UNLAYER_FALLBACK_ENABLED` alone reads as `true` when unset
-or empty (`optionalBooleanDefaultTrue`). `PUBLIC_RELEASES_ENABLED` is the one
-whose rule says otherwise (`docs/ops/environments.md`): it is unset, `true` or
-`false`.
-`src/public-releases-enabled.mjs` holds that rule. The schema applies it
-wherever validation runs, and the build command (`scripts/verify/ci-build.mjs`)
-applies it before its first step, whatever `SKIP_ENV_VALIDATION` says. Any
-other value, an empty one included, stops the build with an error that names
-the variable.
+or empty (`optionalBooleanDefaultTrue`). Where validation runs, any other value
+of these settings fails and names the variable; `SKIP_ENV_VALIDATION=1` or
+`true` skips validation. Code that reads one of them from `process.env` keeps
+its own rule: release admission is on only when `PUBLIC_RELEASES_ENABLED` is
+exactly `true` (`packages/auth/release-admission.ts`), so any other value reads
+as off there.
 
 `DOCRAPTOR_API_KEY` is optional and server-only. DocRaptor examples authenticate with the API key as `user_credentials` or Basic Auth username, so keep it out of `NEXT_PUBLIC_*` variables.
 
