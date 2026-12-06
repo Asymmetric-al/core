@@ -3406,4 +3406,57 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       view.unmount();
     }
   });
+
+  it("AL-2671 N6 3f B1 & B2: withholds pre-upgrade untagged payment and cross-owner signed-in payment from a different signed-in donor", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    const policy = browserSessionCookiePolicy()!;
+
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "legacy-k",
+        clientSecret: "pi_legacy_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: FUND },
+      }),
+    );
+    document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+
+    const first = render(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "b@example.test" })}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    expect(stripe.retrieved).toEqual([]);
+    first.unmount();
+
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "donor-a-k",
+        clientSecret: "pi_a_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: FUND },
+        mode: "signed_in",
+        owner: "sig-donor-a",
+      }),
+    );
+
+    const second = render(
+      <CheckoutPageClient
+        {...props({ isHome: true, signedInEmail: "b@example.test" })}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    expect(stripe.retrieved).toEqual([]);
+    second.unmount();
+
+    document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+    vi.unstubAllEnvs();
+  });
 });

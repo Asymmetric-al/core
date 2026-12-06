@@ -448,25 +448,45 @@ describe.each(["admin", "missionary"] as const)(
         expectNoRetainedSignInDom(beforeChooser);
       });
 
-      it("stops recording again if an in-flight buffer-to-session promotion restarts the recorder after stop on sign-in entry (Carry 11)", async () => {
-        sampleAs(mode);
-        await open(app, "/donors", PAGE);
+      it("keeps the internal DOM recorder detached when a delayed error-buffer promotion finishes after stop on sign-in entry (Carry 11 / B6)", async () => {
+        sampleAs("buffer");
+        const client = await open(app, "/donors", PAGE);
         const replay = sdk.replays.at(-1)!;
-        const origStop = replay.stop.bind(replay);
-        let simulatedPromotion = false;
-        replay.stop = async (options) => {
-          await origStop(options);
-          if (!simulatedPromotion) {
-            simulatedPromotion = true;
-            replay.start();
+        const container = (
+          replay as unknown as {
+            _replay: {
+              flushImmediate: () => Promise<void>;
+              sendBufferedReplayOrFlush: () => Promise<void>;
+              _stopRecording?: () => void;
+            };
           }
-        };
+        )._replay;
+        expect(typeof container._stopRecording).toBe("function");
 
-        window.history.pushState({ __NA: true }, "", "/login");
-        show(SIGN_IN);
+        let releaseFlush!: () => void;
+        const origFlush = container.flushImmediate.bind(container);
+        container.flushImmediate = () =>
+          new Promise<void>((resolve) => {
+            releaseFlush = () => {
+              void origFlush().finally(resolve);
+            };
+          });
+
+        const promotion = container.sendBufferedReplayOrFlush();
+        await navigate(client, "/login", SIGN_IN);
+        expect(replay.getRecordingMode()).toBeUndefined();
+        expect(container._stopRecording).toBeUndefined();
+
+        releaseFlush();
+        await promotion;
         await settle();
         await useTheSignInScreen();
+        expect(container._stopRecording).toBeUndefined();
         expect(replay.getRecordingMode()).toBeUndefined();
+        expectNothingFromSignIn();
+
+        await navigate(client, "/donors/later", LATER);
+        await expectRecords("buffer", LATER);
         expectNothingFromSignIn();
       });
     });

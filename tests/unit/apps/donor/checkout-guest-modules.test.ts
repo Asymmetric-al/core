@@ -1403,4 +1403,64 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
     expect(mod.rememberedPayment(tab)?.key).toBe(guest.key);
   });
+
+  it("B2 & B3: createGiftBook binds signed-in keys to an owner and clearSignedInCheckoutStorage preserves another live donor's keys", async () => {
+    const shared = memoryStorage();
+    const tab = memoryStorage();
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const base = {
+      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      coverFees: false,
+      isAnonymous: false,
+      surface: "donor_account",
+      contact: { email: "a@example.test" },
+      sourceSiteId: null,
+    };
+
+    const claimA = await book.claim({ ...base, mode: "signed_in" }, shared, {
+      tab,
+      owner: "sig-a",
+      now: 1,
+      newKey: () => "key-a",
+    } as never);
+    const claimB = await book.claim(
+      { ...base, contact: { email: "b@example.test" }, mode: "signed_in" },
+      shared,
+      { tab, owner: "sig-b", now: 2, newKey: () => "key-b" } as never,
+    );
+    expect(claimA.state).toBe("held");
+    expect(claimB.state).toBe("held");
+
+    const rawEntries: Array<{ key: string; mode?: string; owner?: string }> =
+      [];
+    for (let i = 0; i < shared.length; i += 1) {
+      const k = shared.key(i);
+      if (k)
+        rawEntries.push(
+          JSON.parse(shared.getItem(k)!) as {
+            key: string;
+            mode?: string;
+            owner?: string;
+          },
+        );
+    }
+    expect(rawEntries.find((e) => e.key === "key-a")?.owner).toBe("sig-a");
+    expect(rawEntries.find((e) => e.key === "key-b")?.owner).toBe("sig-b");
+
+    const mod =
+      await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
+    (
+      mod.clearSignedInCheckoutStorage as (
+        s: typeof shared,
+        t: typeof tab,
+        opts?: { owner?: string | null; liveOwner?: string | null },
+      ) => void
+    )(shared, tab, { owner: "sig-a", liveOwner: "sig-b" });
+
+    expect(heldGiftKeys(shared)).toEqual(["key-b"]);
+  });
 });

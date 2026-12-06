@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useEffect } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -564,6 +565,180 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       });
       container.remove();
       errorSpy.mockRestore();
+    }
+  });
+
+  it("B3 & Note 1: late retirement of an old tab clears only the retiring owner's keys, protects the new donor's active checkout guard, and discards unrelated prior refused URLs", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const sigA = signalOf(PERSON_A);
+    const sigB = signalOf(PERSON_B);
+
+    window.localStorage.setItem(
+      `saved-filters-a::${PERSON_A}::tenant-a`,
+      "[1]",
+    );
+    window.localStorage.setItem(
+      `saved-filters-b::${PERSON_B}::tenant-b`,
+      "[2]",
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:old-a",
+      JSON.stringify({
+        key: "gift-a",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: sigA,
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:live-b",
+      JSON.stringify({
+        key: "gift-b",
+        at: 2,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: sigB,
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload-refused",
+      JSON.stringify({
+        "https://secret.example/org-a/private-donor-123": Date.now(),
+      }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    await renderCarePage(mod);
+
+    signInBrowserAs(PERSON_B);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(
+      window.localStorage.getItem(`saved-filters-a::${PERSON_A}::tenant-a`),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(`saved-filters-b::${PERSON_B}::tenant-b`),
+    ).toBe("[2]");
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:old-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
+    ).not.toBeNull();
+    const refusedRaw =
+      window.sessionStorage.getItem("asym:document-reload-refused") ?? "";
+    expect(refusedRaw).not.toContain("private-donor-123");
+    expect(refusedRaw).not.toContain("http://");
+    expect(refusedRaw).not.toContain("https://");
+  });
+
+  it("B5: hydrating SessionDocument after peer sign-out or session replacement produces zero hydration mismatch AND synchronously blocks child effects from sending outbound reads", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const serverMod = await load();
+    function EffectfulChild({
+      path,
+      fetcher,
+    }: {
+      path: string;
+      fetcher: typeof serverMod.ownApiFetch;
+    }) {
+      useEffect(() => {
+        void fetcher(path, { method: "GET" });
+      }, [fetcher, path]);
+      return <main>Protected</main>;
+    }
+
+    const htmlLost = renderToString(
+      <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
+        <EffectfulChild
+          path="/api/checkout/config"
+          fetcher={serverMod.ownApiFetch}
+        />
+      </serverMod.SessionDocument>,
+    );
+    signInBrowserAs(null);
+    const clientLost = await load();
+    const containerLost = document.createElement("div");
+    containerLost.innerHTML = htmlLost;
+    document.body.appendChild(containerLost);
+    const onRecoverableLost = vi.fn();
+    let rootLost: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        rootLost = hydrateRoot(
+          containerLost,
+          <clientLost.SessionDocument signal={signalOf(PERSON_A)}>
+            <EffectfulChild
+              path="/api/checkout/config"
+              fetcher={clientLost.ownApiFetch}
+            />
+          </clientLost.SessionDocument>,
+          { onRecoverableError: onRecoverableLost },
+        );
+      });
+      expect(onRecoverableLost).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(containerLost.querySelector('[role="status"]')).not.toBeNull();
+    } finally {
+      act(() => rootLost?.unmount());
+      containerLost.remove();
+    }
+
+    fetchSpy.mockClear();
+    const serverReplaced = await load();
+    const htmlReplaced = renderToString(
+      <serverReplaced.BrowserSessionDocument>
+        <serverReplaced.SessionDocument signal={signalOf(PERSON_A)}>
+          <EffectfulChild
+            path="/api/operator/mfa"
+            fetcher={serverReplaced.ownApiFetch}
+          />
+        </serverReplaced.SessionDocument>
+      </serverReplaced.BrowserSessionDocument>,
+    );
+    signInBrowserAs(PERSON_B);
+    const clientReplaced = await load();
+    const containerReplaced = document.createElement("div");
+    containerReplaced.innerHTML = htmlReplaced;
+    document.body.appendChild(containerReplaced);
+    const onRecoverableReplaced = vi.fn();
+    let rootReplaced: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        rootReplaced = hydrateRoot(
+          containerReplaced,
+          <clientReplaced.BrowserSessionDocument>
+            <clientReplaced.SessionDocument signal={signalOf(PERSON_A)}>
+              <EffectfulChild
+                path="/api/operator/mfa"
+                fetcher={clientReplaced.ownApiFetch}
+              />
+            </clientReplaced.SessionDocument>
+          </clientReplaced.BrowserSessionDocument>,
+          { onRecoverableError: onRecoverableReplaced },
+        );
+      });
+      expect(onRecoverableReplaced).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(containerReplaced.querySelector('[role="status"]')).not.toBeNull();
+    } finally {
+      act(() => rootReplaced?.unmount());
+      containerReplaced.remove();
     }
   });
 });

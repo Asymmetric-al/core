@@ -447,4 +447,133 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       sessionSpy.mockRestore();
     }
   });
+
+  it("B1: explicit sign-out removes pre-upgrade untagged sessionStorage payment while keeping explicit guest payment", async () => {
+    window.sessionStorage.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "legacy-payment-key",
+        clientSecret: "pi_legacy_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: "fund-1" },
+      }),
+    );
+
+    const result = await signOutClientSession({
+      signOutOnServer: async () => ({ ok: true }),
+      redirect: vi.fn(),
+    });
+
+    expect(result).toEqual({ ok: true, redirected: true });
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toBeNull();
+  });
+
+  it("B3: async sign-out completing after another donor signed in does not erase the new donor's active checkout key", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const policy = (
+      await import("../../../packages/database/session-cookie")
+    ).browserSessionCookiePolicy()!;
+    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:owner-a",
+      JSON.stringify({
+        key: "gift-a",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: "sig-donor-a",
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:owner-b",
+      JSON.stringify({
+        key: "gift-b",
+        at: 2,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: "sig-donor-b",
+      }),
+    );
+
+    const result = await signOutClientSession({
+      signOutOnServer: async () => {
+        document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+        return { ok: true };
+      },
+      redirect: vi.fn(),
+    });
+
+    expect(result.ok).toBe(true);
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:owner-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:owner-b"),
+    ).not.toBeNull();
+    document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+  });
+
+  it("B4: transient 503 or network session lookup failure does not wipe valid donor checkout recovery storage", async () => {
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:active-donor",
+      JSON.stringify({
+        key: "gift-active",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: "sig-active",
+      }),
+    );
+    window.localStorage.setItem(
+      "saved-filters-donors::user-active::tenant-1",
+      "[1]",
+    );
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Service unavailable" }), {
+          status: 503,
+        }),
+      )
+      .mockRejectedValueOnce(new Error("network down"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const states: ClientAuthState[] = [];
+    const unsubscribe503 = subscribeToClientAuthState((s) => states.push(s), {
+      includeProfile: false,
+    });
+    await vi.waitFor(() => expect(states).toHaveLength(1));
+    unsubscribe503();
+
+    expect(states[0]?.user).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:active-donor"),
+    ).not.toBeNull();
+    expect(
+      window.localStorage.getItem(
+        "saved-filters-donors::user-active::tenant-1",
+      ),
+    ).toBe("[1]");
+
+    const unsubscribeNet = subscribeToClientAuthState((s) => states.push(s), {
+      includeProfile: false,
+    });
+    await vi.waitFor(() => expect(states).toHaveLength(2));
+    unsubscribeNet();
+
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:active-donor"),
+    ).not.toBeNull();
+  });
 });
