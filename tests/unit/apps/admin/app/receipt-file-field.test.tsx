@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 
 import { readFileSync } from "node:fs";
+import path from "node:path";
 
-import { QueryProvider } from "@asym/database/providers";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,11 +51,16 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
     configurable: true,
     value: fetchMock,
   });
+  getQueryClient().clear();
   return render(
     <QueryProvider>
       <ReceiptFileField contributionId={CONTRIBUTION} />
     </QueryProvider>,
   );
+}
+
+function readRepoFile(relative: string) {
+  return readFileSync(path.resolve(process.cwd(), relative), "utf8");
 }
 
 let fetchDescriptor: PropertyDescriptor | undefined;
@@ -153,12 +159,8 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   });
 
   it("is added to the gift detail sheet after Receipt, moving nothing", () => {
-    const sheet = readFileSync(
-      new URL(
-        "../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx",
-        import.meta.url,
-      ),
-      "utf8",
+    const sheet = readRepoFile(
+      "apps/admin/app/(app)/contributions/contribution-detail-sheet.tsx",
     );
     const receipt = sheet.indexOf('<DetailField label="Receipt">');
     const file = sheet.indexOf('<DetailField label="Receipt file">');
@@ -172,12 +174,8 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   });
 
   it("uses the shared Button and Skeleton, and no one-off colors", () => {
-    const source = readFileSync(
-      new URL(
-        "../../../../../apps/admin/app/(app)/contributions/receipt-file-field.tsx",
-        import.meta.url,
-      ),
-      "utf8",
+    const source = readRepoFile(
+      "apps/admin/app/(app)/contributions/receipt-file-field.tsx",
     );
     expect(source).toContain('from "@asym/ui/components/shadcn/button"');
     expect(source).toContain('variant="outline"');

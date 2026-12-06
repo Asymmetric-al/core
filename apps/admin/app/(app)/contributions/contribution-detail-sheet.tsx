@@ -77,6 +77,7 @@ import {
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
+import { ReceiptFileField } from "./receipt-file-field";
 
 import type { ContributionReceiptDeliveryContext } from "./receipt-delivery-choice";
 import type { Contribution } from "./types";
@@ -841,6 +842,10 @@ function ContributionDetailsGrid({
           <ContributionReceiptStatus
             status={contribution.shared.receiptStatus}
           />
+        </DetailField>
+
+        <DetailField label="Receipt file">
+          <ReceiptFileField contributionId={contribution.id} />
         </DetailField>
 
         {contribution.stagedGiftStatus && (

@@ -170,7 +170,9 @@ describe("AL-2681 P4a ruling 17g: the snapshot PDF's worker-fund cell", () => {
     expect(fundReads[0]!.filters.tenant_id).toBe(TENANT);
     expect(
       [...((fundReads[0]!.filters["id:in"] as string[]) ?? [])].sort(),
-    ).toEqual([FUND_GONE, FUND_HIDDEN, FUND_ORG, FUND_ORPHANED, FUND_WORKER]);
+    ).toEqual(
+      [FUND_GONE, FUND_HIDDEN, FUND_ORG, FUND_ORPHANED, FUND_WORKER].sort(),
+    );
     for (const read of reads.filter(
       (entry) => entry.table === "missionaries",
     )) {
