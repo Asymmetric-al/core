@@ -34,7 +34,7 @@
 --    true when another login's signed-in gift sits on the donor, or is still
 --    open (no donor yet, not abandoned by staff) under the address
 --    settlement would match it by (its confirmed actor address, else its
---    contact address; 20261206020000, lines 1318-1321).
+--    contact address; 20261206020000, lines 1321-1324).
 -- 5. The ten public.field_policies rows of the two donor columns (internal,
 --    visible in Mission Control only, never editable or exportable).
 --
