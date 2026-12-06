@@ -600,7 +600,7 @@ describe("applyContributionCorrection", () => {
     });
   });
 
-  it("blocks updated receipt emails when the donor opted out", async () => {
+  it("blocks updated receipt emails when the donor asked for no contact", async () => {
     const state: StubState = {
       adjustments: [],
       insertCount: 0,
@@ -613,7 +613,12 @@ describe("applyContributionCorrection", () => {
         crm_post_status: "posted",
         twenty_record_id: null,
       },
-      donor: { id: "donor-1", email: "donor@example.com", do_not_email: true },
+      donor: {
+        id: "donor-1",
+        email: "donor@example.com",
+        do_not_contact: true,
+        do_not_email: false,
+      },
     };
 
     await expect(
@@ -626,7 +631,7 @@ describe("applyContributionCorrection", () => {
         actorCapabilities: ["contributions.manage_receipts"],
       }),
     ).rejects.toMatchObject({
-      message: expect.stringMatching(/opted out/i),
+      message: expect.stringMatching(/contact/i),
     });
 
     expect(state.adjustments).toHaveLength(0);

@@ -58,7 +58,7 @@ describe("admin/contribution-operations/receipt-delivery", () => {
     expect(computeReceiptAffectedFields({})).toEqual([]);
   });
 
-  it("blocks email when the donor has no address or opted out, guiding staff to PDF", () => {
+  it("offers transactional email to marketing opt-outs, and PDF when the address is missing", () => {
     const policy = resolveTenantReceiptDeliveryPolicy(null);
 
     const optedOut = evaluateReceiptDeliveryOptions({
@@ -69,9 +69,9 @@ describe("admin/contribution-operations/receipt-delivery", () => {
     const emailOption = optedOut.options.find(
       (option) => option.choice === "email",
     )!;
-    expect(emailOption.available).toBe(false);
-    expect(emailOption.blockedReason).toMatch(/opted out/i);
-    expect(optedOut.defaultChoice).toBe("pdf");
+    expect(emailOption.available).toBe(true);
+    expect(emailOption.blockedReason).toBeNull();
+    expect(optedOut.defaultChoice).toBe("email");
 
     const noEmail = evaluateReceiptDeliveryOptions({
       policy,
@@ -96,7 +96,11 @@ describe("admin/contribution-operations/receipt-delivery", () => {
 
   it("enforces selection rules server-side", () => {
     const policy = resolveTenantReceiptDeliveryPolicy(null);
-    const donor = { email: "donor@example.com", doNotEmail: true };
+    const donor = {
+      email: "donor@example.com",
+      doNotEmail: false,
+      doNotContact: true,
+    };
 
     expect(() =>
       validateReceiptDeliverySelection({
@@ -105,7 +109,7 @@ describe("admin/contribution-operations/receipt-delivery", () => {
         actorCapabilities: [MANAGE_RECEIPTS],
         selection: { choice: "email" },
       }),
-    ).toThrowError(/opted out/i);
+    ).toThrowError(/contact/i);
 
     expect(() =>
       validateReceiptDeliverySelection({
