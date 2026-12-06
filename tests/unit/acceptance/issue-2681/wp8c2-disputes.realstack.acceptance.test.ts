@@ -339,9 +339,13 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await expect(claim(3501)).rejects.toThrow("23514");
       expect(await claim(3500)).toMatchObject({ state: "claimed" });
     }));
-  it.each([true, false])(
-    "an open dispute blocks manual and automatic posting; closing the last barrier obeys auto-post enabled=%s",
-    (enabled) =>
+  it.each([
+    { enabled: true, held: false },
+    { enabled: false, held: false },
+    { enabled: true, held: true },
+  ])(
+    "closing a dispute respects auto-post enabled=$enabled and a separate hold=$held",
+    ({ enabled, held }) =>
       inTx(db, async () => {
         const f = await gift(false, enabled),
           one = disputeId(),
@@ -379,9 +383,15 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).toBe("23514");
         await change(one, "prevented");
         expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
+        if (held) {
+          await db.query(
+            "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason) values($1,$2,$3,$4,'large_gift')",
+            [f.A.tenant, f.stage, f.donation, f.A.entity],
+          );
+        }
         await change(two, "prevented");
         expect((await giftOf(db, f.donation))!.status === "posted").toBe(
-          enabled,
+          enabled && !held,
         );
       }),
   );
