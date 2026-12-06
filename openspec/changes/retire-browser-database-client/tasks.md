@@ -20,8 +20,8 @@
 
 ## 3. The words
 
-- [x] 3.1 Update the three `platform-boundaries` requirements this change
-      names, with a new contract section for the first; the other two keep
+- [x] 3.1 Update the five `platform-boundaries` requirements this change
+      names, with a new contract section for the first; the other four keep
       their bodies inline.
 - [x] 3.2 Update every document that named the browser collections, hooks or
       client as an approved path: the root `AGENTS.md`,

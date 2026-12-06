@@ -52,6 +52,34 @@ involving secrets.
 - AND the browser collection only reflects safe resulting state after the
   server-owned workflow persists it
 
+### Requirement: Server Read Helpers Do Not Weaken Command Boundaries
+
+TanStack DB `queryOnce` MUST run only in the server helper
+`querySupabaseCollectionOnce` (`@asym/database/collections/query-once`) and its
+tests. That helper, the one remaining caller of the Supabase TanStack DB
+adapter, reads on the server and is kept only until the pull request that
+retires the adapter.
+
+Server code MUST keep SQL, views, functions or API read models when they are
+simpler, safer, aggregate-heavy, service-role dependent or command-adjacent.
+
+#### Scenario: A server component needs the same safe filtered list as a browser hook
+
+- GIVEN a server component needs the same bounded, filtered list that a
+  browser hook shows from the app's own API
+- WHEN `queryOnce` can express that read without broadening data exposure or
+  pulling excessive data into memory
+- THEN the server may use the approved `querySupabaseCollectionOnce` helper
+- AND it does not create an ad hoc Supabase client or collection adapter
+
+#### Scenario: A finance report needs authoritative aggregate data
+
+- GIVEN a report needs aggregate-heavy or finance-authoritative data
+- WHEN an agent considers replacing the report path with TanStack DB
+- THEN the report stays server-side through SQL, views, functions, or server
+  Supabase queries
+- AND TanStack DB may only display bounded report results when appropriate
+
 ### Requirement: Realtime Exposure Is Explicit And RLS-Gated
 
 No browser MAY subscribe to Realtime Postgres Changes. A browser-visible view
@@ -78,3 +106,30 @@ specific product need and RLS design justify inclusion.
 - THEN the table remains excluded from Realtime
 - AND any UI that needs status uses a safe server read model or bounded polling
   strategy
+
+### Requirement: Collection Registry Documents Data Ownership And Exclusions
+
+The platform MUST keep a collection registry
+(`packages/database/collections/registry.ts`) that names each shared collection
+or collection-like source by kind: route-backed (reads the app's own API),
+derived, server read helper, server-only (read only by server code) or legacy
+temporary. No kind is a browser reading a table. Each entry MUST show its RLS
+posture, mutation policy and browser/server exclusions, and the registry MUST
+record that no entry syncs Realtime to the browser.
+
+#### Scenario: A developer adds a new browser data feature
+
+- GIVEN a developer needs to know which collection owns a feature's data
+- WHEN they inspect the registry
+- THEN they can identify the route-backed collection or server read path
+- AND they can see which route it reads and which writes stay server commands
+
+#### Scenario: A local-only collection remains after migration
+
+- GIVEN a collection was local-only or demo-only before page code moved onto
+  the app's own API
+- WHEN it would remain in the codebase
+- THEN it becomes a route-backed collection or is removed, since the registry
+  has no local-only kind
+- AND a table it stood for that is not safe to show as it is stays
+  server-only, reached only through the app's own API
