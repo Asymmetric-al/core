@@ -325,6 +325,202 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       }
     },
   );
+  it("reserves a du_ dispute, refuses an excess refund, and withholds the receipt after loss", async () => {
+    const f = await committed(() => gift());
+    const id = "du_" + randomUUID().replaceAll("-", "");
+    await committed(async () => {
+      const change = async (status: string) =>
+        drain(db, (await defer(f.A, f.pi, id, status, 6500)).id);
+      expect(await change("needs_response")).toMatchObject({
+        outcome: "applied",
+      });
+      expect((await db.query(read, [f.donation])).rows).toMatchObject([
+        { status: "open", reserved_cents: 6500 },
+      ]);
+      const refund = await defer(
+        f.A,
+        f.pi,
+        "re_" + randomUUID().replaceAll("-", ""),
+        "succeeded",
+        3501,
+        "refund.updated",
+      );
+      expect(await drain(db, refund.id, "refund")).toMatchObject({
+        outcome: "needs_review",
+      });
+      expect(await change("lost")).toMatchObject({ outcome: "applied" });
+      expect(await change("lost")).toMatchObject({ outcome: "applied" });
+      expect(
+        (
+          await db.query(
+            "select sum(amount_delta_cents)::int cents from public.posted_gift_entries where tenant_id=$1 and entry_kind='dispute_reversal'",
+            [f.A.tenant],
+          )
+        ).rows,
+      ).toEqual([{ cents: -6500 }]);
+    });
+    const fake = provider([accepted()]);
+    await expect(
+      sendStagedGiftReceipt({
+        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        tenantId: f.A.tenant,
+        stagedGiftId: f.stage,
+        mail: mailDeps(ADMIN_URL, fake.send),
+      }),
+    ).rejects.toThrow(/corrected receipt/i);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("finalizes a reserved refund while another session holds the intake lock", async () => {
+    const f = await committed(() => gift(false, false));
+    const key = randomUUID();
+    await committed(async () => {
+      await drain(
+        db,
+        (await defer(f.A, f.pi, disputeId(), "under_review", 6500)).id,
+      );
+      expect(
+        await command(
+          db,
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
+          [f.A.tenant, f.donation, key],
+        ),
+      ).toMatchObject({ state: "claimed" });
+    });
+    const right = new pg.Client({ connectionString: ADMIN_URL });
+    await right.connect();
+    try {
+      await db.query("begin");
+      await db.query(
+        "select id from public.donations where id=$1 for no key update",
+        [f.donation],
+      );
+      await inTx(right, async () => {
+        await right.query("set local lock_timeout='500ms'");
+        const finalized = await command(
+          right,
+          "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+          [key, { status: "pending" }, "re_testfinalize"],
+        );
+        expect(finalized).toMatchObject({ applied: true, state: "finalized" });
+      });
+    } finally {
+      await db.query("rollback");
+      await right.end();
+    }
+    await inTx(db, async () => {
+      const increase = await attempt(
+        db,
+        "update public.contribution_refund_attempts set requested_amount=3501 where tenant_id=$1 and idempotency_key=$2",
+        [f.A.tenant, key],
+      );
+      expect(increase).toMatchObject({ ok: false, code: "23514" });
+    });
+  });
+
+  it.each([
+    "unrecorded",
+    "unrelated",
+    "donation",
+    "signed",
+    "pending and recorded",
+  ] as const)(
+    "counts a local_update_failed refund once with %s evidence",
+    (evidence) =>
+      inTx(db, async () => {
+        const f = await gift(false, false);
+        const reference = "re_" + randomUUID().replaceAll("-", "");
+        const key = randomUUID();
+        await command(
+          db,
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
+          [f.A.tenant, f.donation, key],
+        );
+        expect(
+          await command(
+            db,
+            "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+            [
+              key,
+              { status: "local_update_failed", referenceId: reference },
+              reference,
+            ],
+          ),
+        ).toMatchObject({ applied: true });
+        if (
+          evidence === "donation" ||
+          evidence === "unrelated" ||
+          evidence === "pending and recorded"
+        ) {
+          expect(
+            (
+              await db.query(
+                "update public.donations set refund_amount=3500, stripe_refund_ids=ARRAY[$2::text] where id=$1",
+                [f.donation, evidence === "unrelated" ? "re_other" : reference],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+        if (evidence === "signed" || evidence === "pending and recorded") {
+          const signed = await defer(
+            f.A,
+            f.pi,
+            reference,
+            evidence === "signed" ? "succeeded" : "pending",
+            3500,
+            "refund.updated",
+          );
+          expect(await drain(db, signed.id, "refund")).toMatchObject({
+            outcome:
+              evidence === "signed" ? "awaiting_staff_posting" : "applied",
+          });
+        }
+        const available = evidence === "unrelated" ? 3000 : 6500;
+        const reserve = async (amount: number) =>
+          drain(
+            db,
+            (await defer(f.A, f.pi, disputeId(), "needs_response", amount)).id,
+          );
+        expect(await reserve(available + 1)).toMatchObject({
+          outcome: "needs_review",
+        });
+        expect(await reserve(available)).toMatchObject({ outcome: "applied" });
+      }),
+  );
+
+  it("escalates a closed inquiry when the chargeback has the same provider second", () =>
+    inTx(db, async () => {
+      const f = await gift(),
+        id = disputeId(),
+        created = 1736000000;
+      const change = async (status: string, time = created) =>
+        drain(
+          db,
+          (
+            await defer(
+              f.A,
+              f.pi,
+              id,
+              status,
+              2000,
+              "charge.dispute.updated",
+              time,
+            )
+          ).id,
+        );
+      await change("warning_closed");
+      await change("needs_response");
+      await change("warning_closed");
+      expect((await db.query(read, [f.donation])).rows).toMatchObject([
+        { status: "open", reserved_cents: 2000 },
+      ]);
+      await change("lost");
+      await change("needs_response", created + 1);
+      expect((await db.query(read, [f.donation])).rows).toMatchObject([
+        { status: "lost", reserved_cents: 0 },
+      ]);
+    }));
+
   it("admits only refund exposure that fits an open dispute, through the normal refund claim", () =>
     inTx(db, async () => {
       const f = await gift(false, false),
