@@ -373,6 +373,23 @@ it.runIf(ADMIN_URL)(
         dispatched: 0,
         failed: 0,
       });
+      await db.query("BEGIN");
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.workflow_dispatch_requests WHERE tenant_id=$1 RETURNING id",
+            [a],
+          )
+        ).rowCount,
+      ).toBe(2);
+      expect(
+        (
+          await db.query(
+            "DELETE FROM public.email_inbound_messages WHERE tenant_id=$1 RETURNING id",
+            [a],
+          )
+        ).rows,
+      ).toEqual([{ id: linked.id }]);
       expect(
         (
           await db.query(
@@ -381,6 +398,7 @@ it.runIf(ADMIN_URL)(
           )
         ).rows,
       ).toEqual([{ id: a }]);
+      await db.query("COMMIT");
       expect(
         (
           await db.query(
