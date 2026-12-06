@@ -307,6 +307,38 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     });
   });
 
+  it("(bot 4) a claimed row whose facts or lines do not parse is given back as render_failed and never rendered; one with no id or claim token is skipped", async () => {
+    const base = claimedRow();
+    const fake = fakeClient({
+      rows: [
+        { ...fileAt(1), lines: [{ ...base.lines[0], kind: "missionary" }] },
+        { ...fileAt(2), facts: { ...base.facts, total_amount_cents: "2500" } },
+        { ...fileAt(3), facts: { ...base.facts, donor_legal_name: null } },
+        { ...fileAt(4), claim_token: 7 },
+      ],
+    });
+    const { renderer, calls } = countingRenderer();
+
+    const result = await runReceiptFileJob({
+      client: fake.client,
+      resolveRenderer: async () => renderer,
+    });
+
+    expect(calls).toHaveLength(0);
+    expect(fake.storageCalls).toEqual([]);
+    expect(result).toMatchObject({
+      claimed: 4,
+      ready: 0,
+      failed: 3,
+      skipped: 1,
+    });
+    expect(
+      fake.rpcCalls
+        .filter((c) => c.fn === "gift_receipt_file_fail")
+        .map((c) => [c.args.p_file_id, c.args.p_reason]),
+    ).toEqual([1, 2, 3].map((n) => [fileAt(n).id, "render_failed"]));
+  });
+
   it("a renderer failure, or bytes that are not a PDF, give the claim back as render_failed and store nothing", async () => {
     for (const renderer of [
       {

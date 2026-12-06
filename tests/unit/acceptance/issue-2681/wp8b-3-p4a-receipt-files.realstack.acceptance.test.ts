@@ -57,6 +57,34 @@ type Claimed = {
   lines: Array<Record<string, unknown>>;
 };
 
+const STORAGE_DELETE_GUARD = `
+  CREATE FUNCTION storage.p4a_test_protect_delete() RETURNS trigger
+  LANGUAGE plpgsql AS $guard$
+  BEGIN
+    IF COALESCE(current_setting('storage.allow_delete_query', true), 'false') != 'true' THEN
+      RAISE EXCEPTION 'Direct deletion from storage tables is not allowed. Use the Storage API instead.'
+        USING ERRCODE = '42501';
+    END IF;
+    RETURN NULL;
+  END $guard$;
+  CREATE TRIGGER p4a_test_protect_buckets_delete BEFORE DELETE ON storage.buckets
+    FOR EACH STATEMENT EXECUTE FUNCTION storage.p4a_test_protect_delete();
+  CREATE TRIGGER p4a_test_protect_objects_delete BEFORE DELETE ON storage.objects
+    FOR EACH STATEMENT EXECUTE FUNCTION storage.p4a_test_protect_delete();`;
+
+function headerDown() {
+  const text = readFileSync(MIGRATION, "utf8");
+  const block = /-- Down \([\s\S]*?\n((?:--   .*\n)+)/.exec(text);
+  expect(block, "the migration header holds the Down").not.toBe(null);
+  const sql = block![1]!
+    .split("\n")
+    .map((line) => line.replace(/^--   /, ""))
+    .join("\n");
+  const body = /^BEGIN;\n([\s\S]*)\nCOMMIT;$/m.exec(sql);
+  expect(body, "the Down's SQL runs in one transaction").not.toBe(null);
+  return { text, body: body![1]! };
+}
+
 function operatorReset(fileId: string) {
   const text = readFileSync(MIGRATION, "utf8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
@@ -474,7 +502,49 @@ describe.skipIf(!ADMIN_URL)(
         expect(await claim(25, fx.A.tenant)).toEqual([]);
       }));
 
-    it("(d) a file whose object is already stored is offered as stored, even past its third attempt, so it is finished from the stored bytes", () =>
+    it("(d) finish refuses an object that carries no size: a file is ready only when its size was checked", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+        const [one] = await claim(1, fx.A.tenant);
+
+        await role(db, null);
+        await db.query(
+          `INSERT INTO storage.objects (bucket_id, name, metadata)
+           VALUES ('gift-files', $1, jsonb_build_object('mimetype', 'application/pdf'))`,
+          [one!.storage_key],
+        );
+        expect(
+          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "object_mismatch" });
+
+        await role(db, null);
+        await db.query(
+          "UPDATE storage.objects SET metadata = NULL WHERE bucket_id = 'gift-files' AND name = $1",
+          [one!.storage_key],
+        );
+        expect(
+          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "object_mismatch" });
+        expect(await filesOf(id)).toEqual([
+          expect.objectContaining({ status: "rendering", sha256: null }),
+        ]);
+
+        await role(db, null);
+        await db.query(
+          "UPDATE storage.objects SET metadata = jsonb_build_object('size', 1200) WHERE bucket_id = 'gift-files' AND name = $1",
+          [one!.storage_key],
+        );
+        expect(
+          r(await finish(one!.id, one!.claim_token, HASH_A, 1200)),
+        ).toEqual({ outcome: "ready" });
+      }));
+
+    it("(d) an interrupted upload, a lapsed claim whose object is stored, is offered as stored, also past its third attempt, up to the sixth; past it the file is parked as render_failed, its stored object is left, and the operator words recover it from the stored bytes", () =>
       inTx(db, async () => {
         const { fx, financeA, general } = await world();
         const id = await paidGift(fx.A, {
@@ -485,17 +555,79 @@ describe.skipIf(!ADMIN_URL)(
         const [file] = await filesOf(id);
         await role(db, null);
         await db.query(
-          "UPDATE public.gift_receipt_files SET attempts = 3, pending_reason = 'render_failed' WHERE id = $1",
+          `UPDATE public.gift_receipt_files
+              SET status = 'rendering', pending_reason = NULL, claim_token = gen_random_uuid(),
+                  claimed_at = now() - interval '11 minutes', attempts = 3
+            WHERE id = $1`,
           [file!.id],
         );
-        expect(await claim(25, fx.A.tenant)).toEqual([]);
         await store(file!.storage_key as string, 800);
 
-        const [again] = await claim(25, fx.A.tenant);
-        expect(again).toMatchObject({ id: file!.id, stored: true, attempt: 4 });
+        for (const expected of [4, 5, 6]) {
+          const [again] = await claim(25, fx.A.tenant);
+          expect(again).toMatchObject({
+            id: file!.id,
+            stored: true,
+            attempt: expected,
+          });
+          await lapse(again!.id);
+        }
+        expect(await claim(25, fx.A.tenant)).toEqual([]);
+        expect(await filesOf(id)).toEqual([
+          expect.objectContaining({
+            status: "pending",
+            pending_reason: "render_failed",
+            attempts: 6,
+          }),
+        ]);
+        await role(db, null);
         expect(
-          r(await finish(again!.id, again!.claim_token, HASH_A, 800)),
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM storage.objects WHERE bucket_id = 'gift-files' AND name = $1",
+              [file!.storage_key],
+            )
+          ).rows,
+        ).toEqual([{ n: 1 }]);
+
+        await db.query(operatorReset(file!.id as string));
+        const [back] = await claim(25, fx.A.tenant);
+        expect(back).toMatchObject({ id: file!.id, stored: true, attempt: 1 });
+        expect(
+          r(await finish(back!.id, back!.claim_token, HASH_A, 800)),
         ).toEqual({ outcome: "ready" });
+      }));
+
+    it("(d) a file that failed is not chosen again on any run, even with an object stored at its key: render_failed and template_unknown stay as they are until a person resets them", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+        const [file] = await filesOf(id);
+        await store(file!.storage_key as string, 800);
+
+        for (const [reason, attempts] of [
+          ["render_failed", 3],
+          ["template_unknown", 1],
+        ] as const) {
+          await role(db, null);
+          await db.query(
+            "UPDATE public.gift_receipt_files SET attempts = $2, pending_reason = $3 WHERE id = $1",
+            [file!.id, attempts, reason],
+          );
+          expect(await claim(25, fx.A.tenant)).toEqual([]);
+          expect(await claim(25, fx.A.tenant)).toEqual([]);
+          expect(await filesOf(id)).toEqual([
+            expect.objectContaining({
+              status: "pending",
+              pending_reason: reason,
+              attempts,
+            }),
+          ]);
+        }
       }));
 
     it("three failed attempts: the file reads render_failed and is not claimed again on its own; the operator words in the migration's header make it pending again", () =>
@@ -1036,6 +1168,49 @@ describe.skipIf(!ADMIN_URL)(
         expect(r(await finish(someone, someone, HASH_A, 10))).toEqual({
           outcome: "not_found",
         });
+      }));
+
+    it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
+      inTx(db, async () => {
+        const { text, body } = headerDown();
+        await role(db, null);
+        await db.query(STORAGE_DELETE_GUARD);
+        expect(
+          await attempt(
+            db,
+            "DELETE FROM storage.buckets WHERE id = 'gift-files'",
+          ),
+        ).toMatchObject({ ok: false, code: "42501" });
+
+        await db.query("SAVEPOINT p4a_stored");
+        await store(`${randomUUID()}/${randomUUID()}.pdf`, 800);
+        await role(db, null);
+        expect(await attempt(db, body)).toMatchObject({
+          ok: false,
+          code: "55000",
+        });
+        await db.query("ROLLBACK TO SAVEPOINT p4a_stored");
+
+        const down = await attempt(db, body);
+        expect(down.ok, down.message).toBe(true);
+        expect(
+          (
+            await db.query(
+              `SELECT to_regclass('public.gift_receipt_files')::text AS files,
+                      to_regprocedure('public.gift_receipt_file_claim(integer)')::text AS claim,
+                      to_regprocedure('private.gift_receipt_files_seed()')::text AS seed,
+                      (SELECT count(*)::int FROM pg_catalog.pg_trigger
+                        WHERE tgname = 'gift_receipt_files_seed') AS triggers,
+                      (SELECT count(*)::int FROM storage.buckets
+                        WHERE id = 'gift-files') AS buckets`,
+            )
+          ).rows,
+        ).toEqual([
+          { files: null, claim: null, seed: null, triggers: 0, buckets: 1 },
+        ]);
+        expect(body).not.toMatch(/DELETE\s+FROM\s+storage\./i);
+        expect(text).toMatch(/-- Step 2[^\n]*Storage API/);
+        expect(text).toContain("DELETE /storage/v1/bucket/gift-files");
       }));
   },
 );
