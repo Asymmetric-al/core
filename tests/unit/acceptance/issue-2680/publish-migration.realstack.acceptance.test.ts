@@ -6,8 +6,9 @@ import path from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ROOT, Replay } from "../issue-2674/privileges-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { ROOT, Replay } from "../issue-2674/privileges-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -391,9 +392,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+      const { connection, env } = psqlConnection(replay.url);
       const runDownPsql = () =>
-        spawnSync(psqlBin, [replay.url, "-X", "-f", downFile], {
+        spawnSync(psqlBin, [connection, "-X", "-f", downFile], {
           encoding: "utf8",
+          env,
           timeout: 30_000,
         });
 
