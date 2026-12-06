@@ -1039,5 +1039,38 @@ BEGIN
 END;
 $fn$;
 
+-- Required fourteenth argument distinguishes the new caller. The prior arity keeps
+-- its defaults. Both use the same locked write. A stale preview rolls back that write.
+CREATE OR REPLACE FUNCTION public.apply_contribution_adjustment_locked(
+  p_tenant_id uuid, p_donation_id uuid, p_adjustment_type text, p_effective_values jsonb,
+  p_reason text, p_actor_profile_id uuid, p_source_surface text, p_base_revision text,
+  p_idempotency_key text, p_correction_request_id uuid, p_decider_profile_id uuid,
+  p_decision_reason text, p_confirmed_receipt_delivery jsonb, p_expected_receipt_decision text
+)
+RETURNS TABLE (adjustment_id uuid, reused boolean, existing_donation_id uuid,
+  existing_adjustment_type text, existing_effective_values jsonb, decision_recorded boolean,
+  stored_receipt_decision text)
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $fn$
+DECLARE
+  v_result record;
+  v_decision text;
+BEGIN
+  SELECT r.* INTO STRICT v_result FROM public.apply_contribution_adjustment_locked(
+    p_tenant_id, p_donation_id, p_adjustment_type, p_effective_values,
+    p_reason, p_actor_profile_id, p_source_surface, p_base_revision, p_idempotency_key,
+    p_correction_request_id, p_decider_profile_id, p_decision_reason, p_confirmed_receipt_delivery
+  ) AS r;
+  SELECT a.receipt_decision INTO STRICT v_decision FROM public.contribution_adjustments AS a
+   WHERE a.tenant_id = p_tenant_id AND a.id = v_result.adjustment_id;
+  IF NOT v_result.reused AND v_decision IS DISTINCT FROM p_expected_receipt_decision THEN
+    RAISE EXCEPTION 'receipt_decision_changed' USING ERRCODE = '40001';
+  END IF;
+  RETURN QUERY SELECT v_result.adjustment_id, v_result.reused, v_result.existing_donation_id,
+    v_result.existing_adjustment_type, v_result.existing_effective_values, v_result.decision_recorded, v_decision;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb,text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.apply_contribution_adjustment_locked(uuid,uuid,text,jsonb,text,uuid,text,text,text,uuid,uuid,text,jsonb,text) TO service_role;
+
 COMMIT;
 SELECT pg_catalog.pg_notify('pgrst', 'reload schema');
