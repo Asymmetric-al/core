@@ -679,7 +679,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it.each(["auto_post_failed", "needs_review"])(
+    it.each(["auto_post_failed", "large_gift"])(
       "(F3) a resolved %s hold prevents counting the interrupted post",
       (reason) =>
         scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
