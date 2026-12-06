@@ -41,7 +41,7 @@ caller's own token with SQL command functions. It chose the third (plan, decisio
    executable only by the service key, takes no tenant from its caller, and is
    reached through a wrapper that derives the tenant from a stored anchor (a
    provider event's account, a gift, a publish intent, an import batch, or the
-   Site or home record, the donor-portal host record's ID now meaning the organization's home domain (amended 2026-11-24), for intake, or, for a signed-in gift, its designation (amended 2026-12-06, AL-2671 N5 part 2 pull request 2)). The guard-owned function reads
+   Site, for a guest gift's intake, or, for a signed-in gift on Core's donor name, its designation (amended 2026-12-06, AL-2671 N5 part 2 pull request 2; before, the Site or home record, the donor-portal host record's ID meaning the organization's home domain, amended 2026-11-24)). The guard-owned function reads
    the anchor again under its own policy and refuses if the two disagree.
    Deferred work whose writes were not decided when the person acted stores that
    person's assignment and resolves it again before it writes.
