@@ -568,6 +568,41 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([{ outcome: "superseded" }]);
       expect(p.calls).toHaveLength(0);
     });
+
+    it.each(["original", "corrected"] as const)(
+      "a stale %s submission superseded after the provider call remains unknown",
+      async (kind) => {
+        const s = await side("UnknownSuperseded"),
+          p = provider([noAnswer()]);
+        const first =
+          kind === "corrected" ? await correctWithReceipt(s, 1850) : null;
+        const send = async () =>
+          first
+            ? sendUpdatedReceiptSnapshotEmail({
+                supabaseAdmin: serviceClient(ADMIN_URL) as never,
+                tenantId: s.tenant,
+                stagedGiftId: s.gift,
+                snapshotId: first.snapshotId,
+                content: await storedContent(first.snapshotId),
+                mail: mailDeps(ADMIN_URL, p.send),
+              })
+            : staffSend(s, mailDeps(ADMIN_URL, p.send));
+        const result = await send();
+        expect(result.status).toBe("in_progress");
+        await age(result.sendLogId, "submitting", 11);
+        await correctWithReceipt(s, 1730);
+        expect((await send()).status).toBe("unknown");
+        expect(
+          (await recordsOf(db, s.tenant)).find(
+            (r) => r.id === result.sendLogId,
+          ),
+        ).toMatchObject({
+          status: "unknown",
+          error_code: "receipt_superseded",
+        });
+        expect(p.calls).toHaveLength(1);
+      },
+    );
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
