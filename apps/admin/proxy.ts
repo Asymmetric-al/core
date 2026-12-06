@@ -79,7 +79,7 @@ function refuseServiceWorker(request: NextRequest): NextResponse | null {
 }
 
 const SAFE_NEXT_PATH =
-  /^\/(?:admin\/)?_next\/(?:(?:[^/.%][^/%]*|\.[^/.%][^/%]*|\.\.[^/%]+)(?:\/|$))*$/;
+  /^\/(?:admin\/)?_next\/(?:(?:(?:\.?(?:[^/.%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\.\.(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:\/|$))*$/;
 
 const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
 
@@ -190,7 +190,7 @@ export const config = {
     //   (`/favicon.ico`, `/robots.txt`, `/x.json`): no page route has a
     //   dynamic segment at the root.
     // None of them renders a layout or reads a header the proxy sets.
-    "/((?!_next/(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|maplibre/|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
     {
       source: "/:path*",
       has: [{ type: "header", key: "service-worker" }],

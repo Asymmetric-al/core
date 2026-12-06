@@ -1,7 +1,7 @@
 import { NEXT_ROOT_TRANSPORT_PATH, resolveDonorPath } from "./route-policy";
 
 const DASHBOARD_ASSET_PARTS =
-  "(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$";
+  "(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$";
 
 export const DONOR_ROOT_STATIC_FILES = ["icon.svg", "og-image.png"] as const;
 

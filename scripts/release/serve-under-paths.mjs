@@ -10,7 +10,7 @@ export const APP_BASE_PATHS = Object.freeze({
 const DASHBOARD_SKIP_PREFIX = "(?!admin(?:/|$)|missionary(?:/|$))";
 
 export const DASHBOARD_ASSET_SEGMENT =
-  "[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+";
+  "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
 
 const DASHBOARD_ORIGIN_ENV = Object.freeze({
   admin: "FRONT_ADMIN_ORIGIN",
