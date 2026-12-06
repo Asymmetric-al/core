@@ -10,6 +10,7 @@ import {
   askGivingConfig,
   openGiving,
   type GivingConfigDeps,
+  type GivingConfigRpc,
   type GivingTarget,
 } from "./config-handler";
 
@@ -29,16 +30,31 @@ export async function acceptedGivingTargets(
   const open = openGiving(deps);
   if (!open) return new Set();
   const ask = (these: readonly GivingTarget[]) =>
-    withinPublicReadDeadline(async (signal) => ({
-      taken:
-        (await askGivingConfig(open, {
+    withinPublicReadDeadline(async (signal) => {
+      let refused = false;
+      const config = await askGivingConfig(
+        {
+          ...open,
+          rpc: async (...call: Parameters<GivingConfigRpc>) => {
+            const answer = await open.rpc(...call);
+            refused =
+              !answer.error &&
+              Array.isArray(answer.data) &&
+              answer.data.length === 0;
+            return answer;
+          },
+        },
+        {
           host: asked,
           targets: these,
           surface: "website",
           sourceSiteId: null,
           signal,
-        })) !== null,
-    }));
+        },
+      );
+      if (config !== null) return { taken: true };
+      return refused ? { taken: false } : null;
+    });
   if (some.length > 1) {
     const together = await ask(some);
     if (together === null) return new Set();
