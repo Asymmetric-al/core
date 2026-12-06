@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 import type pg from "pg";
 
 import { STRIPE_API_VERSION } from "../../../packages/api/src/stripe/api-version";
@@ -429,8 +429,13 @@ export async function signInOnCore(
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  const landing = new URL(next, core).pathname;
-  await page.waitForURL((url) => url.pathname === landing);
+  const landing = new URL(next, core);
+  await page.waitForURL((url) => url.pathname === landing.pathname);
+  const landed = new URL(page.url());
+  expect(landed.origin).toBe(landing.origin);
+  expect([...landed.searchParams].sort()).toEqual(
+    [...landing.searchParams].sort(),
+  );
 }
 
 export const STRIPE_JS_STUB = `(() => {
