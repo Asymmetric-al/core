@@ -250,11 +250,6 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     expect(statusRow().queryByText(NOT_CONFIRMED)).toBeNull();
   });
 
-  /**
-   * The refund and the correction decision are written from the operation
-   * shell and the correction panel, whose own tests hold them; here the hold
-   * is made on the gift's key as they make it, and the sheet is read.
-   */
   function renderWithHoldElsewhere(
     thing: string,
     patch: (
