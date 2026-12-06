@@ -218,6 +218,13 @@ function createRequest(body: unknown): NextRequest {
 
 describe("api/email/templates/test-send", () => {
   let logs: Array<Record<string, unknown>>;
+  const rpc =
+    vi.fn<
+      (
+        name: string,
+        args: Record<string, unknown>,
+      ) => ReturnType<typeof mailRpc>
+    >();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -251,6 +258,13 @@ describe("api/email/templates/test-send", () => {
     });
     logs = [];
     const world = { logs, gift: () => undefined };
+    rpc.mockImplementation(
+      async (name, args) =>
+        (await mailRpc(world, name, args)) ?? {
+          data: null,
+          error: { code: "42883", message: name },
+        },
+    );
     getAdminClientMock.mockReturnValue({
       client: {
         from: (table: string) =>
@@ -259,11 +273,7 @@ describe("api/email/templates/test-send", () => {
           table === "tenant_email_settings"
             ? consentTables().from(table)
             : fromMock(table),
-        rpc: async (name: string, args: Record<string, unknown>) =>
-          (await mailRpc(world, name, args)) ?? {
-            data: null,
-            error: { code: "42883", message: name },
-          },
+        rpc,
       },
       error: null,
     });
@@ -286,6 +296,12 @@ describe("api/email/templates/test-send", () => {
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
+    expect(rpc).toHaveBeenCalledWith("mail_prepare_test_request", {
+      p_expected_tenant_id: "tenant_1",
+      p_membership_id: "admin-membership",
+      p_settings_id: "saved-settings",
+      p_request_id: "00000000-0000-4000-8000-000000001234",
+    });
     expect(sendEmailMock).toHaveBeenCalledWith(
       "re_stored_key",
       expect.objectContaining({

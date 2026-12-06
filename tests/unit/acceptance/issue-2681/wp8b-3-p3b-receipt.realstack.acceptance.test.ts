@@ -20,6 +20,8 @@ import {
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
+import * as mailProvider from "@asym/email";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
   sendStagedGiftReceipt,
@@ -325,6 +327,96 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("repairs a terminal receipt replay using its staged gift and snapshot, and skips repair when the donation has no staged gift", async () => {
+      for (const status of ["sent", "bounced"] as const) {
+        const s = await side("TerminalReplay");
+        const key = "replay-" + s.gift;
+        const { rows } = await db.query(
+          "SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,'amount_correction',$3::jsonb,'Corrected amount',NULL,'contribution_hub','rev',p_idempotency_key=>$4,p_confirmed_receipt_delivery=>'{\"choice\":\"email\"}'::jsonb)",
+          [s.tenant, s.donation, JSON.stringify({ amountCents: 2000 }), key],
+        );
+        const adjustment = rows[0].adjustment_id;
+        const claimed = await snapshot(s, adjustment, "email");
+        expect(claimed.outcome).toBe("proceed");
+        const snapshotId = claimed.snapshot_id!;
+        const setup = await correctedMail(s, { adjustment, snapshotId });
+        expect(setup.calls).toHaveLength(1);
+        if (status === "bounced")
+          expect(
+            (
+              await db.query(
+                "UPDATE public.email_send_logs SET status='bounced',error_code='email.bounced' WHERE tenant_id=$1 AND source_id=$2 RETURNING id",
+                [s.tenant, snapshotId],
+              )
+            ).rowCount,
+          ).toBe(1);
+        const client = serviceClient(ADMIN_URL);
+        const rpc = vi.spyOn(client, "rpc");
+        const replay = () =>
+          applyContributionCorrection({
+            supabaseAdmin: client as never,
+            tenantId: s.tenant,
+            contributionId: s.donation,
+            actionType: "amount_correction",
+            payload: { amount: 2000, receiptDelivery: { choice: "email" } },
+            reason: "Corrected amount",
+            actorProfileId: null,
+            sourceSurface: "contribution_hub",
+            actorCapabilities: ["contributions.manage_receipts"],
+            idempotencyKey: key,
+          });
+        const answer = {
+          status: status === "sent" ? "emailed" : "bounced",
+          snapshotId,
+        };
+        const repairs = () =>
+          rpc.mock.calls.filter(
+            ([name]) => name === "mail_delivery_repair_anchored",
+          );
+        const send = vi
+          .spyOn(mailProvider, "sendEmail")
+          .mockImplementation(async () => {
+            throw new Error("unexpected provider send");
+          });
+        try {
+          expect((await replay()).receiptOutcome).toMatchObject(answer);
+          expect(repairs()).toEqual([
+            [
+              "mail_delivery_repair_anchored",
+              {
+                p_expected_tenant_id: s.tenant,
+                p_purpose: "updated_receipt",
+                p_gift_id: s.gift,
+                p_source_id: snapshotId,
+              },
+            ],
+          ]);
+          expect(send).not.toHaveBeenCalled();
+          const other = await db.query(
+            "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status) VALUES($1,$2,2000,'usd','completed') RETURNING id",
+            [s.tenant, s.donor],
+          );
+          expect(
+            (
+              await db.query(
+                "UPDATE public.staged_gifts SET donation_id=$3 WHERE tenant_id=$1 AND id=$2 RETURNING id",
+                [s.tenant, s.gift, other.rows[0].id],
+              )
+            ).rowCount,
+          ).toBe(1);
+          rpc.mockClear();
+          expect((await replay()).receiptOutcome).toMatchObject(answer);
+          expect(rpc).toHaveBeenCalledWith(
+            "claim_correction_receipt_snapshot",
+            expect.anything(),
+          );
+          expect(repairs()).toEqual([]);
+          expect(send).not.toHaveBeenCalled();
+        } finally {
+          send.mockRestore();
+        }
+      }
+    });
     it("a failed correction and its bounced successor claim the successor regardless of their request clocks", async () => {
       const s = await side("RetryOrder");
       const { adjustment, snapshotId } = await correctWithReceipt(s, 2000);

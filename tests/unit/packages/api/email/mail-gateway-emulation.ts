@@ -425,7 +425,8 @@ export async function mailRpc(
       };
     case "mail_prepare_test_request":
       return args.p_expected_tenant_id === "tenant_1" &&
-        args.p_membership_id === "admin-membership"
+        args.p_membership_id === "admin-membership" &&
+        (args.p_settings_id === null || args.p_settings_id === "saved-settings")
         ? { data: { id: args.p_request_id }, error: null }
         : refuse("42501", "mail_anchor_not_found");
     case "mail_receipt_clock":

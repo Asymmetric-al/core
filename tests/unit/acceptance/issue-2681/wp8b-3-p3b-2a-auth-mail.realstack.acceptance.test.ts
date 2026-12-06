@@ -289,6 +289,30 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    const typed = "chosen-recipient@example.test";
+    const submitTest = (
+      client: ReturnType<typeof serviceClient>,
+      tenantId: string,
+      askerId: string,
+      settingsId?: string | null,
+    ) =>
+      deliverTestSend({
+        supabaseAdmin: client as never,
+        tenantId,
+        askerId,
+        toEmail: typed,
+        settingsId,
+        sender: {
+          apiKey: "fixture-not-a-key",
+          fromName: "Mail test",
+          fromEmail: "accounts@example.test",
+          replyToEmail: null,
+        },
+        keyPrefix: `test-send/${tenantId}`,
+        metadata: { source: "test" },
+        content: { subject: "Test", html: "Test", text: "Test" },
+      });
+
     it("prepares setting and template tests only for the asker's own organization before the provider call", async () => {
       const own = await side("TestSender");
       const other = await side("OtherTestSender");
@@ -306,25 +330,10 @@ describe.skipIf(!ADMIN_URL)(
           [other.tenant],
         )
       ).rows[0]!.id;
-      const typed = "chosen-recipient@example.test",
-        recorder = useProvider();
+      const recorder = useProvider();
+      const client = serviceClient(ADMIN_URL);
       const submit = (settingsId?: string | null) =>
-        deliverTestSend({
-          supabaseAdmin: serviceClient(ADMIN_URL) as never,
-          tenantId: own.tenant,
-          askerId: user,
-          toEmail: typed,
-          settingsId,
-          sender: {
-            apiKey: "fixture-not-a-key",
-            fromName: "Mail test",
-            fromEmail: "accounts@example.test",
-            replyToEmail: null,
-          },
-          keyPrefix: `test-send/${own.tenant}`,
-          metadata: { source: "test" },
-          content: { subject: "Test", html: "Test", text: "Test" },
-        });
+        submitTest(client, own.tenant, user, settingsId);
       for (const badId of [setting, randomUUID()]) {
         const response = await submit(badId);
         expect(response.status).toBe(503);
@@ -352,6 +361,19 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rowCount,
       ).toBe(1);
+      const before = (await requests()).rows;
+      expect(before).toHaveLength(1);
+      expect(recorder.calls).toHaveLength(1);
+      const missingConnection = await submit();
+      expect(missingConnection.status).toBe(503);
+      const missingAnswer = await missingConnection.json();
+      expect(missingAnswer).toMatchObject({
+        success: false,
+        code: "delivery_records_unavailable",
+      });
+      expect(missingAnswer).not.toHaveProperty("correlationId");
+      expect((await requests()).rows).toEqual(before);
+      expect(recorder.calls).toHaveLength(1);
       const session = await submit(null);
       expect(await session.json()).toMatchObject({
         success: true,
@@ -373,6 +395,57 @@ describe.skipIf(!ADMIN_URL)(
         { email: typed },
       ]);
       expect(await recordsOf(db, other.tenant)).toEqual([]);
+    });
+
+    it("refuses a non-admin staff member and a revoked administrator before preparing a test email", async () => {
+      const own = await side("DeniedTest");
+      const recorder = useProvider();
+      const client = serviceClient(ADMIN_URL);
+      const rpc = vi.spyOn(client, "rpc");
+      for (const [label, admin, active] of [
+        ["staff", false, true],
+        ["revoked", true, false],
+      ] as const) {
+        const asker = await login(label + "-" + own.email);
+        const inserted = await db.query(
+          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin,is_active,revoked_at) VALUES($1,$2,'staff','finance',$3,$4,CASE WHEN $4 THEN NULL ELSE now() END) RETURNING id",
+          [asker, own.tenant, admin, active],
+        );
+        expect(inserted.rowCount).toBe(1);
+        rpc.mockClear();
+        const response = await submitTest(client, own.tenant, asker, null);
+        expect(response.status, label).toBe(503);
+        const body = await response.json();
+        expect(body).toMatchObject({
+          success: false,
+          code: "delivery_records_unavailable",
+        });
+        expect(body).not.toHaveProperty("correlationId");
+        expect(rpc).toHaveBeenCalledWith(
+          "tenant_member_profiles",
+          expect.objectContaining({
+            p_tenant_id: own.tenant,
+            p_profile_ids: [asker],
+            p_role: "staff",
+            p_tenant_admin: true,
+            p_include_revoked: false,
+          }),
+        );
+        expect(rpc).not.toHaveBeenCalledWith(
+          "mail_prepare_test_request",
+          expect.anything(),
+        );
+        expect(
+          (
+            await db.query(
+              "SELECT id FROM private.mail_test_requests WHERE tenant_id=$1",
+              [own.tenant],
+            )
+          ).rows,
+        ).toEqual([]);
+        expect(await recordsOf(db, own.tenant)).toEqual([]);
+        expect(recorder.calls).toHaveLength(0);
+      }
     });
 
     it("a complete sign-in link from the other organization answers like a missing link on both send and refusal", async () => {
