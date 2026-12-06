@@ -780,7 +780,9 @@ BEGIN
       IF gift.posting_kind<>'import' OR p_proposal<>'{}'::jsonb THEN
         RAISE EXCEPTION 'An imported gift is required.' USING ERRCODE='22023';
       END IF;
-      delta := -designated;
+      SELECT -(gift.amount + COALESCE(pg_catalog.sum(e.amount_delta_cents),0)) INTO delta
+        FROM public.posted_gift_entries e
+       WHERE e.tenant_id=ctx.tenant_id AND e.posted_gift_id=p_gift;
     ELSE RAISE EXCEPTION 'Unknown correction.' USING ERRCODE='22023';
   END CASE;
 
