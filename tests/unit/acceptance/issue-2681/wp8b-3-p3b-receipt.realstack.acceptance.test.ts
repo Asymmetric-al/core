@@ -637,6 +637,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(p.calls).toHaveLength(0);
       },
     );
+
+    it("includes an already committed adjustment despite an application clock behind the database", async () => {
+      const s = await side("DatabaseClock");
+      await correct(s, 1699);
+      const p = provider();
+      const out = await staffSend(
+        s,
+        mailDeps(ADMIN_URL, p.send, {
+          now: () => new Date(Date.now() - 3600000),
+        }),
+      );
+      expect(out.status).toBe("sent");
+      expect(p.calls[0]?.options.text).toContain("$16.99");
+    });
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
