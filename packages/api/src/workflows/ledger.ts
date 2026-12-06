@@ -378,10 +378,15 @@ export async function dispatchWithWorkClaim(
     }
     return await dispatchLedgerRequest(deps, request);
   } finally {
-    await releaseWorkClaim(deps.client, {
+    const released = await releaseWorkClaim(deps.client, {
       tenantId: request.tenantId,
       claimId: claim.claimId,
-    });
+    }).catch(() => false);
+    if (!released) {
+      console.warn("[workflows] dispatch_claim_release_failed", {
+        requestId: request.id,
+      });
+    }
   }
 }
 
