@@ -213,7 +213,15 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       b = await store(owners[1]!),
       held = await store(randomUUID());
     expect(held.stored).toBe(false);
-    await scan();
+    await db.query(
+      "INSERT INTO public.email_inbound_messages(tenant_id,resend_email_id,from_email) VALUES(NULL,$1,'old@example.org')",
+      [randomUUID()],
+    );
+    expect(await scan()).toMatchObject({
+      scanned: 2,
+      dispatched: 2,
+      failed: 0,
+    });
     expect(sent().sort()).toEqual(
       [
         [a.tenant, a.id],
@@ -287,6 +295,11 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
             }) as never,
           );
           expect(response.status).toBe(200);
+          expect(await response.json()).toMatchObject({
+            dispatch: "pending",
+            tenantId: mail.tenant,
+            inboundEmailRowId: mail.id,
+          });
         }
       } finally {
         release.resolve();
