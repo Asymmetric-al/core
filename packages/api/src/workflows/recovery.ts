@@ -114,16 +114,23 @@ export async function runDispatchRecoveryScan(
       continue;
     }
 
-    const request = mapWorkflowDispatchRequestRow(row);
+    try {
+      const request = mapWorkflowDispatchRequestRow(row);
 
-    const result = await dispatchWithWorkClaim(
-      deps,
-      request,
-      RECOVERY_CLAIMED_BY,
-    );
-    if (result.outcome === "pending") summary.skippedClaimed++;
-    else if (result.outcome === "dispatched") summary.dispatched++;
-    else if (result.outcome === "failed") summary.failed++;
+      const result = await dispatchWithWorkClaim(
+        deps,
+        request,
+        RECOVERY_CLAIMED_BY,
+      );
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+      console.error("[workflows] recovery_request_failed", {
+        requestId: row.id,
+      });
+    }
   }
 
   const missing = await findInboundMessagesWithoutDispatch(deps.client);
