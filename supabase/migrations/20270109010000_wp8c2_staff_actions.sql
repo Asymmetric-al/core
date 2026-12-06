@@ -707,7 +707,8 @@ BEGIN
   ELSIF OLD.status='dead_letter' AND NEW.status IN ('adopted','abandoned') THEN
     NEW.parked_at:=pg_catalog.clock_timestamp();
     NEW.park_reason:='dead_letter';
-  ELSIF OLD.status='parked' AND NEW.status IN ('retry_wait','queued') THEN
+  ELSIF (OLD.status='parked' AND NEW.status IN ('retry_wait','queued'))
+     OR (OLD.parked_at IS NOT NULL AND NEW.status='linked') THEN
     NEW.parked_at := NULL;
     NEW.park_reason := NULL;
   ELSIF (NEW.parked_at IS NOT DISTINCT FROM OLD.parked_at
