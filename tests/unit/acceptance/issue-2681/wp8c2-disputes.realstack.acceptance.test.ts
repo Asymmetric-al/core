@@ -673,12 +673,10 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           ]);
           expect((await recordsOf(db, f.A.tenant))[0]?.status).toBe("pending");
           await lose();
-          expect
-            .soft((await recordsOf(db, f.A.tenant))[0])
-            .toMatchObject({
-              status: "not_sent",
-              error_code: "receipt_superseded",
-            });
+          expect.soft((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
+            status: "not_sent",
+            error_code: "receipt_superseded",
+          });
         }
       } finally {
         resume.resolve();

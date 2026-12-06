@@ -429,15 +429,17 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
 53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
     the signed event under its event and account lease. The money schedule
-    claims deferred refunds separately and checks the winning attempt again
+    claims deferred refunds and disputes and checks the winning attempt again
     before writing. A confirmed refund debits the gift’s lines and fee. A
     subsequent failure credits the same allocations. Both use the stored
     account, mode and refund ID, including for a suspended organization.
-    Disputes keep their deferred evidence. Mission Control reuses an open or
-    in-progress task for the intake and opens another after staff close it.
+    An inquiry opens a finance task. An open dispute reserves the contested
+    amount and holds posting. A loss debits the gift. A win restores the
+    original allocations once. Mission Control reuses an open or in-progress
+    task for the same dispute on that gift and opens another after closure.
     Each potentially delivered receipt links to the corresponding facts
     revision. A pending provider response can still confirm the original
-    delivery after the refund commits.
+    delivery after the financial change commits.
 54. **One scheduled function (W8-R40).** `money-schedule` runs every thirty
     minutes with no step, no retry and one at a time: worker, sweep, events
     and reconciliation, each leaving at once with nothing due and failing
