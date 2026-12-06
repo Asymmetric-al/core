@@ -39,8 +39,12 @@ import {
   resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
 import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
-import { UNKNOWN_DECISION_TITLES } from "./unknown-outcome-title";
+import {
+  correctionDecisionThing,
+  UNKNOWN_DECISION_TITLES,
+} from "./unknown-outcome-title";
 
+import type { HeldWrite } from "@/features/mission-control/use-reread-after-unknown";
 import type { ReceiptDeliveryOutcome } from "@asym/api/admin/contribution-operations";
 
 import {
@@ -52,6 +56,9 @@ import {
 
 export interface GiftWriteHold {
   unavailable: boolean;
+  write: HeldWrite | undefined;
+  readFailed: boolean;
+  readAgain: () => void;
   afterWriteError: (error: Error, thing?: string) => void;
 }
 
@@ -310,7 +317,10 @@ function CorrectionApprovalRequestCard({
         toast.error(UNKNOWN_DECISION_TITLES[variables.decision], {
           description: error.message,
         });
-        writeHold?.afterWriteError(error, `correction-${variables.decision}`);
+        writeHold?.afterWriteError(
+          error,
+          correctionDecisionThing(variables.decision),
+        );
         void invalidateContributionOperationQueries(queryClient);
         return;
       }

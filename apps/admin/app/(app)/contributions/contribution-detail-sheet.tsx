@@ -78,6 +78,7 @@ import {
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
+import { heldWriteTitle } from "./unknown-outcome-title";
 
 import type { ContributionReceiptDeliveryContext } from "./receipt-delivery-choice";
 import type { Contribution } from "./types";
@@ -93,6 +94,8 @@ import type {
   SharedContributionCrmPostStatus,
 } from "@asym/database/types";
 import type { ReactNode } from "react";
+
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 
 /* ------------------------------------------------------------------ */
 /*  CRM post state helpers (ADR-CD-012)                                 */
@@ -646,6 +649,14 @@ export function ContributionDetailSheet({
       open={open}
     >
       <div className="flex flex-col gap-6 p-4 sm:p-6">
+        {writeHold?.write ? (
+          <UnconfirmedWriteAlert
+            title={heldWriteTitle(writeHold.write.thing)}
+            write={writeHold.write}
+            readFailed={writeHold.readFailed}
+            onReadAgain={writeHold.readAgain}
+          />
+        ) : null}
         {errorMessage && <ContributionDetailStaleNotice onRetry={onRetry} />}
         <ContributionDonorSummary
           donorAvatar={donorAvatar}

@@ -13,6 +13,10 @@ export interface UnconfirmedWrite {
   message: string;
 }
 
+export interface HeldWrite extends UnconfirmedWrite {
+  thing: string;
+}
+
 interface Hold extends UnconfirmedWrite {
   ticket: number;
 }
@@ -127,12 +131,18 @@ export function useRereadAfterUnknown(
     readAgain();
   };
 
-  const holds = Object.values(state.holds);
+  const holds = Object.entries(state.holds);
   const unavailable = holds.length > 0;
-  const write = holds.reduce<Hold | undefined>(
-    (newest, hold) => (!newest || hold.ticket > newest.ticket ? hold : newest),
+  const newest = holds.reduce<[string, Hold] | undefined>(
+    (found, held) =>
+      !found || held[1].ticket > found[1].ticket ? held : found,
     undefined,
   );
+  const write: HeldWrite | undefined = newest && {
+    thing: newest[0],
+    incomplete: newest[1].incomplete,
+    message: newest[1].message,
+  };
 
   const settledError = (error: Error | null) =>
     error &&
@@ -145,7 +155,7 @@ export function useRereadAfterUnknown(
     holds: state.holds,
     unavailable,
     held: (thing: string) => Object.hasOwn(state.holds, thing),
-    write: write as UnconfirmedWrite | undefined,
+    write,
     readFailed: state.failed && unavailable,
     readAgain,
     afterWriteError,

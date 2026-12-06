@@ -232,7 +232,7 @@ function useContributionDetailOverlayActions({
   detailStagedGiftUpdatedAt: string | null | undefined;
   donationId: string | null;
   onActionSuccess?: () => void;
-  afterWriteError: (error: Error) => void;
+  afterWriteError: (error: Error, thing: string) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -262,7 +262,7 @@ function useContributionDetailOverlayActions({
       toast.error(unknownOutcomeTitle(actionType), {
         description: error.message,
       });
-      afterWriteError(error);
+      afterWriteError(error, actionType);
       void invalidateContributionOperationQueries(queryClient);
       return;
     }
@@ -414,7 +414,7 @@ export function ContributionDetailOverlay({
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}
         onClose={onClose}
-        onRetry={validDonationId ? () => void detailQuery.refetch() : undefined}
+        onRetry={validDonationId ? detailReread.readAgain : undefined}
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }

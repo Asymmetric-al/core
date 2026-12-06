@@ -28,11 +28,7 @@ import {
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -94,7 +90,7 @@ import {
   resolveReceiptDeliveryError,
 } from "./receipt-delivery-model";
 import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
-import { unknownOutcomeTitle } from "./unknown-outcome-title";
+import { heldWriteTitle } from "./unknown-outcome-title";
 
 // Type-only imports are erased at compile time, so pulling this one type
 // from the barrel does not evaluate its server-only modules in the client
@@ -118,6 +114,7 @@ import {
   RefusedWrite,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 /**
@@ -936,20 +933,15 @@ function OperationConfirmationField({
 function OperationDraftErrors({
   phase,
   hasBackgroundConflict,
-  operation,
 }: {
   phase: ShellPhase;
   hasBackgroundConflict: boolean;
-  operation: OperationDefinition;
 }) {
   return (
     <>
-      {phase.name === "failure" && (
+      {phase.name === "failure" && !phase.unknown && (
         <Alert variant="destructive" role="alert">
           <CircleX aria-hidden="true" />
-          {phase.unknown && (
-            <AlertTitle>{unknownOutcomeTitle(operation.actionType)}</AlertTitle>
-          )}
           <AlertDescription>{phase.message}</AlertDescription>
         </Alert>
       )}
@@ -1720,6 +1712,7 @@ function ContributionOperationDialog({
     availability,
     handleSubmit,
     writeHeld,
+    unconfirmed,
   } = session;
   const { formatDate } = useLocaleFormat();
   const [dialogElement, setDialogElementState] =
@@ -1801,6 +1794,14 @@ function ContributionOperationDialog({
               <X aria-hidden="true" />
             </DialogClose>
           </div>
+          {unconfirmed.write ? (
+            <UnconfirmedWriteAlert
+              title={heldWriteTitle(unconfirmed.write.thing)}
+              write={unconfirmed.write}
+              readFailed={unconfirmed.readFailed}
+              onReadAgain={unconfirmed.readAgain}
+            />
+          ) : null}
           <OperationLoadingSection
             detailLoading={detailLoading}
             onClose={onClose}
@@ -1905,7 +1906,6 @@ function ContributionOperationDialog({
                 <OperationDraftErrors
                   phase={phase}
                   hasBackgroundConflict={hasBackgroundConflict}
-                  operation={operation}
                 />
               </fieldset>
 
@@ -2201,7 +2201,7 @@ function useContributionOperationSession({
       const failure = classifyOperationRequestError(error);
       setPhase(failure);
       if (isUnknownOutcome(error)) {
-        detailReread.afterWriteError(error);
+        detailReread.afterWriteError(error, operation.actionType);
         void invalidateContributionOperationQueries(queryClient);
         return;
       }
@@ -2291,5 +2291,10 @@ function useContributionOperationSession({
     availability: availability,
     handleSubmit: handleSubmit,
     writeHeld: detailReread.unavailable,
+    unconfirmed: {
+      write: detailReread.write,
+      readFailed: detailReread.readFailed,
+      readAgain: detailReread.readAgain,
+    },
   };
 }
