@@ -17,7 +17,6 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
-import { fixtureSessionId } from "../shared/provider-session";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
@@ -26,7 +25,9 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 // #2364 §7/OQ2 supersedes only missionaries' post-state expectations. Keep
@@ -93,12 +94,14 @@ describe.skipIf(!ADMIN_URL)(
      * when setup fails before the client connects.
      */
     const SCRATCH = `acc2312_c3_${randomBytes(4).toString("hex")}`;
-    const psql = (url: string, sql: string, args: string[] = []) =>
-      spawnSync(
+    const psql = (url: string, sql: string, args: string[] = []) => {
+      const { connection, env } = psqlConnection(url);
+      return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
-        [url, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
-        { encoding: "utf8", input: sql },
+        [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
+        { encoding: "utf8", env, input: sql },
       );
+    };
     beforeAll(async () => {
       const c = psql(
         ADMIN_URL,

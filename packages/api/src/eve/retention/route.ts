@@ -13,7 +13,11 @@ import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
 
 const RUN_INCOMPLETE = {
+  artifacts: "replay artifacts",
+  records: "audit events and run summaries",
+  unowned_records: "records of no organization",
   notification_records: "notification records",
+  launch_manifests: "launch manifests",
 } as const;
 
 function incompleteRunMessage(

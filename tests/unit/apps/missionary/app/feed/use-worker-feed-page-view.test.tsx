@@ -21,6 +21,10 @@ import { normalizeStoredPostContent } from "../../../../../../packages/api/src/p
 
 import type { ReactNode } from "react";
 
+type Post = Parameters<
+  ReturnType<typeof useWorkerFeedPageView>["handleEditDraft"]
+>[0];
+
 vi.mock("sonner", () => ({
   toast: {
     error: vi.fn(),
@@ -423,7 +427,7 @@ describe("published request ownership", () => {
 });
 
 describe("composer autosave", () => {
-  const published = {
+  const published: Post = {
     id: "post-live",
     content: "<p>Live update</p>",
     post_type: "Update",
@@ -433,7 +437,7 @@ describe("composer autosave", () => {
     created_at: "2026-01-29T12:00:00Z",
     updated_at: "2026-01-29T12:00:00Z",
   };
-  const draft = { ...published, id: "post-draft", status: "draft" };
+  const draft: Post = { ...published, id: "post-draft", status: "draft" };
 
   function mockFeed() {
     fetchMock.mockImplementation(async (input) => {
@@ -472,7 +476,7 @@ describe("composer autosave", () => {
     await waitFor(() => expect(result.current.posts).toHaveLength(1));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-    act(() => result.current.handleEditDraft(published as never));
+    act(() => result.current.handleEditDraft(published));
     act(() => result.current.setPostContent("<p>Live update, edited</p>"));
     act(() => vi.advanceTimersByTime(31_000));
 
@@ -485,7 +489,7 @@ describe("composer autosave", () => {
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-    act(() => result.current.handleEditDraft(draft as never));
+    act(() => result.current.handleEditDraft(draft));
     act(() => result.current.setPostContent("<p>Draft, edited</p>"));
     await act(async () => vi.advanceTimersByTime(31_000));
 
@@ -501,7 +505,7 @@ describe("composer autosave", () => {
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-    act(() => result.current.handleEditDraft(draft as never));
+    act(() => result.current.handleEditDraft(draft));
     act(() => result.current.setPostTitle("Rainy season"));
     act(() => result.current.setPostContent("<p>Draft, edited</p>"));
     await act(async () => {
@@ -532,7 +536,7 @@ describe("composer autosave", () => {
       return base(input, init);
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    act(() => result.current.handleEditDraft(draft as never));
+    act(() => result.current.handleEditDraft(draft));
     act(() => result.current.setPostContent("<p>First edit</p>"));
     await act(async () => vi.advanceTimersByTime(31_000));
     act(() => result.current.setPostContent("<p>Latest edit</p>"));
@@ -582,7 +586,7 @@ describe("composer autosave", () => {
     const first = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(first.result.current.drafts).toHaveLength(1));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    act(() => first.result.current.handleEditDraft(remountDraft as never));
+    act(() => first.result.current.handleEditDraft(remountDraft));
     act(() => first.result.current.setPostContent("<p>Old editor</p>"));
     await act(async () => vi.advanceTimersByTime(31_000));
     vi.useRealTimers();
@@ -590,7 +594,7 @@ describe("composer autosave", () => {
 
     const second = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(second.result.current.drafts).toHaveLength(1));
-    act(() => second.result.current.handleEditDraft(remountDraft as never));
+    act(() => second.result.current.handleEditDraft(remountDraft));
     act(() => second.result.current.setPostContent("<p>Latest editor</p>"));
     let publishing!: Promise<void>;
     act(() => {
@@ -632,7 +636,7 @@ describe("composer autosave", () => {
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-    act(() => result.current.handleEditDraft(draft as never));
+    act(() => result.current.handleEditDraft(draft));
     act(() => result.current.setPostContent("<p>Draft, edited</p>"));
     await act(async () => {
       vi.advanceTimersByTime(31_000);
@@ -661,7 +665,7 @@ describe("composer autosave", () => {
 });
 
 describe("saving moves a post to the list for its saved status", () => {
-  const live = {
+  const live: Post = {
     id: "post-live",
     content: "<p>Live update</p>",
     post_type: "Update",
@@ -671,7 +675,7 @@ describe("saving moves a post to the list for its saved status", () => {
     created_at: "2026-01-29T12:00:00Z",
     updated_at: "2026-01-29T12:00:00Z",
   };
-  const draft = { ...live, id: "post-draft", status: "draft" };
+  const draft: Post = { ...live, id: "post-draft", status: "draft" };
 
   function mockSave(saved: Record<string, unknown>) {
     fetchMock.mockImplementation(async (input) => {
@@ -697,7 +701,7 @@ describe("saving moves a post to the list for its saved status", () => {
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.posts).toHaveLength(1));
 
-    act(() => result.current.handleEditDraft(live as never));
+    act(() => result.current.handleEditDraft(live));
     act(() => result.current.setPostContent("<p>Back to draft</p>"));
     await act(() => result.current.handlePost("draft"));
 
@@ -714,7 +718,7 @@ describe("saving moves a post to the list for its saved status", () => {
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
 
     expect(result.current.activeTab).toBe("published");
-    act(() => result.current.handleEditDraft(draft as never));
+    act(() => result.current.handleEditDraft(draft));
     await act(() => result.current.handlePost("published"));
 
     expect(result.current.drafts).toEqual([]);
@@ -912,7 +916,7 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     jsonResponse(409, {
       error: "Only a submitted or approved update can be withdrawn",
     });
-  function feed(withdraw: () => Response) {
+  function feed(withdraw: () => Response | Promise<Response>) {
     const stored = { ...published };
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
@@ -955,7 +959,7 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
       () =>
         new Promise<Response>((resolve) => {
           answer = resolve;
-        }) as unknown as Response,
+        }),
     );
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.posts).toHaveLength(1));
@@ -1200,11 +1204,15 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     title: string | null;
     content: string;
     created_at: string;
-    updated_at: string;
+    updated_at: string | null;
     visibility: string;
-    status: string;
-    media: unknown[];
-    review_state?: string;
+    status: Post["status"];
+    media: NonNullable<Post["media"]>;
+    review_state?: Post["review_state"];
+  };
+  const sentStatus = (value: unknown): Row["status"] => {
+    if (value === "draft" || value === "published") return value;
+    throw new Error(`the page sent the status ${String(value)}`);
   };
   function server({
     rows = [
@@ -1219,7 +1227,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         status: "draft",
         media: [],
       },
-    ] as Row[],
+    ],
     bare = [1],
     bareCreate = true,
     answerRevision = true,
@@ -1276,8 +1284,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             body.visibility === "partners"
               ? "partners_only"
               : String(body.visibility),
-          status: String(body.status),
-          media: (body.media as unknown[] | undefined) ?? [],
+          status: sentStatus(body.status),
+          media: (body.media as Row["media"] | undefined) ?? [],
         };
         stored.set(row.id, row);
         return jsonResponse(201, {
@@ -1729,6 +1737,29 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(toast.info).toHaveBeenCalledWith(GONE);
     });
 
+    it("deleting one of two drafts removes that draft from Drafts by its id alone, and the other stays as it was", async () => {
+      const draft = (id: string, at: string): Row => ({
+        id,
+        post_type: "Update",
+        title: id,
+        content: `<p>${id}</p>`,
+        created_at: at,
+        updated_at: at,
+        visibility: "public",
+        status: "draft",
+        media: [],
+      });
+      server({ rows: [draft("draft-1", R1), draft("draft-2", R2)] });
+      const view = remountable();
+      await waitFor(() => expect(view.result.current.drafts).toHaveLength(2));
+      const kept = view.result.current.drafts.find(
+        (post) => post.id === "draft-2",
+      );
+      act(() => view.result.current.requestDeletePost("draft-1"));
+      await act(() => view.result.current.confirmDeletePost());
+      expect(view.result.current.drafts).toEqual([kept]);
+    });
+
     it("15: a refresh that cannot read the update says so and leaves the hold's kind, the lists and the revisions as they were", async () => {
       const srv = server();
       srv.afterBareSave(() =>
@@ -1897,18 +1928,17 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
     });
 
     describe("the fix round of pull request 2884 (F1 to F3)", () => {
-      const unrevised = (row: Partial<Row> & { id: string }): Row =>
-        ({
-          post_type: "Update",
-          title: "Clinic",
-          content: "<p>One</p>",
-          created_at: R1,
-          updated_at: null,
-          visibility: "public",
-          status: "draft",
-          media: [],
-          ...row,
-        }) as unknown as Row;
+      const unrevised = (row: Partial<Row> & { id: string }): Row => ({
+        post_type: "Update",
+        title: "Clinic",
+        content: "<p>One</p>",
+        created_at: R1,
+        updated_at: null,
+        visibility: "public",
+        status: "draft",
+        media: [],
+        ...row,
+      });
 
       function otherTabAfterCreate(srv: ReturnType<typeof server>) {
         const base = fetchMock.getMockImplementation()!;
@@ -2408,7 +2438,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           refresh = view.result.current.refreshHeldUpdate();
         });
         await waitFor(() => expect(srv.deferred).toHaveLength(1));
-        act(() => view.result.current.handleEditDraft(second as never));
+        act(() => view.result.current.handleEditDraft(second));
         await act(async () => {
           srv.deferred[0]!.release();
           await refresh;
@@ -2471,7 +2501,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         act(() =>
           view.result.current.handleEditDraft({
             ...srv.stored.get("draft-1")!,
-          } as never),
+          }),
         );
         await act(async () => {
           srv.deferred[0]!.release();
