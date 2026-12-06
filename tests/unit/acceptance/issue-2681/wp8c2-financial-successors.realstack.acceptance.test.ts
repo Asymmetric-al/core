@@ -1,0 +1,452 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  existingDonor,
+  inTx,
+  seedTwoTenants,
+  staff,
+  worker,
+  type Fixture,
+  type Side,
+  type Staff,
+} from "./wp8a-rest1-harness";
+import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const signature =
+  "private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)";
+const call = "select pg_temp.apply_successor($1,$2,$3,$4,$5,$6,true) as id";
+async function installCaller(db: pg.Client) {
+  await db.query(`create function pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
+    returns uuid language plpgsql security definer set search_path='' as $$
+    begin return private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7); end $$`);
+}
+
+async function gift(db: pg.Client, side: Side, imported = false) {
+  const donor = await existingDonor(db, side, { name: "Donor fixture" });
+  const id = randomUUID();
+  await db.query("set constraints all deferred");
+  await db.query(
+    `insert into public.posted_gifts
+    (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+     recorded_outside_asym,import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+    values ($1::uuid,$2,$1::uuid::text,$3,$4,$5,1000,'usd',current_date,$6,$7,$8,$9,$10)`,
+    [
+      id,
+      side.tenant,
+      imported ? "import" : "manual",
+      donor,
+      side.entity,
+      imported,
+      imported ? randomUUID() : null,
+      imported ? "recorded_outside_asym" : "eligible",
+      imported ? "recorded_outside_asym" : null,
+      imported ? "import" : "human",
+    ],
+  );
+  const line = (
+    await db.query(
+      `insert into public.posted_gift_lines
+    (tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
+    values ($1,$2,$3,'usd',1,$4,1000) returning id`,
+      [side.tenant, id, side.entity, side.fund],
+    )
+  ).rows[0].id as string;
+  if (!imported)
+    await db.query(
+      `insert into public.gift_receipt_facts
+    (tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,fact_reason,donor_legal_name,
+     issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,total_amount_cents,
+     tax_deductible_amount_cents,lines_snapshot)
+    values ($1,$2,$3,$4,1,'initial','Fixture donor','Fixture issuer','US','fixture','usd',current_date,1000,1000,
+      jsonb_build_array(jsonb_build_object('line_number',1,'amount_cents',1000,'fund_id',$5::uuid,'is_fee_cover',false,'label','Initial label')))`,
+      [side.tenant, id, side.entity, donor, side.fund],
+    );
+  await db.query("set constraints all immediate");
+  return { id, donor, line };
+}
+const factsCopy = `insert into public.gift_receipt_facts
+  (tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version,fact_reason,donor_legal_name,
+   issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,total_amount_cents,tax_deductible_amount_cents,lines_snapshot)
+  select tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version+1,$2,donor_legal_name,
+   issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,$3,$3,
+   jsonb_set(lines_snapshot,'{0,label}','"Safe label"') from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1`;
+
+describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  let fx: Fixture, finance: Staff, other: Staff, viewer: Staff;
+  let original: Awaited<ReturnType<typeof gift>>,
+    foreign: typeof original,
+    imported: typeof original;
+  let workerId: string, newFund: string;
+  beforeAll(async () => {
+    await db.connect();
+    await installCaller(db);
+    await db.query("begin");
+    try {
+      fx = await seedTwoTenants(db);
+      finance = await staff(db, fx.A, "finance");
+      viewer = await staff(db, fx.A, "development");
+      const otherAssignment = (
+        await db.query(
+          `insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active,is_tenant_admin)
+        values ($1,$2,'staff','finance',true,false) returning id`,
+          [finance.user, fx.B.tenant],
+        )
+      ).rows[0].id;
+      other = { ...finance, tenant: fx.B.tenant, assignment: otherAssignment };
+      original = await gift(db, fx.A);
+      foreign = await gift(db, fx.B);
+      imported = await gift(db, fx.A, true);
+      workerId = await worker(db, fx.A, "standard");
+      newFund = (
+        await db.query(
+          `insert into public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+        values($1,$2,'Worker fund',$3,'direct_link_only') returning id`,
+          [fx.A.tenant, fx.A.entity, workerId],
+        )
+      ).rows[0].id;
+      await db.query("commit");
+    } catch (e) {
+      await db.query("rollback");
+      throw e;
+    }
+  });
+  afterAll(async () => {
+    await db.end();
+  });
+  const write = (
+    action: string,
+    proposal: object,
+    rev = 0,
+    key: string = randomUUID(),
+    giftId = original.id,
+    who = finance,
+    reason = "Reviewed correction",
+  ) => asCaller(db, who, call, [giftId, rev, key, action, proposal, reason]);
+
+  it("keeps the writer off all API roles and checks staff authority inside", () =>
+    inTx(db, async () => {
+      const grants = await db.query(
+        `select rolname from pg_roles where rolname in ('anon','authenticated','service_role')
+      and has_function_privilege(oid,$1,'execute')`,
+        [signature],
+      );
+      expect(grants.rows).toEqual([]);
+      expect(
+        await write(
+          "amount_correction",
+          { amountCents: 900 },
+          0,
+          randomUUID(),
+          original.id,
+          viewer,
+        ),
+      ).toMatchObject({ ok: false, code: "42501" });
+    }));
+  it("returns one successor on identical replay and refuses a changed digest or stale revision", () =>
+    inTx(db, async () => {
+      const key = randomUUID();
+      const first = await write(
+        "amount_correction",
+        { amountCents: 800 },
+        0,
+        key,
+      );
+      expect(first.ok, first.message).toBe(true);
+      expect(
+        (await write("amount_correction", { amountCents: 800 }, 0, key)).rows,
+      ).toEqual(first.rows);
+      expect(
+        await write("amount_correction", { amountCents: 700 }, 0, key),
+      ).toMatchObject({ ok: false, code: "23505" });
+      expect(
+        await write("amount_correction", { amountCents: 700 }),
+      ).toMatchObject({ ok: false, code: "40001" });
+      expect(
+        (
+          await db.query(
+            "select facts_version,total_amount_cents from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([
+        { facts_version: 1, total_amount_cents: "1000" },
+        { facts_version: 2, total_amount_cents: "800" },
+      ]);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int as n from public.posted_gift_successors where posted_gift_id=$1",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([{ n: 1 }]);
+    }));
+  it("moves the allocation and worker total together and balances its transfer entries", () =>
+    inTx(db, async () => {
+      const r = await write("fund_correction", {
+        fundId: newFund,
+        lineId: original.line,
+      });
+      expect(r.ok, r.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select fund_id,missionary_id,effective_amount_cents from public.posted_gift_effective_lines where posted_gift_id=$1",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          fund_id: newFund,
+          missionary_id: workerId,
+          effective_amount_cents: "1000",
+        },
+      ]);
+      expect(
+        (
+          await db.query(
+            "select amount_delta_cents from public.posted_gift_entries where posted_gift_id=$1 order by 1",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([
+        { amount_delta_cents: "-1000" },
+        { amount_delta_cents: "1000" },
+      ]);
+      const next = await write(
+        "designation_correction",
+        { designation: "Training", lineId: original.line },
+        1,
+      );
+      expect(next.ok, next.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select previous_id from public.posted_gift_successors where id=$1",
+            [next.rows[0].id],
+          )
+        ).rows[0].previous_id,
+      ).toBe(r.rows[0].id);
+    }));
+  it("masks a newly anonymous donor on worker reads and retains the donor's scoped money", () =>
+    inTx(db, async () => {
+      const r = await write("anonymity_correction", { anonymous: true });
+      expect(r.ok, r.message).toBe(true);
+      const scoped = await asCaller(
+        db,
+        viewer,
+        "select donor_id from public.posted_gift_effective_lines_for_staff() where posted_gift_id=$1",
+        [original.id],
+      );
+      expect(scoped.rows).toEqual([{ donor_id: null }]);
+      const own = (
+        await db.query(
+          "select * from public.posted_gift_effective_lines_for_tenant($1,$2) where posted_gift_id=$3",
+          [fx.A.tenant, original.donor, original.id],
+        )
+      ).rows;
+      expect(own).toMatchObject([
+        {
+          is_anonymous: true,
+          donor_id: original.donor,
+          effective_amount_cents: "1000",
+        },
+      ]);
+      expect(Object.keys(own[0])).not.toContain("reason");
+      expect(Object.keys(own[0])).not.toContain("provider_account_ref");
+    }));
+  it("voids an imported gift once without originating an intake or an official receipt", () =>
+    inTx(db, async () => {
+      expect(
+        await write(
+          "imported_void",
+          {},
+          0,
+          randomUUID(),
+          imported.id,
+          finance,
+          " ",
+        ),
+      ).toMatchObject({ ok: false, code: "22023" });
+      const r = await write("imported_void", {}, 0, randomUUID(), imported.id);
+      expect(r.ok, r.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            `select g.donation_id,g.payment_account_binding_id,v.effective_amount_cents,v.is_void,
+       (select count(*)::int from public.gift_receipt_facts f where f.posted_gift_id=g.id) facts
+       from public.posted_gifts g join public.posted_gift_effective_lines v on v.posted_gift_id=g.id where g.id=$1`,
+            [imported.id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          donation_id: null,
+          payment_account_binding_id: null,
+          effective_amount_cents: "0",
+          is_void: true,
+          facts: 0,
+        },
+      ]);
+    }));
+  it("allows a zero receipt total only on void facts", () =>
+    inTx(db, async () => {
+      expect(
+        await attempt(db, factsCopy, [original.id, "correction", 0]),
+      ).toMatchObject({ ok: false, code: "23514" });
+      expect(
+        await attempt(db, factsCopy, [original.id, "void", 0]),
+      ).toMatchObject({ ok: true });
+    }));
+  it("admits only the latest non-void facts and holds an unsafe worker label", () =>
+    inTx(db, async () => {
+      const current = async () =>
+        (
+          await db.query(
+            `select facts_version, private.posted_receipt_claim_current(tenant_id,id) as admitted
+          from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version`,
+            [original.id],
+          )
+        ).rows;
+      expect(await current()).toEqual([{ facts_version: 1, admitted: true }]);
+      const moved = await write("fund_correction", {
+        fundId: newFund,
+        lineId: original.line,
+      });
+      expect(moved.ok, moved.message).toBe(true);
+      expect(await current()).toEqual([
+        { facts_version: 1, admitted: false },
+        { facts_version: 2, admitted: true },
+      ]);
+      const changed = await db.query(
+        `update public.parties p set public_alias='New safe alias' from public.missionaries m
+        where p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
+        [fx.A.tenant, workerId],
+      );
+      expect(changed.rowCount).toBe(1);
+      expect((await current()).at(-1)?.admitted).toBe(false);
+      expect(
+        await attempt(db, factsCopy, [original.id, "void", 0]),
+      ).toMatchObject({ ok: true });
+      expect((await current()).at(-1)?.admitted).toBe(false);
+    }));
+  it.each(["origin", "replica"])(
+    "refuses update, delete and truncate in %s",
+    (mode) =>
+      inTx(db, async () => {
+        const r = await write("amount_correction", { amountCents: 800 });
+        expect(r.ok, r.message).toBe(true);
+        await db.query("set local session_replication_role=" + mode);
+        for (const sql of [
+          "update public.posted_gift_successors set reason='Changed' where id=$1",
+          "delete from public.posted_gift_successors where id=$1",
+          "truncate table public.posted_gift_successors",
+        ]) {
+          expect(
+            await attempt(db, sql, sql.includes("$1") ? [r.rows[0].id] : []),
+          ).toMatchObject({ ok: false, code: "23514" });
+        }
+      }),
+  );
+  it("keeps a dual member inside the selected organization", () =>
+    inTx(db, async () => {
+      const tryForeign = await write(
+        "amount_correction",
+        { amountCents: 900 },
+        0,
+        randomUUID(),
+        foreign.id,
+      );
+      expect(tryForeign).toMatchObject({ ok: false, code: "P0002" });
+      expect(
+        await write(
+          "amount_correction",
+          { amountCents: 900 },
+          0,
+          randomUUID(),
+          randomUUID(),
+        ),
+      ).toMatchObject({ ok: false, code: tryForeign.code });
+      expect(
+        (
+          await db.query(
+            "select count(*)::int as n from public.posted_gift_successors where posted_gift_id=$1",
+            [foreign.id],
+          )
+        ).rows,
+      ).toEqual([{ n: 0 }]);
+      expect(
+        await write(
+          "amount_correction",
+          { amountCents: 900 },
+          0,
+          randomUUID(),
+          foreign.id,
+          other,
+        ),
+      ).toMatchObject({ ok: true });
+    }));
+  it("serializes a restriction with a financial revision and preserves the restricted labels", async () => {
+    const peer = new pg.Client({ connectionString: ADMIN_URL });
+    await peer.connect();
+    await installCaller(peer);
+    try {
+      await db.query("begin");
+      await peer.query("begin");
+      const restriction = await attempt(db, factsCopy, [
+        original.id,
+        "worker_restricted",
+        1000,
+      ]);
+      expect(restriction.ok, restriction.message).toBe(true);
+      const waiter = await pidOf(peer);
+      const pending = asCaller(peer, finance, call, [
+        original.id,
+        0,
+        randomUUID(),
+        "amount_correction",
+        { amountCents: 750 },
+        "Concurrent correction",
+      ]);
+      expect(await blockedBy(db, waiter)).toBe(true);
+      await db.query("commit");
+      expect(await pending).toMatchObject({ ok: false, code: "40001" });
+      const valid = await asCaller(peer, finance, call, [
+        original.id,
+        1,
+        randomUUID(),
+        "amount_correction",
+        { amountCents: 750 },
+        "Current revision",
+      ]);
+      expect(valid.ok, valid.message).toBe(true);
+      expect(
+        (
+          await peer.query(
+            "select fact_reason,lines_snapshot->0->>'label' as label from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([
+        { fact_reason: "initial", label: "Initial label" },
+        { fact_reason: "worker_restricted", label: "Safe label" },
+        { fact_reason: "correction", label: "Safe label" },
+      ]);
+    } finally {
+      await db.query("rollback");
+      await peer.query("rollback");
+      await peer.end();
+    }
+  });
+});
