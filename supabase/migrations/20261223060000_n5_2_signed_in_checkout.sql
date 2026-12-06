@@ -109,7 +109,7 @@
 --   SELECT to_regprocedure('public.signed_in_gift_for_fund(uuid,text,jsonb)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
--- 20261219010000.
+-- 20261223060000.
 --
 -- The way back (no rollback file ships; run by hand, only after the build
 -- that calls these functions is rolled back, and before real data):
