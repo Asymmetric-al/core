@@ -235,14 +235,14 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         "UPDATE auth.users SET email = 'a1@x.com', email_confirmed_at = now() WHERE id = $1",
         [U.r1],
       );
-      await db.query("SELECT set_config('app.donor_email_proof', $1, true)", [
-        `staff:${A}:${DA}`,
-      ]);
       await db.query(
         "UPDATE public.donors SET email = 'a1@x.com' WHERE id = $1",
         [DA],
       );
-      await db.query("SELECT set_config('app.donor_email_proof', '', true)");
+      await db.query(
+        "UPDATE private.donor_email_provenance SET email_source = 'staff' WHERE tenant_id = $1 AND donor_id = $2",
+        [A, DA],
+      );
       const token = randomBytes(32).toString("base64url");
       expect(
         await one(

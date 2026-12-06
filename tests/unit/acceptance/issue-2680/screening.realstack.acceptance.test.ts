@@ -1743,25 +1743,18 @@ describe.skipIf(!ADMIN_URL)(
       it("the rename commits first: a claim of the worker's Party waits for it, reads the new name and withdraws the page", async () => {
         const { worker, login, page, rename } = await setUp("fix 3 claim");
         const donor = randomUUID();
-        await db.query("begin");
-        try {
-          await db.query(
-            "select set_config('app.donor_email_proof', $1, true)",
-            [`staff:${id.TA}:${donor}`],
-          );
-          await db.query(
-            "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, $3, 'Claimable', $4)",
-            [donor, id.TA, worker.party, login.email],
-          );
-          await db.query("commit");
-        } catch (e) {
-          await db.query("rollback");
-          throw e;
-        }
+        await db.query(
+          "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, $3, 'Claimable', $4)",
+          [donor, id.TA, worker.party, login.email],
+        );
+        await db.query(
+          "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2",
+          [id.TA, donor],
+        );
         const token = randomBytes(32).toString("base64url");
         await db.query(
           `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
-           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, (select d.email_revision from public.donors d where d.tenant_id = $1 and d.id = $2))`,
+           values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, (select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2))`,
           [
             id.TA,
             donor,
