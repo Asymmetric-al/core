@@ -1,3 +1,4 @@
+import { acquireWorkClaim, releaseWorkClaim } from "./claims";
 import {
   dispatchWorkflowEvent,
   type WorkflowDispatchInput,
@@ -5,6 +6,7 @@ import {
 } from "./dispatch";
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
+  EMAIL_INBOUND_PROCESS_EVENT,
   workflowEventEnvelopeSchema,
   type WorkflowEventEnvelope,
 } from "./events";
@@ -244,7 +246,7 @@ async function recordDispatchOutcome(
 }
 
 export type WorkflowDispatchOutcome =
-  "dispatched" | "failed" | "already_dispatched";
+  "dispatched" | "failed" | "already_dispatched" | "pending";
 
 export interface RequestWorkflowDispatchResult {
   outcome: WorkflowDispatchOutcome;
@@ -323,6 +325,64 @@ export async function dispatchLedgerRequest(
   };
 }
 
+function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+  return (
+    request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
+    request.subject.type === "email_inbound_message" &&
+    request.idempotencyKey.startsWith("inbound-email/")
+  );
+}
+
+export async function dispatchWithWorkClaim(
+  deps: RequestWorkflowDispatchDeps,
+  request: WorkflowDispatchRequest,
+  claimedBy: string,
+): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
+  const claim = await acquireWorkClaim(deps.client, {
+    tenantId: request.tenantId,
+    subject: request.subject,
+    claimedBy,
+  });
+  if (!claim.acquired || !claim.claimId)
+    return { outcome: "pending", request, error: null };
+  try {
+    if (isInitialInbound(request)) {
+      const { data, error } = await deps.client
+        .from(LEDGER_TABLE)
+        .select("*")
+        .eq("tenant_id", request.tenantId)
+        .eq("id", request.id)
+        .single();
+      if (error || !data)
+        throw new Error(
+          "workflow_dispatch_request_lookup_failed: " +
+            (error?.message ?? "missing row"),
+        );
+      const current = mapWorkflowDispatchRequestRow(
+        data as WorkflowDispatchRequestRow,
+      );
+      if (current.status === "dispatched")
+        return { outcome: "already_dispatched", request: current, error: null };
+      if (
+        (current.status !== "pending" && current.status !== "failed") ||
+        current.dispatchAttempts !== request.dispatchAttempts
+      )
+        return {
+          outcome: "failed",
+          request: current,
+          error: current.lastErrorMessage,
+        };
+      return await dispatchLedgerRequest(deps, current);
+    }
+    return await dispatchLedgerRequest(deps, request);
+  } finally {
+    await releaseWorkClaim(deps.client, {
+      tenantId: request.tenantId,
+      claimId: claim.claimId,
+    });
+  }
+}
+
 /**
  * The stable dispatch ledger interface: create or reuse the product-owned
  * dispatch request, attempt the immediate workflow handoff, and record the
@@ -374,7 +434,9 @@ export async function requestWorkflowDispatch(
     return { outcome: "already_dispatched", request, reused, error: null };
   }
 
-  const result = await dispatchLedgerRequest(deps, request);
+  const result = isInitialInbound(request)
+    ? await dispatchWithWorkClaim(deps, request, "inbound-email-dispatch")
+    : await dispatchLedgerRequest(deps, request);
 
   return {
     outcome: result.outcome,

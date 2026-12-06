@@ -1,11 +1,10 @@
-import { acquireWorkClaim, releaseWorkClaim } from "./claims";
 import {
   dispatchWorkflowEvent,
   type WorkflowDispatchInput,
   type WorkflowDispatchResult,
 } from "./dispatch";
 import {
-  dispatchLedgerRequest,
+  dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "./ledger";
@@ -117,34 +116,14 @@ export async function runDispatchRecoveryScan(
 
     const request = mapWorkflowDispatchRequestRow(row);
 
-    const claim = await acquireWorkClaim(deps.client, {
-      tenantId: request.tenantId,
-      subject: request.subject,
-      claimedBy: RECOVERY_CLAIMED_BY,
-    });
-
-    if (!claim.acquired || !claim.claimId) {
-      summary.skippedClaimed += 1;
-      continue;
-    }
-
-    try {
-      const result = await dispatchLedgerRequest(
-        { client: deps.client, dispatcher },
-        request,
-      );
-
-      if (result.outcome === "dispatched") {
-        summary.dispatched += 1;
-      } else {
-        summary.failed += 1;
-      }
-    } finally {
-      await releaseWorkClaim(deps.client, {
-        tenantId: request.tenantId,
-        claimId: claim.claimId,
-      });
-    }
+    const result = await dispatchWithWorkClaim(
+      deps,
+      request,
+      RECOVERY_CLAIMED_BY,
+    );
+    if (result.outcome === "pending") summary.skippedClaimed++;
+    else if (result.outcome === "dispatched") summary.dispatched++;
+    else if (result.outcome === "failed") summary.failed++;
   }
 
   const missing = await findInboundMessagesWithoutDispatch(deps.client);
@@ -158,7 +137,8 @@ export async function runDispatchRecoveryScan(
         row.resend_email_id,
         dispatcher,
       );
-      if (result.outcome === "dispatched") summary.dispatched++;
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
       else if (result.outcome === "failed") summary.failed++;
     } catch {
       summary.failed++;
