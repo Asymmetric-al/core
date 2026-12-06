@@ -401,6 +401,7 @@ function LaunchReleaseControlsSection({
   manifest,
   onMutate,
   runtimeTarget,
+  stopPending,
   unconfirmed,
 }: {
   canActivate: boolean;
@@ -410,6 +411,7 @@ function LaunchReleaseControlsSection({
   manifest: LaunchManifest | undefined;
   onMutate: (body: Record<string, unknown>) => void;
   runtimeTarget: LaunchReadinessResponse["runtimeTarget"];
+  stopPending: boolean;
   unconfirmed: boolean;
 }) {
   const activateUnavailable =
@@ -421,7 +423,7 @@ function LaunchReleaseControlsSection({
     !governance ||
     explanation.length === 0;
   const emergencyOffUnavailable =
-    isPending || !governance || explanation.length === 0;
+    stopPending || !governance || explanation.length === 0;
 
   return (
     <section
@@ -508,7 +510,7 @@ function LaunchReleaseControlsSection({
         <Button
           size="sm"
           variant={emergencyOffUnavailable ? "outline" : "destructive"}
-          focusableWhenDisabled={isPending}
+          focusableWhenDisabled={stopPending}
           disabled={emergencyOffUnavailable}
           onClick={() =>
             onMutate({
@@ -608,6 +610,16 @@ function LaunchCanarySection({
   );
 }
 
+const RELEASE = "release";
+
+function heldThing(body: Record<string, unknown>) {
+  return body.kind === "manifest" ||
+    body.kind === "review" ||
+    body.kind === "permission"
+    ? body.kind
+    : RELEASE;
+}
+
 export function EveLaunchReadinessPanel() {
   const queryClient = useQueryClient();
   const { formatDateTime } = useLocaleFormat();
@@ -634,8 +646,8 @@ export function EveLaunchReadinessPanel() {
         queryKey: EVE_GOVERNANCE_QUERY_KEY,
       });
     },
-    onError(error) {
-      reread.afterWriteError(error);
+    onError(error, body) {
+      reread.afterWriteError(error, heldThing(body));
       if (isUnknownOutcome(error)) {
         void queryClient.invalidateQueries({
           queryKey: EVE_GOVERNANCE_QUERY_KEY,
@@ -772,6 +784,7 @@ export function EveLaunchReadinessPanel() {
           manifest={manifest}
           onMutate={(body) => mutation.mutate(body)}
           runtimeTarget={query.data?.runtimeTarget}
+          stopPending={mutation.isPending || reread.held(RELEASE)}
           unconfirmed={reread.unavailable}
         />
 

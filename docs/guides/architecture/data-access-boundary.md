@@ -9,12 +9,16 @@ access, server-only vendor integrations, or CRM access paths.
 
 `packages/api/src/*` is the single canonical layer for business database logic. Route handlers in `apps/*/app/api/` must remain thin re-exports only, and must never import `@asym/database/supabase/*`, `@supabase/ssr`, or `@supabase/supabase-js` directly.
 
-For browser-visible Supabase table data, `packages/database/collections/*` and
-`packages/database/hooks/*` are the canonical app-facing data layer. App
-components and features should use `@asym/database/hooks` instead of direct
-Supabase table reads when a collection exists. The browser Supabase client is
-reserved for approved low-level auth/session/storage helpers, not feature-local
-table reads.
+Page code reaches business data only through its own app's API: the hooks in
+`packages/database/hooks/*` and the route-backed collections in
+`packages/database/collections/*` call the app's `/api` routes through
+`ownApiFetch` (see "Calls from a page to the app's own API" below). No product
+module makes a browser database client, so page code does not read or write a
+table through the Data API, call the provider's Auth API or subscribe to
+Realtime. Storage is the one named exception: a page may load a public object,
+and send an upload to a signed address its own route issued (as
+`media-upload.ts` and `update-image-upload.ts` do), on the project's own host
+by path.
 
 Asym Postgres owns all CRM truth. Twenty CRM is retired. App source must not
 restore Twenty clients, credentials, routes, webhooks, synchronization, or
@@ -44,9 +48,19 @@ lint job.
 - a file under `apps/*/app/api/**` or `apps/*/src/app/api/**` imports
   `@asym/database/supabase/{admin,server,client}`, `@supabase/ssr` or
   `@supabase/supabase-js` (every `api/health/route.ts` is skipped);
-- any file under `apps/**` imports `@supabase/supabase-js`, or the browser
-  client entry point `@asym/database/supabase`, outside the script's per-file
-  allowlists;
+- any file under `apps/**` imports `@supabase/supabase-js`;
+- any file under `apps/**` or `packages/**` (none skipped by its name; the
+  extensions `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`)
+  makes a browser database client: a line names `createBrowserClient` or the
+  former browser client module `@asym/database/supabase` or
+  `@asym/database/supabase/client` in any quotes, or a client module
+  (`"use client"`) loads `@supabase/*` by a value import (over several lines
+  too), a side-effect import, a value re-export, a dynamic `import()` or a
+  `require()`. The gate's header, `BROWSER_CLIENT_LOADS`, names these and the
+  ways it does not follow: a module without `"use client"` that a client
+  module loads (no gate follows it), a specifier built at run time, and files
+  outside `apps/**` and `packages/**` or under a build or dependency
+  directory;
 - any file under `apps/**` references a retired Twenty client path or
   credential (`TWENTY_API_KEY`, `TWENTY_WEBHOOK_SECRET`, `NEXT_PUBLIC_TWENTY_*`);
 - any file under `apps/`, `packages/` or `scripts/`, or `.env.example`,
@@ -64,8 +78,10 @@ code outside `app/api/`; business data logic still belongs in `packages/api`.
 1. Put business logic and vendor calls in `packages/api/src/*`.
 2. Export stable route or service contracts from `@asym/api`.
 3. Keep `apps/*/app/api/**/route.ts` files as thin re-exports.
-4. Put browser-visible Supabase table reads in `@asym/database/hooks` backed by
-   the collection registry.
+4. Serve browser-visible table data from a route backed by `packages/api`, and
+   read it in the page through a hook in `@asym/database/hooks` that calls the
+   route with `ownApiFetch`; the collection registry lists the route-backed
+   collections.
 5. Use `@asym/env` for server-only credentials inside packages, not raw
    `process.env` reads in app/runtime modules.
 6. Run `bun run verify:data-boundary` after changing routes, app data reads, or CRM
@@ -110,9 +126,7 @@ client before it arrives (so a spaces- or tab-only header arrives empty and
 selects no row, while a raw UTF-8 no-break space is not HTTP whitespace and
 still raises `22P02`, and `fetch` sends `U+00A0` as raw Latin-1 `0xA0`, which
 PostgREST rejects with `500`, and rejects code points above `U+00FF`
-client-side); no value admits an organization the request did not name. The
-values the browser client sends reach these functions, as the session clients'
-values do.
+client-side); no value admits an organization the request did not name.
 
 The server's session clients send the result, not the proposal:
 `createClient(scope)` from `@asym/database/supabase/server` and
@@ -121,8 +135,7 @@ The server's session clients send the result, not the proposal:
 Pass `null` only for a client that reads no tenant table (sign-in, the
 callback, recovery, the health probe).
 
-The browser client sends the same two headers on its Data API requests, the
-browser query cache keys every query by the document's person, tenant and
+The browser query cache keys every query by the document's person, tenant and
 assignment, and keys in browser storage carry the person and the tenant
 (`documentStorageKey` in `@asym/database/document-storage`).
 
@@ -224,14 +237,16 @@ use. Care fields remain server-only and `anon` holds no grant.
 
 `GET /api/missionaries`, the admin directory, portal, dashboard and metrics
 reads, and GraphQL `missionaries`/`missionary` still use the service-role
-client. The browser must not instantiate `missionariesCollection` for sync.
+client. No browser collection syncs missionaries: since AL-2671 N6 part 3a no
+product module makes a browser database client.
 
 ## Reads on the caller's token
 
 Since the second release of WP2b (AL-2675), the database admits a signed-in
 read of a tenant table only for the tenant and the assignment the request
-names: the `x-asym-tenant` and `x-asym-assignment` headers, which the shared
-own-API wrapper, the browser client and the server's session clients send. A
+names: the `x-asym-tenant` and `x-asym-assignment` headers, which the server's
+session clients send from the scope the resolver selected for the page's
+own-API call. A
 read on the caller's token that names no tenant returns nothing from a tenant
 table. The reads in `public` that need no tenant (the caller's own profile
 and the global field-policy rows) are the reviewed exceptions of
@@ -256,31 +271,33 @@ Only the rows marked "script" are encoded in
 `scripts/verify/data-boundary-check.mjs`; the others are policy exceptions
 outside the paths or imports the script checks.
 
-| File                                                    | Allowed import                             | Enforced by                     | Justification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------- | ------------------------------------------ | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/*/app/api/health/route.ts`                        | `@asym/database/supabase/server`           | script (path skip); root ESLint | Health endpoints are connectivity probes. The current admin, donor and missionary health routes re-export `createAppHealthHandler` from `@asym/api/health/app` and import no Supabase client.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `apps/admin/lib/authenticated-fetch.ts`                 | `@asym/database/supabase` (browser client) | script (browser allowlist)      | Browser auth helper that reads the session to attach the access token to fetches; not a table read path.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `packages/graphql/handler.ts`                           | `@asym/database/supabase/admin`            | not scanned (package)           | GraphQL is a shared-record surface adapter, not a second product surface. Gift begin and Ministry Update Engagement mutations MUST go through `@asym/api` command modules (ADR-0120). The gateway exception covers remaining queries/selects and Yoga context construction, not those mutations.                                                                                                                                                                                                                                                                                                                                                                                       |
-| `packages/lib/audit/logger.ts`                          | `@asym/database/supabase/admin`            | not scanned (package)           | Audit logger is infrastructure, not a route handler.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `apps/admin/app/api/cms/**` and `apps/admin/src/cms/**` | Payload Local API                          | not a banned import             | Payload CMS runs inside the admin app, so CMS data access cannot delegate to `packages/api` without moving the Payload runtime. Every Local API call goes through `apps/admin/src/cms/ports/actor-port.ts` (access on, a tenant condition) or `service-port.ts`, the only module passing `overrideAccess: true`; `bun run verify:cms-override-inventory` fails on any other `overrideAccess: true` or direct `payload.db.*`. Since WP6 part 2b the auth strategy imports no raw Supabase SDK and needs no exception. Public code paths are further confined to the single published-content reader choke-point by the hard `verify:cms-public-sole-entry` gate (issue #523, ADR-0028). |
+| File                                                    | Allowed import                   | Enforced by                     | Justification                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------- | -------------------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/*/app/api/health/route.ts`                        | `@asym/database/supabase/server` | script (path skip); root ESLint | Health endpoints are connectivity probes. The current admin, donor and missionary health routes re-export `createAppHealthHandler` from `@asym/api/health/app` and import no Supabase client.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `packages/graphql/handler.ts`                           | `@asym/database/supabase/admin`  | not scanned (package)           | GraphQL is a shared-record surface adapter, not a second product surface. Gift begin and Ministry Update Engagement mutations MUST go through `@asym/api` command modules (ADR-0120). The gateway exception covers remaining queries/selects and Yoga context construction, not those mutations.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `packages/lib/audit/logger.ts`                          | `@asym/database/supabase/admin`  | not scanned (package)           | Audit logger is infrastructure, not a route handler.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `apps/admin/app/api/cms/**` and `apps/admin/src/cms/**` | Payload Local API                | not a banned import             | Payload CMS runs inside the admin app, so CMS data access cannot delegate to `packages/api` without moving the Payload runtime. Every Local API call goes through `apps/admin/src/cms/ports/actor-port.ts` (access on, a tenant condition) or `service-port.ts`, the only module passing `overrideAccess: true`; `bun run verify:cms-override-inventory` fails on any other `overrideAccess: true` or direct `payload.db.*`. Since WP6 part 2b the auth strategy imports no raw Supabase SDK and needs no exception. Public code paths are further confined to the single published-content reader choke-point by the hard `verify:cms-public-sole-entry` gate (issue #523, ADR-0028). |
 
 ## How to add a new exception
 
 1. Justify in the PR why the file cannot delegate to `packages/api/src/*`.
 2. Add the file and rationale to the Approved Exceptions table in this document.
-3. If the script would flag the file, add it to the matching per-file
-   allowlist in `scripts/verify/data-boundary-check.mjs`; each allowlist covers
-   one class of banned import.
+3. If the script would flag the file for a raw `@supabase/supabase-js` import,
+   add it to `appRawSupabaseImportAllowlist` in
+   `scripts/verify/data-boundary-check.mjs`. The browser database client ban
+   has no allowlist: a product module that needs one changes the
+   `platform-boundaries` requirement first, through OpenSpec.
 
 ## Checklist
 
 - [ ] App API route handlers are thin re-exports from `@asym/api`.
 - [ ] Business database logic lives under `packages/api/src/*`.
 - [ ] Supabase clients are not imported directly from `apps/*/app/api/**`.
-- [ ] Browser table reads use `@asym/database/hooks` or approved collection
-      exports when a collection exists.
-- [ ] Browser collection mutations are limited to simple RLS-authorized
-      single-table writes.
+- [ ] Page code reads and writes business data only through its own app's API
+      (`@asym/database/hooks` and route-backed collections over `ownApiFetch`),
+      and no product module makes a browser database client.
+- [ ] Route-backed collection mutations are limited to simple single-table
+      writes that the app's own route authorizes.
 - [ ] Payments, donations, receipts, webhooks, audit, role changes, reporting,
       RPC counters, and multi-table workflows remain server-command owned.
 - [ ] No new Twenty client, credential, route, webhook, or sync path is added.

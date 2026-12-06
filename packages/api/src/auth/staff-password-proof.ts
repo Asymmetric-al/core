@@ -8,6 +8,8 @@ import { noStoreJson, SIGN_IN_PASSWORD_MAX_LENGTH } from "./sign-in-answers";
 import { recordStaffProof } from "../identity/record-staff-proof";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
+import type { StaffPasswordProofAnswer } from "./staff-password-proof-answers";
+
 export async function passwordPOST(request: NextRequest) {
   if (!isCoreSessionHost(request.headers.get("host") ?? request.nextUrl.host))
     return noStoreJson({ error: "Not found." }, 404);
@@ -61,7 +63,7 @@ export async function passwordPOST(request: NextRequest) {
         { error: "Staff session changed. Sign in again." },
         403,
       );
-    return noStoreJson({ ok: true });
+    return noStoreJson({ ok: true } satisfies StaffPasswordProofAnswer);
   } catch {
     return noStoreJson({ error: "Identity verification is unavailable." }, 503);
   }

@@ -8,6 +8,8 @@ import { readJsonBodyOrNull } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { normalizesToNothing } from "../workers/safety-text";
 
+import type { ModerationReceipt } from "../moderation-answers";
+
 const reviewBodySchema = z.object({
   decision: z.enum(["approve", "reject", "withdraw"]),
   reason: z.string().max(500).optional(),
@@ -70,7 +72,7 @@ export const POST = withOperation(
         { error: "Something went wrong. Nothing was changed." },
         { status: 500 },
       );
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },
   { capability: "updates.review" },
 );

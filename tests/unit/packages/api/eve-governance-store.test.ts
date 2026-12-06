@@ -6,6 +6,7 @@ import {
   recordEveGovernanceDecision,
 } from "../../../../packages/api/src/eve/governance/store";
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -91,20 +92,35 @@ describe("Eve governance store", () => {
     expect(view.recentRuns).toEqual([]);
   });
 
-  it("the view reads only the runs of the caller's organization, newest first", async () => {
-    const { client, runsQuery } = createReadClient({ state: persistedState });
+  it("AL-2681 late finding 18: the view, read from two organizations' runs, shows the caller's organization's runs alone, newest first, at most twenty", async () => {
+    const OTHER = "00000000-0000-4000-8000-00000000000b";
+    const run = (n: number, tenant: string, day: number) => ({
+      id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
+      tenant_id: tenant,
+      action: "github.review",
+      target: null,
+      governance_decision: "allowed",
+      decision_reason: "governance_allowed",
+      status: "completed",
+      updated_at: `2026-11-${String(day).padStart(2, "0")}T00:00:00.000Z`,
+    });
+    const own = Array.from({ length: 22 }, (_, i) => run(i + 1, TENANT, i + 1));
+    const { from } = strictTableClient({
+      eve_governance_state: [{ id: "global", ...persistedState }],
+      eve_run_summaries: [...own, run(99, OTHER, 30)],
+    });
 
-    await loadEveGovernanceAdminView({
-      supabaseAdmin: client,
+    const view = await loadEveGovernanceAdminView({
+      supabaseAdmin: { from } as unknown as AdminSupabaseClient,
       tenantId: TENANT,
     });
 
-    expect(runsQuery.eq).toHaveBeenCalledTimes(1);
-    expect(runsQuery.eq).toHaveBeenCalledWith("tenant_id", TENANT);
-    expect(runsQuery.order).toHaveBeenCalledWith("updated_at", {
-      ascending: false,
-    });
-    expect(runsQuery.limit).toHaveBeenCalledWith(20);
+    expect(view.recentRuns.map((summary) => summary.id)).toEqual(
+      own
+        .slice(2)
+        .reverse()
+        .map((row) => row.id),
+    );
   });
 
   it("upserts decision summaries by run id", async () => {

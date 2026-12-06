@@ -84,5 +84,17 @@ export const eveKillSwitchAnswerSchema = eveGovernanceAnswerSchema.extend({
   mutation: killSwitchMutation,
 });
 
+export function eveKillSwitchReceiptSchema(write: {
+  switchKey: (typeof EVE_KILL_SWITCH_KEYS)[number];
+  enabled: boolean;
+}) {
+  return eveGovernanceAnswerSchema.extend({
+    mutation: killSwitchMutation.extend({
+      switchKey: z.literal(write.switchKey),
+      enabled: z.literal(write.enabled),
+    }),
+  });
+}
+
 export type EveGovernanceAnswer = z.infer<typeof eveGovernanceAnswerSchema>;
 export type EveKillSwitchAnswer = z.infer<typeof eveKillSwitchAnswerSchema>;

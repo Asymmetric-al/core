@@ -1,5 +1,15 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 
+import {
+  PDF_TEMPLATE_CATEGORIES,
+  type PDF_TEMPLATE_ENGINES,
+  type PDF_TEMPLATE_MIGRATION_STATUSES,
+  type PDF_TEMPLATE_ORIENTATIONS,
+  type PDF_TEMPLATE_PAGE_SIZES,
+  type PDF_TEMPLATE_STATUSES,
+  type PdfTemplateMargins,
+  type PdfTemplateRowAnswer,
+} from "./answers";
 import { ApiHttpError } from "../shared/http-errors";
 
 const PDF_TEMPLATES_TABLE = "pdf_templates";
@@ -35,17 +45,6 @@ type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
 
-const PDF_TEMPLATE_CATEGORIES = [
-  "tax_receipt",
-  "donation_receipt",
-  "annual_statement",
-  "letter",
-  "certificate",
-  "missionary_report",
-  "report",
-  "invoice",
-  "custom",
-] as const;
 export type PdfTemplateCategory = (typeof PDF_TEMPLATE_CATEGORIES)[number];
 
 function normalizeTemplateCategory(row: PdfTemplateRow): PdfTemplateRow {
@@ -54,52 +53,15 @@ function normalizeTemplateCategory(row: PdfTemplateRow): PdfTemplateRow {
     : { ...row, category: "custom" };
 }
 
-export type PdfTemplateStatus = "draft" | "published" | "archived";
-export type PdfTemplateEngine = "unlayer" | "asym_pdf_document_builder";
+export type PdfTemplateStatus = (typeof PDF_TEMPLATE_STATUSES)[number];
+export type PdfTemplateEngine = (typeof PDF_TEMPLATE_ENGINES)[number];
 export type PdfTemplateMigrationStatus =
-  | "not_started"
-  | "manual_rebuild_required"
-  | "in_progress"
-  | "rebuilt"
-  | "validated"
-  | "published"
-  | "archived";
-export type PdfTemplatePageSize = "A4" | "Letter" | "Legal";
-export type PdfTemplateOrientation = "portrait" | "landscape";
+  (typeof PDF_TEMPLATE_MIGRATION_STATUSES)[number];
+export type PdfTemplatePageSize = (typeof PDF_TEMPLATE_PAGE_SIZES)[number];
+export type PdfTemplateOrientation = (typeof PDF_TEMPLATE_ORIENTATIONS)[number];
 
-export interface PdfTemplateMargins {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
-export interface PdfTemplateRow {
-  id: string;
-  tenant_id: string;
-  name: string;
-  description: string | null;
-  thumbnail: string | null;
-  design: Record<string, unknown>;
-  html: string | null;
-  category: PdfTemplateCategory;
-  page_size: PdfTemplatePageSize;
-  orientation: PdfTemplateOrientation;
-  margins: PdfTemplateMargins;
-  tags: string[];
-  status: PdfTemplateStatus;
-  is_default: boolean;
-  engine: PdfTemplateEngine;
-  native_schema_version: number | null;
-  native_template_current_draft_version_id: string | null;
-  native_template_current_published_version_id: string | null;
-  legacy_unlayer_project_id: string | null;
-  migration_status: PdfTemplateMigrationStatus;
-  migration_report: Record<string, unknown>;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
+export type { PdfTemplateMargins };
+export type PdfTemplateRow = PdfTemplateRowAnswer;
 
 export interface PdfTemplateMutationInput {
   id?: string;

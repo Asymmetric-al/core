@@ -5,7 +5,7 @@ import { getDefaultProjectTestIgnore } from "../../playwright.config";
 // shouldReuseExistingServer behavior is covered at its module interface in
 // tests/unit/playwright-shared.test.ts.
 
-describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's specs run only through their own configuration)", () => {
+describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's specs run only through their own configuration; D-18, AL-2680 WP7 4e: so do the public-release job's two specs, which need its production build and its database)", () => {
   const defaultProjectIgnores = [
     "**/missionary-account-frame.spec.ts",
     "**/upload-crop.spec.ts",
@@ -13,6 +13,7 @@ describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's spe
     "**/mc-contributions-live-query.spec.ts",
     "**/n2-on-*.spec.ts",
     "**/public-release.spec.ts",
+    "**/public-site-frames.spec.ts",
   ];
 
   const donorOnlyProjectIgnores = [
