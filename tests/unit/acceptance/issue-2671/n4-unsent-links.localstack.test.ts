@@ -85,17 +85,22 @@ vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => {
     const actual = await importActual<{
-      deliverAuthMail: (request: unknown, mail: unknown) => Promise<unknown>;
+      deliverAuthMail: (
+        request: unknown,
+        mail: unknown,
+        anchor: unknown,
+      ) => Promise<unknown>;
     }>();
     return {
       ...actual,
       deliverAuthMail: async (
         request: { tenantId: string; recipient: { email: string } },
         mail: unknown,
+        anchor: unknown,
       ) => {
         if (h.withdraw.has(request.recipient.email))
           await h.suppress(request.tenantId, request.recipient.email);
-        return actual.deliverAuthMail(request, mail);
+        return actual.deliverAuthMail(request, mail, anchor);
       },
     };
   },

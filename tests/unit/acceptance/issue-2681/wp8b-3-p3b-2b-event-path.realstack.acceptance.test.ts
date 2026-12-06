@@ -773,11 +773,11 @@ describe.skipIf(!ADMIN_URL)(
         {
           tenantId: s.tenant,
           purpose: "auth_recovery",
-          anchor: { selector },
           requestId: randomUUID(),
           recipient: { kind: "login", id: user, email: s.email },
         },
         recoveryMail("Org", link),
+        { selector },
       );
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const [record] = await recordsOf(db, s.tenant);

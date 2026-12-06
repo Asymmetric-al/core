@@ -43,11 +43,25 @@ import {
   authMailConsent,
   deliverAuthMail,
   refuseAuthMail,
+  type AuthMailAnchor,
   type AuthMailPurpose,
   type AuthMailRequest,
 } from "../../../../packages/api/src/identity/auth-mail-store";
 
 import type { EmailSendResult } from "@asym/email/types";
+
+type IssuerFixture = AuthMailRequest & { anchor: AuthMailAnchor };
+
+function deliverIssuedMail(
+  { anchor, ...request }: IssuerFixture,
+  mail: Parameters<typeof deliverAuthMail>[1],
+) {
+  return deliverAuthMail(request, mail, anchor);
+}
+
+function refuseIssuedMail({ anchor, ...request }: IssuerFixture) {
+  return refuseAuthMail(request, anchor);
+}
 
 const wiring = vi.hoisted(() => ({
   client: null as unknown,
@@ -387,17 +401,17 @@ describe.skipIf(!ADMIN_URL)(
       );
       const recorder = useProvider();
       for (const request of requests)
-        expect(await refuseAuthMail(request)).toBeNull();
+        expect(await refuseIssuedMail(request)).toBeNull();
       for (const request of requests)
         await expect(
-          deliverAuthMail(request, recoveryMail("Org", LINK)),
+          deliverIssuedMail(request, recoveryMail("Org", LINK)),
         ).rejects.toMatchObject({
           code: "42501",
           message: "mail_anchor_not_found",
         });
       await suppress(other, own.email, "bounce");
       for (const request of requests)
-        await expect(refuseAuthMail(request)).rejects.toMatchObject({
+        await expect(refuseIssuedMail(request)).rejects.toMatchObject({
           code: "42501",
           message: "mail_anchor_not_found",
         });
@@ -415,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
         id: user,
         email: s.email,
       });
-      const outcome = await deliverAuthMail(
+      const outcome = await deliverIssuedMail(
         request,
         recoveryMail("Org Recovery", LINK),
       );
@@ -484,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).toMatchObject({ allowed: true });
       }
-      const outcome = await deliverAuthMail(
+      const outcome = await deliverIssuedMail(
         await ask(s, "auth_recovery", {
           kind: "login",
           id: user,
@@ -518,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
           id: inviter,
           email: s.email,
         });
-        const refusal = await refuseAuthMail(first);
+        const refusal = await refuseIssuedMail(first);
         expect(refusal).toMatchObject({
           status: "suppressed",
           called: false,
@@ -557,8 +571,8 @@ describe.skipIf(!ADMIN_URL)(
           id: inviter,
           email: s.email,
         });
-        expect(await refuseAuthMail(again)).toBeNull();
-        const sent = await deliverAuthMail(
+        expect(await refuseIssuedMail(again)).toBeNull();
+        const sent = await deliverIssuedMail(
           again,
           invitationMail("Org", LINK, "staff"),
         );
@@ -597,7 +611,7 @@ describe.skipIf(!ADMIN_URL)(
         id: await inviterLogin(),
         email: address,
       });
-      expect(await refuseAuthMail(request)).toBeNull();
+      expect(await refuseIssuedMail(request)).toBeNull();
       const withLogin = await authMailConsent({
         tenantId: here.tenant,
         purpose: "auth_invitation",
@@ -633,20 +647,20 @@ describe.skipIf(!ADMIN_URL)(
           ["auth_address_change_new", "typed"],
           ["auth_recovery", "login"],
         ] as const) {
-          const request: AuthMailRequest = {
+          const request: IssuerFixture = {
             tenantId: s.tenant,
             purpose,
             requestId: randomUUID(),
             recipient: { kind, id: user, email },
             anchor: { selector: "unused" },
           };
-          expect(await refuseAuthMail(request), email).toMatchObject({
+          expect(await refuseIssuedMail(request), email).toMatchObject({
             status: "not_sent",
             called: false,
             recordId: "",
           });
           expect(
-            await deliverAuthMail(request, recoveryMail("Org Bare", LINK)),
+            await deliverIssuedMail(request, recoveryMail("Org Bare", LINK)),
             email,
           ).toMatchObject({ status: "not_sent", called: false, recordId: "" });
         }
@@ -703,33 +717,33 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].id as string;
       const source = await storedMailChange(db, s.tenant, user, s.email, fresh);
-      const current: AuthMailRequest = {
+      const current: IssuerFixture = {
         tenantId: s.tenant,
         purpose: "auth_address_change_current",
         anchor: { membershipId: membership },
         requestId,
         recipient: { kind: "login", id: user, email: s.email },
       };
-      const next: AuthMailRequest = {
+      const next: IssuerFixture = {
         tenantId: s.tenant,
         purpose: "auth_address_change_new",
         anchor: { membershipId: membership },
         requestId,
         recipient: { kind: "typed", id: user, email: fresh },
       };
-      expect(await refuseAuthMail(current)).toBeNull();
-      expect(await refuseAuthMail(next)).toMatchObject({
+      expect(await refuseIssuedMail(current)).toBeNull();
+      expect(await refuseIssuedMail(next)).toMatchObject({
         status: "suppressed",
         errorCode: "suppressed",
       });
       expect(
-        await deliverAuthMail(
+        await deliverIssuedMail(
           { ...current, anchor: { selector: source.current.selector } },
           addressChangeCurrentMail("Org", LINK),
         ),
       ).toMatchObject({ status: "sent" });
       expect(
-        await deliverAuthMail(next, addressChangeNewMail("Org", LINK)),
+        await deliverIssuedMail(next, addressChangeNewMail("Org", LINK)),
       ).toMatchObject({ status: "suppressed", called: false });
       const records = await recordsOf(db, s.tenant);
       expect(
@@ -751,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
       const user = await login(s.email);
       const p = useProvider();
       const changeId = await appliedChange(s, user);
-      const notice = (): AuthMailRequest => ({
+      const notice = (): AuthMailRequest<"auth_address_changed"> => ({
         tenantId: s.tenant,
         purpose: "auth_address_changed",
         requestId: changeId,
@@ -778,7 +792,9 @@ describe.skipIf(!ADMIN_URL)(
     it("fix 8: a notice whose attempt failed is tried once more when the change is confirmed again; a sent notice is answered as it is, and a submitting one gets no call while its claim is under ten minutes old", async () => {
       const s = await side("NoticeAgain");
       const user = await login(s.email);
-      const notice = (changeId: string): AuthMailRequest => ({
+      const notice = (
+        changeId: string,
+      ): AuthMailRequest<"auth_address_changed"> => ({
         tenantId: s.tenant,
         purpose: "auth_address_changed",
         requestId: changeId,
@@ -889,7 +905,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("NoTakeUp");
       const user = await login(s.email);
       useProvider([noAnswer()]);
-      const outcome = await deliverAuthMail(
+      const outcome = await deliverIssuedMail(
         await ask(s, "auth_recovery", {
           kind: "login",
           id: user,
@@ -958,7 +974,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         };
         useProvider([answer]);
-        const outcome = await deliverAuthMail(
+        const outcome = await deliverIssuedMail(
           await ask(s, "auth_invitation", {
             kind: "typed",
             id: await inviterLogin(),
@@ -989,7 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       };
       useProvider([answer]);
-      const outcome = await deliverAuthMail(
+      const outcome = await deliverIssuedMail(
         await ask(s, "auth_invitation", {
           kind: "typed",
           id: await inviterLogin(),
@@ -1048,7 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
           reason: "do_not_contact",
           flags: { donor_found: true },
         });
-      expect(await refuseAuthMail(await invite(after))).toMatchObject({
+      expect(await refuseIssuedMail(await invite(after))).toMatchObject({
         status: "suppressed",
         called: false,
         errorCode: "do_not_contact",
@@ -1057,7 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await consentAt(before)).toEqual(
         await consentAt(`p3b2a-none-${tag}@example.test`),
       );
-      expect(await refuseAuthMail(await invite(before))).toBeNull();
+      expect(await refuseIssuedMail(await invite(before))).toBeNull();
       expect(p.calls).toHaveLength(0);
       expect(JSON.stringify(await recordsOf(db, s.tenant))).not.toContain(user);
     });
@@ -1113,7 +1129,7 @@ describe.skipIf(!ADMIN_URL)(
             purpose,
             email: s.email,
           });
-        await deliverAuthMail(
+        await deliverIssuedMail(
           await ask(s, "auth_recovery", {
             kind: "login",
             id: user,
@@ -1121,7 +1137,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
           recoveryMail("Org", LINK),
         );
-        await deliverAuthMail(
+        await deliverIssuedMail(
           await ask(s, "auth_invitation", {
             kind: "typed",
             id: await inviterLogin(),
@@ -1133,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
           [s.donor],
         );
-        const refusal = await refuseAuthMail(
+        const refusal = await refuseIssuedMail(
           await ask(s, "auth_invitation", {
             kind: "typed",
             id: await inviterLogin(),

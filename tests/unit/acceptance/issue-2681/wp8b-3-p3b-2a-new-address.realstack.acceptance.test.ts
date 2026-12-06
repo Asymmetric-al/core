@@ -110,11 +110,11 @@ describe.skipIf(!ADMIN_URL)(
           {
             tenantId: f.tenantA,
             purpose: "auth_address_change_new",
-            anchor: { selector: issued.fresh.selector },
             requestId: randomUUID(),
             recipient: { kind: "typed", id: who.user, email: asked },
           },
           addressChangeNewMail("Org New", LINK),
+          { selector: issued.fresh.selector },
         );
         expect(outcome.status, spelling).toBe("sent");
         seen.push({
