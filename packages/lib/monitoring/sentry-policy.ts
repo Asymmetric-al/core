@@ -11,13 +11,15 @@ export const ERROR_TUNNEL_PATH = "/api/monitoring";
 
 const TUNNEL_TRANSACTION =
   /^[A-Z]+ (?:\/(?:admin|missionary))?\/api\/monitoring$/;
+const SIGN_IN_SCREEN =
+  /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 const INVITE_URL_FRAGMENT_PATTERN =
   /(\/(?:invite|auth\/link)\/[^/?#\s"'<>]+\/?(?:\?[^#\s"'<>]*)?)#[^\s"'<>]*/g;
 
 let pendingInviteFragment: { pathname: string; verifier: string } | null = null;
 
-function normalizeInvitePathname(pathname: string): string {
+function normalizedAppPathname(pathname: string): string {
   const stripped = appPathname(pathname);
   return stripped.length > 1 && stripped.endsWith("/")
     ? stripped.slice(0, -1)
@@ -31,6 +33,10 @@ const CLIENT_SECRET_VALUE_PATTERN =
 
 export function errorTunnelAddress(): string {
   return withAppBasePath(ERROR_TUNNEL_PATH);
+}
+
+export function isSignInScreen(pathname: string): boolean {
+  return SIGN_IN_SCREEN.test(normalizedAppPathname(pathname));
 }
 
 export function scrubInviteFragmentFromUrl(value: string): string {
@@ -104,7 +110,7 @@ export function clearPendingInviteFragment(nextHref?: string): void {
   try {
     const win = getBrowserWindow();
     const base = win ? win.location.origin : "https://invalid.local";
-    const nextPathname = normalizeInvitePathname(
+    const nextPathname = normalizedAppPathname(
       new URL(nextHref, base).pathname,
     );
     if (nextPathname !== pendingInviteFragment.pathname) {
@@ -119,7 +125,7 @@ export function captureAndStripInviteFragment(): string | null {
   const win = getBrowserWindow();
   if (!win) return null;
   const { pathname, search, hash } = win.location;
-  const normalizedPathname = normalizeInvitePathname(pathname);
+  const normalizedPathname = normalizedAppPathname(pathname);
   if (!INVITE_PATH_PATTERN.test(normalizedPathname) || !hash) {
     if (
       pendingInviteFragment &&
@@ -143,7 +149,7 @@ export function consumeInviteFragment(pathname: string): string | null {
   if (!pendingInviteFragment) return null;
   const current = pendingInviteFragment;
   pendingInviteFragment = null;
-  if (current.pathname !== normalizeInvitePathname(pathname)) return null;
+  if (current.pathname !== normalizedAppPathname(pathname)) return null;
   return current.verifier;
 }
 
@@ -153,6 +159,50 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
       return scrubInviteFragmentsDeep(event);
     },
   };
+}
+
+type ReplayControl = {
+  getRecordingMode(): "session" | "buffer" | undefined;
+  start(): void;
+  startBuffering(): void;
+  stop(): Promise<void>;
+};
+
+export function signInPausedReplay<Replay extends ReplayControl>(
+  make: (options: ReplayIntegrationOptions) => Replay,
+): Replay {
+  let paused = false;
+  let restarting = false;
+  const restart = () => {
+    const mode = replay.getRecordingMode();
+    if (!mode) return;
+    restarting = true;
+    void replay
+      .stop()
+      .catch(() => undefined)
+      .then(() => {
+        restarting = false;
+        if (mode === "session") replay.start();
+        else replay.startBuffering();
+      });
+  };
+  const replay = make({
+    beforeAddRecordingEvent(event) {
+      if (restarting) return null;
+      const win = getBrowserWindow();
+      if (win && isSignInScreen(win.location.pathname)) {
+        paused = true;
+        return null;
+      }
+      if (paused) {
+        paused = false;
+        restart();
+        return null;
+      }
+      return scrubInviteFragmentsDeep(event);
+    },
+  });
+  return replay;
 }
 
 /** Preserve v10 collection and trace behavior while the SDK runs on v11. */

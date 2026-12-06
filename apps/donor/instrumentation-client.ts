@@ -3,7 +3,6 @@ import {
   captureAndStripInviteFragment,
   clearPendingInviteFragment,
   errorTunnelAddress,
-  getInviteSafeReplayOptions,
   getSentryCompatibilityOptions,
   scrubClientSecrets,
   scrubInviteFragmentFromUrl,
@@ -18,12 +17,7 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
     tunnel: errorTunnelAddress(),
     environment: process.env.NODE_ENV,
-    integrations: [
-      Sentry.replayIntegration(getInviteSafeReplayOptions()),
-      Sentry.browserSessionIntegration({ lifecycle: "route" }),
-    ],
-    replaysOnErrorSampleRate: 1.0,
-    replaysSessionSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
+    integrations: [Sentry.browserSessionIntegration({ lifecycle: "route" })],
     tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
   });
 }
