@@ -6,8 +6,6 @@ import { readCoreLinkTargets } from "@asym/lib/payments/checkout-designations";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { claimSql } from "../issue-2676/site-fixture";
-import { fixtureSessionId } from "../shared/provider-session";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -16,6 +14,8 @@ import {
   migration,
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
+import { claimSql } from "../issue-2676/site-fixture";
+import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),

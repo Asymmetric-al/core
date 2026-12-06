@@ -48,8 +48,10 @@
 -- see them at once.
 --
 -- The way back (no rollback file ships), in this order:
--- 1. Deploy the donor app as it was before this piece, with
---    PUBLIC_RELEASES_ENABLED unset or false. It calls neither read.
+-- 1. Deploy the donor and admin apps as they were before this piece, the
+--    donor app with PUBLIC_RELEASES_ENABLED unset or false. The donor app
+--    calls neither read; Web Studio refuses give and donate as Page names
+--    again, as step 2's path rule does.
 -- 2. By hand, in one transaction (BEGIN; SET LOCAL lock_timeout = '5s'; ...
 --    COMMIT; then SELECT pg_notify('pgrst', 'reload schema');):
 --   DROP FUNCTION public.organization_website_host();
