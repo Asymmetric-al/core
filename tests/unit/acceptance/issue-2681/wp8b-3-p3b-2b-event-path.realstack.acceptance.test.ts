@@ -1775,6 +1775,44 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ code: "22023" });
     });
 
+    it("treats omitted and null recipient lists as empty when deciding ownership", async () => {
+      const owner = await side("NullRecipients"),
+        domain = domainOf();
+      await settle(owner, domain, domain);
+      const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
+      for (const [i, field] of fields.entries()) {
+        const id = message(),
+          address = "reply@" + domain;
+        const result = await serviceClient(ADMIN_URL).rpc(
+          "mail_inbound_store",
+          {
+            p_message: {
+              event_id: eventId(),
+              resend_email_id: id,
+              [field]: [address],
+              [fields[(i + 1) % 3]!]: null,
+            },
+          },
+        );
+        expect(result.error).toBeNull();
+        expect(result.data).toMatchObject({
+          stored: true,
+          tenant_id: owner.tenant,
+        });
+        const stored = await db.query(
+          "SELECT to_recipients,cc_recipients,bcc_recipients FROM public.email_inbound_messages WHERE resend_email_id=$1",
+          [id],
+        );
+        expect(stored.rows).toEqual([
+          {
+            to_recipients: [],
+            cc_recipients: [],
+            bcc_recipients: [],
+            [field]: [address],
+          },
+        ]);
+      }
+    });
     it("AL-2681 E1: the store resolves the envelope in one database decision", async () => {
       const owner = await side("DomainOwner");
       const domain = domainOf();
