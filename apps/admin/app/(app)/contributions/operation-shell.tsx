@@ -103,6 +103,7 @@ import type {
 import type {
   ContributionActionResult,
   ContributionActionType,
+  ContributionProviderOutcome,
   ContributionSourceSurface,
   ReceiptDeliveryOutcome,
 } from "@asym/api/admin/contribution-operations/types";
@@ -357,8 +358,32 @@ function resolveResultPresentation(
     };
   }
 
+  if (
+    providerOutcome &&
+    !COMPLETED_PROVIDER_STATUSES[providerOutcome.provider].includes(
+      providerOutcome.status,
+    )
+  ) {
+    return {
+      headline: isRefund
+        ? `Stripe answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift’s refunds before you try again.`
+        : `The provider answered “${providerOutcome.status}”, which this screen can’t interpret. Check the gift before you try again.`,
+      tone: "warning",
+    };
+  }
+
   return { headline: "Operation completed.", tone: "success" };
 }
+
+const COMPLETED_PROVIDER_STATUSES: Record<
+  ContributionProviderOutcome["provider"],
+  readonly string[]
+> = {
+  stripe: ["succeeded"],
+  resend: ["sent", "already_sent"],
+  twenty: [],
+  platform: [],
+};
 
 /**
  * In-place result panel (ADR-CD-033). The headline stays honest about the
