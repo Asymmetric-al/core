@@ -103,8 +103,8 @@ function DonorPortalFooter() {
  *
  * Until WP3 resolves the portal's host, the scope is the person's one live
  * donor membership (plan 12, WP2, "Interim rules until WP3"; AL-2675): the
- * own-API wrapper, the browser client and the query cache read it as they
- * read a tenant address's scope elsewhere. A person with donor memberships in
+ * own-API wrapper and the query cache read it as they read a tenant
+ * address's scope elsewhere. A person with donor memberships in
  * two tenants resolves no assignment and is refused.
  */
 async function DonorPortalDocument({

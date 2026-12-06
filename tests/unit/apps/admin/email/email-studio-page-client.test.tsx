@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { getAdminSurfaceQueryKey } from "@asym/database/query-keys";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -26,6 +27,8 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EmailStudio from "../../../../../apps/admin/app/(app)/email/page-client";
+import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const editorHandle = vi.hoisted(() => {
   const handle = {
@@ -163,10 +166,62 @@ vi.mock("@asym/ui/components/studio/EmailStudioEditor", async () => {
   return { EmailStudioEditor };
 });
 
+function templateRow(fields: Record<string, unknown>) {
+  return {
+    id: "tmpl_1",
+    tenant_id: "00000000-0000-0000-0000-000000000001",
+    name: "Welcome",
+    description: null,
+    category: "campaign",
+    builder: "react_email",
+    builder_version: "1.5.3",
+    design_json: {},
+    html_content: null,
+    html_exported_at: null,
+    text_content: null,
+    text_exported_at: null,
+    editor_metadata: {},
+    legacy_unlayer_project_id: null,
+    default_subject: null,
+    default_preheader: null,
+    is_active: true,
+    is_system: false,
+    version: 1,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    created_by: null,
+    ...fields,
+  };
+}
+
+function savedAnswer(fields: { id: string; name: string }) {
+  const template = templateRow(fields);
+  return {
+    success: true,
+    template,
+    version: {
+      id: "version_1",
+      template_id: template.id,
+      tenant_id: template.tenant_id,
+      version: template.version,
+      builder: template.builder,
+      builder_version: template.builder_version,
+      design_json: template.design_json,
+      html_content: template.html_content,
+      text_content: template.text_content,
+      subject: template.default_subject,
+      preheader: template.default_preheader,
+      editor_metadata: template.editor_metadata,
+      created_at: template.created_at,
+      created_by: null,
+    },
+  };
+}
+
 const legacyTemplatesResponse = {
   success: true,
   templates: [
-    {
+    templateRow({
       builder: "unlayer",
       builder_version: "legacy",
       default_preheader: "Legacy preheader",
@@ -178,11 +233,11 @@ const legacyTemplatesResponse = {
       text_content: "Legacy body",
       updated_at: "2026-01-01T00:00:00.000Z",
       version: 3,
-    },
+    }),
   ],
 };
 
-const reactWelcomeTemplate = {
+const reactWelcomeTemplate = templateRow({
   builder: "react_email",
   builder_version: "1.5.3",
   default_preheader: "Welcome preheader",
@@ -194,7 +249,7 @@ const reactWelcomeTemplate = {
   text_content: "welcome",
   updated_at: "2026-02-01T00:00:00.000Z",
   version: 1,
-};
+});
 
 function mixedTemplatesResponse() {
   return {
@@ -239,13 +294,15 @@ function stubStudioFetch(
           name?: string;
         };
         const id = method === "PATCH" ? url.split("/").at(-1) : "tmpl_new";
-        return jsonOk({
-          success: true,
-          template: { id, name: body.name ?? "Untitled email" },
-        });
+        return jsonOk(
+          savedAnswer({
+            id: id ?? "tmpl_new",
+            name: body.name ?? "Untitled email",
+          }),
+        );
       }
       if (method === "POST" && url === "/api/email/templates/test-send") {
-        return jsonOk({ success: true, messageId: "msg_1" });
+        return jsonOk({ success: true, messageId: "msg_1", auditLogged: true });
       }
       throw new Error(`Unexpected fetch ${method} ${url}`);
     },
@@ -329,6 +386,7 @@ describe("EmailStudio page", () => {
   afterEach(() => {
     cleanup();
     getQueryClient().clear();
+    forgetUnconfirmedWrites();
     vi.unstubAllGlobals();
     setPlatform("other");
   });
@@ -471,7 +529,7 @@ describe("EmailStudio page", () => {
           success: true,
           templates: [
             ...legacyTemplatesResponse.templates,
-            {
+            templateRow({
               builder: "react_email",
               builder_version: "1.5.3",
               default_preheader: "Welcome preheader",
@@ -483,7 +541,7 @@ describe("EmailStudio page", () => {
               text_content: "welcome",
               updated_at: "2026-02-01T00:00:00.000Z",
               version: 1,
-            },
+            }),
           ],
         };
       }
@@ -906,10 +964,7 @@ describe("EmailStudio page", () => {
     });
 
     resolvePersist?.(
-      jsonOk({
-        success: true,
-        template: { id: "tmpl_new", name: "April campaign" },
-      }),
+      jsonOk(savedAnswer({ id: "tmpl_new", name: "April campaign" })),
     );
 
     await waitFor(() => {
@@ -958,6 +1013,7 @@ describe("EmailStudio page", () => {
       jsonOk({
         success: true,
         messageId: "msg_1",
+        auditLogged: true,
       }),
     );
     await waitFor(() => {
@@ -1014,10 +1070,7 @@ describe("EmailStudio page", () => {
     ).toHaveLength(0);
 
     resolvePersist?.(
-      jsonOk({
-        success: true,
-        template: { id: "tmpl_new", name: "April campaign" },
-      }),
+      jsonOk(savedAnswer({ id: "tmpl_new", name: "April campaign" })),
     );
     await waitFor(() => {
       expect(screen.queryByText("Save email template")).toBeNull();
@@ -1715,7 +1768,7 @@ describe("EmailStudio page", () => {
   it("submits the test-send form and falls back when messageId is absent", async () => {
     stubStudioFetch((_url, method) => {
       if (method === "POST" && _url === "/api/email/templates/test-send") {
-        return { success: true };
+        return { success: true, auditLogged: true };
       }
       return null;
     });
@@ -1761,7 +1814,11 @@ describe("EmailStudio page", () => {
                 ok: false,
                 json: async () => ({ error: "Resend is not connected" }),
               }
-            : jsonOk({ success: true, messageId: "provider-secret-id" }),
+            : jsonOk({
+                success: true,
+                messageId: "provider-secret-id",
+                auditLogged: true,
+              }),
         );
       }
       return null;
@@ -1794,5 +1851,511 @@ describe("EmailStudio page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
     expect(screen.queryByText("Resend is not connected")).toBeNull();
+  });
+  describe("a write whose outcome is unknown is never offered again until what is stored has been read (rule A)", () => {
+    const UNKNOWN_SAVE =
+      "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+    const UNKNOWN_TEST_SEND =
+      "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
+
+    function unavailable(element: HTMLElement) {
+      return (
+        element.hasAttribute("disabled") ||
+        element.getAttribute("aria-disabled") === "true"
+      );
+    }
+
+    function callsTo(
+      fetchMock: ReturnType<typeof stubStudioFetch>,
+      method: string,
+      path: string,
+    ) {
+      return fetchMock.mock.calls.filter(
+        ([url, init]) =>
+          String(url) === path &&
+          ((init as RequestInit | undefined)?.method ?? "GET") === method,
+      ).length;
+    }
+
+    async function saveAs(name: string) {
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+      await screen.findByText("Save email template");
+      fireEvent.change(
+        screen.getByPlaceholderText("e.g., Monthly newsletter"),
+        { target: { value: name } },
+      );
+      fireEvent.click(screen.getByRole("button", { name: /save template/i }));
+    }
+
+    const unknownSaves: Array<[string, () => Promise<unknown>]> = [
+      [
+        "an answer cut off",
+        async () => ({
+          ok: true,
+          status: 201,
+          json: async () => {
+            throw new SyntaxError("Unexpected end of JSON input");
+          },
+        }),
+      ],
+      [
+        "a 2xx that is not the save's receipt",
+        async () =>
+          jsonOk({ success: true, template: { name: "April campaign" } }),
+      ],
+      [
+        "a server failure",
+        async () => ({
+          ok: false,
+          status: 500,
+          json: async () => ({ error: "Internal error" }),
+        }),
+      ],
+      [
+        "a request that threw after it was sent",
+        () => Promise.reject(new TypeError("Failed to fetch")),
+      ],
+    ];
+
+    it.each(unknownSaves)(
+      "after %s, says the template may have been saved, reads the saved templates again at once, and keeps Save unavailable until that read succeeds",
+      async (_, reply) => {
+        vi.mocked(toast.error).mockClear();
+        let releaseRead: (() => void) | undefined;
+        const fetchMock = stubStudioFetch((url, method) => {
+          if (method === "POST" && url === "/api/email/templates") {
+            return reply();
+          }
+          if (method === "GET" && url === "/api/email/templates") {
+            return new Promise((resolve) => {
+              releaseRead = () => resolve(jsonOk(mixedTemplatesResponse()));
+            });
+          }
+          return null;
+        });
+        render(
+          <QueryProvider>
+            <EmailStudio />
+          </QueryProvider>,
+        );
+        await saveAs("April campaign");
+
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "Template may have been saved",
+            { description: UNKNOWN_SAVE },
+          ),
+        );
+        expect(toast.error).not.toHaveBeenCalledWith(
+          "Save failed",
+          expect.anything(),
+        );
+        await waitFor(() =>
+          expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(1),
+        );
+        expect(
+          unavailable(screen.getByRole("button", { name: /save template/i })),
+        ).toBe(true);
+
+        releaseRead?.();
+
+        await waitFor(() =>
+          expect(
+            unavailable(screen.getByRole("button", { name: /save template/i })),
+          ).toBe(false),
+        );
+      },
+    );
+
+    it("leaves Save available after a definite refusal, in the route's words, and reads nothing again", async () => {
+      vi.mocked(toast.error).mockClear();
+      const fetchMock = stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 409,
+            json: async () => ({
+              error: "A template with this name already exists.",
+            }),
+          });
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith("Save failed", {
+          description: "A template with this name already exists.",
+        }),
+      );
+      expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(0);
+      expect(
+        unavailable(screen.getByRole("button", { name: /save template/i })),
+      ).toBe(false);
+    });
+
+    it("after an unknown save whose read fails too, says in the Save dialog and on the page that it is still not confirmed, and Read again releases Save once the templates are read", async () => {
+      getQueryClient().setQueryDefaults(
+        getAdminSurfaceQueryKey("emailTemplates"),
+        { retry: false },
+      );
+      let readable = false;
+      const fetchMock = stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "Internal error" }),
+          });
+        }
+        if (method === "GET" && url === "/api/email/templates") {
+          return Promise.resolve(
+            readable
+              ? jsonOk(mixedTemplatesResponse())
+              : {
+                  ok: false,
+                  status: 503,
+                  json: async () => ({ error: "Unavailable" }),
+                },
+          );
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(
+        within(dialog).getByText("Template may have been saved"),
+      ).toBeTruthy();
+      expect(within(dialog).getByText(UNKNOWN_SAVE)).toBeTruthy();
+      expect(
+        unavailable(
+          within(dialog).getByRole("button", { name: /save template/i }),
+        ),
+      ).toBe(true);
+
+      await dismissDialog();
+      expect(await screen.findByText(READ_FAILED_TOO)).toBeTruthy();
+      expect(screen.getByText("Template may have been saved")).toBeTruthy();
+
+      readable = true;
+      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+
+      await waitFor(() =>
+        expect(screen.queryByText("Template may have been saved")).toBeNull(),
+      );
+      expect(callsTo(fetchMock, "GET", "/api/email/templates")).toBe(2);
+      fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+      expect(
+        unavailable(
+          await screen.findByRole("button", { name: /save template/i }),
+        ),
+      ).toBe(false);
+    });
+
+    const unknownTestSends: Array<[string, () => Promise<unknown>]> = [
+      [
+        "the provider's unanswered reply",
+        async () => ({
+          ok: false,
+          status: 502,
+          json: async () => ({
+            success: false,
+            error:
+              "The mail provider did not answer. The test email may still arrive; if it does not, send another test.",
+            code: "provider_unanswered",
+            auditLogged: true,
+          }),
+        }),
+      ],
+      [
+        "a request that threw after it was sent",
+        () => Promise.reject(new TypeError("Failed to fetch")),
+      ],
+    ];
+
+    it.each(unknownTestSends)(
+      "after %s, says the test email may have been sent and keeps Send unavailable in that dialog",
+      async (_, reply) => {
+        const fetchMock = stubStudioFetch((url, method) =>
+          method === "POST" && url === "/api/email/templates/test-send"
+            ? reply()
+            : null,
+        );
+        render(
+          <QueryProvider>
+            <EmailStudio />
+          </QueryProvider>,
+        );
+        await screen.findByTestId("react-email-editor");
+        fireEvent.click(
+          screen.getByRole("button", { name: /send test email/i }),
+        );
+        const recipient = screen.getByLabelText(/recipient/i);
+        fireEvent.change(recipient, { target: { value: "qa@example.com" } });
+        fireEvent.submit(recipient.closest("form")!);
+
+        expect(
+          await screen.findByText("The test email may have been sent"),
+        ).toBeTruthy();
+        expect(screen.getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+        expect(
+          screen.queryByText("The test email could not be queued"),
+        ).toBeNull();
+        expect(screen.queryByText(/Failed to fetch|did not answer/)).toBeNull();
+        expect(
+          unavailable(screen.getByRole("button", { name: /^send$/i })),
+        ).toBe(true);
+        fireEvent.submit(recipient.closest("form")!);
+        expect(
+          callsTo(fetchMock, "POST", "/api/email/templates/test-send"),
+        ).toBe(1);
+      },
+    );
+
+    it("after an unknown test send, opening the dialog again still says the first may arrive and holds Send, and only Send another anyway offers a second send (note 7; red: reopening cleared it and sent again as if nothing had been sent)", async () => {
+      const fetchMock = stubStudioFetch((url, method) =>
+        method === "POST" && url === "/api/email/templates/test-send"
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : null,
+      );
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      fireEvent.change(screen.getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
+      expect(
+        await screen.findByText("The test email may have been sent"),
+      ).toBeTruthy();
+      await dismissDialog();
+
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        within(dialog).getByText("The test email may have been sent"),
+      ).toBeTruthy();
+      expect(within(dialog).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+      fireEvent.change(within(dialog).getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      expect(
+        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
+      ).toBe(true);
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Send another anyway" }),
+      );
+      expect(
+        within(dialog).queryByText("The test email may have been sent"),
+      ).toBeNull();
+      expect(
+        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
+      ).toBe(false);
+      fireEvent.submit(
+        within(dialog)
+          .getByLabelText(/recipient/i)
+          .closest("form")!,
+      );
+      await waitFor(() =>
+        expect(
+          callsTo(fetchMock, "POST", "/api/email/templates/test-send"),
+        ).toBe(2),
+      );
+    });
+
+    it("holds only the draft whose save is unknown: another template opened while its read fails can still be saved (note 8)", async () => {
+      getQueryClient().setQueryDefaults(
+        getAdminSurfaceQueryKey("emailTemplates"),
+        { retry: false },
+      );
+      let reads = 0;
+      stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "Internal error" }),
+          });
+        }
+        if (method === "GET" && url === "/api/email/templates") {
+          reads += 1;
+          return Promise.resolve(
+            reads === 1
+              ? {
+                  ok: false,
+                  status: 503,
+                  json: async () => ({ error: "Unavailable" }),
+                }
+              : jsonOk(mixedTemplatesResponse()),
+          );
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+      await dismissDialog();
+
+      fireEvent.click(screen.getByRole("button", { name: /open template/i }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: /react welcome/i }),
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("editor-template-id").textContent).toBe(
+          "react-welcome",
+        ),
+      );
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: /^save$/i })),
+        ).toBe(false),
+      );
+      expect(screen.getByText("Template may have been saved")).toBeTruthy();
+    });
+
+    it("after an unknown first save, shows the stored template the read found and offers no plain Save that would make a second (note 9)", async () => {
+      stubStudioFetch((url, method) => {
+        if (method === "POST" && url === "/api/email/templates") {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ error: "Internal error" }),
+          });
+        }
+        if (method === "GET" && url === "/api/email/templates") {
+          return {
+            success: true,
+            templates: [
+              reactWelcomeTemplate,
+              templateRow({
+                id: "tmpl_april",
+                name: "April campaign",
+                design_json: { body: { rows: [] } },
+              }),
+            ],
+          };
+        }
+        return null;
+      });
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        await within(dialog).findByRole("button", {
+          name: "Save another anyway",
+        }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("button", { name: /save template/i }),
+      ).toBeNull();
+      expect(
+        within(dialog).getByText(
+          "A stored template matches this draft: “April campaign”.",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Open it" }),
+      ).toBeTruthy();
+    });
+
+    it("after an unknown first save whose read finds no match, says so and keeps a plain Save (note 9)", async () => {
+      stubStudioFetch((url, method) =>
+        method === "POST" && url === "/api/email/templates"
+          ? Promise.resolve({
+              ok: false,
+              status: 500,
+              json: async () => ({ error: "Internal error" }),
+            })
+          : null,
+      );
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await saveAs("April campaign");
+
+      const dialog = await screen.findByRole("dialog");
+      expect(
+        await within(dialog).findByText(
+          "No stored template matches this draft.",
+        ),
+      ).toBeTruthy();
+      expect(
+        unavailable(
+          within(dialog).getByRole("button", { name: /save template/i }),
+        ),
+      ).toBe(false);
+    });
+
+    it("still holds Send after an unknown test send when the studio is left and opened again, and offers Send another anyway (note 10)", async () => {
+      stubStudioFetch((url, method) =>
+        method === "POST" && url === "/api/email/templates/test-send"
+          ? Promise.reject(new TypeError("Failed to fetch"))
+          : null,
+      );
+      const first = render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      fireEvent.change(screen.getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      fireEvent.submit(screen.getByLabelText(/recipient/i).closest("form")!);
+      expect(
+        await screen.findByText("The test email may have been sent"),
+      ).toBeTruthy();
+      first.unmount();
+
+      render(
+        <QueryProvider>
+          <EmailStudio />
+        </QueryProvider>,
+      );
+      await screen.findByTestId("react-email-editor");
+      fireEvent.click(screen.getByRole("button", { name: /send test email/i }));
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(UNKNOWN_TEST_SEND)).toBeTruthy();
+      fireEvent.change(within(dialog).getByLabelText(/recipient/i), {
+        target: { value: "qa@example.com" },
+      });
+      expect(
+        unavailable(within(dialog).getByRole("button", { name: /^send$/i })),
+      ).toBe(true);
+      expect(
+        within(dialog).getByRole("button", { name: "Send another anyway" }),
+      ).toBeTruthy();
+    });
   });
 });

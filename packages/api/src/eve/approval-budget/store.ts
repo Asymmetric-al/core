@@ -60,6 +60,7 @@ const usageSchema = z.object({
   used_output_tokens: z.number().int().nonnegative(),
 });
 const overrideSchema = z.object({
+  id: z.string().uuid(),
   budget_id: z.string().uuid(),
   additional_requests: z.number().int().nonnegative(),
   additional_usd_micros: z.number().int().nonnegative(),
@@ -177,7 +178,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
     input.supabaseAdmin
       .from("eve_budget_emergency_overrides")
       .select(
-        "budget_id, additional_requests, additional_usd_micros, additional_input_tokens, additional_output_tokens",
+        "id, budget_id, additional_requests, additional_usd_micros, additional_input_tokens, additional_output_tokens",
       )
       .eq("tenant_id", input.tenantId)
       .gt("expires_at", new Date().toISOString()),
@@ -215,16 +216,24 @@ export async function loadEveApprovalBudgetAdminView(input: {
   }
   const additions = new Map<
     string,
-    { requests: number; usd: number; input: number; output: number }
+    {
+      ids: string[];
+      requests: number;
+      usd: number;
+      input: number;
+      output: number;
+    }
   >();
   for (const value of overrideResult.data ?? []) {
     const row = overrideSchema.parse(value);
     const current = additions.get(row.budget_id) ?? {
+      ids: [],
       requests: 0,
       usd: 0,
       input: 0,
       output: 0,
     };
+    current.ids.push(row.id);
     current.requests += row.additional_requests;
     current.usd += row.additional_usd_micros;
     current.input += row.additional_input_tokens;
@@ -245,6 +254,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
         ? candidateUsage
         : undefined;
     const extra = additions.get(row.id) ?? {
+      ids: [],
       requests: 0,
       usd: 0,
       input: 0,
@@ -267,6 +277,7 @@ export async function loadEveApprovalBudgetAdminView(input: {
       additionalUsdMicros: extra.usd,
       additionalInputTokens: extra.input,
       additionalOutputTokens: extra.output,
+      overrideIds: extra.ids,
       windowEndsAt: usage ? windowEndsAt?.toISOString() : undefined,
     };
   });

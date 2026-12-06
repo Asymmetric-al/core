@@ -5,7 +5,6 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
-  test,
   type Locator,
   type Page,
   type Request,
@@ -14,6 +13,7 @@ import {
 import pg from "pg";
 
 import { pressCoreLink } from "./helpers/auth-mail-core";
+import { test } from "./helpers/content-policy";
 import {
   CORE_DONOR_HOST,
   createDonorLogin,

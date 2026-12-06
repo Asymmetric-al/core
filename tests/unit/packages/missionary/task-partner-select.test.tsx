@@ -18,7 +18,6 @@ import type { Task } from "../../../../packages/missionary/types";
 import type * as ComboboxModule from "@asym/ui/components/shadcn/combobox";
 import type { ComponentProps } from "react";
 
-vi.mock("@asym/database/supabase", () => ({ createBrowserClient: () => ({}) }));
 vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
 
 const { emitChanges } = vi.hoisted(() => ({

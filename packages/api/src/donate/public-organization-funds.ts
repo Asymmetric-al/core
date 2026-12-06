@@ -21,6 +21,7 @@ export interface PublicOrganizationFund {
 export type PublicOrganizationFundsRpc = (
   fn: "list_public_organization_funds",
   args: { p_host: string },
+  signal?: AbortSignal,
 ) => Promise<{
   data: unknown;
   error: { code?: string; message: string } | null;
@@ -40,8 +41,11 @@ function safeText(
 function defaultRpc(): PublicOrganizationFundsRpc | null {
   const client = createAnonymousClient();
   if (!client) return null;
-  return async (fn, args) => {
-    const { data, error } = await client.rpc(fn, args);
+  return async (fn, args, signal) => {
+    const request = client.rpc(fn, args);
+    const { data, error } = await (signal
+      ? request.abortSignal(signal)
+      : request);
     return { data, error };
   };
 }
@@ -49,6 +53,7 @@ function defaultRpc(): PublicOrganizationFundsRpc | null {
 export async function listPublicOrganizationFundsForHost(
   host: string,
   getRpc: () => PublicOrganizationFundsRpc | null = defaultRpc,
+  signal?: AbortSignal,
 ): Promise<PublicOrganizationFund[]> {
   const trimmedHost = host.trim();
   if (!trimmedHost) return [];
@@ -62,10 +67,11 @@ export async function listPublicOrganizationFundsForHost(
   if (!rpc) return [];
 
   let answer: Awaited<ReturnType<PublicOrganizationFundsRpc>>;
+  const args = { p_host: trimmedHost };
   try {
-    answer = await rpc("list_public_organization_funds", {
-      p_host: trimmedHost,
-    });
+    answer = await (signal
+      ? rpc("list_public_organization_funds", args, signal)
+      : rpc("list_public_organization_funds", args));
   } catch {
     return [];
   }

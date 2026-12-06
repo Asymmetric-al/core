@@ -11,7 +11,7 @@
 -- 1. private.donor_email_provenance (tenant_id, donor_id, email_source,
 --    email_revision): one row per donor with an organization, keyed
 --    (tenant_id, donor_id), deleted with its donor (foreign key to
---    public.donors (tenant_id, id) ON DELETE CASCADE; to public.tenants (id)
+--    public.donors (tenant_id, id) ON UPDATE CASCADE ON DELETE CASCADE; to public.tenants (id)
 --    ON DELETE RESTRICT). email_source is unproven, giver or staff (default
 --    unproven); email_revision is 1 or more (default 1). Owner postgres, row
 --    level security enabled with no policy, every privilege revoked from
@@ -20,10 +20,10 @@
 -- 2. private.track_donor_email_provenance(), a trigger function owned by
 --    postgres (plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER, empty
 --    search path) that no other role may execute, and its trigger
---    zy_donor_email_provenance (AFTER INSERT OR UPDATE OF email ON
+--    zy_donor_email_provenance (AFTER INSERT OR UPDATE OF email, tenant_id ON
 --    public.donors, FOR EACH ROW). An insert writes ('unproven', 1) (over a
 --    row left by a delete that skipped triggers); an update that changes
---    email_normalized sets unproven and moves the revision by one; a change
+--    email_normalized or tenant_id sets unproven and moves the revision by one; a change
 --    of case or spacing keeps both. Every writer of public.donors, whatever
 --    its role, passes through it, and only a postgres-owned function writes
 --    the table otherwise.
@@ -2466,7 +2466,7 @@ CREATE TABLE private.donor_email_provenance (
     CHECK (email_source IN ('unproven', 'giver', 'staff')),
   CONSTRAINT donor_email_provenance_revision_check CHECK (email_revision >= 1),
   CONSTRAINT donor_email_provenance_donor_fk FOREIGN KEY (tenant_id, donor_id)
-    REFERENCES public.donors (tenant_id, id) ON DELETE CASCADE,
+    REFERENCES public.donors (tenant_id, id) ON UPDATE CASCADE ON DELETE CASCADE,
   CONSTRAINT donor_email_provenance_tenant_fk FOREIGN KEY (tenant_id)
     REFERENCES public.tenants (id) ON DELETE RESTRICT
 );
@@ -2476,7 +2476,7 @@ ALTER TABLE private.donor_email_provenance ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.donor_email_provenance
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 COMMENT ON TABLE private.donor_email_provenance IS
-  'Where a donor''s address came from (AL-2678): unproven, giver (a new gift''s donor, private.insert_giver_donor) or staff (a staff confirmation), and a revision that moves by one whenever the normalized address changes. Written only by trigger zy_donor_email_provenance and postgres-owned functions; no API role reads or writes it. Only a proven address opens a claim, and a claim binds the revision at its token step.';
+  'Where a donor''s address came from (AL-2678): unproven, giver (a new gift''s donor, private.insert_giver_donor) or staff (a staff confirmation), and a revision that moves by one whenever the organization or normalized address changes. Written only by trigger zy_donor_email_provenance and postgres-owned functions; no API role reads or writes it. Only a proven address opens a claim, and a claim binds the revision at its token step.';
 
 -- 2. The claim keeps the donor's revision at its token step.
 ALTER TABLE public.account_claim_requests
@@ -2503,7 +2503,8 @@ BEGIN
     ON CONFLICT (tenant_id, donor_id) DO UPDATE
       SET email_source = 'unproven',
           email_revision = 1;
-  ELSIF OLD.email_normalized IS DISTINCT FROM NEW.email_normalized THEN
+  ELSIF OLD.tenant_id IS DISTINCT FROM NEW.tenant_id
+     OR OLD.email_normalized IS DISTINCT FROM NEW.email_normalized THEN
     UPDATE private.donor_email_provenance AS p
        SET email_source = 'unproven',
            email_revision = p.email_revision + 1
@@ -2518,10 +2519,10 @@ ALTER FUNCTION private.track_donor_email_provenance() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.track_donor_email_provenance()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 COMMENT ON FUNCTION private.track_donor_email_provenance() IS
-  'Trigger of public.donors (AL-2678): an insert writes (unproven, 1) to private.donor_email_provenance; an update that changes email_normalized sets unproven and moves the revision by one; any other update keeps both.';
+  'Trigger of public.donors (AL-2678): an insert writes (unproven, 1) to private.donor_email_provenance; an update that changes tenant_id or email_normalized sets unproven and moves the revision by one; any other update keeps both.';
 
 CREATE TRIGGER zy_donor_email_provenance
-  AFTER INSERT OR UPDATE OF email ON public.donors
+  AFTER INSERT OR UPDATE OF email, tenant_id ON public.donors
   FOR EACH ROW EXECUTE FUNCTION private.track_donor_email_provenance();
 
 INSERT INTO private.donor_email_provenance (tenant_id, donor_id, email_source, email_revision)

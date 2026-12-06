@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { type EveModelPolicyAnswer } from "./answer";
 import {
   activateEveModelPolicy,
   createEveModelBudgetOverride,
@@ -42,7 +43,7 @@ export const GET = withPlatformOperation(
       return NextResponse.json({
         ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
         requestId,
-      });
+      } satisfies EveModelPolicyAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -74,7 +75,7 @@ export const POST = withPlatformOperation(
           ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
           mutation: { action: "draft", policyId },
           requestId,
-        },
+        } satisfies EveModelPolicyAnswer,
         { status: 201 },
       );
     } catch (error) {
@@ -95,6 +96,7 @@ export const PATCH = withPlatformOperation(
         await ensureJsonBody(request),
       );
       const platformOperator = await isPlatformOperator();
+      let overrideId: string | undefined;
       if (mutation.action === "evaluate") {
         await evaluateEveModelPolicyDraft({
           auth,
@@ -117,7 +119,7 @@ export const PATCH = withPlatformOperation(
           ...mutation,
         });
       } else {
-        await createEveModelBudgetOverride({
+        overrideId = await createEveModelBudgetOverride({
           auth,
           platformOperator,
           supabaseAdmin,
@@ -127,9 +129,9 @@ export const PATCH = withPlatformOperation(
 
       return NextResponse.json({
         ...(await loadAdminView({ auth, supabaseAdmin, platformOperator })),
-        mutation: { action: mutation.action },
+        mutation: { action: mutation.action, overrideId },
         requestId,
-      });
+      } satisfies EveModelPolicyAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
