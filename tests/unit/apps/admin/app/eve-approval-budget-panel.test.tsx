@@ -36,6 +36,7 @@ const view: EveApprovalBudgetAdminView & { requestId: string } = {
       additionalRequests: 0,
       additionalUsdMicros: 0,
       id: "budget-1",
+      overrideIds: [],
       maxInputTokens: 1_000,
       maxOutputTokens: 1_000,
       maxRequests: 10,

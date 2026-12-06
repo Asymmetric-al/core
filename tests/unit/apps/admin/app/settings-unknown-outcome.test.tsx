@@ -62,15 +62,21 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const queue = replies[method] ?? [];
       const reply = queue.length > 1 ? queue.shift() : queue[0];
       if (!reply) return new Promise<Response>(() => {});
-      if ("held" in reply) return reply.held;
-      const status = reply.status ?? 200;
-      return new Response(
-        "raw" in reply ? reply.raw : JSON.stringify(reply.body),
-        { status, headers: { "content-type": "application/json" } },
-      );
+      return answerWith(reply);
     }),
   );
   return calls;
+}
+
+function answerWith(reply: Reply): Promise<Response> {
+  if ("held" in reply) return reply.held;
+  const status = reply.status ?? 200;
+  return Promise.resolve(
+    new Response("raw" in reply ? reply.raw : JSON.stringify(reply.body), {
+      status,
+      headers: { "content-type": "application/json" },
+    }),
+  );
 }
 
 function show(Screen: ComponentType) {
@@ -90,6 +96,7 @@ function unavailable(element: HTMLElement) {
 
 beforeEach(() => {
   getQueryClient().clear();
+  window.localStorage.clear();
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: (query: string) => ({
@@ -116,6 +123,7 @@ const budget = (additionalRequests: number) => ({
   additionalRequests,
   additionalUsdMicros: 0,
   id: "budget-1",
+  overrideIds: [],
   maxInputTokens: 1000,
   maxOutputTokens: 1000,
   maxRequests: 10,
@@ -340,6 +348,300 @@ describe("a model-policy override whose answer cannot be read is never offered a
         screen.getByRole("button", { name: "Review emergency override" }),
       ),
     ).toBe(false);
+  });
+});
+
+const IDENTITY =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const CUT_OFF: Reply = { raw: '{"approvals":[' };
+const NOT_CONFIRMED = "Earlier allowance not confirmed";
+const START_NEW = /^Start a new allowance instead/;
+
+type Sent = Record<string, unknown>;
+
+function grantRoute(
+  path: string,
+  read: (sent: Sent[]) => unknown,
+  write: (body: Sent, sent: Sent[]) => Reply,
+) {
+  const sent: Sent[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if ((init?.method ?? "GET") === "GET")
+        return answerWith({ body: read(sent) });
+      const body = JSON.parse(String(init?.body)) as Sent;
+      sent.push(body);
+      return answerWith(write(body, sent));
+    }),
+  );
+  return sent;
+}
+
+function storedNow() {
+  return Object.entries({ ...window.localStorage });
+}
+
+describe("a grant asked for once is applied at most once: until a read shows it or the person starts a new one, the next press sends the first identity again (R1, BLOCKING)", () => {
+  describe("the approval-budget allowance", () => {
+    const path = "/api/admin/eve/approval-budget";
+    const showing = (sent: Sent[]) => ({
+      ...budgetView(sent.length),
+      budgets: [
+        {
+          ...budget(sent.length),
+          overrideIds: sent.map((body) => String(body.overrideId)),
+        },
+      ],
+    });
+    const receipt = (body: Sent, sent: Sent[]): Reply => ({
+      body: {
+        ...showing(sent),
+        mutation: {
+          action: "override_budget",
+          result: { overrideId: body.overrideId },
+        },
+      },
+    });
+
+    async function pressWhenOffered() {
+      await screen.findByRole("button", { name: GRANT });
+      await waitFor(() =>
+        expect(unavailable(screen.getByRole("button", { name: GRANT }))).toBe(
+          false,
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: GRANT }));
+    }
+
+    it("sends the first identity and contents again after an unknown outcome and a remount", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        () => CUT_OFF,
+      );
+      const first = show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      first.unmount();
+      show(EveApprovalBudgetPanel);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    it("asks with a new identity once a read shows the allowance the first one applied", async () => {
+      const sent = grantRoute(path, showing, (body, all) =>
+        all.length === 1 ? CUT_OFF : receipt(body, all),
+      );
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("asks with a new identity after the receipt names the first one", async () => {
+      const sent = grantRoute(path, showing, receipt);
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(await screen.findByText(/2 \/ 11\s+requests/)).toBeTruthy();
+
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+      expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+    });
+
+    it("asks with a new identity once the person says they start a new allowance", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        (body, all) => (all.length === 1 ? CUT_OFF : receipt(body, all)),
+      );
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: START_NEW })),
+        ).toBe(false),
+      );
+      fireEvent.click(screen.getByRole("button", { name: START_NEW }));
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("asks with a new identity after a definite refusal of the first press", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        (body, all) =>
+          all.length === 1
+            ? { status: 403, body: { error: "Override permission required." } }
+            : receipt(body, all),
+      );
+      show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      expect(
+        await screen.findByText("Override permission required."),
+      ).toBeTruthy();
+      expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("finds an identity another tab left unresolved, and a press here sends it", async () => {
+      const sent = grantRoute(
+        path,
+        () => budgetView(0),
+        () => CUT_OFF,
+      );
+      const otherTab = show(EveApprovalBudgetPanel);
+      await pressWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      const leftByOtherTab = storedNow();
+      expect(leftByOtherTab).not.toHaveLength(0);
+      otherTab.unmount();
+      window.localStorage.clear();
+
+      show(EveApprovalBudgetPanel);
+      await screen.findByRole("button", { name: GRANT });
+      expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+      for (const [key, value] of leftByOtherTab) {
+        window.localStorage.setItem(key, value);
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      }
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await pressWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+  });
+
+  describe("the model-policy emergency allowance", () => {
+    const path = "/api/admin/eve/model-policy";
+    const receipt = (body: Sent): Reply => ({
+      body: {
+        ...policyView([]),
+        mutation: { action: "override_budget", overrideId: body.overrideId },
+      },
+    });
+
+    async function confirmWhenOffered() {
+      await waitFor(() =>
+        expect(
+          unavailable(
+            screen.getByRole("button", { name: "Review emergency override" }),
+          ),
+        ).toBe(false),
+      );
+      await reviewOverride();
+    }
+
+    it("sends the first identity and contents again after an unknown outcome and a remount", async () => {
+      const sent = grantRoute(
+        path,
+        () => policyView([]),
+        () => ({ raw: '{"activePolicy":' }),
+      );
+      const first = show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      first.unmount();
+      show(EveModelPolicyPanel);
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+      await confirmWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    it("asks with a new identity once the person says they start a new allowance", async () => {
+      const sent = grantRoute(
+        path,
+        () => policyView([]),
+        (body, all) =>
+          all.length === 1 ? { raw: '{"activePolicy":' } : receipt(body),
+      );
+      show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      expect(await screen.findByText(NOT_CONFIRMED)).toBeTruthy();
+
+      await waitFor(() =>
+        expect(
+          unavailable(screen.getByRole("button", { name: START_NEW })),
+        ).toBe(false),
+      );
+      fireEvent.click(screen.getByRole("button", { name: START_NEW }));
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+      await confirmWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).toMatch(IDENTITY);
+      expect(sent[1]?.overrideId).not.toBe(sent[0]?.overrideId);
+    });
+
+    it("asks with a new identity after the receipt names the first one, and once a read shows the allowance", async () => {
+      const sent = grantRoute(
+        path,
+        (all) =>
+          policyView(
+            all.slice(1).map((body) => ({
+              ...storedOverride,
+              id: body.overrideId,
+            })),
+          ),
+        (body, all) =>
+          all.length === 2 ? { raw: '{"activePolicy":' } : receipt(body),
+      );
+      show(EveModelPolicyPanel);
+      await screen.findByLabelText("Reason");
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      await confirmWhenOffered();
+      await waitFor(() => expect(sent).toHaveLength(2));
+      await waitFor(() => expect(screen.queryByText(NOT_CONFIRMED)).toBeNull());
+      await confirmWhenOffered();
+
+      await waitFor(() => expect(sent).toHaveLength(3));
+      const identities = sent.map((body) => body.overrideId);
+      for (const identity of identities) expect(identity).toMatch(IDENTITY);
+      expect(new Set(identities).size).toBe(3);
+    });
   });
 });
 
