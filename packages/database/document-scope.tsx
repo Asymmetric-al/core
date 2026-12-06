@@ -26,9 +26,9 @@ import type { ReactNode } from "react";
  * It is fixed when the page loads, from what the proxy decided for the page
  * address, and never taken from the live address. Changing organization or
  * assignment is a full document load, so there is no scope to retire inside
- * a page. The browser client, the own-API fetch wrapper, the collections and
- * their cache keys read the tenant and assignment from here; keys in browser
- * storage carry the person and the tenant.
+ * a page. The own-API fetch wrapper, the collections and their cache keys
+ * read the tenant and assignment from here; keys in browser storage carry the
+ * person and the tenant.
  *
  * Signed-in pages of Mission Control and the missionary workspace always have
  * one, and so does the donor portal, from the person's one live donor

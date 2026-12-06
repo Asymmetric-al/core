@@ -49,11 +49,18 @@ lint job.
   `@asym/database/supabase/{admin,server,client}`, `@supabase/ssr` or
   `@supabase/supabase-js` (every `api/health/route.ts` is skipped);
 - any file under `apps/**` imports `@supabase/supabase-js`;
-- a product module under `apps/**` or `packages/**` (test files skipped) makes
-  a browser database client: it calls `createBrowserClient`, imports the
+- any file under `apps/**` or `packages/**` (none skipped by its name; the
+  extensions `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`)
+  makes a browser database client: a line names `createBrowserClient` or the
   former browser client module `@asym/database/supabase` or
-  `@asym/database/supabase/client`, or, as a client module (`"use client"`),
-  imports a value from `@supabase/*`;
+  `@asym/database/supabase/client` in any quotes, or a client module
+  (`"use client"`) loads `@supabase/*` by a value import (over several lines
+  too), a side-effect import, a value re-export, a dynamic `import()` or a
+  `require()`. The gate's header, `BROWSER_CLIENT_LOADS`, names these and the
+  ways it does not follow: a module without `"use client"` that a client
+  module loads (no gate follows it), a specifier built at run time, and files
+  outside `apps/**` and `packages/**` or under a build or dependency
+  directory;
 - any file under `apps/**` references a retired Twenty client path or
   credential (`TWENTY_API_KEY`, `TWENTY_WEBHOOK_SECRET`, `NEXT_PUBLIC_TWENTY_*`);
 - any file under `apps/`, `packages/` or `scripts/`, or `.env.example`,
@@ -289,8 +296,8 @@ outside the paths or imports the script checks.
 - [ ] Page code reads and writes business data only through its own app's API
       (`@asym/database/hooks` and route-backed collections over `ownApiFetch`),
       and no product module makes a browser database client.
-- [ ] Browser collection mutations are limited to simple single-table writes
-      that the app's own route authorizes.
+- [ ] Route-backed collection mutations are limited to simple single-table
+      writes that the app's own route authorizes.
 - [ ] Payments, donations, receipts, webhooks, audit, role changes, reporting,
       RPC counters, and multi-table workflows remain server-command owned.
 - [ ] No new Twenty client, credential, route, webhook, or sync path is added.
