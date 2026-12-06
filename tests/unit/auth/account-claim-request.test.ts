@@ -2,26 +2,51 @@ import { createHash } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({
-  after: [] as Array<() => Promise<void> | void>,
-  entry: vi.fn(),
-  sender: vi.fn(),
-  take: vi.fn(),
-  lease: vi.fn(),
-  extend: vi.fn(),
-  release: vi.fn(),
-  issue: vi.fn(),
-  end: vi.fn(),
-  consent: vi.fn(),
-  deliver: vi.fn(),
-  getUser: vi.fn(),
-  answer: vi.fn(),
-  calls: [] as Array<{
-    name: string;
-    args: Record<string, unknown>;
-    headers: Record<string, string>;
-  }>,
-}));
+const h = vi.hoisted(() => {
+  const state = {
+    after: [] as Array<() => Promise<void> | void>,
+    entry: vi.fn(),
+    sender: vi.fn(),
+    take: vi.fn(),
+    lease: vi.fn(),
+    extend: vi.fn(),
+    release: vi.fn(),
+    issue: vi.fn(),
+    end: vi.fn(),
+    consent: vi.fn(),
+    deliver: vi.fn(),
+    getUser: vi.fn(),
+    answer: vi.fn(),
+    calls: [] as Array<{
+      name: string;
+      args: Record<string, unknown>;
+      headers: Record<string, string>;
+    }>,
+  };
+  const client = () => ({
+    auth: { getUser: state.getUser },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      const call = { name, args, headers: {} as Record<string, string> };
+      state.calls.push(call);
+      return {
+        setHeader(header: string, value: string) {
+          call.headers[header] = value;
+          return Promise.resolve(state.answer(name, args));
+        },
+        then(
+          resolve: (value: unknown) => unknown,
+          reject: (reason: unknown) => unknown,
+        ) {
+          return Promise.resolve(state.answer(name, args)).then(
+            resolve,
+            reject,
+          );
+        },
+      };
+    },
+  });
+  return { ...state, client };
+});
 
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -49,25 +74,10 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   deliverAuthMail: h.deliver,
 }));
 vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: async () => ({
-    auth: { getUser: h.getUser },
-    rpc: (name: string, args: Record<string, unknown>) => {
-      const call = { name, args, headers: {} as Record<string, string> };
-      h.calls.push(call);
-      return {
-        setHeader(header: string, value: string) {
-          call.headers[header] = value;
-          return Promise.resolve(h.answer(name, args));
-        },
-        then(
-          resolve: (value: unknown) => unknown,
-          reject: (reason: unknown) => unknown,
-        ) {
-          return Promise.resolve(h.answer(name, args)).then(resolve, reject);
-        },
-      };
-    },
-  }),
+  createRequestSessionClient: async () => h.client(),
+}));
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => h.client(),
 }));
 
 import {
@@ -102,10 +112,10 @@ const ISSUED = {
 
 function ask(body: unknown = {}, headers: Record<string, string> = {}) {
   return POST(
-    new Request("https://donor.example.test/api/account/claim", {
+    new Request("https://give.asymmetric.al/api/account/claim", {
       method: "POST",
       headers: {
-        host: "donor.example.test",
+        host: "give.asymmetric.al",
         "content-type": "application/json",
         "x-asym-role-class": "donor",
         "x-asym-front-visitor": "198.51.100.23",
@@ -194,10 +204,10 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(await signedOut.json()).toMatchObject({ code: "CLAIM_SIGN_IN" });
 
     const formPost = await POST(
-      new Request("https://donor.example.test/api/account/claim", {
+      new Request("https://give.asymmetric.al/api/account/claim", {
         method: "POST",
         headers: {
-          host: "donor.example.test",
+          host: "give.asymmetric.al",
           "content-type": "application/x-www-form-urlencoded",
           "x-asym-role-class": "donor",
           "x-asym-front-visitor": "198.51.100.23",
@@ -388,7 +398,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
 
 describe("AL-2678 WP5 claim B: what the claim page shows", () => {
   const page = (cookie = "asym-entry-site=x") =>
-    readClaimPageState(new Headers({ host: "donor.example.test", cookie }));
+    readClaimPageState(new Headers({ host: "give.asymmetric.al", cookie }));
 
   it("asks a signed-out visitor to sign in, and a visitor with no entry Site to come from an organization's website", async () => {
     h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
@@ -399,7 +409,7 @@ describe("AL-2678 WP5 claim B: what the claim page shows", () => {
 
   it("says the history is already linked when the login redeemed a claim in the Site's organization, asking with that organization only", async () => {
     h.answer.mockImplementation(() => ({
-      data: [{ status: "linked" }],
+      data: [{ status: "verified" }],
       error: null,
     }));
     expect(await page()).toBe("linked");

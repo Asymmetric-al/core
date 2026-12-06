@@ -139,14 +139,14 @@ const core = () => origin(CORE_DONOR_HOST);
 async function withDonorLogin(
   name: string,
   donorOf: string | null,
-  run: (email: string, password: string) => Promise<void>,
+  run: (email: string, password: string, loginId: string) => Promise<void>,
 ) {
   const email = `${name}-${Date.now()}@example.test`;
   const password = `Journey-${Date.now()}-pass!`;
   const login = await createDonorLogin(email, password);
   try {
     if (donorOf) await joinAsDonor(db, login, donorOf);
-    await run(email, password);
+    await run(email, password, login);
   } finally {
     await removeDonorLogin(login);
   }
@@ -1538,7 +1538,10 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       !RUN_KEY,
       "outside CI the claim journey needs bun run test:e2e:guest-giving, which sets the mail catcher's key",
     );
-    await withDonorLogin("claim", null, async (email, password) => {
+    await withDonorLogin("claim", null, async (email, password, loginId) => {
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        loginId,
+      ]);
       await giverDonor(world.tenants.A, email);
       await page.goto(
         `${core()}/auth/hand-off?site=${world.sites.siteA}&to=portal`,
@@ -1559,7 +1562,9 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       );
       await page.getByRole("button", { name: "Email me a link" }).click();
       expect((await asked).status()).toBe(200);
-      await expect(page.getByRole("status")).toContainText("Check your email");
+      await expect(
+        page.getByRole("status").filter({ hasText: "Request received." }),
+      ).toBeVisible();
 
       await expect
         .poll(() => mailTo(email).length, { timeout: 120_000 })
@@ -1595,7 +1600,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
                          WHERE u.email = $2 AND m.tenant_id = $1 AND m.role = 'donor' AND m.is_active) AS donor`,
         [world.tenants.A, email],
       );
-      expect(linked.rows[0]).toEqual({ claims: ["linked"], donor: true });
+      expect(linked.rows[0]).toEqual({ claims: ["verified"], donor: true });
 
       const replay = await page.context().newPage();
       expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
