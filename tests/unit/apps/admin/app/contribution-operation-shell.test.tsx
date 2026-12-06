@@ -2920,6 +2920,16 @@ describe("ContributionOperationShell", () => {
   describe("destination fund picker", () => {
     const TENANT_ID = "00000000-0000-4000-8000-0000000000e1";
 
+    function directoryFund(id: string, name: string, tenantId = TENANT_ID) {
+      return {
+        id,
+        name,
+        description: null,
+        missionary_id: null,
+        tenant_id: tenantId,
+      };
+    }
+
     function fundCorrectionDetail(donationId: string) {
       const baseDetail = makeDetail({
         actionAvailability: [
@@ -3017,13 +3027,7 @@ describe("ContributionOperationShell", () => {
         const baseFetch = fundFetchMock(detail, () => ({
           ok: true,
           body: {
-            funds: [
-              {
-                id: "fund-2",
-                name: "Martinez Family Support",
-                tenant_id: TENANT_ID,
-              },
-            ],
+            funds: [directoryFund("fund-2", "Martinez Family Support")],
           },
         }));
         let releaseDetail!: () => void;
@@ -3090,21 +3094,13 @@ describe("ContributionOperationShell", () => {
         ok: true,
         body: {
           funds: [
-            {
-              id: "fund-1",
-              name: "Clean Water Initiative",
-              tenant_id: TENANT_ID,
-            },
-            {
-              id: "fund-2",
-              name: "Martinez Family Support",
-              tenant_id: TENANT_ID,
-            },
-            {
-              id: "fund-9",
-              name: "Another Organization Fund",
-              tenant_id: "00000000-0000-4000-8000-0000000000e2",
-            },
+            directoryFund("fund-1", "Clean Water Initiative"),
+            directoryFund("fund-2", "Martinez Family Support"),
+            directoryFund(
+              "fund-9",
+              "Another Organization Fund",
+              "00000000-0000-4000-8000-0000000000e2",
+            ),
           ],
         },
       }));
@@ -3175,18 +3171,10 @@ describe("ContributionOperationShell", () => {
         const limit = Number(url.searchParams.get("limit"));
         const funds =
           offset === 0
-            ? Array.from({ length: limit }, (_, index) => ({
-                id: `fund-page-${index}`,
-                name: `Aardvark fund ${index}`,
-                tenant_id: TENANT_ID,
-              }))
-            : [
-                {
-                  id: "fund-late",
-                  name: "Zebra Relief",
-                  tenant_id: TENANT_ID,
-                },
-              ];
+            ? Array.from({ length: limit }, (_, index) =>
+                directoryFund(`fund-page-${index}`, `Aardvark fund ${index}`),
+              )
+            : [directoryFund("fund-late", "Zebra Relief")];
         return { ok: true, body: { funds } };
       });
       Object.defineProperty(globalThis, "fetch", {
@@ -3230,13 +3218,7 @@ describe("ContributionOperationShell", () => {
           : {
               ok: true,
               body: {
-                funds: [
-                  {
-                    id: "fund-2",
-                    name: "Martinez Family Support",
-                    tenant_id: TENANT_ID,
-                  },
-                ],
+                funds: [directoryFund("fund-2", "Martinez Family Support")],
               },
             },
       );
@@ -3262,5 +3244,49 @@ describe("ContributionOperationShell", () => {
         expect(picker.textContent).toContain("Choose a fund"),
       );
     });
+
+    it.each([
+      [
+        "an answer of another shape",
+        { rows: [directoryFund("fund-2", "Martinez Family Support")] },
+      ],
+      [
+        "a fund id the screen does not know",
+        {
+          funds: [
+            {
+              ...directoryFund("fund-2", "Martinez Family Support"),
+              id: 42,
+            },
+          ],
+        },
+      ],
+    ])(
+      "says funds could not load, never offering a list, when the directory gives %s",
+      async (_case, body) => {
+        const donationId = "00000000-0000-4000-8000-0000000000f4";
+        const detail = fundCorrectionDetail(donationId);
+        const fetchMock = fundFetchMock(detail, () => ({ ok: true, body }));
+        Object.defineProperty(globalThis, "fetch", {
+          configurable: true,
+          value: fetchMock,
+        });
+
+        const view = renderFundShell(donationId);
+        expect(
+          await view.findByText(
+            "Couldn’t load funds.",
+            {},
+            { timeout: 10_000 },
+          ),
+        ).toBeTruthy();
+        const picker = view.getByRole("combobox", {
+          name: "Destination fund",
+        });
+        expect(picker.hasAttribute("data-disabled")).toBe(true);
+        expect(view.queryByRole("option")).toBeNull();
+      },
+      15_000,
+    );
   });
 });
