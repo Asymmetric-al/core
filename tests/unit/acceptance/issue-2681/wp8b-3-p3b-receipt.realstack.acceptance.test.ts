@@ -597,6 +597,70 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("a refund between the receipt choice and first send answers withheld during the snapshot pending window", async () => {
+      const gift = await side("RefundReplay");
+      const { adjustment, snapshotId } = await correctWithReceipt(gift, 1900);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.staged_gifts SET status='refunded' WHERE id=$1 AND tenant_id=$2 RETURNING id",
+            [gift.gift, gift.tenant],
+          )
+        ).rows,
+      ).toEqual([{ id: gift.gift }]);
+      const replay = await db.query(
+        "SELECT outcome, last_send_status, snapshot_id FROM public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,300000)",
+        [gift.tenant, gift.donation, adjustment],
+      );
+      expect(replay.rows).toEqual([
+        {
+          outcome: "existing_not_sent",
+          last_send_status: "withheld",
+          snapshot_id: snapshotId,
+        },
+      ]);
+      expect(await recordsOf(db, gift.tenant)).toEqual([]);
+    });
+    it("dates a new first receipt before reading adjustments when an amount changes during recipient lookup", async () => {
+      const gift = await side("ReceiptCutoff");
+      const sql = serviceClient(ADMIN_URL);
+      let adjustment: string | undefined;
+      const reader = {
+        ...sql,
+        from(table: string) {
+          const chain = sql.from(table);
+          if (table === "donors") {
+            const read = chain.single;
+            chain.single = async () => {
+              adjustment ??= await correct(gift, 1500);
+              return read();
+            };
+          }
+          return chain;
+        },
+      };
+      const recorder = provider();
+      const start = new Date(Date.now() - 10000);
+      const end = new Date(Date.now() + 10000);
+      const result = await staffSend(
+        gift,
+        mailDeps(ADMIN_URL, recorder.send, {
+          now: () => (adjustment ? end : start),
+        }),
+        reader,
+      );
+      expect(result.status).toBe("sent");
+      expect(recorder.calls[0]?.options.subject).toContain("$25.00");
+      expect(
+        (
+          await db.query(
+            "SELECT l.requested_at < a.created_at AS opened_before FROM public.email_send_logs l JOIN public.contribution_adjustments a ON a.tenant_id=l.tenant_id AND a.donation_id=$1 WHERE a.id=$2 AND l.id=$3",
+            [gift.donation, adjustment, result.sendLogId],
+          )
+        ).rows,
+      ).toEqual([{ opened_before: true }]);
+    });
+
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
       const s = await side("CorrectionFirst");
       const correction = await serviceSession();
