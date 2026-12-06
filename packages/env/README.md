@@ -57,8 +57,26 @@ never written with it, and it must be at least 32 characters
 (`docs/guides/features/resend-integration.md`).
 
 A boolean setting takes `true` or `false`, and an empty value reads as unset
-(`emptyStringAsUndefined`). `PUBLIC_RELEASES_ENABLED` is the one whose rule
-says otherwise (`docs/ops/environments.md`): it is unset, `true` or `false`.
+(`emptyStringAsUndefined`). Unset or empty, each of these reads as `false`
+(`optionalBoolean` in `src/schema.ts`):
+
+- `DEMO_ONLY_LOGIN`, `GUEST_GIVING_ENABLED`,
+  `PDF_STUDIO_NATIVE_BUILDER_ENABLED`, `ALLOW_DEMO_ACCOUNTS`,
+  `E2E_AUTH_BYPASS`;
+- `PAYOUTS_ENABLED`, `PAYOUTS_MANUAL_PROVIDER_ENABLED`,
+  `PAYOUTS_WISE_ENABLED`, `PAYOUTS_AIRWALLEX_ENABLED`,
+  `PAYOUTS_CURRENCYCLOUD_ENABLED`, `PAYOUTS_CORPAY_ENABLED`,
+  `PAYOUTS_STRIPE_GLOBAL_PAYOUTS_ENABLED`, `PAYOUTS_EXECUTION_ENABLED`,
+  `PAYOUTS_SANDBOX_ONLY`;
+- `NEXT_PUBLIC_EMAIL_STUDIO_LEGACY_UNLAYER_ENABLED`,
+  `NEXT_PUBLIC_UNLAYER_WHITE_LABEL`,
+  `NEXT_PUBLIC_PDF_STUDIO_NATIVE_BUILDER_ENABLED`,
+  `NEXT_PUBLIC_CLOUDINARY_ENABLED`, `NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED`.
+
+`PDF_STUDIO_LEGACY_UNLAYER_FALLBACK_ENABLED` alone reads as `true` when unset
+or empty (`optionalBooleanDefaultTrue`). `PUBLIC_RELEASES_ENABLED` is the one
+whose rule says otherwise (`docs/ops/environments.md`): it is unset, `true` or
+`false`.
 `src/public-releases-enabled.mjs` holds that rule. The schema applies it
 wherever validation runs, and the build command (`scripts/verify/ci-build.mjs`)
 applies it before its first step, whatever `SKIP_ENV_VALIDATION` says. Any
