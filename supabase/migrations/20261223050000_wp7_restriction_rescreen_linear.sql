@@ -1,3 +1,4 @@
+-- Migration 20261223050000.
 -- Re-screen live heads once under the existing publication lock. The three
 -- replacement functions retain their owners, security modes and execute ACLs.
 -- Existing app builds keep using the same entry points. Publication now rejects
