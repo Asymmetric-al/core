@@ -748,7 +748,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET sea
 DECLARE
  ctx tenant_guard.command_context; op record; ec record; inbound record; intake record; prior record; obj jsonb; applied jsonb;
  v_account text; v_mode boolean; v_source uuid; v_target uuid; v_binding uuid; v_proof uuid; pi text; v_decision text;
- reason text; stage uuid; v_unchanged boolean; v_cancel boolean:=false; v_dead_letter boolean:=false; v_prior_case uuid; v_live_binding text; v_entity uuid;
+ reason text; stage uuid; v_unchanged boolean; v_cancel boolean; v_dead_letter boolean; v_prior_case uuid; v_live_binding text; v_entity uuid;
 BEGIN
  ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.use_provider_actions');
  IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
