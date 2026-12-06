@@ -29,7 +29,6 @@ const CANONICAL_UUID =
 const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
 const DNS_NAME =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const FALLBACK = "/";
 const WEBSITE_PAGES: ReadonlySet<string> = new Set([
   "checkout",
   "cookies",
@@ -248,20 +247,6 @@ export async function handOffGET(request: Request): Promise<Response> {
     destination({ siteId, returnUrl }),
     entryCookie(entryCookieValue(siteId, returnUrl)),
   );
-}
-
-export async function handOffReturnGET(request: Request): Promise<Response> {
-  if (isOrganizationNameRequest(request)) {
-    return organizationNameRefusalResponse();
-  }
-  const binding = readBinding(request);
-  if (!binding?.returnUrl) return coreRedirect(FALLBACK);
-  const host = new URL(binding.returnUrl).host;
-  const check = await checkHandOff(binding.siteId, host);
-  if (check.kind !== "bound" || !check.hostAdmitted) {
-    return coreRedirect(FALLBACK);
-  }
-  return coreRedirect(binding.returnUrl);
 }
 
 function configuredDonorAddress(env: Env): string | null {

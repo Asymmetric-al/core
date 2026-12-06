@@ -195,10 +195,9 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     expect(
       await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
     ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
-    const back = await handOff.handOffReturnGET(
-      get(CORE, "/auth/hand-off/return", pair),
+    expect(Buffer.from(pair.split(".")[2]!, "base64url").toString("utf8")).toBe(
+      "",
     );
-    expectCoreRedirect(back, "/");
   });
 });
 
@@ -325,93 +324,13 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
   });
 });
 
-describe("GET /auth/hand-off/return revalidates at redirect time", () => {
+describe("GET /auth/hand-off keeps an earlier binding", () => {
   async function bind(ret: string, site = SITE_A) {
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(site, ret)),
     );
     return cookiePair(response);
   }
-
-  it("returns to an actual public document on A's active name for entry Site A", async () => {
-    const pair = await bind(RETURN);
-    state.calls = [];
-    const response = await handOff.handOffReturnGET(
-      get(CORE, "/auth/hand-off/return", pair),
-    );
-    expectCoreRedirect(response, RETURN);
-    expect(state.calls).toEqual([
-      {
-        fn: "check_website_hand_off",
-        args: { p_site_id: SITE_A, p_host: A_NAME },
-      },
-    ]);
-    expect(entryCookie(response)).toBeNull();
-  });
-
-  it.each([
-    ["B's valid site", `https://${B_NAME}/about-us`],
-    ["an unrelated name", "https://evil.example/"],
-  ])("falls back on Core for %s", async (_label, ret) => {
-    const pair = await bind(ret);
-    const response = await handOff.handOffReturnGET(
-      get(CORE, "/auth/hand-off/return", pair),
-    );
-    expectCoreRedirect(response, "/");
-    expect(entryCookie(response)).toBeNull();
-  });
-
-  it("falls back on Core when the name, Site or organization stopped being active, or was reassigned, after the hand-off", async () => {
-    const pair = await bind(RETURN);
-    state.answer = ({ p_site_id }) => ({
-      data:
-        p_site_id === SITE_A
-          ? [{ tenant_id: TENANT_A, host_admitted: false }]
-          : [],
-      error: null,
-    });
-    expectCoreRedirect(
-      await handOff.handOffReturnGET(get(CORE, "/auth/hand-off/return", pair)),
-      "/",
-    );
-    state.answer = () => ({ data: [], error: null });
-    expectCoreRedirect(
-      await handOff.handOffReturnGET(get(CORE, "/auth/hand-off/return", pair)),
-      "/",
-    );
-  });
-
-  it("falls back on Core while the check is unavailable, keeping the binding", async () => {
-    const pair = await bind(RETURN);
-    state.answer = () => ({ data: null, error: { message: "down" } });
-    const response = await handOff.handOffReturnGET(
-      get(CORE, "/auth/hand-off/return", pair),
-    );
-    expectCoreRedirect(response, "/");
-    expect(entryCookie(response)).toBeNull();
-  });
-
-  it("checks a cookie's return URL raw again, so a hand-written cookie gains nothing", async () => {
-    const forged = `${handOff.ENTRY_SITE_COOKIE}=v1.${SITE_A}.${Buffer.from(
-      `https://${A_NAME}/a/../login`,
-    ).toString("base64url")}`;
-    const response = await handOff.handOffReturnGET(
-      get(CORE, "/auth/hand-off/return", forged),
-    );
-    expectCoreRedirect(response, "/");
-    expect(state.calls).toEqual([]);
-  });
-
-  it("falls back on Core with no binding, and refuses on an organization's name", async () => {
-    expectCoreRedirect(
-      await handOff.handOffReturnGET(get(CORE, "/auth/hand-off/return")),
-      "/",
-    );
-    const refused = await handOff.handOffReturnGET(
-      get(A_NAME, "/auth/hand-off/return", await bind(RETURN)),
-    );
-    expect(refused.status).toBe(404);
-  });
 
   it("a later refused hand-off leaves the earlier binding in place", async () => {
     const pair = await bind(RETURN);
