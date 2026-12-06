@@ -1,11 +1,13 @@
 -- Apply before switching callers. The deployed build continues to use the four original
 -- service-only commands. This file sends nothing and rewrites no delivery history.
 -- On a timeout the transaction rolls back. Dispatch Release anew from production.
--- Down before cutover: remove the five new public wrappers, then their tenant_guard
--- commands, the scoped private helpers, the routing view and test-request table.
--- Drop the test-request membership index on authz.memberships after its foreign key.
--- Remove only this file's added grants and policies. After cutover redeploy the
--- earlier callers first. Preserve test-request anchors with live deliveries.
+-- Down before cutover: drop the five public worker wrappers and public.mail_link_source_id,
+-- then the five tenant_guard commands. Drop the mail_receipt_fields trigger before its
+-- private trigger function. Remove private.require_mail_source and the routing view.
+-- Drop private.mail_test_requests before the memberships_mail_request_tenant_id index.
+-- Restore prior table/function grants and remove this file's RLS policies only.
+-- After cutover restore earlier callers first. Preserve test requests referenced by
+-- delivery history and repair forward if removing them would erase that proof.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
