@@ -139,6 +139,7 @@ function facts(input: {
     id: input.id,
     tenant_id: input.tenantId ?? TENANT_A,
     posted_gift_id: input.giftId ?? GIFT,
+    lines_snapshot: [{ line_number: 1, label: "General fund" }],
     facts_version: input.version,
     receipt_number: 1042,
     donor_id: input.donorId,
@@ -244,6 +245,11 @@ function fakeClient(input: {
           rows = rows.filter((row) => row[column] === value);
           return builder;
         },
+        in: (column: string, values: readonly string[]) => {
+          rows = rows.filter((row) => values.includes(String(row[column])));
+          filters[column] = values;
+          return builder;
+        },
         order: (column: string, options?: { ascending?: boolean }) => {
           const direction = options?.ascending === false ? -1 : 1;
           rows.sort(
@@ -290,6 +296,7 @@ function fakeClient(input: {
     storage: {
       from(bucket: string) {
         return {
+          info: async () => ({ data: { metadata: {} }, error: null }),
           download(key: string) {
             return {
               asStream: async () => {
