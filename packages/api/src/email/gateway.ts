@@ -114,6 +114,9 @@ export interface MailSubmission {
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
   requestedAt?: string;
+  receiptPayload?: (
+    submission: MailSubmission,
+  ) => Promise<{ attachment: MailAttachment } | { existingKey: string }>;
   content: (requestedAt: Date, timestamp?: string) => MailContent;
 }
 
@@ -460,26 +463,42 @@ export async function deliverMail(
   const refusalMessage = consent.allowed
     ? null
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
-  const first = submission.content(now, requestTime);
+  const payload =
+    sender && consent.allowed
+      ? await submission.receiptPayload?.(submission)
+      : undefined;
+  const attachment =
+    payload && "attachment" in payload ? payload.attachment : null;
+  const existingKey =
+    payload && "existingKey" in payload ? payload.existingKey : null;
+  const contentAt = (time: Date, timestamp: string) => {
+    const content = submission.content(time, timestamp);
+    return attachment ? { ...content, attachments: [attachment] } : content;
+  };
+  const first = contentAt(now, requestTime);
   const digest = requestDigest(submission, sender, first);
   const opened = await call(client, "mail_delivery_open_anchored", {
     p_expected_tenant_id: submission.tenantId,
     p_source_id: submission.source.id,
     p_request: {
       purpose: submission.purpose,
-      submission_key: submission.submissionKey,
+      submission_key: existingKey ?? submission.submissionKey,
       source_kind: submission.source.kind,
       source_id: submission.source.id,
       staged_gift_id: submission.stagedGiftId,
       recipient_kind: submission.recipient.kind,
       recipient_id: submission.recipient.id,
-      follow_up: submission.followUp,
-      resend_of: submission.resendOf ?? null,
+      follow_up: !existingKey && submission.followUp,
+      resend_of: existingKey ? null : (submission.resendOf ?? null),
       consent,
-      sender_ready: sender !== null,
+      sender_ready: sender !== null && !existingKey,
       requested_at: requestTime,
       request_digest: digest,
-      metadata: { ...submission.metadata, address_format: 2 },
+      metadata: {
+        ...submission.metadata,
+        address_format: 2,
+        ...(attachment ? { receipt_attachment_version: 1 } : {}),
+      },
       message_type: "transactional",
       template_id: submission.templateId ?? null,
       template_version_id: submission.templateVersionId ?? null,
@@ -499,10 +518,15 @@ export async function deliverMail(
   }
 
   const requestedAt = asString(opened.requested_at);
-  const content =
+  let content =
     created || !requestedAt
       ? first
-      : submission.content(new Date(requestedAt), requestedAt);
+      : contentAt(new Date(requestedAt), requestedAt);
+  if (attachment && !created && requestedAt) {
+    const legacy = submission.content(new Date(requestedAt), requestedAt);
+    if (requestDigest(submission, sender, legacy) === opened.request_digest)
+      content = legacy;
+  }
   const claimDigest = created
     ? digest
     : requestDigest(submission, sender, content);

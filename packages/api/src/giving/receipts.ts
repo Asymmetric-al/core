@@ -13,7 +13,7 @@ import {
   type MailOutcome,
   type MailSubmission,
 } from "../email/gateway";
-import { currentReceiptAttachment } from "../receipt-files/mail-attachment";
+import { receiptMailPayload } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
@@ -488,16 +488,12 @@ export async function sendStagedGiftReceipt(input: {
     gift,
     await receiptRecipient(input.supabaseAdmin, gift),
   );
-  const file = await currentReceiptAttachment(input.supabaseAdmin, gift);
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     {
       ...submission,
-      metadata: { ...submission.metadata, receipt_attachment_version: 1 },
-      content: (at, timestamp) => ({
-        ...submission.content(at, timestamp),
-        attachments: [file.attachment],
-      }),
+      receiptPayload: (request) =>
+        receiptMailPayload(input.supabaseAdmin, gift, request),
       requestedAt: clock.data,
     },
     deps,
@@ -518,10 +514,14 @@ export async function rebuildStagedGiftReceipt(input: {
   if (withheld !== null) return { withheld, submission: null };
   return {
     withheld: null,
-    submission: receiptSubmission(
-      gift,
-      await receiptRecipient(input.supabaseAdmin, gift),
-    ),
+    submission: {
+      ...receiptSubmission(
+        gift,
+        await receiptRecipient(input.supabaseAdmin, gift),
+      ),
+      receiptPayload: (request) =>
+        receiptMailPayload(input.supabaseAdmin, gift, request),
+    },
   };
 }
 

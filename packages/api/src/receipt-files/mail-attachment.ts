@@ -6,7 +6,7 @@ import {
   RECEIPT_FILE_MAX_BYTES,
 } from "../storage/receipt-file-store";
 
-import type { MailAttachment } from "../email/gateway";
+import type { MailAttachment, MailSubmission } from "../email/gateway";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export function receiptFileUnavailable() {
@@ -97,4 +97,63 @@ export async function currentReceiptAttachment(
     content: bytes,
   };
   return { id: String(row.id), attachment };
+}
+
+export async function receiptMailPayload(
+  client: AdminSupabaseClient,
+  gift: ReceiptSource,
+  submission: MailSubmission,
+) {
+  try {
+    const file = await currentReceiptAttachment(client, gift);
+    return { attachment: file.attachment };
+  } catch (error) {
+    if (!(error instanceof ApiHttpError)) throw error;
+    const find = () =>
+      client
+        .from("email_send_logs")
+        .select("id,idempotency_key,status,metadata")
+        .eq("tenant_id", gift.tenantId)
+        .eq("staged_gift_id", gift.id)
+        .eq("purpose", submission.purpose)
+        .eq("source_kind", submission.source.kind)
+        .eq("source_id", submission.source.id);
+    const exact = submission.resendOf
+      ? submission.submissionKey + "/resend/" + submission.resendOf
+      : !submission.followUp
+        ? submission.submissionKey
+        : null;
+    let query = find();
+    if (exact) query = query.eq("idempotency_key", exact);
+    const read = (q: typeof query) =>
+      q
+        .order("requested_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    let row = await read(query);
+    while (!exact && row.data) {
+      const child = await read(find().eq("resend_of", row.data.id));
+      if (child.error)
+        throw new Error("Could not read the receipt delivery history.");
+      if (!child.data) break;
+      row = child;
+    }
+    if (row.error)
+      throw new Error("Could not read the receipt delivery history.");
+    const attempt = row.data;
+    if (
+      !attempt ||
+      ["failed", "not_sent", "suppressed"].includes(attempt.status)
+    )
+      throw error;
+    if (
+      ["pending", "submitting"].includes(attempt.status) &&
+      typeof attempt.metadata === "object" &&
+      attempt.metadata !== null &&
+      "receipt_attachment_version" in attempt.metadata
+    )
+      throw error;
+    return { existingKey: attempt.idempotency_key };
+  }
 }

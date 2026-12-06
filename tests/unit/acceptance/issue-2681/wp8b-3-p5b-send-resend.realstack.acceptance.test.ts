@@ -227,6 +227,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         store,
         {
           ...original,
+          receiptPayload: undefined,
           content(at, timestamp) {
             const { subject, html, text } = original.content(at, timestamp);
             return { subject, html, text };
