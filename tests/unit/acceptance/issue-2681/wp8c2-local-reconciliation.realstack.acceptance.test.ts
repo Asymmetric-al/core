@@ -1,3 +1,4 @@
+import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -6,11 +7,17 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  claim,
+  enqueue,
+  guardUpdate,
+  report,
   enterAs,
   giftIntake,
   giftOf,
   inTx,
   pay,
+  paymentIntent,
+  work,
   recordReference,
   removeTwoTenants,
   role,
@@ -95,10 +102,10 @@ describe.skipIf(!ADMIN_URL)(
         await observedPayment(db, fx.B, foreignId);
         await observedPayment(db, fx.A, localIds[1]!);
         const abandoned = await db.query(
-          "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=$1",
-          [localIds[1]],
+          "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=ANY($1::uuid[])",
+          [[localIds[1], localIds[2]]],
         );
-        expect(abandoned.rowCount).toBe(1);
+        expect(abandoned.rowCount).toBe(2);
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");
@@ -118,16 +125,17 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("finds a paid gap beyond fifty intakes once, ignoring unpaid and abandoned gifts", async () => {
+    it("finds every observed payment once across pages, including an abandoned intake", async () => {
       await inTx(db, async () => {
         const first = await asCaller(db, finance, readPage, [null]);
         expect(first.rows).toEqual([
           {
             page: expect.objectContaining({
               nextCursor: localIds[49],
-              checkedCounts: { intakes: 50, paid: 1, staged: 0, posted: 0 },
+              checkedCounts: { intakes: 50, paid: 2, staged: 0, posted: 0 },
               findings: [
                 { donationId: localIds[0], reason: "paid_not_staged" },
+                { donationId: localIds[1], reason: "paid_not_staged" },
               ],
             }),
           },
@@ -146,6 +154,90 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       });
     });
+
+    it("reports the paid case when the applier leaves a staff-abandoned intake unstaged", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const caller = await staff(db, A, "finance");
+        const intake = await giftIntake(db, A);
+        const pi = paymentIntent();
+        await recordReference(db, intake.donationId, pi);
+        expect(
+          (
+            await db.query(
+              "UPDATE public.donations SET status='abandoned',abandoned_by='staff' WHERE id=$1",
+              [intake.donationId],
+            )
+          ).rowCount,
+        ).toBe(1);
+        const event = await storeEvent(db, A, { pi, amount: intake.amount });
+        expect(await work(db, event.id)).toMatchObject({
+          outcome: "case_opened",
+          kind: "paid_after_abandon",
+        });
+        const evidence = await db.query(
+          `SELECT d.status, EXISTS(SELECT FROM public.payment_observations o WHERE o.donation_id=d.id) AS observed
+        FROM public.donations d WHERE d.id=$1`,
+          [intake.donationId],
+        );
+        expect(evidence.rows).toEqual([
+          { status: "abandoned", observed: false },
+        ]);
+        expect(
+          (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({
+          findings: [
+            { donationId: intake.donationId, reason: "paid_not_staged" },
+          ],
+          checkedCounts: { paid: 1, staged: 0, posted: 0 },
+        });
+      }));
+
+    it("counts matched payment evidence on a parked intake only once", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const caller = await staff(db, A, "finance");
+        const intake = await giftIntake(db, A);
+        const op = (await enqueue(db, A, intake.donationId)).rows[0]!
+          .id as string;
+        await claim(db, op);
+        await report(db, op, 1, {
+          result: "unknown",
+          retry_delay_seconds: 30,
+          error_code: "stripe_timeout",
+        });
+        expect(
+          (
+            await guardUpdate(
+              db,
+              A.tenant,
+              "UPDATE public.donation_saga_outbox SET status='parked' WHERE id=$1",
+              [op],
+            )
+          ).ok,
+        ).toBe(true);
+        const pi = paymentIntent();
+        await recordReference(db, intake.donationId, pi);
+        for (let i = 0; i < 2; i++) {
+          const event = await storeEvent(db, A, {
+            pi,
+            amount: intake.amount,
+            metadata: { asym_operation: op, asym_intake: intake.donationId },
+          });
+          expect(await work(db, event.id)).toMatchObject({
+            outcome: "case_opened",
+            kind: "paid_while_parked",
+          });
+        }
+        expect(
+          (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({
+          findings: [
+            { donationId: intake.donationId, reason: "paid_not_staged" },
+          ],
+          checkedCounts: { paid: 1, staged: 0 },
+        });
+      }));
 
     it("distinguishes a staged payment awaiting review from a posted gift", async () => {
       await inTx(db, async () => {
@@ -185,17 +277,122 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("allows only the authenticated API role to enter the staff reader", async () => {
-      const grants = await db.query(
-        `SELECT has_function_privilege('authenticated', oid, 'execute') AS staff,
-              has_function_privilege('anon', oid, 'execute') AS anon,
-              has_function_privilege('service_role', oid, 'execute') AS service
-         FROM pg_proc WHERE oid=to_regprocedure('public.run_local_giving_reconciliation(uuid)')`,
-      );
-      expect(grants.rows).toEqual([
-        { staff: true, anon: false, service: false },
-      ]);
-    });
+    it.each([
+      "public.run_local_giving_reconciliation(uuid)",
+      "tenant_guard.run_local_giving_reconciliation(uuid,uuid)",
+    ])(
+      "allows only authenticated API callers to execute %s",
+      async (signature) => {
+        const grants = await db.query(
+          `SELECT has_function_privilege('authenticated',$1,'execute') AS staff,
+        has_function_privilege('anon',$1,'execute') AS anon,
+        has_function_privilege('service_role',$1,'execute') AS service`,
+          [signature],
+        );
+        expect(grants.rows).toEqual([
+          { staff: true, anon: false, service: false },
+        ]);
+      },
+    );
+
+    it("binds the answer and cursor to the selected assignment of a dual member", () =>
+      inTx(db, async () => {
+        const { rows } = await db.query(
+          `INSERT INTO authz.memberships (user_id,tenant_id,role,staff_role,is_active)
+        VALUES ($1,$2,'staff','finance',true) RETURNING id`,
+          [finance.user, fx.B.tenant],
+        );
+        const alsoB = {
+          user: finance.user,
+          tenant: fx.B.tenant,
+          assignment: rows[0]!.id,
+        };
+        expect(
+          (await asCaller(db, alsoB, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({
+          checkedCounts: { intakes: 1, paid: 1 },
+          findings: [{ donationId: foreignId, reason: "paid_not_staged" }],
+        });
+        expect(
+          (await asCaller(db, finance, readPage, [localIds[49]])).rows[0]?.page,
+        ).toMatchObject({
+          checkedCounts: { intakes: 2, paid: 1 },
+          findings: [{ donationId: localIds[51], reason: "paid_not_staged" }],
+        });
+        const absent = await asCaller(db, finance, readPage, [randomUUID()]);
+        expect(absent.code).toBe("P0002");
+        expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
+          absent,
+        );
+        for (const cursor of [foreignId, randomUUID()]) {
+          const denied = await asCaller(
+            db,
+            finance,
+            "SELECT tenant_guard.run_local_giving_reconciliation($1,$2)",
+            [fx.B.tenant, cursor],
+          );
+          expect(denied).toMatchObject({ ok: false, code: "42501", rows: [] });
+        }
+      }));
+
+    it.each([
+      "posted_stage_without_posted_gift",
+      "posted_gift_stage_mismatch",
+    ] as const)(
+      "reports a historical stage inconsistency: %s",
+      async (reason) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          const caller = await staff(db, A, "finance");
+          const intake = await giftIntake(db, A);
+          await pay(db, intake);
+          const stage = await giftOf(db, intake.donationId);
+          expect(stage?.id).toBeDefined();
+          if (reason === "posted_gift_stage_mismatch") {
+            const revision = await db.query(
+              "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
+              [stage!.id],
+            );
+            const posted = await asCaller(
+              db,
+              caller,
+              "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
+              [
+                A.tenant,
+                stage!.id,
+                revision.rows[0]!.updated_at,
+                randomUUID(),
+                "Verified payment",
+              ],
+            );
+            expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
+          }
+          await db.query("SET LOCAL session_replication_role = replica");
+          const changed = await db.query(
+            "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
+            [
+              stage!.id,
+              reason === "posted_stage_without_posted_gift"
+                ? "posted"
+                : "needs_review",
+            ],
+          );
+          await db.query("SET LOCAL session_replication_role = origin");
+          expect(changed.rowCount).toBe(1);
+          expect(
+            (await asCaller(db, caller, readPage, [null])).rows[0]?.page,
+          ).toMatchObject({
+            status: "failed",
+            findings: [{ donationId: intake.donationId, reason }],
+            checkedCounts: {
+              intakes: 1,
+              paid: 1,
+              staged: 1,
+              posted: reason === "posted_gift_stage_mismatch" ? 1 : 0,
+            },
+          });
+        }),
+    );
 
     it("refuses the missing capability and treats a foreign cursor as an absent one", async () => {
       await inTx(db, async () => {
@@ -203,6 +400,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(own.rows[0]?.page).toMatchObject({
           findings: [{ donationId: foreignId, reason: "paid_not_staged" }],
         });
+        const direct = await asCaller(
+          db,
+          finance,
+          "SELECT tenant_guard.run_local_giving_reconciliation($1,$2)",
+          [fx.B.tenant, foreignId],
+        );
+        expect(direct).toMatchObject({ ok: false, code: "42501", rows: [] });
         const missing = await asCaller(db, finance, readPage, [randomUUID()]);
         expect(missing.code).toBe("P0002");
         expect(await asCaller(db, finance, readPage, [foreignId])).toEqual(
@@ -213,11 +417,100 @@ describe.skipIf(!ADMIN_URL)(
             "42501",
           );
         }
-        expect((await asCaller(db, finance, readPage, [null], null)).ok).toBe(
-          false,
+        expect((await asCaller(db, finance, readPage, [null], null)).code).toBe(
+          "42501",
         );
+        expect(
+          (
+            await asCaller(db, finance, readPage, [null], {
+              "x-asym-tenant": finance.tenant,
+            })
+          ).code,
+        ).toBe("42501");
       });
     });
+
+    it.each([
+      "expired session",
+      "suspended organization",
+      "absent assignment",
+    ] as const)(
+      "matches the auto-posting settings command for %s",
+      async (state) =>
+        inTx(db, async () => {
+          const caller = await staff(db, fx.A, "admin");
+          const session = await createProviderSession(
+            db,
+            caller.user,
+            caller.tenant,
+          );
+          if (state === "expired session") {
+            expect(
+              (
+                await db.query(
+                  "UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1",
+                  [session],
+                )
+              ).rowCount,
+            ).toBe(1);
+          } else if (state === "suspended organization") {
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+                  [caller.tenant],
+                )
+              ).rowCount,
+            ).toBe(1);
+          } else {
+            expect(
+              (
+                await db.query(
+                  "UPDATE authz.memberships SET is_active=false WHERE id=$1",
+                  [caller.assignment],
+                )
+              ).rowCount,
+            ).toBe(1);
+          }
+          await db.query(
+            "SELECT set_config('request.jwt.claims',$1,true),set_config('request.headers',$2,true)",
+            [
+              JSON.stringify({
+                role: "authenticated",
+                sub: caller.user,
+                session_id: session,
+              }),
+              JSON.stringify({
+                "x-asym-tenant": caller.tenant,
+                "x-asym-assignment": caller.assignment,
+              }),
+            ],
+          );
+          await role(db, "authenticated");
+          async function denial(sql: string, params: unknown[]) {
+            await db.query("SAVEPOINT refused_read");
+            try {
+              await db.query(sql, params);
+              return null;
+            } catch (error) {
+              const e = error as pg.DatabaseError;
+              return { code: e.code, hint: e.hint };
+            } finally {
+              await db.query("ROLLBACK TO SAVEPOINT refused_read");
+              await db.query("RELEASE SAVEPOINT refused_read");
+            }
+          }
+          const expected = await denial(
+            "SELECT public.set_auto_posting_enabled($1,false,'Review setting')",
+            [caller.tenant],
+          );
+          expect(expected).toEqual({
+            code: "42501",
+            hint: state === "expired session" ? "SESSION_EXPIRED" : undefined,
+          });
+          expect(await denial(readPage, [null])).toEqual(expected);
+        }),
+    );
 
     it("gives two simultaneous callers the same findings, without recording a second run", async () => {
       const second = new pg.Client({ connectionString: ADMIN_URL });
