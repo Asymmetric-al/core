@@ -1,5 +1,7 @@
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { z } from "zod";
 
+import { fillEveNotificationChannelDefaults } from "./registry";
 import {
   EVE_NOTIFICATION_CHANNELS,
   EVE_NOTIFICATION_STATUSES,
@@ -9,6 +11,9 @@ import {
   type EveNotificationRecipient,
   type EveNotificationRecord,
 } from "./types";
+import { isStaffRefusal } from "../../identity/staff-refusal";
+import { commandClient, type CommandRefusal } from "../../posts/command-client";
+import { ApiHttpError } from "../../shared/api-http-error";
 import { readAllPages } from "../../shared/read-all-pages";
 import { listTenantMembers } from "../../shared/tenant-members";
 import {
@@ -16,6 +21,7 @@ import {
   EVE_ENGINEERING_MONITOR_TYPES,
 } from "../engineering-monitors/types";
 
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const channelRowSchema = z.object({
@@ -88,22 +94,6 @@ function toChannel(row: unknown): EveNotificationChannelConfig {
   };
 }
 
-function channelRow(config: EveNotificationChannelConfig) {
-  return {
-    tenant_id: config.tenantId,
-    channel: config.channel,
-    enabled: config.enabled,
-    paused: config.paused,
-    minimum_severity: config.minimumSeverity,
-    rich_detail_enabled: config.richDetailEnabled,
-    destination_key: config.destinationKey,
-    dedupe_window_seconds: config.dedupeWindowSeconds,
-    max_attempts: config.maxAttempts,
-    retry_base_seconds: config.retryBaseSeconds,
-    policy_version: config.policyVersion,
-  };
-}
-
 function toRecord(row: unknown): EveNotificationRecord {
   const value = recordRowSchema.parse(row);
   return {
@@ -124,19 +114,6 @@ function toRecord(row: unknown): EveNotificationRecord {
     lastErrorCode: value.last_error_code ?? undefined,
     leaseToken: value.lease_token ?? undefined,
   };
-}
-
-export async function ensureEveNotificationChannelConfigs(input: {
-  configs: EveNotificationChannelConfig[];
-  supabaseAdmin: AdminSupabaseClient;
-}): Promise<void> {
-  const { error } = await input.supabaseAdmin
-    .from("eve_notification_channel_configs")
-    .upsert(input.configs.map(channelRow), {
-      ignoreDuplicates: true,
-      onConflict: "tenant_id,channel",
-    });
-  if (error) throw new Error(error.message);
 }
 
 export async function loadEveNotificationChannels(input: {
@@ -228,48 +205,63 @@ export async function listEveNotificationRecipients(input: {
     });
 }
 
+function staffRefusal(error: CommandRefusal): ApiHttpError | null {
+  if (error.code !== "42501" || !isStaffRefusal(error.hint)) return null;
+  if (error.hint === "SESSION_EXPIRED")
+    return new ApiHttpError(
+      401,
+      "Sign in again.",
+      SESSION_CACHE_HEADERS,
+      error.hint,
+    );
+  return new ApiHttpError(
+    403,
+    "Confirm your identity to continue.",
+    { ...SESSION_CACHE_HEADERS, "x-asym-fresh-proof": "required" },
+    error.hint,
+  );
+}
+
+function settingRefusal(error: CommandRefusal | null): never {
+  const message = error?.message ?? "eve_notification_setting_failed";
+  const refusal = error ? staffRefusal(error) : null;
+  if (refusal) throw refusal;
+  if (error?.code === "42501" || error?.code === "22004")
+    throw new ApiHttpError(403, "You cannot manage Eve notifications here.");
+  if (
+    error?.code === "P0002" ||
+    message.includes("missing_eve_notification_recipient")
+  )
+    throw new ApiHttpError(
+      404,
+      "Notification recipient is not a tenant administrator of this tenant.",
+    );
+  if (
+    error?.code === "22023" ||
+    error?.code === "23514" ||
+    message.includes("violates check")
+  )
+    throw new ApiHttpError(400, "The notification setting is invalid.");
+  throw new Error(message);
+}
+
 export async function setEveNotificationRecipient(input: {
   enabled: boolean;
   optedOut: boolean;
   profileId: string;
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
+  requestId: string;
+  sessionClient: RequestSessionClient;
 }): Promise<void> {
-  // AL-2675 (NR-68): a recipient is a live tenant administrator of this
-  // tenant, by membership, with an email on their profile.
-  const isAdministrator = (
-    await listTenantMembers(input.supabaseAdmin, input.tenantId, {
-      profileIds: [input.profileId],
-      role: "staff",
-      tenantAdmin: true,
-    })
-  ).some((member) => member.role === "staff" && member.isTenantAdmin);
-  const { data: profile, error: profileError } = isAdministrator
-    ? await input.supabaseAdmin
-        .from("profiles")
-        .select("id")
-        .eq("id", input.profileId)
-        .not("email", "is", null)
-        .maybeSingle()
-    : { data: null, error: null };
-  if (profileError) throw new Error(profileError.message);
-  if (!profile)
-    throw new Error(
-      "Notification recipient is not a tenant administrator of this tenant.",
-    );
-  const { error } = await input.supabaseAdmin
-    .from("eve_notification_recipient_configs")
-    .upsert(
-      {
-        tenant_id: input.tenantId,
-        profile_id: input.profileId,
-        enabled: input.enabled,
-        opted_out: input.optedOut,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "tenant_id,profile_id" },
-    );
-  if (error) throw new Error(error.message);
+  const { error } = await commandClient(input.sessionClient).rpc(
+    "set_eve_notification_recipient",
+    {
+      p_profile_id: input.profileId,
+      p_enabled: input.enabled,
+      p_opted_out: input.optedOut,
+      p_request_id: input.requestId,
+    },
+  );
+  if (error) settingRefusal(error);
 }
 
 export async function updateEveNotificationChannel(input: {
@@ -277,29 +269,22 @@ export async function updateEveNotificationChannel(input: {
   enabled?: boolean;
   minimumSeverity?: EveNotificationChannelConfig["minimumSeverity"];
   paused?: boolean;
-  policyVersion: number;
+  requestId: string;
   richDetailEnabled?: boolean;
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
+  sessionClient: RequestSessionClient;
 }): Promise<void> {
-  const changes = {
-    ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
-    ...(input.paused === undefined ? {} : { paused: input.paused }),
-    ...(input.minimumSeverity === undefined
-      ? {}
-      : { minimum_severity: input.minimumSeverity }),
-    ...(input.richDetailEnabled === undefined
-      ? {}
-      : { rich_detail_enabled: input.richDetailEnabled }),
-    updated_at: new Date().toISOString(),
-    policy_version: input.policyVersion,
-  };
-  const { error } = await input.supabaseAdmin
-    .from("eve_notification_channel_configs")
-    .update(changes)
-    .eq("tenant_id", input.tenantId)
-    .eq("channel", input.channel);
-  if (error) throw new Error(error.message);
+  const { error } = await commandClient(input.sessionClient).rpc(
+    "set_eve_notification_channel",
+    {
+      p_channel: input.channel,
+      p_enabled: input.enabled ?? null,
+      p_paused: input.paused ?? null,
+      p_minimum_severity: input.minimumSeverity ?? null,
+      p_rich_detail_enabled: input.richDetailEnabled ?? null,
+      p_request_id: input.requestId,
+    },
+  );
+  if (error) settingRefusal(error);
 }
 
 const findingAnchorSchema = z.object({
@@ -731,10 +716,11 @@ export async function deferEveNotificationAttempt(input: {
 }
 
 export async function loadEveNotificationAdminView(input: {
+  policyVersion: number;
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
 }): Promise<EveNotificationAdminView> {
-  const [channels, recipients, records] = await Promise.all([
+  const [stored, recipients, records] = await Promise.all([
     loadEveNotificationChannels(input),
     listEveNotificationRecipients(input),
     input.supabaseAdmin
@@ -746,7 +732,11 @@ export async function loadEveNotificationAdminView(input: {
   ]);
   if (records.error) throw new Error(records.error.message);
   return {
-    channels,
+    channels: fillEveNotificationChannelDefaults({
+      channels: stored,
+      policyVersion: input.policyVersion,
+      tenantId: input.tenantId,
+    }),
     recipients,
     recentNotifications: (records.data ?? []).map(toRecord),
   };
