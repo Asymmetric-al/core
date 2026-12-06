@@ -24,6 +24,9 @@
 | `public.begin_eve_replay_artifact_deletion(uuid)`                                                        | DEFINER  | none (dropped)                         |
 | `public.finalize_eve_replay_artifact_expiry(uuid[])`                                                     | DEFINER  | none (dropped)                         |
 | `public.expire_eve_retention_records(integer)`                                                           | DEFINER  | none (dropped)                         |
+| `tenant_guard.claim_eve_notification_record(uuid, uuid, integer)`                                        | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.expire_eve_notification_record(uuid, uuid)`                                                | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `tenant_guard.complete_eve_notification_attempt(uuid, uuid, uuid, text, text, text, text, integer)`      | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `public.consult_eve_runtime_budget_policy(text, text, uuid, uuid, text, text, uuid)`                     | DEFINER  | `postgres` (owner), `service_role`     |
 | `public.due_eve_notification_records(integer)`                                                           | INVOKER  | `postgres` (owner), `service_role`     |
 
@@ -48,6 +51,14 @@ gives a run summary its initiator's organization; no role executes it.
 enqueue under the guard, anchored on the stored finding: the two commands take
 the finding and no organization. Both migrations revoke `PUBLIC`, `anon`,
 `authenticated` and `service_role` by name before granting.
+
+`20261223030000_notification_lane_late_items.sql` replaces three notification
+commands of `20261218020150` with `CREATE OR REPLACE`: their signatures,
+`tenant_guard` owner, `SECURITY DEFINER` mode, empty search path and grants
+(`service_role` alone) do not change. The claim answers a record another
+transaction holds as busy at once; the direct expiry refuses an absent or
+foreign record with 42501 also when its lock wait runs out; a completion
+reported as `retryable_failed` is always due after the database's clock.
 
 `20261223040000_eve_notification_budget_wait.sql` replaces two functions with
 the same signatures, owners, security modes and grants, revoking `PUBLIC`,
