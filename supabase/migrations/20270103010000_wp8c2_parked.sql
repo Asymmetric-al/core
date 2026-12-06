@@ -44,6 +44,11 @@ CREATE OR REPLACE TRIGGER parked_decisions_no_truncate BEFORE TRUNCATE ON public
 -- Dead-letter tasks are unique per fenced attempt. A newly exhausted allowance
 -- creates new evidence while the earlier task and link remain intact.
 DROP INDEX IF EXISTS public.mission_control_task_links_provider_request_key;
+-- Older links are retained as evidence even when the attempt was omitted.
+-- Every new dead-letter link must carry its actual generation.
+ALTER TABLE public.mission_control_task_links DROP CONSTRAINT IF EXISTS provider_dead_letter_link_attempt_check,
+ ADD CONSTRAINT provider_dead_letter_link_attempt_check CHECK(relationship<>'provider_request_dead_letter' OR
+   (jsonb_typeof(metadata->'attempt')='number' AND metadata->>'attempt' ~ '^(0|[1-9][0-9]*)$') IS TRUE) NOT VALID;
 CREATE UNIQUE INDEX mission_control_task_links_provider_request_key ON public.mission_control_task_links
  (tenant_id,record_type,record_id,relationship,
  (CASE WHEN relationship='provider_request_dead_letter' THEN coalesce(metadata->>'attempt','') ELSE '' END))
@@ -411,13 +416,17 @@ BEGIN
  END IF;
  INSERT INTO public.donations(id,tenant_id,legal_entity_id,payment_account_binding_id,provider_account_ref,livemode,amount,currency,status,is_anonymous)
  VALUES(target,p_tenant,b.legal_entity_id,b.id,b.provider_account_ref,b.livemode,actual,p_object->>'currency','pending',true);
+ -- Hold the destinations in a stable order through the staff decision.
+ PERFORM f.id FROM public.funds f WHERE f.tenant_id=p_tenant AND f.id IN (
+   SELECT (value->>'fund_id')::uuid FROM pg_catalog.jsonb_array_elements(p_lines)
+ ) ORDER BY f.id FOR SHARE;
  FOR line IN SELECT value FROM pg_catalog.jsonb_array_elements(p_lines) LOOP
    IF (jsonb_typeof(line)='object' AND line-ARRAY['fund_id','missionary_id','amount']='{}'::jsonb
      AND jsonb_typeof(line->'amount')='number' AND line->>'amount' ~ '^[1-9][0-9]{0,14}$') IS NOT TRUE THEN
      RAISE EXCEPTION 'Invalid staff allocation' USING ERRCODE='22023'; END IF;
    fund:=(line->>'fund_id')::uuid; worker:=(line->>'missionary_id')::uuid; cents:=(line->>'amount')::bigint;
    IF num_nonnulls(fund,worker)<>1 OR (fund IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.funds f WHERE f.id=fund
-    AND f.tenant_id=p_tenant AND f.legal_entity_id=b.legal_entity_id AND f.is_active AND NOT f.is_reserved_fee_cover AND f.currency=p_object->>'currency'))
+    AND f.tenant_id=p_tenant AND f.legal_entity_id=b.legal_entity_id AND f.is_active AND f.public_visibility<>'hidden' AND NOT f.is_reserved_fee_cover AND f.currency=p_object->>'currency'))
     OR (worker IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.missionaries m WHERE m.id=worker AND m.tenant_id=p_tenant AND m.legal_entity_id=b.legal_entity_id)) THEN
      RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE='22023'; END IF;
    n:=n+1;total:=total+cents;
@@ -745,7 +754,7 @@ BEGIN
              AND c.donation_id=abandoned.source_donation_id AND c.kind='operation_contradiction' AND c.resolved_at IS NULL;
           END IF;
         END IF;
-        v_result:=jsonb_build_object('outcome','operation_contradiction','case_id',v_case_id,'attempt',p_attempt);
+        v_result:=pg_catalog.jsonb_build_object('outcome','operation_contradiction','case_id',v_case_id,'attempt',p_attempt);
         UPDATE public.stripe_connect_events e SET processing_status='dead_letter',dead_letter_at=v_now,lease_expires_at=NULL,
          processing_outcome=v_result,updated_at=v_now WHERE e.tenant_id=p_tenant_id AND e.id=p_event_id;
         UPDATE public.payment_provider_accounts a SET sync_lease_event_id=NULL,sync_lease_expires_at=NULL,updated_at=v_now
