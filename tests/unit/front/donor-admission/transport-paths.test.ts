@@ -159,6 +159,8 @@ describe("on: Next.js App Router transport paths", () => {
       "/about-us%2ersc",
       "/privacy%2Ersc",
       "/%69ndex.rsc",
+      "/%49ndex",
+      "/%49ndex.rsc",
       "/%69ndex.segments/_tree.segment.rsc",
       "/about-us%2esegments/_tree.segment.rsc",
       "/about-us.segments/_tree%2esegment.rsc",
