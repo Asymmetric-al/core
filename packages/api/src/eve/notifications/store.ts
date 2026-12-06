@@ -399,6 +399,8 @@ class EveOrganizationMismatch extends Error {}
 
 export class EveNotificationReportRefusal extends Error {}
 
+const STALE_LEASE_SQLSTATE = "55000";
+
 async function askOnceMore(
   ask: () => PromiseLike<RpcAnswer>,
   mayRepeat: () => boolean = () => true,
@@ -697,6 +699,8 @@ export async function completeEveNotificationAttempt(input: {
       p_retry_delay_seconds: input.retryDelaySeconds ?? null,
     },
   );
+  if (error?.code === STALE_LEASE_SQLSTATE)
+    throw new EveNotificationReportRefusal(error.message);
   if (error) throw new Error(error.message);
   requireReportEcho(data, input.record);
 }

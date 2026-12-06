@@ -57,6 +57,7 @@ const claimAnswerSchema = z.union([
     storage_bucket: z.string(),
     storage_path: z.string(),
     deletion_started_at: z.string(),
+    reclaimed: z.boolean().optional(),
   }),
   z.object({
     tenant_id: z.string(),
@@ -193,16 +194,24 @@ function call(
   ) as unknown as PromiseLike<RpcAnswer>;
 }
 
+const DEFINITE_STORAGE_REFUSALS = new Set([401, 403]);
+
+type Removal = "removed" | "refused" | "uncertain";
+
 async function removeObject(
   supabaseAdmin: AdminSupabaseClient,
   bucket: string,
   path: string,
-) {
+): Promise<Removal> {
   try {
     const { error } = await supabaseAdmin.storage.from(bucket).remove([path]);
-    return !error;
+    if (!error) return "removed";
+    const status = (error as { status?: unknown }).status;
+    return typeof status === "number" && DEFINITE_STORAGE_REFUSALS.has(status)
+      ? "refused"
+      : "uncertain";
   } catch {
-    return false;
+    return "uncertain";
   }
 }
 
@@ -225,8 +234,10 @@ export async function expireEveReplayArtifacts(input: {
   const startedAt = performance.now();
   const step = { claimed: 0, expired: 0, released: 0, skipped: 0, failed: 0 };
   const failures: EveRetentionArtifactFailure[] = [];
+  const failedArtifacts = new Set<string>();
   const fail = (artifactId: string, reason: string) => {
-    step.failed += 1;
+    failedArtifacts.add(artifactId);
+    step.failed = failedArtifacts.size;
     failures.push({ artifactId, reason });
   };
   let attempted = 0;
@@ -279,12 +290,20 @@ export async function expireEveReplayArtifacts(input: {
     }
     step.claimed += 1;
     const start = claimed.data.deletion_started_at;
-    const removed = await removeObject(
+    const removal = await removeObject(
       input.supabaseAdmin,
       claimed.data.storage_bucket,
       claimed.data.storage_path,
     );
+    const removed = removal === "removed";
     if (!removed) fail(anchor.id, STORAGE_FAILURE);
+    if (
+      removal === "uncertain" ||
+      (removal === "refused" && claimed.data.reclaimed)
+    ) {
+      pending += 1;
+      continue;
+    }
     const report = await askOnceMore(
       () =>
         removed

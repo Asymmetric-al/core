@@ -57,6 +57,7 @@ const MAIL_TAKE_UP_WAIT_SECONDS = 660;
 
 const MIN_DELAY_SECONDS = 1;
 const MAX_DELAY_SECONDS = 86_400;
+const DEADLINE_RECHECK_SECONDS = MIN_DELAY_SECONDS;
 
 function boundedDelaySeconds(seconds: number) {
   return Math.min(
@@ -613,9 +614,9 @@ export async function deliverEveNotificationRecord(input: {
       supabaseAdmin: input.supabaseAdmin,
     });
   };
-  const deferUntilSurelyClosed = async () => {
+  const deferForDeadlineRecheck = async () => {
     await deferEveNotificationAttempt({
-      delaySeconds: boundedDelaySeconds(msUntilSurelyClosed(window) / 1_000),
+      delaySeconds: DEADLINE_RECHECK_SECONDS,
       providerResponseClass: "deadline_unconfirmed",
       record: input.record,
       supabaseAdmin: input.supabaseAdmin,
@@ -647,7 +648,7 @@ export async function deliverEveNotificationRecord(input: {
     gate.reason === "notification_expired" &&
     msUntilSurelyClosed(window) > 0
   ) {
-    await deferUntilSurelyClosed();
+    await deferForDeadlineRecheck();
     return;
   }
   if (!gate.allowed) {
@@ -716,7 +717,7 @@ export async function deliverEveNotificationRecord(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
   if (deliveryMsLeft(window) <= 0 && msUntilSurelyClosed(window) > 0) {
-    await deferUntilSurelyClosed();
+    await deferForDeadlineRecheck();
     return;
   }
   if (deliveryMsLeft(window) <= 0) {
