@@ -6,10 +6,7 @@ import {
   signInAs,
   signsInThroughStub,
 } from "./tenant-address";
-import {
-  PAYLOAD_DB_FAILURE_MARKERS,
-  textMatchesPayloadDbFailure,
-} from "../lib/payload-db-failure";
+import { PAYLOAD_DB_FAILURE_NAMES } from "../lib/payload-db-failure";
 
 import type { FixturePerson } from "./tenant-address";
 import type {
@@ -140,7 +137,7 @@ const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
 const WEB_STUDIO_PAGE =
   /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
 const DATABASE_FAILURE_TEXT = new RegExp(
-  PAYLOAD_DB_FAILURE_MARKERS.map(escape).join("|"),
+  PAYLOAD_DB_FAILURE_NAMES.map(escape).join("|"),
   "i",
 );
 
@@ -196,7 +193,7 @@ function watchLanding(page: Page) {
     check();
   };
   const onFailure = (text: string) => {
-    if (!seen.document || !textMatchesPayloadDbFailure(text)) return;
+    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) return;
     seen.failure = true;
     check();
   };
