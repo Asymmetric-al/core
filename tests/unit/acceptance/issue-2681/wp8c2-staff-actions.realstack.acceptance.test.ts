@@ -5,6 +5,11 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   asCaller,
+  blockedBy,
+  pidOf,
+  makeDue,
+  windowEndsIn,
+  replica,
   attempt,
   claim,
   report,
@@ -350,4 +355,170 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
       expect(rows.rows).toEqual([{ cents: 1200 }, { cents: 800 }]);
     }));
+  const item = (
+    who: Staff,
+    gift: string,
+    key: string,
+    action: string,
+    proposal: object,
+  ) =>
+    asCaller(
+      db,
+      who,
+      "select public.apply_posted_gift_item($1,$2,$3,$4,null,$5,true) r",
+      [gift, key, action, proposal, "Confirmed batch item"],
+    );
+  it("gives each batch item one effect across retries, authority changes and independent approval", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const key = randomUUID();
+      await enable(f.A.tenant);
+      const pending = await item(f.admin, f.gift, key, "refund", {
+        amountCents: 900,
+      });
+      expect(pending.ok, pending.message).toBe(true);
+      expect(pending.rows[0].r.status).toBe("pending");
+      await setPolicy(f.admin, "one_approver");
+      expect(
+        (await item(f.admin, f.gift, key, "refund", { amountCents: 900 }))
+          .rows[0].r,
+      ).toEqual(pending.rows[0].r);
+      expect(
+        (await item(f.admin, f.gift, key, "refund", { amountCents: 901 })).code,
+      ).toBe("23505");
+      const ask = pending.rows[0].r.id;
+      const decide = (who: Staff) =>
+        asCaller(
+          db,
+          who,
+          "select public.decide_contribution_change_request($1,'approve',$2,true) r",
+          [ask, "Verified collection"],
+        );
+      expect((await decide(f.admin)).code).toBe("42501");
+      expect((await decide(f.other)).ok).toBe(true);
+      expect((await decide(f.other)).ok).toBe(true);
+      const key2 = randomUUID();
+      const direct = await item(f.admin, f.gift, key2, "amount_correction", {
+        amountCents: 9500,
+      });
+      expect(direct.code).toBe("55000");
+      expect(
+        (await item(f.foreign, f.gift, key2, "refund", { amountCents: 200 }))
+          .code,
+      ).toBe("P0002");
+      const queued = await item(f.admin, f.gift, key2, "refund", {
+        amountCents: 200,
+      });
+      expect(queued.rows[0]?.r.status).toBe("queued");
+      expect(
+        (await item(f.admin, f.gift, key2, "refund", { amountCents: 200 }))
+          .rows,
+      ).toEqual(queued.rows);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from private.posted_refund_reservations where posted_gift_id=$1",
+            [f.gift],
+          )
+        ).rows[0].n,
+      ).toBe(2);
+      await db.query(
+        "update authz.memberships set is_active=false where id=$1",
+        [f.admin.assignment],
+      );
+      expect(
+        (await item(f.admin, f.gift, key2, "refund", { amountCents: 200 })).ok,
+      ).toBe(false);
+    }));
+  it("retains an unknown refund past the provider window and releases an unperformed one", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const first = (await refund(f.admin, f.gift, 7000)).rows[0].r.id;
+      let sent = await claim(db, first, 900);
+      await report(db, first, Number(sent.attempt), {
+        result: "refused",
+        error_code: "declined",
+      });
+      const next = (await refund(f.admin, f.gift, 10000)).rows[0].r.id;
+      sent = await claim(db, next, 900);
+      await report(db, next, Number(sent.attempt), {
+        result: "unknown",
+        retry_delay_seconds: 30,
+      });
+      await makeDue(db, next);
+      await windowEndsIn(db, next, -1);
+      expect(await claim(db, next, 900)).toMatchObject({ outcome: "parked" });
+      expect(
+        (
+          await db.query(
+            "select id from public.money_due_work(100) where id=$1",
+            [next],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect((await refund(f.other, f.gift, 1)).code).toBe("22023");
+    }));
+  it("refuses an unpaid intake and an open dispute before reserving anything", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      await signed(
+        f,
+        "dispute",
+        "du_" + randomUUID().replaceAll("-", ""),
+        "needs_response",
+        1000,
+      );
+      expect((await refund(f.admin, f.gift, 1)).code).toBe("55000");
+      await replica(
+        db,
+        "update public.donations set status='pending' where id=$1",
+        [f.intake.donationId],
+      );
+      expect((await refund(f.admin, f.gift, 1)).code).toBe("55000");
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from private.posted_refund_reservations where posted_gift_id=$1",
+            [f.gift],
+          )
+        ).rows[0].n,
+      ).toBe(0);
+    }));
+  it.each([5000, 7000])(
+    "serializes independent sessions reserving 7000 and %i cents",
+    async (competing) => {
+      const right = new pg.Client({ connectionString: ADMIN_URL });
+      await right.connect();
+      try {
+        await db.query("BEGIN");
+        const f = await fixture();
+        await enable(f.A.tenant);
+        await setPolicy(f.admin, "one_approver");
+        await db.query("COMMIT");
+        await db.query("BEGIN");
+        await right.query("BEGIN");
+        expect((await refund(f.admin, f.gift, 7000)).ok).toBe(true);
+        const pid = await pidOf(right);
+        const rival = asCaller(
+          right,
+          f.other,
+          "select public.request_gift_refund($1,$2,null,$3,'Reviewed refund',true) r",
+          [f.gift, competing, randomUUID()],
+        );
+        const blocked = await blockedBy(db, pid);
+        await db.query("COMMIT");
+        const result = await rival;
+        expect(blocked).toBe(true);
+        expect(result.code).toBe("22023");
+      } finally {
+        await db.query("ROLLBACK");
+        await right.query("ROLLBACK");
+        await right.end();
+      }
+    },
+  );
 });
