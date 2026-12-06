@@ -74,6 +74,7 @@ import {
 import {
   CorrectionApprovalPanel,
   type ContributionCorrectionRequestView,
+  type GiftWriteHold,
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
@@ -343,7 +344,7 @@ interface ContributionDetailSheetProps {
   stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
-  detailReadAt?: number;
+  writeHold?: GiftWriteHold;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
 }
@@ -545,7 +546,7 @@ export function ContributionDetailSheet({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
-  detailReadAt,
+  writeHold,
   onDecided,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
@@ -682,7 +683,7 @@ export function ContributionDetailSheet({
           detailRevision={detailRevision}
           stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery}
-          detailReadAt={detailReadAt}
+          writeHold={writeHold}
           onDecided={onDecided}
         />
 
@@ -1635,14 +1636,14 @@ function ContributionCorrectionSection({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
-  detailReadAt,
+  writeHold,
   onDecided,
 }: {
   correctionRequests: ContributionDetailSheetProps["correctionRequests"];
   detailRevision: ContributionDetailSheetProps["detailRevision"];
   stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
   receiptDelivery: ContributionDetailSheetProps["receiptDelivery"];
-  detailReadAt: ContributionDetailSheetProps["detailReadAt"];
+  writeHold: ContributionDetailSheetProps["writeHold"];
   onDecided: ContributionDetailSheetProps["onDecided"];
 }) {
   return (
@@ -1653,7 +1654,7 @@ function ContributionCorrectionSection({
         detailRevision={detailRevision}
         stagedGiftUpdatedAt={stagedGiftUpdatedAt}
         receiptDelivery={receiptDelivery}
-        detailReadAt={detailReadAt}
+        writeHold={writeHold}
         onDecided={onDecided}
       />
     )

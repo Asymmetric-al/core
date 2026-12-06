@@ -49,7 +49,11 @@ import {
   UnknownOutcomeError,
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
-import { useHoldUntilNewerRead } from "@/features/mission-control/use-reread-after-unknown";
+
+export interface GiftWriteHold {
+  unavailable: boolean;
+  afterWriteError: (error: Error, thing?: string) => void;
+}
 
 const DECIDED_STATUS = { approve: "approved", reject: "rejected" } as const;
 
@@ -190,14 +194,14 @@ export function CorrectionApprovalPanel({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
-  detailReadAt,
+  writeHold,
   onDecided,
 }: {
   correctionRequests: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
-  detailReadAt?: number;
+  writeHold?: GiftWriteHold;
   onDecided?: () => void;
 }) {
   // Decisions made in this session stay visible (with their receipt outcome
@@ -241,7 +245,7 @@ export function CorrectionApprovalPanel({
           detailRevision={detailRevision}
           stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery ?? null}
-          detailReadAt={detailReadAt ?? 0}
+          writeHold={writeHold}
           onDecided={(outcome) => {
             setDecidedOutcomes((previous) => ({
               ...previous,
@@ -263,18 +267,18 @@ function CorrectionApprovalRequestCard({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
-  detailReadAt,
+  writeHold,
   onDecided,
 }: {
   request: ContributionCorrectionRequestView;
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   receiptDelivery: ContributionReceiptDeliveryContext | null;
-  detailReadAt: number;
+  writeHold: GiftWriteHold | undefined;
   onDecided: (outcome: CorrectionDecisionSuccess) => void;
 }) {
   const queryClient = useQueryClient();
-  const decisionHold = useHoldUntilNewerRead(detailReadAt);
+  const decisionHeld = writeHold?.unavailable ?? false;
   const decisionReasonId = useId();
   const [delivery, setDelivery] = useState<ReceiptDeliveryValue | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
@@ -306,7 +310,7 @@ function CorrectionApprovalRequestCard({
         toast.error(UNKNOWN_DECISION_TITLES[variables.decision], {
           description: error.message,
         });
-        decisionHold.hold();
+        writeHold?.afterWriteError(error, `correction-${variables.decision}`);
         void invalidateContributionOperationQueries(queryClient);
         return;
       }
@@ -332,7 +336,7 @@ function CorrectionApprovalRequestCard({
     : null;
 
   const submitDecision = (decision: "approve" | "reject") => {
-    if (decisionMutation.isPending || decisionHold.unavailable) {
+    if (decisionMutation.isPending || decisionHeld) {
       return;
     }
     if (decision === "reject" && !decisionReason.trim()) {
@@ -481,7 +485,7 @@ function CorrectionApprovalRequestCard({
         </span>
         <Button
           variant="outline"
-          disabled={decisionMutation.isPending || decisionHold.unavailable}
+          disabled={decisionMutation.isPending || decisionHeld}
           focusableWhenDisabled={pendingDecision === "reject"}
           aria-busy={pendingDecision === "reject" || undefined}
           onClick={() => submitDecision("reject")}
@@ -498,7 +502,7 @@ function CorrectionApprovalRequestCard({
         <Button
           disabled={
             decisionMutation.isPending ||
-            decisionHold.unavailable ||
+            decisionHeld ||
             changeUnreadable ||
             Boolean(deliveryError)
           }

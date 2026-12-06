@@ -147,7 +147,7 @@ import {
   readRoute,
   writeRoute,
 } from "@/features/mission-control/route-answer";
-import { useHoldUntilRead } from "@/features/mission-control/use-reread-after-unknown";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 import {
   PDF_TEMPLATE_CATEGORIES,
   PAGE_SIZES,
@@ -1172,6 +1172,7 @@ export function PDFTemplatePickerDialog({
   );
 }
 
+const TEMPLATES_KEY = ["admin", "pdf-templates"] as const;
 const TEMPLATES_REFUSED = "Failed to load PDF templates";
 const TEMPLATES_UNREAD = "The saved templates couldn’t be read.";
 const ARCHIVE_REFUSED = "Failed to archive template";
@@ -1380,8 +1381,10 @@ export function usePDFStudioController() {
   const {
     unavailable: isWriteHeld,
     afterWriteError,
-    reread: rereadTemplates,
-  } = useHoldUntilRead(loadTemplates);
+    readAgain,
+  } = useRereadAfterUnknown(TEMPLATES_KEY, {
+    refetch: async () => ({ isSuccess: await loadTemplates() }),
+  });
 
   useEffect(
     () => () => {
@@ -1632,7 +1635,7 @@ export function usePDFStudioController() {
       );
     }
     dispatchUi({ type: "set_saving", value: false });
-    if (!result.ok) await afterWriteError(result.error);
+    if (!result.ok) afterWriteError(result.error, "save");
   }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText]);
 
   const handleDelete = useCallback(async () => {
@@ -1651,7 +1654,7 @@ export function usePDFStudioController() {
           description: error instanceof Error ? error.message : ARCHIVE_REFUSED,
         },
       );
-      await afterWriteError(error);
+      if (error instanceof Error) afterWriteError(error, "archive");
       return;
     }
     toast.success("Template archived");
@@ -1786,8 +1789,9 @@ export function usePDFStudioController() {
 
   const handleOpenTemplatePicker = useCallback(async () => {
     setShowTemplatePicker(true);
-    await rereadTemplates();
-  }, [rereadTemplates]);
+    if (isWriteHeld) readAgain();
+    else await loadTemplates();
+  }, [isWriteHeld, loadTemplates, readAgain]);
 
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
     if (template.engine === "asym_pdf_document_builder") {

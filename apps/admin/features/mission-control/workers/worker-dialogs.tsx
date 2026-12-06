@@ -41,7 +41,7 @@ import {
 import { isUnknownOutcome } from "../route-answer";
 import {
   useRereadAfterUnknown,
-  type ReadQuery,
+  type ReadSource,
 } from "../use-reread-after-unknown";
 import {
   DO_NOT_PUBLISH_NOTE,
@@ -366,7 +366,7 @@ function ActionDialog({
 
 const CHANGE_UNKNOWN_TITLE = "Change may have been saved";
 
-function useCommandDialog(worker: Worker, read: ReadQuery) {
+function useCommandDialog(worker: Worker, read: ReadSource) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const reread = useRereadAfterUnknown(
@@ -459,7 +459,7 @@ export function ConfirmLevelDialog({
   read,
 }: {
   worker: Worker;
-  read: ReadQuery;
+  read: ReadSource;
 }) {
   const id = useId();
   const dialog = useCommandDialog(worker, read);
@@ -501,7 +501,7 @@ export function RestrictDialog({
   read,
 }: {
   worker: Worker;
-  read: ReadQuery;
+  read: ReadSource;
 }) {
   const id = useId();
   const dialog = useCommandDialog(worker, read);
@@ -641,7 +641,7 @@ export function LiftDialog({
   read,
 }: {
   worker: Worker;
-  read: ReadQuery;
+  read: ReadSource;
 }) {
   const id = useId();
   const dialog = useCommandDialog(worker, read);
@@ -904,7 +904,7 @@ const NEW_WORKER = {
 
 const filled = (value: string) => !normalizesToNothing(value);
 
-export function CreateWorkerDialog({ read }: { read: ReadQuery }) {
+export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(NEW_WORKER);
@@ -1227,7 +1227,7 @@ export function InviteDialog({
   read,
 }: {
   worker: Worker;
-  read: ReadQuery;
+  read: ReadSource;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);

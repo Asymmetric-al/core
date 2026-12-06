@@ -60,17 +60,6 @@ const request: ContributionCorrectionRequestView = {
   viewerCanDecide: true,
 };
 
-function panel(detailReadAt: number) {
-  return (
-    <QueryProvider>
-      <CorrectionApprovalPanel
-        correctionRequests={[request]}
-        detailReadAt={detailReadAt}
-      />
-    </QueryProvider>
-  );
-}
-
 function reads() {
   const answers: Array<(isSuccess: boolean) => void> = [];
   const refetch = vi.fn(
@@ -93,7 +82,7 @@ function GiftPanel({
   refetch: () => Promise<{ isSuccess: boolean }>;
 }) {
   const writeHold = useRereadAfterUnknown(
-    ["admin", "contribution-detail", "gift-remount"],
+    ["admin", "contribution-detail", "gift-1"],
     { refetch },
   );
   return (
@@ -104,7 +93,7 @@ function GiftPanel({
   );
 }
 
-function heldPanel(refetch: () => Promise<{ isSuccess: boolean }>) {
+function panel(refetch: () => Promise<{ isSuccess: boolean }>) {
   return (
     <QueryProvider>
       <GiftPanel refetch={refetch} />
@@ -179,11 +168,12 @@ describe("A correction decision reads its route's answer (rule A)", () => {
       },
     ],
   ])(
-    "says an approval answered by %s may have been made, reads the gift again and holds both decisions until a newer read",
+    "says an approval answered by %s may have been made, reads the gift again and holds both decisions until a read begun after it succeeds",
     async (_case, answer) => {
       answerDecision(answer);
       const invalidate = vi.spyOn(getQueryClient(), "invalidateQueries");
-      const view = render(panel(1));
+      const read = reads();
+      const view = render(panel(read.refetch));
 
       fireEvent.click(buttons(view).approve);
 
@@ -202,8 +192,9 @@ describe("A correction decision reads its route's answer (rule A)", () => {
         expect(buttons(view).approve).toHaveProperty("disabled", true),
       );
       expect(buttons(view).reject).toHaveProperty("disabled", true);
+      expect(read.refetch).toHaveBeenCalledTimes(1);
 
-      view.rerender(panel(2));
+      await read.answerLatest(true);
 
       expect(buttons(view).approve).toHaveProperty("disabled", false);
       expect(buttons(view).reject).toHaveProperty("disabled", false);
@@ -218,7 +209,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
       ),
     );
     const read = reads();
-    const before = render(heldPanel(read.refetch));
+    const before = render(panel(read.refetch));
     fireEvent.click(buttons(before).approve);
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
@@ -228,7 +219,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
     );
     before.unmount();
 
-    const after = render(heldPanel(read.refetch));
+    const after = render(panel(read.refetch));
 
     expect(buttons(after).approve).toHaveProperty("disabled", true);
     expect(buttons(after).reject).toHaveProperty("disabled", true);
@@ -239,7 +230,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
 
   it("says a rejection whose answer cannot be read may have been made", async () => {
     answerDecision(async () => Response.json({ ok: true }));
-    const view = render(panel(1));
+    const view = render(panel(reads().refetch));
     fireEvent.change(view.getByLabelText("Decision reason"), {
       target: { value: "Wrong gift" },
     });
@@ -263,7 +254,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
       answerDecision(async () =>
         Response.json({ error: words, requestId: "req-refused" }, { status }),
       );
-      const view = render(panel(1));
+      const view = render(panel(reads().refetch));
 
       fireEvent.click(buttons(view).approve);
 
@@ -278,7 +269,7 @@ describe("A correction decision reads its route's answer (rule A)", () => {
     answerDecision(async () =>
       Response.json(decisionAnswer({ id: REQUEST_ID, status: "approved" })),
     );
-    const view = render(panel(1));
+    const view = render(panel(reads().refetch));
 
     fireEvent.click(buttons(view).approve);
 

@@ -27,7 +27,7 @@ import {
   type Worker,
 } from "./workers-api";
 
-import type { ReadQuery } from "../use-reread-after-unknown";
+import type { ReadSource } from "../use-reread-after-unknown";
 
 function BackToWorkers() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
@@ -58,7 +58,7 @@ function WorkerControls({
 }: {
   worker: Worker;
   canInvite: boolean;
-  read: ReadQuery;
+  read: ReadSource;
 }) {
   const raised = worker.securityLevel !== "standard" || worker.doNotPublish;
   return (
@@ -90,7 +90,7 @@ function WorkerDetails({
   worker: Worker;
   canChange: boolean;
   canInvite: boolean;
-  read: ReadQuery;
+  read: ReadSource;
 }) {
   return (
     <div className="flex flex-col gap-6">

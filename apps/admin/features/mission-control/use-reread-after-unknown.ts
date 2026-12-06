@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import { isIncompleteWrite, isUnknownOutcome } from "./route-answer";
 
@@ -29,12 +22,8 @@ interface ReadState {
   holds: Readonly<Record<string, Hold>>;
 }
 
-interface ReadSource {
+export interface ReadSource {
   refetch: () => Promise<{ isSuccess: boolean }>;
-}
-
-export interface ReadQuery extends ReadSource {
-  dataUpdatedAt: number;
 }
 
 const NOTHING_HELD: ReadState = { failed: false, holds: {} };
@@ -162,36 +151,4 @@ export function useRereadAfterUnknown(
     afterWriteError,
     settledError,
   };
-}
-
-export function useHoldUntilNewerRead(readAt: number) {
-  const [heldAt, setHeldAt] = useState<number | null>(null);
-  const hold = useCallback(() => setHeldAt(readAt), [readAt]);
-  return { unavailable: heldAt !== null && readAt <= heldAt, hold };
-}
-
-export function useHoldUntilRead(read: () => Promise<boolean>) {
-  const holds = useRef(0);
-  const [heldAt, setHeldAt] = useState<number | null>(null);
-
-  const reread = useCallback(async () => {
-    const startedAt = holds.current;
-    const succeeded = await read();
-    if (succeeded) {
-      setHeldAt((held) => (held !== null && held <= startedAt ? null : held));
-    }
-    return succeeded;
-  }, [read]);
-
-  const afterWriteError = useCallback(
-    async (error: unknown) => {
-      if (!isUnknownOutcome(error)) return;
-      holds.current += 1;
-      setHeldAt(holds.current);
-      await reread();
-    },
-    [reread],
-  );
-
-  return { unavailable: heldAt !== null, afterWriteError, reread };
 }
