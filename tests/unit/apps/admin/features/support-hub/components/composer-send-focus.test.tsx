@@ -187,7 +187,6 @@ function answer(status: number, body: unknown) {
 
 type Plan = (() => Response) | "wait";
 
-/** Answers each read and each send from its own plan; a read or send with no plan waits. */
 function planRequests(reads: Plan[], sends: Plan[]) {
   const waiting: Array<(response: Response) => void> = [];
   const take = (plans: Plan[]) => {
