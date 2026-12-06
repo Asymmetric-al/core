@@ -21,16 +21,16 @@ const bannedAppSourcePatterns = [
   "NEXT_PUBLIC_TWENTY_",
 ];
 const bannedRawSupabaseAppImports = ["@supabase/supabase-js"];
-const bannedBrowserSupabaseAppImports = [
-  "@asym/database/supabase/client",
-  '@asym/database/supabase"',
-  "@asym/database/supabase'",
-];
-// Each allowlist scopes an approved exception to the specific banned pattern
-// it was approved for, so an allowlisted file cannot silently pick up the
-// other class of banned import later.
 const appRawSupabaseImportAllowlist = new Set([]);
-const appBrowserSupabaseImportAllowlist = new Set([]);
+const PRODUCT_SCAN_ROOTS = ["apps", "packages"];
+const TEST_FILE_PATTERN =
+  /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const CLIENT_DIRECTIVE =
+  /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
+const BROWSER_CLIENT_LINE =
+  /\bcreateBrowserClient\b|["']@asym\/database\/supabase(?:\/client)?["']/;
+const SUPABASE_VALUE_IMPORT =
+  /^[ \t]*import\s+(?!type\b)[^;]*?\bfrom\s+["']@supabase\//gm;
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
 const SKIP_DIRECTORY_NAMES = new Set([
   "node_modules",
@@ -204,6 +204,15 @@ function collectAppSourceFiles() {
   );
 }
 
+function collectProductSourceFiles() {
+  return PRODUCT_SCAN_ROOTS.flatMap((dir) => {
+    const directoryPath = path.join(repoRoot, dir);
+    return statExists(directoryPath)
+      ? collectTypeScriptFiles(directoryPath)
+      : [];
+  });
+}
+
 function statExists(targetPath) {
   try {
     return statSync(targetPath).isDirectory() || statSync(targetPath).isFile();
@@ -232,30 +241,41 @@ function collectViolations(filePath, bannedPatterns) {
 }
 
 export function collectAppSupabaseViolationsFromSource(relativePath, source) {
+  if (appRawSupabaseImportAllowlist.has(relativePath)) {
+    return [];
+  }
+
+  return source
+    .split(/\r?\n/)
+    .flatMap((line, index) =>
+      bannedRawSupabaseAppImports.some((importPath) =>
+        line.includes(importPath),
+      )
+        ? [`${relativePath}:${index + 1}:${line.trim()}`]
+        : [],
+    );
+}
+
+export function collectBrowserClientViolationsFromSource(relativePath, source) {
+  if (TEST_FILE_PATTERN.test(relativePath)) {
+    return [];
+  }
+
   const lines = source.split(/\r?\n/);
-  const violations = [];
-
-  for (const [index, line] of lines.entries()) {
-    const matchedRawImport = bannedRawSupabaseAppImports.find((importPath) =>
-      line.includes(importPath),
-    );
-    if (matchedRawImport && !appRawSupabaseImportAllowlist.has(relativePath)) {
-      violations.push(`${relativePath}:${index + 1}:${line.trim()}`);
-      continue;
-    }
-
-    const matchedBrowserImport = bannedBrowserSupabaseAppImports.find(
-      (importPath) => line.includes(importPath),
-    );
-    if (
-      matchedBrowserImport &&
-      !appBrowserSupabaseImportAllowlist.has(relativePath)
-    ) {
-      violations.push(`${relativePath}:${index + 1}:${line.trim()}`);
+  const flagged = new Set(
+    lines.flatMap((line, index) =>
+      BROWSER_CLIENT_LINE.test(line) ? [index] : [],
+    ),
+  );
+  if (CLIENT_DIRECTIVE.test(source)) {
+    for (const match of source.matchAll(SUPABASE_VALUE_IMPORT)) {
+      flagged.add(source.slice(0, match.index).split("\n").length - 1);
     }
   }
 
-  return violations;
+  return [...flagged]
+    .sort((left, right) => left - right)
+    .map((index) => `${relativePath}:${index + 1}:${lines[index].trim()}`);
 }
 
 function collectAppSupabaseViolations(filePath) {
@@ -269,10 +289,11 @@ function collectAppSupabaseViolations(filePath) {
 function runDataBoundaryCheck() {
   const apiRouteFiles = collectApiRouteFiles();
   const appSourceFiles = collectAppSourceFiles();
+  const productSourceFiles = collectProductSourceFiles();
 
-  if (apiRouteFiles.length === 0 && appSourceFiles.length === 0) {
+  if (productSourceFiles.length === 0) {
     console.log(
-      "No app source files found under apps/**/*.{ts,tsx,js,jsx,mjs}; data boundary check skipped.",
+      "No source files found under {apps,packages}/**/*.{ts,tsx,js,jsx,mjs}; data boundary check skipped.",
     );
     process.exit(0);
   }
@@ -291,6 +312,12 @@ function runDataBoundaryCheck() {
   );
   const appSupabaseViolations = appSourceFiles.flatMap((filePath) =>
     collectAppSupabaseViolations(filePath),
+  );
+  const browserClientViolations = productSourceFiles.flatMap((filePath) =>
+    collectBrowserClientViolationsFromSource(
+      toRepoRelative(filePath),
+      readFileSync(filePath, "utf8"),
+    ),
   );
 
   if (apiRouteViolations.length > 0) {
@@ -325,15 +352,27 @@ function runDataBoundaryCheck() {
 
   if (appSupabaseViolations.length > 0) {
     console.error(
-      "Browser Supabase data-boundary violations detected in apps/**/*.{ts,tsx,js,jsx,mjs}:",
+      "Raw Supabase client imports detected in apps/**/*.{ts,tsx,js,jsx,mjs}:",
     );
     console.error(appSupabaseViolations.join("\n"));
     console.error("");
     console.error(
-      "App browser table reads should go through @asym/database/hooks or approved collection exports.",
+      "App source must not import @supabase/supabase-js: server code uses @asym/database/supabase/server or /admin, and page code reaches data through its own app's API.",
+    );
+    process.exit(1);
+  }
+
+  if (browserClientViolations.length > 0) {
+    console.error(
+      "Browser database client violations detected in {apps,packages}/** product modules:",
+    );
+    console.error(browserClientViolations.join("\n"));
+    console.error("");
+    console.error(
+      "No product module may make a browser database client. Page code reaches business data only through its own app's API: @asym/database/hooks and route-backed collections over ownApiFetch.",
     );
     console.error(
-      "Raw @supabase/supabase-js imports are forbidden in app source; browser Supabase auth helpers require an explicit allowlist entry.",
+      "Storage is the one named exception: public objects and signed uploads on the project's own host, by path. See docs/guides/architecture/data-access-boundary.md.",
     );
     process.exit(1);
   }
@@ -351,7 +390,7 @@ function runDataBoundaryCheck() {
   }
 
   console.log(
-    "Data access boundary check passed: no direct Supabase imports in app API routes, no raw Twenty access, and no unapproved browser Supabase app imports.",
+    "Data access boundary check passed: no direct Supabase imports in app API routes, no raw Twenty access, no raw Supabase client in app source, and no browser database client in any product module.",
   );
 }
 
