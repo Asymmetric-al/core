@@ -310,11 +310,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await signInToStudio(page);
     await page.goto(`${adminBaseURL}/reports`);
     await page.getByRole("button", { name: "Export CSV" }).click();
-    const proof = page
-      .getByRole("dialog")
-      .filter({
-        has: page.getByRole("heading", { name: "Confirm your identity" }),
-      });
+    const proof = page.getByRole("dialog").filter({
+      has: page.getByRole("heading", { name: "Confirm your identity" }),
+    });
     await proof.getByLabel("Current password").fill(localLogin().password);
     await proof.getByRole("button", { name: "Confirm identity" }).click();
     await page

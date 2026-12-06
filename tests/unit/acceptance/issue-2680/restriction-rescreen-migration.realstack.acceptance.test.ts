@@ -326,14 +326,12 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         rows.find(
           (h) => h.id === before.find((b) => b.release_id === release)!.id,
         );
-      expect
-        .soft(lookup(upgraded, legacySelf))
-        .toMatchObject({
-          status: "withdrawn",
-          withdrawal_cause: "manual",
-          release_id: null,
-          path: null,
-        });
+      expect.soft(lookup(upgraded, legacySelf)).toMatchObject({
+        status: "withdrawn",
+        withdrawal_cause: "manual",
+        release_id: null,
+        path: null,
+      });
       for (const id of [unsafe, menu]) {
         expect.soft(lookup(upgraded, id)).toMatchObject({
           status: "withdrawn",
