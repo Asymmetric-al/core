@@ -197,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await runEveNotificationSweep();
 
-      expect(http.calls).toEqual([WEBHOOK]);
+      expect(http.calls).toEqual([`${WEBHOOK}?wait=true`]);
       expect(await laneRow(db, critical)).toMatchObject({
         status: "delivered",
         attempt_count: 1,
