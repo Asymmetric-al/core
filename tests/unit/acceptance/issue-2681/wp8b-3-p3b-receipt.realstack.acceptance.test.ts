@@ -505,6 +505,98 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each(["refund", "newer correction"] as const)(
+      "a %s after a snapshot's precheck and before its mail claim withholds the obsolete submission",
+      async (change) => {
+        const gift = await side("ClaimEligibility");
+        const first = await correctWithReceipt(gift, 1800);
+        const recorder = provider();
+        const sql = serviceClient(ADMIN_URL);
+        const interleaved = {
+          ...sql,
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            if (name === "mail_delivery_claim") {
+              if (change === "refund") {
+                expect(
+                  (
+                    await db.query(
+                      "UPDATE public.staged_gifts SET status='refunded' WHERE id=$1 AND tenant_id=$2 RETURNING id",
+                      [gift.gift, gift.tenant],
+                    )
+                  ).rowCount,
+                ).toBe(1);
+              } else {
+                await correctWithReceipt(gift, 1500);
+              }
+            }
+            return sql.rpc(name, args);
+          },
+        };
+        const answer = await sendUpdatedReceiptSnapshotEmail({
+          supabaseAdmin: interleaved as never,
+          tenantId: gift.tenant,
+          stagedGiftId: gift.gift,
+          snapshotId: first.snapshotId,
+          content: await storedContent(first.snapshotId),
+          mail: mailDeps(ADMIN_URL, recorder.send),
+        });
+        expect(recorder.calls).toHaveLength(0);
+        expect(answer.status).toBe(
+          change === "refund" ? "withheld" : "superseded",
+        );
+        expect(await recordsOf(db, gift.tenant)).toEqual([
+          expect.objectContaining({
+            status: "not_sent",
+            error_code:
+              change === "refund" ? "gift_refunded" : "receipt_superseded",
+          }),
+        ]);
+      },
+    );
+    it.each(["original", "corrected"] as const)(
+      "a late accepted %s receipt keeps its provider ID while the gift points to the newer accepted correction",
+      async (kind) => {
+        const gift = await side("LateAccepted");
+        let currentId: unknown;
+        const delayed = provider([
+          async () => {
+            const newer = await correctWithReceipt(gift, 1500);
+            const winner = await correctedMail(gift, newer);
+            expect(winner.answer.status).toBe("sent");
+            currentId = winner.answer.sendLogId;
+            return { ...accepted(), messageId: "late-" + gift.gift };
+          },
+        ]);
+        const deps = mailDeps(ADMIN_URL, delayed.send);
+        const older =
+          kind === "original"
+            ? await staffSend(gift, deps)
+            : await (async () => {
+                const first = await correctWithReceipt(gift, 2000);
+                return sendCorrected(
+                  gift,
+                  first.adjustment,
+                  first.snapshotId,
+                  deps,
+                );
+              })();
+        expect(older.status).toBe("sent");
+        expect(delayed.calls).toHaveLength(1);
+        expect(
+          (
+            await db.query(
+              "SELECT resend_message_id FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2",
+              [gift.tenant, older.sendLogId],
+            )
+          ).rows,
+        ).toEqual([{ resend_message_id: "late-" + gift.gift }]);
+        expect(currentId).toEqual(expect.any(String));
+        expect((await giftReceipt(db, gift.gift)).receipt_send_log_id).toBe(
+          currentId,
+        );
+      },
+    );
+
     it("a correction that holds the gift while the first receipt is claimed: the claim waits for it and, with no corrected receipt made yet, sends the first receipt once", async () => {
       const s = await side("CorrectionFirst");
       const correction = await serviceSession();
