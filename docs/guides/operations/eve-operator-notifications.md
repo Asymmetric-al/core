@@ -79,8 +79,11 @@ disabled and paused, and Eve's global release switch remains authoritative.
   run summaries and notification records one per call, each under its own
   organization, and records of no organization in one step of their own; one
   step's failure never stops the others, and the run's result names each step
-  that failed. A run summary carries its initiator's organization, kept when
-  the initiator's login is deleted.
+  that failed and, within a step, each record or artifact that failed, by its
+  id, with the cause and nothing of its content. Audit events and run
+  summaries take turns within the record step's time budget. A run summary
+  carries its initiator's organization, kept when the initiator's login is
+  deleted, and a hold on it is set through that organization.
 - The notification step removes expired records one per call within a time
   budget, reports how many it listed and expired and whether any remain
   (`remaining` is yes or no, not a count), and writes one `records.expired`
