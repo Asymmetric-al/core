@@ -547,10 +547,7 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
   const gift = await loadReceiptGift(input);
-  if (
-    gift.receiptStatus !== "sent" &&
-    receiptWithheld(gift) === "gift_not_posted"
-  ) {
+  if (gift.receiptStatus !== "sent" && receiptWithheld(gift) !== null) {
     return { sendLogId: null, status: "withheld" };
   }
   const { recipient } = await receiptRecipient(input.supabaseAdmin, gift);
