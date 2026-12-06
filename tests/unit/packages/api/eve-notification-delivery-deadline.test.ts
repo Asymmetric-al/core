@@ -1,6 +1,7 @@
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import {
   EveNotificationDeliveredUnrecorded,
+  EveNotificationReportRefusal,
   createEveNotificationChannelDefaults,
   deliverEveNotificationRecord,
   prepareEveNotificationEnvelope,
@@ -282,11 +283,11 @@ describe("Eve operator notification delivery: the time left and the budget windo
     });
   });
 
-  it("AL-2681 late finding 3: a record whose countdown has run out while the database's deadline may still be ahead (its claim's ask took 3 s, its answer came at once) is neither sent nor cancelled: it is deferred, with no attempt counted, until the deadline has surely passed", async () => {
+  it("AL-2681 late finding 3 and review note 3: a record whose countdown has run out while the database's deadline may still be ahead (its claim's ask took 20 s, its answer came at once, so up to 20 s may be left) is neither sent nor cancelled: it is deferred, with no attempt counted, for a one-second recheck, so a notice still inside its window is tried again inside it, not after it", async () => {
     const spy = vi.spyOn(performance, "now").mockImplementation(() => 10_000);
     const run = discordDelivery({
-      secondsLeft: 2,
-      measuredFromMs: 7_000,
+      secondsLeft: 20,
+      measuredFromMs: -10_000,
       answeredAtMs: 9_990,
     });
     try {
@@ -299,7 +300,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(run.rpc).toHaveBeenCalledTimes(1);
     expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
-      p_delay_seconds: 2,
+      p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
     expect(run.insertAudit.mock.calls.at(-1)![0]).toEqual(
@@ -335,7 +336,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(run.rpc).toHaveBeenCalledTimes(1);
     expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
     expect(run.rpc.mock.calls[0]![1]).toMatchObject({
-      p_delay_seconds: 2,
+      p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
   });
@@ -375,6 +376,28 @@ describe("Eve operator notification delivery: the time left and the budget windo
     await expect(stale.deliver()).rejects.toThrow(
       "stale_eve_notification_lease",
     );
+    expect(stale.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("AL-2681 review note 2: when the completion is refused by the database as a stale lease (SQLSTATE 55000), the delivered write is not asked again and the refusal stays typed", async () => {
+    const answered = { secondsLeft: 600, measuredFromMs: performance.now() };
+    const stale = discordDelivery(answered);
+    stale.fetchDiscord.mockResolvedValue(
+      new Response(JSON.stringify({ id: "provider-message" }), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+    stale.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "55000", message: "stale_eve_notification_lease" },
+    } as never);
+
+    const failure = await stale.deliver().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(EveNotificationReportRefusal);
+    expect((failure as Error).message).toBe("stale_eve_notification_lease");
+    expect(stale.fetchDiscord).toHaveBeenCalledTimes(1);
     expect(stale.rpc).toHaveBeenCalledTimes(1);
   });
 

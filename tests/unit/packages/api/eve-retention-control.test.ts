@@ -583,6 +583,11 @@ describe("Eve retention controls", () => {
 
   const T = auth.tenantId;
   const STARTED = "2026-12-06T10:00:00.123456+00:00";
+  const STORAGE_REFUSED = {
+    message: "Forbidden",
+    status: 403,
+    statusCode: "403",
+  };
   type Answer = (args: Record<string, unknown>) => unknown;
 
   function runRpc(answers: Record<string, Answer>) {
@@ -636,7 +641,7 @@ describe("Eve retention controls", () => {
   it("serves each listed artifact by itself: claimed and begun in one call, removed, then finalized; a failed removal is released; an artifact answered busy, held or gone is left, and what remains is said", async () => {
     const remove = vi.fn(async (paths: string[]) =>
       paths[0] === "b.json"
-        ? { data: null, error: { message: "transient" } }
+        ? { data: null, error: STORAGE_REFUSED }
         : { data: [], error: null },
     );
     const rpc = runRpc({
@@ -1002,7 +1007,7 @@ describe("Eve retention controls", () => {
     async ({ removeFails, failed, answers }) => {
       const remove = vi.fn(async (paths: string[]) =>
         removeFails && paths[0] === "a.json"
-          ? { data: null, error: { message: "transient" } }
+          ? { data: null, error: STORAGE_REFUSED }
           : { data: [], error: null },
       );
       const rpc = runRpc({
@@ -1023,15 +1028,24 @@ describe("Eve retention controls", () => {
     },
   );
 
-  it("AL-2681 late finding 7: an object Storage does not remove is released for a later run and reported with its artifact and a cause that names no path and no Storage message, whether Storage answers an error or throws", async () => {
+  it("AL-2681 late finding 7 and review blocking 1: an object Storage definitely refused to remove (401 or 403) is released at once for a later run and reported with its artifact and a cause that names no path and no Storage message", async () => {
     for (const remove of [
       vi.fn(async () => ({
         data: null,
-        error: { message: "Object a.json in tenant/secret-path not removed" },
+        error: {
+          message: "Object a.json in tenant/secret-path not removed",
+          status: 403,
+          statusCode: "403",
+        },
       })),
-      vi.fn(async () => {
-        throw new Error("socket closed reading tenant/secret-path/a.json");
-      }),
+      vi.fn(async () => ({
+        data: null,
+        error: {
+          message: "Unauthorized for tenant/secret-path/a.json",
+          status: 401,
+          statusCode: "401",
+        },
+      })),
     ]) {
       const rpc = runRpc({
         ...quiet,
@@ -1063,6 +1077,165 @@ describe("Eve retention controls", () => {
       });
       expect(JSON.stringify(result)).not.toMatch(/secret-path|a\.json|socket/u);
     }
+  });
+
+  it.each([
+    {
+      label: "the call throws (a socket closed after the request was sent)",
+      remove: async () => {
+        throw new Error("socket closed reading tenant/secret-path/a.json");
+      },
+    },
+    {
+      label: "Storage answers 500",
+      remove: async () => ({
+        data: null,
+        error: {
+          message: "tenant/secret-path",
+          status: 500,
+          statusCode: "500",
+        },
+      }),
+    },
+    {
+      label: "Storage answers 503",
+      remove: async () => ({
+        data: null,
+        error: {
+          message: "tenant/secret-path",
+          status: 503,
+          statusCode: "503",
+        },
+      }),
+    },
+    {
+      label: "Storage answers 429",
+      remove: async () => ({
+        data: null,
+        error: {
+          message: "tenant/secret-path",
+          status: 429,
+          statusCode: "429",
+        },
+      }),
+    },
+    {
+      label: "Storage answers an error with no status (a fetch that failed)",
+      remove: async () => ({
+        data: null,
+        error: { message: "fetch failed for tenant/secret-path" },
+      }),
+    },
+  ])(
+    "AL-2681 review blocking 1: when Storage's outcome is unknown because $label, the artifact is not released: its claim's start stays, so no hold is acknowledged while Storage may still be deleting, and it is reported failed with no path and said to remain",
+    async ({ remove }) => {
+      const rpc = runRpc({
+        ...quiet,
+        expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+        claim_eve_replay_artifact_expiry: claimedArtifact,
+        release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
+          tenant_id: T,
+          artifact_id: id,
+          released: true,
+        }),
+      });
+
+      const result = await runWith(rpc, vi.fn(remove) as never);
+
+      expect(
+        rpc.mock.calls
+          .map(([name]) => name)
+          .filter((name) => name.includes("replay_artifact")),
+      ).toEqual([
+        "expired_eve_replay_artifacts",
+        "claim_eve_replay_artifact_expiry",
+      ]);
+      expect(result).toMatchObject({
+        claimedArtifacts: 1,
+        expiredArtifacts: 0,
+        releasedArtifacts: 0,
+        artifacts: {
+          failed: 1,
+          failures: [
+            {
+              artifactId: "a",
+              reason: "Storage did not remove the artifact's object.",
+            },
+          ],
+          remaining: true,
+        },
+        failedSteps: ["artifacts"],
+      });
+      expect(JSON.stringify(result)).not.toMatch(/secret-path|a\.json|socket/u);
+    },
+  );
+
+  it("AL-2681 review blocking 1: a definite refusal for an artifact its claim took over from an earlier attempt (reclaimed) is not released either, since that earlier removal's outcome is unknown", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+      claim_eve_replay_artifact_expiry: (args) => ({
+        ...(claimedArtifact(args) as Record<string, unknown>),
+        reclaimed: true,
+      }),
+      release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => ({
+        tenant_id: T,
+        artifact_id: id,
+        released: true,
+      }),
+    });
+
+    const result = await runWith(
+      rpc,
+      vi.fn(async () => ({ data: null, error: STORAGE_REFUSED })) as never,
+    );
+
+    expect(rpc).not.toHaveBeenCalledWith(
+      "release_eve_replay_artifact_deletion",
+      expect.anything(),
+    );
+    expect(result).toMatchObject({
+      releasedArtifacts: 0,
+      artifacts: { failed: 1, remaining: true },
+    });
+  });
+
+  it("AL-2681 review note 1: an artifact whose removal Storage refused and whose release then failed is one failed artifact, with both causes kept", async () => {
+    const rpc = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [
+        { id: "a", tenant_id: T },
+        { id: "b", tenant_id: T },
+      ],
+      claim_eve_replay_artifact_expiry: claimedArtifact,
+      release_eve_replay_artifact_deletion: () => new Error("connection reset"),
+      finalize_eve_replay_artifact_expiry: ({ p_artifact_id: id }) => ({
+        tenant_id: T,
+        artifact_id: id,
+        expired: true,
+      }),
+    });
+
+    const result = await runWith(
+      rpc,
+      vi.fn(async (paths: string[]) =>
+        paths[0] === "a.json"
+          ? { data: null, error: STORAGE_REFUSED }
+          : { data: [], error: null },
+      ) as never,
+    );
+
+    expect(result.artifacts).toMatchObject({
+      failed: 1,
+      failures: [
+        {
+          artifactId: "a",
+          reason: "Storage did not remove the artifact's object.",
+        },
+        { artifactId: "a", reason: "connection reset" },
+      ],
+    });
+    expect(result.expiredArtifacts).toBe(1);
   });
 
   it("AL-2681 late finding 8: an artifact another worker holds does not take the only place of a page: the next listed artifact is claimed in its place, and no more than the page is claimed", async () => {
@@ -1379,6 +1552,30 @@ describe("Eve retention controls", () => {
     expect(view.holds.map((row) => row.id)).toEqual([uuid(13), uuid(11)]);
     expect(view.lifecycle.map((row) => row.id)).toEqual([uuid(22), uuid(21)]);
     expect(view.expiredRecords).toEqual({ count: 2, newestAt: at(5) });
+  });
+
+  it("AL-2681 review note 4: with 101 lifecycle rows of the organization to show, the view shows the newest 100 and leaves out the oldest", async () => {
+    const { rows, event } = viewTables();
+    const minute = (n: number) =>
+      new Date(Date.UTC(2026, 9, 1) + n * 60_000).toISOString();
+    const shown = Array.from({ length: 101 }, (_, n) =>
+      event(100 + n, T, "hold.set", minute(n)),
+    );
+    const view = await loadView({
+      ...rows,
+      eve_retention_lifecycle_events: [
+        ...shown,
+        event(300, T, "records.expired", minute(500)),
+        event(301, T2, "hold.set", minute(600)),
+      ],
+    });
+
+    expect(view.lifecycle.map((row) => row.id)).toEqual(
+      shown
+        .slice(1)
+        .reverse()
+        .map((row) => row.id),
+    );
   });
 
   it("AL-2681 late finding 12: the newest expiry's time is parsed like every other row: a row whose time is not text is refused, and none is null", async () => {
