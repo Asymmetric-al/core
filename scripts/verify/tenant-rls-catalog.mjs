@@ -664,15 +664,20 @@ select jsonb_build_object(
   -- AL-2671 (N6 tie-off, item 6): the staff session leaf and every function
   -- that reaches it through a qualified call, at any depth, each with its
   -- volatility and parallel marks and those of the functions it calls by
-  -- name (an IMMUTABLE, PARALLEL SAFE callee can break neither rule). The
-  -- rule: no function in the reach is marked stricter for volatility, or
-  -- safer for parallel workers, than a function it calls. The reach is
+  -- name, an overload counting only when it takes as many arguments as the
+  -- call can pass, none or some (an IMMUTABLE, PARALLEL SAFE callee can
+  -- break neither rule). The rule: no function in the reach is marked
+  -- stricter for volatility, or safer for parallel workers, than a function
+  -- it calls. The reach is
   -- narrower than every path to the leaf: it does not walk a view, a policy,
   -- a call left unqualified for the search path to resolve, or a quoted name
   -- outside [a-z0-9_$], so a function that reaches the leaf only through one
   -- of those is not checked. auth.uid() is read as PARALLEL SAFE: its UNSAFE
   -- mark is Supabase's default, and it reads only the two token settings a
   -- parallel worker starts with (20261119135300, the reason recorded there).
+  -- Only that exact zero-argument signature is excepted, since only its body
+  -- was read; were a body of that name to depend on a worker's state, it
+  -- would have to lose the exception.
   'staff_session_reach', ${STAFF_SESSION_REACH_SQL},
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
