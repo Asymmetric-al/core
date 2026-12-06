@@ -173,7 +173,8 @@ if ! bounded_apt_install; then
 
   sleep 5
   APT_PRESERVE_ACTIVE_SOURCE=1
-  export APT_PRESERVE_ACTIVE_SOURCE
+  APT_PREFER_IMAGE_MIRROR=1
+  export APT_PRESERVE_ACTIVE_SOURCE APT_PREFER_IMAGE_MIRROR
   refresh_status=0
   bash scripts/github/prepare-apt.sh || refresh_status=$?
   if [ "$refresh_status" -ne 0 ]; then
@@ -195,11 +196,10 @@ if ! bounded_apt_install; then
     fi
     if [ "$repair_status" -ne 0 ]; then
       if [ "$dpkg_repair_status" -ne 0 ]; then
-        echo "apt-get install (postgresql-client) stopped: interrupted package state repair failed (dpkg --configure -a exit ${dpkg_repair_status}; apt-get install -f exit ${repair_status}) using $(active_apt_source)" >&2
+        echo "apt-get install (postgresql-client): interrupted package state repair failed (dpkg --configure -a exit ${dpkg_repair_status}; apt-get install -f exit ${repair_status}) using $(active_apt_source); making the second install anyway" >&2
       else
-        echo "apt-get install (postgresql-client) stopped: interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status})" >&2
+        echo "apt-get install (postgresql-client): interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status}); making the second install anyway" >&2
       fi
-      exit "$repair_status"
     fi
   fi
 
