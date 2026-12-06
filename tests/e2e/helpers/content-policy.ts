@@ -5,16 +5,13 @@ import {
   type Request,
 } from "@playwright/test";
 
+import { describeViolation, type PolicyViolation } from "./policy-violation";
+
+export { describeViolation, type PolicyViolation };
+
 export const POLICY_REPORT_ROUTE = "/api/csp-report";
 
 const BINDING = "__contentPolicyViolation";
-
-export type PolicyViolation = {
-  seenBy: "page" | "report";
-  directive: string;
-  blocked: string;
-  at: string;
-};
 
 export type ContentPolicyRecorder = {
   take(): Promise<PolicyViolation[]>;
@@ -102,10 +99,6 @@ async function settle(context: BrowserContext) {
           .catch(() => undefined),
       ),
   );
-}
-
-export function describeViolation(violation: PolicyViolation): string {
-  return `${violation.seenBy}: ${violation.directive} blocked ${violation.blocked || "(none)"} on ${violation.at || "(unknown)"}`;
 }
 
 export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({

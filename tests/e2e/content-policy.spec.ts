@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 
 import {
+  describeViolation,
   expect,
   test,
   type ContentPolicyRecorder,
   type PolicyViolation,
 } from "./helpers/content-policy";
+import { sortViolations } from "./helpers/policy-violation";
 import {
   signInAs,
   signsInThroughStub,
@@ -79,26 +81,23 @@ async function readsDatabaseDirectly(page: Page) {
 async function expectReportedOnly(
   contentPolicy: ContentPolicyRecorder,
   directive: string,
+  blockedOrigin: string,
 ) {
   const seen: PolicyViolation[] = [];
   await expect
     .poll(
       async () => {
         seen.push(...(await contentPolicy.take()));
-        return [
-          ...new Set(
-            seen
-              .filter((violation) => violation.directive === directive)
-              .map((violation) => violation.seenBy),
-          ),
-        ].sort();
+        return sortViolations(seen, directive, blockedOrigin).seenBy;
       },
       { timeout: 15_000 },
     )
     .toEqual(["page", "report"]);
-  expect(seen.filter((violation) => violation.directive !== directive)).toEqual(
-    [],
-  );
+  expect(
+    sortViolations(seen, directive, blockedOrigin).others.map(
+      describeViolation,
+    ),
+  ).toEqual([]);
   expect(new Set(await contentPolicy.reportsAnswered())).toEqual(
     new Set([204]),
   );
@@ -216,7 +215,11 @@ window.unlayer.createEditor = (options) => {
     expect(await contentPolicy.take()).toEqual([]);
 
     await readsDatabaseDirectly(page);
-    await expectReportedOnly(contentPolicy, "connect-src");
+    await expectReportedOnly(
+      contentPolicy,
+      "connect-src",
+      new URL(STORAGE).origin,
+    );
   });
 });
 
@@ -256,7 +259,11 @@ test.describe("the missionary workspace on its production build", () => {
     await signInAs(page, "missionary", "missionary", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/"));
     await readsDatabaseDirectly(page);
-    await expectReportedOnly(contentPolicy, "connect-src");
+    await expectReportedOnly(
+      contentPolicy,
+      "connect-src",
+      new URL(STORAGE).origin,
+    );
   });
 });
 
@@ -286,6 +293,10 @@ test.describe("the donor app on its production build", () => {
     await serveStorage(page);
     await page.goto("/");
     await uploadsToStorage(page);
-    await expectReportedOnly(contentPolicy, "connect-src");
+    await expectReportedOnly(
+      contentPolicy,
+      "connect-src",
+      new URL(STORAGE).origin,
+    );
   });
 });
