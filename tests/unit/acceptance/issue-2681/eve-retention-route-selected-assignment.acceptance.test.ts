@@ -3,23 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
 
-/**
- * AL-2681 pull request A: the retention route's gate and the database command
- * ask one question, about the selected assignment. The resolver keeps only
- * the selected assignment as the context's memberships
- * (`packages/auth/context.ts`, `getAuthContext`), so the route's
- * administrator check (`isTenantAdministrator`,
- * `hasTenantAdministratorMembership`) asks whether that row is flagged;
- * `tenant_guard.begin_human_command` asks the same row, named by the
- * request, for `eve.manage`. A person with two staff rows in one
- * organization, the unflagged one selected, is refused at the route, and no
- * command leaves for the database.
- *
- * Real route code throughout: the retention route, `withPlatformOperation`,
- * the resolver and the request session client. Only `next/headers`, the
- * service-key client, the audit log and the Supabase network are stand-ins.
- */
-
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ getAll: () => [], set: () => undefined })),
   headers: vi.fn(async () => {
@@ -72,7 +55,6 @@ const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
 );
 
-/** Every request that left for Supabase's Data API, with its headers. */
 const dataApi: Array<{ url: string; headers: Headers }> = [];
 
 beforeEach(() => {
@@ -134,7 +116,6 @@ afterEach(() => {
   }
 });
 
-/** A hold, set from Mission Control's retention page under one assignment. */
 async function setHold(assignment: E2EAuthMembership) {
   const { POST } =
     await import("../../../../packages/api/src/eve/retention/route");

@@ -415,14 +415,6 @@ describe("Eve retention controls", () => {
     ).rejects.toMatchObject({ status });
   });
 
-  /**
-   * The real retention route, with its real operation wrapper, session
-   * client and controls. Only the boundaries are stood in, by package name:
-   * the resolver's answer (`getAuthContext`), the service-key client, the
-   * request's own Supabase client and the audit log
-   * (`docs/ai/skills/vitest/SKILL.md`, item 4: mock boundaries, not the
-   * unit's internals).
-   */
   const ROUTE_BOUNDARIES = [
     "@asym/auth/context",
     "@asym/database/supabase/admin",
@@ -491,7 +483,6 @@ describe("Eve retention controls", () => {
     vi.resetModules();
   }
 
-  /** A request to the route; with `session`, it carries a session cookie. */
   function retentionRequest(body: unknown, session: boolean) {
     return new Request("http://localhost/api/admin/eve/retention", {
       method: "POST",
@@ -503,7 +494,6 @@ describe("Eve retention controls", () => {
     }) as never;
   }
 
-  /** The organization's administrator, under one selected assignment. */
   const administrator = {
     ...auth,
     memberships: [
@@ -518,7 +508,6 @@ describe("Eve retention controls", () => {
     assignment: { tenantId: auth.tenantId, assignmentId: "asg-1" },
   } as unknown as AuthenticatedContext;
 
-  /** The service key, which none of these route paths may touch. */
   const untouchableServiceKey = new Proxy(
     {},
     {
