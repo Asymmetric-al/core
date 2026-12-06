@@ -638,11 +638,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     });
     unsubscribe();
 
-    expect(result).toEqual({ ok: true, redirected: true });
-    expect(redirect).toHaveBeenCalledTimes(1);
     expect(
       window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
     ).toBeNull();
+    expect(result).toEqual({ ok: true, redirected: true });
+    expect(redirect).toHaveBeenCalledTimes(1);
   });
 
   it("B3 R2: local document-scope refusal 401 from ownApiFetch never erases a live donor's active checkout retry guard", async () => {
@@ -686,5 +686,145 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
     ).not.toBeNull();
     document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+  });
+
+  it("B1 R3: mounted RetainedDraftProvider moving from loading to same donor mid-sign-out still clears legacy untagged sessionStorage payment when cookie is cleared", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const React = await import("react");
+    const { render } = await import("@testing-library/react");
+    const policy = (
+      await import("../../../packages/database/session-cookie")
+    ).browserSessionCookiePolicy()!;
+    const { RetainedDraftProvider } =
+      await import("../../../packages/ui/hooks/retained-draft");
+    const mod = await import("@asym/auth/client-session");
+
+    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+    window.sessionStorage.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "legacy-payment-key",
+        clientSecret: "pi_legacy_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: "fund-1" },
+      }),
+    );
+
+    const view = render(
+      React.createElement(
+        RetainedDraftProvider,
+        { owner: null },
+        React.createElement("div", null, "checkout"),
+      ),
+    );
+    const redirect = vi.fn();
+    let result:
+      Awaited<ReturnType<typeof mod.signOutClientSession>> | undefined;
+    try {
+      result = await mod.signOutClientSession({
+        redirect,
+        signOutOnServer: async () => {
+          view.rerender(
+            React.createElement(
+              RetainedDraftProvider,
+              {
+                owner: {
+                  userId: "user-a",
+                  tenantId: "tenant-a",
+                  contextId: "profile-a",
+                },
+              },
+              React.createElement("div", null, "checkout"),
+            ),
+          );
+          document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+          return { ok: true };
+        },
+      });
+    } finally {
+      view.unmount();
+    }
+
+    expect(result).toEqual({ ok: true, redirected: true });
+    expect(redirect).toHaveBeenCalledTimes(1);
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toBeNull();
+  });
+
+  it("B1 R3: mounted RetainedDraftProvider moving to a distinct live donor mid-sign-out preserves the new donor drafts and payment", async () => {
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const React = await import("react");
+    const { render } = await import("@testing-library/react");
+    const policy = (
+      await import("../../../packages/database/session-cookie")
+    ).browserSessionCookiePolicy()!;
+    const { RetainedDraftProvider } =
+      await import("../../../packages/ui/hooks/retained-draft");
+    const mod = await import("@asym/auth/client-session");
+
+    document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+    const view = render(
+      React.createElement(
+        RetainedDraftProvider,
+        {
+          owner: {
+            userId: "user-a",
+            tenantId: "tenant-a",
+            contextId: "profile-a",
+          },
+        },
+        React.createElement("div", null, "checkout"),
+      ),
+    );
+    const redirect = vi.fn();
+    let result:
+      Awaited<ReturnType<typeof mod.signOutClientSession>> | undefined;
+    try {
+      result = await mod.signOutClientSession({
+        redirect,
+        signOutOnServer: async () => {
+          document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+          window.sessionStorage.setItem(
+            "asym.checkout.gift-payment.v2",
+            JSON.stringify({
+              mode: "signed_in",
+              owner: "sig-donor-b",
+              key: "donor-b-payment-key",
+              clientSecret: "pi_donor_b_secret",
+              account: "acct_1",
+              publishableKey: "pk_test_1",
+              target: { kind: "fund", id: "fund-1" },
+            }),
+          );
+          view.rerender(
+            React.createElement(
+              RetainedDraftProvider,
+              {
+                owner: {
+                  userId: "user-b",
+                  tenantId: "tenant-b",
+                  contextId: "profile-b",
+                },
+              },
+              React.createElement("div", null, "checkout"),
+            ),
+          );
+          return { ok: true };
+        },
+      });
+    } finally {
+      view.unmount();
+      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+    }
+
+    expect(result).toEqual({ ok: true, redirected: false });
+    expect(redirect).not.toHaveBeenCalled();
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toContain("pi_donor_b_secret");
   });
 });
