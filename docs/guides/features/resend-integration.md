@@ -335,6 +335,12 @@ error). Callers must not send when consent is unverifiable; a thrown error keeps
 the send retryable rather than permanently marking a recipient suppressed. An
 unrecognized message type is treated as marketing (stricter).
 
+### Corrections and receipts
+
+The correction and its receipt decision commit together. Retrying the same correction key uses that decision, even if the ordinary receipt has since gone out. For older corrections, an existing snapshot or dated delivery record may establish the outcome. An unresolved decision requires staff review before any new mail.
+
+A replacement by email or PDF withholds an unsubmitted original. Before submitting a corrected email, the gateway checks its version and refund eligibility under lock. A refund before the first receipt goes out ends a waiting replacement. A provider call already in flight may still arrive. Its answer stays with that attempt, and the gift keeps its newer delivery pointer.
+
 ### Audit trail
 
 When a send is skipped, a system-actor audit event is written via
