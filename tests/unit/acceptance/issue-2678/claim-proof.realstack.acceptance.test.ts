@@ -19,6 +19,7 @@ import {
   settledDonor,
   step,
   stepIn,
+  stepRequest,
   uniqueEmail,
   world,
   type Giver,
@@ -876,90 +877,93 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    it.each(["claim", "repeat decision"])(
-      "checks the %s deadline after an address writer releases its lock",
-      (kind) =>
-        committedRace(ready, async (s, writer, caller) => {
-          const tenant = s.w.A.tenant;
-          const key = randomUUID();
-          const writerPid = await pidOf(writer);
-          const callerPid = await pidOf(caller);
-          if (kind === "repeat decision") {
-            await db.query(
-              `insert into public.signed_in_repeat_checks
-               (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
-             values ($1,$2,$3,repeat('0',64),'check_unavailable',clock_timestamp(),clock_timestamp()+interval '5 minutes')`,
-              [
-                tenant,
-                digest(
-                  "login:" + s.g.user + ":" + digest(key).toString("hex"),
-                ).toString("hex"),
-                s.g.user,
-              ],
-            );
-          }
-          await writer.query("begin");
-          await writer.query(
-            "select pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext($1))",
-            [tenant + ":" + s.g.email],
+    it("checks the claim deadline after an address writer releases its lock", () =>
+      committedRace(ready, async (s, writer, caller) => {
+        const tenant = s.w.A.tenant;
+        const holder = await pidOf(writer);
+        const waiter = await pidOf(caller);
+        await writer.query("begin");
+        await writer.query(
+          "select pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext($1))",
+          [tenant + ":" + s.g.email],
+        );
+        await caller.query("begin");
+        const result = redemption(caller, { ...s, claimant: s.g.user });
+        try {
+          await waitsOn(db, waiter, holder);
+          expect(
+            (
+              await writer.query(
+                "update public.account_claim_requests set token_expires_at=clock_timestamp() where tenant_id=$1 and requested_by=$2 and status='pending'",
+                [tenant, s.claimant],
+              )
+            ).rowCount,
+          ).toBe(1);
+          await writer.query("commit");
+          expect(await result).toEqual({ status: "refused" });
+          await caller.query("commit");
+          expect((await outcome({ ...s, claimant: s.g.user })).refused).toEqual(
+            ["expired"],
           );
-          if (kind === "claim") await caller.query("begin");
-          // Neither fixture can grant access: the login differs or the terms differ.
-          const result =
-            kind === "claim"
-              ? redemption(caller, { ...s, claimant: s.g.user })
-              : stepIn(caller, { fund: s.w.A.fund }, "checked_begin", {
-                  giver: s.g,
-                  key,
-                  lines: lines(s.w),
-                  repeatCheck: "confirmed_unchecked",
-                });
-          try {
-            const state = await waitsOrSettles(
-              db,
-              result,
-              callerPid,
-              writerPid,
-            );
-            if (kind === "claim") {
-              expect(
-                (
-                  await writer.query(
-                    "update public.account_claim_requests set token_expires_at=clock_timestamp() where tenant_id=$1 and requested_by=$2 and status='pending'",
-                    [tenant, s.claimant],
-                  )
-                ).rowCount,
-              ).toBe(1);
-            } else if (state === "waiting") {
-              expect(
-                (
-                  await writer.query(
-                    "update public.signed_in_repeat_checks set expires_at=clock_timestamp() where tenant_id=$1 and actor_user_id=$2",
-                    [tenant, s.g.user],
-                  )
-                ).rowCount,
-              ).toBe(1);
-            }
-            await writer.query("commit");
-            expect(state).toBe("waiting");
-            if (kind === "claim") {
-              expect(await result).toEqual({ status: "refused" });
-              await caller.query("commit");
-              expect(
-                (await outcome({ ...s, claimant: s.g.user })).refused,
-              ).toEqual(["expired"]);
-            } else {
-              expect(await result).toMatchObject({
-                ok: false,
-                message: "repeat_check_expired",
-              });
-            }
-          } finally {
-            await writer.query("rollback");
-            await result.catch(() => undefined);
-          }
-        }),
-    );
+        } finally {
+          await writer.query("rollback");
+          await result.catch(() => undefined);
+        }
+      }));
+
+    it("checks the repeat decision deadline after an address writer releases its lock", () =>
+      committedRace(ready, async (s, writer, caller) => {
+        const tenant = s.w.A.tenant;
+        const anchor = { fund: s.w.A.fund };
+        const request = { giver: s.g, key: randomUUID(), lines: lines(s.w) };
+        const scopedKey =
+          "login:" + s.g.user + ":" + digest(request.key).toString("hex");
+        const holder = await pidOf(writer);
+        const waiter = await pidOf(caller);
+        await writer.query("begin");
+        expect(await redemption(writer, s)).toEqual({ status: "linked" });
+        const decision = await db.query(
+          `insert into public.signed_in_repeat_checks
+             (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
+           values ($1,$2,$3,encode(sha256(convert_to(jsonb_build_object('entry_surface','donor_account','lines',$4::jsonb,'fee_cover',0)::text,'UTF8')),'hex'),
+             'check_unavailable',clock_timestamp(),clock_timestamp()+interval '2 seconds')
+          `,
+          [
+            tenant,
+            digest(scopedKey).toString("hex"),
+            s.g.user,
+            JSON.stringify(stepRequest(request).lines),
+          ],
+        );
+        const result = stepIn(caller, anchor, "checked_begin", {
+          ...request,
+          repeatCheck: "confirmed_unchecked",
+        });
+        try {
+          await waitsOn(db, waiter, holder);
+          expect(decision.rowCount).toBe(1);
+          await writer.query(
+            "select pg_sleep(greatest(0,extract(epoch from (expires_at-clock_timestamp())))) from public.signed_in_repeat_checks where tenant_id=$1 and actor_user_id=$2",
+            [tenant, s.g.user],
+          );
+          await writer.query("commit");
+          expect(await result).toMatchObject({
+            ok: false,
+            message: "repeat_check_expired",
+          });
+          expect(
+            (
+              await db.query(
+                "select count(*)::int n from public.donation_intake_requests where tenant_id=$1",
+                [tenant],
+              )
+            ).rows,
+          ).toEqual([{ n: 0 }]);
+        } finally {
+          await writer.query("rollback");
+          await result.catch(() => undefined);
+        }
+      }));
 
     it("the claim first: it holds the address while it refuses, the gift's settlement waits for it, and the gift lands on the address's record, which no login holds", () =>
       committedRace(scene, async (s, s1, s2) => {
@@ -1035,11 +1039,24 @@ describe.skipIf(!ADMIN_URL)(
         const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
         await s2.query("begin");
         expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        const key = randomUUID();
         const beginning = stepIn(s1, { fund: s.w.A.fund }, "begin", {
+          key,
           giver: s.g,
           lines: lines(s.w),
         });
         expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        const probe = await db.query(
+          "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
+          [
+            "begin_line_gift:" +
+              s.w.A.tenant +
+              ":" +
+              digest(
+                "login:" + s.g.user + ":" + digest(key).toString("hex"),
+              ).toString("hex"),
+          ],
+        );
         await s2.query("commit");
         expect(await beginning).toMatchObject({
           ok: false,
@@ -1055,6 +1072,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 0 }]);
         expect((await outcome(s)).links).toBe(1);
+        expect(probe.rows).toEqual([{ available: false }]);
       }));
 
     it("(B3) the claim first, a repeat-checked begin: the giver's check ran before the claim; the checked begin takes the address after its check's own locks, waits for the claim, then is refused (42501 donor_assignment_required) and opens no gift (at the base it was admitted at once)", () =>
@@ -1071,6 +1089,17 @@ describe.skipIf(!ADMIN_URL)(
           repeatCheck: "clear",
         });
         expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        const probe = await db.query(
+          "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
+          [
+            "begin_line_gift:" +
+              s.w.A.tenant +
+              ":" +
+              digest(
+                "login:" + s.g.user + ":" + digest(request.key).toString("hex"),
+              ).toString("hex"),
+          ],
+        );
         await s2.query("commit");
         expect(await beginning).toMatchObject({
           ok: false,
@@ -1086,6 +1115,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 0 }]);
         expect((await outcome(s)).links).toBe(1);
+        expect(probe.rows).toEqual([{ available: false }]);
       }));
 
     it("(B3) settlement does not attach a signed-in gift to the address's record once another login holds it, by an account link, a worker row or the record's own login: it refuses (21000 giver_record_taken) and the gift keeps no donor (at the base it landed on that record)", () =>
