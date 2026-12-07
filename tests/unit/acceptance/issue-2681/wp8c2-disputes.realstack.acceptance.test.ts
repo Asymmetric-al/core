@@ -849,14 +849,31 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows,
       ).toEqual([]);
       const full = await db.query(
-        "select * from public.posted_gift_effective_lines_for_tenant($1,$2,true)",
+        "select *, 'fixture'::text as provider_case_id from public.posted_gift_effective_lines_for_tenant($1,$2,true)",
         [f.A.tenant, f.donor],
       );
       expect(full.rowCount).toBe(2);
       expect(JSON.stringify(full.rows)).not.toContain(id);
-      expect(
-        Object.keys(full.rows[0]).some((key) => key.includes("dispute")),
-      ).toBe(false);
+      const donorColumns = [
+        "currency",
+        "donation_id",
+        "donor_id",
+        "effective_amount_cents",
+        "fee_cover_amount_cents",
+        "fund_id",
+        "gift_date",
+        "is_anonymous",
+        "legal_entity_id",
+        "missionary_id",
+        "posted_at",
+        "posted_gift_id",
+        "recorded_outside_asym",
+        "reversed_amount_cents",
+        "tenant_id",
+      ];
+      for (const row of full.rows) {
+        expect(Object.keys(row).sort()).toEqual(donorColumns);
+      }
     }));
   it("does not post on an inquiry close or release a chargeback on an older closure", () =>
     inTx(db, async () => {
