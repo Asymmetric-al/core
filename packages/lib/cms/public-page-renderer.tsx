@@ -1,4 +1,5 @@
 import { custodyImagePath } from "@asym/database/media-address";
+import Image from "next/image";
 import { Fragment } from "react";
 
 import {
@@ -36,7 +37,8 @@ export function renderReleaseImage(
   const src = custodyImagePath(`/api/media/${image.assetId}?variant=w${width}`);
   if (!src) return null;
   return (
-    <img
+    <Image
+      unoptimized
       src={src}
       alt={image.alt}
       width={width}
