@@ -58,6 +58,23 @@ describe("AL-2681 WP8b P4a: the receipt file store", () => {
     });
   });
 
+  it("attaches a publication digest only to the upload that supplied it", async () => {
+    const old = client({});
+    await storeReceiptFileIfAbsent(old.client, KEY, BYTES);
+    const current = client({});
+    const projection = createHash("sha256").update("[]").digest("hex");
+    await storeReceiptFileIfAbsent(current.client, KEY, BYTES, projection);
+    expect(old.upload).toHaveBeenCalledWith(KEY, BYTES, {
+      contentType: "application/pdf",
+      upsert: false,
+    });
+    expect(current.upload).toHaveBeenCalledWith(KEY, BYTES, {
+      contentType: "application/pdf",
+      upsert: false,
+      metadata: { receiptProjection: projection },
+    });
+  });
+
   it("treats an object already at the key as stored, and any other refusal as an error", async () => {
     for (const error of [
       { statusCode: "409", message: "Duplicate" },

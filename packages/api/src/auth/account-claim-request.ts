@@ -128,6 +128,7 @@ async function openAndSend(
         recipient: { kind: "login", id: asked.userId, email: issued.email },
       },
       accountClaimMail(sender.fromName, url),
+      { selector },
     );
     if (mailed.status === "sent") return "sent";
     if (mailNotSent(mailed)) await endUnsentLink(issuedLink, KIND);

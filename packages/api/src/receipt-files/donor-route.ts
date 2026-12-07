@@ -7,6 +7,7 @@ import {
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
 
+import { receiptFileMayBeReleased } from "./publication";
 import { resolveDonorPortalContext } from "../donor-portal/service";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
@@ -84,7 +85,7 @@ async function downloadOwnReceiptFile(
 
   const facts = await supabaseAdmin
     .from("gift_receipt_facts")
-    .select("id, facts_version, receipt_number, donor_id")
+    .select("id, facts_version, receipt_number, donor_id, lines_snapshot")
     .eq("tenant_id", tenantId)
     .eq("posted_gift_id", postedGiftId)
     .order("facts_version", { ascending: false })
@@ -117,6 +118,21 @@ async function downloadOwnReceiptFile(
     throw new ApiHttpError(409, NOT_READY, undefined, NOT_READY_CODE);
   }
 
+  if (
+    !(await receiptFileMayBeReleased(
+      supabaseAdmin,
+      tenantId,
+      storageKey,
+      current?.lines_snapshot,
+    ))
+  ) {
+    throw new ApiHttpError(
+      409,
+      "The receipt is waiting for a safe replacement PDF.",
+      undefined,
+      "receipt_awaiting_safe_reissue",
+    );
+  }
   const stream = await openReceiptFileStream(supabaseAdmin, storageKey);
   if (!stream) {
     throw new Error("The stored receipt file is missing.");

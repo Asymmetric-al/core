@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const RECEIPT_FILE_PENDING_REASONS = [
   "awaiting_render",
+  "awaiting_safe_reissue",
   "renderer_not_configured",
   "render_failed",
   "template_unknown",

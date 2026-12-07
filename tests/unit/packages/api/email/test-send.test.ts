@@ -228,6 +228,32 @@ describe("api/email/test-send", () => {
     ]);
   });
 
+  it.each([null, "saved-settings"])(
+    "prepares the administrator's request with settings %s before sending",
+    async (settingsId) => {
+      readTenantEmailSettingsMock.mockResolvedValueOnce(
+        settingsId ? { id: settingsId } : null,
+      );
+      sendEmailMock.mockResolvedValueOnce(accepted);
+      const response = await POST(
+        createPostRequest({
+          apiKey: "fixture",
+          fromEmail: "from@example.test",
+          fromName: "Sender",
+          toEmail: "recipient@example.test",
+        }),
+      );
+      expect(rpc).toHaveBeenCalledWith("mail_prepare_test_request", {
+        p_expected_tenant_id: "tenant_1",
+        p_membership_id: "admin-membership",
+        p_settings_id: settingsId,
+        p_request_id: "00000000-0000-4000-8000-000000001234",
+      });
+      expect(response.status).toBe(200);
+      expect((await response.json()).messageId).toBe(accepted.messageId);
+    },
+  );
+
   it("keeps the typed address out of the delivery record", async () => {
     readTenantEmailSettingsMock.mockRejectedValueOnce(
       tenantEmailSettingsStorageUnavailableError,
@@ -249,7 +275,9 @@ describe("api/email/test-send", () => {
         from: { email: "session-from@example.com", name: "Session Sender" },
       }),
     );
-    const open = rpc.mock.calls.find(([name]) => name === "mail_delivery_open");
+    const open = rpc.mock.calls.find(
+      ([name]) => name === "mail_delivery_open_anchored",
+    );
     const request = open?.[1]?.p_request as Record<string, unknown>;
     expect(JSON.stringify(request.metadata)).not.toContain("@");
     expect(JSON.stringify(request.consent)).not.toContain("@");
@@ -327,7 +355,7 @@ describe("api/email/test-send", () => {
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
       async (name: string, args: Record<string, unknown>) =>
-        name === "mail_delivery_open"
+        name === "mail_delivery_open_anchored"
           ? {
               data: null,
               error: { code: "57014", message: "statement timeout" },
@@ -386,7 +414,7 @@ describe("api/email/test-send", () => {
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(
       async (name: string, args: Record<string, unknown>) =>
-        name === "mail_delivery_settle"
+        name === "mail_delivery_settle_anchored"
           ? { data: null, error: { code: "08006", message: "connection lost" } }
           : await mailRpc(world, name, args),
     );
