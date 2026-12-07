@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement, ReactNode } from "react";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
+const S1 = "00000000-0000-4000-8000-0000000000b1";
+const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
 const state = vi.hoisted(() => ({
@@ -16,7 +18,9 @@ const state = vi.hoisted(() => ({
 }));
 
 const readPublicRelease = vi.hoisted(() =>
-  vi.fn(async (..._args: [string, string, string]) => state.page),
+  vi.fn(
+    async (..._args: [string, string, string, string, number]) => state.page,
+  ),
 );
 
 const readPublicSite = vi.hoisted(() =>
@@ -184,6 +188,8 @@ async function liveHeaders(extra: Record<string, string> = {}) {
   return new Headers({
     host,
     "x-asym-release-id": R1,
+    "x-asym-site-id": S1,
+    "x-asym-name-generation": String(GEN),
     "x-asym-pathname": pathname,
     "x-asym-site-chrome": stamp,
     ...extra,
@@ -242,10 +248,74 @@ describe("the public page refuses before any read", () => {
   );
 
   it.each<[string, Record<string, string>]>([
-    ["no host", { "x-asym-release-id": R1 }],
-    ["a blank host", { host: "  ", "x-asym-release-id": R1 }],
-    ["no release ID", { host: HOST }],
-    ["a release ID that is not one", { host: HOST, "x-asym-release-id": "1" }],
+    [
+      "no host",
+      {
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "a blank host",
+      {
+        host: "  ",
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "no release ID",
+      {
+        host: HOST,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "a release ID that is not one",
+      {
+        host: HOST,
+        "x-asym-release-id": "1",
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "no site ID",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "a site ID that is not one",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-site-id": "not-a-uuid",
+        "x-asym-name-generation": String(GEN),
+      },
+    ],
+    [
+      "no generation",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+      },
+    ],
+    [
+      "a generation that is not a positive integer",
+      {
+        host: HOST,
+        "x-asym-release-id": R1,
+        "x-asym-site-id": S1,
+        "x-asym-name-generation": "0",
+      },
+    ],
   ])("%s: not found, with no read", async (_label, values) => {
     state.headers = new Headers(values);
     const page = await loadPage();
@@ -266,7 +336,7 @@ describe("the public page reads its release by host, path and release ID", () =>
   ])("%s", async (_label, cmsSlug, path) => {
     const page = await loadPage();
     await page.default(propsFor(cmsSlug));
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1);
+    expect(readPublicRelease).toHaveBeenCalledWith(HOST, path, R1, S1, GEN);
   });
 
   it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
@@ -276,7 +346,13 @@ describe("the public page reads its release by host, path and release ID", () =>
     });
     const page = await loadPage();
     await page.default(propsFor(["about-us"]));
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(readPublicRelease).toHaveBeenCalledWith(
+      HOST,
+      "/about-us",
+      R1,
+      S1,
+      GEN,
+    );
   });
 
   it("is not found when admission no longer answers that release", async () => {
@@ -306,7 +382,13 @@ describe("the public page reads its release by host, path and release ID", () =>
       },
       twitter: { card: "summary", title, description: ABOUT.description },
     });
-    expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(readPublicRelease).toHaveBeenCalledWith(
+      HOST,
+      "/about-us",
+      R1,
+      S1,
+      GEN,
+    );
     expect(readPublicSite).toHaveBeenCalledWith(HOST);
   });
 
