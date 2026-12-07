@@ -4,10 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  GUARD_TEST_GRANTS,
   attempt,
   enterAs,
-  grant,
   paymentIntent,
   role,
   type Attempt,
@@ -123,13 +121,12 @@ export async function lineIntake(
   const lines = options.lines ?? [{ amount: 10300 }];
   const amount = lines.reduce((sum, l) => sum + l.amount, 0);
   const donationId = randomUUID();
-  await grant(db, GUARD_TEST_GRANTS);
   await enterAs(db, "tenant_guard", side.tenant);
   await db.query(
     `INSERT INTO public.donations
        (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode,
-        amount, currency, payment_method, status)
-     VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', $7, $8)`,
+        amount, currency, payment_method)
+     VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', $7)`,
     [
       donationId,
       side.tenant,
@@ -138,7 +135,6 @@ export async function lineIntake(
       side.account,
       amount,
       options.method ?? null,
-      options.status ?? "pending",
     ],
   );
   await insertLines(db, side, donationId, lines);
@@ -149,6 +145,11 @@ export async function lineIntake(
     [side.tenant, donationId, side.entity, `r2a-${donationId}@example.test`],
   );
   await role(db, null);
+  if (options.status && options.status !== "pending")
+    await db.query(
+      "UPDATE public.donations SET status = $3 WHERE tenant_id = $1 AND id = $2",
+      [side.tenant, donationId, options.status],
+    );
   return { side, donationId, amount, lines };
 }
 

@@ -1,11 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import {
-  GUARD_TEST_GRANTS,
   attempt,
   claimEvent,
   enterAs,
-  grant,
   insertLines,
   paymentIntent,
   recordReference,
@@ -51,13 +49,12 @@ export async function giftIntake(
   const lines = options.lines ?? [{ amount: 10300 }];
   const amount = lines.reduce((sum, l) => sum + l.amount, 0);
   const donationId = randomUUID();
-  await grant(db, GUARD_TEST_GRANTS);
   await enterAs(db, "tenant_guard", side.tenant);
   await db.query(
     `INSERT INTO public.donations
        (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode,
-        amount, currency, status, is_anonymous)
-     VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', $7, $8)`,
+        amount, currency, is_anonymous)
+     VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', $7)`,
     [
       donationId,
       side.tenant,
@@ -65,7 +62,6 @@ export async function giftIntake(
       side.binding,
       side.account,
       amount,
-      options.status ?? "pending",
       options.anonymous ?? false,
     ],
   );
@@ -108,6 +104,11 @@ export async function giftIntake(
     );
   }
   await role(db, null);
+  if (options.status && options.status !== "pending")
+    await db.query(
+      "UPDATE public.donations SET status = $3 WHERE tenant_id = $1 AND id = $2",
+      [side.tenant, donationId, options.status],
+    );
   return { side, donationId, amount, lines, contact };
 }
 
