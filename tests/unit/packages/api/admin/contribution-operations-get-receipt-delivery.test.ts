@@ -451,6 +451,19 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     }).contribution.receiptAttempt;
     expect(held?.postedFileUnlinked).toBe(true);
     expect(held?.reconciliation).toBeUndefined();
+    const previous = { ...recordedDelivery };
+    Object.assign(recordedDelivery, {
+      purpose: "receipt",
+      source_id: "staged-1",
+    });
+    const superseded = await contributionOf(input);
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: superseded,
+        requestId: "read",
+      }).contribution.receiptAttempt?.reconciliation,
+    ).toBeUndefined();
+    Object.assign(recordedDelivery, previous);
     recordedDelivery.source_id = "other-snapshot";
     const moved = await contributionOf(input);
     expect(
