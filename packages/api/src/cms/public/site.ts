@@ -8,6 +8,7 @@ import { createAnonymousClient } from "@asym/database/supabase/server";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
 
+import { NAME_MAX_CODE_POINTS } from "../../admin/sites/contract";
 import { givableOrganizationFunds } from "../../donate/guest/giving-accepted";
 import { type PublicOrganizationFund } from "../../donate/public-organization-funds";
 import {
@@ -28,7 +29,6 @@ export interface PublicSite {
   generation: number;
 }
 
-const MAX_NAME = 120;
 const MAX_LABEL = 60;
 const MAX_MENU_ITEMS = 12;
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
@@ -86,7 +86,7 @@ export async function readPublicSite(host: string): Promise<PublicSite | null> {
     const row = siteRow.safeParse(data[0]);
     if (!row.success) return null;
     return {
-      name: shownText(row.data.name, MAX_NAME),
+      name: shownText(row.data.name, NAME_MAX_CODE_POINTS),
       menu: menuOf(row.data.navigation),
       footerCredit: row.data.footer_credit,
       siteId: row.data.site_id,
