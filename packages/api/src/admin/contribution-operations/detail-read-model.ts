@@ -26,7 +26,10 @@ import {
 
 import type { CorrectionChangeLine } from "./correction-request-change";
 import type { ResolvedReceiptDeliverySelection } from "./receipt-delivery";
-import type { GiftHold } from "../../shared/line-based-gifts";
+import type {
+  GiftHold,
+  LineBasedGiftLine,
+} from "../../shared/line-based-gifts";
 import type { ContributionDesignationSet } from "@asym/database/types";
 
 export type ContributionDetailDonationInput = {
@@ -136,6 +139,7 @@ export interface ContributionDetailInput {
   adjustments?: ContributionAdjustmentRecord[];
   /** Allocation rows backing the designation set (staged_gift_allocations). */
   allocations?: DesignationAllocationInput[];
+  postedLines?: LineBasedGiftLine[];
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -564,6 +568,7 @@ export function buildContributionDetail(
   const effectiveResult = deriveEffectiveContribution({
     original,
     adjustments,
+    postedLines: input.postedLines,
   });
   const effective = effectiveResult.effective;
 

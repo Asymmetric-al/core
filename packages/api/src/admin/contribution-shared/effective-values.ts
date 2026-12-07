@@ -7,6 +7,8 @@
  * every applied adjustment in chronological order.
  */
 
+import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
+
 export interface ContributionAdjustmentEffectiveValues {
   amountCents?: number;
   fundId?: string | null;
@@ -84,6 +86,7 @@ export function mapContributionAdjustmentRow(
 export function deriveEffectiveContribution(input: {
   original: OriginalContributionValues;
   adjustments: ContributionAdjustmentRecord[];
+  postedLines?: LineBasedGiftLine[];
 }): EffectiveContributionResult {
   const applied = input.adjustments
     .filter((adjustment) => adjustment.status === "applied")
@@ -114,6 +117,27 @@ export function deriveEffectiveContribution(input: {
     if (values.designationLines !== undefined) {
       effectiveDesignationLines = values.designationLines;
     }
+  }
+
+  if (input.postedLines) {
+    const lines = input.postedLines;
+    if (!lines.length)
+      throw new Error("The posted gift has no projection lines.");
+    effective.amountCents = lines.reduce(
+      (total, line) => total + line.amount,
+      0,
+    );
+    const designated = lines.filter((line) => !line.is_fee_cover);
+    const single = designated.length === 1 ? designated[0] : undefined;
+    effective.fundId = single?.fund_id ?? null;
+    effective.missionaryId = single?.missionary_id ?? null;
+    effectiveDesignationLines = lines.map((line) => ({
+      id: line.donation_id + ":" + line.line_number,
+      amountCents: line.amount,
+      fundId: line.fund_id,
+      missionaryId: line.missionary_id,
+      memo: null,
+    }));
   }
 
   const changedFields: string[] = (

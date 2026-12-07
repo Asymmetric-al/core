@@ -39,7 +39,11 @@ import {
 } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
-import { isCountedIntake, loadGiftHolds } from "../../shared/line-based-gifts";
+import {
+  isCountedIntake,
+  loadGiftHolds,
+  loadLineBasedGiftLines,
+} from "../../shared/line-based-gifts";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
 import {
   deriveEffectiveContribution,
@@ -455,20 +459,6 @@ async function loadContributionOperationDetail(input: {
 
   const donation = normalizeDonation(donationResult.data);
   const adjustments = await loadContributionAdjustments(input);
-  const effectivePreview = deriveEffectiveContribution({
-    original: {
-      amountCents: donation.amount,
-      fundId: donation.fundId,
-      missionaryId: donation.missionaryId,
-      paymentStatus: donation.status ?? "pending",
-    },
-    adjustments,
-  });
-  const effectiveReferences = collectEffectiveReferenceIds({
-    effective: effectivePreview.effective,
-    effectiveDesignationLines: effectivePreview.effectiveDesignationLines,
-  });
-
   const [
     donorRow,
     stagedGiftResult,
@@ -655,6 +645,28 @@ async function loadContributionOperationDetail(input: {
   const isPostedLineBasedGift =
     isLineBasedGift &&
     (stagedGift?.status === "posted" || Boolean(await findPostedGiftId(input)));
+  const postedLines = isPostedLineBasedGift
+    ? ((
+        await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
+          input.contributionId,
+        ])
+      ).get(input.contributionId) ?? [])
+    : undefined;
+  const effectivePreview = deriveEffectiveContribution({
+    original: {
+      amountCents: donation.amount,
+      fundId: donation.fundId,
+      missionaryId: donation.missionaryId,
+      paymentStatus: donation.status ?? "pending",
+    },
+    adjustments,
+    postedLines,
+  });
+  const effectiveReferences = collectEffectiveReferenceIds({
+    effective: effectivePreview.effective,
+    effectiveDesignationLines: effectivePreview.effectiveDesignationLines,
+  });
+
   const lineBasedRefundApprovalBlock =
     isLineBasedGift && !isPostedLineBasedGift
       ? await loadLineBasedRefundApprovalBlock({
@@ -673,7 +685,7 @@ async function loadContributionOperationDetail(input: {
     loadDesignationSetData({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
-      stagedGiftId: stagedGift?.id ?? null,
+      stagedGiftId: isPostedLineBasedGift ? null : (stagedGift?.id ?? null),
       donationFundId: donation.fundId,
       extraFundIds: [
         ...effectiveReferences.fundIds,
@@ -799,6 +811,7 @@ async function loadContributionOperationDetail(input: {
   };
 
   return buildContributionDetail({
+    postedLines,
     donation,
     donor: donorRow
       ? {
