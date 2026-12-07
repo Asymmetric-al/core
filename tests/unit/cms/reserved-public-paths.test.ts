@@ -36,18 +36,17 @@ function firstSegments(dir: string): string[] {
   });
 }
 
-it("reserves every donor route and redirect while it owns that address", () => {
-  const config = readFileSync("apps/donor/next.config.ts", "utf8").split(
-    "async redirects()",
-  )[1]!;
-  const redirects = Array.from(
-    config.split("];")[0]!.matchAll(/source:\s*"\/([^/"]+)/g),
-    (match) => match[1],
+it("reserves every donor route, and /home, which the proxy answers now that next.config.ts redirects nothing (AL-2680 4e part 2b), while it owns that address", async () => {
+  expect(readFileSync("apps/donor/next.config.ts", "utf8")).not.toMatch(
+    /redirects\s*\(/,
   );
-  expect(redirects).toEqual(["home"]);
-  const owned = new Set([...firstSegments(app), ...redirects]);
+  const { HOME_ALIAS_PATH } =
+    await import("../../../apps/donor/lib/route-policy");
+  const aliases = [HOME_ALIAS_PATH.slice(1)];
+  expect(aliases).toEqual(["home"]);
+  const owned = new Set([...firstSegments(app), ...aliases]);
   for (const name of owned)
-    expect(publicPage.isReservedPublicPageSlug(name!), name).toBe(true);
+    expect(publicPage.isReservedPublicPageSlug(name), name).toBe(true);
 });
 
 it("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {

@@ -19,13 +19,13 @@ it.each(["admin", "reviewer"] as const)(
   },
 );
 
-it("uses the configured password for both accounts and keeps the reviewer independent", () => {
+it("gives the administrator the configured password and the seeded reviewer the password supabase/seed.sql sets, whatever the administrator's is", () => {
   vi.stubEnv("DEMO_ADMIN_EMAIL", "staff@example.test");
   vi.stubEnv("DEMO_PASSWORD", "fixture-only");
   expect(localLogin().email).toBe("staff@example.test");
-  expect(localLogin("reviewer").email).toBe("member-care@givehope.test");
   expect(localLogin().password === process.env.DEMO_PASSWORD).toBe(true);
-  expect(localLogin("reviewer").password === process.env.DEMO_PASSWORD).toBe(
-    true,
-  );
+  expect(localLogin("reviewer")).toEqual({
+    email: "member-care@givehope.test",
+    password: "demo-password",
+  });
 });

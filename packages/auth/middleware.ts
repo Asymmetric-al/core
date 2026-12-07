@@ -51,6 +51,7 @@ import {
   API_SCOPE_CLAIM_HEADERS,
   ASSIGNMENT_HEADER,
   PAGE_SCOPE_HEADERS,
+  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   setCoreNameHeader,
   setVerifiedNameHeaders,
@@ -157,13 +158,13 @@ function forwardedRequestHeaders(
   name: VerifiedNameFacts,
 ) {
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-asym-pathname", pathname);
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
   for (const header of PAGE_SCOPE_HEADERS) {
     if (isApiRequest && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
     requestHeaders.delete(header);
   }
+  requestHeaders.set(PATHNAME_HEADER, pathname);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
   if (!name.nameTenantId && !isOrganizationNameRequest(request))
@@ -204,7 +205,7 @@ export async function anonymousPassThrough(
     request: {
       headers: forwardedRequestHeaders(
         anonymousRequest(request),
-        request.nextUrl.pathname,
+        pathname,
         roleClass,
         pathname.startsWith("/api/"),
         name,

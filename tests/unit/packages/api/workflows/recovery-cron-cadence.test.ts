@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 import { mailSchedule } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import { moneySchedule } from "../../../../../packages/api/src/workflows/functions/money-schedule";
+import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
 
 const INNGEST_FREE_MONTHLY_EXECUTIONS = 50_000;
 const MINUTES_IN_31_DAYS = 31 * 24 * 60;
@@ -56,22 +57,27 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       fn: mailSchedule,
       stepsPerRun: 0,
     },
+    {
+      name: "receipt-file-schedule",
+      fn: receiptFileSchedule,
+      stepsPerRun: 0,
+    },
   ] as const;
 
-  it("uses the pre-launch 30-minute cadence on every scheduled function (D-18, AL-2681 PR 2a: the money schedule joins the recovery scans, one execution a run; part C-2b retires the Stripe event recovery scan; AL-2681 P3: the mail schedule joins them, one execution a run)", () => {
+  it("uses the pre-launch 30-minute cadence on every scheduled function (D-18, AL-2681 PR 2a: the money schedule joins the recovery scans, one execution a run; part C-2b retires the Stripe event recovery scan; AL-2681 P3: the mail schedule joins them, one execution a run; AL-2681 P4a: the receipt-file schedule joins them, one execution a run)", () => {
     for (const scan of scans) {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
       expect(cron, scan.name).toBe("*/30 * * * *");
     }
   });
 
-  it("keeps the combined 31-day scheduled baseline well below Inngest's 50,000 free-plan cap (D-18, AL-2681 PR 2a: 1,488 more executions; part C-2b: 4,464 fewer, 4,464 in all; AL-2681 P3: 1,488 more, 5,952 in all)", () => {
+  it("keeps the combined 31-day scheduled baseline well below Inngest's 50,000 free-plan cap (D-18, AL-2681 PR 2a: 1,488 more executions; part C-2b: 4,464 fewer, 4,464 in all; AL-2681 P3: 1,488 more, 5,952 in all; AL-2681 P4a: 1,488 more, 7,440 in all)", () => {
     const totalExecutions = scans.reduce((sum, scan) => {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
       return sum + runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }, 0);
 
-    expect(totalExecutions).toBe(5_952);
+    expect(totalExecutions).toBe(7_440);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);
     expect(totalExecutions).toBeLessThan(INNGEST_FREE_MONTHLY_EXECUTIONS);
   });
