@@ -335,6 +335,44 @@ describe.skipIf(!ADMIN_URL)(
     const worker = (sql: string, params: unknown[]) =>
       runAs(db, "service_role", null, sql, { params });
 
+    it("rechecks the entered tenant before reading sender readiness or handoff consent", () =>
+      tx(async (i) => {
+        await sender(i);
+        await db.query("set local role tenant_guard");
+        await db.query("select tenant_guard.enter($1)", [i.tenantB]);
+        const decisions = () =>
+          db.query(
+            "select private.member_invitation_sender_ready($1) as ready, private.member_invitation_handoff_allowed($1,$2) as allowed",
+            [i.tenantA, address(i)],
+          );
+        expect((await decisions()).rows).toEqual([
+          { ready: false, allowed: false },
+        ]);
+        await db.query("select tenant_guard.enter($1)", [i.tenantA]);
+        expect((await decisions()).rows).toEqual([
+          { ready: true, allowed: true },
+        ]);
+      }));
+
+    it("refuses a handoff when the invitee's linked party names multiple donors", () =>
+      tx(async (i) => {
+        const party = randomUUID();
+        await db.query(
+          "insert into public.parties(id,tenant_id,display_name) values($1,$2,'Invited person')",
+          [party, i.tenantA],
+        );
+        await db.query(
+          "insert into public.account_links(tenant_id,user_id,party_id,linked_via) values($1,$2,$3,'account_claim')",
+          [i.tenantA, i.inviteeStaff, party],
+        );
+        await db.query(
+          "insert into public.donors(tenant_id,party_id,name) values($1,$2,'First'),($1,$2,'Second')",
+          [i.tenantA, party],
+        );
+        const refused = await prepare(i, randomUUID(), "member_handoff");
+        expect(refused.code).toBe("42501");
+      }));
+
     it("activates only the caller lane, selects delivery from stored readiness and gives the issuer one private handoff", () =>
       tx(async (i) => {
         const call = (
@@ -692,7 +730,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        expect((await accept(i.inviteeStaff)).code).toBe("42501");
+        expect(await accept(i.inviteeStaff)).toMatchObject({
+          code: "42501",
+          message: "Invitation is invalid or no longer available",
+        });
         await db.query("rollback to savepoint original_host");
         expect((await accept(i.inviteeStaff)).rows[0]?.r).toMatchObject({
           tenant_id: i.tenantA,
