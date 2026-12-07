@@ -33,11 +33,15 @@ export function fakeAdmin(input: {
       const filters: Record<string, unknown> = {};
       const lists: Record<string, unknown[]> = {};
       reads.push({ table, filters, lists });
+      let exactHeadCount = false;
       let span: [number, number] | null = null;
       let rows: Row[] | null = input.tables[table]
         ? [...input.tables[table]!]
         : null;
       const answer = () => {
+        if (exactHeadCount) {
+          return { data: null, count: rows?.length ?? null, error: null };
+        }
         if (table === "profiles") {
           return {
             data: { id: "p-1", display_name: "Dana", user_id: "u-1" },
@@ -59,7 +63,13 @@ export function fakeAdmin(input: {
         };
       };
       const query: Row = {
-        select: () => query,
+        select: (
+          _columns: string,
+          options?: { count?: string; head?: boolean },
+        ) => {
+          exactHeadCount = options?.head === true && options.count === "exact";
+          return query;
+        },
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           rows = rows?.filter((entry) => entry[column] === value) ?? null;
