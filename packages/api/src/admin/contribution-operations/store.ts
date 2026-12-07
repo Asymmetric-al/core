@@ -682,11 +682,39 @@ export async function adoptLegacyRefundForReview(input: {
     .in("provider_outcome->>status", LEGACY_REFUND_REVIEW_STATUSES)
     .eq("updated_at", attempt.updatedAt)
     .is("recovery_context->>needsPerson", null)
-    .select("id")
+    .select("id, updated_at")
     .maybeSingle();
   if (error)
     throw new Error("Could not preserve the legacy refund for review.");
-  return data !== null;
+  if (data === null) return false;
+  try {
+    await appendContributionOperationAuditEvent({
+      supabaseAdmin,
+      event: {
+        tenantId: attempt.tenantId,
+        actorProfileId: null,
+        contributionId: attempt.donationId,
+        actionType: "refund",
+        sourceSurface: "automation",
+        reason,
+        downstreamEffects: { refundAttemptId: attempt.id, needsPerson: true },
+      },
+    });
+  } catch {
+    await supabaseAdmin
+      .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
+      .update({
+        recovery_context: attempt.recoveryContext ?? null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("tenant_id", attempt.tenantId)
+      .eq("id", attempt.id)
+      .eq("updated_at", String((data as { updated_at?: unknown }).updated_at))
+      .select("id")
+      .maybeSingle();
+    throw new Error("Could not record the legacy refund review.");
+  }
+  return true;
 }
 
 export async function convergePendingContributionRefundWorkflow(input: {

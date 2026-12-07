@@ -337,6 +337,82 @@ export function parseSettledLifetime(data: unknown): SettledLifetime {
 const RECENT_GIFT_LIMIT = 250;
 /** Newest recurring gifts the snapshot carries, read the same way. */
 const RECENT_PLEDGE_LIMIT = 100;
+const POSTED_SNAPSHOT_ATTEMPTS = 3;
+
+type PostedGiftSnapshot = {
+  lines: Awaited<ReturnType<typeof loadPostedEffectiveLinesForTenant>>;
+  refunds: Map<string, number>;
+  key: string;
+};
+
+async function readPostedGiftSnapshotOnce(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  donorId: string,
+): Promise<PostedGiftSnapshot> {
+  const lines = await loadPostedEffectiveLinesForTenant(supabaseAdmin, {
+    donorReversals: true,
+    tenantId,
+    donorId,
+  });
+  const intakeIds = [
+    ...new Set(
+      lines.flatMap((line) => (line.donation_id ? [line.donation_id] : [])),
+    ),
+  ].sort();
+  const refunds = new Map<string, number>();
+  for (let from = 0; from < intakeIds.length; from += 100) {
+    const balances = await supabaseAdmin
+      .from("donations")
+      .select("id,refund_amount")
+      .eq("tenant_id", tenantId)
+      .in("id", intakeIds.slice(from, from + 100));
+    for (const row of assertArrayResult(
+      balances,
+      "Unable to load returned gift amounts",
+    )) {
+      refunds.set(row.id, Math.max(0, Number(row.refund_amount ?? 0)));
+    }
+  }
+  const key = JSON.stringify([
+    lines.map((line) => [
+      line.posted_gift_id,
+      line.donation_id,
+      line.fund_id,
+      line.missionary_id,
+      line.effective_amount_cents,
+      line.fee_cover_amount_cents ?? 0,
+      line.reversed_amount_cents ?? 0,
+    ]),
+    intakeIds.map((id) => [id, refunds.get(id) ?? null]),
+  ]);
+  return { lines, refunds, key };
+}
+
+async function readPostedGiftSnapshot(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  donorId: string,
+): Promise<PostedGiftSnapshot> {
+  let previous = await readPostedGiftSnapshotOnce(
+    supabaseAdmin,
+    tenantId,
+    donorId,
+  );
+  for (let attempt = 1; attempt < POSTED_SNAPSHOT_ATTEMPTS; attempt += 1) {
+    const next = await readPostedGiftSnapshotOnce(
+      supabaseAdmin,
+      tenantId,
+      donorId,
+    );
+    if (next.key === previous.key) return next;
+    previous = next;
+  }
+  throw new ApiHttpError(
+    503,
+    "Giving history changed while it was read. Try again.",
+  );
+}
 
 export async function getDonorPortalSnapshot(input: {
   supabaseAdmin: AdminSupabaseClient;
@@ -364,7 +440,7 @@ export async function getDonorPortalSnapshot(input: {
       ? `donor_id.eq.${donor.id},and(donor_id.is.null,id.in.(${actorGifts.join(",")}))`
       : `donor_id.eq.${donor.id}`;
 
-  const [donationsResult, pledgesResult, preferencesResult, rawPostedLines] =
+  const [donationsResult, pledgesResult, preferencesResult, postedSnapshot] =
     await Promise.all([
       input.supabaseAdmin
         .from("donations")
@@ -393,12 +469,10 @@ export async function getDonorPortalSnapshot(input: {
         .maybeSingle() as unknown as Promise<
         SupabaseResult<DonorPortalFeedPreferencesRow>
       >,
-      loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
-        donorReversals: true,
-        tenantId: input.tenantId,
-        donorId: donor.id,
-      }),
+      readPostedGiftSnapshot(input.supabaseAdmin, input.tenantId, donor.id),
     ]);
+  const { lines: rawPostedLines, refunds: postedRefundsByIntake } =
+    postedSnapshot;
 
   const donationRows = assertArrayResult(
     donationsResult,
@@ -408,36 +482,17 @@ export async function getDonorPortalSnapshot(input: {
   const donations = await withGiftLines(
     input.supabaseAdmin,
     input.tenantId,
-    normalizeDonationRows(donationRows.slice(0, RECENT_GIFT_LIMIT)),
+    normalizeDonationRows(donationRows.slice(0, RECENT_GIFT_LIMIT)).map(
+      (row) =>
+        postedRefundsByIntake.has(row.id)
+          ? { ...row, refund_amount: postedRefundsByIntake.get(row.id) }
+          : row,
+    ),
   );
   const knownDonationIds = new Set(donations.map((row) => row.id));
   const extraPostedLines = rawPostedLines.filter(
     (line) => !line.donation_id || !knownDonationIds.has(line.donation_id),
   );
-  const extraIntakeIds = [
-    ...new Set(
-      extraPostedLines.flatMap((line) =>
-        line.donation_id ? [line.donation_id] : [],
-      ),
-    ),
-  ];
-  const postedRefundsByIntake = new Map<string, number>();
-  for (let from = 0; from < extraIntakeIds.length; from += 100) {
-    const balances = await input.supabaseAdmin
-      .from("donations")
-      .select("id,refund_amount")
-      .eq("tenant_id", input.tenantId)
-      .in("id", extraIntakeIds.slice(from, from + 100));
-    for (const row of assertArrayResult(
-      balances,
-      "Unable to load returned gift amounts",
-    )) {
-      postedRefundsByIntake.set(
-        row.id,
-        Math.max(0, Number(row.refund_amount ?? 0)),
-      );
-    }
-  }
   const postedGiftLines = rawPostedLines.map((line) => ({
     ...line,
     refundedAmountCents: line.donation_id
