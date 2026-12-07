@@ -1291,7 +1291,11 @@ BEGIN
       JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(q.tenant_id,q.successor_facts_id)
       WHERE q.mail_disposition IS NULL AND EXISTS(SELECT 1 FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(f.tenant_id,f.id) AND r.status='ready')
       ORDER BY q.requested_at,q.previous_facts_id LIMIT p_limit FOR UPDATE OF q SKIP LOCKED LOOP
-    decision:=private.reissue_delivery_disposition(task.tenant_id,task.staged_gift_id,task.donor_id);
+    IF private.receipt_version_obsolete(task.tenant_id,task.staged_gift_id,task.successor_facts_id::text) THEN
+      decision:='ineligible';
+    ELSE
+      decision:=private.reissue_delivery_disposition(task.tenant_id,task.staged_gift_id,task.donor_id);
+    END IF;
     IF decision='automatic' THEN
       due:=due||jsonb_build_object('tenant_id',task.tenant_id,'staged_gift_id',task.staged_gift_id,'facts_id',task.successor_facts_id);
       UPDATE private.receipt_reissues SET requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
@@ -1308,7 +1312,8 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_
     WHERE g.tenant_id=p_tenant AND g.staged_gift_id=p_staged
       AND NOT EXISTS(SELECT 1 FROM public.gift_receipt_facts n WHERE (n.tenant_id,n.posted_gift_id)=(f.tenant_id,f.posted_gift_id) AND n.facts_version>f.facts_version)
       AND (EXISTS(SELECT 1 FROM private.receipt_reissues q WHERE q.previous_facts_id=f.id)
-          OR (f.fact_reason='worker_restricted' AND p_facts IS DISTINCT FROM f.id::text)))
+          OR f.fact_reason='void'
+          OR ((p_facts IS NOT NULL OR f.fact_reason='worker_restricted') AND p_facts IS DISTINCT FROM f.id::text)))
 $$;
 REVOKE ALL ON FUNCTION private.reissue_delivery_disposition(uuid,uuid,uuid),private.due_receipt_reissues(integer),private.receipt_version_obsolete(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 GRANT EXECUTE ON FUNCTION private.receipt_version_obsolete(uuid,uuid,text) TO service_role,tenant_guard;
