@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import http from "node:http";
 
 import {
   describeViolation,
@@ -394,6 +395,120 @@ async function refusesServiceWorkerRequests(
   ).toBe("nosniff");
 }
 
+type RawHttpResult = {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  body: string;
+};
+
+function rawHttpGet(
+  baseURL: string,
+  rawPath: string,
+  headers: Record<string, string> = {},
+): Promise<RawHttpResult> {
+  const target = new URL(baseURL);
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: target.hostname,
+        port: Number(target.port || (target.protocol === "https:" ? 443 : 80)),
+        path: rawPath,
+        method: "GET",
+        headers,
+      },
+      (res) => {
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body,
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function verifyNextTraversalOverRawHttp(
+  baseURL: string,
+  options: {
+    entryPath: string;
+    protectedPath: string;
+    extraEncodedRefusals?: readonly string[];
+    extraProtectedEscapes?: readonly string[];
+  },
+) {
+  const entry = await rawHttpGet(baseURL, options.entryPath);
+  const chunkMatch = entry.body.match(/\/_next\/static\/chunks\/[^"'\s)]+\.js/);
+  expect(
+    chunkMatch,
+    `expected built chunk in ${options.entryPath}`,
+  ).not.toBeNull();
+  const canonicalChunk = chunkMatch![0];
+  const chunkTail = canonicalChunk.slice("/_next/static/".length);
+
+  const canonical = await rawHttpGet(baseURL, canonicalChunk);
+  expect(canonical.status, canonicalChunk).toBe(200);
+
+  for (const encodedPath of [
+    "/_next/static/%252e%252e/chunks/a.js",
+    "/_next/static/%2f/a.js",
+    ...(options.extraEncodedRefusals ?? []),
+  ]) {
+    const refused = await rawHttpGet(baseURL, encodedPath);
+    expect(refused.status, encodedPath).toBe(404);
+    expect(refused.body, encodedPath).toBe("");
+    expect(refused.headers["cache-control"], encodedPath).toBe("no-store");
+    expect(refused.headers["x-content-type-options"], encodedPath).toBe(
+      "nosniff",
+    );
+  }
+
+  for (const escapePath of [
+    `/_next/static/../..${options.protectedPath}`,
+    `/_next/static/%2e%2e/%2e%2e${options.protectedPath}`,
+    ...(options.extraProtectedEscapes ?? []),
+  ]) {
+    const escaped = await rawHttpGet(baseURL, escapePath);
+    expect([307, 308], escapePath).toContain(escaped.status);
+    expect(String(escaped.headers.location ?? ""), escapePath).toContain(
+      "/login",
+    );
+  }
+
+  for (const internalEscape of [
+    "/_next/static/../api/health",
+    "/_next/static/%2e%2e/api/health",
+  ]) {
+    const res = await rawHttpGet(baseURL, internalEscape);
+    expect(res.status, internalEscape).toBe(404);
+  }
+
+  const doubleSlash = await rawHttpGet(baseURL, `/_next/static//${chunkTail}`);
+  expect(doubleSlash.status, "repeated slashes").toBe(308);
+  expect(doubleSlash.headers.location).toBe(canonicalChunk);
+
+  for (const inPlaceDot of [
+    `/_next/static/./${chunkTail}`,
+    `/_next/static/%2e/${chunkTail}`,
+  ]) {
+    const sw = await rawHttpGet(baseURL, inPlaceDot, {
+      "Service-Worker": "script",
+    });
+    expect(sw.status, `Service-Worker ${inPlaceDot}`).toBe(403);
+    expect(sw.body, `Service-Worker ${inPlaceDot}`).toBe("");
+    expect(sw.headers["cache-control"], inPlaceDot).toBe("no-store");
+    expect(sw.headers["x-content-type-options"], inPlaceDot).toBe("nosniff");
+  }
+}
+
 test.describe("Mission Control on its production build", () => {
   onlyIn("admin-boneyard");
 
@@ -565,6 +680,15 @@ window.unlayer.createEditor = (options) => {
     );
   });
 
+  test("refuses encoded /_next/ traversals and keeps dot-segment escapes inside proxy over raw HTTP", async ({
+    baseURL,
+  }) => {
+    await verifyNextTraversalOverRawHttp(baseURL!, {
+      entryPath: "/login",
+      protectedPath: "/account",
+    });
+  });
+
   test("a captured error goes to the app's own address, which forwards it to the error address", async ({
     page,
     request,
@@ -678,6 +802,15 @@ test.describe("the missionary workspace on its production build", () => {
       "/ministry-updates",
     );
   });
+
+  test("refuses encoded /_next/ traversals and keeps dot-segment escapes inside proxy over raw HTTP", async ({
+    baseURL,
+  }) => {
+    await verifyNextTraversalOverRawHttp(baseURL!, {
+      entryPath: "/login",
+      protectedPath: "/feed",
+    });
+  });
 });
 
 test.describe("the donor app on its production build", () => {
@@ -761,5 +894,24 @@ test.describe("the donor app on its production build", () => {
       ["/maplibre/maplibre-gl-worker.mjs"],
       "/home",
     );
+  });
+
+  test("refuses encoded /_next/ traversals across root and dashboard prefixes over raw HTTP", async ({
+    baseURL,
+  }) => {
+    await verifyNextTraversalOverRawHttp(baseURL!, {
+      entryPath: "/login",
+      protectedPath: "/donor-dashboard",
+      extraEncodedRefusals: [
+        "/admin/_next/static/%252e/chunks/a.js",
+        "/missionary/_next/static/%252e/chunks/a.js",
+      ],
+      extraProtectedEscapes: [
+        "/admin/_next/../../donor-dashboard",
+        "/admin/_next/%2e%2e/%2e%2e/donor-dashboard",
+        "/missionary/_next/../../donor-dashboard",
+        "/missionary/_next/%2e%2e/%2e%2e/donor-dashboard",
+      ],
+    });
   });
 });

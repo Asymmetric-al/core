@@ -3,6 +3,7 @@ import {
   requireCapability,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import { visitorAddress } from "@asym/auth/visitor-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -96,7 +97,7 @@ export async function DELETE(
       p_comment_id: commentId,
       p_tenant_id: ctx.tenantId,
       p_actor_user_id: ctx.userId,
-      p_ip_address: request.headers.get("x-forwarded-for"),
+      p_ip_address: visitorAddress(request),
       p_user_agent: request.headers.get("user-agent"),
     });
     if (error) {
