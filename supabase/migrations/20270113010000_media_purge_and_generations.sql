@@ -819,6 +819,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_expected_master_key TEXT := COALESCE(p_expected_master_key, p_tenant_id::text || '/' || p_content_hash);
   v_probe public.media_assets%ROWTYPE;
   v_row public.media_assets%ROWTYPE;
   v_gen public.media_storage_generations%ROWTYPE;
@@ -860,14 +861,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'missing');
   END IF;
 
-  IF v_row.status = 'ready' THEN
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'ready',
-      'row', pg_catalog.to_jsonb(v_row)
-    );
-  END IF;
-
-  IF v_row.status <> 'uploading' THEN
+  IF v_row.status NOT IN ('uploading', 'ready') THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'terminal',
       'status', v_row.status
@@ -875,10 +869,17 @@ BEGIN
   END IF;
 
   IF v_row.content_hash IS DISTINCT FROM p_content_hash
-     OR (p_expected_master_key IS NOT NULL AND v_row.master_key IS DISTINCT FROM p_expected_master_key) THEN
+     OR v_row.master_key IS DISTINCT FROM v_expected_master_key THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'mismatch',
       'status', v_row.status
+    );
+  END IF;
+
+  IF v_row.status = 'ready' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'ready',
+      'row', pg_catalog.to_jsonb(v_row)
     );
   END IF;
 
@@ -908,7 +909,7 @@ BEGIN
      AND a.tenant_id = p_tenant_id
      AND a.status = 'uploading'
      AND a.content_hash = p_content_hash
-     AND (p_expected_master_key IS NULL OR a.master_key = p_expected_master_key)
+     AND a.master_key = v_expected_master_key
   RETURNING * INTO v_row;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -919,7 +920,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) IS
-  'Platform-lane helper (AL-2679): postgres-owned SECURITY DEFINER so it can lock zero-grant public.media_storage_generations without granting table writes to service_role; atomically transitions a declared uploading row to ready under FOR UPDATE locks only when content_hash and p_expected_master_key match the verified canonical Storage writes. EXECUTE for service_role only.';
+  'Platform-lane helper (AL-2679): postgres-owned SECURITY DEFINER so it can lock zero-grant public.media_storage_generations without granting table writes to service_role; atomically transitions a declared uploading row to ready under FOR UPDATE locks and returns an idempotent ready result only for the verified content hash and master key. Four-argument callers verify the legacy <tenant>/<hash> key. A different declaration returns mismatch. EXECUTE for service_role only.';
 
 ALTER FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -1097,7 +1098,7 @@ BEGIN
               )
          )
          OR (
-           g.created_at + INTERVAL '1 hour' < v_now
+           COALESCE(g.claimed_at, g.created_at) + INTERVAL '1 hour' < v_now
            AND NOT EXISTS (
              SELECT 1
                FROM public.media_assets AS a
@@ -1133,7 +1134,7 @@ BEGIN
               OR private.media_asset_has_live_or_unknown_use(b.tenant_id, b.id)
             )
        )
-     ORDER BY g.created_at ASC, g.id ASC
+     ORDER BY g.last_failed_at ASC NULLS FIRST, g.created_at ASC, g.id ASC
   LOOP
     EXIT WHEN v_claimed_count >= v_limit;
 
@@ -1234,7 +1235,7 @@ BEGIN
     END IF;
 
     IF v_holder_count = 0 THEN
-      IF v_gen.created_at + INTERVAL '1 hour' >= v_now THEN
+      IF COALESCE(v_gen.claimed_at, v_gen.created_at) + INTERVAL '1 hour' >= v_now THEN
         v_skipped_shared := v_skipped_shared + 1;
         CONTINUE;
       END IF;
@@ -1246,7 +1247,7 @@ BEGIN
     UPDATE public.media_storage_generations AS g
        SET state = 'claimed',
            claimed_by_run_id = v_run.id,
-           claimed_at = COALESCE(g.claimed_at, v_now)
+           claimed_at = COALESCE(g.claimed_at, pg_catalog.clock_timestamp())
      WHERE g.id = v_gen.id;
 
     INSERT INTO public.media_purge_claims (
@@ -1404,6 +1405,7 @@ DECLARE
   v_asset public.media_assets%ROWTYPE;
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_code TEXT;
+  v_has_holder BOOLEAN := FALSE;
 BEGIN
   v_run := private.require_active_media_purge_run(p_fencing_token);
 
@@ -1450,6 +1452,7 @@ BEGIN
          ORDER BY a.id ASC
          FOR UPDATE
       LOOP
+        v_has_holder := TRUE;
         IF private.media_asset_has_live_or_unknown_use(v_asset.tenant_id, v_asset.id)
            OR (
              v_asset.status = 'deleted'
@@ -1468,12 +1471,16 @@ BEGIN
         END IF;
       END LOOP;
 
-      UPDATE public.media_storage_generations AS g
-         SET state = 'purged',
-             purged_at = v_now,
-             last_failure_code = NULL,
-             last_failed_at = NULL
-       WHERE g.id = v_gen.id;
+      -- The first holderless claim fences new declarations. An upload already
+      -- in flight can land after that sweep checked Storage for the last key.
+      IF v_has_holder OR v_claim.claimed_at >= v_gen.claimed_at + INTERVAL '1 hour' THEN
+        UPDATE public.media_storage_generations AS g
+           SET state = 'purged',
+               purged_at = v_now,
+               last_failure_code = NULL,
+               last_failed_at = NULL
+         WHERE g.id = v_gen.id;
+      END IF;
 
       UPDATE public.media_assets AS a
          SET purged_at = v_now,
@@ -1604,7 +1611,12 @@ BEGIN
          staging_swept_count = GREATEST(0, COALESCE((p_counts->>'stagingSwept')::integer, 0)),
          failed_storage_calls = GREATEST(0, COALESCE((p_counts->>'failedStorageCalls')::integer, 0)),
          failure_code = v_code
-   WHERE r.id = v_run.id;
+   WHERE r.id = v_run.id
+     AND r.status = 'running';
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'media_purge_run_token_stale' USING ERRCODE = '40001';
+  END IF;
 
   RETURN pg_catalog.jsonb_build_object('ok', TRUE);
 END;

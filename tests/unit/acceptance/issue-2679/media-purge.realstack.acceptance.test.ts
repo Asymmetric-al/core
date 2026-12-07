@@ -1288,6 +1288,12 @@ describe.skipIf(!ADMIN_URL)(
         `${tenantA}/${asset.hash}/${randomUUID()}`,
       );
       expect(overtaken).toEqual({ outcome: "mismatch", status: "ready" });
+      expect(
+        await rpc(
+          "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
+          [tenantA, asset.id, asset.hash],
+        ),
+      ).toEqual({ outcome: "mismatch", status: "ready" });
     });
 
     it("round 2: a later sweep removes a late write to an old generation that lost its last holder", async () => {
@@ -1327,7 +1333,8 @@ describe.skipIf(!ADMIN_URL)(
         return Boolean(claim);
       };
       try {
-        await sweep();
+        expect(await sweep()).toBe(true);
+        expect(await sweep()).toBe(false);
         await writeFile(object, "bytes from the overtaken upload");
         expect(await readFile(object, "utf8")).toBe(
           "bytes from the overtaken upload",
