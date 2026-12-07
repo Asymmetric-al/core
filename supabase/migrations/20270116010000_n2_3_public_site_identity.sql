@@ -360,26 +360,10 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_request_tenant_id uuid;
   v_sites jsonb;
-  v_brand jsonb;
+  v_brand text;
 BEGIN
-  IF p_tenant_id IS NULL THEN
-    RAISE EXCEPTION 'tenant_site_settings_v2: tenant_id is required'
-      USING ERRCODE = '22004';
-  END IF;
-
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
-
-  BEGIN
-    v_request_tenant_id := authz.request_tenant_id();
-  EXCEPTION WHEN invalid_text_representation THEN
-    v_request_tenant_id := NULL;
-  END;
-  IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
-    RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant'
-      USING ERRCODE = '42501';
-  END IF;
 
   SELECT COALESCE(
            pg_catalog.jsonb_agg(
@@ -399,12 +383,18 @@ BEGIN
     FROM public.sites AS s
    WHERE s.tenant_id = v_ctx.tenant_id;
 
-  SELECT pg_catalog.jsonb_build_object('display_name', b.display_name)
+  SELECT b.display_name
     INTO v_brand
     FROM public.donor_account_brands AS b
    WHERE b.tenant_id = v_ctx.tenant_id;
 
-  RETURN pg_catalog.jsonb_build_object('sites', v_sites, 'brand', v_brand);
+  RETURN pg_catalog.jsonb_build_object(
+    'sites', v_sites,
+    'brand', CASE
+               WHEN v_brand IS NULL THEN NULL
+               ELSE pg_catalog.jsonb_build_object('display_name', v_brand)
+             END
+  );
 END;
 $$;
 
