@@ -1242,6 +1242,7 @@ export async function finalizeMediaUpload(
             p_asset_id: assetId,
             p_content_hash: sanitizedMaster.contentHash,
             p_now: new Date().toISOString(),
+            p_expected_master_key: masterKey,
           },
         );
 
@@ -1257,6 +1258,12 @@ export async function finalizeMediaUpload(
         ) {
           shouldCleanStaging = true;
           return toMediaAssetRecord(parsedPublish.row);
+        }
+        if (parsedPublish.outcome === "mismatch") {
+          throw new ApiHttpError(
+            409,
+            "Media finalize generation changed; retry finalize",
+          );
         }
         if (parsedPublish.outcome === "generation_claimed" && attempt === 0) {
           activeGeneration = crypto.randomUUID();
@@ -1384,10 +1391,55 @@ export interface MediaPurgeRunSummary {
 
 type PurgeClaimPayload = {
   claim_id: string;
+  tenant_id?: string;
+  content_hash?: string;
+  asset_id?: string;
   storage_keys: string[];
   deleted_count?: number;
   declared_failed_count?: number;
 };
+
+type PurgeRemovalScope =
+  | { kind: "generation"; tenantId?: string; contentHash?: string }
+  | { kind: "staging"; tenantId?: string; assetId?: string };
+
+const CONTENT_HASH_RE = /^[0-9a-f]{64}$/;
+const GENERATION_VARIANT_SUFFIX_RE =
+  /^(?:-(?:w320|w960|w1600)|\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-(?:w320|w960|w1600))?)?$/;
+
+function areStorageKeysWithinScope(
+  keys: readonly string[],
+  scope: PurgeRemovalScope,
+): boolean {
+  if (scope.kind === "generation") {
+    if (
+      typeof scope.tenantId !== "string" ||
+      !UUID_RE.test(scope.tenantId) ||
+      typeof scope.contentHash !== "string" ||
+      !CONTENT_HASH_RE.test(scope.contentHash)
+    ) {
+      return false;
+    }
+    const prefix = `${scope.tenantId}/${scope.contentHash}`;
+    return keys.every((key) => {
+      if (typeof key !== "string" || !key.startsWith(prefix)) {
+        return false;
+      }
+      const rest = key.slice(prefix.length);
+      return GENERATION_VARIANT_SUFFIX_RE.test(rest);
+    });
+  }
+  if (
+    typeof scope.tenantId !== "string" ||
+    !UUID_RE.test(scope.tenantId) ||
+    typeof scope.assetId !== "string" ||
+    !UUID_RE.test(scope.assetId)
+  ) {
+    return false;
+  }
+  const expectedKey = buildMediaStagingKey(scope.tenantId, scope.assetId);
+  return keys.every((key) => key === expectedKey);
+}
 
 function isConfirmedAbsentExistsResult(check: {
   data: boolean | null | undefined;
@@ -1421,6 +1473,7 @@ function isConfirmedAbsentExistsResult(check: {
 async function removeAndVerifyAbsence(
   admin: ReturnType<typeof requireMediaAdminClient>,
   keys: readonly string[],
+  scope: PurgeRemovalScope,
 ): Promise<{
   ok: boolean;
   failureCode: string | null;
@@ -1428,6 +1481,13 @@ async function removeAndVerifyAbsence(
 }> {
   if (keys.length === 0) {
     return { ok: true, failureCode: null, failedCalls: 0 };
+  }
+  if (!areStorageKeysWithinScope(keys, scope)) {
+    return {
+      ok: false,
+      failureCode: "invalid_storage_key_prefix",
+      failedCalls: 1,
+    };
   }
   const bucket = admin.storage.from(MEDIA_BUCKET);
   const { error: removeError } = await bucket.remove([...keys]);
@@ -1547,6 +1607,11 @@ async function executeMediaPurgeAndSweep(options: {
       const outcome = await removeAndVerifyAbsence(
         admin,
         Array.isArray(claim.storage_keys) ? claim.storage_keys : [],
+        {
+          kind: "generation",
+          tenantId: claim.tenant_id,
+          contentHash: claim.content_hash,
+        },
       );
       counts.failedStorageCalls += outcome.failedCalls;
       const { error: completeError } = await admin.rpc(
@@ -1591,6 +1656,11 @@ async function executeMediaPurgeAndSweep(options: {
       const outcome = await removeAndVerifyAbsence(
         admin,
         Array.isArray(claim.storage_keys) ? claim.storage_keys : [],
+        {
+          kind: "staging",
+          tenantId: claim.tenant_id,
+          assetId: claim.asset_id,
+        },
       );
       counts.failedStorageCalls += outcome.failedCalls;
       const { error: completeError } = await admin.rpc(

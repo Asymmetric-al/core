@@ -117,6 +117,7 @@ DROP FUNCTION IF EXISTS public.fail_abandoned_media_uploads(UUID, INTEGER);
 DROP FUNCTION IF EXISTS public.open_media_purge_run(INTEGER);
 DROP FUNCTION IF EXISTS public.resolve_media_finalize_generation(UUID, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.prepare_media_upload_token(UUID, UUID);
+DROP FUNCTION IF EXISTS public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT);
 DROP FUNCTION IF EXISTS private.media_uses_reject_deleted_or_claimed();
 DROP FUNCTION IF EXISTS private.media_assets_before_write_guard();
 DROP FUNCTION IF EXISTS private.require_active_media_purge_run(UUID);
@@ -196,6 +197,9 @@ BEGIN
 END;
 $$;
 
+COMMENT ON FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) IS
+  'Platform-lane helper (AL-2679, WP6 part 1): row-locks an uploading media asset and durably records content_hash/master_key/variants before Storage writes so mid-finalize tombstones retain canonical keys. EXECUTE for service_role only.';
+
 ALTER FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) TO service_role;
@@ -268,6 +272,9 @@ BEGIN
   );
 END;
 $$;
+
+COMMENT ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ) IS
+  'Platform-lane helper (AL-2679, WP6 part 1): atomically transitions a declared uploading row to ready under FOR UPDATE row lock after verified canonical Storage writes. EXECUTE for service_role only.';
 
 ALTER FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;

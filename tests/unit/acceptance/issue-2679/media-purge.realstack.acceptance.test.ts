@@ -1017,60 +1017,86 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("Fix round Note 3: skipped shared generations never starve p_limit for newer purgeable generations", async () => {
-      for (let i = 0; i < 3; i += 1) {
-        const sharedHash = `c${i}`.repeat(32);
-        const sharedGen = randomUUID();
-        await insertAsset({
-          status: "ready",
-          contentHash: sharedHash,
-          generation: sharedGen,
-        });
-        await insertAsset({
+      const tenantNote3 = randomUUID();
+      await pool.query(
+        `INSERT INTO public.tenants (id, name, slug, status)
+         VALUES ($1, 'Note3 Org', $2, 'active')`,
+        [tenantNote3, `note3-${tenantNote3.slice(0, 8)}`],
+      );
+      try {
+        for (let i = 0; i < 3; i += 1) {
+          const sharedHash = `c${i}`.repeat(32);
+          const sharedGen = randomUUID();
+          await insertAsset({
+            tenantId: tenantNote3,
+            status: "ready",
+            contentHash: sharedHash,
+            generation: sharedGen,
+          });
+          await insertAsset({
+            tenantId: tenantNote3,
+            status: "deleted",
+            contentHash: sharedHash,
+            generation: sharedGen,
+            deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+            purgeAfter: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+          });
+          await pool.query(
+            `UPDATE public.media_storage_generations
+                SET created_at = clock_timestamp() - interval '90 days' + make_interval(mins => $1)
+              WHERE tenant_id = $2 AND content_hash = $3 AND generation = $4`,
+            [i, tenantNote3, sharedHash, sharedGen],
+          );
+        }
+
+        const freshHash = "cf".repeat(32);
+        const freshGen = randomUUID();
+        const freshEligible = await insertAsset({
+          tenantId: tenantNote3,
           status: "deleted",
-          contentHash: sharedHash,
-          generation: sharedGen,
+          contentHash: freshHash,
+          generation: freshGen,
           deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
-          purgeAfter: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+          purgeAfter: new Date(Date.now() - 2 * 86_400_000).toISOString(),
         });
-        await pool.query(
-          `UPDATE public.media_storage_generations
-              SET created_at = clock_timestamp() - interval '90 days' + make_interval(mins => $1)
-            WHERE tenant_id = $2 AND content_hash = $3 AND generation = $4`,
-          [i, tenantA, sharedHash, sharedGen],
+
+        const open = await queryAs(
+          pool,
+          "service_role",
+          "SELECT public.open_media_purge_run(300) AS res",
         );
+        const token = (open.rows[0]!.res as { fencing_token: string })
+          .fencing_token;
+        const res = await queryAs(
+          pool,
+          "service_role",
+          "SELECT public.claim_media_generation_purges($1::uuid, 2, $2::uuid) AS res",
+          [token, tenantNote3],
+        );
+        const payload = res.rows[0]!.res as {
+          claims: Array<{ storage_keys: string[] }>;
+        };
+        expect(payload.claims).toHaveLength(1);
+        expect(payload.claims[0]!.storage_keys).toContain(
+          freshEligible.masterKey!,
+        );
+      } finally {
+        await pool.query(
+          "DELETE FROM public.media_purge_claims WHERE tenant_id = $1",
+          [tenantNote3],
+        );
+        await pool.query(
+          "DELETE FROM public.media_assets WHERE tenant_id = $1",
+          [tenantNote3],
+        );
+        await pool.query(
+          "DELETE FROM public.media_storage_generations WHERE tenant_id = $1",
+          [tenantNote3],
+        );
+        await pool.query("DELETE FROM public.tenants WHERE id = $1", [
+          tenantNote3,
+        ]);
       }
-
-      const freshHash = "cf".repeat(32);
-      const freshGen = randomUUID();
-      const freshEligible = await insertAsset({
-        status: "deleted",
-        contentHash: freshHash,
-        generation: freshGen,
-        deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
-        purgeAfter: new Date(Date.now() - 2 * 86_400_000).toISOString(),
-      });
-
-      const open = await queryAs(
-        pool,
-        "service_role",
-        "SELECT public.open_media_purge_run(300) AS res",
-      );
-      const token = (open.rows[0]!.res as { fencing_token: string })
-        .fencing_token;
-      const res = await queryAs(
-        pool,
-        "service_role",
-        "SELECT public.claim_media_generation_purges($1::uuid, 2, $2::uuid) AS res",
-        [token, tenantA],
-      );
-      const payload = res.rows[0]!.res as {
-        claims: Array<{ storage_keys: string[] }>;
-      };
-      expect(
-        payload.claims.some((c) =>
-          c.storage_keys.includes(freshEligible.masterKey!),
-        ),
-      ).toBe(true);
     });
 
     it("Fix round Note 8: deleting a failed asset with a claimed generation raises 55P03 and deleting an already-purged failed asset succeeds keeping purged_at", async () => {

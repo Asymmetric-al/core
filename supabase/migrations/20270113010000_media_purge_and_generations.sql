@@ -345,8 +345,39 @@ BEGIN
     NEW.failed_at := COALESCE(OLD.failed_at, pg_catalog.clock_timestamp());
   END IF;
 
+  IF OLD.purged_at IS NOT NULL AND NEW.purged_at IS NULL THEN
+    RAISE EXCEPTION 'media_asset_status_immutable'
+      USING ERRCODE = '23514';
+  END IF;
+
   IF NEW.status IS DISTINCT FROM OLD.status THEN
-    IF OLD.status = 'deleted'
+    IF OLD.status = 'failed' AND NEW.status = 'deleted' THEN
+      IF OLD.purged_at IS NOT NULL THEN
+        NEW.purged_at := OLD.purged_at;
+      ELSIF OLD.content_hash IS NOT NULL THEN
+        IF EXISTS (
+          SELECT 1
+            FROM public.media_storage_generations AS g
+           WHERE g.tenant_id = OLD.tenant_id
+             AND g.content_hash = OLD.content_hash
+             AND g.generation = COALESCE(OLD.generation, '')
+             AND g.state = 'claimed'
+        ) THEN
+          RAISE EXCEPTION 'media_asset_purge_in_progress'
+            USING ERRCODE = '55P03';
+        END IF;
+        IF EXISTS (
+          SELECT 1
+            FROM public.media_storage_generations AS g
+           WHERE g.tenant_id = OLD.tenant_id
+             AND g.content_hash = OLD.content_hash
+             AND g.generation = COALESCE(OLD.generation, '')
+             AND g.state = 'purged'
+        ) THEN
+          NEW.purged_at := COALESCE(OLD.purged_at, pg_catalog.clock_timestamp());
+        END IF;
+      END IF;
+    ELSIF OLD.status = 'deleted'
        OR OLD.purged_at IS NOT NULL
        OR (
          OLD.content_hash IS NOT NULL
@@ -520,6 +551,27 @@ BEGIN
     );
   END IF;
 
+  IF v_row.content_hash = p_content_hash
+     AND COALESCE(v_row.generation, '') <> '' THEN
+    SELECT g.*
+      INTO v_gen
+      FROM public.media_storage_generations AS g
+     WHERE g.tenant_id = p_tenant_id
+       AND g.content_hash = p_content_hash
+       AND g.generation = v_row.generation
+       AND g.state = 'active'
+     LIMIT 1;
+
+    IF FOUND THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'resume_generation',
+        'generation', v_gen.generation,
+        'master_key', v_gen.master_key,
+        'variants', v_gen.variants
+      );
+    END IF;
+  END IF;
+
   SELECT g.*
     INTO v_gen
     FROM public.media_storage_generations AS g
@@ -577,16 +629,46 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_probe public.media_assets%ROWTYPE;
   v_row public.media_assets%ROWTYPE;
   v_gen public.media_storage_generations%ROWTYPE;
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_prefix TEXT;
   v_suffix TEXT;
   v_generation TEXT;
+  v_variants JSONB := COALESCE(p_variants, '{}'::jsonb);
+  v_vname TEXT;
+  v_vobj JSONB;
+  v_vkey TEXT;
+  v_inserted_gen_id UUID;
 BEGIN
   IF p_tenant_id IS NULL OR p_asset_id IS NULL OR p_content_hash IS NULL OR p_master_key IS NULL THEN
     RAISE EXCEPTION 'media_finalize: tenant, asset, content_hash and master_key are required'
       USING ERRCODE = '22004';
+  END IF;
+
+  SELECT *
+    INTO v_probe
+    FROM public.media_assets AS a
+   WHERE a.id = p_asset_id
+     AND a.tenant_id = p_tenant_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'missing');
+  END IF;
+
+  IF v_probe.status = 'ready' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'ready',
+      'row', pg_catalog.to_jsonb(v_probe)
+    );
+  END IF;
+
+  IF v_probe.status <> 'uploading' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'terminal',
+      'status', v_probe.status
+    );
   END IF;
 
   v_prefix := p_tenant_id::text || '/' || p_content_hash;
@@ -604,6 +686,27 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  IF pg_catalog.jsonb_typeof(v_variants) <> 'object' THEN
+    RAISE EXCEPTION 'media_finalize: variants must be a json object'
+      USING ERRCODE = '22023';
+  END IF;
+
+  FOR v_vname, v_vobj IN
+    SELECT kv.key, kv.value
+      FROM pg_catalog.jsonb_each(v_variants) AS kv
+  LOOP
+    IF v_vname NOT IN ('w320', 'w960', 'w1600')
+       OR pg_catalog.jsonb_typeof(v_vobj) <> 'object' THEN
+      RAISE EXCEPTION 'media_finalize: variant entry is invalid'
+        USING ERRCODE = '22023';
+    END IF;
+    v_vkey := v_vobj->>'key';
+    IF v_vkey IS NULL OR v_vkey <> p_master_key || '-' || v_vname THEN
+      RAISE EXCEPTION 'media_finalize: variant key does not match tenant, content_hash and generation'
+        USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+
   INSERT INTO public.media_storage_generations (
     tenant_id,
     content_hash,
@@ -616,10 +719,11 @@ BEGIN
     p_content_hash,
     v_generation,
     p_master_key,
-    COALESCE(p_variants, '{}'::jsonb),
+    v_variants,
     'active'
   )
-  ON CONFLICT (tenant_id, content_hash, generation) DO NOTHING;
+  ON CONFLICT (tenant_id, content_hash, generation) DO NOTHING
+  RETURNING id INTO v_inserted_gen_id;
 
   SELECT *
     INTO v_gen
@@ -637,10 +741,16 @@ BEGIN
      FOR UPDATE;
 
   IF NOT FOUND THEN
+    IF v_inserted_gen_id IS NOT NULL THEN
+      DELETE FROM public.media_storage_generations WHERE id = v_inserted_gen_id;
+    END IF;
     RETURN pg_catalog.jsonb_build_object('outcome', 'missing');
   END IF;
 
   IF v_row.status = 'ready' THEN
+    IF v_inserted_gen_id IS NOT NULL THEN
+      DELETE FROM public.media_storage_generations WHERE id = v_inserted_gen_id;
+    END IF;
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'ready',
       'row', pg_catalog.to_jsonb(v_row)
@@ -648,6 +758,9 @@ BEGIN
   END IF;
 
   IF v_row.status <> 'uploading' THEN
+    IF v_inserted_gen_id IS NOT NULL THEN
+      DELETE FROM public.media_storage_generations WHERE id = v_inserted_gen_id;
+    END IF;
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'terminal',
       'status', v_row.status
@@ -666,7 +779,7 @@ BEGIN
          content_hash = p_content_hash,
          generation = NULLIF(v_generation, ''),
          master_key = p_master_key,
-         variants = p_variants,
+         variants = v_variants,
          byte_size = p_byte_size,
          width = p_width,
          height = p_height,
@@ -683,15 +796,21 @@ BEGIN
 END;
 $$;
 
+COMMENT ON FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) IS
+  'Platform-lane helper (AL-2679): postgres-owned SECURITY DEFINER so it can lock and write zero-grant public.media_storage_generations without granting table writes to service_role; validates master_key and variant prefixes and durably declares generation custody before Storage writes. EXECUTE for service_role only.';
+
 ALTER FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION public.declare_media_finalize(UUID, UUID, TEXT, TEXT, JSONB, TEXT, BIGINT, INTEGER, INTEGER, TIMESTAMPTZ) TO service_role;
+
+DROP FUNCTION IF EXISTS public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ);
 
 CREATE OR REPLACE FUNCTION public.publish_media_finalize(
   p_tenant_id UUID,
   p_asset_id UUID,
   p_content_hash TEXT,
-  p_now TIMESTAMPTZ DEFAULT pg_catalog.now()
+  p_now TIMESTAMPTZ DEFAULT pg_catalog.now(),
+  p_expected_master_key TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -755,7 +874,8 @@ BEGIN
     );
   END IF;
 
-  IF v_row.content_hash IS DISTINCT FROM p_content_hash THEN
+  IF v_row.content_hash IS DISTINCT FROM p_content_hash
+     OR (p_expected_master_key IS NOT NULL AND v_row.master_key IS DISTINCT FROM p_expected_master_key) THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'mismatch',
       'status', v_row.status
@@ -788,6 +908,7 @@ BEGIN
      AND a.tenant_id = p_tenant_id
      AND a.status = 'uploading'
      AND a.content_hash = p_content_hash
+     AND (p_expected_master_key IS NULL OR a.master_key = p_expected_master_key)
   RETURNING * INTO v_row;
 
   RETURN pg_catalog.jsonb_build_object(
@@ -797,9 +918,12 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-GRANT EXECUTE ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ) TO service_role;
+COMMENT ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) IS
+  'Platform-lane helper (AL-2679): postgres-owned SECURITY DEFINER so it can lock zero-grant public.media_storage_generations without granting table writes to service_role; atomically transitions a declared uploading row to ready under FOR UPDATE locks only when content_hash and p_expected_master_key match the verified canonical Storage writes. EXECUTE for service_role only.';
+
+ALTER FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.publish_media_finalize(UUID, UUID, TEXT, TIMESTAMPTZ, TEXT) TO service_role;
 
 CREATE OR REPLACE FUNCTION public.open_media_purge_run(
   p_ttl_seconds INTEGER DEFAULT 900
@@ -818,8 +942,9 @@ BEGIN
   PERFORM pg_catalog.pg_advisory_xact_lock(26790101);
 
   UPDATE public.media_purge_runs AS r
-     SET status = 'completed',
-         finished_at = COALESCE(r.finished_at, v_now)
+     SET status = 'failed',
+         finished_at = COALESCE(r.finished_at, v_now),
+         failure_code = COALESCE(r.failure_code, 'superseded_while_running')
    WHERE r.status = 'running';
 
   INSERT INTO public.media_purge_runs (
@@ -917,13 +1042,15 @@ DECLARE
   v_scanned INTEGER := 0;
   v_skipped_live INTEGER := 0;
   v_skipped_shared INTEGER := 0;
+  v_claimed_count INTEGER := 0;
   v_claims JSONB := '[]'::jsonb;
   v_cand RECORD;
   v_gen public.media_storage_generations%ROWTYPE;
   v_holder public.media_assets%ROWTYPE;
-  v_now TIMESTAMPTZ;
+  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_has_live BOOLEAN;
   v_has_blocking_holder BOOLEAN;
+  v_holder_count INTEGER;
   v_deleted_count INTEGER;
   v_failed_count INTEGER;
   v_keys TEXT[];
@@ -940,34 +1067,76 @@ BEGIN
   END IF;
 
   FOR v_cand IN
-    SELECT DISTINCT g.id, g.created_at
+    SELECT g.id, g.created_at
       FROM public.media_storage_generations AS g
-      JOIN public.media_assets AS a
-        ON a.tenant_id = g.tenant_id
-       AND a.content_hash = g.content_hash
-       AND COALESCE(a.generation, '') = g.generation
      WHERE g.state IN ('active', 'claimed')
-       AND a.purged_at IS NULL
        AND (p_disposable_tenant_id IS NULL OR g.tenant_id = p_disposable_tenant_id)
        AND (
-         (
-           a.status = 'deleted'
-           AND a.deleted_at IS NOT NULL
-           AND a.purge_after IS NOT NULL
-           AND a.purge_after <= pg_catalog.clock_timestamp()
+         EXISTS (
+           SELECT 1
+             FROM public.media_assets AS a
+            WHERE a.tenant_id = g.tenant_id
+              AND a.content_hash = g.content_hash
+              AND COALESCE(a.generation, '') = g.generation
+              AND a.purged_at IS NULL
+              AND (
+                (
+                  a.status = 'deleted'
+                  AND a.deleted_at IS NOT NULL
+                  AND a.purge_after IS NOT NULL
+                  AND a.purge_after <= v_now
+                )
+                OR (
+                  a.status = 'failed'
+                  AND a.master_key IS NOT NULL
+                  AND v_now > GREATEST(
+                    COALESCE(a.upload_token_expires_at, '-infinity'::timestamptz),
+                    COALESCE(a.failed_at, a.created_at) + INTERVAL '1 hour'
+                  )
+                )
+              )
          )
          OR (
-           a.status = 'failed'
-           AND a.master_key IS NOT NULL
-           AND pg_catalog.clock_timestamp() > GREATEST(
-             COALESCE(a.upload_token_expires_at, '-infinity'::timestamptz),
-             COALESCE(a.failed_at, a.created_at) + INTERVAL '1 hour'
+           g.created_at + INTERVAL '1 hour' < v_now
+           AND NOT EXISTS (
+             SELECT 1
+               FROM public.media_assets AS a
+              WHERE a.tenant_id = g.tenant_id
+                AND a.content_hash = g.content_hash
+                AND COALESCE(a.generation, '') = g.generation
            )
          )
        )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM public.media_assets AS b
+          WHERE b.tenant_id = g.tenant_id
+            AND b.content_hash = g.content_hash
+            AND COALESCE(b.generation, '') = g.generation
+            AND (
+              b.status IN ('ready', 'contained', 'uploading')
+              OR (
+                b.status = 'deleted'
+                AND (
+                  b.deleted_at IS NULL
+                  OR b.purge_after IS NULL
+                  OR b.purge_after > v_now
+                )
+              )
+              OR (
+                b.status = 'failed'
+                AND v_now <= GREATEST(
+                  COALESCE(b.upload_token_expires_at, '-infinity'::timestamptz),
+                  COALESCE(b.failed_at, b.created_at) + INTERVAL '1 hour'
+                )
+              )
+              OR private.media_asset_has_live_or_unknown_use(b.tenant_id, b.id)
+            )
+       )
      ORDER BY g.created_at ASC, g.id ASC
-     LIMIT v_limit
   LOOP
+    EXIT WHEN v_claimed_count >= v_limit;
+
     SELECT *
       INTO v_gen
       FROM public.media_storage_generations AS g
@@ -993,6 +1162,7 @@ BEGIN
     v_now := pg_catalog.clock_timestamp();
     v_has_live := FALSE;
     v_has_blocking_holder := FALSE;
+    v_holder_count := 0;
     v_deleted_count := 0;
     v_failed_count := 0;
     v_keys := ARRAY[v_gen.master_key];
@@ -1016,6 +1186,8 @@ BEGIN
        ORDER BY a.id ASC
        FOR UPDATE
     LOOP
+      v_holder_count := v_holder_count + 1;
+
       IF private.media_asset_has_live_or_unknown_use(v_holder.tenant_id, v_holder.id) THEN
         v_has_live := TRUE;
       END IF;
@@ -1061,7 +1233,12 @@ BEGIN
       CONTINUE;
     END IF;
 
-    IF v_has_blocking_holder OR (v_deleted_count = 0 AND v_failed_count = 0) THEN
+    IF v_holder_count = 0 THEN
+      IF v_gen.created_at + INTERVAL '1 hour' >= v_now THEN
+        v_skipped_shared := v_skipped_shared + 1;
+        CONTINUE;
+      END IF;
+    ELSIF v_has_blocking_holder OR (v_deleted_count = 0 AND v_failed_count = 0) THEN
       v_skipped_shared := v_skipped_shared + 1;
       CONTINUE;
     END IF;
@@ -1091,9 +1268,13 @@ BEGIN
     )
     RETURNING id INTO v_claim_id;
 
+    v_claimed_count := v_claimed_count + 1;
+
     v_claims := v_claims || pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object(
         'claim_id', v_claim_id,
+        'tenant_id', v_gen.tenant_id,
+        'content_hash', v_gen.content_hash,
         'storage_keys', pg_catalog.to_jsonb(v_keys),
         'deleted_count', v_deleted_count,
         'declared_failed_count', v_failed_count
@@ -1189,6 +1370,8 @@ BEGIN
     v_claims := v_claims || pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object(
         'claim_id', v_claim_id,
+        'tenant_id', v_asset.tenant_id,
+        'asset_id', v_asset.id,
         'storage_keys', pg_catalog.jsonb_build_array(v_key)
       )
     );

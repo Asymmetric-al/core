@@ -2383,6 +2383,8 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
             claims: [
               {
                 claim_id: claimId,
+                tenant_id: tenantA,
+                content_hash: "a".repeat(64),
                 storage_keys: [key1, key2],
                 deleted_count: 1,
                 declared_failed_count: 0,
@@ -2488,12 +2490,16 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
             claims: [
               {
                 claim_id: claimA,
+                tenant_id: tenantA,
+                content_hash: "c".repeat(64),
                 storage_keys: [keyOk],
                 deleted_count: 1,
                 declared_failed_count: 0,
               },
               {
                 claim_id: claimB,
+                tenant_id: tenantA,
+                content_hash: "d".repeat(64),
                 storage_keys: [keyBoom],
                 deleted_count: 1,
                 declared_failed_count: 0,
