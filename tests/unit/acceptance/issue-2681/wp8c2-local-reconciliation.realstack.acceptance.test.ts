@@ -11,6 +11,7 @@ import {
   enqueue,
   guardUpdate,
   report,
+  replica,
   enterAs,
   giftIntake,
   giftOf,
@@ -193,6 +194,46 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("reports a signed success attached to an exhausted open repair case", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db),
+          actor = await staff(db, A, "admin"),
+          foreign = await staff(db, B, "admin");
+        const intake = await giftIntake(db, A);
+        const queued = await enqueue(db, A, intake.donationId);
+        const op = queued.rows[0].id as string;
+        await replica(
+          db,
+          "update public.donation_saga_outbox set max_attempts=1 where id=$1",
+          [op],
+        );
+        const sent = await claim(db, op, 900);
+        expect(
+          await report(db, op, Number(sent.attempt), {
+            result: "unknown",
+            retry_delay_seconds: 30,
+          }),
+        ).toMatchObject({ outcome: "parked" });
+        const signed = await storeEvent(db, A, {
+          pi: paymentIntent(),
+          amount: intake.amount,
+          metadata: { asym_operation: op, asym_intake: intake.donationId },
+        });
+        expect(await work(db, signed.id)).toMatchObject({
+          outcome: "case_evidence",
+          effect: "succeeded",
+        });
+        expect(
+          (await asCaller(db, actor, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({
+          findings: [
+            { donationId: intake.donationId, reason: "paid_not_staged" },
+          ],
+        });
+        expect(
+          (await asCaller(db, foreign, readPage, [null])).rows[0]?.page,
+        ).toMatchObject({ findings: [] });
+      }));
     it.each(["paid_while_parked", "paid_after_abandon"] as const)(
       "counts %s once without a recorded payment object and checks a later reference",
       (kind) =>

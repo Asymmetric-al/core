@@ -40,7 +40,7 @@ it.each(["create", "process"])(
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           actionType: "refund",
-          confirmationToken: "confirm",
+          confirmationToken: "10000000-0000-4000-8000-000000000002",
           reason: "Fixture",
           previewSnapshot: {
             previewId: "fixture",

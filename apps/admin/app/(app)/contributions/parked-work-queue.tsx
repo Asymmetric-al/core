@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
+import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import {
   newAllocation,
   ParkedAllocations,
@@ -95,11 +96,13 @@ function DecisionForm({
   action,
   cancel,
   saved,
+  stale,
 }: {
   item: ParkedProviderWorkItem;
   action: Action;
   cancel: () => void;
   saved: (action: Action) => void;
+  stale: () => void;
 }) {
   const [reason, setReason] = useState(""),
     [confirmed, setConfirmed] = useState(false);
@@ -132,6 +135,11 @@ function DecisionForm({
       });
       if (!response.ok) {
         const result = await response.json().catch(() => null);
+        if (
+          response.status === 409 &&
+          result?.code === "PARKED_GENERATION_CHANGED"
+        )
+          stale();
         throw new Error(
           typeof result?.error === "string"
             ? result.error
@@ -159,6 +167,7 @@ function DecisionForm({
         <legend className="font-medium">{decisionLabel(action, item)}</legend>
         {held && item.collectedCurrency && (
           <ParkedAllocations
+            decision={item}
             lines={rows}
             update={setRows}
             currency={item.collectedCurrency}
@@ -213,13 +222,19 @@ function DecisionForm({
 function ParkedItem({
   item,
   saved,
+  stale,
 }: {
   item: ParkedProviderWorkItem;
   saved: (action: Action) => void;
+  stale: () => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
+  const [changed, setChanged] = useState(false);
   const actions: Action[] = item.kind === "event" ? ["retry"] : [];
-  if (
+  if (item.requestKind === "refund") {
+    if (item.refundCanRetry) actions.push("retry");
+    if (item.refundCanAbandon) actions.push("abandon");
+  } else if (
     item.kind === "operation" &&
     item.requestKind === "cancel_payment" &&
     item.evidenceEventId &&
@@ -228,6 +243,7 @@ function ParkedItem({
     actions.push(item.evidenceStatus === "canceled" ? "adopt" : "abandon");
   } else if (
     item.kind !== "event" &&
+    !item.decisionOperationId &&
     item.evidenceStatus === "succeeded" &&
     item.evidenceEventId
   ) {
@@ -250,7 +266,9 @@ function ParkedItem({
         <p>
           {item.requestKind === "create_payment"
             ? "Create payment"
-            : "Cancel payment"}{" "}
+            : item.requestKind === "refund"
+              ? "Refund payment"
+              : "Cancel payment"}{" "}
           · Attempt {item.attempt ?? item.generation}
         </p>
       )}
@@ -260,13 +278,26 @@ function ParkedItem({
       {item.paymentObject && (
         <p className="break-all">Payment {item.paymentObject}</p>
       )}
-      {actions.length === 0 && <p>Waiting for verified payment evidence.</p>}
+      {actions.length === 0 && (
+        <p>
+          {item.decisionOperationId
+            ? "Resolve this case on its linked payment operation."
+            : item.requestKind === "refund"
+              ? "Waiting for signed refund evidence."
+              : "Waiting for verified payment evidence."}
+        </p>
+      )}
       {action ? (
         <DecisionForm
           key={action}
           item={item}
           action={action}
           cancel={() => setAction(null)}
+          stale={() => {
+            setChanged(true);
+            setAction(null);
+            stale();
+          }}
           saved={(choice) => {
             setAction(null);
             saved(choice);
@@ -280,6 +311,7 @@ function ParkedItem({
               type="button"
               variant="outline"
               size="sm"
+              disabled={changed}
               onClick={() => setAction(choice)}
             >
               {decisionLabel(choice, item)}
@@ -318,6 +350,7 @@ export function ParkedWorkQueue() {
       }[action],
     );
     void client.invalidateQueries({ queryKey: key });
+    if (action === "adopt") void invalidateContributionOperationQueries(client);
   };
   return (
     <div className="grid gap-3">
@@ -348,9 +381,16 @@ export function ParkedWorkQueue() {
                 item.id,
                 item.generation,
                 item.evidenceEventId,
+                item.decisionOperationId,
               ].join("/")}
               item={item}
               saved={saved}
+              stale={() => {
+                setNotice(
+                  "This payment changed. Review its latest details before deciding.",
+                );
+                void client.invalidateQueries({ queryKey: key });
+              }}
             />
           ))}
         </ul>

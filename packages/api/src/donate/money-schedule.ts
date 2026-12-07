@@ -500,7 +500,7 @@ export async function runMoneySchedule(
   parts.push(
     await part(
       "worker",
-      ["operation"],
+      ["operation", "refund_operation"],
       async (row) => {
         const run = await runOperation({
           rpc: operationRpc,
@@ -561,7 +561,11 @@ export async function runMoneySchedule(
             p_attempt: claim.data.attempt,
           });
           if (reduced.error || !isRecord(reduced.data)) return false;
-          return reduced.data.outcome === "applied" ? true : "deferred";
+          return reduced.data.outcome === "applied" ||
+            (kind === "refund" &&
+              reduced.data.outcome === "awaiting_staff_posting")
+            ? true
+            : "deferred";
         }
         if (row.kind === "payment_event")
           return settleEvent(row, async (attempt) => {

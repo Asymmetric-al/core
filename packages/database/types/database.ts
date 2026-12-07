@@ -27,6 +27,12 @@ import type { CurrencyFoundationTables } from "./currency-foundation.generated";
  * - No risk of cross-tenant data leaks from application bugs
  */
 
+export interface ReceiptReissueDue {
+  tenant_id: string;
+  staged_gift_id: string;
+  facts_id: string;
+}
+
 export type UserRole =
   "donor" | "missionary" | "admin" | "staff" | "super_admin";
 export type MembershipRole = "donor" | "missionary" | "staff";
@@ -263,6 +269,21 @@ export interface SiteFunctions {
   };
 }
 
+export interface DonorPortalGiftPageArgs {
+  p_tenant_id: string;
+  p_donor_id: string;
+  p_login_id: string;
+  p_after: string;
+  p_limit: number;
+}
+
+export interface DonorPortalGiftPageRow<Donation, PostedLine> {
+  gift_key: string;
+  donation: Donation | null;
+  posted_lines: PostedLine[];
+  intakes_complete: boolean;
+}
+
 export interface DonorFeedPreferences {
   id: string;
   donor_id: string;
@@ -462,8 +483,11 @@ export interface ParkedProviderWorkItem {
   generation: number;
   attempt?: number;
   createdAt: string;
-  requestKind?: "create_payment" | "cancel_payment";
+  requestKind?: "create_payment" | "cancel_payment" | "refund";
+  refundCanRetry?: boolean;
+  refundCanAbandon?: boolean;
   donationId?: string;
+  decisionOperationId?: string;
   evidenceEventId?: string;
   evidenceStatus?: "succeeded" | "canceled";
   requiresLines?: boolean;

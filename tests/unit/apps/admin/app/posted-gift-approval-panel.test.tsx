@@ -248,9 +248,7 @@ it.each(["Approve request", "Refuse request"])(
       "Decision refused.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
-    expect(
-      await screen.findByText("Request approved. Gift unchanged."),
-    ).toBeTruthy();
+    expect(await screen.findByText("Request approved.")).toBeTruthy();
     expect(write).toHaveBeenCalledTimes(2);
   },
 );

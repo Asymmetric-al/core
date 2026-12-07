@@ -85,7 +85,15 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect(
         await rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
       ).toMatchObject({ outcome: "posted" });
-    return { A, B, pi, donor, stage: gift.id, donation: intake.donationId };
+    return {
+      A,
+      B,
+      pi,
+      donor,
+      admin,
+      stage: gift.id,
+      donation: intake.donationId,
+    };
   }
   async function event(
     side: Side,
@@ -709,6 +717,80 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       }),
   );
 
+  it("posts the net amount only after the last deferred sibling settles", () =>
+    inTx(db, async () => {
+      const f = await fixture([10000], false);
+      const a = await event(f.A, f.pi, 2000),
+        b = await event(f.A, f.pi, 2500);
+      await drain(a.event);
+      expect((await giftOf(db, f.donation))!.status).not.toBe("posted");
+      await drain(b.event);
+      expect((await giftOf(db, f.donation))!.status).toBe("posted");
+      expect(await totals(f.A.tenant, f.donor)).toMatchObject({
+        given_cents: 5500,
+      });
+    }));
+  it("subtracts a later 1001-cent named refund once from the historical corrected allocations", () =>
+    inTx(db, async () => {
+      const f = await fixture([3000, 3000], true);
+      const g = (
+        await db.query(
+          "select id from public.posted_gifts where donation_id=$1",
+          [f.donation],
+        )
+      ).rows[0].id;
+      await db.query(
+        "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,amount_delta_cents,effective_at,created_at) values($1,$2,$3,'usd','correction_delta','opening-correction',1000,now()-interval '1 day',now()-interval '1 day')",
+        [f.A.tenant, g, f.A.entity],
+      );
+      await db.query(
+        "insert into public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,currency,entry_kind,source_key,amount_delta_cents) select tenant_id,posted_gift_id,id,legal_entity_id,currency,'refund_reversal','named-debit',-1001 from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
+        [g],
+      );
+      const balances = await db.query(
+        "select effective_amount_cents::int cents from private.posted_gift_current_lines where posted_gift_id=$1 order by line_number",
+        [g],
+      );
+      expect(balances.rows).toEqual([{ cents: 2499 }, { cents: 3500 }]);
+    }));
+  it("uses the remaining fee when correcting the gift and zeroes the fee after a full refund", () =>
+    inTx(db, async () => {
+      const f = await fixture([9900, 100], true, true);
+      const gift = (
+        await db.query(
+          "select id from public.posted_gifts where donation_id=$1",
+          [f.donation],
+        )
+      ).rows[0].id;
+      const lines = async () =>
+        (
+          await db.query(
+            "select amount::int cents from public.line_based_gift_lines($1,array[$2::uuid]) order by line_number",
+            [f.A.tenant, f.donation],
+          )
+        ).rows;
+      await db.query("savepoint before_refund");
+      await drain((await event(f.A, f.pi, 10000)).event);
+      expect(await lines()).toEqual([{ cents: 0 }, { cents: 0 }]);
+      await db.query("rollback to savepoint before_refund");
+      await drain((await event(f.A, f.pi, 1000)).event);
+      expect(await lines()).toEqual([{ cents: 8910 }, { cents: 90 }]);
+      const policy = await asCaller(
+        db,
+        f.admin,
+        "select public.set_contribution_approval_policy('one_approver','{}','{}','Reviewed policy',true) r",
+        [],
+      );
+      expect(policy.ok, policy.message).toBe(true);
+      const corrected = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,1,$2,'amount_correction',$3,'Reviewed net gift',true) r",
+        [gift, randomUUID(), { amountCents: 95 }],
+      );
+      expect(corrected.ok, corrected.message).toBe(true);
+      expect(await lines()).toEqual([{ cents: 5 }, { cents: 90 }]);
+    }));
   it("an earlier failed refund cannot authorize a new receipt after another refund voids the gift", () =>
     inTx(db, async () => {
       const f = await fixture([10000], true);

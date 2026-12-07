@@ -290,13 +290,14 @@ const FAMILIES: Family[] = [
   ],
   [
     "posted gift change request",
-    "requires contributions.request_corrections",
+    "requires admin.gifts.manage",
     () =>
       postedChangesPOST(
         post("/api/admin/contribution-operations/posted-changes", {
           giftId: "10000000-0000-4000-8000-000000000001",
           action: "amount_correction",
           proposal: { amountCents: 100 },
+          revision: 0,
           key: "10000000-0000-4000-8000-000000000002",
           reason: "Review amount",
           confirmed: true,
