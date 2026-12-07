@@ -143,6 +143,58 @@ describe("CorrectionApprovalPanel", () => {
     }
   });
 
+  it("shows an actionable error when an upstream approval failure returns HTML", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          giftId: "gift",
+          currency: "usd",
+          imported: false,
+          funds: [],
+          canRequest: false,
+          canRefund: false,
+          requests: [
+            {
+              id: "posted",
+              action: "amount_correction",
+              proposal: { amountCents: 150 },
+              reason: "Check donation",
+              status: "pending",
+              decisionReason: null,
+              canDecide: true,
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("<html>Unavailable</html>", { status: 502 }),
+      );
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const view = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId="test-intake"
+          correctionRequests={[]}
+          receiptDelivery={null}
+        />
+      </QueryProvider>,
+    );
+    fireEvent.change(await view.findByLabelText("Decision reason"), {
+      target: { value: "Checked request" },
+    });
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "Confirm this decision" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Approve request" }));
+    expect((await view.findByRole("alert")).textContent).toContain(
+      "Could not save the request.",
+    );
+  });
+
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [

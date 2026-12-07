@@ -241,6 +241,13 @@ export const GET = withPlatformOperation(
       const eligible = currentLegacyReceiptEligible(detail);
       const contribution = {
         ...projected,
+        canReviewPostedChanges:
+          detail.isPostedLineBasedGift &&
+          viewerCapabilities.some(
+            (cap) =>
+              cap === "contributions.request_corrections" ||
+              cap === "contributions.approve_corrections",
+          ),
         correctionRequests,
         receiptDelivery,
         correctedReceiptPending:
@@ -573,3 +580,10 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
   },
   { capability: "admin.gifts.manage" },
 );
+
+export {
+  postedPolicyPUT,
+  postedChangesGET,
+  postedChangesPOST,
+  postedChangesPATCH,
+} from "./posted-change-routes";

@@ -16,6 +16,7 @@ export interface SupportFailureRecord {
   id: string;
   kind: SupportFailureKind;
   message: string;
+  unknown?: boolean;
   conversationId: string | null;
   /** Re-runs the failed mutation; the banner's retry awaits it. */
   retry: () => Promise<void> | void;

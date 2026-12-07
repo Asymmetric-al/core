@@ -1744,6 +1744,7 @@ describe.skipIf(!ADMIN_URL)(
           const subject: Record<string, Record<string, string>> = {
             account_claim_requests: { requested_by: q("UB") },
             account_links: { linked_via: "'account_claim'" },
+            contribution_correction_requests: { donation_id: q("g1") },
             external_identifiers: EXTERNAL_TARGET,
             member_care_private_notes: { author_user_id: q("UADM") },
             donor_feed_preferences: { donor_id: q("dDON") },
