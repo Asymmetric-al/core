@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
-  donor: { id: "donor-1", stripe_customer_id: "cus_1" as string | null },
+  session: vi.fn(),
   tenantError: null as { message: string } | null,
 }));
 
@@ -20,9 +20,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
 }));
 
-vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: async () => ({ donor: state.donor }),
-}));
+vi.mock(
+  import("../../../../../packages/api/src/shared/request-session-client"),
+  async (original) => ({
+    ...(await original()),
+    createRequestSessionClient: state.session,
+  }),
+);
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
@@ -70,13 +74,16 @@ function donorAuthContext() {
 function makeSupabaseAdmin() {
   return {
     from: (table: string) => {
-      if (table !== "tenants") throw new Error(`unexpected table ${table}`);
+      if (table !== "account_links")
+        throw new Error(`unexpected table ${table}`);
       return {
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({
-              data: null,
-              error: state.tenantError,
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: null,
+                error: state.tenantError,
+              }),
             }),
           }),
         }),
@@ -86,7 +93,7 @@ function makeSupabaseAdmin() {
 }
 
 beforeEach(() => {
-  state.donor = { id: "donor-1", stripe_customer_id: "cus_1" };
+  state.session.mockResolvedValue(makeSupabaseAdmin());
   state.tenantError = null;
   state.getAuthContext.mockReset();
   state.getAuthContext.mockResolvedValue(donorAuthContext());
@@ -97,7 +104,7 @@ beforeEach(() => {
   }));
 });
 
-describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error regardless of tenant lookup error text", () => {
+describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error regardless of ownership lookup error text", () => {
   it("mounts GET /api/donor/payment-methods and POST /api/donor/billing-portal directly from the billing handler", () => {
     expect(
       readFileSync(
@@ -123,19 +130,21 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             "https://donor.example.test/api/donor/payment-methods",
             {
               method: "GET",
+              headers: { authorization: "Bearer fixture" },
             },
           ),
         ),
     ],
     [
       "GET /api/donor/payment-methods",
-      "Forbidden: policy denied read on tenants",
+      "Forbidden: policy denied ownership read",
       () =>
         paymentMethodsGET(
           new NextRequest(
             "https://donor.example.test/api/donor/payment-methods",
             {
               method: "GET",
+              headers: { authorization: "Bearer fixture" },
             },
           ),
         ),
@@ -149,25 +158,27 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
             "https://donor.example.test/api/donor/billing-portal",
             {
               method: "POST",
+              headers: { authorization: "Bearer fixture" },
             },
           ),
         ),
     ],
     [
       "POST /api/donor/billing-portal",
-      "Forbidden: policy denied read on tenants",
+      "Forbidden: policy denied ownership read",
       () =>
         billingPortalPOST(
           new NextRequest(
             "https://donor.example.test/api/donor/billing-portal",
             {
               method: "POST",
+              headers: { authorization: "Bearer fixture" },
             },
           ),
         ),
     ],
   ] as const)(
-    "%s answers 500 Internal error when tenant lookup fails with %s",
+    "%s answers 500 Internal error when ownership lookup fails with %s",
     async (_label, lookupMessage, call) => {
       const consoleError = vi
         .spyOn(console, "error")

@@ -1,17 +1,15 @@
 import { InngestTestEngine } from "@inngest/test";
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   client: { name: "workflow-client" } as Record<string, unknown>,
   clients: 0,
   scan: vi.fn(),
-  list: vi.fn(),
-  listClaimed: vi.fn(),
+  page: vi.fn(),
+  adopt: vi.fn(),
   reconcile: vi.fn(),
   reconcileClaimed: vi.fn(),
 }));
-
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: () => {
     state.clients += 1;
@@ -27,13 +25,8 @@ vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
-    advanceContributionRefundAttempt: async ({
-      attempt,
-    }: {
-      attempt: unknown;
-    }) => attempt,
-    listAgedPendingContributionRefundAttempts: state.list,
-    listAgedClaimedContributionRefundAttempts: state.listClaimed,
+    listLegacyRefundsForReview: state.page,
+    adoptLegacyRefundForReview: state.adopt,
   }),
 );
 vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
@@ -42,12 +35,6 @@ vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
 }));
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
-
-const attempt = (id: string, providerReferenceId: string | null) => ({
-  id,
-  tenantId: `tenant-${id}`,
-  providerReferenceId,
-});
 
 async function oneTick() {
   return new InngestTestEngine({ function: dispatchRecoveryScan })
@@ -58,140 +45,62 @@ async function oneTick() {
 beforeEach(() => {
   state.clients = 0;
   state.scan.mockReset().mockResolvedValue({ retried: 0 });
-  state.list.mockReset().mockResolvedValue([]);
-  state.listClaimed.mockReset().mockResolvedValue([]);
+  state.page.mockReset().mockResolvedValue([]);
+  state.adopt.mockReset().mockResolvedValue(true);
   state.reconcile.mockReset();
   state.reconcileClaimed.mockReset();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
-describe("AL-2681 part C-2b fix round F2: aged pending refund attempts keep a scheduled reconciliation pass", () => {
-  it("the half-hourly dispatch recovery tick revisits each aged pending attempt on its one client, and a failed one stays for the next pass", async () => {
-    state.list.mockResolvedValue([
-      attempt("a", "re_a"),
-      attempt("b", null),
-      attempt("c", "re_c"),
+describe("dispatch recovery and retirement of legacy refunds", () => {
+  it("gets past a page of stuck claims and adopts an unknown without replaying a send", async () => {
+    const stuck = Array.from({ length: 25 }, (_, i) => ({
+      id: String(i).padStart(2, "0"),
+    }));
+    const unknown = { id: "25", state: "claimed", providerOutcome: null };
+    state.page
+      .mockResolvedValueOnce(stuck)
+      .mockResolvedValueOnce([unknown])
+      .mockResolvedValue([]);
+    state.adopt.mockImplementation(async ({ attempt }) => {
+      if (attempt.id !== unknown.id) throw new Error("row unavailable");
+      return true;
+    });
+    const { result } = await oneTick();
+    expect(state.scan).toHaveBeenCalledTimes(1);
+    expect(state.page.mock.calls.map(([input]) => input.afterId)).toEqual([
+      null,
+      "24",
+      "25",
     ]);
-    state.reconcile
-      .mockRejectedValueOnce(new Error("Stripe read failed"))
-      .mockResolvedValueOnce({ action: "refund_succeeded", handled: true });
-
-    const { result } = (await oneTick()) as { result: unknown };
-
-    expect(state.clients).toBe(1);
-    expect(state.list).toHaveBeenCalledWith({ supabaseAdmin: state.client });
-    expect(state.reconcile.mock.calls).toEqual([
-      [
-        {
-          supabaseAdmin: state.client,
-          tenantId: "tenant-a",
-          providerRefundId: "re_a",
-        },
-      ],
-      [
-        {
-          supabaseAdmin: state.client,
-          tenantId: "tenant-c",
-          providerRefundId: "re_c",
-        },
-      ],
-    ]);
+    expect(state.adopt).toHaveBeenCalledWith({
+      supabaseAdmin: state.client,
+      attempt: unknown,
+    });
     expect(result).toMatchObject({
       retried: 0,
-      refunds: {
-        scanned: 3,
-        outcomes: [
-          {
-            action: "refund_reconciliation_failed",
-            providerRefundId: "re_a",
-          },
-          { action: "refund_succeeded" },
-        ],
-      },
+      refunds: { scanned: 26, adopted: 1, failed: 25 },
     });
-    expect(JSON.stringify(result)).not.toContain("Stripe read failed");
+    expect(state.reconcile).not.toHaveBeenCalled();
+    expect(state.reconcileClaimed).not.toHaveBeenCalled();
+    expect(state.clients).toBe(1);
   });
-
-  it("a dispatch scan that throws still lets the refund pass run, and still fails the tick", async () => {
+  it("propagates dispatch failure while preserving a completed refund handoff", async () => {
     state.scan.mockRejectedValue(new Error("ledger read failed"));
-    state.list.mockResolvedValue([attempt("a", "re_a")]);
-    state.reconcile.mockResolvedValue({ action: "refund_succeeded" });
-
-    const { error } = (await oneTick()) as { error?: unknown };
-
-    expect(state.reconcile).toHaveBeenCalledTimes(1);
-    expect(String((error as Error | undefined)?.message ?? error)).toContain(
+    state.page.mockResolvedValueOnce([{ id: "last" }]);
+    const { error } = await oneTick();
+    expect(state.adopt).toHaveBeenCalledTimes(1);
+    expect(String((error as Error)?.message ?? error)).toContain(
       "ledger read failed",
     );
   });
-
-  it("F5: a failed pending scan still processes claimed attempts", async () => {
-    state.list.mockRejectedValue(new Error("refund attempts unavailable"));
-    state.listClaimed.mockResolvedValue([attempt("claimed", null)]);
-    state.reconcileClaimed.mockResolvedValue({ action: "refund_pending" });
-
-    const { result } = (await oneTick()) as { result: unknown };
-
-    expect(state.scan).toHaveBeenCalledTimes(1);
+  it("leaves a concurrent refund decision with its current holder", async () => {
+    state.page.mockResolvedValueOnce([{ id: "changed" }]);
+    state.adopt.mockResolvedValue(false);
+    const { result } = await oneTick();
     expect(result).toMatchObject({
       retried: 0,
-      refunds: { scanned: 1, outcomes: [{ action: "refund_pending" }] },
-    });
-  });
-
-  it("the dispatch recovery scan still takes exactly one workflow admin client", () => {
-    const source = readFileSync(
-      new URL(
-        "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan.ts",
-        import.meta.url,
-      ),
-      "utf8",
-    );
-    expect(source.match(/requireWorkflowAdminClient\(/g)).toHaveLength(1);
-  });
-
-  it("K2: sweeps aged stranded claimed refund attempts and reconciles them against provider truth", async () => {
-    const stranded = {
-      id: "claimed-1",
-      tenantId: "tenant-claimed",
-      donationId: "don-claimed",
-      idempotencyKey: "key-claimed-1",
-      requestedAmount: 5000,
-      state: "claimed",
-      providerOutcome: null,
-      providerReferenceId: null,
-      correctionId: null,
-      claimedAt: "2026-12-01T00:00:00.000Z",
-      finalizedAt: null,
-      createdAt: "2026-12-01T00:00:00.000Z",
-      updatedAt: "2026-12-01T00:00:00.000Z",
-    };
-    state.listClaimed.mockResolvedValue([stranded]);
-    state.reconcileClaimed.mockResolvedValue({
-      action: "refund_claim_expired_uncreated",
-      donationId: "don-claimed",
-      handled: true,
-    });
-
-    const { result } = (await oneTick()) as { result: unknown };
-
-    expect(state.listClaimed).toHaveBeenCalledWith({
-      supabaseAdmin: state.client,
-    });
-    expect(state.reconcileClaimed).toHaveBeenCalledWith({
-      supabaseAdmin: state.client,
-      attempt: stranded,
-    });
-    expect(result).toMatchObject({
-      refunds: {
-        scanned: 1,
-        outcomes: [
-          {
-            action: "refund_claim_expired_uncreated",
-            donationId: "don-claimed",
-          },
-        ],
-      },
+      refunds: { scanned: 1, adopted: 0, failed: 0 },
     });
   });
 });
