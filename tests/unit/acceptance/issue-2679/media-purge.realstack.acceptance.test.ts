@@ -775,5 +775,425 @@ describe.skipIf(!ADMIN_URL)(
         [token, claimId],
       );
     });
+
+    it("Fix round Note 1: publish_media_finalize fences on expected master_key so an overtaken finalize cannot publish another attempt's generation", async () => {
+      const asset = await insertAsset({ status: "uploading" });
+      const hash = "a1".repeat(32);
+      const gen1 = randomUUID();
+      const gen2 = randomUUID();
+      const key1 = `${tenantA}/${hash}/${gen1}`;
+      const key2 = `${tenantA}/${hash}/${gen2}`;
+
+      const d1 = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, $5::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         ) AS res`,
+        [
+          tenantA,
+          asset.id,
+          hash,
+          key1,
+          JSON.stringify({
+            w320: {
+              key: `${key1}-w320`,
+              width: 320,
+              height: 240,
+              byte_size: 400,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+      expect((d1.rows[0]!.res as { outcome: string }).outcome).toBe("declared");
+
+      const d2 = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, $5::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         ) AS res`,
+        [
+          tenantA,
+          asset.id,
+          hash,
+          key2,
+          JSON.stringify({
+            w320: {
+              key: `${key2}-w320`,
+              width: 320,
+              height: 240,
+              byte_size: 400,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+      expect((d2.rows[0]!.res as { outcome: string }).outcome).toBe("declared");
+
+      const stalePublish = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.publish_media_finalize($1::uuid, $2::uuid, $3, now(), $4) AS res`,
+        [tenantA, asset.id, hash, key1],
+      );
+      expect(stalePublish.code, stalePublish.message).toBeNull();
+      expect((stalePublish.rows[0]!.res as { outcome: string }).outcome).toBe(
+        "mismatch",
+      );
+
+      const stillUploading = await pool.query(
+        "SELECT status, master_key FROM public.media_assets WHERE id = $1",
+        [asset.id],
+      );
+      expect(stillUploading.rows[0]!.status).toBe("uploading");
+      expect(stillUploading.rows[0]!.master_key).toBe(key2);
+
+      const validPublish = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.publish_media_finalize($1::uuid, $2::uuid, $3, now(), $4) AS res`,
+        [tenantA, asset.id, hash, key2],
+      );
+      expect(validPublish.code, validPublish.message).toBeNull();
+      expect((validPublish.rows[0]!.res as { outcome: string }).outcome).toBe(
+        "published",
+      );
+    });
+
+    it("Fix round Note 2: no orphan generation rows on missing/ready/terminal declare, uploading retry resumes own generation, and superseded holderless generations are purgeable", async () => {
+      const hashNoOrphan = "b2".repeat(32);
+      const genMissing = randomUUID();
+      const keyMissing = `${tenantA}/${hashNoOrphan}/${genMissing}`;
+      const missingDecl = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, '{}'::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         ) AS res`,
+        [tenantA, randomUUID(), hashNoOrphan, keyMissing],
+      );
+      expect((missingDecl.rows[0]!.res as { outcome: string }).outcome).toBe(
+        "missing",
+      );
+
+      const readyAsset = await insertAsset({
+        status: "ready",
+        contentHash: "b3".repeat(32),
+        generation: randomUUID(),
+      });
+      const genReady = randomUUID();
+      const keyReady = `${tenantA}/${hashNoOrphan}/${genReady}`;
+      const readyDecl = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, '{}'::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         ) AS res`,
+        [tenantA, readyAsset.id, hashNoOrphan, keyReady],
+      );
+      expect((readyDecl.rows[0]!.res as { outcome: string }).outcome).toBe(
+        "ready",
+      );
+
+      const deletedAsset = await insertAsset({
+        status: "deleted",
+        contentHash: "b4".repeat(32),
+        generation: randomUUID(),
+        deletedAt: new Date().toISOString(),
+        purgeAfter: new Date(Date.now() + 86_400_000).toISOString(),
+      });
+      const genTerm = randomUUID();
+      const keyTerm = `${tenantA}/${hashNoOrphan}/${genTerm}`;
+      const termDecl = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, '{}'::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         ) AS res`,
+        [tenantA, deletedAsset.id, hashNoOrphan, keyTerm],
+      );
+      expect((termDecl.rows[0]!.res as { outcome: string }).outcome).toBe(
+        "terminal",
+      );
+
+      const orphans = await pool.query(
+        `SELECT generation FROM public.media_storage_generations
+          WHERE tenant_id = $1 AND content_hash = $2`,
+        [tenantA, hashNoOrphan],
+      );
+      expect(orphans.rows).toEqual([]);
+
+      const retryAsset = await insertAsset({ status: "uploading" });
+      const retryHash = "b5".repeat(32);
+      const genA = randomUUID();
+      const keyA = `${tenantA}/${retryHash}/${genA}`;
+      await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, $5::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         )`,
+        [
+          tenantA,
+          retryAsset.id,
+          retryHash,
+          keyA,
+          JSON.stringify({
+            w320: {
+              key: `${keyA}-w320`,
+              width: 320,
+              height: 240,
+              byte_size: 400,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+
+      const resolved = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.resolve_media_finalize_generation($1::uuid, $2::uuid, $3) AS res`,
+        [tenantA, retryAsset.id, retryHash],
+      );
+      const resolvedRes = resolved.rows[0]!.res as {
+        outcome: string;
+        generation?: string;
+      };
+      expect(resolvedRes.generation).toBe(genA);
+
+      const genB = randomUUID();
+      const keyB = `${tenantA}/${retryHash}/${genB}`;
+      await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, $5::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         )`,
+        [
+          tenantA,
+          retryAsset.id,
+          retryHash,
+          keyB,
+          JSON.stringify({
+            w320: {
+              key: `${keyB}-w320`,
+              width: 320,
+              height: 240,
+              byte_size: 400,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+      await pool.query(
+        `UPDATE public.media_storage_generations
+            SET created_at = clock_timestamp() - interval '2 hours'
+          WHERE tenant_id = $1 AND content_hash = $2 AND generation = $3`,
+        [tenantA, retryHash, genA],
+      );
+
+      const open = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const token = (open.rows[0]!.res as { fencing_token: string })
+        .fencing_token;
+      const claims = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+        [token, tenantA],
+      );
+      const claimed = (
+        claims.rows[0]!.res as {
+          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+        }
+      ).claims;
+      expect(claimed.some((c) => c.storage_keys.includes(keyA))).toBe(true);
+    });
+
+    it("Fix round Note 3: skipped shared generations never starve p_limit for newer purgeable generations", async () => {
+      for (let i = 0; i < 3; i += 1) {
+        const sharedHash = `c${i}`.repeat(32);
+        const sharedGen = randomUUID();
+        await insertAsset({
+          status: "ready",
+          contentHash: sharedHash,
+          generation: sharedGen,
+        });
+        await insertAsset({
+          status: "deleted",
+          contentHash: sharedHash,
+          generation: sharedGen,
+          deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+          purgeAfter: new Date(Date.now() - 5 * 86_400_000).toISOString(),
+        });
+        await pool.query(
+          `UPDATE public.media_storage_generations
+              SET created_at = clock_timestamp() - interval '90 days' + make_interval(mins => $1)
+            WHERE tenant_id = $2 AND content_hash = $3 AND generation = $4`,
+          [i, tenantA, sharedHash, sharedGen],
+        );
+      }
+
+      const freshHash = "cf".repeat(32);
+      const freshGen = randomUUID();
+      const freshEligible = await insertAsset({
+        status: "deleted",
+        contentHash: freshHash,
+        generation: freshGen,
+        deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+        purgeAfter: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      });
+
+      const open = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const token = (open.rows[0]!.res as { fencing_token: string })
+        .fencing_token;
+      const res = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 2, $2::uuid) AS res",
+        [token, tenantA],
+      );
+      const payload = res.rows[0]!.res as {
+        claims: Array<{ storage_keys: string[] }>;
+      };
+      expect(
+        payload.claims.some((c) =>
+          c.storage_keys.includes(freshEligible.masterKey!),
+        ),
+      ).toBe(true);
+    });
+
+    it("Fix round Note 8: deleting a failed asset with a claimed generation raises 55P03 and deleting an already-purged failed asset succeeds keeping purged_at", async () => {
+      const claimedFailed = await insertAsset({
+        status: "failed",
+        contentHash: "e1".repeat(32),
+        generation: randomUUID(),
+        failedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        uploadTokenExpiresAt: new Date(
+          Date.now() - 2 * 3_600_000,
+        ).toISOString(),
+      });
+      const purgedFailed = await insertAsset({
+        status: "failed",
+        contentHash: "e2".repeat(32),
+        generation: randomUUID(),
+        failedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        uploadTokenExpiresAt: new Date(
+          Date.now() - 2 * 3_600_000,
+        ).toISOString(),
+      });
+
+      const open = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const token = (open.rows[0]!.res as { fencing_token: string })
+        .fencing_token;
+      const claimRes = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+        [token, tenantA],
+      );
+      const claims = (
+        claimRes.rows[0]!.res as {
+          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+        }
+      ).claims;
+      const purgedClaim = claims.find((c) =>
+        c.storage_keys.includes(purgedFailed.masterKey!),
+      )!;
+      expect(purgedClaim).toBeDefined();
+      await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.complete_media_purge_claim($1::uuid, $2::uuid, 'purged', NULL)",
+        [token, purgedClaim.claim_id],
+      );
+
+      await expect(
+        pool.query(
+          `UPDATE public.media_assets
+              SET status = 'deleted', deleted_at = now(), purge_after = now() + interval '35 days'
+            WHERE id = $1`,
+          [claimedFailed.id],
+        ),
+      ).rejects.toMatchObject({ code: "55P03" });
+
+      const delPurged = await pool.query(
+        `UPDATE public.media_assets
+            SET status = 'deleted', deleted_at = now(), purge_after = now() + interval '35 days'
+          WHERE id = $1
+          RETURNING status, purged_at`,
+        [purgedFailed.id],
+      );
+      expect(delPurged.rows[0]!.status).toBe("deleted");
+      expect(delPurged.rows[0]!.purged_at).not.toBeNull();
+    });
+
+    it("Fix round Note 9: open_media_purge_run records a superseded running run as failed with failure_code, never completed", async () => {
+      const open1 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const run1Id = (open1.rows[0]!.res as { run_id: string }).run_id;
+
+      await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+
+      const run1 = await pool.query(
+        "SELECT status, finished_at, failure_code FROM public.media_purge_runs WHERE id = $1",
+        [run1Id],
+      );
+      expect(run1.rows[0]!.status).toBe("failed");
+      expect(run1.rows[0]!.finished_at).not.toBeNull();
+      expect(run1.rows[0]!.failure_code).toBe("superseded_while_running");
+    });
+
+    it("Fix round Note 5: declare_media_finalize refuses variant keys outside <tenant_id>/<content_hash>", async () => {
+      const asset = await insertAsset({ status: "uploading" });
+      const hash = "f1".repeat(32);
+      const gen = randomUUID();
+      const masterKey = `${tenantA}/${hash}/${gen}`;
+
+      const badVariant = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3, $4, $5::jsonb, 'image/jpeg', 1000, 320, 240, now()
+         )`,
+        [
+          tenantA,
+          asset.id,
+          hash,
+          masterKey,
+          JSON.stringify({
+            w320: {
+              key: `${tenantB}/${hash}/${gen}-w320`,
+              width: 320,
+              height: 240,
+              byte_size: 400,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+      expect(badVariant.code).toBe("22023");
+    });
   },
 );

@@ -1631,8 +1631,36 @@ describe("media-store custody and Sharp sanitization", () => {
     );
 
     const forbiddenMutation =
-      /upsert\s*:\s*true|\.move\s*\(|\.copy\s*\(|\bemptyBucket\b|\bdeleteBucket\b/;
+      /upsert\s*:\s*true|\.move\s*\(|\.copy\s*\(|\bemptyBucket\b|\bdeleteBucket\b|\.remove\b(?!\s*\(\s*(?:\[stagingPath\]|\[\.\.\.keys\])\s*\))/;
     expect(mediaStoreSource).not.toMatch(forbiddenMutation);
+    for (const negativeControl of [
+      mediaStoreSource.replace("upsert: false", "upsert: true"),
+      `${mediaStoreSource}\nawait bucket.move(a, b);`,
+      `${mediaStoreSource}\nawait bucket.copy(a, b);`,
+      `${mediaStoreSource}\nawait storage.emptyBucket("cms-media");`,
+      `${mediaStoreSource}\nawait storage.deleteBucket("cms-media");`,
+      `${mediaStoreSource}\nawait bucket.remove([masterKey]);`,
+      `${mediaStoreSource}\nconst rm = bucket.remove.bind(bucket);`,
+    ]) {
+      expect(negativeControl).toMatch(forbiddenMutation);
+    }
+
+    const removeCalls = [
+      ...mediaStoreSource.matchAll(/\.remove\s*\(([^)]*)\)/g),
+    ];
+    expect(removeCalls).toHaveLength(2);
+    expect(removeCalls.map((m) => m[1]!.trim())).toEqual([
+      "[stagingPath]",
+      "[...keys]",
+    ]);
+
+    const stagingPathAssignments = [
+      ...mediaStoreSource.matchAll(/\bstagingPath\s*=\s*([^\n;]+)/g),
+    ].map((m) => m[1]!.trim());
+    expect(stagingPathAssignments.length).toBeGreaterThanOrEqual(1);
+    for (const rhs of stagingPathAssignments) {
+      expect(rhs).toMatch(/^buildMediaStagingKey\(/);
+    }
     expect(mediaStoreSource).toMatch(/\.exists\s*\(/);
     expect(mediaStoreSource).toMatch(/complete_media_purge_claim/);
     expect(mediaConstantsSource).toMatch(
@@ -2508,6 +2536,115 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
         claimId: claimB,
         outcome: "failed",
         failureCode: "storage_verify_failed",
+      },
+    ]);
+  });
+
+  it("Fix round Note 1: finalizeMediaUpload passes p_expected_master_key to publish_media_finalize and refuses with 409 when overtaken by another attempt", async () => {
+    const img = await createDirtyJpeg(420, 320);
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: img,
+      contentType: "image/jpeg",
+      version: 1,
+    });
+
+    const publishParams: Array<Record<string, unknown>> = [];
+    fakeState.customRpcHandler = async (fnName, params) => {
+      if (fnName === "publish_media_finalize") {
+        publishParams.push(structuredClone(params));
+        return {
+          data: { outcome: "mismatch", status: "uploading" },
+          error: null,
+        };
+      }
+      return null;
+    };
+
+    await expect(finalizeMediaUpload(authA, { assetId })).rejects.toMatchObject(
+      { status: 409 },
+    );
+    expect(publishParams).toHaveLength(1);
+    expect(typeof publishParams[0]!.p_expected_master_key).toBe("string");
+    expect(String(publishParams[0]!.p_expected_master_key)).toMatch(
+      new RegExp(`^${tenantA}/[0-9a-f]{64}/[0-9a-f-]{36}$`),
+    );
+    expect(fakeState.rows.get(assetId)!.status).toBe("uploading");
+  });
+
+  it("Fix round Note 5: runMediaPurgeAndSweep refuses keys outside <tenant_id>/<content_hash> before calling remove() and records failure", async () => {
+    const badClaimId = randomUUID();
+    const runId = randomUUID();
+    const token = randomUUID();
+    const expectedHash = "e".repeat(64);
+    const foreignKey = `${randomUUID()}/${expectedHash}/${randomUUID()}`;
+    const completed: Array<{
+      claimId: unknown;
+      outcome: unknown;
+      failureCode: unknown;
+    }> = [];
+
+    fakeState.customRpcHandler = async (fnName, params) => {
+      if (fnName === "open_media_purge_run") {
+        return {
+          data: {
+            run_id: runId,
+            fencing_token: token,
+            expires_at: new Date(Date.now() + 600_000).toISOString(),
+          },
+          error: null,
+        };
+      }
+      if (fnName === "fail_abandoned_media_uploads") {
+        return { data: { abandoned_count: 0 }, error: null };
+      }
+      if (fnName === "claim_media_generation_purges") {
+        return {
+          data: {
+            scanned: 1,
+            skipped_live_use: 0,
+            skipped_shared: 0,
+            claims: [
+              {
+                claim_id: badClaimId,
+                tenant_id: tenantA,
+                content_hash: expectedHash,
+                storage_keys: [foreignKey],
+                deleted_count: 1,
+                declared_failed_count: 0,
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      if (fnName === "claim_media_staging_sweeps") {
+        return { data: { claims: [] }, error: null };
+      }
+      if (fnName === "complete_media_purge_claim") {
+        completed.push({
+          claimId: params.p_claim_id,
+          outcome: params.p_outcome,
+          failureCode: params.p_failure_code,
+        });
+        return { data: { ok: true }, error: null };
+      }
+      if (fnName === "finish_media_purge_run") {
+        return { data: { ok: true }, error: null };
+      }
+      return null;
+    };
+
+    const summary = await runMediaPurgeAndSweep();
+    expect(fakeState.removeCalls).toHaveLength(0);
+    expect(summary.purged).toBe(0);
+    expect(summary.failedStorageCalls).toBe(1);
+    expect(completed).toEqual([
+      {
+        claimId: badClaimId,
+        outcome: "failed",
+        failureCode: "invalid_storage_key_prefix",
       },
     ]);
   });
