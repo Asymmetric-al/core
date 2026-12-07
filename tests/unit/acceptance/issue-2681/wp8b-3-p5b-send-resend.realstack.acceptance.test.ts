@@ -78,14 +78,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     storage: files.storage,
   });
   const posted = (side: Side) => files.posted(side);
-  async function currentDownload(gift: {
+  async function downloadResponse(gift: {
     tenantId: string;
     donationId: string;
   }) {
     const route = GET_RECEIPT_FILE_PDF as unknown as (
       context: Partial<PlatformOperationContext>,
     ) => Promise<Response>;
-    const download = await route({
+    return route({
       supabaseAdmin: client() as never,
       auth: {
         isAuthenticated: true,
@@ -100,6 +100,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         params: Promise.resolve({ contributionId: gift.donationId }),
       },
     });
+  }
+  async function currentDownload(gift: {
+    tenantId: string;
+    donationId: string;
+  }) {
+    const download = await downloadResponse(gift);
     expect(download.status).toBe(200);
     expect(download.headers.get("content-type")).toBe("application/pdf");
     return download;
@@ -380,6 +386,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
+    files.projections.set(
+      waiting.key,
+      sha(new TextEncoder().encode('[[1,"Project"]]')),
+    );
+    expect((await downloadResponse(waiting)).status).toBe(409);
     await db.query("SELECT public.gift_receipt_file_claim(25)");
     const successors = await db.query(
       `SELECT r.id,r.storage_key FROM public.gift_receipt_files r JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
@@ -408,7 +419,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sink.calls).toHaveLength(2);
     expect(
       sha(sink.calls[1]!.options.attachments![0]!.content as Uint8Array),
-    ).toBe(sha(download));
+    ).toBe(sha(new Uint8Array(await download.arrayBuffer())));
   });
 
   it("a manager can reconcile one unknown receipt against its exact provider case and open only one linked copy", async () => {

@@ -327,6 +327,35 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       last_error_message: "quota",
     });
   });
+  it("does not borrow a failure reason from a different event at the same provider instant", async () => {
+    const { s, message } = await receipt();
+    const winner = {
+      ...event("email.failed", message, 1, { failure_reason: "quota" }),
+      event_id: "a-" + message,
+    };
+    const other = {
+      ...event("email.failed", message, 1, {
+        failure_reason: "domain_not_verified",
+      }),
+      event_id: "z-" + message,
+    };
+    await apply(winner);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_events SET failure_reason=NULL WHERE tenant_id=$1 AND resend_event_id=$2 RETURNING id",
+          [s.tenant, winner.event_id],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await apply(other);
+    expect((await recordsOf(db, s.tenant))[0]?.error_message).not.toBe(
+      "domain_not_verified",
+    );
+    await apply(winner);
+    expect((await recordsOf(db, s.tenant))[0]?.error_message).toBe("quota");
+  });
+
   it("keeps a historical failure reason on exact replay and clears it for a later failure with no usable reason", async () => {
     const { s, message } = await receipt();
     const previous = event("email.failed", message, 1, {
@@ -364,9 +393,11 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const { s, message } = await receipt();
       const old = event("email.failed", message, 1, {
           failure_reason: "quota",
+          raw_event: { fixture: "first" },
         }),
         fresh = event("email.failed", message, 2, {
           failure_reason: "domain_not_verified",
+          raw_event: { fixture: "second" },
         });
       for (const item of order === "old-first" ? [old, fresh] : [fresh, old])
         await apply(item);
@@ -389,11 +420,14 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       expect(
         (
           await db.query(
-            "SELECT raw_event FROM public.email_events WHERE resend_message_id=$1",
+            "SELECT raw_event,failure_reason FROM public.email_events WHERE resend_message_id=$1 ORDER BY occurred_at",
             [message],
           )
         ).rows,
-      ).toEqual([{ raw_event: {} }, { raw_event: {} }]);
+      ).toEqual([
+        { raw_event: {}, failure_reason: "quota" },
+        { raw_event: {}, failure_reason: "domain_not_verified" },
+      ]);
     },
   );
   it.each(["open", "repair"])(
