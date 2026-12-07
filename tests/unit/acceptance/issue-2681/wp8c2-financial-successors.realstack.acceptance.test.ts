@@ -87,12 +87,17 @@ async function gift(db: pg.Client, side: Side, imported = false) {
   await db.query("set constraints all immediate");
   return { id, donor, line };
 }
-const factsCopy = `insert into public.gift_receipt_facts
+const copyReceiptFacts = (
+  lines: string,
+) => `insert into public.gift_receipt_facts
   (tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version,fact_reason,donor_legal_name,
    issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,total_amount_cents,tax_deductible_amount_cents,lines_snapshot)
   select tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version+1,$2,donor_legal_name,
    issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,$3,$3,
-   jsonb_set(lines_snapshot,'{0,label}','"Safe label"') from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1`;
+   ${lines} from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1`;
+const factsCopy = copyReceiptFacts(`CASE WHEN $2 = 'void' THEN
+  (SELECT jsonb_agg(line || '{"amount_cents":0}' ORDER BY n) FROM jsonb_array_elements(lines_snapshot) WITH ORDINALITY a(line,n))
+  ELSE jsonb_set(lines_snapshot,'{0,label}','"Safe label"') END`);
 
 describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -499,6 +504,32 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           facts: 0,
         },
       ]);
+    }));
+  it("requires a numeric zero on every void receipt line, including the last one", () =>
+    inTx(db, async () => {
+      const insert = copyReceiptFacts("$4::jsonb");
+      const first = { line_number: 1, amount_cents: 0 };
+      for (const last of [{ amount_cents: 1 }, {}, { amount_cents: null }]) {
+        expect(
+          await attempt(db, insert, [
+            original.id,
+            "void",
+            0,
+            JSON.stringify([first, { line_number: 2, ...last }]),
+          ]),
+        ).toMatchObject({ ok: false, code: "23514" });
+      }
+      const lines = [first, { line_number: 2, amount_cents: 0 }];
+      expect(
+        (
+          await db.query(insert + " returning lines_snapshot", [
+            original.id,
+            "void",
+            0,
+            JSON.stringify(lines),
+          ])
+        ).rows,
+      ).toEqual([{ lines_snapshot: lines }]);
     }));
   it("allows a zero receipt total only on void facts", () =>
     inTx(db, async () => {
