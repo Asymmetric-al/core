@@ -770,7 +770,6 @@ describe.skipIf(!ADMIN_URL)(
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
         reviewLater(f) ||
-        (f.code === "NO_POLICY_UNLISTED" && f.table === "email_send_logs") ||
         (f.code === "STALE_MISSING_TABLE" &&
           f.table === "gift_receipt_files") ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
@@ -800,7 +799,11 @@ describe.skipIf(!ADMIN_URL)(
         gate.failures
           .filter((f) => f.code === "NO_POLICY_UNLISTED")
           .map((f) => f.table),
-      ).toEqual(["email_send_logs"]);
+      ).toEqual([
+        "contribution_receipt_snapshots",
+        "email_send_logs",
+        "tenant_email_settings",
+      ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
         false,
       );
