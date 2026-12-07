@@ -351,6 +351,41 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         ).rowCount,
       ).toBe(0);
     }));
+  it.each([{ access_lost: true }, { closed: true }])(
+    "retains a permanent loss on an existing drift task when the active binding later ends (%j)",
+    (loss) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const anchor = (
+          await db.query(
+            "select id from public.payment_provider_accounts where tenant_id=$1",
+            [A.tenant],
+          )
+        ).rows[0].id;
+        const reconcile = (reading: Record<string, unknown>) =>
+          rpc("select public.reconcile_payment_account($1,$2) r", [
+            anchor,
+            JSON.stringify({ id: A.account, livemode: false, ...reading }),
+          ]);
+        const drift = await reconcile({ card_payments_status: "inactive" });
+        expect(drift).toMatchObject({ outcome: "drift_flagged" });
+        expect(await reconcile(loss)).toMatchObject({
+          outcome: "already_flagged",
+          task_id: drift.task_id,
+        });
+        await end(A, "1 day");
+        expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
+        expect(await due(A)).toBe(false);
+        expect(
+          (
+            await db.query(
+              "select distinct t.id from public.mission_control_tasks t join public.mission_control_task_links l on l.tenant_id=t.tenant_id and l.task_id=t.id where l.tenant_id=$1 and l.record_id=$2 and t.status='open'",
+              [A.tenant, A.binding],
+            )
+          ).rows,
+        ).toEqual([{ id: drift.task_id }]);
+      }),
+  );
   it("retains access loss reported by an active-account read after its binding ends", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
