@@ -510,6 +510,42 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(sendEmailMock.mock.calls[0]![1].attachments[0].content).toEqual(PDF);
   });
 
+  it("returns a first claim to pending when its deferred PDF cannot be read before the provider call", async () => {
+    const client = recordingClient([sweepRow({})], {
+      file: "missing",
+      tables: {
+        contribution_adjustments: [
+          {
+            id: "change",
+            status: "applied",
+            created_at: "2026-12-04T00:00:00Z",
+            effective_values: { amountCents: 1000 },
+          },
+        ],
+      },
+      answers: {
+        mail_delivery_claim_anchored: {
+          id: RECORD,
+          claimed: true,
+          repeat: false,
+          claimed_at: "2026-12-05T00:00:00Z",
+          submission_key: KEY,
+        },
+      },
+    });
+    sendEmailMock.mockClear();
+    expect(await underAdmin(client)).toMatchObject({ called: 0, failures: 1 });
+    expect(client.rpcs).toContainEqual([
+      "mail_delivery_settle_anchored",
+      expect.objectContaining({
+        p_id: RECORD,
+        p_outcome: "preflight_failed",
+        p_claimed_at: "2026-12-05T00:00:00Z",
+      }),
+    ]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it("lets the anchored claim end a superseded active PDF before any provider call", async () => {
     const client = recordingClient([sweepRow({})], {
       file: "ready",
