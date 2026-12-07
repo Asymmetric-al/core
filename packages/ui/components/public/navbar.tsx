@@ -2,25 +2,100 @@
 "use memo";
 
 import { siteConfig } from "@asym/config/site-client";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 
-import { NavbarClient, type NavbarVariant } from "./navbar-client";
+import { FooterBrand, siteInitials } from "./footer";
+import { NavbarClient, type NavLink } from "./navbar-client";
 
-/**
- * Public site navbar. `variant` is required by design.
- *
- * @param variant - `"hero"` for full-bleed routes (transparent until scroll),
- *   `"solid"` for everything else. It is a static prop rather than a
- *   `usePathname()` lookup so shared chrome stays out of request data and the
- *   public routes keep prerendering.
- */
-export function Navbar({ variant }: { variant: NavbarVariant }) {
+export interface ServedSiteChrome {
+  name: string | null;
+  menu: readonly NavLink[];
+}
+
+const SiteChromeValueContext = createContext<
+  ServedSiteChrome | null | undefined
+>(undefined);
+
+const SiteChromeSetterContext = createContext<
+  ((site: ServedSiteChrome | null) => void) | null
+>(null);
+
+function sameSiteChrome(
+  left: ServedSiteChrome | null | undefined,
+  right: ServedSiteChrome | null,
+): boolean {
+  if (left === undefined) return false;
+  if (left === null || right === null) return left === right;
+  if (left.name !== right.name || left.menu.length !== right.menu.length) {
+    return false;
+  }
+  return left.menu.every(
+    (item, index) =>
+      item.label === right.menu[index]?.label &&
+      item.href === right.menu[index]?.href,
+  );
+}
+
+export function SiteChromeProvider({ children }: { children: ReactNode }) {
+  const [site, setSite] = useState<ServedSiteChrome | null | undefined>(
+    undefined,
+  );
+  const updateSite = useCallback((next: ServedSiteChrome | null) => {
+    setSite((current) => (sameSiteChrome(current, next) ? current : next));
+  }, []);
+  return (
+    <SiteChromeSetterContext.Provider value={updateSite}>
+      <SiteChromeValueContext.Provider value={site}>
+        {children}
+      </SiteChromeValueContext.Provider>
+    </SiteChromeSetterContext.Provider>
+  );
+}
+
+export function SyncSiteChrome({ site }: { site: ServedSiteChrome | null }) {
+  const setSite = useContext(SiteChromeSetterContext);
+  useEffect(() => {
+    setSite?.(site);
+  }, [setSite, site]);
+  return null;
+}
+
+export function SiteFooterBrandSlot({
+  initialName,
+}: {
+  initialName: string | null;
+}) {
+  const override = useContext(SiteChromeValueContext);
+  const name = override === undefined ? initialName : (override?.name ?? null);
+  return name ? <FooterBrand name={name} /> : null;
+}
+
+export function Navbar() {
+  return (
+    <NavbarClient siteName={siteConfig.name} shortName={siteConfig.shortName} />
+  );
+}
+
+export function SiteNavbar({ site }: { site: ServedSiteChrome | null }) {
+  const override = useContext(SiteChromeValueContext);
+  const resolved = override === undefined ? site : override;
+  if (resolved === null) return <NavbarClient />;
+  if (resolved.name === null) return <NavbarClient navLinks={resolved.menu} />;
   return (
     <NavbarClient
-      siteName={siteConfig.name}
-      shortName={siteConfig.shortName}
-      variant={variant}
+      siteName={resolved.name}
+      shortName={siteInitials(resolved.name)}
+      homeHref="/"
+      navLinks={resolved.menu}
     />
   );
 }
 
-export type { NavbarVariant } from "./navbar-client";
+export type { NavLink } from "./navbar-client";

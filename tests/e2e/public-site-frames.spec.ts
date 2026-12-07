@@ -215,11 +215,17 @@ test("the home page lists the organization's own funds checkout takes a gift to,
 test("a link to the home page's Support our ministry lands on the list, though the list streams in after the page", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 390, height: 640 });
-  expect((await page.goto(at("/#support-our-ministry")))?.status()).toBe(200);
+  await page.setViewportSize({ width: 390, height: 360 });
   const list = page
     .locator("#support-our-ministry")
     .getByRole("region", { name: "Support our ministry" });
+  await page.goto(at("/"));
+  await expect(list).toBeVisible();
+  await expect(list).not.toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.goto("about:blank");
+  expect((await page.goto(at("/#support-our-ministry")))?.status()).toBe(200);
   await expect(
     list.getByRole("heading", { name: FRAME_WORDS.orgFund }),
   ).toBeVisible();

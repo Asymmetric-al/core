@@ -377,14 +377,20 @@ describe("AL-2681 PR 2b A fix round, F1: a replay that sends passes the checks o
   it("after a failed send the donor is marked do-not-email: the same key with e-mail sends nothing and answers blocked with the reason", async () => {
     const state = freshState(true);
     await failedFirstSend(state, "key-f1-dne");
-    state.donorDoNotEmail = true;
+    state.donorRows = {
+      "donor-1": {
+        id: "donor-1",
+        email: "donor@example.com",
+        do_not_contact: true,
+      },
+    };
     const replay = await correctWith(state, { key: "key-f1-dne" });
     expect(replay).toMatchObject({
       idempotentReplay: true,
       status: "applied",
       receiptOutcome: { status: "blocked", snapshotId: null },
     });
-    expect(replay.receiptOutcome?.reason).toMatch(/opted out of email/i);
+    expect(replay.receiptOutcome?.reason).toMatch(/contact/i);
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 

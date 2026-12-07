@@ -593,19 +593,37 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
       await import("../../../apps/missionary/next.config")
     ).default;
 
-    for (const [app, config] of [
-      ["admin", adminConfig],
-      ["donor", donorConfig],
-      ["missionary", missionaryConfig],
+    for (const [app, config, fewest] of [
+      ["admin", adminConfig, 1],
+      ["donor", donorConfig, 0],
+      ["missionary", missionaryConfig, 1],
     ] as const) {
       const rules = (await config.redirects?.()) ?? [];
-      expect(rules.length, app).toBeGreaterThan(0);
+      expect(rules.length, app).toBeGreaterThanOrEqual(fewest);
       for (const rule of rules) {
         expect(rule.missing, `${app} redirect ${rule.source}`).toEqual(
           expect.arrayContaining([{ type: "header", key: "service-worker" }]),
         );
       }
     }
+  });
+
+  it("donor refuses a Service-Worker request for /home before its proxy redirects /home to /", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+    const ordinary = await donorModule.proxy(
+      new NextRequest("https://app.asymmetric.al/home"),
+    );
+    expect(ordinary.status).toBe(308);
+    expect(new URL(ordinary.headers.get("location") ?? "").pathname).toBe("/");
+
+    const refused = await donorModule.proxy(
+      new NextRequest("https://app.asymmetric.al/home", {
+        headers: { "Service-Worker": "script" },
+      }),
+    );
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("location")).toBeNull();
+    expect(await refused.text()).toBe("");
   });
 });
 
