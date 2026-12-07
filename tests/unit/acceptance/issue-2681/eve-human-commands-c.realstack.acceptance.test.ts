@@ -450,9 +450,13 @@ describe.skipIf(!ADMIN_URL)(
       return { manifest, launch };
     }
 
-    async function expiredManifest(tenant: string, profile: string) {
+    async function expiredManifest(
+      tenant: string,
+      profile: string,
+      session = db,
+    ) {
       const audit = (
-        await db.query(
+        await session.query(
           `INSERT INTO public.eve_audit_events (
              tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
              initiator_type, initiator_id, policy_id, policy_status, action, target,
@@ -466,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].id as string;
       return (
-        await db.query(
+        await session.query(
           `INSERT INTO public.eve_launch_manifests (
              tenant_id, status, content_hash, environment, revision, deployment_id,
              migration_version, governance_state_version, policy_version,
@@ -1286,6 +1290,106 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual({ tenant_id: B, launch_id: launch, expired: false });
           expect(await governance()).toMatchObject({ release_enabled: true });
         }));
+
+      it("returns busy while the category hold lock is occupied, even for an already protected launch", () =>
+        inTx(db, async () => {
+          const { A, opA, adminA } = await world();
+          const { manifest, launch } = await storedLaunch(A, opA.user, "open");
+          await db.query(
+            "INSERT INTO public.eve_retention_holds (tenant_id, hold_type, scope_type, target_id, reason, set_by_profile_id) VALUES ($1, 'legal', 'category', 'launch_manifest', 'Fixture hold', $2)",
+            [A, adminA.user],
+          );
+          const lock = new pg.Client({ connectionString: ADMIN_URL });
+          await lock.connect();
+          const expire = () =>
+            asService(
+              "SELECT public.expire_eve_launch_manifest($1::uuid) AS r",
+              [manifest],
+            );
+          try {
+            await lock.query("BEGIN");
+            await lock.query(
+              "SELECT pg_advisory_xact_lock(hashtextextended('eve_retention:record_hold_expiry', 0))",
+            );
+            expect(answer(await expire())).toEqual({
+              tenant_id: A,
+              manifest_id: manifest,
+              removed: false,
+              busy: true,
+            });
+          } finally {
+            await lock.end();
+          }
+          expect(answer(await expire())).toEqual({
+            tenant_id: A,
+            manifest_id: manifest,
+            removed: false,
+          });
+          expect((await launchState(A)).records.map((row) => row.id)).toEqual([
+            launch,
+          ]);
+        }));
+
+      it("skips a locked expired manifest, removes the next and lists the first for retry", async () => {
+        const replay = new Replay(ADMIN_URL, true);
+        try {
+          await replay.build();
+          const setup = await replay.db();
+          const tenant = await eveOrg(setup, "busy");
+          const { user } = await caller(setup, tenant, "admin");
+          const busy = await expiredManifest(tenant, user, setup);
+          const free = await expiredManifest(tenant, user, setup);
+          const locker = new pg.Client({ connectionString: replay.url });
+          await locker.connect();
+          try {
+            await locker.query("BEGIN");
+            expect(
+              (
+                await locker.query(
+                  "SELECT id FROM public.eve_launch_manifests WHERE id=$1 FOR UPDATE",
+                  [busy],
+                )
+              ).rowCount,
+            ).toBe(1);
+            await inTx(setup, async () => {
+              await setup.query("SET LOCAL lock_timeout='3s'");
+              await setup.query(
+                `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true), set_config('request.jwt.claim.role', 'service_role', true)`,
+              );
+              const expire = (id: string) =>
+                asRoleInTx(
+                  setup,
+                  "service_role",
+                  "SELECT public.expire_eve_launch_manifest($1::uuid) AS r",
+                  [id],
+                );
+              expect(answer(await expire(busy))).toEqual({
+                tenant_id: tenant,
+                manifest_id: busy,
+                removed: false,
+                busy: true,
+              });
+              expect(answer(await expire(free))).toEqual({
+                tenant_id: tenant,
+                manifest_id: free,
+                removed: true,
+              });
+              expect(
+                (
+                  await setup.query(
+                    "SELECT id FROM public.expired_eve_launch_manifests(10) WHERE tenant_id=$1",
+                    [tenant],
+                  )
+                ).rows,
+              ).toEqual([{ id: busy }]);
+            });
+          } finally {
+            await locker.end();
+          }
+        } finally {
+          await replay.close();
+        }
+      }, 900_000);
 
       it("A's held launch-manifest category protects only A's manifests: B's expired manifest is listed and removed, A's is neither", () =>
         inTx(db, async () => {

@@ -1440,17 +1440,22 @@ describe("Eve retention controls", () => {
     const rpc = runRpc({
       ...quiet,
       expired_eve_launch_manifests: () =>
-        ["m1", "held", "gone"].map((id) => ({ id, tenant_id: T })),
+        ["busy", "m1", "held", "gone"].map((id) => ({ id, tenant_id: T })),
       expire_eve_launch_manifest: ({ p_manifest_id: id }) =>
         id === "gone"
           ? { outcome: "unknown_anchor", manifest_id: id }
-          : { tenant_id: T, manifest_id: id, removed: id === "m1" },
+          : {
+              tenant_id: T,
+              manifest_id: id,
+              removed: id === "m1",
+              ...(id === "busy" ? { busy: true } : {}),
+            },
     });
 
     const result = await runWith(rpc);
 
     expect(result).toMatchObject({ launchManifests: 1, failedSteps: [] });
-    for (const id of ["m1", "held", "gone"])
+    for (const id of ["busy", "m1", "held", "gone"])
       expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifest", {
         p_manifest_id: id,
       });
