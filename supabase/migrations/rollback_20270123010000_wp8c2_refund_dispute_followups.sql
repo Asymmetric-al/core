@@ -1,4 +1,6 @@
 -- Run under the release maintenance window with financial writers paused.
+-- Before rollback, take the dependent donor reads out of service. Resume them only
+-- on a version that enforces current ownership and worker publication settings.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -129,5 +131,7 @@ BEGIN
 END $patch$;
 DROP FUNCTION private.reviewed_open_dispute_events(uuid,uuid);
 DROP FUNCTION public.donor_portal_gift_page(uuid,uuid,uuid,text,integer);
+DROP FUNCTION public.donor_fund_label(public.funds),public.donor_worker_label(public.missionaries);
+DROP FUNCTION private.donor_worker_designation(uuid,uuid,text);
 NOTIFY pgrst,'reload schema';
 COMMIT;

@@ -1,5 +1,7 @@
 -- Reviewed open disputes reserve cash on the original tenant and charge binding.
 -- Way back: pause refund and dispute processing, drain review, then use the companion rollback.
+-- Before rollback, take the dependent donor reads out of service. Resume them only
+-- on a version that enforces current ownership and worker publication settings.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 -- A terminal review can predate this migration. Read its signed observation
@@ -142,10 +144,38 @@ BEGIN
 END $patch$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+CREATE OR REPLACE FUNCTION private.donor_worker_designation(p_tenant uuid,p_worker uuid,p_correction text)
+RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $label$
+  SELECT coalesce((
+    SELECT coalesce(CASE WHEN p_correction IS NOT NULL THEN
+             nullif(private.safe_receipt_designation(m.tenant_id,m.id,p_correction),'') END,
+           nullif(private.worker_public_name_for(m.tenant_id,m.id),''))
+    FROM public.missionaries m
+    JOIN public.parties party ON (party.tenant_id,party.id)=(m.tenant_id,m.party_id)
+    WHERE m.tenant_id=p_tenant AND m.id=p_worker AND NOT party.do_not_publish
+  ),'Project')
+$label$;
+REVOKE ALL ON FUNCTION private.donor_worker_designation(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
+CREATE OR REPLACE FUNCTION public.donor_worker_label(m public.missionaries)
+RETURNS text LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path='' AS $label$
+  SELECT coalesce((SELECT nullif(public.worker_public_name(m),'') FROM public.parties party
+    WHERE (party.tenant_id,party.id)=(m.tenant_id,m.party_id) AND NOT party.do_not_publish),'Project')
+$label$;
+CREATE OR REPLACE FUNCTION public.donor_fund_label(f public.funds)
+RETURNS text LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path='' AS $label$
+  SELECT CASE WHEN f.missionary_id IS NULL THEN f.name ELSE coalesce((
+    SELECT public.donor_worker_label(m) FROM public.missionaries m
+    WHERE (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id)),'Project') END
+$label$;
+REVOKE ALL ON FUNCTION public.donor_fund_label(public.funds),public.donor_worker_label(public.missionaries)
+  FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+GRANT EXECUTE ON FUNCTION public.donor_fund_label(public.funds),public.donor_worker_label(public.missionaries) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.donor_portal_gift_page(
   p_tenant_id uuid, p_donor_id uuid, p_login_id uuid, p_after text, p_limit integer
 ) RETURNS TABLE(gift_key text, donation jsonb, posted_lines jsonb, intakes_complete boolean)
-LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $fn$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   WITH viewer AS (
     SELECT l.tenant_id,p_donor_id AS donor_id
     FROM public.account_links l
@@ -181,21 +211,45 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $fn$
   ), page AS MATERIALIZED (
     SELECT * FROM gift_keys WHERE key COLLATE "C" > p_after COLLATE "C"
     ORDER BY key COLLATE "C" LIMIT greatest(0,least(p_limit,100))
+  ), posted_labels AS (
+    SELECT l.tenant_id,l.posted_gift_id,l.id,l.line_number,
+      CASE WHEN coalesce(l.missionary_id,f.missionary_id) IS NULL THEN coalesce(l.designation,f.name)
+           ELSE private.donor_worker_designation(l.tenant_id,coalesce(l.missionary_id,f.missionary_id),l.designation) END AS label
+    FROM page p JOIN private.posted_gift_line_targets l ON l.tenant_id=p_tenant_id AND l.posted_gift_id=p.posted_id
+    LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(l.tenant_id,l.fund_id)
   ), details AS (
-    SELECT l.donation_id,jsonb_agg(to_jsonb(l) ORDER BY l.line_number) AS lines
+    SELECT l.donation_id,jsonb_agg(to_jsonb(l)||jsonb_build_object(
+      'fund_name',safe.label,'worker_public_name',CASE WHEN l.missionary_id IS NOT NULL THEN safe.label END)
+      ORDER BY l.line_number) AS lines
     FROM public.line_based_gift_lines(p_tenant_id,ARRAY(
       SELECT p.header_id FROM page p JOIN public.donations d ON d.tenant_id=p_tenant_id
-      AND d.id=p.header_id WHERE d.intake_format='line_based')) l GROUP BY l.donation_id
-  ), financial AS (
-    SELECT l.posted_gift_id,jsonb_agg(to_jsonb(l)||jsonb_build_object(
-      'refundedAmountCents',coalesce(d.refund_amount,0),'fund_name',f.name,'worker_public_name',public.worker_public_name(m))
-      ORDER BY l.fund_id NULLS LAST,l.missionary_id NULLS LAST,l.effective_amount_cents) AS lines
+      AND d.id=p.header_id WHERE d.intake_format='line_based')) l
+    JOIN page p ON p.header_id=l.donation_id
+    LEFT JOIN posted_labels pl ON pl.posted_gift_id=p.posted_id AND pl.line_number=l.line_number
+    LEFT JOIN public.funds f ON f.tenant_id=p_tenant_id AND f.id=l.fund_id
+    CROSS JOIN LATERAL (SELECT CASE WHEN pl.id IS NOT NULL THEN pl.label
+      WHEN l.missionary_id IS NOT NULL THEN private.donor_worker_designation(p_tenant_id,l.missionary_id,NULL)
+      ELSE public.donor_fund_label(f) END AS label) safe
+    GROUP BY l.donation_id
+  ), balances AS (
+    SELECT DISTINCT l.posted_gift_id,l.fee_cover_amount_cents,l.reversed_amount_cents
     FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id,p_donor_id,true) l
     JOIN page p ON p.posted_id=l.posted_gift_id
-    LEFT JOIN public.donations d ON d.tenant_id=l.tenant_id AND d.id=p.intake_id
-    LEFT JOIN public.funds f ON f.tenant_id=l.tenant_id AND f.id=l.fund_id
-    LEFT JOIN public.missionaries m ON m.tenant_id=l.tenant_id AND m.id=l.missionary_id
-    GROUP BY l.posted_gift_id
+  ), financial AS (
+    SELECT g.id AS posted_gift_id,jsonb_agg(jsonb_build_object(
+      'posted_gift_id',g.id,'tenant_id',g.tenant_id,'donation_id',g.donation_id,'donor_id',g.donor_id,
+      'legal_entity_id',l.legal_entity_id,'gift_date',l.gift_date,'posted_at',g.posted_at,'currency',l.currency,
+      'recorded_outside_asym',l.recorded_outside_asym,'is_anonymous',l.is_anonymous,
+      'effective_amount_cents',l.effective_amount_cents,'fee_cover_amount_cents',bal.fee_cover_amount_cents,
+      'reversed_amount_cents',bal.reversed_amount_cents,'refundedAmountCents',coalesce(d.refund_amount,0),
+      'fund_id',l.fund_id,'fund_name',pl.label,'missionary_id',l.missionary_id,
+      'worker_public_name',CASE WHEN l.missionary_id IS NOT NULL THEN pl.label END)
+      ORDER BY l.line_number) AS lines
+    FROM balances bal JOIN public.posted_gifts g ON g.tenant_id=p_tenant_id AND g.id=bal.posted_gift_id
+    JOIN private.posted_gift_current_lines l ON (l.tenant_id,l.posted_gift_id)=(g.tenant_id,g.id)
+    JOIN posted_labels pl ON (pl.tenant_id,pl.id)=(l.tenant_id,l.posted_gift_line_id)
+    LEFT JOIN public.donations d ON (d.tenant_id,d.id)=(g.tenant_id,g.donation_id)
+    GROUP BY g.id
   )
   SELECT p.key,CASE WHEN d.id IS NOT NULL THEN jsonb_build_object(
     'id',d.id,'amount',d.amount,'refund_amount',d.refund_amount,'currency',d.currency,'status',d.status,
@@ -203,8 +257,8 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $fn$
     'recurring_interval',d.recurring_interval,'gift_date',d.gift_date,'created_at',d.created_at,
     'completed_at',d.completed_at,'processed_at',d.processed_at,'intake_format',d.intake_format,
     'stripe_payment_intent_id',d.stripe_payment_intent_id,'stripe_charge_id',d.stripe_charge_id,
-    'fund',CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'name',f.name) END,
-    'missionary',CASE WHEN m.id IS NOT NULL THEN jsonb_build_object('id',m.id,'worker_public_name',public.worker_public_name(m),
+    'fund',CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'name',CASE WHEN d.missionary_id IS NOT NULL THEN private.donor_worker_designation(d.tenant_id,d.missionary_id,NULL) ELSE public.donor_fund_label(f) END) END,
+    'missionary',CASE WHEN m.id IS NOT NULL THEN jsonb_build_object('id',m.id,'worker_public_name',public.donor_worker_label(m),
       'worker_public_profile',public.worker_public_profile(m)) END,
     'lines',coalesce(dt.lines,'[]'),'staged_gift',CASE WHEN s.id IS NOT NULL THEN jsonb_build_object('status',s.status) END)
     END,coalesce(fin.lines,'[]'),(SELECT count(*)<=250 FROM candidates)

@@ -81,8 +81,8 @@ const DONATION_SELECT = `
   stripe_payment_intent_id,
   stripe_charge_id,
   intake_format,
-  fund:funds(id, name),
-  missionary:missionaries(id, worker_public_name, worker_public_profile)
+  fund:funds(id, name:donor_fund_label),
+  missionary:missionaries(id, worker_public_name:donor_worker_label, worker_public_profile)
 `;
 
 const PLEDGE_SELECT = `
@@ -102,8 +102,8 @@ const PLEDGE_SELECT = `
   total_expected,
   payments_completed,
   payments_remaining,
-  fund:funds(id, name),
-  missionary:missionaries(id, worker_public_name, worker_public_profile)
+  fund:funds(id, name:donor_fund_label),
+  missionary:missionaries(id, worker_public_name:donor_worker_label, worker_public_profile)
 `;
 
 const PROFILE_SELECT =
@@ -156,20 +156,19 @@ function normalizeJoinedOne<T>(value: T | T[] | null | undefined): T | null {
   return value ?? null;
 }
 
-function normalizeDonationRows(rows: DonorPortalDonationRow[]) {
-  return rows.map((row) => ({
+function normalizeGiftTargets<
+  T extends DonorPortalDonationRow | DonorPortalPledgeRow,
+>(row: T) {
+  const fund = normalizeJoinedOne(row.fund);
+  const missionary = normalizeJoinedOne(row.missionary);
+  return {
     ...row,
-    fund: normalizeJoinedOne(row.fund),
-    missionary: normalizeJoinedOne(row.missionary),
-  }));
-}
-
-function normalizePledgeRows(rows: DonorPortalPledgeRow[]) {
-  return rows.map((row) => ({
-    ...row,
-    fund: normalizeJoinedOne(row.fund),
-    missionary: normalizeJoinedOne(row.missionary),
-  }));
+    missionary,
+    fund:
+      fund && missionary
+        ? { ...fund, name: missionary.worker_public_name || "Project" }
+        : fund,
+  };
 }
 
 export type DonorPortalContext = {
@@ -357,7 +356,9 @@ export async function getDonorPortalSnapshot(input: {
     "Unable to load donor recurring gifts",
   );
   const recurringGiftsComplete = pledgeRows.length <= RECENT_PLEDGE_LIMIT;
-  const pledges = normalizePledgeRows(pledgeRows.slice(0, RECENT_PLEDGE_LIMIT));
+  const pledges = pledgeRows
+    .slice(0, RECENT_PLEDGE_LIMIT)
+    .map(normalizeGiftTargets);
 
   if (preferencesResult.error && preferencesResult.error.code !== "PGRST116") {
     throw new ApiHttpError(
@@ -411,7 +412,7 @@ export async function getOwnedDonation(input: {
     "Donation not found",
   );
 
-  return normalizeDonationRows([donation])[0] as DonorPortalDonationRow;
+  return normalizeGiftTargets(donation);
 }
 
 export async function getOwnedStatementDonations(input: {
@@ -440,7 +441,7 @@ export async function getOwnedStatementDonations(input: {
     };
   });
 
-  return normalizeDonationRows(rows).filter((donation) =>
-    isSettledDonationStatus(donation.status),
-  );
+  return rows
+    .map(normalizeGiftTargets)
+    .filter((donation) => isSettledDonationStatus(donation.status));
 }

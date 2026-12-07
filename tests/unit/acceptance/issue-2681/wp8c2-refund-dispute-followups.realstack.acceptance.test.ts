@@ -488,6 +488,59 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         );
         expect(post.ok, post.message).toBe(true);
         await check();
+        expect(
+          await machine(
+            "select jsonb_build_array(public.donor_fund_label(f),public.donor_worker_label(m)) r from public.funds f join public.missionaries m on (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id) where f.tenant_id=$1 and f.id=$2",
+            [f.A.tenant, f.workerFund],
+          ),
+        ).toEqual([expected, expected]);
+        const publish = async (level: string, dnp: boolean) => {
+          expect(
+            (
+              await db.query(
+                "update public.parties p set security_level=$3,do_not_publish=$4 from public.missionaries m where m.tenant_id=$1 and m.id=$2 and p.id=m.party_id and p.tenant_id=m.tenant_id returning p.id",
+                [f.A.tenant, f.beneficiary, level, dnp],
+              )
+            ).rowCount,
+          ).toBe(1);
+        };
+        await publish("standard", false);
+        const posted = (
+          await db.query(
+            "select id from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+            [f.A.tenant, f.id],
+          )
+        ).rows[0].id;
+        const request = await asCaller(
+          db,
+          f.finance,
+          "select public.request_contribution_change($1,'designation_correction',$2,$3,true,$4,false) r",
+          [
+            posted,
+            { designation: "Training project" },
+            "Correct designation",
+            randomUUID(),
+          ],
+        );
+        expect(request.ok, request.message).toBe(true);
+        expect(request.rows[0].r.status).toBe("pending");
+        const approver = await staff(db, f.A, "admin");
+        const approval = await asCaller(
+          db,
+          approver,
+          "select public.decide_contribution_change_request($1,'approve',$2,true) r",
+          [request.rows[0].r.id, "Reviewed designation"],
+        );
+        expect(approval.ok, approval.message).toBe(true);
+        const corrected = (await portal(f.A.tenant, f.donor, login)).find(
+          (row: { gift_key: string }) => row.gift_key === "i:" + f.id,
+        );
+        expect(corrected).toMatchObject({
+          donation: { lines: [{ fund_name: "Training project" }] },
+          posted_lines: [{ fund_name: "Training project" }],
+        });
+        await publish("restricted", hidden);
+        await check();
       }),
   );
   it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
