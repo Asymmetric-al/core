@@ -18,10 +18,78 @@ vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import {
+  freshState,
+  stub,
+  TENANT_ID as receiptTenant,
+  DONATION_ID as receiptDonation,
+} from "./contribution-receipt-stub";
+import {
+  applyContributionCorrection,
+  deliverCurrentLegacyReceipt,
+  currentLegacyReceiptAdjustment,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+describe("receipt manager recovery", () => {
+  it("orders whole and fractional PostgreSQL timestamps by instant", () => {
+    const row = { status: "applied", effectiveValues: { amountCents: 750 } };
+    const detail = {
+      stagedGift: { id: "gift" },
+      adjustments: [
+        { ...row, id: "z", createdAt: "2027-01-01T00:00:00+00:00" },
+        { ...row, id: "a", createdAt: "2027-01-01T00:00:00.000001+00:00" },
+      ],
+    };
+    expect(
+      currentLegacyReceiptAdjustment(
+        detail as Parameters<typeof currentLegacyReceiptAdjustment>[0],
+      )?.id,
+    ).toBe("a");
+  });
+  it("can send immediately after a manager connects the missing sender", async () => {
+    const state = freshState(true);
+    const supabaseAdmin = stub(state);
+    const common = {
+      supabaseAdmin,
+      tenantId: receiptTenant,
+      contributionId: receiptDonation,
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    readTenantEmailSettingsMock.mockResolvedValue(null);
+    const applied = await applyContributionCorrection({
+      ...common,
+      actionType: "amount_correction",
+      payload: { amount: 20000, receiptDelivery: { choice: "email" } },
+      reason: "correct amount",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      idempotencyKey: "p6a-sender",
+    });
+    expect(applied.receiptOutcome?.status).toBe("blocked");
+    readTenantEmailSettingsMock.mockResolvedValue({
+      is_connected: true,
+      resend_api_key_encrypted: "fixture",
+      default_from_email: "receipts@example.test",
+    });
+    decryptResendApiKeyMock.mockReturnValue("fixture");
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "recorded",
+      errors: [],
+    });
+    const result = await deliverCurrentLegacyReceipt({
+      ...common,
+      stagedGiftId: "staged-1",
+      adjustmentId: String(state.adjustments[0]!.id),
+      choice: "email",
+    });
+    expect(result.status).toBe("emailed");
+    expect(state.emailSendLogs).toHaveLength(1);
+  });
+});
 
 const TENANT_ID = "tenant-1";
 const DONATION_ID = "donation-1";
