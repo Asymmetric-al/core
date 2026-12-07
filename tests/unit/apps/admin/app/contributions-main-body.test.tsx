@@ -1310,6 +1310,76 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       view.unmount();
     }
 
+    async function reopenBatchWithHiddenGift() {
+      const a = gift(1, "Ada Lovelace");
+      const b = gift(2, "Grace Hopper");
+      const c = gift(3, "Katherine Johnson");
+      const fetchMock = lostThenSent(1);
+      const view = render(
+        <ContributionsMainBody
+          data={[a, b, c]}
+          isLoading={false}
+          onSelectContribution={vi.fn()}
+        />,
+      );
+      const checkbox = (donor: string) =>
+        view.getByRole("checkbox", { name: new RegExp(donor) });
+      fireEvent.click(checkbox(a.donorName));
+      fireEvent.click(checkbox(b.donorName));
+      const search = view.getByRole("searchbox", {
+        name: "Search contributions",
+      });
+      fireEvent.change(search, { target: { value: a.id } });
+      await waitFor(() =>
+        expect(view.queryAllByText(b.donorName)).toHaveLength(0),
+      );
+      fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+      fireEvent.click(
+        await view.findByRole("button", { name: "Send receipts" }),
+      );
+      await waitFor(() =>
+        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN),
+      );
+      expect(sentTokens(fetchMock)[0]?.records).toEqual([
+        expect.objectContaining({ id: a.id, stagedGiftId: a.stagedGiftId }),
+      ]);
+      fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+      fireEvent.change(search, { target: { value: "" } });
+      await waitFor(() =>
+        expect(checkbox(b.donorName).getAttribute("aria-checked")).toBe("true"),
+      );
+      fireEvent.click(checkbox(c.donorName));
+      fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+      const dialog = await view.findByRole("alertdialog");
+      return { a, b, c, checkbox, dialog, fetchMock, view };
+    }
+
+    it("counts both the originally hidden gift and the newly selected gift outside the submitted batch", async () => {
+      const { dialog } = await reopenBatchWithHiddenGift();
+      expect(dialog.textContent).toContain(
+        "Of the 3 gifts selected now, 2 aren’t part of it and won’t be sent.",
+      );
+    });
+
+    it("keeps the originally hidden gift and the newly selected gift checked after resuming the submitted batch", async () => {
+      const { a, b, c, checkbox, dialog, fetchMock, view } =
+        await reopenBatchWithHiddenGift();
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Resume earlier batch" }),
+      );
+      await waitFor(() =>
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+      );
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+      const submissions = sentTokens(fetchMock);
+      expect(submissions).toHaveLength(2);
+      expect(submissions[1]).toEqual(submissions[0]);
+      expect(checkbox(a.donorName).getAttribute("aria-checked")).toBe("false");
+      expect(checkbox(b.donorName).getAttribute("aria-checked")).toBe("true");
+      expect(checkbox(c.donorName).getAttribute("aria-checked")).toBe("true");
+    });
+
     it("tells staff only what happens to the selected gifts the earlier batch does not hold, and keeps only those selected after it is resumed (red: a gift in the earlier batch was said not to be sent)", async () => {
       lostThenSent(2);
       await holdBatchFor([gift(1, "Ada Lovelace"), gift(2, "Grace Hopper")]);
