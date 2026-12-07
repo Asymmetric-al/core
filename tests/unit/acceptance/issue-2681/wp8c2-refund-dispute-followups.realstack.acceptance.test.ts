@@ -1,3 +1,8 @@
+import {
+  buildDonorPortalSnapshot,
+  type DonorPortalDonationRow,
+  type DonorPostedGiftLine,
+} from "../../../../packages/api/src/donor-portal/model";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
@@ -20,6 +25,7 @@ import {
   seedTwoTenants,
   staff,
   storeEvent,
+  worker,
   type Side,
 } from "./wp8a-rest2a-harness";
 
@@ -41,7 +47,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     return result.rows[0].r;
   }
 
-  async function gift(autoPost = false, split = false) {
+  async function gift(
+    autoPost = false,
+    target: "fund" | "split" | "worker" = "fund",
+  ) {
     const { A } = await seedTwoTenants(db);
     const finance = await staff(db, A, "admin");
     await db.query(
@@ -50,20 +59,31 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     );
     const email = randomUUID() + "@example.test";
     const donor = await existingDonor(db, A, { name: "Refund Donor", email });
-    const lines = split
-      ? [
-          { amount: 4000 },
-          {
-            amount: 6000,
-            fund: (
-              await db.query(
-                "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Second allocation','direct_link_only') returning id",
-                [A.tenant, A.entity],
-              )
-            ).rows[0].id,
-          },
-        ]
-      : [{ amount: 10000 }];
+    const beneficiary =
+      target === "worker" ? await worker(db, A, "standard") : null;
+    const workerFund = beneficiary
+      ? (
+          await db.query(
+            "insert into public.funds(tenant_id,legal_entity_id,missionary_id,name,public_visibility) values($1,$2,$3,'Former identifying fund label','direct_link_only') returning id",
+            [A.tenant, A.entity, beneficiary],
+          )
+        ).rows[0].id
+      : undefined;
+    const lines =
+      target === "split"
+        ? [
+            { amount: 4000 },
+            {
+              amount: 6000,
+              fund: (
+                await db.query(
+                  "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Second allocation','direct_link_only') returning id",
+                  [A.tenant, A.entity],
+                )
+              ).rows[0].id,
+            },
+          ]
+        : [{ amount: 10000, fund: workerFund }];
     const intake = await giftIntake(db, A, {
       lines,
       contact: { email, first: "Refund", last: "Donor" },
@@ -79,7 +99,16 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           [A.tenant],
         ),
       );
-    return { A, pi, id: intake.donationId, stage, finance, donor };
+    return {
+      A,
+      pi,
+      id: intake.donationId,
+      stage,
+      finance,
+      donor,
+      beneficiary,
+      workerFund,
+    };
   }
 
   async function queueEvent(
@@ -322,7 +351,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     }));
   it("pages whole posted gifts across a dispute loss without splitting either allocation", () =>
     inTx(db, async () => {
-      const f = await gift(false, true);
+      const f = await gift(false, "split");
       const login = await linkLogin(f.A.tenant, f.donor);
       const revision = (
         await db.query(
@@ -386,6 +415,81 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         await portal(f.A.tenant, f.donor, login, next[0].gift_key, 1),
       ).toEqual([]);
     }));
+  it.each([false, true])(
+    "masks staged, posted and legacy worker-fund names with do_not_publish=%s",
+    (hidden) =>
+      inTx(db, async () => {
+        const f = await gift(false, "worker");
+        const login = await linkLogin(f.A.tenant, f.donor);
+        const legacy = (
+          await db.query(
+            "insert into public.donations(tenant_id,donor_id,amount,status,fund_id,intake_format) values($1,$2,250,'completed',$3,'legacy_header') returning id",
+            [f.A.tenant, f.donor, f.workerFund],
+          )
+        ).rows[0].id;
+        expect(
+          (
+            await db.query(
+              "update public.parties p set security_level='restricted',public_alias='Field partner',do_not_publish=$3 from public.missionaries m where m.id=$1 and m.tenant_id=$2 and p.id=m.party_id and p.tenant_id=m.tenant_id returning p.id",
+              [f.beneficiary, f.A.tenant, hidden],
+            )
+          ).rowCount,
+        ).toBe(1);
+        const donor = (
+          await db.query(
+            "select * from public.donors where tenant_id=$1 and id=$2",
+            [f.A.tenant, f.donor],
+          )
+        ).rows[0];
+        const expected = hidden ? "Project" : "Field partner";
+        const check = async () => {
+          const rows = (await portal(f.A.tenant, f.donor, login)) as {
+            donation: DonorPortalDonationRow;
+            posted_lines: DonorPostedGiftLine[];
+          }[];
+          const result = buildDonorPortalSnapshot({
+            profile: {
+              id: login,
+              email: null,
+              first_name: null,
+              last_name: null,
+              display_name: null,
+              full_name: null,
+              phone: null,
+              avatar_url: null,
+            },
+            donor,
+            pledges: [],
+            feedPreferences: null,
+            donations: rows.map((r) => r.donation),
+            postedGiftLines: rows.flatMap((r) => r.posted_lines),
+          });
+          for (const id of [f.id, legacy])
+            expect(result.donations.find((d) => d.id === id)).toMatchObject({
+              fund: { name: expected },
+              designation: { name: expected },
+            });
+          expect(JSON.stringify(rows)).not.toContain(
+            "Former identifying fund label",
+          );
+        };
+        await check();
+        const rev = (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [f.stage],
+          )
+        ).rows[0].rev;
+        const post = await asCaller(
+          db,
+          f.finance,
+          "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+          [f.A.tenant, f.stage, rev, randomUUID(), "Review worker gift"],
+        );
+        expect(post.ok, post.message).toBe(true);
+        await check();
+      }),
+  );
   it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
     inTx(db, async () => {
       const f = await gift(),
