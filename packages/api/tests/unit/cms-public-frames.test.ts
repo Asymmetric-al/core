@@ -85,6 +85,7 @@ describe("readPublicWorkerFrame", () => {
   it("reads the frame through read_public_worker_frame with the host, path and release ID, as plain text", async () => {
     await expect(readPublicWorkerFrame(HOST, "/w-ok", R1)).resolves.toEqual({
       workerId: WORKER,
+      photoAssetId: null,
       name: "Alias ok",
       tagline: "Serving in the hills",
       story: ["First paragraph.", "Second line wraps here."],
@@ -93,6 +94,7 @@ describe("readPublicWorkerFrame", () => {
           position: 0,
           title: "Newest",
           paragraphs: ["A new well."],
+          images: [],
           createdAt: "2026-12-01T10:00:00+00:00",
         },
       ],
@@ -103,6 +105,111 @@ describe("readPublicWorkerFrame", () => {
         args: { p_host: HOST, p_path: "/w-ok", p_release_id: R1 },
       },
     ]);
+  });
+
+  it("projects the approved photo and nested custody images without carrying content URLs", async () => {
+    const image = (src: unknown, alt?: unknown) => ({
+      type: "image",
+      attrs: { src, alt },
+    });
+    state.answer.data = [
+      {
+        ...WORKER_ROW,
+        photo_asset_id: R1,
+        updates: [
+          {
+            ...WORKER_ROW.updates[0],
+            content: doc([
+              {
+                type: "paragraph",
+                content: [
+                  text("A new well."),
+                  image(`/api/media/${WORKER}`, "The well"),
+                  image(`/api/media/${FUND}`),
+                  image(`/api/media/${R1.toUpperCase()}`),
+                  image(`https://external.test/api/media/${FUND}`),
+                  image(`/api/media/%2F${FUND}`),
+                  image("/other/path"),
+                  image(`/api/media/${R1}?redirect=outside`),
+                ],
+              },
+            ]),
+          },
+        ],
+      },
+    ];
+    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+      photoAssetId: R1,
+      updates: [
+        {
+          paragraphs: ["A new well."],
+          images: [
+            { assetId: WORKER, alt: "The well" },
+            { assetId: FUND, alt: "" },
+          ],
+        },
+      ],
+    });
+    expect(state.calls).toHaveLength(1);
+    state.answer.data = [{ ...WORKER_ROW, photo_asset_id: `/api/media/${R1}` }];
+    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+      photoAssetId: null,
+      name: "Alias ok",
+    });
+  });
+
+  describe("worker update images", () => {
+    async function readUpdates(...updates: string[][]) {
+      state.answer.data = [
+        {
+          ...WORKER_ROW,
+          updates: updates.map((alts) => ({
+            ...WORKER_ROW.updates[0],
+            content: doc([
+              ...alts.map((alt) => ({
+                type: "paragraph",
+                content: [
+                  {
+                    type: "image",
+                    attrs: { src: `/api/media/${WORKER}`, alt },
+                  },
+                ],
+              })),
+              { type: "paragraph", content: [text("After the images.")] },
+            ]),
+          })),
+        },
+      ];
+      return (await readPublicWorkerFrame(HOST, "/w-ok", R1))?.updates;
+    }
+
+    it("keeps the first ten images of each update in document order", async () => {
+      const labels = Array.from(
+        { length: 11 },
+        (_, index) => `Image ${index + 1}`,
+      );
+      const updates = await readUpdates(labels, ["Next update"]);
+      expect(updates?.[0]?.images.map((image) => image.alt)).toEqual(
+        labels.slice(0, 10),
+      );
+      expect(updates?.[0]?.paragraphs).toEqual(["After the images."]);
+      expect(updates?.[1]?.images).toEqual([
+        { assetId: WORKER, alt: "Next update" },
+      ]);
+    });
+
+    it("cleans direction and control characters from an image's alternative text", async () => {
+      const updates = await readUpdates(["River\u202ebank\u0007path"]);
+      expect(updates?.[0]?.images).toEqual([
+        { assetId: WORKER, alt: "Riverbank path" },
+      ]);
+    });
+
+    it("cuts a 600-code-point alternative at 500 complete code points", async () => {
+      const prefix = "a".repeat(499) + "🌱";
+      const updates = await readUpdates([prefix + "b".repeat(100)]);
+      expect(updates?.[0]?.images).toEqual([{ assetId: WORKER, alt: prefix }]);
+    });
   });
 
   it("a restricted worker's frame, the alias alone, reads as the alias and nothing else", async () => {
@@ -120,6 +227,7 @@ describe("readPublicWorkerFrame", () => {
     };
     await expect(readPublicWorkerFrame(HOST, "/w-r", R1)).resolves.toEqual({
       workerId: WORKER,
+      photoAssetId: null,
       name: "Alias restricted",
       tagline: null,
       story: [],
@@ -191,6 +299,7 @@ describe("readPublicWorkerFrame", () => {
         position: 1,
         title: "Undated",
         paragraphs: ["Still here."],
+        images: [],
         createdAt: null,
       },
     ]);
