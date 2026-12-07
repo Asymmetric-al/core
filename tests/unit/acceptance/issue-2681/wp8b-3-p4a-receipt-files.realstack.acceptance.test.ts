@@ -1481,6 +1481,244 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ mail_disposition: "ineligible" }]);
       }));
 
+    it("mail_delivery_sweep reserves bounded capacity for ready reissues even when ordinary due rows fill p_limit", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general, own, w } = await world();
+        const dueGifts = [
+          await paidGift(fx.A, { lines: [{ fund: general, amount: 1500 }] }),
+          await paidGift(fx.A, { lines: [{ fund: general, amount: 1600 }] }),
+        ];
+        for (const giftId of dueGifts) {
+          await approved(financeA, giftId);
+          await role(db, null);
+          const donorId = (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
+              [giftId],
+            )
+          ).rows[0].donor_id as string;
+          await db.query(
+            `INSERT INTO public.email_send_logs
+               (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
+                staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, requested_at)
+             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+                     '{"allowed":true}'::jsonb, repeat('a', 64), clock_timestamp() - interval '5 minutes')`,
+            [fx.A.tenant, "ordinary-" + randomUUID(), giftId, donorId],
+          );
+        }
+        const reissueGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, reissueGift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+        await db.query("SELECT private.process_receipt_reissues(25)");
+        const [, safe] = await factsOf(reissueGift);
+        expect(safe).toBeDefined();
+        await db.query(
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+          [safe!.id, HASH_A],
+        );
+
+        const zero = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(0, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(zero.reissues).toEqual([]);
+
+        const swept = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(2, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(swept.rows as unknown[]).toHaveLength(2);
+        expect(swept.reissues).toContainEqual({
+          tenant_id: fx.A.tenant,
+          staged_gift_id: reissueGift,
+          facts_id: safe!.id,
+        });
+      }));
+
+    it("mail_delivery_sweep retries uncertain reissues after earlier attempts settle and prioritizes fresh rows ahead of uncertain ones", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const failedGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2100 }],
+        });
+        const sentGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2200 }],
+        });
+        await approved(financeA, failedGift);
+        await approved(financeA, sentGift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+
+        const [failedBase] = await factsOf(failedGift);
+        const [sentBase] = await factsOf(sentGift);
+        await db.query("SELECT private.process_receipt_reissues(25)");
+        const [, failedSafe] = await factsOf(failedGift);
+        const [, sentSafe] = await factsOf(sentGift);
+        expect(failedSafe).toBeDefined();
+        expect(sentSafe).toBeDefined();
+        for (const safe of [failedSafe!, sentSafe!]) {
+          await db.query(
+            "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+            [safe.id, HASH_A],
+          );
+        }
+
+        const insertSubmitting = async (giftId: string) => {
+          const donorId = (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
+              [giftId],
+            )
+          ).rows[0].donor_id as string;
+          return (
+            await db.query(
+              `INSERT INTO public.email_send_logs
+                 (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
+                  staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, claimed_at)
+               VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
+                       '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
+               RETURNING id`,
+              [fx.A.tenant, "in-flight-" + randomUUID(), giftId, donorId],
+            )
+          ).rows[0].id as string;
+        };
+        const failedLogId = await insertSubmitting(failedGift);
+        const sentLogId = await insertSubmitting(sentGift);
+
+        const firstSweep = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(25, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(
+          (firstSweep.reissues as Array<{ staged_gift_id: string }>).filter(
+            (row) =>
+              row.staged_gift_id === failedGift ||
+              row.staged_gift_id === sentGift,
+          ),
+        ).toEqual([]);
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT previous_facts_id, mail_disposition FROM private.receipt_reissues WHERE previous_facts_id = ANY($1::uuid[]) ORDER BY previous_facts_id",
+              [[failedBase!.id, sentBase!.id]],
+            )
+          ).rows,
+        ).toEqual(
+          [
+            { previous_facts_id: failedBase!.id, mail_disposition: "uncertain" },
+            { previous_facts_id: sentBase!.id, mail_disposition: "uncertain" },
+          ].sort((a, b) =>
+            a.previous_facts_id.localeCompare(b.previous_facts_id),
+          ),
+        );
+
+        await db.query(
+          "UPDATE public.email_send_logs SET status='failed' WHERE id=$1",
+          [failedLogId],
+        );
+        await db.query(
+          "UPDATE public.email_send_logs SET status='sent', sent_at=clock_timestamp() WHERE id=$1",
+          [sentLogId],
+        );
+
+        const freshGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2300 }],
+        });
+        await role(db, null);
+        const openHold = (
+          await db.query(
+            "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id=$1 AND resolved_at IS NULL",
+            [freshGift],
+          )
+        ).rows[0];
+        if (openHold) {
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, 'Reviewed worker') AS r",
+            [fx.A.tenant, openHold.id],
+          );
+        }
+        await approved(financeA, freshGift);
+        await role(db, null);
+        const [freshBase] = await factsOf(freshGift);
+        const freshPostedId = (
+          await db.query(
+            "SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1",
+            [freshGift],
+          )
+        ).rows[0].id as string;
+        const freshSafeId = (
+          await db.query(
+            `INSERT INTO public.gift_receipt_facts
+             SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
+               to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','worker_restricted'))).*
+             FROM public.gift_receipt_facts f WHERE id=$1 RETURNING id`,
+            [freshBase!.id],
+          )
+        ).rows[0].id as string;
+        await db.query(
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+          [freshSafeId, HASH_A],
+        );
+        await db.query(
+          `INSERT INTO private.receipt_reissues (tenant_id, posted_gift_id, previous_facts_id, successor_facts_id, requested_at, completed_at, mail_disposition)
+           VALUES ($1, $2, $3, $4, clock_timestamp() + interval '1 hour', clock_timestamp(), NULL)`,
+          [fx.A.tenant, freshPostedId, freshBase!.id, freshSafeId],
+        );
+
+        const prioritized = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(1, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(prioritized.reissues).toEqual([
+          {
+            tenant_id: fx.A.tenant,
+            staged_gift_id: freshGift,
+            facts_id: freshSafeId,
+          },
+        ]);
+
+        const recovered = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(25, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(recovered.reissues).toContainEqual({
+          tenant_id: fx.A.tenant,
+          staged_gift_id: failedGift,
+          facts_id: failedSafe!.id,
+        });
+        expect(recovered.reissues).not.toContainEqual(
+          expect.objectContaining({ staged_gift_id: sentGift }),
+        );
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
+              [failedBase!.id],
+            )
+          ).rows,
+        ).toEqual([{ mail_disposition: null }]);
+        expect(
+          (
+            await db.query(
+              "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
+              [sentBase!.id],
+            )
+          ).rows,
+        ).toEqual([{ mail_disposition: "staff" }]);
+      }));
+
     it("the store: gift-files is private, PDF only, at most 2 MB, and no storage.objects policy names it", () =>
       inTx(db, async () => {
         await role(db, null);
