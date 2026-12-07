@@ -22,7 +22,7 @@ DECLARE
                      ELSE false END) IS TRUE),true)
           OR coalesce(sum(f.amount) FILTER (WHERE member->>'status'='succeeded'),0)<>(obj->>'amount_refunded')::bigint
          INTO wait_again
-       FROM jsonb_array_elements(items) member
+       FROM pg_catalog.jsonb_array_elements(items) member
        LEFT JOIN private.gift_refunds f ON f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.account=e.provider_account_id
          AND f.livemode=e.livemode AND f.refund_id=member->>'id'
        LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id

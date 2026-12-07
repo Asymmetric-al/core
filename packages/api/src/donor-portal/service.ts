@@ -166,7 +166,10 @@ function normalizeGiftTargets<
     missionary,
     fund:
       fund && missionary
-        ? { ...fund, name: missionary.worker_public_name || "Project" }
+        ? {
+            ...fund,
+            name: missionary.worker_public_name || "Missionary support",
+          }
         : fund,
   };
 }

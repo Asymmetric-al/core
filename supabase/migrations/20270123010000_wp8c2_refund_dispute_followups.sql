@@ -131,7 +131,7 @@ DECLARE
                      ELSE false END) IS TRUE),true)
           OR coalesce(sum(f.amount) FILTER (WHERE member->>'status'='succeeded'),0)<>(obj->>'amount_refunded')::bigint
          INTO wait_again
-       FROM jsonb_array_elements(items) member
+       FROM pg_catalog.jsonb_array_elements(items) member
        LEFT JOIN private.gift_refunds f ON f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.account=e.provider_account_id
          AND f.livemode=e.livemode AND f.refund_id=member->>'id'
        LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id
@@ -162,20 +162,20 @@ RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $label$
     FROM public.missionaries m
     JOIN public.parties party ON (party.tenant_id,party.id)=(m.tenant_id,m.party_id)
     WHERE m.tenant_id=p_tenant AND m.id=p_worker AND NOT party.do_not_publish
-  ),'Project')
+  ),'Missionary support')
 $label$;
 REVOKE ALL ON FUNCTION private.donor_worker_designation(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 
 CREATE OR REPLACE FUNCTION public.donor_worker_label(m public.missionaries)
 RETURNS text LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path='' AS $label$
   SELECT coalesce((SELECT nullif(public.worker_public_name(m),'') FROM public.parties party
-    WHERE (party.tenant_id,party.id)=(m.tenant_id,m.party_id) AND NOT party.do_not_publish),'Project')
+    WHERE (party.tenant_id,party.id)=(m.tenant_id,m.party_id) AND NOT party.do_not_publish),'Missionary support')
 $label$;
 CREATE OR REPLACE FUNCTION public.donor_fund_label(f public.funds)
 RETURNS text LANGUAGE sql STABLE STRICT SECURITY INVOKER SET search_path='' AS $label$
   SELECT CASE WHEN f.missionary_id IS NULL THEN f.name ELSE coalesce((
     SELECT public.donor_worker_label(m) FROM public.missionaries m
-    WHERE (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id)),'Project') END
+    WHERE (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id)),'Missionary support') END
 $label$;
 REVOKE ALL ON FUNCTION public.donor_fund_label(public.funds),public.donor_worker_label(public.missionaries)
   FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
@@ -194,10 +194,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   ), visible AS NOT MATERIALIZED (
     SELECT d.id,d.gift_date,d.status,d.intake_format
     FROM viewer v JOIN public.donations d ON d.tenant_id=v.tenant_id
-    WHERE (d.donor_id=v.donor_id OR (d.donor_id IS NULL AND d.id IN
-      (SELECT public.actor_gifts_without_donor(p_tenant_id,p_login_id))))
-      AND NOT EXISTS (SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=v.tenant_id
-        AND s.donation_id=d.id AND s.donor_id IS NOT NULL AND s.donor_id<>v.donor_id)
+    WHERE (d.donor_id=v.donor_id OR (d.donor_id IS NULL AND (
+      EXISTS (SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=v.tenant_id
+        AND s.donation_id=d.id AND s.donor_id=v.donor_id)
+      OR (d.id IN (SELECT public.actor_gifts_without_donor(p_tenant_id,p_login_id))
+        AND NOT EXISTS (SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=v.tenant_id
+          AND s.donation_id=d.id AND s.donor_id IS NOT NULL AND s.donor_id<>v.donor_id)))))
       AND NOT EXISTS (SELECT 1 FROM public.staged_gift_holds h WHERE h.tenant_id=v.tenant_id
         AND h.donation_id=d.id AND h.resolved_at IS NULL AND h.reason IN ('name_mismatch','possible_duplicate'))
       AND NOT EXISTS (SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=v.tenant_id
