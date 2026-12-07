@@ -6,6 +6,8 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   seedTwoTenants,
+  staff,
+  asCaller,
   worker,
   type Side,
 } from "./wp8a-rest2a-harness";
@@ -333,6 +335,93 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(retained.size).toBe(1);
     },
   );
+  it("a manager can reconcile one unknown receipt against its exact provider case and open only one linked copy", async () => {
+    const gift = await posted(world.A);
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const send = (parent?: string) =>
+      sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: store as never,
+        mail: mailDeps(replay.url, sink.send),
+        resendOf: parent,
+      });
+    const first = await send();
+    const key = String(sink.calls[0]!.options.idempotencyKey);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_send_logs SET status='unknown' WHERE tenant_id=$1 AND id=$2 RETURNING id",
+          [gift.tenantId, first.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ id: first.sendLogId }]);
+    const sql = "SELECT public.authorize_receipt_resend($1,$2,$3,$4,$5) AS r";
+    await db.query("BEGIN");
+    try {
+      const finance = await staff(db, world.A, "finance");
+      const foreign = await staff(db, world.B, "finance");
+      const args = [
+        gift.tenantId,
+        first.sendLogId,
+        key,
+        "provider_case",
+        "case-84",
+      ];
+      expect((await asCaller(db, foreign, sql, args)).ok).toBe(false);
+      expect(
+        (
+          await asCaller(db, finance, sql, [
+            ...args.slice(0, 3),
+            "donor_report",
+            "no email",
+          ])
+        ).ok,
+      ).toBe(false);
+      expect(
+        (
+          await asCaller(db, finance, sql, [
+            gift.tenantId,
+            first.sendLogId,
+            "wrong-key",
+            "provider_case",
+            "case-84",
+          ])
+        ).ok,
+      ).toBe(false);
+      for (const _ of [1, 2]) {
+        const ok = await asCaller(db, finance, sql, args);
+        expect(ok.ok, ok.message).toBe(true);
+      }
+      await db.query("COMMIT");
+    } catch (e) {
+      await db.query("ROLLBACK");
+      throw e;
+    }
+    const [a, b] = await Promise.all([
+      send(first.sendLogId!),
+      send(first.sendLogId!),
+    ]);
+    expect(a.sendLogId).toBe(b.sendLogId);
+    expect(sink.calls).toHaveLength(2);
+    expect(
+      (
+        await db.query(
+          "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND resend_of=$2",
+          [gift.tenantId, first.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ id: a.sendLogId }]);
+    expect(
+      (
+        await db.query(
+          "SELECT status FROM public.email_send_logs WHERE id=$1",
+          [first.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ status: "unknown" }]);
+  });
+
   it("links an explicit resend to the reviewed attempt, reads the current address and consent, and refuses unresolved or foreign attempts", async () => {
     const gift = await posted(world.A);
     const other = await posted(world.B);
