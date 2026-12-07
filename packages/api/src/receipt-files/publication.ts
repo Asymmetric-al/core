@@ -23,6 +23,7 @@ const references = z
       line_number: z.number().int().positive(),
       missionary_id: z.guid().nullish(),
       fund_id: z.guid().nullish(),
+      label: z.unknown().optional(),
     }),
   )
   .nonempty();
@@ -68,7 +69,9 @@ export async function receiptFilePublication(
   const workers = lines.flatMap((line) => {
     const id =
       line.missionary_id ?? (line.fund_id ? owners.get(line.fund_id) : null);
-    return id ? [{ line: line.line_number, id }] : [];
+    const frozenLabel =
+      line.missionary_id && typeof line.label === "string" ? line.label : null;
+    return id ? [{ line: line.line_number, id, frozenLabel }] : [];
   });
   const name = await loadWorkerReceiptNames(
     client,
@@ -79,7 +82,13 @@ export async function receiptFilePublication(
     workers.map((worker) => [worker.line, name(worker.id)]),
   );
   if (printed === expected) return "permitted";
-  if (!workers.length || typeof printed !== "string") return "withheld";
+  if (
+    typeof printed !== "string" ||
+    !workers.some(
+      ({ id, frozenLabel }) => frozenLabel && frozenLabel !== name(id),
+    )
+  )
+    return "withheld";
   const frozen = await client
     .from("gift_receipt_files")
     .select("receipt_file_frozen_projection")
