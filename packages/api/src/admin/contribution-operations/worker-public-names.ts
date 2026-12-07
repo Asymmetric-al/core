@@ -70,6 +70,73 @@ async function rowsOf(
   return Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
 }
 
+export async function loadWorkerReceiptNames(
+  supabaseAdmin: AdminSupabaseClient,
+  tenantId: string,
+  ids: ReadonlyArray<string | null | undefined>,
+): Promise<(workerId: string) => string> {
+  const queryable = [
+    ...new Set(
+      ids.filter(
+        (id): id is string => typeof id === "string" && UUID_PATTERN.test(id),
+      ),
+    ),
+  ];
+  const workers =
+    queryable.length > 0
+      ? await rowsOf(
+          supabaseAdmin
+            .from("missionaries")
+            .select("id, party_id, worker_public_name")
+            .eq("tenant_id", tenantId)
+            .in("id", queryable),
+          "Failed to load worker public names.",
+        )
+      : [];
+  const partyIds = [
+    ...new Set(
+      workers.flatMap((row) =>
+        typeof row.party_id === "string" ? [row.party_id] : [],
+      ),
+    ),
+  ];
+  const parties =
+    partyIds.length > 0
+      ? await rowsOf(
+          supabaseAdmin
+            .from("parties")
+            .select("id, do_not_publish")
+            .eq("tenant_id", tenantId)
+            .in("id", partyIds),
+          "Failed to load whether the workers a receipt names may be published.",
+        )
+      : [];
+  const publishable = new Set(
+    parties.flatMap((row) =>
+      typeof row.id === "string" && row.do_not_publish === false
+        ? [row.id]
+        : [],
+    ),
+  );
+
+  const names = new Map<string, string>();
+  for (const row of workers) {
+    const name =
+      typeof row.worker_public_name === "string"
+        ? row.worker_public_name.trim()
+        : "";
+    if (
+      typeof row.id === "string" &&
+      typeof row.party_id === "string" &&
+      publishable.has(row.party_id) &&
+      name
+    ) {
+      names.set(row.id, name);
+    }
+  }
+  return (workerId) => names.get(workerId) ?? HIDDEN_WORKER_FUND_NAME;
+}
+
 export async function loadFundPublicNames(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,

@@ -204,6 +204,23 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
         "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
     }),
   ),
+  ...["eve_audit_events", "eve_replay_artifacts"].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20261223010000_eve_retention_lane_guard.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.expire_eve_audit_event(uuid,uuid)') is not null",
+    }),
+  ),
+  ...["eve_engineering_findings", "eve_notification_recipient_configs"].map(
+    (table) =>
+      Object.freeze({
+        table,
+        closedByMigration: "20261223020000_eve_notification_enqueue_guard.sql",
+        closedMarkerSql:
+          "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
+      }),
+  ),
 ]);
 export const POSTED_IMMUTABILITY_FUNCTION =
   "private.refuse_posted_fact_mutation()";
@@ -1900,7 +1917,7 @@ export function evaluateTenantRlsCatalog(
         failFn(
           "WORKER_WRAPPER_TENANT_ARGUMENT",
           w.function,
-          "A service_role wrapper calling a tenant_guard worker entry point takes no tenant argument and passes, as the tenant, only a value it read from a stored row in one whole statement of one schema-qualified relation (SELECT <qualifier>.<column> INTO <variable> FROM <schema>.<relation> [[AS] <alias>] WHERE <predicate> [row lock], where the qualifier is the relation's alias, or its name when it has none, or that SELECT as a scalar subquery; no JOIN, comma source, set operation, subquery, ORDER BY or LIMIT), or from one reviewed lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS called with one of its own non-tenant parameters (SELECT <alias>.<column> INTO <variable> FROM <schema>.<lookup>(<parameter>) [[AS] <alias>] [WHERE <predicate>]); anything the gate cannot verify fails",
+          "A service_role wrapper calling a tenant_guard worker entry point takes no tenant authority from a parameter (p_expected_tenant_id may only filter the stored tenant_id by equality) and passes, as the tenant, only a value it read from a stored row in one whole statement of one schema-qualified relation (SELECT <qualifier>.<column> INTO <variable> FROM <schema>.<relation> [[AS] <alias>] WHERE <predicate> [row lock], where the qualifier is the relation's alias, or its name when it has none, or that SELECT as a scalar subquery; no JOIN, comma source, set operation, subquery, ORDER BY or LIMIT), or from one reviewed lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS called with one of its own non-tenant parameters (SELECT <alias>.<column> INTO <variable> FROM <schema>.<lookup>(<parameter>) [[AS] <alias>] [WHERE <predicate>]); anything the gate cannot verify fails",
         );
       for (const lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS) {
         const called = workerWrapperCallsLookup(w.body, stripComments, lookup);

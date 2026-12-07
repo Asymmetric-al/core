@@ -13,6 +13,7 @@ const WEBSITE_SOURCES = [
 
 const GATED: Readonly<Record<string, readonly string[]>> = {
   "apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx": [
+    "/auth/claim",
     "/login?next=",
   ],
 };
@@ -52,7 +53,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
     expect(refusedLiterals('href="/login-help"')).toEqual([]);
   });
 
-  it("every website source under (public) and the chrome it renders is free of them, except the gated checkout sign-in", () => {
+  it("every website source under (public) and the chrome it renders is free of them, except the gated Core checkout claim and sign-in links", () => {
     const found: Record<string, string[]> = {};
     for (const directory of WEBSITE_SOURCES) {
       for (const file of sourceFiles(directory)) {

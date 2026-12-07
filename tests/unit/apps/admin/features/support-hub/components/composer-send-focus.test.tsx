@@ -7,7 +7,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,12 +20,23 @@ import { ConversationComposer } from "../../../../../../../apps/admin/features/s
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The composer reports failed sends through this provider, as in the inbox.
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
+// eslint-disable-next-line no-restricted-imports -- AL-2674 The list a held conversation write waits on is the inbox's own conversations read.
+import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
+// eslint-disable-next-line no-restricted-imports -- AL-2674 The thread the agent checks before Retry is the inbox's own messages read.
+import { useSupportMessages } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-messages";
+// eslint-disable-next-line no-restricted-imports -- AL-2674 A send whose outcome is unknown stays held across tests until it is forgotten.
+import {
+  forgetSupportWrites,
+  SUPPORT_WRITE_HELD,
+  useAssignSupportConversation,
+} from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
 // eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
+import type { ReactNode } from "react";
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
@@ -88,12 +101,17 @@ function dropFocusLikeABrowser() {
   return { drops, stop: () => observer.disconnect() };
 }
 
+const UNKNOWN_CHANGE =
+  "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+const MESSAGES_PATH =
+  "/api/admin/support/conversations/conversation-1/messages";
+
 function holdRequests() {
-  let finish: ((response: Response) => void) | undefined;
+  const waiting: Array<(response: Response) => void> = [];
   const fetchMock = vi.fn(
-    () =>
+    (_path: string, _init?: RequestInit) =>
       new Promise<Response>((resolve) => {
-        finish = resolve;
+        waiting.push(resolve);
       }),
   );
   vi.stubGlobal("fetch", fetchMock);
@@ -101,7 +119,7 @@ function holdRequests() {
     fetchMock,
     respond: (status: number, body: unknown) =>
       act(async () =>
-        finish?.(
+        waiting.shift()?.(
           new Response(JSON.stringify(body), {
             status,
             headers: { "content-type": "application/json" },
@@ -111,16 +129,114 @@ function holdRequests() {
   };
 }
 
-function renderComposer() {
+function renderComposer(beside?: ReactNode) {
   return render(
     <QueryProvider>
       <SupportFailureRecoveryProvider>
         <SupportFailureBanner />
+        {beside}
         <ConversationComposer conversation={conversation} />
         <button type="button">Next conversation</button>
       </SupportFailureRecoveryProvider>
     </QueryProvider>,
   );
+}
+
+function ThreadProbe() {
+  const thread = useSupportMessages(conversation.id);
+  return (
+    <section aria-label="Thread">
+      {thread.data.map((message) => (
+        <p key={message.id}>{message.body.text}</p>
+      ))}
+      <button type="button" onClick={() => void thread.refetch()}>
+        Reload thread
+      </button>
+    </section>
+  );
+}
+
+const AT = "2026-01-01T00:00:00.000Z";
+
+function threadMessage(id: string, text: string) {
+  return {
+    id,
+    tenantId: "tenant-1",
+    conversationId: conversation.id,
+    type: "email",
+    direction: "outbound",
+    isPrivate: false,
+    deliveryState: "queued",
+    author: {
+      id: "agent-1",
+      role: "agent",
+      name: "Agent",
+      email: null,
+      avatarUrl: null,
+    },
+    body: { json: null, html: `<p>${text}</p>`, text },
+    attachments: [],
+    emailHeaders: null,
+    outboundSendLogId: null,
+    inboundEmailId: null,
+    postedAt: AT,
+    createdAt: AT,
+    updatedAt: AT,
+  };
+}
+
+function answer(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+type Plan = (() => Response) | "wait";
+
+function planRequests(reads: Plan[], sends: Plan[]) {
+  const waiting: Array<(response: Response) => void> = [];
+  const take = (plans: Plan[]) => {
+    const plan = plans.shift() ?? "wait";
+    return plan === "wait"
+      ? new Promise<Response>((resolve) => {
+          waiting.push(resolve);
+        })
+      : Promise.resolve(plan());
+  };
+  const fetchMock = vi.fn((_path: string, init?: RequestInit) =>
+    take(init?.method === "POST" ? sends : reads),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    fetchMock,
+    sends: () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    reads: () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method !== "POST"),
+    answerWaiting: (index: number, response: Response) =>
+      act(async () => waiting[index]?.(response)),
+  };
+}
+
+const EARLIER = "Earlier reply.";
+const REPLY = "Thanks for your gift.";
+
+async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
+  const { editor } = await focusedEditorWith(
+    "Reply message",
+    `<p>${REPLY}</p>`,
+  );
+  const send = screen.getByRole("button", {
+    name: "Send reply to donor",
+    exact: true,
+  });
+  await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(send);
+  await waitFor(() => expect(requests.sends()).toHaveLength(1));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
+  await waitFor(() => expect(editor.isEditable).toBe(true));
+  return screen.findByRole("button", { name: "Retry" });
 }
 
 /** Tiptap moves focus a frame after it is asked to. */
@@ -167,6 +283,7 @@ afterEach(() => {
   browserFocus = null;
   cleanup();
   getQueryClient().clear();
+  forgetSupportWrites();
   vi.unstubAllGlobals();
 });
 
@@ -241,25 +358,218 @@ async function startSend(
 }
 
 describe("Support composer focus through a send", () => {
-  it("retries the original reply without losing work typed after the failure", async () => {
+  it("holds a reply whose send may have been made until the thread is read again, then retries the same reply without losing work typed after it", async () => {
     const { requests, editor } = await startSend(modes[0], "the Send button");
     await requests.respond(502, { error: "Mail server unavailable." });
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith("Mail server unavailable.");
     const retry = await screen.findByRole("button", { name: "Retry" });
+    const banner = screen.getByRole("status").textContent;
+    expect(banner).toContain("Reply not confirmed");
+    expect(banner).not.toContain("Reply failed");
     await waitFor(() => expect(editor.isEditable).toBe(true));
+    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(2));
+    expect(requests.fetchMock.mock.calls[1]?.[0]).toBe(MESSAGES_PATH);
     await act(async () => {
       editor.commands.setContent(
         "<p>Keep the revised receipt instructions.</p>",
       );
     });
+
     fireEvent.click(retry);
-    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(2));
-    const bodies = vi.mocked(fetch).mock.calls.map(([, init]) => init?.body);
-    expect(bodies[1]).toBe(bodies[0]);
-    await requests.respond(200, { message: { id: "message-1" } });
+    await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(3));
+    const paths = () => requests.fetchMock.mock.calls.map(([path]) => path);
+    expect(paths().slice(1)).toEqual([MESSAGES_PATH, MESSAGES_PATH]);
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain(
+        SUPPORT_WRITE_HELD,
+      ),
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      "Reply not confirmed",
+    );
+
+    await requests.respond(200, { messages: [] });
+    await requests.respond(200, { messages: [] });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(paths().filter((path) => path !== MESSAGES_PATH)).toHaveLength(2),
+    );
+    const sends = requests.fetchMock.mock.calls.filter(
+      ([path]) => path !== MESSAGES_PATH,
+    );
+    expect(sends[1]?.[1]?.body).toBe(sends[0]?.[1]?.body);
+    await requests.respond(200, {
+      message: { id: "message-1", conversationId: conversation.id },
+    });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
     );
     expect(editor.getText()).toBe("Keep the revised receipt instructions.");
+  });
+
+  it("shows the reply a lost send made in the thread before Retry can send it again (red: the hold ended while the thread still showed the old messages)", async () => {
+    const requests = planRequests(
+      [
+        () => answer(200, { messages: [threadMessage("message-0", EARLIER)] }),
+        () =>
+          answer(200, {
+            messages: [
+              threadMessage("message-0", EARLIER),
+              threadMessage("message-1", REPLY),
+            ],
+          }),
+      ],
+      [
+        () => answer(502, { error: "Mail server unavailable." }),
+        () =>
+          answer(200, {
+            message: { id: "message-2", conversationId: conversation.id },
+          }),
+      ],
+    );
+    renderComposer(<ThreadProbe />);
+    const thread = within(
+      await screen.findByRole("region", { name: "Thread" }),
+    );
+    await thread.findByText(EARLIER);
+
+    const retry = await sendReplyFrom(requests);
+    expect(await thread.findByText(REPLY)).toBeTruthy();
+    fireEvent.click(retry);
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+  });
+
+  it("a Retry pressed while the reply is held sends nothing and takes no newer hold, so the read already begun after the send releases it (red: only a read after the Retry could)", async () => {
+    const requests = planRequests(
+      [],
+      [
+        () => answer(502, { error: "Mail server unavailable." }),
+        () =>
+          answer(200, {
+            message: { id: "message-2", conversationId: conversation.id },
+          }),
+      ],
+    );
+    renderComposer();
+    const retry = await sendReplyFrom(requests);
+    await waitFor(() => expect(requests.reads()).toHaveLength(1));
+
+    fireEvent.click(retry);
+    await waitFor(() => expect(requests.reads()).toHaveLength(2));
+    expect(requests.sends()).toHaveLength(1);
+
+    await requests.answerWaiting(0, answer(200, { messages: [] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+  });
+
+  it("an ordinary read of the thread, begun after the send, releases the held reply when the reread for it failed (red: only the reread could)", async () => {
+    const requests = planRequests(
+      [
+        () => answer(200, { messages: [threadMessage("message-0", EARLIER)] }),
+        () => answer(503, { error: "Unavailable." }),
+        () =>
+          answer(200, {
+            messages: [
+              threadMessage("message-0", EARLIER),
+              threadMessage("message-1", REPLY),
+            ],
+          }),
+        () =>
+          answer(200, {
+            messages: [
+              threadMessage("message-0", EARLIER),
+              threadMessage("message-1", REPLY),
+            ],
+          }),
+      ],
+      [
+        () => answer(502, { error: "Mail server unavailable." }),
+        () =>
+          answer(200, {
+            message: { id: "message-2", conversationId: conversation.id },
+          }),
+      ],
+    );
+    renderComposer(<ThreadProbe />);
+    const thread = within(
+      await screen.findByRole("region", { name: "Thread" }),
+    );
+    await thread.findByText(EARLIER);
+    await sendReplyFrom(requests);
+    await waitFor(() => expect(requests.reads().length).toBeGreaterThan(1));
+
+    fireEvent.click(thread.getByRole("button", { name: "Reload thread" }));
+    expect(await thread.findByText(REPLY)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+  });
+
+  it("keeps a failed note's Retry when it is pressed while another send is still in flight, until a send actually succeeds (red: the banner closed though nothing was retried)", async () => {
+    const requests = planRequests(
+      [],
+      [
+        () =>
+          new Response(
+            JSON.stringify({ error: "This conversation is closed." }),
+            {
+              status: 409,
+              headers: {
+                "content-type": "application/json",
+                [ROUTE_REFUSAL_HEADER]: "1",
+              },
+            },
+          ),
+        "wait",
+      ],
+    );
+    renderComposer();
+    fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
+      detail: 1,
+    });
+    await focusedEditorWith("Internal note", "<p>Called the donor.</p>");
+    const send = screen.getByRole("button", {
+      name: "Add internal note",
+      exact: true,
+    });
+    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("This conversation is closed."),
+    );
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByText("Internal note failed")).toBeTruthy();
+
+    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+
+    fireEvent.click(retry);
+    await act(async () => undefined);
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    expect(screen.getByText("Internal note failed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+    expect(requests.sends()).toHaveLength(2);
+
+    await requests.answerWaiting(
+      0,
+      answer(200, {
+        message: {
+          id: "message-1",
+          conversationId: conversation.id,
+          deliveryState: "delivered",
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Internal note added."),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
   });
 
   it.each(cases)(
@@ -284,6 +594,7 @@ describe("Support composer focus through a send", () => {
         await requests.respond(200, {
           message: {
             id: "message-1",
+            conversationId: conversation.id,
             deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
           },
         });
@@ -294,7 +605,7 @@ describe("Support composer focus through a send", () => {
       } else {
         await requests.respond(502, { error: "Mail server unavailable." });
         await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith("Mail server unavailable."),
+          expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE),
         );
         expect(editor.getText()).toBe("Thanks for your gift.");
       }
@@ -322,7 +633,9 @@ describe("Support composer focus through a send", () => {
     await act(async () => undefined);
     expect(document.activeElement).toBe(draft);
 
-    await requests.respond(200, { message: { id: "draft-1" } });
+    await requests.respond(200, {
+      message: { id: "draft-1", conversationId: conversation.id },
+    });
     await waitFor(() => expect(editor.getText()).toBe(""));
     await waitFor(() => expect(document.activeElement).toBe(textbox));
     expect(browserFocus.drops).toEqual([]);
@@ -333,7 +646,9 @@ describe("Support composer focus through a send", () => {
     const elsewhere = screen.getByRole("button", { name: "Next conversation" });
     elsewhere.focus();
 
-    await requests.respond(200, { message: { id: "message-1" } });
+    await requests.respond(200, {
+      message: { id: "message-1", conversationId: conversation.id },
+    });
     await waitFor(() => expect(editor.isEditable).toBe(true));
     await nextFrame();
     expect(document.activeElement).toBe(elsewhere);
@@ -356,9 +671,137 @@ describe("Support composer focus through a send", () => {
     fireEvent.click(send);
     await waitFor(() => expect(editor.isEditable).toBe(false));
 
-    await requests.respond(200, { message: { id: "message-1" } });
+    await requests.respond(200, {
+      message: { id: "message-1", conversationId: conversation.id },
+    });
     await waitFor(() => expect(editor.isEditable).toBe(true));
     await nextFrame();
     expect(document.activeElement).toBe(elsewhere);
+  });
+});
+
+const LIST = "GET /api/admin/support/conversations";
+const DETAIL = "GET /api/admin/support/conversations/conversation-1";
+const ASSIGN = "PATCH /api/admin/support/conversations/conversation-1/assign";
+
+function holdByRequest() {
+  const waiting = new Map<string, Array<(response: Response) => void>>();
+  const fetchMock = vi.fn(
+    (path: string, init?: RequestInit) =>
+      new Promise<Response>((resolve) => {
+        const key = `${init?.method ?? "GET"} ${path}`;
+        waiting.set(key, [...(waiting.get(key) ?? []), resolve]);
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return {
+    count: (key: string) =>
+      fetchMock.mock.calls.filter(
+        ([path, init]) => `${init?.method ?? "GET"} ${path}` === key,
+      ).length,
+    answerLatest: (key: string, status: number, body: unknown) =>
+      act(async () => waiting.get(key)?.pop()?.(answer(status, body))),
+  };
+}
+
+const { useSupportConversation: useOpenConversation } = await vi.importActual<{
+  useSupportConversation: (conversationId: string) => unknown;
+}>(
+  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
+);
+
+const storedConversation = {
+  id: conversation.id,
+  tenantId: "tenant-1",
+  inboxId: "inbox-1",
+  subject: "",
+  status: "open",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
+  externalContactEmail: "maria@example.test",
+  externalContactName: "Maria",
+  contact: null,
+  labels: [],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: AT,
+  lastMessageAt: AT,
+  lastCustomerMessageAt: null,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
+
+function ConversationViews() {
+  useSupportConversations();
+  useOpenConversation(conversation.id);
+  const assign = useAssignSupportConversation();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        assign.mutate({
+          conversationId: conversation.id,
+          assigneeAgentId: null,
+          reason: "round_robin",
+        })
+      }
+    >
+      Assign by round robin
+    </button>
+  );
+}
+
+const settle = () =>
+  act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+describe("Support Hub holds over more than one view", () => {
+  it("keeps a lost conversation write held until every view of it on screen is read again (red: the list alone released it while the open conversation still showed the old assignee)", async () => {
+    const requests = holdByRequest();
+    render(
+      <QueryProvider>
+        <ConversationViews />
+      </QueryProvider>,
+    );
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    expect(requests.count(LIST)).toBe(2);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+
+    fireEvent.click(assign);
+    await settle();
+    expect(requests.count(ASSIGN)).toBe(1);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(3));
+
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    await settle();
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
   });
 });

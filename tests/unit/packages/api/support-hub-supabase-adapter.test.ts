@@ -26,6 +26,7 @@ vi.mock("../../../../packages/database/supabase/admin", () => ({
 
 import { runWithSupportHubTenant } from "../../../../packages/api/src/admin/support-hub/request-context";
 import { supabaseSupportHubAdapter } from "../../../../packages/api/src/admin/support-hub/adapter/supabase";
+import { supportConversationsAnswer } from "../../../../packages/api/src/admin/support-hub/answers";
 import { fetchSupportConversations } from "../../../../packages/database/collections/support-hub";
 import { supportApiGet } from "../../../../apps/admin/features/support-hub/lib/api-client";
 
@@ -458,9 +459,10 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
             }),
         ),
       );
-      const livePayload = await supportApiGet<{
-        conversations: typeof conversations;
-      }>("/api/admin/support/conversations");
+      const livePayload = await supportApiGet(
+        "/api/admin/support/conversations",
+        supportConversationsAnswer,
+      );
       expect(livePayload.conversations[0]?.assignee?.email).toBe("a@b");
       await expect(fetchSupportConversations()).resolves.toEqual(
         livePayload.conversations,

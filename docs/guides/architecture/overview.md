@@ -24,7 +24,7 @@ Payload engine routes live under `apps/admin/app/(payload)`. The donor portal
 lives under `apps/donor/app/(dashboard)/donor-dashboard` and the public site
 under `apps/donor/app/(public)`.
 
-Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`) this changes: packages N2 and N3 serve every surface on the organization's own home domain, Mission Control under `/admin` and the missionary workspace under `/missionary`, and take the organization from the domain. Until they merge, the following describes current behaviour.
+The [December 2 domain decision](../../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) assigns each verified organization domain its public website, including guest checkout when enabled. The public host identifies the Site and organization. Sign-in, callbacks, session cookies, the donor portal, signed-in or repeat checkout, Mission Control, the missionary workspace and Web Studio use Core-controlled origins. A public handoff can return a visitor only to a validated public page on an active website name of the same organization.
 
 Signed-in pages of Mission Control and the missionary workspace are served under the tenant in the page address, `/<tenant>[~<sub-role>]` (plan 5.2;
 AL-2675): each app's proxy decides the person's membership in that tenant
@@ -53,18 +53,9 @@ a product surface.
 
 ### Serving Dashboards Under Paths (`CORE_SERVE_UNDER_PATHS`)
 
-When built with `CORE_SERVE_UNDER_PATHS=1` (resolved by
-`scripts/release/serve-under-paths.mjs`), `apps/admin` runs under
-`basePath: "/admin"`, `apps/missionary` runs under `basePath: "/missionary"`,
-and `apps/donor` (the front) rewrites exact `/admin` and `/missionary` path
-prefixes after one verified-name lookup of the host of the origin it signs.
-The staff surface admits a ready or active home, the missionary surface an active home.
-A refused name or surface gets an uncached 404. An unavailable lookup gets an uncached 503.
-Each dashboard checks the stamped host independently. All build targets accept
-unset, `0`, or `1`. Operations controls activation through the Release job.
-After sign-in the callback sends a person to the app of their selected membership
-class on that name. Staff land at `/admin`, missionaries at `/missionary`, and
-donors at `/donor-dashboard`.
+The base-path build and signed front below document the earlier routing design and its local proofs. Production builds accept the switch. Release 11 keeps it off. The December 2 decision supersedes using that machinery to host dashboards on an organization domain. Retain the Core tenant paths, choosers and document-scope checks while removal of the dormant routing is pending.
+
+In the switched build, `apps/admin` uses `/admin`, `apps/missionary` uses `/missionary`, and the donor front signs the upstream origin. The production isolation boundary is the Core origin, followed by the live membership and assignment checks described above.
 
 When enabled, `packages/auth/front.ts` stamps proxied requests from the donor
 front with HMAC-SHA256 (`x-asym-front-stamp`, `x-asym-front-origin`, and the
@@ -83,8 +74,7 @@ with `403` (`no-store`) except on its own explicit decoded path allowlist:
   `/api/cms/public/*`).
 - Missionary (`apps/missionary`): `/api/health/migrations`.
 
-The legacy `/api/webhooks/stripe` left both lists, and the donor list below,
-when AL-2681 part C-2b retired it.
+AL-2681 part C-2b retired the legacy `/api/webhooks/stripe` endpoint.
 
 Paths outside the dashboard proxy matchers still answer without a stamp while
 the switch is on: `/_next/*` (including `/_next/image`, ruling Q2; through the
@@ -95,55 +85,7 @@ and the assistant's `/eve/v1/*` routes, which on Vercel `withEve` mounts at the
 root of the staff deployment ahead of the app, so the staff proxy never runs
 there; the assistant's service judges those requests itself (below).
 
-A stamped request is then looked up by its stamped host through
-`public.resolve_verified_host` (`packages/auth/verified-name.ts`), once per
-request and never cached. Mission Control and Web Studio admit a `ready` or
-`active` home name; the missionary workspace admits an `active` home name only.
-Any other name gets `404` (`no-store`) before a session is read, and a lookup
-that fails gets `503` (`no-store`). The admitted name's organization travels to
-the app as `x-asym-name-tenant`, set only by the proxy: an address segment, a
-tenant header or option, the role check, the choosers and Web Studio's cookie
-may only narrow to it (`packages/auth/docs/adr/0015-organization-from-the-verified-name.md`).
-The assistant's `/eve/v1/*` routes never read it. With the switch on the
-dashboards' addresses carry no organization ID: a person with one row of the
-surface works at `/admin/…` or `/missionary/…`, a staff member with several
-staff rows at `/admin/~<sub-role>/…`; an ID first segment and a sub-role over
-a path outside the tenant segment answer `404` (`no-store`) before a session
-is read, a one-row person's sub-role leads, once their rows are read, to the
-same path without it (`307`, `no-store`), and the choosers list the name's
-rows only. Web Studio's entry carries
-`role=<sub-role>` alone, and its REST calls and server functions carry the
-name's generation, refused `scope_mismatch` without it before any of
-Payload's handlers runs
-(`packages/auth/docs/adr/0006-web-studio-outside-the-tenant-segment.md`,
-decisions 20 and 21). `bun run test:e2e:n2-on` proves both in a browser on
-this machine; CI does not run it.
-
-On the donor app itself (`apps/donor/proxy.ts`), with the switch on and after
-`/admin` and `/missionary` handoff, every request that reaches the proxy strips
-client `x-asym-front-*` and `x-forwarded-host`, refuses encoded slashes
-(`%2F`/`%2f`), decodes and validates its path form before any lookup
-(`apps/donor/lib/route-policy.ts`; malformed encodings, `\`, `.`/`..`, `//`,
-double encoding, decoded dashboard prefixes, and malformed `.segments/` or
-`.rsc` transport forms get `404` `no-store`), maps valid Next.js per-segment
-prefetch (`.segments/<segment>.segment[.rsc]`) and leftover `.rsc` transport
-paths back to their target page path (with `/index` mapped to `/`), skips lookup
-only on the exact non-transport exempt paths (`/api/health`,
-`/api/health/migrations`, `/api/playwright-ready`), and otherwise
-performs one uncached `resolve_verified_host` lookup of the `host` header for
-`donor_account` (`active`, home) and `website` (`active`). Two kinds of request
-never reach the proxy and still answer on any name (owned by WP7): paths
-excluded by `config.matcher` in `apps/donor/proxy.ts` (`/_next/*`,
-`/admin/_next/*` and `/missionary/_next/*` without an empty, `.` or `..`
-segment, `/maplibre/*`, and the two files at the root, `/icon.svg` and
-`/og-image.png`, listed as `DONOR_ROOT_STATIC_FILES` and tied to the files by
-`tests/unit/front/front-static-matcher.test.ts`; every other root file name runs
-the proxy) and the configuration redirects in
-`apps/donor/next.config.ts` (answered before the proxy). Account, shared legal, and website paths admit only matching active
-surfaces (`404` `no-store` when refused, `503` `no-store` when unavailable),
-`x-asym-name-tenant` scopes the donor's membership and `readPortalDocumentScope`
-to that organization, and the single-organization fallback ends while the switch
-is on (`packages/auth/docs/adr/0016-donor-organization-from-the-verified-name.md`).
+The dormant dashboard path also looks up the stamped host through `public.resolve_verified_host`. Its generation claim and `scope_mismatch` checks are covered by the local `bun run test:e2e:n2-on` harness. A passing harness establishes behavior of the switched build only. On Core origins, an ambiguous donor membership remains refused. Web Studio keeps its selected membership in its path-scoped cookie and checks writes against the document scope.
 
 An organization's name serves only its public website: sign-in, registration,
 recovery, invitations, mailed links, session paths, account APIs and dashboards
@@ -221,6 +163,29 @@ left as it is: the page's `200` and `noindex` are sent before its body is read,
 the body says not found, and the next request gets the true `404` from
 admission; the cure would make every page wait for its read.
 
+A worker's page and a project's page (a release whose `subject_kind` is
+`missionary` or `project`) also draw that release's frame
+(`[[...cmsSlug]]/release-frames.tsx`), and `/` draws the organization's own
+funds (`support-our-ministry.tsx`), each in a `Suspense` boundary of its own
+with no placeholder and drawn last on its page, so what arrives late moves
+nothing a visitor is reading. The list's `#support-our-ministry` anchor stands
+outside its boundary, so a link to it lands before the list arrives. They read
+on every request and are never cached: `read_public_worker_frame` and
+`read_public_project_frame` (`packages/api/src/cms/public/frames.ts`) run
+admission again and answer only for the admitted release, so a restriction, a
+withdrawal or an inactive Site shows on the next request. A frame carries no
+goal or amount, a worker's fund is named as checkout names the worker (the
+alias, else the approved profile's name, else "Project") and never by its
+staff-written name or note, and an update's text is drawn as plain paragraphs.
+Give links to `/checkout` by the worker's or fund's ID, and only where
+checkout's own read (`acceptedGivingTargets`,
+`packages/api/src/donate/guest/giving-accepted.ts`, the config route's rule)
+would take the gift now. Every read and every question to checkout ends at the
+public read deadline. The home page's list reads nothing while guest giving is
+closed and asks about the first twelve listed funds at most (`MOST_ASKED`), so
+`/` makes at most fourteen round trips: the list, one question for all of them,
+and one per fund when that question is refused.
+
 The dashboards' static files go to the dashboards without the front's proxy.
 The donor matcher skips `/admin/_next/*` and `/missionary/_next/*` in every
 build without `.` or `..` segments (nor an empty one); with the switch on,
@@ -296,22 +261,22 @@ TypeScript checking stays on with no build-time switch to bypass it.
 
 ## Directory Structure
 
-| Path                                          | Purpose                                                                                                         |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `apps/admin`, `apps/donor`, `apps/missionary` | Separate app entrypoints, routing, composition and deployment configuration                                     |
-| `packages/api`                                | Shared business commands, domain authorization, data access and provider boundaries                             |
-| `packages/auth`                               | Session/authentication helpers and shared auth middleware                                                       |
-| `packages/database`                           | Supabase access utilities, approved collections, query keys and hooks                                           |
-| `packages/ui`                                 | Shared UI components and the exact base-maia/Base UI design system                                              |
-| `packages/env`                                | Typed environment configuration and environment-target helpers                                                  |
-| `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                 |
-| `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                              |
-| `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency) |
-| `packages/config`                             | Shared configuration                                                                                            |
-| `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                              |
-| `supabase/migrations`                         | Forward database schema changes                                                                                 |
-| `openspec/specs`, `openspec/changes`          | Durable contracts and active implementation or reconciliation work                                              |
-| `docs/prds/sitestacker-parity`                | Adopted product planning, scoped owner amendments, acceptance and historical evidence                           |
+| Path                                          | Purpose                                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `apps/admin`, `apps/donor`, `apps/missionary` | Separate app entrypoints, routing, composition and deployment configuration                                            |
+| `packages/api`                                | Shared business commands, domain authorization, data access and provider boundaries                                    |
+| `packages/auth`                               | Session/authentication helpers and shared auth middleware                                                              |
+| `packages/database`                           | Server Supabase clients, the own-API fetch wrapper, and the hooks and route-backed collections page code reads through |
+| `packages/ui`                                 | Shared UI components and the exact base-maia/Base UI design system                                                     |
+| `packages/env`                                | Typed environment configuration and environment-target helpers                                                         |
+| `packages/lib`, `packages/email`              | Shared supporting utilities and email adapters; no independent domain authority                                        |
+| `packages/graphql`                            | GraphQL Yoga handler over shared records (see the data-access boundary exceptions)                                     |
+| `packages/missionary`                         | Missionary dashboard components and types used by `apps/missionary` (`apps/admin` only declares the dependency)        |
+| `packages/config`                             | Shared configuration                                                                                                   |
+| `packages/eve-runtime`                        | Product Eve runtime integration, constrained by its own governance                                                     |
+| `supabase/migrations`                         | Forward database schema changes                                                                                        |
+| `openspec/specs`, `openspec/changes`          | Durable contracts and active implementation or reconciliation work                                                     |
+| `docs/prds/sitestacker-parity`                | Adopted product planning, scoped owner amendments, acceptance and historical evidence                                  |
 
 Use the actual package manifests for package names, scripts and dependency
 versions. `bun.lock` records resolved dependencies; a copied version table
@@ -324,10 +289,13 @@ Business database logic and sensitive or multi-table effects belong in
 `packages/api`; app route handlers stay thin. Do not duplicate commands across
 Mission Control, donor, missionary or GraphQL surfaces.
 
-Browser data access follows the approved `packages/database` collection/hook
-boundary. A convenient component-level client is not permission to add direct
-database access. Read the [data-access boundary](./data-access-boundary.md) and
-nearest scoped `AGENTS.md` before modifying a module.
+Page code reaches data only through its own app's API, by the
+`packages/database` hooks and route-backed collections over `ownApiFetch`. No
+product module makes a browser database client; the one exception is Storage
+on the project's own host, by path: a public object, or an upload to a signed
+address the app's own route issued. Read the
+[data-access boundary](./data-access-boundary.md) and nearest scoped
+`AGENTS.md` before modifying a module.
 
 Asym Postgres owns CRM truth. Native notes and relationships are implemented in
 `packages/api/src/admin/crm/notes` and `relationships`; the Twenty runtime was

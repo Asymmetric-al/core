@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL, fileURLToPath } from "node:url";
 
 import { QueryProvider } from "@asym/database/providers";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import {
   act,
   cleanup,
@@ -66,6 +67,7 @@ type ContributionsPageActionsComponent =
   MainBodyModule["ContributionsPageActions"];
 let ContributionsMainBody: ContributionsMainBodyComponent;
 let ContributionsPageActions: ContributionsPageActionsComponent;
+let forgetHeldBulkReceipt: MainBodyModule["forgetHeldBulkReceipt"];
 let confirmDescriptor: PropertyDescriptor | undefined;
 let cryptoDescriptor: PropertyDescriptor | undefined;
 let customEventDescriptor: PropertyDescriptor | undefined;
@@ -175,6 +177,22 @@ function renderMainBody(rows: Contribution[]) {
 }
 
 const BULK_RECEIPTS_ACTION = "Send receipts…";
+const CREATE_UNKNOWN =
+  "The receipt batch may have been made, and some receipts may have been sent, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
+const PROCESS_UNKNOWN =
+  "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
+
+function sentTokens(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls
+    .filter(([url]) => url === "/api/admin/contribution-batches")
+    .map(
+      ([, init]) =>
+        JSON.parse(String((init as RequestInit).body)) as {
+          confirmationToken: string;
+          records: unknown[];
+        },
+    );
+}
 
 function renderPageActions(canManageContributions?: boolean) {
   return render(
@@ -303,10 +321,12 @@ beforeEach(async () => {
   const mainBodyModule = await loadMainBodyModule();
   ContributionsMainBody = mainBodyModule.ContributionsMainBody;
   ContributionsPageActions = mainBodyModule.ContributionsPageActions;
+  forgetHeldBulkReceipt = mainBodyModule.forgetHeldBulkReceipt;
 });
 
 afterEach(() => {
   cleanup();
+  forgetHeldBulkReceipt();
   vi.clearAllMocks();
   if (confirmDescriptor) {
     Object.defineProperty(globalThis, "confirm", confirmDescriptor);
@@ -670,6 +690,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   it("does not signal bulk receipt success when the batch request fails", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
+      status: 409,
+      headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
       json: async () => ({ error: "Batch rejected." }),
     });
     Object.defineProperty(globalThis, "fetch", {
@@ -781,7 +803,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Connection lost.");
+      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
 
@@ -820,7 +842,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Connection lost.");
+      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
     });
     fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
     await waitFor(() => {
@@ -866,7 +888,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith("Connection lost.");
+      expect(toastWarningMock).toHaveBeenCalledWith(PROCESS_UNKNOWN);
     });
 
     // The saved batch already holds the resend, so the choice can no
@@ -888,6 +910,285 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       method: "POST",
     });
+  });
+
+  it.each([
+    ["an unreadable answer", { ok: true, status: 200, json: async () => ({}) }],
+    [
+      "a 5xx answer",
+      {
+        ok: false,
+        status: 502,
+        json: async () => ({ error: "Bad gateway." }),
+      },
+    ],
+    ["no answer", new Error("Connection lost.")],
+    [
+      "a running batch with no next step (red: cached, and every retry failed without a request)",
+      okBatchResponse({ status: "running" }),
+    ],
+    [
+      "a 4xx without the route's words (red: taken as a refusal)",
+      { ok: false, status: 400, json: async () => ({}) },
+    ],
+    [
+      "a gateway's JSON 429 with words, which the route never marked (red: taken as a refusal, so the next send made a second batch)",
+      {
+        ok: false,
+        status: 429,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ error: "Too many requests", source: "gateway" }),
+      },
+    ],
+  ])(
+    "says the batch may have been made, never that the send failed, after %s to the create request",
+    async (_, firstAnswer) => {
+      const fetchMock = vi.fn();
+      if (firstAnswer instanceof Error)
+        fetchMock.mockRejectedValueOnce(firstAnswer);
+      else fetchMock.mockResolvedValueOnce(firstAnswer);
+      fetchMock.mockResolvedValueOnce(
+        okBatchResponse({ processed: 1, succeeded: 1 }),
+      );
+      Object.defineProperty(globalThis, "fetch", {
+        configurable: true,
+        value: fetchMock,
+      });
+      const view = renderMainBody([makeContribution()]);
+
+      fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+      fireEvent.click(
+        await view.findByRole("button", { name: "Send receipts" }),
+      );
+
+      await waitFor(() => {
+        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      });
+      expect(toastErrorMock).not.toHaveBeenCalled();
+      expect(view.getByRole("alertdialog").textContent).toContain(
+        CREATE_UNKNOWN,
+      );
+
+      fireEvent.click(view.getByRole("button", { name: "Send receipts" }));
+      await waitFor(() => {
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      });
+      const [first, second] = sentTokens(fetchMock);
+      expect(second).toEqual(first);
+    },
+  );
+
+  it("keeps a batch that may have been made through closing the dialog and leaving the page, so the next send replays it instead of making a second batch", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Connection lost."))
+      .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const rows = [makeContribution()];
+    const view = renderMainBody(rows);
+
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+    });
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    view.unmount();
+
+    const again = renderMainBody(rows);
+    fireEvent.click(again.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const dialog = await again.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(CREATE_UNKNOWN);
+    fireEvent.click(again.getByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+    });
+
+    const sent = sentTokens(fetchMock);
+    expect(sent.map(({ confirmationToken }) => confirmationToken)).toEqual([
+      "11111111-1111-4111-8111-111111111111",
+      "11111111-1111-4111-8111-111111111111",
+    ]);
+    expect(sent[1]?.records).toEqual(sent[0]?.records);
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the batch on the page from the moment its first request goes out, so a fresh page waits for that request instead of making a second batch (red: a second token)", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    let answerCreate: (value: unknown) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerCreate = resolve;
+          }),
+      )
+      .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const rows = [makeContribution()];
+    const view = renderMainBody(rows);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    const again = renderMainBody(rows);
+    fireEvent.click(again.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(
+      await again.findByRole("button", { name: "Send receipts" }),
+    );
+    await act(async () => {
+      answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
+    });
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+    });
+
+    expect(
+      sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
+    ).toEqual(["11111111-1111-4111-8111-111111111111"]);
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("retires a dialog opened on a fresh page for a pending batch when that batch finishes before Send is pressed, so it never makes a second batch (red: the dialog stayed open with a new token to send)", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    let answerCreate: (value: unknown) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerCreate = resolve;
+          }),
+      )
+      .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const rows = [makeContribution()];
+    const view = renderMainBody(rows);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    const again = renderMainBody(rows);
+    fireEvent.click(again.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    await again.findByRole("button", { name: "Send receipts" });
+    await act(async () => {
+      answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
+    });
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+    });
+
+    await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
+    ).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+
+  it("ignores a Send pressed after the batch finishes but before the retired dialog leaves the screen, so it never makes a second batch (red: the press made a new token)", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    let answerCreate: (value: unknown) => void = () => {};
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerCreate = resolve;
+          }),
+      )
+      .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const rows = [makeContribution()];
+    const view = renderMainBody(rows);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    const again = renderMainBody(rows);
+    fireEvent.click(again.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const send = await again.findByRole("button", { name: "Send receipts" });
+    await act(async () => {
+      answerCreate(okBatchResponse({ processed: 1, succeeded: 1 }));
+      await vi.waitFor(() =>
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt."),
+      );
+      expect(send.isConnected).toBe(true);
+      send.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() => expect(again.queryByRole("alertdialog")).toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      sentTokens(fetchMock).map(({ confirmationToken }) => confirmationToken),
+    ).toEqual(["11111111-1111-4111-8111-111111111111"]);
+  });
+
+  it("keeps a saved batch through closing the dialog after one of its steps is refused, so the next send continues that batch (red: a second batch)", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        okBatchResponse({ status: "running", includeNextAction: true }),
+      )
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
+        json: async () => ({ error: "The batch is busy. Try again." }),
+      })
+      .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const view = renderMainBody([makeContribution()]);
+
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        "The batch is busy. Try again.",
+      );
+    });
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
+      method: "POST",
+    });
+    expect(sentTokens(fetchMock)).toHaveLength(1);
   });
 
   it("shows processed progress while a later batch chunk is pending", async () => {

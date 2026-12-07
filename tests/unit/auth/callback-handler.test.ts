@@ -78,6 +78,12 @@ function fakeAuthFetch(
         })),
       );
     }
+    if (url.includes("/rest/v1/account_links?"))
+      return Response.json([
+        { party_id: "00000000-0000-4000-8000-000000000101" },
+      ]);
+    if (url.includes("/rest/v1/donors?"))
+      return Response.json([{ id: "00000000-0000-4000-8000-000000000102" }]);
     throw new Error(`Unexpected fake auth request: ${url}`);
   });
 }

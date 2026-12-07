@@ -15,6 +15,7 @@ import {
   requestDocumentReload,
 } from "./document-reload-claim";
 import { readBrowserSessionSignal } from "./document-session";
+import { clearScopedBrowserStorage } from "./document-storage-cleanup";
 import { ScopeReloadNotice } from "./scope-reload-notice";
 
 import type { ReactNode } from "react";
@@ -26,9 +27,9 @@ import type { ReactNode } from "react";
  * It is fixed when the page loads, from what the proxy decided for the page
  * address, and never taken from the live address. Changing organization or
  * assignment is a full document load, so there is no scope to retire inside
- * a page. The browser client, the own-API fetch wrapper, the collections and
- * their cache keys read the tenant and assignment from here; keys in browser
- * storage carry the person and the tenant.
+ * a page. The own-API fetch wrapper, the collections and their cache keys
+ * read the tenant and assignment from here; keys in browser storage carry the
+ * person and the tenant.
  *
  * Signed-in pages of Mission Control and the missionary workspace always have
  * one, and so does the donor portal, from the person's one live donor
@@ -181,6 +182,8 @@ let fixedSessionUser: string | null | undefined;
  * place of their pages.
  */
 let retired = false;
+let pendingRetirement = false;
+let retiringSessionUser: string | null | undefined;
 let sessionBound = false;
 const retiredListeners = new Set<() => void>();
 const fixedScopeListeners = new Set<() => void>();
@@ -215,6 +218,16 @@ function sessionBaseline(
 }
 
 function notifyScopeRetired(): void {
+  const owner =
+    retiringSessionUser !== undefined
+      ? retiringSessionUser
+      : (fixedSessionUser ?? null);
+  clearScopedBrowserStorage({
+    reloadClaims: "crossing",
+    owner,
+    liveOwner: readBrowserSessionSignal() ?? null,
+    userId: fixedScope?.userId ?? null,
+  });
   fixedScopeListeners.forEach((listener) => listener());
   if (retiredListeners.size === 0) {
     requestDocumentReload("refused");
@@ -231,6 +244,13 @@ function notifyScopeRetired(): void {
  * their pages, so no data of the old scope stays on screen; with none
  * mounted, the reload is asked for here.
  */
+export function isDocumentSessionAuthorityWithheld(): boolean {
+  if (typeof window === "undefined") return false;
+  if (retired || pendingRetirement) return true;
+  if (!fixedScope && !sessionBound) return false;
+  return sessionChanged();
+}
+
 export function retireDocumentScope(): void {
   if (
     typeof window === "undefined" ||
@@ -238,6 +258,7 @@ export function retireDocumentScope(): void {
     retired
   )
     return;
+  pendingRetirement = false;
   retired = true;
   notifyScopeRetired();
 }
@@ -309,6 +330,9 @@ function fixDocumentScope(
     fixedSessionUser !== scope.sessionSignal
   ) {
     if (!retired) {
+      if (retiringSessionUser === undefined) {
+        retiringSessionUser = scope.sessionSignal;
+      }
       retired = true;
       queueMicrotask(notifyScopeRetired);
     }
@@ -349,8 +373,11 @@ export function SessionDocument({
       (sessionChanged() ||
         (signal !== undefined && signal !== fixedSessionUser))
     ) {
-      retired = true;
-      queueMicrotask(notifyScopeRetired);
+      pendingRetirement = true;
+      if (retiringSessionUser === undefined) {
+        retiringSessionUser =
+          signal !== undefined ? signal : (fixedSessionUser ?? null);
+      }
     }
   }
   const isRetired = useSyncExternalStore(
@@ -358,6 +385,20 @@ export function SessionDocument({
     readRetired,
     readNotRetired,
   );
+  useEffect(() => {
+    if (
+      !retired &&
+      (pendingRetirement ||
+        sessionChanged() ||
+        (signal !== undefined && signal !== fixedSessionUser))
+    ) {
+      if (retiringSessionUser === undefined) {
+        retiringSessionUser =
+          signal !== undefined ? signal : (fixedSessionUser ?? null);
+      }
+      retireDocumentScope();
+    }
+  }, [signal]);
   return isRetired ? <ScopeReloadNotice cause="refused" /> : children;
 }
 
@@ -559,8 +600,9 @@ export type DocumentScopeForSend =
   | { readonly kind: "retired" };
 
 export function readDocumentScopeForSend(): DocumentScopeForSend {
-  if (typeof window === "undefined" || (!fixedScope && !sessionBound))
-    return { kind: "unscoped" };
+  if (typeof window === "undefined") return { kind: "unscoped" };
+  if (retired || pendingRetirement) return { kind: "retired" };
+  if (!fixedScope && !sessionBound) return { kind: "unscoped" };
   checkSessionPerson();
   if (retired) return { kind: "retired" };
   if (!fixedScope) return { kind: "unscoped" };

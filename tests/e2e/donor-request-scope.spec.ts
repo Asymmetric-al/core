@@ -80,6 +80,31 @@ function logRequests(page: Page, paths: readonly string[]) {
 const ofPath = (log: readonly LoggedRequest[], path: string) =>
   log.filter((entry) => entry.path === path);
 
+interface OwnApiCall {
+  path: string;
+  sentFromPath: string;
+  headers: Record<string, string>;
+}
+
+function logOwnApiCallsOfMainDocument(page: Page) {
+  const log: OwnApiCall[] = [];
+  page.on("request", (request) => {
+    const frame = request.frame();
+    if (frame !== page.mainFrame()) return;
+    const url = new URL(request.url());
+    const sentFrom = new URL(frame.url());
+    if (url.origin !== sentFrom.origin || !url.pathname.startsWith("/api/")) {
+      return;
+    }
+    log.push({
+      path: url.pathname,
+      sentFromPath: sentFrom.pathname,
+      headers: request.headers(),
+    });
+  });
+  return log;
+}
+
 test("the donor portal renders in the donor membership's scope and its own-API calls carry it", async ({
   page,
 }) => {
@@ -109,9 +134,17 @@ test("the donor portal renders in the donor membership's scope and its own-API c
 /**
  * Record D-41 (council round 1 on slice B, SB2; council round 2, BR2):
  * leaving the portal is one document load at the click, and outside it the
- * scope functions return nothing. The checkout's config read (`POST
- * /api/checkout/config`) names no tenant or assignment, and is sent once:
- * the checkout never renders on the portal's document first.
+ * scope functions return nothing. The checkout never renders on the portal's
+ * document first, and nothing its document sends to its own API names a
+ * tenant or an assignment.
+ *
+ * A quiet network is no sign that the checkout has mounted: a loaded machine
+ * can delay its effects past the network going idle (the trace of the joined
+ * release's false red). A demo session is no verified login, so on Core's
+ * name the account checkout shows it the sign-in link from its first render
+ * and sends no config read (`donate.spec.ts`); each leg waits until React has
+ * hydrated that link. The portal's own read carries its scope, as the first
+ * case proves, and so does this page's, a moment before the click.
  */
 test("leaving the portal for the public checkout loads one new document, whose own-API requests carry no scope", async ({
   page,
@@ -157,8 +190,8 @@ test("leaving the portal for the public checkout loads one new document, whose o
     await route.fulfill({ response, json: snapshot });
   });
 
-  // Every config read the checkout makes, with every header it
-  // carried.
+  // Every config read the checkout makes, with every header it carried:
+  // none in this state, one with a real login (two under StrictMode).
   const configHeaders: Record<string, string>[] = [];
   await page.route("**/api/checkout/config", async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -167,37 +200,27 @@ test("leaving the portal for the public checkout loads one new document, whose o
   });
 
   const log = logRequests(page, ["/checkout", "/api/checkout/config"]);
+  const ownApi = logOwnApiCallsOfMainDocument(page);
+
+  const checkoutHydrated = () =>
+    waitForHydrated(
+      page,
+      page.getByRole("link", { name: "Sign in to give from your account" }),
+    );
 
   // What the checkout itself costs when loaded directly: one document and
-  // its config reads. A production build sends one; on a
-  // development server React's StrictMode runs the checkout's config effect
-  // twice in one document, the first cancelled by its own cleanup. Leaving
-  // the portal must cost exactly that, and nothing from the portal's
-  // document.
-  // A quiet network is no sign that the checkout has mounted: its config
-  // request comes from an effect after hydration, which a loaded machine can
-  // delay past the network going idle (the trace of the joined release's
-  // false red). So each leg waits for that request's successful answer,
-  // armed before the navigation or the click that causes it.
-  const configAnswered = () =>
-    page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname === "/api/checkout/config" &&
-        response.status() === 200,
-    );
+  // its config reads. Leaving the portal must cost exactly that, and nothing
+  // from the portal's document.
   let from = log.length;
-  const directConfigAnswered = configAnswered();
   await page.goto(`/checkout?missionary_id=${missionary.id}`, {
     waitUntil: "domcontentloaded",
     timeout: 120_000,
   });
-  await directConfigAnswered;
+  await checkoutHydrated();
   const direct = log.slice(from);
   const directConfigRequests = ofPath(direct, "/api/checkout/config").filter(
     (entry) => entry.method === "POST",
   ).length;
-  expect(directConfigRequests).toBeGreaterThanOrEqual(1);
   expect(directConfigRequests).toBeLessThanOrEqual(2);
 
   await page.goto("/donor-dashboard", {
@@ -207,13 +230,30 @@ test("leaving the portal for the public checkout loads one new document, whose o
   await expect(page.locator("[data-tenant-assignment]")).toHaveCount(1);
   const giveAgain = page.getByRole("link", { name: /^Give to .+ again$/ });
   await waitForHydrated(page, giveAgain);
+  const portalReads = ownApi.filter(
+    (call) => call.path === "/api/donor/portal",
+  );
+  const portalRead = portalReads[portalReads.length - 1];
+  expect(portalRead?.headers["x-asym-tenant"]).toBe(TENANTS.demo);
+  expect(portalRead?.headers["x-asym-assignment"]).toBeTruthy();
   // A mark that lives exactly as long as this document.
   await page.evaluate(() => {
     (window as Window & { __portalDocument?: true }).__portalDocument = true;
   });
   from = log.length;
   const configFrom = configHeaders.length;
-  const leavingConfigAnswered = configAnswered();
+  const ownApiFrom = ownApi.length;
+  // Every document reads its session through the same wrapper
+  // (`SessionRetainedDraftProvider`, in the root layout): in this state it is
+  // what the checkout's document sends to its own API. A checkout rendered on
+  // the portal's document would not send it again.
+  const checkoutSessionRead = page.waitForRequest(
+    (request) =>
+      request.frame() === page.mainFrame() &&
+      new URL(request.url()).pathname === "/api/auth/session" &&
+      new URL(request.frame().url()).pathname === "/checkout",
+    { timeout: 60_000 },
+  );
 
   await giveAgain.click();
 
@@ -224,7 +264,8 @@ test("leaving the portal for the public checkout loads one new document, whose o
     undefined,
     { timeout: 60_000 },
   );
-  await leavingConfigAnswered;
+  await checkoutHydrated();
+  await checkoutSessionRead;
   const leaving = log.slice(from);
   // Once, as a document, and first: the checkout never rendered on the
   // portal's document (which would have asked for it as a router request,
@@ -250,6 +291,18 @@ test("leaving the portal for the public checkout loads one new document, whose o
   for (const headers of leavingHeaders) {
     expect(headers["x-asym-tenant"]).toBeUndefined();
     expect(headers["x-asym-assignment"]).toBeUndefined();
+  }
+  // The checkout's document had no scope to send. Its session read went
+  // through the wrapper that sent both headers from the portal's document a
+  // moment earlier: had any scope been in force on the checkout's document,
+  // that read would name its tenant and assignment.
+  const checkoutCalls = ownApi
+    .slice(ownApiFrom)
+    .filter((call) => call.sentFromPath === "/checkout");
+  expect(checkoutCalls.map((call) => call.path)).toContain("/api/auth/session");
+  for (const call of checkoutCalls) {
+    expect(call.headers["x-asym-tenant"], call.path).toBeUndefined();
+    expect(call.headers["x-asym-assignment"], call.path).toBeUndefined();
   }
 });
 

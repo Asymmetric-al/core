@@ -95,14 +95,14 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<picture><source></picture>"
+    "sanitized": ""
   },
   {
     "input": "<video></video><input type=image>",
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<video></video><input type=\"image\">"
+    "sanitized": ""
   },
   {
     "input": "<object></object><embed><iframe></iframe><svg></svg><math></math>",
@@ -116,7 +116,7 @@
     "withheld": "News ",
     "normalized": "News ",
     "text": "News ",
-    "sanitized": "News <picture><source></picture><audio></audio><video></video><track><input>"
+    "sanitized": "News "
   },
   {
     "input": "<fo<fo<bar>o>o>",
@@ -179,7 +179,7 @@
     "withheld": "<p>styled</p>",
     "normalized": "<p>styled</p>",
     "text": "styled",
-    "sanitized": "<p style=\"color:red\">styled</p>"
+    "sanitized": "<p>styled</p>"
   },
   {
     "input": "<p>Old <img src=\"/storage/v1/object/public/post-images/a.png\"> text</p>",
@@ -214,7 +214,7 @@
     "withheld": "<p><strong>Safe</strong></p>",
     "normalized": "<p><strong>Safe</strong></p>",
     "text": "Safe",
-    "sanitized": "<p style=\"color:red\"><strong>Safe<img src=\"x\"></strong></p>"
+    "sanitized": "<p><strong>Safe<img src=\"x\"></strong></p>"
   },
   {
     "input": "<script>alert(1)</script><p>x</p>",
@@ -305,14 +305,14 @@
     "withheld": "<a href=\"https://example.org/\">t</a>",
     "normalized": "<a href=\"https://example.org/\">t</a>",
     "text": "t",
-    "sanitized": "<a href=\"https://example.org/\" title=\"t\" rel=\"noopener\">t</a>"
+    "sanitized": "<a href=\"https://example.org/\" title=\"t\">t</a>"
   },
   {
     "input": "<a href=\"//evil.example/x\">protocol relative</a>",
     "withheld": "<a>protocol relative</a>",
     "normalized": "<a>protocol relative</a>",
     "text": "protocol relative",
-    "sanitized": "<a href=\"//evil.example/x\">protocol relative</a>"
+    "sanitized": "<a>protocol relative</a>"
   },
   {
     "input": "<a href=\"https://example.org/\" onmouseover=\"alert(1)\">h</a>",
@@ -417,28 +417,28 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<img src=\"/storage/v1/object/public/x.png\" srcset=\"a.png 1x, b.png 2x\">"
+    "sanitized": "<img src=\"/storage/v1/object/public/x.png\">"
   },
   {
     "input": "<picture><source srcset=\"a.webp\"><img src=\"a.png\"></picture>",
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<picture><source srcset=\"a.webp\"><img src=\"a.png\"></picture>"
+    "sanitized": ""
   },
   {
     "input": "<p style=\"background:url(javascript:alert(1))\">css</p>",
     "withheld": "<p>css</p>",
     "normalized": "<p>css</p>",
     "text": "css",
-    "sanitized": "<p style=\"background:url(javascript:alert(1))\">css</p>"
+    "sanitized": "<p>css</p>"
   },
   {
     "input": "<div style=\"background-image:url('https://evil.example/x.png')\">css</div>",
     "withheld": "<div>css</div>",
     "normalized": "<div>css</div>",
     "text": "css",
-    "sanitized": "<div style=\"background-image:url('https://evil.example/x.png')\">css</div>"
+    "sanitized": "<div>css</div>"
   },
   {
     "input": "<style>@import url(https://evil.example/x.css);</style><p>s</p>",
@@ -536,7 +536,7 @@
     "withheld": "b",
     "normalized": "b",
     "text": "b",
-    "sanitized": "<form><button>b</button></form>"
+    "sanitized": ""
   },
   {
     "input": "<iframe src=\"https://example.org\"></iframe><p>i</p>",
@@ -557,14 +557,14 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<audio src=\"x\"></audio><video src=\"x\"><track src=\"y\"></video>"
+    "sanitized": ""
   },
   {
     "input": "<input type=image src=x>",
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<input type=\"image\" src=\"x\">"
+    "sanitized": ""
   },
   {
     "input": "<base href=\"https://evil.example/\"><a href=\"/x\">relative</a>",
@@ -578,7 +578,7 @@
     "withheld": "<p>attrs</p>",
     "normalized": "<p>attrs</p>",
     "text": "attrs",
-    "sanitized": "<p id=\"x\" class=\"y\" data-a=\"1\" aria-label=\"z\">attrs</p>"
+    "sanitized": "<p>attrs</p>"
   },
   {
     "input": "<P>Upper</P><BR><STRONG>s</STRONG>",
@@ -613,14 +613,14 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<select><option></option></select>"
+    "sanitized": ""
   },
   {
     "input": "<textarea><img src=x onerror=alert(1)></textarea>",
     "withheld": "&lt;img src=x onerror=alert(1)&gt;",
     "normalized": "&lt;img src=x onerror=alert(1)&gt;",
     "text": "<img src=x onerror=alert(1)>",
-    "sanitized": "<textarea>&lt;img src=x onerror=alert(1)&gt;</textarea>"
+    "sanitized": ""
   },
   {
     "input": "<title><img src=x onerror=alert(1)></title>",
@@ -704,28 +704,28 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<form><input><input><input><img src=\"x\"></form>"
+    "sanitized": ""
   },
   {
     "input": "<form id=\"x\"><output name=\"removeChild\"></output><input name=\"innerHTML\"></form>",
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<form id=\"x\"><output></output><input></form>"
+    "sanitized": ""
   },
   {
     "input": "<a id=\"defaultStatus\" name=\"body\" href=\"https://example.org/\">x</a>",
     "withheld": "<a href=\"https://example.org/\">x</a>",
     "normalized": "<a href=\"https://example.org/\">x</a>",
     "text": "x",
-    "sanitized": "<a id=\"defaultStatus\" href=\"https://example.org/\">x</a>"
+    "sanitized": "<a href=\"https://example.org/\">x</a>"
   },
   {
     "input": "<div><template shadowrootmode=\"open\"><script>alert(1)</script><img src=x onerror=alert(1)></template></div>",
     "withheld": "<div></div>",
     "normalized": "<div></div>",
     "text": "",
-    "sanitized": "<div><template><img src=\"x\"></template></div>"
+    "sanitized": "<div></div>"
   },
   {
     "input": "<template><template><img src=x onerror=alert(1)></template></template>",
@@ -753,7 +753,7 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<form></form>"
+    "sanitized": ""
   },
   {
     "input": "<!--><script>alert(1)</script>-->",
@@ -795,21 +795,21 @@
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<img src=\"data:image/svg+xml,<svg onload=alert(1)>\">"
+    "sanitized": "<img>"
   },
   {
     "input": "<video poster=\"https://evil.example/p.png\"></video>",
     "withheld": "",
     "normalized": "",
     "text": "",
-    "sanitized": "<video poster=\"https://evil.example/p.png\"></video>"
+    "sanitized": ""
   },
   {
     "input": "<form action=\"javascript:alert(1)\"><button>go</button></form>",
     "withheld": "go",
     "normalized": "go",
     "text": "go",
-    "sanitized": "<form><button>go</button></form>"
+    "sanitized": ""
   },
   {
     "input": "<noembed><img src=x onerror=alert(1)></noembed>",

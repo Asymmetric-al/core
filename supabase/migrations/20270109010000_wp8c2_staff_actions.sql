@@ -1885,6 +1885,8 @@ BEGIN
     END IF;
 
     PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    -- Recompute the remaining budget before each locking statement. PostgreSQL
+    -- applies lock_timeout separately to each wait within that statement.
     SELECT g.id,
            g.legal_entity_id,
            g.status
@@ -1926,7 +1928,6 @@ BEGIN
         FROM public.staged_gift_holds AS h
        WHERE h.tenant_id = p_tenant_id
          AND h.staged_gift_id = p_staged_gift_id
-         AND h.resolved_at IS NULL
     ) THEN
       v_answer := pg_catalog.jsonb_build_object(
         'outcome', 'held',
@@ -1960,85 +1961,68 @@ BEGIN
     END IF;
 
     PERFORM private.limit_auto_post_lock_wait(v_deadline);
-    IF EXISTS (
-      SELECT 1
-        FROM public.staged_gift_holds AS h
-       WHERE h.tenant_id = p_tenant_id
-         AND h.staged_gift_id = p_staged_gift_id
-         AND h.reason = 'auto_post_failed'
-    ) THEN
-      v_answer := pg_catalog.jsonb_build_object(
-        'outcome', 'held',
-        'recorded', '[]'::JSONB,
-        'failed_sqlstate', v_failed_sqlstate,
-        'failed_runs', v_failed_runs,
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
-    ELSE
-      PERFORM private.limit_auto_post_lock_wait(v_deadline);
-      INSERT INTO public.staged_gift_holds (
-        tenant_id,
-        staged_gift_id,
-        donation_id,
-        legal_entity_id,
-        reason,
-        details
+    INSERT INTO public.staged_gift_holds (
+      tenant_id,
+      staged_gift_id,
+      donation_id,
+      legal_entity_id,
+      reason,
+      details
+    )
+    VALUES (
+      p_tenant_id,
+      p_staged_gift_id,
+      v_donation_id,
+      v_gift.legal_entity_id,
+      'auto_post_failed',
+      pg_catalog.jsonb_build_object(
+        'sqlstate', v_failed_sqlstate,
+        'failed_runs', v_failed_runs
       )
-      VALUES (
-        p_tenant_id,
-        p_staged_gift_id,
-        v_donation_id,
-        v_gift.legal_entity_id,
-        'auto_post_failed',
-        pg_catalog.jsonb_build_object(
-          'sqlstate', v_failed_sqlstate,
-          'failed_runs', v_failed_runs
-        )
-      );
+    );
 
-      v_now := pg_catalog.clock_timestamp();
+    v_now := pg_catalog.clock_timestamp();
 
-      PERFORM private.limit_auto_post_lock_wait(v_deadline);
-      UPDATE public.staged_gifts AS g
-         SET review_reason = 'held',
-             updated_at = v_now
-       WHERE g.tenant_id = p_tenant_id
-         AND g.id = p_staged_gift_id;
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    UPDATE public.staged_gifts AS g
+       SET review_reason = 'held',
+           updated_at = v_now
+     WHERE g.tenant_id = p_tenant_id
+       AND g.id = p_staged_gift_id;
 
-      PERFORM private.limit_auto_post_lock_wait(v_deadline);
-      INSERT INTO public.audit_logs (
-        tenant_id,
-        user_id,
-        action,
-        resource_type,
-        resource_id,
-        details
-      )
-      VALUES (
-        p_tenant_id,
-        NULL,
-        'staged_gift_held',
-        'staged_gift',
-        p_staged_gift_id::TEXT,
-        pg_catalog.jsonb_build_object(
-          'held_by_mode', 'auto',
-          'auto_posting_policy_version', v_policy.auto_posting_version,
-          'reasons', pg_catalog.jsonb_build_array('auto_post_failed'),
-          'failed_sqlstate', v_failed_sqlstate,
-          'failed_runs', v_failed_runs
-        )
-      );
-
-      v_answer := pg_catalog.jsonb_build_object(
-        'outcome', 'held',
-        'recorded', pg_catalog.jsonb_build_array('auto_post_failed'),
+    PERFORM private.limit_auto_post_lock_wait(v_deadline);
+    INSERT INTO public.audit_logs (
+      tenant_id,
+      user_id,
+      action,
+      resource_type,
+      resource_id,
+      details
+    )
+    VALUES (
+      p_tenant_id,
+      NULL,
+      'staged_gift_held',
+      'staged_gift',
+      p_staged_gift_id::TEXT,
+      pg_catalog.jsonb_build_object(
+        'held_by_mode', 'auto',
+        'auto_posting_policy_version', v_policy.auto_posting_version,
+        'reasons', pg_catalog.jsonb_build_array('auto_post_failed'),
         'failed_sqlstate', v_failed_sqlstate,
-        'failed_runs', v_failed_runs,
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'staged_gift_id', p_staged_gift_id
-      );
-    END IF;
+        'failed_runs', v_failed_runs
+      )
+    );
+
+    v_answer := pg_catalog.jsonb_build_object(
+      'outcome', 'held',
+      'recorded', pg_catalog.jsonb_build_array('auto_post_failed'),
+      'failed_sqlstate', v_failed_sqlstate,
+      'failed_runs', v_failed_runs,
+      'tenant_id', tenant_guard.current_tenant_id(),
+      'staged_gift_id', p_staged_gift_id
+    );
+
 
   END recover;
   PERFORM pg_catalog.set_config('lock_timeout', v_lock_timeout, true);

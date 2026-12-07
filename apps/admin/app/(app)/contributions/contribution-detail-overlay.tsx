@@ -1,15 +1,21 @@
 "use client";
 
 import {
+  contributionActionAnswerSchema,
+  contributionOperatorRefusalSchema,
+} from "@asym/api/admin/contribution-operations/answers";
+import {
   isStaleContributionErrorMessage,
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
 import { ownApiFetch } from "@asym/database/own-api";
+import { useOwnApiDownload } from "@asym/ui/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import {
+  canonicalGiftId,
   contributionDetailQueryKey,
   INVALID_CONTRIBUTION_LINK_MESSAGE,
   invalidateContributionOperationQueries,
@@ -21,6 +27,8 @@ import {
   type ContributionDetailPendingAction,
 } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
+import { receiptSnapshotPdfUrl } from "./receipt-delivery-model";
+import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
 import type {
@@ -29,8 +37,17 @@ import type {
   CrmPostFailedScope,
 } from "@asym/api/admin/contribution-operations";
 
+import {
+  isUnknownOutcome,
+  writeRouteWithRefusal,
+} from "@/features/mission-control/route-answer";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
+
+type OverlayActionType =
+  "approve_staged_gift" | "retry_staged_gift" | "resend_receipt";
+
 async function postContributionOperation(input: {
-  actionType: "approve_staged_gift" | "retry_staged_gift" | "resend_receipt";
+  actionType: OverlayActionType;
   contributionId: string;
   stagedGiftId: string;
   sourceSurface: ContributionSourceSurface;
@@ -44,33 +61,28 @@ async function postContributionOperation(input: {
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
 }) {
-  const response = await ownApiFetch(
-    "/api/admin/contribution-operations/actions",
-    {
-      body: JSON.stringify({
-        actionType: input.actionType,
-        contributionId: input.contributionId,
-        expectedRevision: input.expectedRevision ?? null,
-        expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt ?? null,
-        payload: input.payload ?? {},
-        sourceSurface: input.sourceSurface,
-        stagedGiftId: input.stagedGiftId,
+  return writeRouteWithRefusal(
+    () =>
+      ownApiFetch("/api/admin/contribution-operations/actions", {
+        body: JSON.stringify({
+          actionType: input.actionType,
+          contributionId: input.contributionId,
+          expectedRevision: input.expectedRevision ?? null,
+          expectedStagedGiftUpdatedAt:
+            input.expectedStagedGiftUpdatedAt ?? null,
+          payload: input.payload ?? {},
+          sourceSurface: input.sourceSurface,
+          stagedGiftId: input.stagedGiftId,
+        }),
+        headers: {
+          "content-type": "application/json",
+        },
+        method: "POST",
       }),
-      headers: {
-        "content-type": "application/json",
-      },
-      method: "POST",
-    },
+    contributionActionAnswerSchema,
+    contributionOperatorRefusalSchema,
+    { refused: "Staged gift action failed." },
   );
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Staged gift action failed.");
-  }
-
-  return response.json();
 }
 
 /**
@@ -216,12 +228,14 @@ function useContributionDetailOverlayActions({
   detailStagedGiftUpdatedAt,
   donationId,
   onActionSuccess,
+  afterWriteError,
 }: {
   sourceSurface: ContributionSourceSurface;
   detailRevision: string | null | undefined;
   detailStagedGiftUpdatedAt: string | null | undefined;
   donationId: string | null;
   onActionSuccess?: () => void;
+  afterWriteError: (error: Error, thing: string, giftId: string) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -242,6 +256,24 @@ function useContributionDetailOverlayActions({
     }
   };
 
+  const reportWriteError = (
+    error: Error,
+    sent: { contributionId: string },
+    actionType: OverlayActionType,
+    fallback: string,
+  ) => {
+    if (isUnknownOutcome(error)) {
+      toast.error(unknownOutcomeTitle(actionType), {
+        description: error.message,
+      });
+      afterWriteError(error, actionType, sent.contributionId);
+      void invalidateContributionOperationQueries(queryClient);
+      return;
+    }
+    toast.error(error.message || fallback);
+    recoverFromStaleSave(error);
+  };
+
   // Successful actions keep the sheet open: the shared invalidation refreshes
   // the gift in place, so the staffer sees the result beside the toast.
   const approveMutation = useMutation({
@@ -253,11 +285,13 @@ function useContributionDetailOverlayActions({
         expectedStagedGiftUpdatedAt: detailStagedGiftUpdatedAt ?? null,
         sourceSurface,
       }),
-    onError(error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not approve gift.",
+    onError(error, sent) {
+      reportWriteError(
+        error,
+        sent,
+        "approve_staged_gift",
+        "Could not approve gift.",
       );
-      recoverFromStaleSave(error);
     },
     async onSuccess() {
       toast.success("Gift approved and posted.");
@@ -279,9 +313,8 @@ function useContributionDetailOverlayActions({
         payload: crmRetryPayloadFromScope(input.scope),
         sourceSurface,
       }),
-    onError(error) {
-      toast.error(error instanceof Error ? error.message : "Could not retry.");
-      recoverFromStaleSave(error);
+    onError(error, sent) {
+      reportWriteError(error, sent, "retry_staged_gift", "Could not retry.");
     },
     async onSuccess() {
       toast.success("Gift retry queued.");
@@ -289,22 +322,38 @@ function useContributionDetailOverlayActions({
       onActionSuccess?.();
     },
   });
+  const { download } = useOwnApiDownload();
   const receiptMutation = useMutation({
-    mutationFn: (input: { contributionId: string; stagedGiftId: string }) =>
+    mutationFn: (input: {
+      contributionId: string;
+      stagedGiftId: string;
+      resendOf?: string;
+      currentReceipt?: { adjustmentId: string; choice: "email" | "pdf" };
+    }) =>
       postContributionOperation({
         ...input,
+        payload: {
+          resendOf: input.resendOf,
+          currentReceipt: input.currentReceipt,
+        },
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
         sourceSurface,
       }),
-    onError(error) {
-      toast.error(
-        error instanceof Error ? error.message : "Could not send receipt.",
+    onError(error, sent) {
+      reportWriteError(
+        error,
+        sent,
+        "resend_receipt",
+        "Could not send receipt.",
       );
-      recoverFromStaleSave(error);
     },
-    async onSuccess() {
-      toast.success("Receipt send recorded.");
+    async onSuccess(answer) {
+      const result = answer.result.receiptOutcome;
+      if (result?.status === "pdf_generated" && result.snapshotId) {
+        await download(receiptSnapshotPdfUrl(result.snapshotId));
+      } else if (result?.reason) toast.info(result.reason);
+      else toast.success("Receipt send recorded.");
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },
@@ -337,6 +386,10 @@ export function ContributionDetailOverlay({
     ? donationId
     : null;
   const detailQuery = useContributionDetail(validDonationId);
+  const detailReread = useRereadAfterUnknown(
+    contributionDetailQueryKey(validDonationId ?? "none"),
+    detailQuery,
+  );
   const { approveMutation, receiptMutation, retryMutation } =
     useContributionDetailOverlayActions({
       sourceSurface,
@@ -344,6 +397,15 @@ export function ContributionDetailOverlay({
       detailStagedGiftUpdatedAt: detailQuery.data?.stagedGift?.updatedAt,
       donationId,
       onActionSuccess,
+      afterWriteError: (error, thing, giftId) =>
+        detailReread.afterWriteErrorOn(
+          contributionDetailQueryKey(giftId),
+          error,
+          thing,
+          (read) =>
+            read !== undefined &&
+            canonicalGiftId(read.id) === canonicalGiftId(giftId),
+        ),
     });
 
   // Refund entry point (issue #265): the sheet's "Refund gift" action opens
@@ -386,11 +448,18 @@ export function ContributionDetailOverlay({
         detailRevision={detailQuery.data?.revision ?? null}
         stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
         receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
+        legacyReceipt={detailQuery.data?.legacyReceipt}
+        receiptAttempt={detailQuery.data?.receiptAttempt ?? null}
+        receiptFileVisible={detailQuery.data?.receiptFileVisible === true}
+        correctedReceiptPending={
+          detailQuery.data?.correctedReceiptPending === true
+        }
+        writeHold={detailReread}
         onDecided={onActionSuccess}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}
         onClose={onClose}
-        onRetry={validDonationId ? () => void detailQuery.refetch() : undefined}
+        onRetry={validDonationId ? detailReread.readAgain : undefined}
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }
@@ -400,8 +469,22 @@ export function ContributionDetailOverlay({
         onRetryCrmPost={(scope, stagedGiftId, contributionId) =>
           retryMutation.mutate({ contributionId, stagedGiftId, scope })
         }
-        onSendReceipt={(stagedGiftId, contributionId) =>
-          receiptMutation.mutate({ contributionId, stagedGiftId })
+        onPrepareLegacyPdf={(stagedGiftId, contributionId, adjustmentId) =>
+          receiptMutation.mutate({
+            stagedGiftId,
+            contributionId,
+            currentReceipt: { adjustmentId, choice: "pdf" },
+          })
+        }
+        onSendReceipt={(stagedGiftId, contributionId, resendOf, adjustmentId) =>
+          receiptMutation.mutate({
+            contributionId,
+            stagedGiftId,
+            resendOf,
+            currentReceipt: adjustmentId
+              ? { adjustmentId, choice: "email" }
+              : undefined,
+          })
         }
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         isActionPending={

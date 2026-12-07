@@ -1,3 +1,4 @@
+import { readyMailFile } from "../receipt-files/ready-mail-file-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
@@ -29,13 +30,36 @@ import {
   TABLE_RULES,
   TENANT_ID,
 } from "./contribution-receipt-stub";
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import {
+  applyContributionCorrection,
+  deliverCurrentLegacyReceipt,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 
 import type { Row, State } from "./contribution-receipt-stub";
 import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const RECEIPT_KEY = `donation-receipt/${TENANT_ID}/${DONATION_ID}/staged-1`;
+
+function postedReceiptClient(state: State) {
+  const original = stub(state);
+  const { tables, storage } = readyMailFile({
+    tenantId: TENANT_ID,
+    donationId: DONATION_ID,
+    id: "staged-1",
+    donorId: "donor-1",
+  });
+  return {
+    ...original,
+    storage,
+    from: (table: string) =>
+      ["posted_gifts", "gift_receipt_facts", "gift_receipt_files"].includes(
+        table,
+      )
+        ? tables.from(table)
+        : original.from(table as never),
+  } as unknown as typeof original;
+}
 
 const providerDown = {
   success: false,
@@ -164,7 +188,156 @@ beforeEach(() => {
   auditMock.mockClear();
 });
 
+describe("current corrected receipt availability", () => {
+  it("offers email and PDF from the current legacy facts when a replacement failed and payment completed again", async () => {
+    const state = freshState(false);
+    await failedFirstSend(state, "earlier-failed");
+    for (const [id, paymentStatus, day] of [
+      ["processing", "processing", 2],
+      ["completed", "completed", 3],
+    ]) {
+      state.adjustments.push({
+        ...state.adjustments[0],
+        id,
+        adjustment_type: "payment_state_correction",
+        effective_values: { paymentStatus },
+        receipt_decision: "not_due",
+        created_at: "2027-01-0" + day + "T00:00:00Z",
+      });
+    }
+    const count = state.adjustments.length;
+    const request = {
+      supabaseAdmin: stub(state),
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      stagedGiftId: "staged-1",
+      adjustmentId: "completed",
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    await expect(
+      deliverCurrentLegacyReceipt({
+        ...request,
+        choice: "pdf",
+        adjustmentId: "processing",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const pdf = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "pdf",
+    });
+    expect(pdf.status).toBe("pdf_generated");
+    expect(
+      state.snapshots.find((row) => row.id === pdf.snapshotId)?.adjustment_id,
+    ).toBe("completed");
+    sendEmailMock.mockResolvedValueOnce(delivered);
+    const result = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "email",
+      resendOf: String(state.emailSendLogs[0]!.id),
+    });
+    expect(result.status).toBe("emailed");
+    expect(sendEmailMock.mock.calls.at(-1)?.[1].text).toContain("$200.00");
+    expect(
+      state.snapshots.find((row) => row.id === result.snapshotId)
+        ?.adjustment_id,
+    ).toBe("completed");
+    const earlier = String(state.emailSendLogs.at(-1)!.id);
+    sendEmailMock.mockResolvedValueOnce(delivered);
+    const linked = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "email",
+      resendOf: earlier,
+    });
+    expect(linked.status).toBe("emailed");
+    expect(Object.keys(linked).sort()).toEqual([
+      "affectedFields",
+      "confirmed",
+      "reason",
+      "requested",
+      "snapshotId",
+      "status",
+    ]);
+    expect(state.emailSendLogs.at(-1)).toMatchObject({ resend_of: earlier });
+    const calls = sendEmailMock.mock.calls.length;
+    expect(
+      (
+        await deliverCurrentLegacyReceipt({
+          ...request,
+          choice: "email",
+          resendOf: earlier,
+        })
+      ).status,
+    ).toBe("emailed");
+    expect(sendEmailMock).toHaveBeenCalledTimes(calls);
+    expect(state.adjustments).toHaveLength(count);
+  });
+  it("requires the reviewed delivery to belong to the current donor before opening a corrected resend", async () => {
+    const state = freshState(true);
+    await failedFirstSend(state, "reviewed-earlier-donor");
+    const reviewed = state.emailSendLogs.at(-1)!;
+    reviewed.recipient_id = "another-donor";
+    const calls = sendEmailMock.mock.calls.length;
+    const deliveries = state.emailSendLogs.length;
+    await expect(
+      deliverCurrentLegacyReceipt({
+        supabaseAdmin: stub(state),
+        tenantId: TENANT_ID,
+        contributionId: DONATION_ID,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments.at(-1)!.id),
+        choice: "email",
+        resendOf: String(reviewed.id),
+        actorCapabilities: ["contributions.manage_receipts"],
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(sendEmailMock).toHaveBeenCalledTimes(calls);
+    expect(state.emailSendLogs).toHaveLength(deliveries);
+  });
+
+  it("keeps the applied correction when no verified sender is configured", async () => {
+    const state = freshState(true);
+    readTenantEmailSettingsMock.mockResolvedValue(null);
+    const answer = await correctWith(state, { key: "applied-without-sender" });
+    expect(answer.receiptOutcome).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/correction .*applied.*verified sender/i),
+    });
+    expect(state.adjustments).toHaveLength(1);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
+  it("passes a refunded line-based gift to the receipt command for its stored terminal outcome", async () => {
+    const sendReceipt = vi
+      .fn()
+      .mockResolvedValue({ status: "already_sent", sendLogId: "existing" });
+    const result = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "staff",
+      actorPermissions: ["finance:manage_contributions"],
+      sourceSurface: "contribution_hub",
+      contributionId: DONATION_ID,
+      actionType: "resend_receipt",
+      reason: "Review refund",
+      confirmationToken: "confirm",
+      payload: { stagedGiftId: "staged-1" },
+      dependencies: {
+        sendReceipt,
+        appendAuditEvent: vi.fn().mockResolvedValue("audit"),
+        loadContributionDetail: vi.fn().mockResolvedValue({
+          id: DONATION_ID,
+          isLineBasedGift: true,
+          stagedGift: { id: "staged-1", status: "refunded" },
+        }),
+      },
+    });
+    expect(result.providerOutcome).toMatchObject({
+      status: "already_sent",
+      referenceId: "existing",
+    });
+    expect(sendReceipt).toHaveBeenCalledOnce();
+  });
   it("P3 Q1: a re-send on a gift whose record reads sent answers already sent; nothing is called and the record and the gift still read sent", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];
@@ -219,7 +392,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
     ];
     state.stagedGift.receipt_status = "failed";
     const answer = await sendStagedGiftReceipt({
-      supabaseAdmin: stub(state),
+      supabaseAdmin: postedReceiptClient(state),
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
@@ -521,7 +694,7 @@ describe("AL-2681 issue 2857 item 44: four guards", () => {
 });
 
 describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's rules", () => {
-  it("the replay checks the donor the mailer addresses when it acts: the key's correction commits on the second lookup and the gift is then re-linked to a donor who opted out of email: blocked, nothing mailed", async () => {
+  it("the replay checks the donor the mailer addresses when it acts: the key's correction commits on the second lookup and the gift is then re-linked to a donor who requested no contact: blocked, nothing mailed", async () => {
     const state = freshState(true);
     const { loadContributionDetailFromSupabase } =
       await import("../../../../../packages/api/src/admin/contribution-operations/operations");
@@ -535,6 +708,7 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
       id: "adj-1",
       tenant_id: TENANT_ID,
       donation_id: DONATION_ID,
+      receipt_decision: "follow_up",
       idempotency_key: "key-45-donor",
       status: "applied",
       adjustment_type: "amount_correction",
@@ -547,8 +721,8 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
         profile_id: null,
         name: "Grace Hopper",
         email: "grace@example.com",
-        do_not_email: true,
-        do_not_contact: false,
+        do_not_email: false,
+        do_not_contact: true,
       },
     };
     state.onSecondKeyLookup = () => {
@@ -563,7 +737,7 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
       idempotentReplay: true,
       receiptOutcome: { status: "blocked" },
     });
-    expect(replay.receiptOutcome?.reason).toMatch(/opted out of email/i);
+    expect(replay.receiptOutcome?.reason).toMatch(/asked for no contact/i);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
@@ -887,16 +1061,16 @@ describe("AL-2681 A2 fix round Z3: the delivery check looks at the donor the mai
     profile_id: null,
     name: "Grace Hopper",
     email: "grace@example.com",
-    do_not_email: true,
-    do_not_contact: false,
+    do_not_email: false,
+    do_not_contact: true,
   };
 
-  it("the staged gift re-linked in review to a donor who asked for no e-mail, the donation's donor unchanged: the correction's e-mail choice is refused and nothing is mailed", async () => {
+  it("the staged gift re-linked in review to a donor who requested no contact, the donation's donor unchanged: the correction's e-mail choice is refused and nothing is mailed", async () => {
     const state = freshState(true);
     state.stagedGift.donor_id = "donor-2";
     state.donorRows = { "donor-2": grace };
     await expect(correctWith(state, { key: "key-z3" })).rejects.toThrow(
-      /opted out of email/i,
+      /asked for no contact/i,
     );
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
@@ -909,7 +1083,7 @@ describe("AL-2681 A2 fix round Z3: the delivery check looks at the donor the mai
     sendEmailMock.mockClear();
     const replay = await correctWith(state, { key: "key-z3-replay" });
     expect(replay.receiptOutcome).toMatchObject({ status: "blocked" });
-    expect(replay.receiptOutcome?.reason).toMatch(/opted out of email/i);
+    expect(replay.receiptOutcome?.reason).toMatch(/asked for no contact/i);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });
@@ -937,7 +1111,7 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
       dependencies: {
         sendReceipt: ({ tenantId, stagedGiftId }) =>
           sendStagedGiftReceipt({
-            supabaseAdmin: stub(state),
+            supabaseAdmin: postedReceiptClient(state),
             tenantId,
             stagedGiftId,
           }),

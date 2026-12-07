@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  nativePreviewAnswerSchema,
+  nativeRenderAnswerSchema,
+  pdfTemplateAnswerSchema,
+  pdfTemplatesAnswerSchema,
+  type PdfTemplateRowAnswer,
+} from "@asym/api/pdf-templates/answers";
 import { type EmailStudioFullConfig } from "@asym/config/email-studio";
 import { type PDFStudioFullConfig } from "@asym/config/pdf-studio";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -15,7 +22,11 @@ import {
   useShortcut,
   useShortcutHint,
 } from "@asym/ui/components/primitives/shortcut";
-import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -115,10 +126,7 @@ import {
   isUnlayerPdfExportBlocked,
   runUnlayerPdfExport,
 } from "./pdf-export";
-import {
-  nativeRenderFeedback,
-  type NativeRenderResponse,
-} from "./pdf-native-feedback";
+import { nativeRenderFeedback } from "./pdf-native-feedback";
 import {
   StudioDiscardDialog,
   useStudioDiscardGuard,
@@ -137,6 +145,15 @@ import {
   StudioSaveButton,
   StudioTemplateBreadcrumb,
 } from "@/components/studio/studio-chrome";
+import {
+  isUnknownOutcome,
+  readRefusalError,
+  readRoute,
+  writeRoute,
+  writeRouteNoContent,
+} from "@/features/mission-control/route-answer";
+import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
+import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 import {
   PDF_TEMPLATE_CATEGORIES,
   PAGE_SIZES,
@@ -165,20 +182,7 @@ interface PDFMetadata {
   engine: PDFTemplateEngine;
 }
 
-interface PDFTemplateListEntry {
-  id: string;
-  name: string;
-  description: string | null;
-  design: UnlayerDesignJSON;
-  html: string | null;
-  category: PDFTemplateCategory;
-  page_size: "A4" | "Letter" | "Legal";
-  orientation: "portrait" | "landscape";
-  status: "draft" | "published" | "archived";
-  engine?: PDFTemplateEngine;
-  native_schema_version?: number | null;
-  updated_at: string;
-}
+type PDFTemplateListEntry = PdfTemplateRowAnswer;
 
 interface PDFStudioUiState {
   isEditorReady: boolean;
@@ -402,6 +406,7 @@ interface PDFStudioHeaderStatus {
   hasUnsavedChanges: boolean;
   isEditorReady: boolean;
   isSaving: boolean;
+  isWriteHeld?: boolean;
   isExporting: boolean;
   previewDevice: PreviewDevice;
   isFullscreen: boolean;
@@ -437,6 +442,7 @@ export function PDFStudioHeaderSection({
     hasUnsavedChanges,
     isEditorReady,
     isSaving,
+    isWriteHeld = false,
     isExporting,
     previewDevice,
     isFullscreen,
@@ -633,7 +639,7 @@ export function PDFStudioHeaderSection({
 
           <StudioSaveButton
             onClick={onSaveClick}
-            disabled={!isEditorReady || isSaving}
+            disabled={!isEditorReady || isSaving || isWriteHeld}
             isSaving={isSaving}
             aria-keyshortcuts={saveShortcut.ariaKeyshortcuts}
           />
@@ -685,7 +691,7 @@ export function PDFStudioHeaderSection({
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
-                disabled={!metadata.id}
+                disabled={!metadata.id || isWriteHeld}
                 onClick={onOpenDeleteDialog}
               >
                 <Trash2 className="size-4 mr-2" />
@@ -733,6 +739,7 @@ export function PDFSaveDialogSection({
   metadata,
   setMetadata,
   isSaving,
+  saveAnother = false,
   onConfirmSave,
 }: {
   open: boolean;
@@ -740,6 +747,7 @@ export function PDFSaveDialogSection({
   metadata: PDFMetadata;
   setMetadata: React.Dispatch<React.SetStateAction<PDFMetadata>>;
   isSaving: boolean;
+  saveAnother?: boolean;
   onConfirmSave: () => void;
 }) {
   const fieldId = useId();
@@ -910,7 +918,11 @@ export function PDFSaveDialogSection({
               ) : (
                 <>
                   <Save className="size-4 mr-2" />
-                  {metadata.id ? "Update template" : "Save template"}
+                  {metadata.id
+                    ? "Update template"
+                    : saveAnother
+                      ? "Save another anyway"
+                      : "Save template"}
                 </>
               )}
             </Button>
@@ -1071,7 +1083,7 @@ export function PDFTemplatePickerDialog({
 }) {
   const [search, setSearch] = useState("");
   const visibleTemplates = templates.filter((template) =>
-    `${template.name} ${template.category.replaceAll("_", " ")} ${template.engine === "asym_pdf_document_builder" ? "Native document builder" : "Unlayer"} ${template.status}`
+    `${template.name} ${template.category.replaceAll("_", " ")} ${template.engine === "asym_pdf_document_builder" ? "Native document builder" : "Unlayer"} ${template.status ?? ""}`
       .toLowerCase()
       .includes(search.trim().toLowerCase()),
   );
@@ -1147,17 +1159,20 @@ export function PDFTemplatePickerDialog({
                       {PDF_TEMPLATE_CATEGORIES.find(
                         (category) => category.value === template.category,
                       )?.label ?? "Custom"}{" "}
-                      · {template.page_size} ·{" "}
-                      {template.orientation === "portrait"
-                        ? "Portrait"
-                        : "Landscape"}{" "}
+                      · {template.page_size ?? "Page size unavailable"} ·{" "}
+                      {template.orientation === null
+                        ? "Orientation unavailable"
+                        : template.orientation === "portrait"
+                          ? "Portrait"
+                          : "Landscape"}{" "}
                       ·{" "}
                       {template.engine === "asym_pdf_document_builder"
                         ? "Native document builder"
                         : "Unlayer"}{" "}
                       ·{" "}
                       <Badge variant="outline">
-                        {template.status.replaceAll("_", " ")}
+                        {template.status?.replaceAll("_", " ") ??
+                          "Status unavailable"}
                       </Badge>
                     </div>
                   </div>
@@ -1172,51 +1187,76 @@ export function PDFTemplatePickerDialog({
   );
 }
 
-type DeleteTemplateResult = { ok: true } | { ok: false; error: string };
+const TEMPLATES_KEY = ["admin", "pdf-templates"] as const;
+const newPdfDraft = () => `draft:${crypto.randomUUID()}`;
+const archiveThing = (templateId: string) => `archive:${templateId}`;
+
+function storedAsSent(template: PDFTemplateListEntry, sent: PDFMetadata) {
+  return (
+    template.engine === sent.engine &&
+    template.category === sent.category &&
+    template.name.trim() === sent.name.trim()
+  );
+}
+const UNKNOWN_WRITE_TITLES = {
+  save: "Template may have been saved",
+  archive: "Template may have been archived",
+} as const;
+const TEMPLATES_REFUSED = "Failed to load PDF templates";
+const TEMPLATES_UNREAD = "The saved templates couldn’t be read.";
+const ARCHIVE_REFUSED = "Failed to archive template";
+const SAVE_REFUSED = "Failed to save template";
+const NATIVE_SAVE_REFUSED = "Failed to save native template";
+const PREVIEW_REFUSED = "Failed to preview native template";
+const PREVIEW_UNREAD = "The preview couldn’t be read.";
+const UNKNOWN_PDF_SAVE =
+  "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+const UNKNOWN_PDF_ARCHIVE =
+  "The template may have been archived, but its answer couldn’t be read. The saved templates are being read again: check them before you try again.";
+const UNREAD_TEST_RENDER =
+  "The render may have finished, but its answer couldn’t be read. No file was saved or downloaded.";
 
 async function fetchPdfTemplates(): Promise<PDFTemplateListEntry[]> {
-  const response = await ownApiFetch("/api/pdf-templates", {
-    method: "GET",
-  });
-  const { ok, body } = await readJsonBody<{
-    success?: boolean;
-    templates?: PDFTemplateListEntry[];
-    error?: string;
-  }>(response);
-
-  if (!ok || !body?.success) {
-    throw new Error(body?.error ?? "Failed to load PDF templates");
-  }
-
-  return body.templates ?? [];
+  const { templates } = await readRoute(
+    () => ownApiFetch("/api/pdf-templates", { method: "GET" }),
+    pdfTemplatesAnswerSchema,
+    { refused: TEMPLATES_REFUSED, unread: TEMPLATES_UNREAD },
+  );
+  return templates;
 }
 
-async function runDeletePdfTemplate(
-  templateId: string,
-): Promise<DeleteTemplateResult> {
-  try {
-    const response = await ownApiFetch(`/api/pdf-templates/${templateId}`, {
-      method: "DELETE",
-    });
-    if (!response.ok) {
-      const errorData = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      return {
-        ok: false,
-        error: errorData.error ?? "Failed to archive template",
-      };
-    }
-    return { ok: true };
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to archive template";
-    return { ok: false, error: message };
-  }
+async function archivePdfTemplate(templateId: string): Promise<void> {
+  await writeRouteNoContent(
+    () => ownApiFetch(`/api/pdf-templates/${templateId}`, { method: "DELETE" }),
+    { refused: ARCHIVE_REFUSED, unknown: UNKNOWN_PDF_ARCHIVE },
+  );
+}
+
+async function sendTemplateSave(
+  metadata: PDFMetadata,
+  payload: Record<string, unknown>,
+  refused: string,
+): Promise<string> {
+  const { template } = await writeRoute(
+    () =>
+      ownApiFetch(
+        metadata.id
+          ? `/api/pdf-templates/${metadata.id}`
+          : "/api/pdf-templates",
+        {
+          method: metadata.id ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      ),
+    pdfTemplateAnswerSchema,
+    { refused, unknown: UNKNOWN_PDF_SAVE },
+  );
+  return template.id;
 }
 
 type SaveTemplateResult =
-  { ok: true; templateId: string } | { ok: false; error: string };
+  { ok: true; templateId: string } | { ok: false; error: Error };
 
 async function runSaveTemplate(options: {
   editor: LegacyUnlayerDocumentEditorHandle;
@@ -1239,34 +1279,19 @@ async function runSaveTemplate(options: {
       status: "draft",
     };
 
-    const url = options.metadata.id
-      ? `/api/pdf-templates/${options.metadata.id}`
-      : "/api/pdf-templates";
-
-    const method = options.metadata.id ? "PUT" : "POST";
-
-    const response = await ownApiFetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      const errorData = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      return {
-        ok: false,
-        error: errorData.error ?? "Failed to save template",
-      };
-    }
-
-    const { template } = await response.json();
-    return { ok: true, templateId: template.id };
+    return {
+      ok: true,
+      templateId: await sendTemplateSave(
+        options.metadata,
+        payload,
+        SAVE_REFUSED,
+      ),
+    };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to save template";
-    return { ok: false, error: message };
+    return {
+      ok: false,
+      error: error instanceof Error ? error : new Error(SAVE_REFUSED),
+    };
   }
 }
 
@@ -1290,73 +1315,44 @@ async function runSaveNativeTemplate(options: {
       migration_status: "rebuilt",
     };
 
-    const url = options.metadata.id
-      ? `/api/pdf-templates/${options.metadata.id}`
-      : "/api/pdf-templates";
-    const method = options.metadata.id ? "PUT" : "POST";
-
-    const response = await ownApiFetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-
-    if (!response.ok) {
-      const errorData = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-      return {
-        ok: false,
-        error: errorData.error ?? "Failed to save native template",
-      };
-    }
-
-    const { template } = await response.json();
-    return { ok: true, templateId: template.id };
+    return {
+      ok: true,
+      templateId: await sendTemplateSave(
+        options.metadata,
+        payload,
+        NATIVE_SAVE_REFUSED,
+      ),
+    };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Failed to save native template";
-    return { ok: false, error: message };
+    return {
+      ok: false,
+      error: error instanceof Error ? error : new Error(NATIVE_SAVE_REFUSED),
+    };
   }
 }
 
 async function runNativePreview(template: DocumentTemplateV1) {
   const sampleDataCategory =
     template.category === "custom" ? "donation_receipt" : template.category;
-  const response = await ownApiFetch("/api/pdf-templates/native/preview", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      dataContext:
-        starterPdfTemplateFixtureByCategory[sampleDataCategory].sampleData,
-      previewId: `native_preview_${template.id}`,
-      template,
-    }),
-  });
-  const { ok, body } = await readJsonBody<{
-    success?: boolean;
-    preflight?: {
-      diagnostics?: NativePreviewState["diagnostics"];
-    };
-    preview?: {
-      diagnostics?: NativePreviewState["diagnostics"];
-      snapshots?: {
-        html?: string;
-      };
-    };
-    error?: string;
-  }>(response);
-
-  if (!ok || !body?.success) {
-    throw new Error(body?.error ?? "Failed to preview native template");
-  }
+  const { preflight, preview } = await readRoute(
+    () =>
+      ownApiFetch("/api/pdf-templates/native/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataContext:
+            starterPdfTemplateFixtureByCategory[sampleDataCategory].sampleData,
+          previewId: `native_preview_${template.id}`,
+          template,
+        }),
+      }),
+    nativePreviewAnswerSchema,
+    { refused: PREVIEW_REFUSED, unread: PREVIEW_UNREAD },
+  );
 
   return {
-    diagnostics: [
-      ...(body.preflight?.diagnostics ?? []),
-      ...(body.preview?.diagnostics ?? []),
-    ],
-    html: body.preview?.snapshots?.html ?? "",
+    diagnostics: [...preflight.diagnostics, ...preview.diagnostics],
+    html: preview.snapshots?.html ?? "",
   };
 }
 
@@ -1399,6 +1395,62 @@ export function usePDFStudioController() {
   } = ui;
   const discardGuard = useStudioDiscardGuard(hasUnsavedChanges);
 
+  const loadTemplates = useCallback(async () => {
+    setIsLoadingTemplates(true);
+    setTemplateLoadFailed(false);
+    try {
+      const read = await fetchPdfTemplates();
+      setTemplates(read);
+      return read;
+    } catch {
+      setTemplateLoadFailed(true);
+      return null;
+    } finally {
+      setIsLoadingTemplates(false);
+    }
+  }, []);
+  const [draft, setDraft] = useState(newPdfDraft);
+  const saveTarget = metadata.id ? `template:${metadata.id}` : draft;
+  const sentDrafts = useRef(new Map<string, PDFMetadata>());
+  const [draftFound, setDraftFound] = useState<{
+    draft: string;
+    template: PDFTemplateListEntry | null;
+  } | null>(null);
+  const {
+    held,
+    write: heldWrite,
+    readFailed: heldReadFailed,
+    afterWriteError,
+    readAgain,
+  } = useRereadAfterUnknown<PDFTemplateListEntry[]>(
+    TEMPLATES_KEY,
+    {
+      refetch: async () => {
+        const read = await loadTemplates();
+        return read ? { isSuccess: true, data: read } : { isSuccess: false };
+      },
+    },
+    (things, read) => {
+      for (const thing of things) {
+        const sent = sentDrafts.current.get(thing);
+        if (!sent) continue;
+        sentDrafts.current.delete(thing);
+        setDraftFound({
+          draft: thing,
+          template:
+            read?.find((template) => storedAsSent(template, sent)) ?? null,
+        });
+      }
+    },
+  );
+  const isWriteHeld =
+    held(saveTarget) ||
+    (metadata.id !== null && held(archiveThing(metadata.id)));
+  const draftMatch =
+    draftFound && draftFound.draft === saveTarget
+      ? { template: draftFound.template }
+      : null;
+
   useEffect(
     () => () => {
       if (copiedHtmlTimeoutRef.current !== null) {
@@ -1417,11 +1469,12 @@ export function usePDFStudioController() {
   }, []);
 
   const handleSaveClick = useCallback(() => {
+    if (isWriteHeld) return;
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
     }
     dispatchUi({ type: "set_show_save_dialog", value: true });
-  }, [metadata.engine]);
+  }, [isWriteHeld, metadata.engine]);
 
   const handleExportHtml = useCallback(async () => {
     if (metadata.engine === "asym_pdf_document_builder") {
@@ -1459,10 +1512,24 @@ export function usePDFStudioController() {
             template,
           }),
         });
-        const { ok, body } = await readJsonBody<NativeRenderResponse>(response);
-        const feedback = nativeRenderFeedback(ok, body ?? undefined);
-        const notify = feedback.success ? toast.success : toast.error;
-        notify(feedback.title, { description: feedback.description });
+        const { ok, body } = await readJsonBody<unknown>(response);
+        const answer = nativeRenderAnswerSchema.safeParse(body);
+        const said =
+          ok || response.status >= 500 ? null : readRefusalError(body);
+        if (ok && !answer.success) {
+          toast.error("Test render couldn’t be read", {
+            description: UNREAD_TEST_RENDER,
+          });
+        } else if (said) {
+          toast.error("Test render unavailable", { description: said });
+        } else {
+          const feedback = nativeRenderFeedback(
+            ok,
+            answer.success ? answer.data : undefined,
+          );
+          const notify = feedback.success ? toast.success : toast.error;
+          notify(feedback.title, { description: feedback.description });
+        }
       } catch {
         toast.error("Test render unavailable", {
           description:
@@ -1527,7 +1594,8 @@ export function usePDFStudioController() {
       if (
         (isEditorReady || metadata.engine === "asym_pdf_document_builder") &&
         !isSaving &&
-        !isExporting
+        !isExporting &&
+        !isWriteHeld
       ) {
         handleSaveClick();
       }
@@ -1575,6 +1643,7 @@ export function usePDFStudioController() {
   }, []);
 
   const handleConfirmSave = useCallback(async () => {
+    if (isWriteHeld) return;
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
     }
@@ -1610,8 +1679,8 @@ export function usePDFStudioController() {
           ok: false,
           error:
             error instanceof Error
-              ? error.message
-              : "Native template JSON is invalid",
+              ? error
+              : new Error("Native template JSON is invalid"),
         };
       }
     } else {
@@ -1633,35 +1702,54 @@ export function usePDFStudioController() {
         duration: 3000,
       });
     } else {
-      toast.error("Save failed", { description: result.error });
+      toast.error(
+        isUnknownOutcome(result.error)
+          ? UNKNOWN_WRITE_TITLES.save
+          : "Save failed",
+        { description: result.error.message },
+      );
     }
     dispatchUi({ type: "set_saving", value: false });
-  }, [metadata, nativeTemplateText]);
+    if (result.ok) return;
+    if (!metadata.id) sentDrafts.current.set(saveTarget, metadata);
+    afterWriteError(result.error, saveTarget);
+  }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText, saveTarget]);
 
   const handleDelete = useCallback(async () => {
-    if (!metadata.id) return;
+    if (!metadata.id || isWriteHeld) return;
 
     dispatchUi({ type: "set_show_delete_dialog", value: false });
 
-    const result = await runDeletePdfTemplate(metadata.id);
-    if (result.ok) {
-      toast.success("Template archived");
-      setMetadata(DEFAULT_PDF_METADATA);
-      currentDesignRef.current = null;
-      setNativeTemplateText(
-        stringifyNativeTemplate(
-          createNativeTemplateFromMetadata(DEFAULT_PDF_METADATA),
-        ),
+    try {
+      await archivePdfTemplate(metadata.id);
+    } catch (error) {
+      toast.error(
+        isUnknownOutcome(error)
+          ? UNKNOWN_WRITE_TITLES.archive
+          : "Archive failed",
+        {
+          description: error instanceof Error ? error.message : ARCHIVE_REFUSED,
+        },
       );
-      setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
-      if (editorRef.current) {
-        editorRef.current.loadDesign(DEFAULT_DESIGN);
-      }
-      dispatchUi({ type: "set_unsaved_changes", value: false });
-    } else {
-      toast.error("Archive failed", { description: result.error });
+      if (error instanceof Error)
+        afterWriteError(error, archiveThing(metadata.id));
+      return;
     }
-  }, [metadata.id]);
+    toast.success("Template archived");
+    setDraft(newPdfDraft());
+    setMetadata(DEFAULT_PDF_METADATA);
+    currentDesignRef.current = null;
+    setNativeTemplateText(
+      stringifyNativeTemplate(
+        createNativeTemplateFromMetadata(DEFAULT_PDF_METADATA),
+      ),
+    );
+    setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
+    if (editorRef.current) {
+      editorRef.current.loadDesign(DEFAULT_DESIGN);
+    }
+    dispatchUi({ type: "set_unsaved_changes", value: false });
+  }, [afterWriteError, isWriteHeld, metadata.id]);
 
   const handleCopyHtml = useCallback(async () => {
     if (copyHtmlInFlightRef.current) return;
@@ -1755,6 +1843,7 @@ export function usePDFStudioController() {
   );
 
   const replaceWithNewTemplate = useCallback(() => {
+    setDraft(newPdfDraft());
     setMetadata(DEFAULT_PDF_METADATA);
     currentDesignRef.current = null;
     setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
@@ -1771,6 +1860,7 @@ export function usePDFStudioController() {
     };
     const template = createNativeTemplateFromMetadata(nextMetadata);
 
+    setDraft(newPdfDraft());
     setMetadata(metadataFromNativeTemplate(template, null));
     setNativeTemplateText(stringifyNativeTemplate(template));
     setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
@@ -1780,36 +1870,52 @@ export function usePDFStudioController() {
 
   const handleOpenTemplatePicker = useCallback(async () => {
     setShowTemplatePicker(true);
-    setIsLoadingTemplates(true);
-    setTemplateLoadFailed(false);
-    try {
-      setTemplates(await fetchPdfTemplates());
-    } catch {
-      setTemplateLoadFailed(true);
-    } finally {
-      setIsLoadingTemplates(false);
-    }
-  }, []);
+    if (heldWrite) readAgain();
+    else await loadTemplates();
+  }, [heldWrite, loadTemplates, readAgain]);
 
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
+    const cannotOpen = (description: string) =>
+      toast.error("This template can’t be opened", { description });
     if (template.engine === "asym_pdf_document_builder") {
-      const nativeTemplate = DocumentTemplateV1Schema.parse(template.design);
+      const stored = DocumentTemplateV1Schema.safeParse(template.design);
+      if (!stored.success) {
+        cannotOpen("Its stored design can’t be read.");
+        return;
+      }
+      const nativeTemplate = stored.data;
       setMetadata(metadataFromNativeTemplate(nativeTemplate, template.id));
       setNativeTemplateText(stringifyNativeTemplate(nativeTemplate));
       setNativePreview(EMPTY_NATIVE_PREVIEW_STATE);
       currentDesignRef.current = null;
     } else {
+      const {
+        page_size: pageSize,
+        orientation,
+        design: storedDesign,
+      } = template;
+      if (
+        pageSize === null ||
+        orientation === null ||
+        typeof storedDesign !== "object" ||
+        storedDesign === null ||
+        Array.isArray(storedDesign)
+      ) {
+        cannotOpen("Its page size, orientation or design is unavailable.");
+        return;
+      }
       setMetadata({
         id: template.id,
         name: template.name,
         description: template.description ?? "",
         category: template.category,
-        pageSize: template.page_size,
-        orientation: template.orientation,
+        pageSize,
+        orientation,
         engine: "unlayer",
       });
-      currentDesignRef.current = template.design;
-      editorRef.current?.loadDesign(template.design);
+      const design = template.design as unknown as UnlayerDesignJSON;
+      currentDesignRef.current = design;
+      editorRef.current?.loadDesign(design);
     }
     dispatchUi({ type: "set_unsaved_changes", value: false });
     setShowTemplatePicker(false);
@@ -1836,6 +1942,11 @@ export function usePDFStudioController() {
     templates,
     isLoadingTemplates,
     templateLoadFailed,
+    isWriteHeld,
+    heldWrite,
+    heldReadFailed,
+    readAgain,
+    draftMatch,
     discardGuard,
     exportedHtml,
     studioConfig,
@@ -1894,6 +2005,11 @@ export default function PDFStudio() {
     templates,
     isLoadingTemplates,
     templateLoadFailed,
+    isWriteHeld,
+    heldWrite,
+    heldReadFailed,
+    readAgain,
+    draftMatch,
     discardGuard,
     exportedHtml,
     studioConfig,
@@ -1920,6 +2036,7 @@ export default function PDFStudio() {
     handleOpenTemplatePicker,
     handleSelectTemplate,
   } = usePDFStudioController();
+  const storedDraft = draftMatch?.template ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
   useStudioFullscreen(isFullscreen, rootRef);
   const isNativeBuilder = metadata.engine === "asym_pdf_document_builder";
@@ -1941,6 +2058,7 @@ export default function PDFStudio() {
           hasUnsavedChanges,
           isEditorReady: effectiveEditorReady,
           isSaving,
+          isWriteHeld,
           isExporting,
           previewDevice,
           isFullscreen,
@@ -1966,6 +2084,46 @@ export default function PDFStudio() {
             dispatchUi({ type: "set_show_delete_dialog", value: true }),
         }}
       />
+
+      {heldWrite ? (
+        <div className="shrink-0 border-b px-4 py-3">
+          <UnconfirmedWriteAlert
+            title={
+              heldWrite.thing.startsWith("archive:")
+                ? UNKNOWN_WRITE_TITLES.archive
+                : UNKNOWN_WRITE_TITLES.save
+            }
+            write={heldWrite}
+            readFailed={heldReadFailed}
+            onReadAgain={readAgain}
+          />
+        </div>
+      ) : null}
+
+      {draftMatch ? (
+        <div className="shrink-0 border-b px-4 py-3">
+          <Alert role="status">
+            <AlertTitle>Saved templates read again</AlertTitle>
+            <AlertDescription>
+              <p>
+                {storedDraft
+                  ? `A stored template matches this draft: “${storedDraft.name}”.`
+                  : "No stored template matches this draft."}
+              </p>
+              {storedDraft ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSelectTemplate(storedDraft)}
+                >
+                  Open it
+                </Button>
+              ) : null}
+            </AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
 
       <div className="flex-1 relative min-w-0 overflow-hidden bg-muted/30">
         {isNativeBuilder ? (
@@ -2018,6 +2176,7 @@ export default function PDFStudio() {
         metadata={metadata}
         setMetadata={setMetadata}
         isSaving={isSaving}
+        saveAnother={storedDraft !== null}
         onConfirmSave={handleConfirmSave}
       />
 
