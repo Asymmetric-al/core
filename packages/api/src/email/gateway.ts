@@ -559,7 +559,23 @@ export async function deliverMail(
   }
 
   if (loadClaimedAttachment) {
-    content = { ...content, attachments: [await loadClaimedAttachment()] };
+    try {
+      content = { ...content, attachments: [await loadClaimedAttachment()] };
+    } catch (error) {
+      if (claim.repeat === false) {
+        await call(client, "mail_delivery_settle_anchored", {
+          p_expected_tenant_id: submission.tenantId,
+          p_source_id: submission.source.id,
+          p_id: opened.id,
+          p_outcome: "preflight_failed",
+          p_message_id: null,
+          p_error_code: null,
+          p_error_message: null,
+          p_claimed_at: asString(claim.claimed_at),
+        });
+      }
+      throw error;
+    }
     if (requestDigest(submission, sender, content) !== opened.request_digest) {
       const settled = await call(client, "mail_delivery_settle_anchored", {
         p_expected_tenant_id: submission.tenantId,

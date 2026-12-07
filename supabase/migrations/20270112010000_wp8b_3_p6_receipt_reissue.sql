@@ -8,6 +8,38 @@
 -- SET LOCAL lock_timeout = '5s';
 -- DO $edit$
 -- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)'::regprocedure);
+--   before_text constant text := $old$  IF p_outcome = 'preflight_failed' THEN
+--     IF v_own AND v_row.purpose = 'receipt' AND v_row.retry_count = 0 AND v_row.resend_message_id IS NULL THEN
+--       UPDATE public.email_send_logs SET status='pending', claimed_at=NULL
+--        WHERE id=v_row.id RETURNING * INTO v_row;
+--     END IF;
+--     RETURN pg_catalog.jsonb_build_object('id',v_row.id,'status',v_row.status,'current_claim',v_current_claim);
+--   END IF;
+-- 
+--   IF p_outcome = 'sent' THEN$old$;
+--   after_text constant text := $new$  IF p_outcome = 'sent' THEN$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+-- 
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)'::regprocedure);
+--   before_text constant text := $old$p_outcome NOT IN ('sent', 'failed', 'uncertain', 'unknown', 'preflight_failed')$old$;
+--   after_text constant text := $new$p_outcome NOT IN ('sent', 'failed', 'uncertain', 'unknown')$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+-- 
+-- DO $edit$
+-- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
 --   before_text constant text := $old$SELECT 1 FROM public.contribution_adjustments AS a
 --      WHERE a.tenant_id = p_tenant_id AND a.donation_id = v_donation AND a.status = 'applied'
@@ -104,6 +136,38 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)'::regprocedure);
+  before_text constant text := $old$p_outcome NOT IN ('sent', 'failed', 'uncertain', 'unknown')$old$;
+  after_text constant text := $new$p_outcome NOT IN ('sent', 'failed', 'uncertain', 'unknown', 'preflight_failed')$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)'::regprocedure);
+  before_text constant text := $old$  IF p_outcome = 'sent' THEN$old$;
+  after_text constant text := $new$  IF p_outcome = 'preflight_failed' THEN
+    IF v_own AND v_row.purpose = 'receipt' AND v_row.retry_count = 0 AND v_row.resend_message_id IS NULL THEN
+      UPDATE public.email_send_logs SET status='pending', claimed_at=NULL
+       WHERE id=v_row.id RETURNING * INTO v_row;
+    END IF;
+    RETURN pg_catalog.jsonb_build_object('id',v_row.id,'status',v_row.status,'current_claim',v_current_claim);
+  END IF;
+
+  IF p_outcome = 'sent' THEN$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamptz)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
