@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   host: "",
-  user: null as null | { email: string },
+  user: null as null | { id: string; email: string },
   userReads: 0,
   calls: [] as string[],
 }));
@@ -92,11 +92,26 @@ type Props = Record<string, unknown> & {
   children?: unknown;
 };
 
-function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
-  if (!isValidElement(node)) throw new Error("no element");
+function findSuspense(
+  node: unknown,
+): ReactElement<{ children: unknown }> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findSuspense(child);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement(node)) return undefined;
   const element = node as ReactElement<{ children: unknown }>;
   if (element.type === Suspense) return element;
-  return suspenseIn(element.props.children);
+  return findSuspense(element.props.children);
+}
+
+function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
+  const found = findSuspense(node);
+  if (!found) throw new Error("no Suspense element");
+  return found;
 }
 
 async function page(host: string, params: Record<string, string>) {
@@ -200,7 +215,7 @@ describe.each([
         expect(next).toBe(location);
         expect(safeNextParam(next)).toBe(next);
 
-        state.user = { email: "dana@example.test" };
+        state.user = { id: "user-dana", email: "dana@example.test" };
         const signedIn = await page(CORE, paramsOf(next));
         expect(signedIn.type).toBe(SessionDocument);
         const checkout = signedIn.props.children as ReactElement<Props>;
@@ -208,6 +223,7 @@ describe.each([
         expect(checkout.props).toMatchObject({
           surface: "donor_account",
           signedInEmail: "dana@example.test",
+          signedInUserId: "user-dana",
           link: carried,
         });
         expect(state.calls).not.toContain("resolve_verified_host");

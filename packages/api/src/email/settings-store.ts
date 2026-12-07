@@ -236,12 +236,13 @@ export async function upsertTenantEmailSettings(
   let recoveryError: string | null = null;
   try {
     const { recoverInboundReplies } = await import("./inbound-recovery");
-    await recoverInboundReplies(
+    const outcome = await recoverInboundReplies(
       supabaseAdmin,
       saved.tenant_id,
       saved.connection_verified_at,
       decryptResendApiKey(input.encryptedApiKey),
     );
+    if (outcome === "deferred") return saved;
   } catch {
     recoveryError = "inbound_recovery_incomplete";
   }

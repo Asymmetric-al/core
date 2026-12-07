@@ -234,6 +234,7 @@ describe.each(Object.keys(PROXIES) as Array<keyof typeof PROXIES>)(
       const folders = [
         ...config.matcher
           .join("\n")
+          .replaceAll("|api/monitoring$|", "|")
           .matchAll(/(?:\(\?!|\|)([\w-]+(?:\/[\w-]+)*)\//g),
       ]
         .map((match) => match[1]!)

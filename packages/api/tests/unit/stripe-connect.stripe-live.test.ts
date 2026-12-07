@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createStripeClient } from "../../src/stripe/client";
 import {
@@ -17,7 +17,13 @@ const secret = process.env.STRIPE_SECRET_KEY ?? "";
 describe.skipIf(!secret)(
   "[stripe-integration] Stripe Connect onboarding on Accounts v2 — real Stripe TEST",
   () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
     it("creates one test-mode account per intent with the ruled configuration and an onboarding link, then closes it", async () => {
+      const origin = "https://development-admin.asymmetric.al";
+      vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
       const stripe = createStripeClient(assertStripeTestModeKey(secret));
       const connect = stripe as unknown as StripeConnectClient;
       const intentId = randomUUID();
@@ -49,7 +55,7 @@ describe.skipIf(!secret)(
         );
         const link = await issueConnectedAccountLink(connect, {
           accountId: first.id,
-          origin: "https://development-admin.asymmetric.al",
+          origin,
           useCase: "account_onboarding",
         });
         expect(link.url).toMatch(/^https:\/\//);

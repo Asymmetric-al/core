@@ -1,8 +1,9 @@
 import "@asym/env";
+import { POLICY_PAGE_PATHS } from "@asym/auth/policy-pages";
 import { PortalSegmentBoundary } from "@asym/auth/portal-document";
+import { DocumentPolicyBoundary } from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
-import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { MotionProvider } from "@asym/lib/motion-provider";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
@@ -17,21 +18,6 @@ import type { Metadata, Viewport } from "next";
 import { OpenPolicyProvider } from "@/components/providers/openpolicy-provider";
 
 import "./globals.css";
-
-function getSupabaseOrigin() {
-  const { url } = getSupabasePublicConfig();
-  if (!url) {
-    return null;
-  }
-
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-const supabaseOrigin = getSupabaseOrigin();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
@@ -52,7 +38,6 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: siteConfig.locale,
-    url: siteConfig.url,
     siteName: siteConfig.name,
     title: `${siteConfig.name} | ${siteConfig.tagline}`,
     description: siteConfig.description,
@@ -83,9 +68,6 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  alternates: {
-    canonical: siteConfig.url,
-  },
   verification: {
     google: siteConfig.verification.google,
   },
@@ -113,15 +95,6 @@ export default function RootLayout({
   return (
     <html lang={siteConfig.language} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://images.unsplash.com" />
-        <link rel="dns-prefetch" href="https://images.unsplash.com" />
-        {supabaseOrigin ? (
-          <>
-            <link rel="preconnect" href={supabaseOrigin} />
-            <link rel="dns-prefetch" href={supabaseOrigin} />
-          </>
-        ) : null}
-
         <meta name="theme-color" content="#ffffff" />
       </head>
       <body className={`${fontVariables} font-sans antialiased`}>
@@ -149,7 +122,11 @@ export default function RootLayout({
                             document load at its source (AL-2675, BR2). */}
                         <ScopeReloadNotices>
                           <PortalSegmentBoundary>
-                            {children}
+                            <DocumentPolicyBoundary
+                              pages={POLICY_PAGE_PATHS.donor}
+                            >
+                              {children}
+                            </DocumentPolicyBoundary>
                           </PortalSegmentBoundary>
                         </ScopeReloadNotices>
                       </OpenPolicyProvider>

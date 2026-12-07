@@ -90,7 +90,7 @@ function reissueDown() {
   const text = readFileSync(
     join(
       process.cwd(),
-      "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
+      "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
     ),
     "utf8",
   );
@@ -125,6 +125,38 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       await db.end();
+    });
+
+    it("lets the legacy and anchored mail roles resolve all three receipt checks while keeping the private schema closed", async () => {
+      const checks = [
+        "receipt_version_obsolete",
+        "reconciled_receipt_parent_accepted",
+        "reissued_receipt_still_due",
+      ];
+      const result = await db.query(
+        `SELECT p.proname,
+                has_schema_privilege('service_role', n.oid, 'USAGE') AND has_function_privilege('service_role', p.oid, 'EXECUTE') AS legacy,
+                has_schema_privilege('tenant_guard', n.oid, 'USAGE') AND has_function_privilege('tenant_guard', p.oid, 'EXECUTE') AS anchored,
+                has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE') AS client_execute
+           FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE p.proname = ANY($1::text[]) ORDER BY p.proname`,
+        [checks],
+      );
+      expect(result.rows).toEqual(
+        checks.map((proname) => ({
+          proname,
+          legacy: true,
+          anchored: true,
+          client_execute: false,
+        })),
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT has_schema_privilege('service_role','private','USAGE') AS allowed",
+          )
+        ).rows,
+      ).toEqual([{ allowed: false }]);
     });
 
     async function world() {
@@ -1164,7 +1196,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["missing", "changed"])(
       "stops the reissue migration atomically when the financial claim prerequisite is %s",
       async (variant) => {
-        const file = "20270112010000_wp8b_3_p6_receipt_reissue.sql";
+        const file = "20270121010000_wp8b_3_p6_receipt_reissue.sql";
         const replay = await openMailReplay(ADMIN_URL!, file);
         const catalog = new pg.Client({ connectionString: replay.url });
         try {
@@ -1426,7 +1458,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "SELECT private.receipt_version_obsolete($1,$2,$3) AS obsolete",
+              "SELECT authz.receipt_version_obsolete($1,$2,$3) AS obsolete",
               [fx.A.tenant, gift, safe!.id],
             )
           ).rows,

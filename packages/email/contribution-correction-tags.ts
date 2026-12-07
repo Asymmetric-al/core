@@ -79,14 +79,14 @@ export const CONTRIBUTION_CORRECTION_MERGE_TAG_CATEGORY: MergeTagCategory = {
       label: "Receipt Link",
       category: "contribution_correction",
       type: "url",
-      sample: "https://givehope.org/donor-dashboard/history",
+      sample: "https://example.org/donor-dashboard/history",
     },
     {
       key: "statement_link",
       label: "Statement Link",
       category: "contribution_correction",
       type: "url",
-      sample: "https://givehope.org/donor-dashboard/history",
+      sample: "https://example.org/donor-dashboard/history",
     },
     {
       key: "payment_state",
@@ -100,14 +100,14 @@ export const CONTRIBUTION_CORRECTION_MERGE_TAG_CATEGORY: MergeTagCategory = {
       label: "Donor Portal Link",
       category: "contribution_correction",
       type: "url",
-      sample: "https://givehope.org/donor-dashboard/history",
+      sample: "https://example.org/donor-dashboard/history",
     },
     {
       key: "support_contact_link",
       label: "Support Contact Link",
       category: "contribution_correction",
       type: "url",
-      sample: "mailto:finance@givehope.org",
+      sample: "mailto:finance@example.org",
     },
     {
       key: "operation_reference",

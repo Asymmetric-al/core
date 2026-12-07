@@ -50,7 +50,7 @@ type ReceiptSource = {
   donorId: string | null;
 };
 
-async function currentReceiptAttachment(
+async function currentReceiptPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
 ) {
@@ -76,6 +76,19 @@ async function currentReceiptAttachment(
   if (facts.error) throw new Error("Failed to read the current receipt facts.");
   if (!facts.data?.id || facts.data.donor_id !== gift.donorId)
     throw receiptFileUnavailable();
+  if (facts.data.facts_version > 1) {
+    const successor = await client
+      .from("gift_receipt_facts")
+      .select("id")
+      .eq("tenant_id", gift.tenantId)
+      .eq("posted_gift_id", posted.data.id)
+      .in("fact_reason", ["refund", "dispute", "void"])
+      .limit(1)
+      .maybeSingle();
+    if (successor.error)
+      throw new Error("Could not verify receipt supersession.");
+    if (successor.data) return { superseded: true } as const;
+  }
   const file = await client
     .from("gift_receipt_files")
     .select(
@@ -176,8 +189,11 @@ export async function receiptMailPayload(
     if (active && fileRequired && needsCorrectedReceiptFile(gift.corrections))
       return {
         existingKey: existing.idempotency_key,
-        loadClaimedAttachment: async () =>
-          (await currentReceiptAttachment(client, gift)).attachment,
+        loadClaimedAttachment: async () => {
+          const current = await currentReceiptPayload(client, gift);
+          if (current.superseded) throw correctedReceiptFileUnavailable();
+          return current.attachment;
+        },
       };
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
@@ -191,5 +207,5 @@ export async function receiptMailPayload(
       return { refusal: "corrected_receipt_file_unavailable" as const };
     throw correctedReceiptFileUnavailable();
   }
-  return currentReceiptAttachment(client, gift);
+  return currentReceiptPayload(client, gift);
 }

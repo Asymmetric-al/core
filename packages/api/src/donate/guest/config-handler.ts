@@ -44,12 +44,26 @@ const bodySchema = z.object({
     .max(99),
   surface: z.enum(["website", "donor_account"]).default("website"),
   sourceSiteId: z.string().max(100).nullish(),
+  key: z.unknown().optional(),
+  returnHost: z.unknown().optional(),
 });
+
+const heldKeyOf = (key: unknown) =>
+  typeof key === "string" && key.length >= 1 && key.length <= 200 ? key : null;
+
+const HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+const returnHostOf = (host: unknown) =>
+  typeof host === "string" && host.length <= 253 && HOST.test(host)
+    ? host
+    : null;
 
 const configRowSchema = z.object({
   connected_account_id: z.string().regex(/^acct_[A-Za-z0-9]+$/),
   way_back_host: z.string().min(1).max(300).nullable(),
   recipient_name: z.string().nullish(),
+  verified_held_key: z.string().optional(),
 });
 
 const rowsSchema = z.tuple([configRowSchema]);
@@ -191,12 +205,23 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     const anchor = first.fundId
       ? { p_fund_id: first.fundId }
       : { p_missionary_id: first.missionaryId };
+    const heldKey = heldKeyOf(parsed.data.key);
+    const returnHost = returnHostOf(parsed.data.returnHost);
     const step = async (name: string) => {
       try {
         return await open.rpc(wrapper, {
           ...anchor,
           p_step: name,
-          p_request: { host, actor, targets, source_site: sourceSite },
+          p_request: {
+            host,
+            actor,
+            targets,
+            source_site: sourceSite,
+            ...(name === "config" && heldKey ? { key: heldKey } : {}),
+            ...(name === "config" && returnHost
+              ? { return_host: returnHost }
+              : {}),
+          },
         });
       } catch {
         return { data: null, error: { message: "rpc_failed" } };
@@ -211,7 +236,15 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     if (answer.error) return unavailable();
     const row = configRowSchema.safeParse(answer.data);
     return row.success
-      ? Response.json(configOf(open.publishableKey, row.data))
+      ? Response.json({
+          ...configOf(open.publishableKey, row.data),
+          ...(row.data.verified_held_key
+            ? {
+                verifiedHeldKey: row.data.verified_held_key,
+                actorUserId: actor.user_id,
+              }
+            : {}),
+        })
       : unavailable();
   };
 }

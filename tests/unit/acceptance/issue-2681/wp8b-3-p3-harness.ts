@@ -35,12 +35,18 @@ function param(value: unknown) {
     : value;
 }
 
-function whereOf(filters: Filter[], values: unknown[]) {
+function column(name: string, base?: string) {
+  const [owner, col] = name.includes(".") ? name.split(".") : [base, name];
+  return owner ? `${ident(owner)}.${ident(col!)}` : ident(col!);
+}
+
+function whereOf(filters: Filter[], values: unknown[], base?: string) {
   const where = filters.map((f) => {
-    if (f.op === "is") return `${ident(f.col)} IS NULL`;
-    if (f.op === "notnull") return `${ident(f.col)} IS NOT NULL`;
+    const col = column(f.col, base);
+    if (f.op === "is") return `${col} IS NULL`;
+    if (f.op === "notnull") return `${col} IS NOT NULL`;
     values.push(f.val);
-    if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
+    if (f.op === "in") return `${col} = ANY($${values.length})`;
     const op =
       f.op === "eq"
         ? "="
@@ -49,7 +55,7 @@ function whereOf(filters: Filter[], values: unknown[]) {
           : f.op === "lte"
             ? "<="
             : "ILIKE";
-    return `${ident(f.col)} ${op} $${values.length}`;
+    return `${col} ${op} $${values.length}`;
   });
   return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
 }
@@ -101,6 +107,7 @@ export function serviceClient(url: string) {
   const from = (table: string) => {
     const filters: Filter[] = [];
     let cols = "*";
+    let joins: { name: string; cols: string[] }[] = [];
     let counted = false;
     let limit: number | null = null;
     let offset = 0;
@@ -164,14 +171,37 @@ export function serviceClient(url: string) {
       try {
         const { rows, count } = await run(async (c) => {
           const values: unknown[] = [];
-          const where = whereOf(filters, values);
+          const base = joins.length > 0 ? table : undefined;
+          const where = whereOf(filters, values, base);
+          const source = [
+            `public.${ident(table)}`,
+            ...joins.map(
+              (j) =>
+                `JOIN public.${ident(j.name)} ON ${ident(j.name)}.id = ${ident(table)}.${ident(j.name.replace(/s$/, ""))}_id`,
+            ),
+          ].join(" ");
+          const projection =
+            joins.length === 0
+              ? cols
+              : [
+                  cols === "*" ? `${ident(table)}.*` : cols,
+                  ...joins.map(
+                    (j) =>
+                      `json_build_object(${j.cols
+                        .map((c) => `'${ident(c)}', ${column(c, j.name)}`)
+                        .join(", ")}) AS ${ident(j.name)}`,
+                  ),
+                ].join(", ");
           const sql = [
-            `SELECT ${cols} FROM public.${ident(table)}`,
+            `SELECT ${projection} FROM ${source}`,
             where,
             orders.length
               ? "ORDER BY " +
                 orders
-                  .map((o) => ident(o.col) + (o.ascending ? " ASC" : " DESC"))
+                  .map(
+                    (o) =>
+                      column(o.col, base) + (o.ascending ? " ASC" : " DESC"),
+                  )
                   .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
@@ -180,7 +210,7 @@ export function serviceClient(url: string) {
           const found = (await c.query(sql, values)).rows as Row[];
           if (!counted) return { rows: found, count: undefined };
           const total = await c.query(
-            `SELECT count(*) AS n FROM public.${ident(table)} ${where}`,
+            `SELECT count(*) AS n FROM ${source} ${where}`,
             values,
           );
           return { rows: found, count: Number(total.rows[0].n) };
@@ -210,22 +240,33 @@ export function serviceClient(url: string) {
       },
       select(expr = "*", options?: { count?: "exact" }) {
         counted = options?.count === "exact";
+        const parts = expr.split(/,(?![^(]*\))/).map((part) => part.trim());
+        joins = parts.flatMap((part) => {
+          const embed = /^([a-z_]+)!inner\(([a-z_, ]+)\)$/.exec(part);
+          return embed
+            ? [
+                {
+                  name: embed[1]!,
+                  cols: embed[2]!.split(",").map((c) => c.trim()),
+                },
+              ]
+            : [];
+        });
+        const plain = parts.filter((part) => !part.includes("!inner("));
         cols =
-          expr.trim() === "*"
+          plain.length === 1 && plain[0] === "*"
             ? "*"
-            : expr
-                .split(",")
+            : plain
                 .map((part) =>
-                  table === "missionaries" &&
-                  part.trim() === "worker_public_name"
+                  table === "missionaries" && part === "worker_public_name"
                     ? "public.worker_public_name(missionaries) AS worker_public_name"
                     : table === "gift_receipt_files" &&
                         [
                           "receipt_file_reissue_pending",
                           "receipt_file_frozen_projection",
-                        ].includes(part.trim())
-                      ? `public.${ident(part.trim())}(gift_receipt_files) AS ${ident(part.trim())}`
-                      : ident(part.trim()),
+                        ].includes(part)
+                      ? `public.${ident(part)}(gift_receipt_files) AS ${ident(part)}`
+                      : column(part, joins.length > 0 ? table : undefined),
                 )
                 .join(", ");
         return chain;

@@ -897,6 +897,9 @@ describe.skipIf(!ADMIN_URL)(
                   (SELECT string_agg(t.attname, ',' ORDER BY t.attname) FROM pg_attribute AS t
                     WHERE t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped
                       AND has_column_privilege('tenant_guard', c.oid, t.attnum, 'INSERT')) AS guard_insert,
+                  (SELECT string_agg(t.attname, ',' ORDER BY t.attname) FROM pg_attribute AS t
+                    WHERE t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped
+                      AND has_column_privilege('tenant_guard', c.oid, t.attnum, 'UPDATE')) AS guard_update,
                   (SELECT pg_get_triggerdef(g.oid) FROM pg_trigger AS g
                     WHERE g.tgrelid = c.oid AND g.tgname = 'payment_repair_cases_rules') AS trigger
              FROM pg_class AS c WHERE c.oid = 'public.payment_repair_cases'::regclass`,
@@ -918,7 +921,9 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([true]);
         expect(await grantsRow()).toEqual({
           grants: "tenant_guard:SELECT",
-          column_grants: 4,
+          column_grants: 10,
+          guard_update:
+            "resolution,resolution_details,resolution_reason,resolved_assignment_id,resolved_at,resolved_by",
           guard_insert: "donation_id,kind,operation_id,tenant_id",
           trigger:
             "CREATE TRIGGER payment_repair_cases_rules BEFORE INSERT OR DELETE OR UPDATE ON public.payment_repair_cases FOR EACH ROW EXECUTE FUNCTION private.payment_repair_cases_rules()",
@@ -964,7 +969,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(restored).toBe(asR1aWroteIt);
         expect(after).toEqual({
           grants: "tenant_guard:INSERT,tenant_guard:SELECT",
-          column_grants: 0,
+          column_grants: 6,
+          guard_update:
+            "resolution,resolution_details,resolution_reason,resolved_assignment_id,resolved_at,resolved_by",
           guard_insert:
             "created_at,donation_id,id,kind,operation_id,resolution,resolution_details,resolution_reason,resolved_assignment_id,resolved_at,resolved_by,tenant_id",
           trigger:

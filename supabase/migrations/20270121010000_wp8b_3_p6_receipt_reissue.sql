@@ -1,9 +1,11 @@
 -- AL-2681 WP8b P6a: release restriction-aware receipt readers and workers after this file.
+-- The legacy service-role claim and the anchored tenant-guard claim resolve their
+-- receipt predicates in authz. Those predicates read private evidence as their owner.
 -- Before locking the donation, a receipt follow-up takes KEY SHARE on the latest childless attempt if it qualifies as a parent.
 -- A restriction locks open staged gifts in UUID order, then worker Parties in UUID order.
 -- It queues the immutable predecessor without locking the posted gift. The file worker
 -- takes the posted-gift version lock separately and does not take Party row locks.
--- The WP8c Piece 7a financial claim (20270109010000) must already be installed.
+-- The WP8c Piece 7a financial claim (20270120010000) must already be installed.
 -- Building the partial designation GIN index takes SHARE on gift_receipt_facts.
 -- Each file claim or hold budgets 3.5 seconds for historical discovery, independently of its render limit.
 -- Existing table locks: ACCESS EXCLUSIVE on gift_receipt_files (cooldown) and on
@@ -20,6 +22,9 @@
 -- A rollback with work, evidence or issued versions pauses the new workers and keeps
 -- this schema. Older readers still withhold unsafe print evidence; keep mail disabled.
 -- On a pristine schema only, drain commands and workers before running the inline Down.
+-- Every line of a void receipt must carry a numeric zero, including fee lines.
+-- Financial successors withhold correction mail. A label-only reissue admits a later
+-- correction and email snapshot. Retry advances the snapshot time but leaves the adjustment time intact.
 -- Down:
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
@@ -33,6 +38,48 @@
 --     RAISE EXCEPTION 'Receipt reissue work or evidence is retained. Keep the schema and pause its workers.' USING ERRCODE='55000';
 --   END IF;
 -- END $guard$;
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure);
+--   before_text constant text := $old$state.successor_id IS NOT NULL OR EXISTS (
+--         SELECT 1 FROM public.gift_receipt_facts f
+--         LEFT JOIN private.receipt_reissues r ON (r.tenant_id,r.successor_facts_id)=(f.tenant_id,f.id)
+--         WHERE (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id) AND f.facts_version>1
+--           AND (f.fact_reason<>'worker_restricted' OR NOT EXISTS (
+--             SELECT 1 FROM public.contribution_receipt_snapshots s
+--             JOIN public.contribution_adjustments a
+--               ON (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id)
+--             WHERE (s.tenant_id,s.donation_id,s.id)=(g.tenant_id,g.donation_id,p_snapshot_id)
+--               AND s.created_at>COALESCE(r.completed_at,f.created_at)
+--               AND a.id=p_adjustment_id AND a.created_at>COALESCE(r.completed_at,f.created_at)
+--           ))
+--       )$old$;
+--   after_text constant text := $new$state.revision>0$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('private.serialize_receipt_fact_version()'::regprocedure);
+--   before_text constant text := $old$  IF NEW.fact_reason='void' AND EXISTS (
+--     SELECT 1 FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) AS line
+--      WHERE (line->'amount_cents') IS DISTINCT FROM '0'::jsonb
+--   ) THEN
+--     RAISE EXCEPTION 'Every void receipt line must have a zero amount.' USING ERRCODE='23514';
+--   END IF;
+--   IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$old$;
+--   after_text constant text := $new$  IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of private.serialize_receipt_fact_version()';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('private.require_mail_source(uuid,uuid,jsonb)'::regprocedure);
@@ -202,11 +249,11 @@
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
---   before_text constant text := $old$  IF v_withhold IS NULL AND v_row.metadata ? 'restriction_reissue' AND NOT private.reissued_receipt_still_due(p_tenant_id,v_row.id) THEN
+--   before_text constant text := $old$  IF v_withhold IS NULL AND v_row.metadata ? 'restriction_reissue' AND NOT authz.reissued_receipt_still_due(p_tenant_id,v_row.id) THEN
 --     v_withhold:='receipt_delivery_requires_review';
 --   END IF;
---   IF v_withhold IS NULL AND v_row.purpose='receipt' AND private.receipt_version_obsolete$old$;
---   after_text constant text := $new$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND private.receipt_version_obsolete$new$;
+--   IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete$old$;
+--   after_text constant text := $new$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete$new$;
 -- BEGIN
 --   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
 --     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)';
@@ -214,14 +261,14 @@
 --   EXECUTE pg_catalog.replace(source, before_text, after_text);
 -- END $edit$;
 
--- DROP FUNCTION private.reissued_receipt_still_due(uuid,uuid);
+-- DROP FUNCTION authz.reissued_receipt_still_due(uuid,uuid);
 
 -- DROP FUNCTION public.receipt_file_reissue_pending(public.gift_receipt_files);
 
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
---   before_text constant text := $old$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND private.receipt_version_obsolete(p_tenant_id,v_row.staged_gift_id,
+--   before_text constant text := $old$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete(p_tenant_id,v_row.staged_gift_id,
 --        v_row.metadata->>'receipt_facts_id') THEN
 --     v_withhold:='receipt_superseded';
 --   END IF;
@@ -253,12 +300,12 @@
 -- END $edit$;
 
 -- DROP TRIGGER open_reissue_delivery ON public.email_send_logs;
--- DROP FUNCTION private.register_reissued_receipt_delivery(),private.due_receipt_reissues(integer),private.receipt_version_obsolete(uuid,uuid,text),private.reissue_delivery_disposition(uuid,uuid,uuid);
+-- DROP FUNCTION private.register_reissued_receipt_delivery(),private.due_receipt_reissues(integer),authz.receipt_version_obsolete(uuid,uuid,text),private.reissue_delivery_disposition(uuid,uuid,uuid);
 
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
---   before_text constant text := $old$  IF v_row.resend_of IS NOT NULL AND private.reconciled_receipt_parent_accepted(p_tenant_id,v_row.id) THEN
+--   before_text constant text := $old$  IF v_row.resend_of IS NOT NULL AND authz.reconciled_receipt_parent_accepted(p_tenant_id,v_row.id) THEN
 --     v_withhold := 'receipt_already_accepted';
 --   END IF;
 --   IF v_row.purpose = 'updated_receipt' THEN$old$;
@@ -303,7 +350,7 @@
 
 -- DROP FUNCTION public.receipt_resend_authorized(uuid,uuid,uuid);
 -- DROP TRIGGER consume_receipt_resend_authorization ON public.email_send_logs;
--- DROP FUNCTION private.consume_receipt_resend_authorization(),private.reconciled_receipt_parent_accepted(uuid,uuid);
+-- DROP FUNCTION private.consume_receipt_resend_authorization(),authz.reconciled_receipt_parent_accepted(uuid,uuid);
 -- DROP FUNCTION public.authorize_receipt_resend(uuid,uuid,text,text,text);
 -- SET LOCAL ROLE tenant_guard;
 -- DROP FUNCTION tenant_guard.authorize_receipt_resend(uuid,uuid,text,text,text);
@@ -1406,7 +1453,7 @@ REVOKE ALL ON FUNCTION private.consume_receipt_resend_authorization() FROM PUBLI
 CREATE TRIGGER consume_receipt_resend_authorization AFTER INSERT ON public.email_send_logs FOR EACH ROW
  WHEN (NEW.resend_of IS NOT NULL AND NEW.purpose IN ('receipt','updated_receipt'))
  EXECUTE FUNCTION private.consume_receipt_resend_authorization();
-CREATE FUNCTION private.reconciled_receipt_parent_accepted(p_tenant uuid,p_child uuid)
+CREATE FUNCTION authz.reconciled_receipt_parent_accepted(p_tenant uuid,p_child uuid)
 RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE state text;
 BEGIN
@@ -1415,8 +1462,8 @@ BEGIN
    WHERE a.child_id=p_child AND a.tenant_id=p_tenant FOR SHARE OF p;
   RETURN COALESCE(state IN ('sent','complained'),false);
 END $$;
-REVOKE ALL ON FUNCTION private.reconciled_receipt_parent_accepted(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.reconciled_receipt_parent_accepted(uuid,uuid) TO service_role,tenant_guard;
+REVOKE ALL ON FUNCTION authz.reconciled_receipt_parent_accepted(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION authz.reconciled_receipt_parent_accepted(uuid,uuid) TO service_role,tenant_guard;
 
 DO $edit$
 DECLARE
@@ -1453,7 +1500,7 @@ DO $edit$
 DECLARE
   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
   before_text constant text := $old$  IF v_row.purpose = 'updated_receipt' THEN$old$;
-  after_text constant text := $new$  IF v_row.resend_of IS NOT NULL AND private.reconciled_receipt_parent_accepted(p_tenant_id,v_row.id) THEN
+  after_text constant text := $new$  IF v_row.resend_of IS NOT NULL AND authz.reconciled_receipt_parent_accepted(p_tenant_id,v_row.id) THEN
     v_withhold := 'receipt_already_accepted';
   END IF;
   IF v_row.purpose = 'updated_receipt' THEN$new$;
@@ -1489,7 +1536,7 @@ BEGIN
       JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(q.tenant_id,q.successor_facts_id)
       WHERE q.mail_disposition IS NULL AND EXISTS(SELECT 1 FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(f.tenant_id,f.id) AND r.status='ready')
       ORDER BY q.requested_at,q.previous_facts_id LIMIT p_limit FOR UPDATE OF q SKIP LOCKED LOOP
-    IF private.receipt_version_obsolete(task.tenant_id,task.staged_gift_id,task.successor_facts_id::text) THEN
+    IF authz.receipt_version_obsolete(task.tenant_id,task.staged_gift_id,task.successor_facts_id::text) THEN
       decision:='ineligible';
     ELSE
       decision:=private.reissue_delivery_disposition(task.tenant_id,task.staged_gift_id,task.donor_id);
@@ -1503,7 +1550,7 @@ BEGIN
   END LOOP;
   RETURN due;
 END $$;
-CREATE FUNCTION private.receipt_version_obsolete(p_tenant uuid,p_staged uuid,p_facts text)
+CREATE FUNCTION authz.receipt_version_obsolete(p_tenant uuid,p_staged uuid,p_facts text)
 RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
   SELECT EXISTS (SELECT 1 FROM public.posted_gifts g JOIN public.gift_receipt_facts f
     ON (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id)
@@ -1513,8 +1560,8 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_
           OR f.fact_reason='void'
           OR ((p_facts IS NOT NULL OR f.fact_reason='worker_restricted') AND p_facts IS DISTINCT FROM f.id::text)))
 $$;
-REVOKE ALL ON FUNCTION private.reissue_delivery_disposition(uuid,uuid,uuid),private.due_receipt_reissues(integer),private.receipt_version_obsolete(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
-GRANT EXECUTE ON FUNCTION private.receipt_version_obsolete(uuid,uuid,text) TO service_role,tenant_guard;
+REVOKE ALL ON FUNCTION private.reissue_delivery_disposition(uuid,uuid,uuid),private.due_receipt_reissues(integer),authz.receipt_version_obsolete(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+GRANT EXECUTE ON FUNCTION authz.receipt_version_obsolete(uuid,uuid,text) TO service_role,tenant_guard;
 
 CREATE FUNCTION private.register_reissued_receipt_delivery() RETURNS trigger
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
@@ -1526,7 +1573,7 @@ BEGIN
       AND g.staged_gift_id=NEW.staged_gift_id FOR UPDATE OF q;
   IF NOT FOUND OR NEW.idempotency_key IS DISTINCT FROM 'receipt-reissue/'||target.successor_facts_id::text
       OR (NEW.status IN ('pending','submitting') AND NEW.metadata->>'receipt_facts_id' IS DISTINCT FROM target.successor_facts_id::text)
-      OR private.receipt_version_obsolete(NEW.tenant_id,NEW.staged_gift_id,target.successor_facts_id::text)
+      OR authz.receipt_version_obsolete(NEW.tenant_id,NEW.staged_gift_id,target.successor_facts_id::text)
       OR EXISTS(SELECT 1 FROM public.gift_receipt_facts f WHERE (f.tenant_id,f.posted_gift_id)=(target.tenant_id,target.posted_gift_id)
          AND f.facts_version>(SELECT a.facts_version FROM public.gift_receipt_facts a WHERE a.id=target.successor_facts_id))
       OR private.reissue_delivery_disposition(NEW.tenant_id,NEW.staged_gift_id,NEW.recipient_id) IS DISTINCT FROM 'automatic' THEN
@@ -1559,7 +1606,7 @@ DECLARE
   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
   before_text constant text := $old$  IF v_withhold IS NULL AND v_row.purpose = 'receipt' AND v_donation IS NOT NULL AND EXISTS (
     SELECT 1 FROM public.contribution_adjustments AS a$old$;
-  after_text constant text := $new$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND private.receipt_version_obsolete(p_tenant_id,v_row.staged_gift_id,
+  after_text constant text := $new$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete(p_tenant_id,v_row.staged_gift_id,
        v_row.metadata->>'receipt_facts_id') THEN
     v_withhold:='receipt_superseded';
   END IF;
@@ -1582,7 +1629,7 @@ $$;
 REVOKE ALL ON FUNCTION public.receipt_file_reissue_pending(public.gift_receipt_files) FROM PUBLIC,anon,authenticated,tenant_guard;
 GRANT EXECUTE ON FUNCTION public.receipt_file_reissue_pending(public.gift_receipt_files) TO service_role;
 
-CREATE FUNCTION private.reissued_receipt_still_due(p_tenant uuid,p_id uuid) RETURNS boolean
+CREATE FUNCTION authz.reissued_receipt_still_due(p_tenant uuid,p_id uuid) RETURNS boolean
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
  SELECT NOT EXISTS(SELECT 1 FROM public.email_send_logs candidate JOIN public.email_send_logs other
    ON (other.tenant_id,other.staged_gift_id)=(candidate.tenant_id,candidate.staged_gift_id)
@@ -1590,17 +1637,17 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
      AND other.id<>candidate.id AND other.purpose IN ('receipt','updated_receipt')
      AND (other.sent_at IS NOT NULL OR other.status IN ('submitting','unknown','sent','bounced','complained')))
 $$;
-REVOKE ALL ON FUNCTION private.reissued_receipt_still_due(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.reissued_receipt_still_due(uuid,uuid) TO tenant_guard,service_role;
+REVOKE ALL ON FUNCTION authz.reissued_receipt_still_due(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION authz.reissued_receipt_still_due(uuid,uuid) TO tenant_guard,service_role;
 
 DO $edit$
 DECLARE
   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
-  before_text constant text := $old$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND private.receipt_version_obsolete$old$;
-  after_text constant text := $new$  IF v_withhold IS NULL AND v_row.metadata ? 'restriction_reissue' AND NOT private.reissued_receipt_still_due(p_tenant_id,v_row.id) THEN
+  before_text constant text := $old$  IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete$old$;
+  after_text constant text := $new$  IF v_withhold IS NULL AND v_row.metadata ? 'restriction_reissue' AND NOT authz.reissued_receipt_still_due(p_tenant_id,v_row.id) THEN
     v_withhold:='receipt_delivery_requires_review';
   END IF;
-  IF v_withhold IS NULL AND v_row.purpose='receipt' AND private.receipt_version_obsolete$new$;
+  IF v_withhold IS NULL AND v_row.purpose='receipt' AND authz.receipt_version_obsolete$new$;
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)';
@@ -1799,6 +1846,48 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of private.require_mail_source(uuid,uuid,jsonb)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('private.serialize_receipt_fact_version()'::regprocedure);
+  before_text constant text := $old$  IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$old$;
+  after_text constant text := $new$  IF NEW.fact_reason='void' AND EXISTS (
+    SELECT 1 FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) AS line
+     WHERE (line->'amount_cents') IS DISTINCT FROM '0'::jsonb
+  ) THEN
+    RAISE EXCEPTION 'Every void receipt line must have a zero amount.' USING ERRCODE='23514';
+  END IF;
+  IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of private.serialize_receipt_fact_version()';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure);
+  before_text constant text := $old$state.revision>0$old$;
+  after_text constant text := $new$state.successor_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM public.gift_receipt_facts f
+        LEFT JOIN private.receipt_reissues r ON (r.tenant_id,r.successor_facts_id)=(f.tenant_id,f.id)
+        WHERE (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id) AND f.facts_version>1
+          AND (f.fact_reason<>'worker_restricted' OR NOT EXISTS (
+            SELECT 1 FROM public.contribution_receipt_snapshots s
+            JOIN public.contribution_adjustments a
+              ON (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id)
+            WHERE (s.tenant_id,s.donation_id,s.id)=(g.tenant_id,g.donation_id,p_snapshot_id)
+              AND s.created_at>COALESCE(r.completed_at,f.created_at)
+              AND a.id=p_adjustment_id AND a.created_at>COALESCE(r.completed_at,f.created_at)
+          ))
+      )$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;

@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "D-18, AL-2681: private.confirm_contribution_change(text,boolean) lets tenant_guard require confirmation and a trimmed reason of 3 to 500 characters for staff approval commands."
+  ],
+  "entries": ["private.confirm_contribution_change(text,boolean) EXECUTE"]
+}

@@ -94,6 +94,11 @@ vi.mock("@asym/lib/audit/logger", () => ({
 
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
+import {
+  postedPolicyPUT,
+  postedChangesPOST,
+  postedChangesPATCH,
+} from "../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 import { approvePOST as stagedGiftApprove } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { POST as replayPOST } from "../../../../packages/api/src/admin/contributions/replay";
 import { GET as crmGET } from "../../../../packages/api/src/admin/crm";
@@ -267,6 +272,57 @@ type Family = [
 /** One representative handler per family the sweep moved. */
 const FAMILIES: Family[] = [
   [
+    "posted gift approval policy",
+    "requires contributions.manage_settings",
+    () =>
+      postedPolicyPUT(
+        post("/api/admin/contribution-operations/policy", {
+          ownershipMode: "separation_of_duties",
+          stronger: [],
+          suppressed: [],
+          reason: "Reviewed policy",
+          confirmed: true,
+        }),
+      ),
+    member("staff", "finance"),
+    member("staff", "finance", true),
+    200,
+  ],
+  [
+    "posted gift change request",
+    "requires admin.gifts.manage",
+    () =>
+      postedChangesPOST(
+        post("/api/admin/contribution-operations/posted-changes", {
+          giftId: "10000000-0000-4000-8000-000000000001",
+          action: "amount_correction",
+          proposal: { amountCents: 100 },
+          key: "10000000-0000-4000-8000-000000000002",
+          reason: "Review amount",
+          confirmed: true,
+        }),
+      ),
+    member("donor"),
+    member("staff", "finance"),
+    200,
+  ],
+  [
+    "posted gift decision",
+    "requires contributions.approve_corrections",
+    () =>
+      postedChangesPATCH(
+        post("/api/admin/contribution-operations/posted-changes", {
+          requestId: "10000000-0000-4000-8000-000000000001",
+          decision: "approve",
+          reason: "Reviewed request",
+          confirmed: true,
+        }),
+      ),
+    member("staff", "finance"),
+    member("staff", "finance", true),
+    200,
+  ],
+  [
     "workflow notification policy",
     "requires the tenant administrator",
     () =>
@@ -415,6 +471,10 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
         h.touched,
         `admitted ${family} must reach its data layer`,
       ).toContainEqual(expect.stringMatching(/^query /));
+      if (family.startsWith("posted gift")) {
+        expect(h.getAdminClient).not.toHaveBeenCalled();
+        expect(h.touched).toContain("server.rpc");
+      }
       expect(response.status, `admitted ${family} response`).toBe(
         expectedStatus,
       );

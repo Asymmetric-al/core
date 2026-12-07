@@ -1,5 +1,6 @@
 "use client";
 
+import { supportSignaturesAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -7,10 +8,6 @@ import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportSignature } from "../types";
-
-interface SignaturesResponse {
-  signatures: SupportSignature[];
-}
 
 interface UseSupportSignaturesReturn {
   data: SupportSignature[];
@@ -27,8 +24,12 @@ export function useSupportSignatures(
   const query = useQuery({
     queryKey: supportHubQueryKeys.signatures,
     queryFn: async () =>
-      (await supportApiGet<SignaturesResponse>("/api/admin/support/signatures"))
-        .signatures,
+      (
+        await supportApiGet(
+          "/api/admin/support/signatures",
+          supportSignaturesAnswer,
+        )
+      ).signatures,
     ...supportApiQueryDefaults,
   });
   const data = React.useMemo<SupportSignature[]>(() => {

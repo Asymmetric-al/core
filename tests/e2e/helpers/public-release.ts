@@ -124,6 +124,12 @@ export function aboutBody(mediaId: string) {
         blockType: "rich-text",
         heading: WORDS.richHeading,
         body: richText(
+          {
+            type: "heading",
+            tag: "h1",
+            children: [text("Authored story heading")],
+            version: 1,
+          },
           paragraph(text(WORDS.richParagraph)),
           paragraph(
             text("Read about "),
@@ -234,6 +240,7 @@ export type ReleaseWorld = {
   tenant: string;
   releases: { home: string; about: string; linkOnly: string; restrict: string };
   restrictParty: string;
+  restrictWorker: string;
   restrictPath: string;
   workerPaths: string[];
   assignment: UUID;
@@ -343,6 +350,7 @@ export async function seedReleaseWorld(
     tenant,
     releases: { home, about, linkOnly, restrict },
     restrictParty: restricted.party,
+    restrictWorker: restricted.worker,
     restrictPath,
     workerPaths,
     assignment: ids.assignment,
@@ -445,16 +453,33 @@ export async function withFailingReleaseRead<T>(
   }
 }
 
-export async function wayBackHost(db: pg.Client, giving: GivingWorld) {
+export async function accountWayBackHost(db: pg.Client, giving: GivingWorld) {
+  const user = randomUUID();
+  const email = `way-back-${user.slice(0, 8)}@example.test`;
   await db.query("BEGIN");
   try {
-    await db.query("SET LOCAL ROLE anon");
+    await db.query(
+      "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+      [user, email],
+    );
+    await db.query(
+      `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+       VALUES ($1, $2, 'donor', true)`,
+      [user, giving.tenants.A],
+    );
+    await db.query(
+      "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+    );
+    await db.query("SET LOCAL ROLE service_role");
     const { rows } = await db.query<{ way_back_host: string | null }>(
-      `SELECT way_back_host FROM public.checkout_giving_config($1, $2::jsonb, 'website', $3)`,
+      `SELECT public.signed_in_gift_for_fund($1::uuid, 'config', $2::jsonb) ->> 'way_back_host' AS way_back_host`,
       [
-        giving.hosts.homeA,
-        JSON.stringify([{ fund_id: giving.funds.A1 }]),
-        giving.sites.siteA,
+        giving.funds.A1,
+        JSON.stringify({
+          actor: { user_id: user, email, email_confirmed: true },
+          targets: [{ fund_id: giving.funds.A1 }],
+          source_site: giving.sites.siteA,
+        }),
       ],
     );
     return rows[0]?.way_back_host ?? null;

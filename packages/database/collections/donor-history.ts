@@ -22,6 +22,7 @@ const donorHistoryTransactionSchema = z.object({
   amountCents: z.number().optional(),
   refundedAmount: z.number().optional(),
   refundedAmountCents: z.number().optional(),
+  reversedAmountCents: z.number().optional(),
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
@@ -33,7 +34,15 @@ const donorHistoryTransactionSchema = z.object({
   type: z.enum(["Recurring", "One-Time"]),
   /** How it was paid, in plain words ("Card", "Bank account (ACH)"). */
   method: z.string().min(1),
-  status: z.enum(["Paid", "Received", "Processing", "Failed", "Refunded"]),
+  status: z.enum([
+    "Paid",
+    "Received",
+    "Processing",
+    "Failed",
+    "Refunded",
+    "Voided",
+    "Reversed",
+  ]),
   receiptUrl: z.string().min(1).nullable(),
   receiptFile: z
     .discriminatedUnion("state", [
@@ -102,6 +111,7 @@ export type DonorPortalHistoryGift = {
   amountCents?: number;
   refundedAmount?: number;
   refundedAmountCents?: number;
+  reversedAmountCents?: number;
   currency?: string;
   statementYear?: number | null;
   designation: {
@@ -137,6 +147,7 @@ export function toDonorHistoryTransaction(
     amount: donation.amount,
     amountCents: donation.amountCents,
     refundedAmountCents: donation.refundedAmountCents,
+    reversedAmountCents: donation.reversedAmountCents,
     refundedAmount:
       donation.refundedAmount ??
       (donation.refundedAmountCents === undefined

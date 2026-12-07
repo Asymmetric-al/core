@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentAccountsHandlers } from "../../src/admin/payment-accounts/route";
 import {
@@ -46,6 +46,13 @@ vi.mock("../../src/shared/with-operation", () => ({
 }));
 
 const ORIGIN = "https://admin.asymmetric.al";
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_APP_URL", ORIGIN);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 const ENTITY_ID = "22222222-2222-2222-2222-222222222222";
 const ENTITY = {
   id: ENTITY_ID,
@@ -360,11 +367,97 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
     );
   });
 
+  it.each([
+    "//admin.asymmetric.al",
+    "javascript:alert(1)",
+    "https://donor.asymmetric.al",
+    "https://field.asymmetric.al",
+    "https://admin.asymmetric.al.example.org",
+    "https://tenant.example.org",
+    "https://stranger.asymmetric.al",
+    "https://user@admin.asymmetric.al",
+    "https://admin.asymmetric.al@tenant.example",
+    "https://admin.asymmetric.al:8080",
+    "http://admin.asymmetric.al",
+    "http://localhost:3000",
+    "https://admin.asymmetric.al/path",
+    "https://admin.asymmetric.al/..",
+    "https://admin.asymmetric.al?next=//elsewhere.test",
+    "https://admin.asymmetric.al/#x",
+    "https://admin.asymmetric.al\\\\bad",
+  ])("refuses an invalid configured staff origin (%s)", (raw) => {
+    expect(() =>
+      resolveAdminConfiguredOrigin({ NEXT_PUBLIC_APP_URL: raw }),
+    ).toThrow();
+    expect(() => buildConnectOnboardingUrls(raw)).toThrow();
+  });
+
+  it("requires a configured admin origin and binds callbacks to that exact deployment", () => {
+    expect(() =>
+      resolveAdminConfiguredOrigin({ NEXT_PUBLIC_SITE_URL: ORIGIN }),
+    ).toThrow();
+    expect(() =>
+      buildConnectOnboardingUrls("https://development-admin.asymmetric.al"),
+    ).toThrow();
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", undefined);
+    expect(() => buildConnectOnboardingUrls(ORIGIN)).toThrow();
+  });
+
+  it("uses the explicitly configured development and local admin origins", () => {
+    for (const origin of [
+      "https://development-admin.asymmetric.al",
+      "http://localhost:3030",
+    ]) {
+      vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
+      vi.stubEnv("VERCEL", undefined);
+      expect(buildConnectOnboardingUrls(origin).refreshUrl).toBe(
+        origin + "/settings/payments?onboarding=refresh",
+      );
+    }
+  });
+  it("refuses a loopback callback when only a Vercel custom target is set", () => {
+    expect(() =>
+      resolveAdminConfiguredOrigin({
+        NEXT_PUBLIC_APP_URL: "http://localhost:3030",
+        VERCEL_TARGET_ENV: "staging",
+      }),
+    ).toThrow();
+  });
+
+  it("admits a preview URL only for the exact deployment of the admin project", () => {
+    const address = "https://admin-preview-asymmetric-al.vercel.app";
+    const env = {
+      NEXT_PUBLIC_APP_URL: address,
+      VERCEL: "1",
+      VERCEL_PROJECT_ID: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
+      VERCEL_URL: new URL(address).host,
+    };
+    expect(resolveAdminConfiguredOrigin(env)).toBe(address);
+    for (const changes of [
+      { VERCEL_PROJECT_ID: "wrong-project" },
+      { VERCEL_URL: "another.vercel.app" },
+      { VERCEL_URL: undefined },
+    ]) {
+      expect(() =>
+        resolveAdminConfiguredOrigin({ ...env, ...changes }),
+      ).toThrow();
+    }
+    expect(() =>
+      resolveAdminConfiguredOrigin({
+        NEXT_PUBLIC_APP_URL: "http://localhost:3030",
+        NODE_ENV: "production",
+      }),
+    ).toThrow();
+  });
+
   it("builds Accounts v2 account links from the configured origin only", () => {
-    expect(
-      resolveAdminConfiguredOrigin({ NEXT_PUBLIC_APP_URL: `${ORIGIN}/x?y=1` }),
-    ).toBe(ORIGIN);
+    expect(resolveAdminConfiguredOrigin({ NEXT_PUBLIC_APP_URL: ORIGIN })).toBe(
+      ORIGIN,
+    );
     expect(() => resolveAdminConfiguredOrigin({})).toThrow(/not configured/);
+    expect(buildConnectOnboardingUrls(ORIGIN + "/")).toEqual(
+      buildConnectOnboardingUrls(ORIGIN),
+    );
     expect(buildConnectOnboardingUrls(ORIGIN)).toEqual({
       returnUrl: `${ORIGIN}/settings/payments?onboarding=return`,
       refreshUrl: `${ORIGIN}/settings/payments?onboarding=refresh`,
@@ -658,6 +751,28 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
     expect(res.status).toBe(409);
     expect(fake.providerCallCount()).toBe(0);
   });
+
+  it.each([
+    "https://tenant.example.org",
+    "https://donor.asymmetric.al",
+    "https://development-admin.asymmetric.al",
+  ])(
+    "rejects a foreign adapter origin before any intent or provider call (%s)",
+    async (origin) => {
+      const fake = createFakeStripe();
+      const { session, rpcCalls } = createFakeSession();
+      authState.sessionClient = session;
+      const handlers = createPaymentAccountsHandlers({
+        getSecretKey: () => "sk_test_123",
+        getConfiguredOrigin: () => origin,
+        createStripe: () => fake.client,
+      });
+      const res = await post(handlers);
+      expect(res.status).toBe(503);
+      expect(rpcCalls).toHaveLength(0);
+      expect(fake.providerCallCount()).toBe(0);
+    },
+  );
 
   it("ignores forged Host and x-forwarded-host headers and refuses when the configured origin is unset", async () => {
     const fake = createFakeStripe();

@@ -5,10 +5,10 @@
   "entries": [
     "private.hold_restricted_gift_lines(uuid,uuid,boolean) EXECUTE",
     "private.open_gifts_for_worker_party(uuid,uuid) EXECUTE",
-    "private.receipt_version_obsolete(uuid,uuid,text) EXECUTE",
-    "private.reconciled_receipt_parent_accepted(uuid,uuid) EXECUTE",
+    "authz.receipt_version_obsolete(uuid,uuid,text) EXECUTE",
+    "authz.reconciled_receipt_parent_accepted(uuid,uuid) EXECUTE",
     "private.record_receipt_non_delivery(uuid,uuid,text,text,text,uuid,uuid) EXECUTE",
-    "private.reissued_receipt_still_due(uuid,uuid) EXECUTE",
+    "authz.reissued_receipt_still_due(uuid,uuid) EXECUTE",
     "public.receipt_donor_has_accepted(uuid,uuid,uuid) EXECUTE",
     "public.receipt_resend_authorized(uuid,uuid,uuid) EXECUTE"
   ]

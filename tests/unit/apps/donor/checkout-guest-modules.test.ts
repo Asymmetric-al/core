@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
+  canRestoreHeldPayment,
   createGiftBook,
   digestGiftInputs,
   forgetGiftKey,
@@ -253,15 +254,16 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
     );
   });
 
-  it("no sentence promises a receipt, a match, an account or a claim, and key reuse never says nothing was charged before", () => {
-    for (const text of Object.values(CHECKOUT_WORDS)) {
+  it("the claim offer is conditional on verification and payment outcomes promise no match or receipt", () => {
+    const { claimOffer, ...paymentWords } = CHECKOUT_WORDS;
+    expect(claimOffer).toBe("Verify your email to claim your giving history.");
+    for (const text of Object.values(paymentWords)) {
       expect(text).not.toMatch(
         /receipt|matched|added to your account|claim your giving history/i,
       );
     }
     expect(CHECKOUT_WORDS.keyReused).not.toContain("Your card wasn't charged");
     expect(CHECKOUT_WORDS.received).toBe("Your gift was received.");
-    expect(CHECKOUT_WORDS).not.toHaveProperty("claimOffer");
   });
 
   it("a payment's state reads its sentence: received only on success, declined only of a card that was tried", () => {
@@ -710,6 +712,21 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     account: "acct_1",
     publishableKey: "pk_test_1",
     target: { kind: "fund" as const, id: FUND },
+  });
+
+  it("restores a legacy guest payment only when its checkout owner also identifies a guest", async () => {
+    const held = await payment("previous");
+    expect(
+      canRestoreHeldPayment(
+        { ...held, owner: "login:previous@example.test" },
+        "guest",
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      canRestoreHeldPayment({ ...held, owner: "guest" }, "guest", null),
+    ).toBe(true);
+    expect(canRestoreHeldPayment(held, "guest", null)).toBe(true);
   });
 
   it("item 63: a corrupt gift record never reads as absent: the designation's check and an unclaimed key's check are cautious", async () => {
@@ -1368,5 +1385,327 @@ describe("AL-2681 part C item 57: a 429 shows when to try again", () => {
         CHECKOUT_WORDS.personBucket,
       );
     }
+  });
+});
+
+describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the session that claimed them", () => {
+  function memoryStorage() {
+    const map = new Map<string, string>();
+    return {
+      get length() {
+        return map.size;
+      },
+      key: (i: number) => [...map.keys()][i] ?? null,
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+  }
+
+  it.each([
+    { state: "foreign", tag: { mode: "signed_in", owner: "sig-1" } },
+    { state: "untagged", tag: {} },
+  ])(
+    "keeps an in-flight payment when a new session claims its gift ($state)",
+    async ({ state, tag }) => {
+      const shared = memoryStorage();
+      const gift = inputs({ mode: "signed_in", surface: "donor_account" });
+      const target = `user:donor-a|fund:${FUND}`;
+      const slot =
+        GIFT_KEY_PREFIX +
+        (await digestGiftInputs({
+          ...gift,
+          contact: { email: "user:donor-a" },
+        }));
+      const stored = JSON.stringify({
+        key: "first-payment",
+        at: 1,
+        target,
+        sending: true,
+        handedOut: false,
+        known: false,
+        ...tag,
+      });
+      shared.setItem(slot, stored);
+      const book = createGiftBook({
+        locks: lockManager(),
+        events: null,
+        settleMs: 0,
+      });
+      const claim = await book.claim(gift, shared, { target, owner: "sig-2" });
+      if (state === "foreign") {
+        expect
+          .soft(claim)
+          .toEqual({ state: "unstorable", mayHavePayment: true });
+        expect(shared.getItem(slot)).toBe(stored);
+      } else {
+        expect(claim).toMatchObject({
+          state: "held",
+          key: "first-payment",
+          reused: true,
+        });
+        expect(JSON.parse(shared.getItem(slot)!)).toEqual({
+          ...JSON.parse(stored),
+          mode: "signed_in",
+          owner: "sig-2",
+        });
+      }
+    },
+  );
+
+  it("B2 & B3: createGiftBook binds signed-in keys to an owner", async () => {
+    const shared = memoryStorage();
+    const tab = memoryStorage();
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const base = {
+      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      coverFees: false,
+      isAnonymous: false,
+      surface: "donor_account",
+      contact: { email: "a@example.test" },
+      sourceSiteId: null,
+    };
+
+    const claimA = await book.claim({ ...base, mode: "signed_in" }, shared, {
+      tab,
+      owner: "sig-a",
+      now: 1,
+      newKey: () => "key-a",
+    } as never);
+    const claimB = await book.claim(
+      { ...base, contact: { email: "b@example.test" }, mode: "signed_in" },
+      shared,
+      { tab, owner: "sig-b", now: 2, newKey: () => "key-b" },
+    );
+    expect(claimA.state).toBe("held");
+    expect(claimB.state).toBe("held");
+
+    const rawEntries: Array<{ key: string; mode?: string; owner?: string }> =
+      [];
+    for (let i = 0; i < shared.length; i += 1) {
+      const k = shared.key(i);
+      if (k)
+        rawEntries.push(
+          JSON.parse(shared.getItem(k)!) as {
+            key: string;
+            mode?: string;
+            owner?: string;
+          },
+        );
+    }
+    expect(rawEntries.find((e) => e.key === "key-a")?.owner).toBe("sig-a");
+    expect(rawEntries.find((e) => e.key === "key-b")?.owner).toBe("sig-b");
+  });
+
+  it("B2 R2: enforces session ownership on shared-key lookup and kept-key recovery while preserving unresolved-payment refusal and guest recovery", async () => {
+    const shared = memoryStorage();
+    const tab = memoryStorage();
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const sameGift = {
+      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      coverFees: false,
+      isAnonymous: false,
+      surface: "donor_account",
+      mode: "signed_in" as const,
+      contact: { email: "donor@example.test" },
+      sourceSiteId: null,
+    };
+
+    const first = await book.claim(sameGift, shared, {
+      tab,
+      owner: "sig-a",
+      now: 1,
+      newKey: () => "key-a",
+    });
+    expect(first).toMatchObject({ state: "held", key: "key-a", reused: false });
+    book.release("key-a");
+
+    const secondSameTerms = await book.claim(sameGift, shared, {
+      tab,
+      owner: "sig-b",
+      now: 2,
+      newKey: () => "key-b",
+    });
+    expect(secondSameTerms).toMatchObject({
+      state: "held",
+      key: "key-b",
+      reused: false,
+    });
+
+    await book.markHandedOut(shared, "key-b");
+    book.release("key-b");
+
+    const blockedByUnresolved = await book.claim(sameGift, shared, {
+      tab,
+      owner: "sig-c",
+      now: 3,
+      newKey: () => "key-c",
+    });
+    expect(blockedByUnresolved).toEqual({
+      state: "unstorable",
+      mayHavePayment: true,
+    });
+
+    const emptyShared = memoryStorage();
+    const keptTab = memoryStorage();
+    const digest = await digestGiftInputs(sameGift);
+    keptTab.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "kept-from-sig-a",
+        digest,
+        kept: true,
+        mode: "signed_in",
+        owner: "sig-a",
+      }),
+    );
+    const freshBook = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const afterKept = await freshBook.claim(sameGift, emptyShared, {
+      tab: keptTab,
+      owner: "sig-b",
+      now: 4,
+      newKey: () => "key-fresh-b",
+    });
+    expect(afterKept).toMatchObject({
+      state: "held",
+      key: "key-fresh-b",
+      reused: false,
+    });
+
+    const guestGift = { ...sameGift, mode: "guest" as const };
+    const guestDigest = await digestGiftInputs(guestGift);
+    const guestShared = memoryStorage();
+    const guestTab = memoryStorage();
+    guestTab.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "guest-kept-1",
+        digest: guestDigest,
+        kept: true,
+        mode: "guest",
+      }),
+    );
+    const guestBook = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
+    const guestClaim = await guestBook.claim(guestGift, guestShared, {
+      tab: guestTab,
+      now: 5,
+      newKey: () => "guest-new-2",
+    });
+    expect(guestClaim).toMatchObject({
+      state: "held",
+      key: "guest-kept-1",
+      reused: true,
+    });
+  });
+});
+
+describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before owner tags is the signed-in caller's own once", () => {
+  const gift: GiftKeyInputs = {
+    lines: [{ fundId: FUND, amountCents: 2500 }],
+    coverFees: false,
+    isAnonymous: false,
+    surface: "donor_account",
+    mode: "signed_in",
+    contact: { email: "donor@example.test" },
+    sourceSiteId: null,
+  };
+  const book = () =>
+    createGiftBook({ locks: lockManager(), events: null, settleMs: 0 });
+
+  it("adopts an untagged key whose payment is unresolved, tags it for the caller, and refuses it to the next session", async () => {
+    const shared = memory();
+    const name = GIFT_KEY_PREFIX + (await digestGiftInputs(gift));
+    shared.setItem(
+      name,
+      JSON.stringify({
+        key: "earlier-key",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: null,
+      }),
+    );
+
+    const first = book();
+    expect(
+      await first.claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-b",
+        now: 2,
+        newKey: () => "new-key",
+      }),
+    ).toMatchObject({ state: "held", key: "earlier-key", reused: true });
+    expect(JSON.parse(shared.getItem(name) ?? "null")).toEqual({
+      key: "earlier-key",
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: null,
+      mode: "signed_in",
+      owner: "sig-b",
+    });
+    first.release("earlier-key");
+
+    expect(
+      await book().claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-b",
+        now: 3,
+        newKey: () => "new-key",
+      }),
+    ).toMatchObject({ state: "held", key: "earlier-key", reused: true });
+    expect(
+      await book().claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-c",
+        now: 4,
+        newKey: () => "new-key",
+      }),
+    ).toEqual({ state: "unstorable", mayHavePayment: true });
+  });
+
+  it("still refuses an unresolved key tagged for another session", async () => {
+    const shared = memory();
+    const name = GIFT_KEY_PREFIX + (await digestGiftInputs(gift));
+    const stored = {
+      key: "their-key",
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: null,
+      mode: "signed_in",
+      owner: "sig-a",
+    };
+    shared.setItem(name, JSON.stringify(stored));
+
+    expect(
+      await book().claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-b",
+        now: 2,
+        newKey: () => "new-key",
+      }),
+    ).toEqual({ state: "unstorable", mayHavePayment: true });
+    expect(JSON.parse(shared.getItem(name) ?? "null")).toEqual(stored);
   });
 });

@@ -1,8 +1,10 @@
 import { givableOrganizationFunds } from "@asym/api/donate/guest/giving-accepted";
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
-import Link from "next/link";
+
+import { SupportFragmentScroll } from "./support-fragment-scroll";
 
 export async function SupportOurMinistry({ host }: { host: string }) {
   const asked = host.trim();
@@ -16,6 +18,7 @@ export async function SupportOurMinistry({ host }: { host: string }) {
       aria-labelledby="support-our-ministry-heading"
       className="border-t border-border bg-background py-16"
     >
+      <SupportFragmentScroll />
       <div className="container mx-auto max-w-5xl px-6">
         <h2
           id="support-our-ministry-heading"
@@ -39,7 +42,7 @@ export async function SupportOurMinistry({ host }: { host: string }) {
                       {fund.publicNote}
                     </p>
                   ) : null}
-                  <Link
+                  <TenantLink
                     href={`/checkout?fund_id=${encodeURIComponent(fund.id)}`}
                     aria-label={`Give to ${fund.name}`}
                     className={cn(
@@ -48,7 +51,7 @@ export async function SupportOurMinistry({ host }: { host: string }) {
                     )}
                   >
                     Give
-                  </Link>
+                  </TenantLink>
                 </CardContent>
               </Card>
             </li>

@@ -142,7 +142,7 @@ const allow = (...fns: string[]) => ({
 });
 
 describe("WP4 command boundaries", () => {
-  it("pins the complete pre-membership list and its independent review (D-18, AL-2671 N4 1b: the acceptance's reviewed digest moves with issue 2877 item 1 and issue 2835 items 3, 6 and 11, and again with its fix round's R4 and R5; AL-2678 WP5 rest 2a: the claim redemption's reviewed digest moves with item zero (b) and fix round F4 of pull request 2859, which take the donor writer's lock and offer a linked login's pair to staff; WP5 rest 2b: it moves again with issue 2835's first item of 28 November, READ COMMITTED only; and the invitation acceptance's digest and reason move with invariant 11, a worker invitation's acceptance under the writer's rule)", () => {
+  it("pins the complete pre-membership list and its independent review (D-18, AL-2671 N4 1b: the acceptance's reviewed digest moves with issue 2877 item 1 and issue 2835 items 3, 6 and 11, and again with its fix round's R4 and R5; AL-2678 WP5 rest 2a: the claim redemption's reviewed digest moves with item zero (b) and fix round F4 of pull request 2859, which take the donor writer's lock and offer a linked login's pair to staff; WP5 rest 2b: it moves again with issue 2835's first item of 28 November, READ COMMITTED only; and the invitation acceptance's digest and reason move with invariant 11, a worker invitation's acceptance under the writer's rule; AL-2678 WP5 claim A: the claim start's and redemption's digests and reasons move with the claim's proof, the start's supersession under the writer's lock tried without waiting, and the redemption's lock on the donor's address; and again with its fix round: the proof kept in a private table, the start's supersession that never waits on the token step, and a worker row counting as linked only when another login holds it)", () => {
     expect(preMembershipEntries.map((entry) => entry.function)).toEqual([
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)",
       "tenant_guard.start_account_claim(p_tenant_id uuid)",
@@ -159,9 +159,9 @@ describe("WP4 command boundaries", () => {
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)":
         "86136039e0f32c83e340f13d3da1a4aa88d1e93cd87d4c6c7f9ac16bcfd767ef",
       "tenant_guard.start_account_claim(p_tenant_id uuid)":
-        "bca3eaeb1cf4059144d502daf37a9050eee2918085fd8494438651d7b064544c",
+        "6da03a3a0a7f1eaccd6306818ddf35affdeed41e6ba77329ae584268bc156eb8",
       "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)":
-        "ca4da5c9dae4b4b23b21d2c82b008b141d3c887129b579699709904bbf396533",
+        "d7c43201e337e66e40735dffd19c08813bd9ead150ff6ac62d9b360ae722c826",
     });
     expect(
       reviewedPreMembership[
@@ -3444,6 +3444,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       "posted_gift_lines",
       "posted_gift_entries",
       "gift_receipt_facts",
+      "posted_gift_successors",
     ]);
     const res = evaluateTenantRlsCatalog(
       {

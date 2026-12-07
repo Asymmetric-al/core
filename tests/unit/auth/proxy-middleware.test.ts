@@ -91,6 +91,54 @@ describe("apps/donor/proxy (auth middleware)", () => {
     vi.restoreAllMocks();
   });
 
+  it("sends a verified login with zero assignments to the claim page, while refusing operators and failed reads", async () => {
+    mockedGetSupabasePublicConfig.mockReturnValue({
+      url: "https://example.supabase.co",
+      key: "anon-key",
+      keyType: "anon",
+    });
+    mockedGetUser.mockResolvedValue({
+      data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
+    });
+    for (const [operator, history, expected] of [
+      [false, false, "/auth/claim"],
+      [false, true, "/no-access"],
+      [false, null, "/no-access"],
+      [true, false, "/no-access"],
+      [null, false, "/no-access"],
+    ] as const) {
+      const rpc = vi.fn(async (name: string) => {
+        if (name === "current_user_assignments")
+          return { data: [], error: null };
+        const data =
+          name === "caller_is_platform_operator" ? operator : history;
+        return { data, error: data === null ? { message: "offline" } : null };
+      });
+      mockedCreateServerClient.mockReturnValue({
+        auth: { getUser: mockedGetUser, getSession: mockedGetSession },
+        rpc,
+      });
+      const response = await invokeDonorProxy(
+        "https://give.asymmetric.al/donor-dashboard",
+      );
+      expect(
+        rpc.mock.calls.filter(([name]) => name === "caller_has_donor_history"),
+      ).toHaveLength(operator === false ? 1 : 0);
+      expect(response.headers.get("location")).toBe(
+        "https://give.asymmetric.al" + expected,
+      );
+    }
+  });
+
+  it("refuses the claim page on an organization website before reading a session", async () => {
+    const response = await invokeDonorProxy(
+      "https://hope-mission.example/auth/claim",
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(mockedGetUser).not.toHaveBeenCalled();
+  });
+
   it("redirects unauthenticated protected routes to login with next param", async () => {
     mockedGetSupabasePublicConfig.mockReturnValue({
       url: "https://example.supabase.co",

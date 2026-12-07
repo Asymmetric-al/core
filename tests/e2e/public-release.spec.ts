@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import AxeBuilder from "@axe-core/playwright";
+import { instant } from "@next/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
+import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
 import {
   createGivingWorld,
   journeyAccounts,
@@ -17,13 +20,14 @@ import {
   liveHeads,
   mendAdmission,
   onLocalServer,
+  PUBLIC_RELEASE_PORT,
   publishPlainPage,
   rawGet,
   releaseOrigin,
   restrictWorker,
   SEED_WORKER_PAGES,
   seedReleaseWorld,
-  wayBackHost,
+  accountWayBackHost,
   withdrawPath,
   withFailingReleaseRead,
   withNoReleaseRow,
@@ -33,10 +37,13 @@ import {
 
 const RESTRICTION_BOUND_MS = 2_000;
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
+const SITE_NAME = "Harbor Light Mission";
+const MENU_LABEL = "Where we serve";
 
 let db: pg.Client;
 let giving: GivingWorld;
 let world: ReleaseWorld;
+let menuRelease: string;
 
 const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
 
@@ -55,7 +62,56 @@ test.beforeAll(async () => {
   await db.connect();
   giving = await createGivingWorld(db, journeyAccounts());
   world = await seedReleaseWorld(db, giving);
+  await db.query("UPDATE public.sites SET name = $2 WHERE id = $1", [
+    world.site,
+    SITE_NAME,
+  ]);
+  menuRelease = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      body: {
+        label: "Main",
+        items: [{ label: MENU_LABEL, href: "/about-us" }],
+      },
+    },
+  );
 });
+
+async function siteReads() {
+  const { rows } = await db.query<{ calls: number }>(
+    `SELECT COALESCE(sum(calls), 0)::int AS calls
+       FROM extensions.pg_stat_statements
+      WHERE query LIKE '%read_public_site%'
+        AND query NOT LIKE '%pg_stat_statements%'`,
+  );
+  return rows[0]!.calls;
+}
+
+async function setMenu(status: "live" | "withdrawn") {
+  await db.query(
+    `UPDATE public.site_release_heads
+        SET status = $3, release_id = CASE WHEN $3 = 'live' THEN $4::uuid END,
+            withdrawal_cause = CASE WHEN $3 = 'live' THEN NULL ELSE 'manual' END,
+            head_revision = head_revision + 1, updated_at = now()
+      WHERE tenant_id = $1 AND site_id = $2 AND doc_kind = 'navigation'`,
+    [world.tenant, world.site, status, menuRelease],
+  );
+}
+
+async function setSite(status: "active" | "inactive") {
+  await db.query("UPDATE public.sites SET status = $2 WHERE id = $1", [
+    world.site,
+    status,
+  ]);
+}
+
+const ownAddress = (path: string) =>
+  `https://${world.host}:${PUBLIC_RELEASE_PORT}${path}`;
 
 test.afterAll(async () => {
   if (giving) await removeGivingWorld(db, giving);
@@ -201,22 +257,35 @@ test("a path the proxy skips, sent with a forged live release ID after that rele
   expect(warm.status).toBe(200);
   expect(warm.body).toContain(WORDS.aboutSummary);
   const before = await databaseReads(db);
-  for (const path of ["/maplibre/about-us", "/og-image.png"]) {
+  const beforeSite = await siteReads();
+  for (const path of [
+    "/maplibre/about-us",
+    "/maplibre/missing-asset.png",
+    "/og-image.png",
+  ]) {
     const forged = await rawGet(world.host, path, {
       "x-asym-release-id": world.releases.about,
+      "x-asym-pathname": "/",
+      "x-asym-site-chrome":
+        "v1.9999999999.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
     });
     expect(forged.body, path).not.toContain(WORDS.aboutSummary);
+    expect(forged.body, path).not.toContain(SITE_NAME);
+    expect(forged.body, path).not.toContain(MENU_LABEL);
   }
   expect(await databaseReads(db)).toEqual(before);
+  expect(await siteReads()).toBe(beforeSite);
 });
 
-test("a root file name no file holds runs the proxy as any page path does: sent with a forged live release ID, it answers the empty 404 and reads no body", async () => {
+test("a root file name no file holds runs the proxy as any page path does: sent with a forged live release ID, it answers 404 with the Site's own not-found page, not the page it forged, and reads no body (the Site's not-found page replaced the empty body, AL-2680 4e part 2b)", async () => {
   const before = await databaseReads(db);
   const forged = await rawGet(world.host, "/about-us.json", {
     "x-asym-release-id": world.releases.about,
   });
   expect(forged.status).toBe(404);
-  expect(forged.body).toBe("");
+  expect(forged.headers["x-robots-tag"]).toBe("noindex");
+  expect(forged.body).toContain("Page not found");
+  expect(forged.body).not.toContain(WORDS.aboutSummary);
   expect((await databaseReads(db)).read_public_release).toBe(
     before.read_public_release,
   );
@@ -231,6 +300,7 @@ test("on Core's own name, a mistyped address answers 404 with the application's 
     "/favicon.ico",
     "/about-us",
     "/help/not-found",
+    "/help/site-not-found",
   ]) {
     const raw = await rawGet("localhost", path);
     expect(raw.status, path).toBe(404);
@@ -257,6 +327,496 @@ test("on Core's own name, a mistyped address answers 404 with the application's 
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 });
 
+test("the header and footer name the served Site and its menu leads to its pages; nothing names Core; the page names itself with its own address; and one read of the Site serves them all", async ({
+  page,
+}) => {
+  await rawGet(world.host, "/about-us");
+  const before = await siteReads();
+  const raw = await rawGet(world.host, "/about-us");
+  expect(raw.status).toBe(200);
+  expect((await siteReads()) - before).toBe(1);
+  expect(raw.body).toContain(
+    `<link rel="canonical" href="${ownAddress("/about-us")}"/>`,
+  );
+  for (const [path, expectedTitle] of [
+    ["/privacy", "Privacy Policy"],
+    ["/terms", "Terms of Service"],
+    ["/cookies", "Cookie Policy"],
+  ] as const) {
+    const legal = await rawGet(world.host, path);
+    expect(legal.status, path).toBe(200);
+    expect(legal.body, path).not.toContain('rel="canonical"');
+    expect(legal.body, path).not.toContain('property="og:url"');
+    expect(legal.body, path).toContain(`<title>${expectedTitle}</title>`);
+    expect(legal.body, path).not.toMatch(/<title>[^<]*give ?hope/i);
+    expect(legal.body, path).not.toMatch(
+      /property="og:site_name"[^>]*give ?hope/i,
+    );
+  }
+  const response = await page.goto(at("/about-us"));
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle(`${WORDS.aboutTitle} | ${SITE_NAME}`);
+  const banner = page.getByRole("banner");
+  await expect(banner.getByRole("link", { name: SITE_NAME })).toHaveAttribute(
+    "href",
+    "/",
+  );
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(nav.getByRole("link", { name: MENU_LABEL })).toHaveAttribute(
+    "href",
+    "/about-us",
+  );
+  const footer = page.getByRole("contentinfo");
+  await expect(footer).toContainText(SITE_NAME);
+  for (const region of [banner, footer])
+    await expect(region).not.toContainText(/give ?hope/i);
+  await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
+    "content",
+    SITE_NAME,
+  );
+  await expect(page.locator("h1")).toHaveCount(1);
+});
+
+test("a withdrawn menu leaves the header on the next request, the page and the Site's name still served from warm caches", async () => {
+  expect((await rawGet(world.host, "/about-us")).body).toContain(MENU_LABEL);
+  expect((await rawGet(world.host, "/about-us")).body).toContain(MENU_LABEL);
+  await setMenu("withdrawn");
+  try {
+    const next = await rawGet(world.host, "/about-us");
+    expect(next.status).toBe(200);
+    expect(next.body).toContain(WORDS.aboutSummary);
+    expect(next.body).toContain(SITE_NAME);
+    expect(next.body).not.toContain(MENU_LABEL);
+  } finally {
+    await setMenu("live");
+  }
+  expect((await rawGet(world.host, "/about-us")).body).toContain(MENU_LABEL);
+});
+
+test("a withdrawn home page takes the Site's name and menu out of every other page's header and footer on the next request", async () => {
+  expect((await rawGet(world.host, "/about-us")).body).toContain(SITE_NAME);
+  await withdrawPath(db, world, "/");
+  try {
+    const next = await rawGet(world.host, "/about-us");
+    expect(next.status).toBe(200);
+    expect(next.body).toContain(WORDS.aboutSummary);
+    expect(next.body).not.toContain(SITE_NAME);
+    expect(next.body).not.toContain(MENU_LABEL);
+  } finally {
+    await db.query(
+      `UPDATE public.site_release_heads
+          SET status = 'live', release_id = $4, withdrawal_cause = NULL,
+              head_revision = head_revision + 1, updated_at = now()
+        WHERE tenant_id = $1 AND site_id = $2 AND path = $3`,
+      [world.tenant, world.site, "/", world.releases.home],
+    );
+  }
+  expect((await rawGet(world.host, "/about-us")).body).toContain(SITE_NAME);
+});
+
+test("an inactive Site answers the empty 404 everywhere on the next request, its not-found page and name included", async () => {
+  expect((await rawGet(world.host, "/about-us")).status).toBe(200);
+  await setSite("inactive");
+  try {
+    for (const path of [
+      "/about-us",
+      "/never-published",
+      "/home",
+      "/home/",
+      "/help/site-not-found",
+      "/help/site-not-found/",
+      "/privacy",
+    ]) {
+      const next = await rawGet(world.host, path);
+      expect(next.status, path).toBe(404);
+      expect(next.body, path).toBe("");
+      expect(next.headers["cache-control"], path).toBe("no-store");
+      expect(next.headers["x-robots-tag"], path).toBe("noindex");
+      expect(next.headers.location, path).toBeUndefined();
+    }
+  } finally {
+    await setSite("active");
+  }
+  expect((await rawGet(world.host, "/about-us")).status).toBe(200);
+});
+
+test("a path the Site does not hold answers 404 with the Site's own not-found page inside its layout, noindex and no-store, with the way home, and reads no body", async ({
+  page,
+}) => {
+  const before = await databaseReads(db);
+  const raw = await rawGet(world.host, "/never-published");
+  expect(raw.status).toBe(404);
+  expect(raw.headers["cache-control"]).toBe("no-store");
+  expect(raw.headers["x-robots-tag"]).toBe("noindex");
+  expect(raw.body).toContain('<meta name="robots" content="noindex"/>');
+  expect(raw.body).toContain(SITE_NAME);
+  expect(raw.body).not.toContain('rel="canonical"');
+  const after = await databaseReads(db);
+  expect(after.read_public_release).toBe(before.read_public_release);
+  expect(after.admit_public_request - before.admit_public_request).toBe(2);
+  const response = await page.goto(at("/never-published"));
+  expect(response?.status()).toBe(404);
+  expect(new URL(page.url()).pathname).toBe("/never-published");
+  await expect(page).toHaveTitle("Page not found");
+  const main = page.locator("#main-content");
+  await expect(
+    main.getByRole("heading", { level: 1, name: "Page not found" }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole("link", { name: "Go to the home page" }),
+  ).toHaveAttribute("href", "/");
+  await expect(
+    page.getByRole("banner").getByRole("link", { name: SITE_NAME }),
+  ).toBeVisible();
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(page.locator("#__next_error__")).toHaveCount(0);
+});
+
+test("on a name no Site holds, a missing path, /home and the Site's not-found route answer the empty 404 and tell nothing", async () => {
+  for (const path of [
+    "/never-published",
+    "/home",
+    "/home/",
+    "/help/site-not-found",
+    "/help/site-not-found/",
+  ]) {
+    const raw = await rawGet("no-site-here.localhost", path);
+    expect(raw.status, path).toBe(404);
+    expect(raw.body, path).toBe("");
+    expect(raw.headers["cache-control"], path).toBe("no-store");
+    expect(raw.headers["x-robots-tag"], path).toBe("noindex");
+    expect(raw.headers.location, path).toBeUndefined();
+  }
+});
+
+test("/home leads to the Site's home page only after admission, and still leads home on Core's name", async ({
+  page,
+}) => {
+  for (const path of ["/home?from=mail", "/home/?from=mail"]) {
+    const raw = await rawGet(world.host, path);
+    expect(raw.status, path).toBe(308);
+    const target = new URL(
+      raw.headers.location ?? "",
+      releaseOrigin(world.host),
+    );
+    expect(`${target.host}${target.pathname}${target.search}`, path).toBe(
+      `${world.host}:${PUBLIC_RELEASE_PORT}/?from=mail`,
+    );
+  }
+  const core = await rawGet("localhost", "/home");
+  expect(core.status).toBe(308);
+  expect(
+    new URL(core.headers.location ?? "", releaseOrigin("localhost")).pathname,
+  ).toBe("/");
+  const response = await page.goto(at("/home"));
+  expect(response?.status()).toBe(200);
+  expect(new URL(page.url()).pathname).toBe("/");
+  await expectHome(page);
+});
+
+test("at phone width the menu opens from the keyboard as a dialog of plain links, with no menu roles, and passes axe with no serious or critical finding", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(at("/about-us"));
+  const trigger = page.getByRole("button", { name: "Open menu" });
+  await expect(trigger).toBeVisible();
+  for (
+    let presses = 0;
+    presses < 6 &&
+    !(await trigger.evaluate((el) => el === document.activeElement));
+    presses += 1
+  )
+    await page.keyboard.press("Tab");
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Main navigation" });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#mobile-menu [role="menu"]')).toHaveCount(0);
+  await expect(page.locator('#mobile-menu [role="menuitem"]')).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: MENU_LABEL })).toHaveAttribute(
+    "href",
+    "/about-us",
+  );
+  const scan = await new AxeBuilder({ page })
+    .include("#mobile-menu")
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(
+    scan.violations.filter(
+      (violation) =>
+        violation.impact === "critical" || violation.impact === "serious",
+    ),
+  ).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("at short phone height a 12-link mobile menu scrolls so the last link is reachable", async ({
+  page,
+}) => {
+  const twelveItems = Array.from({ length: 12 }, (_, index) => ({
+    label: `Menu Item ${index + 1}`,
+    href:
+      index === 0 ? "/about-us" : `/worker-${String(index).padStart(2, "0")}`,
+  }));
+  await setMenu("withdrawn");
+  const tempMenu = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      body: { label: "Main", items: twelveItems },
+    },
+  );
+  try {
+    await page.setViewportSize({ width: 390, height: 600 });
+    await page.goto(at("/about-us"));
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const dialog = page.getByRole("dialog", { name: "Main navigation" });
+    await expect(dialog).toBeVisible();
+    const lastLink = dialog.getByRole("link", { name: "Menu Item 12" });
+    await lastLink.scrollIntoViewIfNeeded();
+    await expect(lastLink).toBeVisible();
+    const box = await lastLink.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(600);
+  } finally {
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    );
+    await setMenu("live");
+  }
+});
+
+test("clicking a link in an already-open browser drops a restricted worker's menu and a withdrawn home page's Site chrome on that navigation", async ({
+  page,
+}) => {
+  const workerMenuLabel = "Meet Worker Restricted";
+  const partyId = randomUUID();
+  const workerId = randomUUID();
+  const entity = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+      [world.tenant],
+    )
+  ).rows[0]!.id;
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+     VALUES ($1, $2, 'Menu Worker', 'Menu Worker', 'standard', 'manual', false)`,
+    [partyId, world.tenant],
+  );
+  await db.query(
+    `INSERT INTO public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+     VALUES ($1, $2, $3, null, $4)`,
+    [workerId, world.tenant, partyId, entity],
+  );
+  await setMenu("withdrawn");
+  const tempMenu = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      workers: [workerId],
+      body: {
+        label: "Main",
+        items: [
+          { label: MENU_LABEL, href: "/about-us" },
+          { label: workerMenuLabel, href: "/worker-01" },
+        ],
+      },
+    },
+  );
+  const tempHeadId = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    )
+  ).rows[0]!.id;
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(at("/"));
+    await expectHome(page);
+    const banner = page.getByRole("banner");
+    const footer = page.getByRole("contentinfo");
+    await expect(banner).toContainText(SITE_NAME);
+    await expect(banner).toContainText(workerMenuLabel);
+    await expect(footer).toContainText(SITE_NAME);
+
+    await db.query(
+      "UPDATE public.parties SET security_level = 'restricted' WHERE tenant_id = $1 AND id = $2",
+      [world.tenant, partyId],
+    );
+    await banner.getByRole("link", { name: MENU_LABEL }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: WORDS.aboutTitle }),
+    ).toBeVisible();
+    await expect(banner).not.toContainText(workerMenuLabel);
+    await expect(banner).not.toContainText(MENU_LABEL);
+    await expect(banner).toContainText(SITE_NAME);
+
+    await withdrawPath(db, world, "/");
+    await footer.getByRole("link", { name: "Privacy Policy" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Privacy Policy" }),
+    ).toBeVisible();
+    await expect(banner).not.toContainText(SITE_NAME);
+    await expect(footer).not.toContainText(SITE_NAME);
+  } finally {
+    await db.query(
+      `UPDATE public.site_release_heads
+          SET status = 'live', release_id = $4, withdrawal_cause = NULL,
+              head_revision = head_revision + 1, updated_at = now()
+        WHERE tenant_id = $1 AND site_id = $2 AND path = $3`,
+      [world.tenant, world.site, "/", world.releases.home],
+    );
+    await db.query("DELETE FROM public.site_release_heads WHERE id = $1", [
+      tempHeadId,
+    ]);
+    await setMenu("live");
+    await db.query("DELETE FROM public.missionaries WHERE id = $1", [workerId]);
+    await db.query("DELETE FROM public.parties WHERE id = $1", [partyId]);
+  }
+});
+
+test("clicking a link to a cold body miss (notFound) after worker restriction clears the retained Site chrome in the already-open browser", async ({
+  page,
+}) => {
+  const workerMenuLabel = "Meet Restricted Cold Worker";
+  const coldPath = "/cold-miss-after-restrict";
+  const coldMenuLabel = "Cold destination";
+  const partyId = randomUUID();
+  const workerId = randomUUID();
+  const entity = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+      [world.tenant],
+    )
+  ).rows[0]!.id;
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+     VALUES ($1, $2, 'Cold Menu Worker', 'Cold Menu Worker', 'standard', 'manual', false)`,
+    [partyId, world.tenant],
+  );
+  await db.query(
+    `INSERT INTO public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+     VALUES ($1, $2, $3, null, $4)`,
+    [workerId, world.tenant, partyId, entity],
+  );
+  const coldRelease = await publishPlainPage(
+    db,
+    world,
+    coldPath,
+    "Cold page title",
+  );
+  await setMenu("withdrawn");
+  const tempMenu = await insertRelease(
+    db,
+    { user: world.user, assignment: world.assignment },
+    {
+      tenant: world.tenant,
+      site: world.site,
+      path: null,
+      kind: "navigation",
+      workers: [workerId],
+      body: {
+        label: "Main",
+        items: [
+          { label: coldMenuLabel, href: coldPath },
+          { label: workerMenuLabel, href: "/worker-01" },
+        ],
+      },
+    },
+  );
+  const tempHeadId = (
+    await db.query<{ id: string }>(
+      "SELECT id FROM public.site_release_heads WHERE release_id = $1",
+      [tempMenu],
+    )
+  ).rows[0]!.id;
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(at("/"));
+    await expectHome(page);
+    const banner = page.getByRole("banner");
+    const footer = page.getByRole("contentinfo");
+    await expect(banner).toContainText(SITE_NAME);
+    await expect(banner).toContainText(workerMenuLabel);
+    await expect(footer).toContainText(SITE_NAME);
+
+    await db.query(
+      "UPDATE public.parties SET security_level = 'restricted' WHERE tenant_id = $1 AND id = $2",
+      [world.tenant, partyId],
+    );
+    await withNoReleaseRow(db, async () => {
+      await banner.getByRole("link", { name: coldMenuLabel }).click();
+      await expect(
+        page.getByRole("heading", { level: 1, name: "Page not found" }),
+      ).toBeVisible();
+      await expect(banner).not.toContainText(workerMenuLabel);
+      await expect(banner).not.toContainText(coldMenuLabel);
+      await expect(banner).not.toContainText(SITE_NAME);
+      await expect(footer).not.toContainText(SITE_NAME);
+    });
+  } finally {
+    await db.query("DELETE FROM public.site_release_heads WHERE id = $1", [
+      tempHeadId,
+    ]);
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [coldRelease],
+    );
+    await setMenu("live");
+    await db.query("DELETE FROM public.missionaries WHERE id = $1", [workerId]);
+    await db.query("DELETE FROM public.parties WHERE id = $1", [partyId]);
+  }
+});
+
+test("at desktop width the menu's links keep their places when the fonts arrive", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let releaseFonts!: () => void;
+  const fontsReleased = new Promise<void>((resolve) => {
+    releaseFonts = resolve;
+  });
+  await page.route("**/*.woff2", async (route) => {
+    await fontsReleased;
+    await route.continue();
+  });
+  try {
+    await page.goto(at("/about-us"), { waitUntil: "domcontentloaded" });
+    const links = page
+      .getByRole("navigation", { name: "Main navigation", exact: true })
+      .getByRole("link");
+    await expect(links).toHaveCount(2);
+    for (const link of await links.all()) await expect(link).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => document.fonts.status))
+      .toBe("loading");
+    const before = await Promise.all(
+      (await links.all()).map((link) => link.boundingBox()),
+    );
+    expect(before.every(Boolean)).toBe(true);
+    releaseFonts();
+    await page.evaluate(() => document.fonts.ready);
+    const after = await Promise.all(
+      (await links.all()).map((link) => link.boundingBox()),
+    );
+    expect(after.slice(1)).toEqual(before.slice(1));
+  } finally {
+    releaseFonts();
+  }
+});
+
 test("a failed admission answers 503 with no-store, and the next request after it mends is served: the failure was not cached", async ({
   page,
 }) => {
@@ -275,10 +835,10 @@ test("a failed admission answers 503 with no-store, and the next request after i
   ).toBeVisible();
 });
 
-test("checkout's way back from the organization's home to the Site the gift came from lands on the Site's home page", async ({
+test("the account checkout's way back, from the signed-in config of a giver with a donor assignment, to the Site the gift came from lands on the Site's home page", async ({
   page,
 }) => {
-  const host = await wayBackHost(db, giving);
+  const host = await accountWayBackHost(db, giving);
   expect(host).toBe(world.host);
   const response = await page.goto(onLocalServer(`https://${host}`));
   expect(response?.status()).toBe(200);
@@ -435,4 +995,43 @@ test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads 
   });
   expect(elapsed).toBeLessThanOrEqual(RESTRICTION_BOUND_MS);
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
+});
+
+test("soft navigation from the Site home page through the Site menu commits the loading shell under instant() and then shows the destination page", async ({
+  page,
+}) => {
+  expect((await page.goto(at("/")))?.status()).toBe(200);
+  const aboutLink = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: MENU_LABEL });
+  await expect(aboutLink).toBeVisible();
+
+  const loadingShell = page.getByRole("status", { name: "Loading page" });
+  const destinationHeading = page.getByRole("heading", {
+    level: 1,
+    name: WORDS.aboutTitle,
+  });
+
+  const sentinel = `soft-nav-${Date.now()}`;
+  await page.evaluate((value) => {
+    (window as unknown as Record<string, unknown>).__publicSoftNavSentinel =
+      value;
+  }, sentinel);
+
+  await instant(
+    page,
+    async () => {
+      await aboutLink.click();
+      await expect(loadingShell).toBeVisible();
+      await expect(destinationHeading).toHaveCount(0);
+    },
+    { baseURL: releaseOrigin(world.host) },
+  );
+
+  await expect(destinationHeading).toBeVisible();
+  const survived = await page.evaluate(
+    () =>
+      (window as unknown as Record<string, unknown>).__publicSoftNavSentinel,
+  );
+  expect(survived).toBe(sentinel);
 });
