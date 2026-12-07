@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { mailRpc } from "./mail-gateway-emulation";
 import {
   deliverMail,
+  type MailRpcClient,
   type MailSubmission,
 } from "../../../../../packages/api/src/email/gateway";
 
@@ -50,7 +51,7 @@ function deliverWith(
 ) {
   const logs: Array<Record<string, unknown>> = [];
   const world = { logs, gift: () => undefined };
-  const client = {
+  const client: MailRpcClient = {
     rpc: async (name: string, args: Record<string, unknown>) =>
       name === "mail_delivery_settle_anchored" && settled
         ? { data: settled, error: null }
@@ -61,6 +62,7 @@ function deliverWith(
   };
   const sendEmail = vi.fn().mockResolvedValue(result);
   return {
+    client,
     logs,
     sendEmail,
     run: () =>
@@ -142,4 +144,63 @@ describe("AL-2681 P3b: a provider 408 is a call with no answer, never a refusal"
     expect(outcome).toMatchObject({ called: true, status: "failed" });
     expect(mail.logs[0]).toMatchObject({ status: "failed" });
   });
+});
+
+describe("mail delivery opening", () => {
+  const open = "mail_delivery_open_anchored";
+  const sent: EmailSendResult = {
+    success: true,
+    messageId: "accepted",
+    correlationId: "mail-open",
+    recipientCount: 1,
+  };
+
+  it("opens the identical submission after a database deadlock and calls the sender once", async () => {
+    const mail = deliverWith(sent);
+    const rpc = vi.spyOn(mail.client, "rpc").mockResolvedValueOnce({
+      data: null,
+      error: { code: "40P01", message: "opening deadlocked" },
+    });
+    await expect(mail.run()).resolves.toMatchObject({
+      status: "sent",
+      messageId: "accepted",
+      called: true,
+    });
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+      open,
+      open,
+      "mail_delivery_claim_anchored",
+      "mail_delivery_settle_anchored",
+    ]);
+    expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+    expect(mail.logs).toHaveLength(1);
+    expect(mail.sendEmail).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["two deadlocks", ["40P01", "40P01"]],
+    ["another error on the first open", ["42501"]],
+    ["another error on the second open", ["40P01", "42501"]],
+  ] as const)(
+    "propagates the last opening error after %s",
+    async (_case, codes) => {
+      const mail = deliverWith(sent);
+      const rpc = vi.spyOn(mail.client, "rpc");
+      for (const [index, code] of codes.entries()) {
+        rpc.mockResolvedValueOnce({
+          data: null,
+          error: { code, message: `open ${index + 1} failed` },
+        });
+      }
+      await expect(mail.run()).rejects.toMatchObject({
+        code: codes.at(-1),
+        message: `open ${codes.length} failed`,
+      });
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual(
+        codes.map(() => open),
+      );
+      expect(mail.logs).toHaveLength(0);
+      expect(mail.sendEmail).not.toHaveBeenCalled();
+    },
+  );
 });
