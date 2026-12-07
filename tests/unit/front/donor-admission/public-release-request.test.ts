@@ -61,7 +61,15 @@ vi.mock("@supabase/supabase-js", () => ({
       return {
         abortSignal: () =>
           Promise.resolve({
-            data: [{ tenant_id: TA, release_id: R1, listed: true }],
+            data: [
+              {
+                tenant_id: TA,
+                release_id: R1,
+                listed: true,
+                site_id: "00000000-0000-4000-8000-0000000000b1",
+                generation: 1,
+              },
+            ],
             error: null,
           }),
       };

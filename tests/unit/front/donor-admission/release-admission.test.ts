@@ -26,6 +26,8 @@ vi.hoisted(() => {
 
 const RELEASE_ID = "x-asym-release-id";
 const R1 = "00000000-0000-4000-8000-0000000000a1";
+const SITE_ID_A = "00000000-0000-4000-8000-0000000000b1";
+const GEN_A = 1;
 const FORGED = "00000000-0000-4000-8000-0000000000ff";
 const CORE = "localhost:25160";
 
@@ -99,9 +101,19 @@ const donorModule = await import("../../../../apps/donor/proxy");
 function admitted(
   releaseId: string | null,
   listed: unknown = releaseId === null ? null : true,
+  extra: Record<string, unknown> = {},
 ): Answer {
   return {
-    data: [{ tenant_id: TA, release_id: releaseId, listed }],
+    data: [
+      {
+        tenant_id: TA,
+        release_id: releaseId,
+        listed,
+        site_id: SITE_ID_A,
+        generation: GEN_A,
+        ...extra,
+      },
+    ],
     error: null,
   };
 }
@@ -628,6 +640,8 @@ describe("the admission parser carries whether the page is listed", () => {
         tenantId: TA,
         releaseId: R1,
         listed,
+        siteId: SITE_ID_A,
+        generation: GEN_A,
       });
     },
   );
@@ -642,8 +656,35 @@ describe("the admission parser carries whether the page is listed", () => {
       tenantId: TA,
       releaseId: null,
       listed: null,
+      siteId: SITE_ID_A,
+      generation: GEN_A,
     });
   });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["missing site_id", { site_id: undefined }],
+    ["null site_id", { site_id: null }],
+    ["non-canonical site_id", { site_id: "site-1" }],
+    ["missing generation", { generation: undefined }],
+    ["null generation", { generation: null }],
+    ["zero generation", { generation: 0 }],
+    ["negative generation", { generation: -1 }],
+    ["fractional generation", { generation: 1.5 }],
+    ["string generation", { generation: "1" }],
+  ])(
+    "refuses a page admission row with %s, the same answer as an unknown name",
+    async (_label, overrides) => {
+      const { admitPublicRequest } =
+        await import("../../../../packages/auth/release-admission");
+      await expect(
+        admitPublicRequest(
+          SITE_A,
+          "/about-us",
+          client(admitted(R1, true, overrides)),
+        ),
+      ).resolves.toEqual({ kind: "refused" });
+    },
+  );
 });
 
 describe("release admission on, on Core's names", () => {
