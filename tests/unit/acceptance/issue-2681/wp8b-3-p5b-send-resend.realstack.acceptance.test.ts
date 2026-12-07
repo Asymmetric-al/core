@@ -368,6 +368,38 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     return { side, fund, party };
   }
 
+  it("keeps a publishable worker’s frozen PDF available after a public rename, without a reissue", async () => {
+    const { side, fund, party } = await workerFundForDelivery();
+    const gift = await files.posted({ ...side, fund });
+    const projection = sha(
+      new TextEncoder().encode('[[1,"Current public worker"]]'),
+    );
+    files.projections.set(gift.key, projection);
+    await db.query(
+      "INSERT INTO storage.objects(bucket_id,name,metadata) VALUES ('gift-files',$1,jsonb_build_object('receiptProjection',$2::text))",
+      [gift.key, projection],
+    );
+    expect((await downloadResponse(gift)).status).toBe(200);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.parties SET display_name='New public name', public_alias='New public name' WHERE tenant_id=$1 AND id=$2 RETURNING id",
+          [side.tenant, party],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await downloadResponse(gift)).status).toBe(200);
+    await db.query("SELECT public.gift_receipt_file_claim(25)");
+    expect(
+      (
+        await db.query(
+          `SELECT f.lines_snapshot->0->>'label' AS label FROM public.gift_receipt_facts f JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(f.tenant_id,f.posted_gift_id) WHERE g.tenant_id=$1 AND g.staged_gift_id=$2`,
+          [side.tenant, gift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([{ label: "Current public worker" }]);
+  });
+
   it.each([true, false])(
     "restriction and the first PDF claim, restriction first %s",
     async (restrictionFirst) => {
