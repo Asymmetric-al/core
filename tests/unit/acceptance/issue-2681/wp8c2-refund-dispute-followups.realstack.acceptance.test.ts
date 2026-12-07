@@ -49,7 +49,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       [A.entity],
     );
     const email = randomUUID() + "@example.test";
-    await existingDonor(db, A, { name: "Refund Donor", email });
+    const donor = await existingDonor(db, A, { name: "Refund Donor", email });
     const intake = await giftIntake(db, A, {
       lines: [{ amount: 10000 }],
       contact: { email, first: "Refund", last: "Donor" },
@@ -65,7 +65,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           [A.tenant],
         ),
       );
-    return { A, pi, id: intake.donationId, stage, finance };
+    return { A, pi, id: intake.donationId, stage, finance, donor };
   }
 
   async function queueEvent(
@@ -144,6 +144,118 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       ).rows[0].cents,
     );
 
+  async function linkLogin(tenant: string, donor: string) {
+    const login = randomUUID();
+    await db.query("insert into auth.users(id,email) values ($1,$2)", [
+      login,
+      login + "@example.test",
+    ]);
+    expect(
+      (
+        await db.query(
+          "insert into public.account_links(tenant_id,party_id,user_id,linked_via) select tenant_id,party_id,$3,'account_claim' from public.donors where tenant_id=$1 and id=$2 returning id",
+          [tenant, donor, login],
+        )
+      ).rowCount,
+    ).toBe(1);
+    return login;
+  }
+  async function portal(
+    tenant: string,
+    donor: string,
+    login: string,
+    after = "",
+    limit = 100,
+  ) {
+    return machine(
+      "select coalesce(jsonb_agg(to_jsonb(p) order by gift_key),'[]') r from public.donor_portal_gift_page($1,$2,$3,$4,$5) p",
+      [tenant, donor, login, after, limit],
+    );
+  }
+  it("reads current staged ownership, allocation and attribution holds together", () =>
+    inTx(db, async () => {
+      const f = await gift();
+      const login = await linkLogin(f.A.tenant, f.donor);
+      const next = await existingDonor(db, f.A, { name: "Second donor" });
+      const nextLogin = await linkLogin(f.A.tenant, next);
+      const visible = await portal(f.A.tenant, f.donor, login);
+      expect(visible).toMatchObject([
+        { donation: { id: f.id, lines: [{ amount: 10000 }] } },
+      ]);
+      const revision = (
+        await db.query(
+          "select updated_at::text rev from public.staged_gifts where id=$1",
+          [f.stage],
+        )
+      ).rows[0].rev;
+      const relink = await asCaller(
+        db,
+        f.finance,
+        "select public.relink_staged_gift_donor($1,$2,$3,$4,$5) r",
+        [f.A.tenant, f.stage, next, revision, "Correct the donor attribution"],
+      );
+      expect(relink.ok, relink.message).toBe(true);
+      expect(await portal(f.A.tenant, f.donor, login)).toEqual([]);
+      expect(await portal(f.A.tenant, next, login)).toEqual([]);
+      expect(await portal(f.A.tenant, next, nextLogin)).toMatchObject([
+        { donation: { id: f.id, lines: [{ amount: 10000 }] } },
+      ]);
+      expect(
+        (
+          await replica(
+            db,
+            "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'name_mismatch','{}') returning id",
+            [f.A.tenant, f.stage, f.id, f.A.entity],
+          )
+        ).length,
+      ).toBe(1);
+      expect(await portal(f.A.tenant, next, nextLogin)).toEqual([]);
+    }));
+  it("reads the posted net and refunded cents from the same gift version", () =>
+    inTx(db, async () => {
+      const f = await gift();
+      const login = await linkLogin(f.A.tenant, f.donor);
+      const revision = (
+        await db.query(
+          "select updated_at::text rev from public.staged_gifts where id=$1",
+          [f.stage],
+        )
+      ).rows[0].rev;
+      const post = await asCaller(
+        db,
+        f.finance,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+        [f.A.tenant, f.stage, revision, randomUUID(), "Review for posting"],
+      );
+      expect(post.ok, post.message).toBe(true);
+      const amount = async (net: number, refunded: number) => {
+        const rows = await portal(f.A.tenant, f.donor, login);
+        expect(rows).toMatchObject([
+          {
+            donation: { id: f.id },
+            posted_lines: [
+              { effective_amount_cents: net, refundedAmountCents: refunded },
+            ],
+          },
+        ]);
+        expect(
+          Number(rows[0].donation.refund_amount ?? 0) +
+            rows[0].posted_lines[0].effective_amount_cents,
+        ).toBe(10000);
+      };
+      await amount(10000, 0);
+      expect(
+        (
+          await deliver(f, "refund.updated", {
+            object: "refund",
+            id: "re_" + randomUUID().replaceAll("-", ""),
+            status: "succeeded",
+            amount: 3000,
+          })
+        ).outcome,
+      ).toBe("applied");
+      await amount(7000, 3000);
+    }));
   it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
     inTx(db, async () => {
       const f = await gift(),

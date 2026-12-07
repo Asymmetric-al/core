@@ -65,6 +65,7 @@ function fakeAdmin(
         select: () => query,
         eq: () => query,
         in: () => query,
+        is: () => query,
         or: () => query,
         order: () => query,
         range: () => query,
@@ -448,5 +449,79 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
 
     expect(snapshot.donationsComplete).toBe(true);
     expect(snapshot.donations.map((gift) => gift.id)).toContain("pg-2025-old");
+  });
+});
+
+describe("the donor gift detail snapshot", () => {
+  const caller = { profileId: "p-1", tenantId: "t-1" };
+  const header = {
+    ...gifts(1)[0],
+    id: "gift",
+    intake_format: "line_based",
+    amount: 10000,
+    refund_amount: 3000,
+  };
+  const posted = {
+    tenant_id: "t-1",
+    donor_id: "d-1",
+    posted_gift_id: "posted",
+    donation_id: "gift",
+    gift_date: "2026-03-01",
+    effective_amount_cents: 7000,
+    reversed_amount_cents: 0,
+    fee_cover_amount_cents: 0,
+    currency: "usd",
+    recorded_outside_asym: false,
+    posted_at: "2026-03-01",
+  };
+  function changingRead(rows: Row[], page: Row[]) {
+    const { client } = fakeAdmin(
+      rows,
+      [],
+      [{ ...posted, effective_amount_cents: 10000 }],
+    );
+    const db = client as { rpc: (name: string, args: Row) => unknown };
+    const original = db.rpc;
+    db.rpc = (name, args) => {
+      if (name === "donor_portal_gift_page") {
+        expect(args).toMatchObject({
+          p_tenant_id: "t-1",
+          p_login_id: "u-1",
+          p_donor_id: "d-1",
+        });
+        return Promise.resolve({ data: page, error: null });
+      }
+      if (name === "line_based_gift_lines") {
+        const chain = {
+          order: () => chain,
+          range: () => Promise.resolve({ data: [], error: null }),
+        };
+        return chain;
+      }
+      return original(name, args);
+    };
+    return getDonorPortalSnapshot({ ...caller, supabaseAdmin: client });
+  }
+  it("uses one financial version for a linked gift across a refund", async () => {
+    const snapshot = await changingRead(
+      [header],
+      [
+        {
+          gift_key: "i:gift",
+          donation: header,
+          posted_lines: [{ ...posted, refundedAmountCents: 3000 }],
+          intakes_complete: true,
+        },
+      ],
+    );
+    expect(snapshot.donations[0]).toMatchObject({
+      id: "gift",
+      amountCents: 10000,
+      refundedAmountCents: 3000,
+    });
+  });
+  it("drops a formerly owned staged header when the current donor read no longer returns it", async () => {
+    const snapshot = await changingRead([header], []);
+    expect(snapshot.donations).toEqual([]);
   });
 });
