@@ -3944,7 +3944,7 @@
       },
       "verifier_digest": {
         "type": "bytea",
-        "nullable": false,
+        "nullable": true,
         "category": "security",
         "mission_control": "---",
         "donor": "---",
@@ -4059,6 +4059,56 @@
         "nullable": true,
         "category": "internal",
         "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "issuance_key": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "issuance_host": {
+        "type": "text",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "dispatch_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "recipient_digest": {
+        "type": "bytea",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "minted_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "security",
+        "mission_control": "---",
         "donor": "---",
         "missionary": "---",
         "public": "---",

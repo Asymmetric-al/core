@@ -1,3 +1,4 @@
+import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import type { ReactNode } from "react";
 
 /**
@@ -12,7 +13,11 @@ export interface PublicBlockSurface {
    * Returns null when the value does not resolve to an image, and the block
    * then leaves the slot out.
    */
-  renderMedia(input: { media: unknown; slot: PublicBlockMediaSlot }): ReactNode;
+  renderMedia(input: {
+    media: unknown;
+    releaseImage: ReleaseImage | null;
+    slot: PublicBlockMediaSlot;
+  }): ReactNode;
   /** Draws a call to action. Only called when it has a label and a destination. */
   renderAction(input: PublicBlockAction): ReactNode;
 }

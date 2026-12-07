@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
@@ -412,6 +414,8 @@ export async function markStagedGiftRefunded(input: {
   tenantId: string | null;
   stripeChargeId: string;
   fullRefund: boolean;
+  refundAmount: number;
+  refundIds: readonly string[];
 }) {
   if (!input.tenantId) {
     return null;
@@ -420,6 +424,7 @@ export async function markStagedGiftRefunded(input: {
   const existing = await input.supabaseAdmin
     .from("staged_gifts")
     .select("*")
+    .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.donationId)
     .maybeSingle();
   requireNoError(existing.error, "Failed to read staged gift for refund.");
@@ -429,39 +434,66 @@ export async function markStagedGiftRefunded(input: {
   }
 
   const gift = toStagedGiftRow(existing.data);
-  const status = input.fullRefund ? "refunded" : gift.status;
-  const { data, error } = await input.supabaseAdmin
-    .from("staged_gifts")
-    .update({
-      status,
-      stripe_charge_id: input.stripeChargeId,
-      metadata: {
-        ...gift.metadata,
-        latestRefund: {
-          fullRefund: input.fullRefund,
-          stripeChargeId: input.stripeChargeId,
+  const hex = createHash("sha256")
+    .update(
+      JSON.stringify([
+        "staged-gift-refund",
+        input.tenantId,
+        gift.id,
+        input.stripeChargeId,
+        input.fullRefund,
+        input.refundAmount,
+        [...input.refundIds].sort(),
+      ]),
+    )
+    .digest("hex");
+  const auditId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  const latest = rowRecord(gift.metadata, "latestRefund");
+  const sameRefund =
+    latest.auditId === auditId &&
+    gift.stripeChargeId === input.stripeChargeId &&
+    (!input.fullRefund || gift.status === "refunded");
+  let result = gift;
+  if (!sameRefund) {
+    const { data, error } = await input.supabaseAdmin
+      .from("staged_gifts")
+      .update({
+        ...(input.fullRefund ? { status: "refunded" } : {}),
+        stripe_charge_id: input.stripeChargeId,
+        metadata: {
+          ...gift.metadata,
+          latestRefund: {
+            fullRefund: input.fullRefund,
+            stripeChargeId: input.stripeChargeId,
+            refundAmount: input.refundAmount,
+            auditId,
+          },
         },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("tenant_id", input.tenantId)
+      .eq("id", gift.id)
+      .select("*")
+      .single();
+    requireNoError(error, "Failed to update staged gift refund state.");
+    result = toStagedGiftRow((data ?? {}) as JsonRecord);
+  }
+  const { error } = await input.supabaseAdmin
+    .from("staged_gift_audit_events")
+    .upsert(
+      {
+        id: auditId,
+        tenant_id: input.tenantId,
+        staged_gift_id: gift.id,
+        action: input.fullRefund
+          ? "staged_gift_refunded"
+          : "staged_gift_partially_refunded",
+        details: { stripeChargeId: input.stripeChargeId },
       },
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", gift.id)
-    .select("*")
-    .single();
-
-  requireNoError(error, "Failed to update staged gift refund state.");
-  await appendGiftAuditEvent({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    stagedGiftId: gift.id,
-    action: input.fullRefund
-      ? "staged_gift_refunded"
-      : "staged_gift_partially_refunded",
-    details: {
-      stripeChargeId: input.stripeChargeId,
-    },
-  });
-
-  return toStagedGiftRow((data ?? {}) as JsonRecord);
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+  requireNoError(error, "Failed to write staged gift audit event.");
+  return result;
 }
 
 export function rejectRetiredCrmPostingRetry(): never {

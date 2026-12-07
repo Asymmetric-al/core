@@ -1464,6 +1464,7 @@ describe.skipIf(!ADMIN_URL)(
         "authz.approved_profile_photo_uses",
         "authz.media_asset_candidates",
         "public.admit_donor_avatar_finalize",
+        "public.admit_public_media",
         "public.resolve_signed_in_media_tenant",
         "public.resolve_staff_media_access",
         "public.set_donor_avatar",
