@@ -28,7 +28,8 @@
 -- 1b. Three postgres-owned helpers check a launch manifest in the database:
 --    private.eve_launch_value_ok(kind, value) (the server's manifest schema,
 --    strict: every key, identifier, format and safe text; a runbook path
---    passes the launch text check too and is at most 300 code points) and
+--    passes the launch text check, contains a non-whitespace character and
+--    is at most 300 code points) and
 --    private.eve_launch_canonical(kind, value) (the compact JSON text the
 --    server hashes), which only their owner executes, and
 --    private.eve_launch_manifest_check(document, time), for tenant_guard,
@@ -597,6 +598,8 @@ BEGIN
          AND private.eve_launch_value_ok('text', v_entry -> 'owner')
          AND pg_catalog.jsonb_typeof(v_entry -> 'path') = 'string'
          AND pg_catalog.char_length(v_entry ->> 'path') BETWEEN 1 AND 300
+         -- Match String.trim() blankness without trimming a nonblank stored path.
+         AND (v_entry ->> 'path') COLLATE "C" ~ U&'[^\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]'
          AND public.is_eve_launch_safe_text(v_entry ->> 'path')
          AND pg_catalog.jsonb_typeof(v_entry -> 'runbookId') = 'string'
          AND (v_entry ->> 'runbookId') IN (

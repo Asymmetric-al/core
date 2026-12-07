@@ -89,10 +89,10 @@ replaced in place, with its marks, owner and grants kept, to refuse a compact
 JSON web token too (the manifest check applies it to a runbook path as
 well), and `tenant_guard` may now execute it (on a database
 replayed with the hosted default privileges, `service_role` keeps the
-EXECUTE it already held). `private.eve_launch_manifest_tenant` and
-`private.eve_budget_override_identity_used` answer only whether a row exists
-in any organization: the manifest expiry answers `gone` for a manifest
-removed meanwhile. Expiry serializes with category holds and uses
+EXECUTE it already held). `private.eve_launch_manifest_tenant` returns the owning organization’s UUID
+or NULL when the manifest is absent. Expiry uses NULL to return `gone`.
+`private.eve_budget_override_identity_used` returns a Boolean indicating
+whether the grant identity exists in any organization. Expiry serializes with category holds and uses
 `private.try_lock_eve_launch_manifest(uuid,uuid)` to lock only the current tenant’s
 row. A busy manifest stays eligible for the next sweep while other rows proceed.
 The budget emergency grant settles an identity already
