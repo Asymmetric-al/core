@@ -39,6 +39,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 
+const { NAME_MAX_CODE_POINTS } = await import("../../src/admin/sites/contract");
 const { readPublicSite } = await import("../../src/cms/public");
 
 const menu = (items: unknown[]) => ({ label: "Main", items });
@@ -172,7 +173,13 @@ describe("readPublicSite", () => {
   });
 
   it("shows no name it cannot show, and keeps the menu", async () => {
-    for (const name of [null, "", "  ", "Line break", "x".repeat(121)]) {
+    for (const name of [
+      null,
+      "",
+      "  ",
+      "Line break",
+      "x".repeat(NAME_MAX_CODE_POINTS + 1),
+    ]) {
       state.answer = {
         data: [
           {
@@ -192,6 +199,48 @@ describe("readPublicSite", () => {
         siteId: SITE_ID,
         generation: GEN,
       });
+    }
+  });
+
+  it("shows a plain name up to the staff write limit (160 code points) and hides 161", async () => {
+    expect(NAME_MAX_CODE_POINTS).toBe(160);
+    const exactAscii = "a".repeat(NAME_MAX_CODE_POINTS);
+    const exactEmoji = "a".repeat(NAME_MAX_CODE_POINTS - 1) + "🌍";
+    const tooLong = "a".repeat(NAME_MAX_CODE_POINTS + 1);
+    const unshowableWithinLimit = "a".repeat(80) + "\u2028" + "a".repeat(79);
+
+    for (const shown of [exactAscii, exactEmoji]) {
+      state.answer = {
+        data: [
+          {
+            name: shown,
+            navigation: null,
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
+        error: null,
+      };
+      await expect(readPublicSite(HOST)).resolves.toMatchObject({
+        name: shown,
+      });
+    }
+
+    for (const hidden of [tooLong, unshowableWithinLimit]) {
+      state.answer = {
+        data: [
+          {
+            name: hidden,
+            navigation: null,
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
+        error: null,
+      };
+      await expect(readPublicSite(HOST)).resolves.toMatchObject({ name: null });
     }
   });
 
