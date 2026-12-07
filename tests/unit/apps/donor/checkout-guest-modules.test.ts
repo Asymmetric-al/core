@@ -1643,3 +1643,94 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     });
   });
 });
+
+describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before owner tags is the signed-in caller's own once", () => {
+  const gift: GiftKeyInputs = {
+    lines: [{ fundId: FUND, amountCents: 2500 }],
+    coverFees: false,
+    isAnonymous: false,
+    surface: "donor_account",
+    mode: "signed_in",
+    contact: { email: "donor@example.test" },
+    sourceSiteId: null,
+  };
+  const book = () =>
+    createGiftBook({ locks: lockManager(), events: null, settleMs: 0 });
+
+  it("adopts an untagged key whose payment is unresolved, tags it for the caller, and refuses it to the next session", async () => {
+    const shared = memory();
+    const name = GIFT_KEY_PREFIX + (await digestGiftInputs(gift));
+    shared.setItem(
+      name,
+      JSON.stringify({
+        key: "earlier-key",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: null,
+      }),
+    );
+
+    const first = book();
+    expect(
+      await first.claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-b",
+        now: 2,
+        newKey: () => "new-key",
+      }),
+    ).toMatchObject({ state: "held", key: "earlier-key", reused: true });
+    expect(JSON.parse(shared.getItem(name) ?? "null")).toEqual({
+      key: "earlier-key",
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: null,
+      mode: "signed_in",
+      owner: "sig-b",
+    });
+    first.release("earlier-key");
+
+    expect(
+      await book().claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-b",
+        now: 3,
+        newKey: () => "new-key",
+      }),
+    ).toMatchObject({ state: "held", key: "earlier-key", reused: true });
+    expect(
+      await book().claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-c",
+        now: 4,
+        newKey: () => "new-key",
+      }),
+    ).toEqual({ state: "unstorable", mayHavePayment: true });
+  });
+
+  it("still refuses an unresolved key tagged for another session", async () => {
+    const shared = memory();
+    const name = GIFT_KEY_PREFIX + (await digestGiftInputs(gift));
+    const stored = {
+      key: "their-key",
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: null,
+      mode: "signed_in",
+      owner: "sig-a",
+    };
+    shared.setItem(name, JSON.stringify(stored));
+
+    expect(
+      await book().claim(gift, shared, {
+        tab: memory(),
+        owner: "sig-b",
+        now: 2,
+        newKey: () => "new-key",
+      }),
+    ).toEqual({ state: "unstorable", mayHavePayment: true });
+    expect(JSON.parse(shared.getItem(name) ?? "null")).toEqual(stored);
+  });
+});
