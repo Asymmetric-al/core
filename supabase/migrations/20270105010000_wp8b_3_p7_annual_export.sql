@@ -33,7 +33,7 @@ AS $function$
   ), owner AS (
     SELECT * FROM matches WHERE (SELECT count(*) FROM matches)=1
   ), worker_names AS NOT MATERIALIZED (
-    SELECT m.tenant_id, m.id,
+    SELECT m.tenant_id, m.id, party.do_not_publish,
            CASE WHEN NOT party.do_not_publish THEN public.worker_public_name(m) END AS name
       FROM public.missionaries m
       JOIN public.parties party ON (party.tenant_id,party.id)=(m.tenant_id,m.party_id)
@@ -64,9 +64,13 @@ AS $function$
                       WHERE (e.tenant_id,e.posted_gift_id)=(g.tenant_id,g.id)
                         AND e.entry_kind IN ('refund_reversal','refund_reinstatement')),0),
            coalesce((SELECT string_agg(
-                        CASE WHEN l.missionary_id IS NOT NULL THEN coalesce(nullif(m.name,''),'Project')
-                             ELSE coalesce(nullif(f.name,''),'Designated fund') END, ', ' ORDER BY l.line_number)
-                       FROM public.posted_gift_lines l
+                        CASE WHEN l.missionary_id IS NULL THEN coalesce(l.designation,nullif(f.name,''),'Designated fund')
+                             WHEN m.do_not_publish IS FALSE THEN coalesce(
+                               CASE WHEN l.designation IS NOT NULL THEN
+                                 nullif(private.safe_receipt_designation(l.tenant_id,l.missionary_id,l.designation),'') END,
+                               nullif(m.name,''),'Project')
+                             ELSE 'Project' END, ', ' ORDER BY l.line_number)
+                       FROM private.posted_gift_line_targets l
                        LEFT JOIN fund_names f ON (f.tenant_id,f.id)=(l.tenant_id,l.fund_id)
                        LEFT JOIN worker_names m ON (m.tenant_id,m.id)=(l.tenant_id,l.missionary_id)
                       WHERE (l.tenant_id,l.posted_gift_id)=(g.tenant_id,g.id) AND NOT l.is_fee_cover),'General fund'),
