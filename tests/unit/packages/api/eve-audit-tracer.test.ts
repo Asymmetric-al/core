@@ -174,6 +174,42 @@ describe("Eve audit tracer", () => {
     expect(redacted.match(/\[redacted-phone\]/g)).toHaveLength(3);
   });
 
+  it("AL-2681 carry 9: an invalid UUID-shaped token does not split a preceding phone number while valid UUIDs stay exempt", () => {
+    const validUuid = "42b80fab-1a22-4096-9962-f76546e2dce9";
+    const splitInput =
+      "+49 30123456-abcd-0abc-0abc-abcdefabcdef and " + validUuid;
+    const redacted = String(redactEveAuditValue(splitInput));
+
+    expect(redacted).not.toContain("+49");
+    expect(redacted).not.toContain("30123456");
+    expect(redacted).toContain("[redacted-phone]");
+    expect(redacted).toContain(validUuid);
+  });
+
+  it("AL-2681 carry 9 Fix R1: malformed UUID with trailing digits immediately before a formatted phone number does not leak trailing phone digits", () => {
+    const validUuid = "42b80fab-1a22-4096-9962-f76546e2dce9";
+    const beforePhone = String(
+      redactEveAuditValue(
+        `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`,
+      ),
+    );
+    expect(beforePhone).not.toContain("+49");
+    expect(beforePhone).not.toContain("30123456");
+    expect(beforePhone).toContain("[redacted-phone]");
+    expect(beforePhone).toContain(validUuid);
+
+    const trailingDigits = String(
+      redactEveAuditValue(
+        `deadbeef-abcd-0abc-0abc-abcdef123456 555-234-5678 and ${validUuid}`,
+      ),
+    );
+    expect(trailingDigits).not.toContain("555");
+    expect(trailingDigits).not.toContain("5678");
+    expect(trailingDigits).toBe(
+      `deadbeef-abcd-0abc-0abc-abcdef123456 [redacted-phone] and ${validUuid}`,
+    );
+  });
+
   it("bounds deeply nested and oversized replay metadata", () => {
     const redacted = redactEveAuditValue({
       huge: "x".repeat(3_000),
