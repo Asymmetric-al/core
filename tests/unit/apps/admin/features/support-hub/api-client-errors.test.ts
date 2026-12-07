@@ -10,7 +10,11 @@ import {
   supportNotificationPreferencesListAnswer,
   supportSavedViewsAnswer,
 } from "@asym/api/admin/support-hub/answers";
-import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+import {
+  ROUTE_REFUSAL_HEADER,
+  RETIRED_SCOPE_REASON,
+  SCOPE_REFUSED_HEADER,
+} from "@asym/database/request-scope-headers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
@@ -492,6 +496,35 @@ describe("Support Hub writes", () => {
       supportWriteFailure(new Error("Unknown support macro: m-1"), fallback),
     ).toBe(fallback);
   });
+
+  it.each(["JSON", "no content"])(
+    "keeps a network 401 unknown for a %s write, even with the retired-scope header",
+    async (kind) => {
+      const send =
+        kind === "JSON"
+          ? assign
+          : () =>
+              supportApiWriteNoContent(
+                "/api/admin/support/labels/label-1",
+                "DELETE",
+              );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          Response.json(
+            { error: "Unauthorized" },
+            {
+              status: 401,
+              headers: { [SCOPE_REFUSED_HEADER]: RETIRED_SCOPE_REASON },
+            },
+          ),
+        ),
+      );
+      await expect(send()).rejects.toBeInstanceOf(UnknownOutcomeError);
+      answerWith(401, { error: "Unauthorized" }, { byRoute: false });
+      await expect(send()).rejects.toBeInstanceOf(UnknownOutcomeError);
+    },
+  );
 
   it("takes only 204 as a finished delete, and any other success as unknown", async () => {
     const remove = () =>

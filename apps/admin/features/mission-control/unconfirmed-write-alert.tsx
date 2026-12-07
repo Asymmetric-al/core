@@ -32,7 +32,7 @@ export function UnconfirmedWriteAlert({
       <AlertTriangle aria-hidden="true" className="size-4" />
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>
-        <p>{write.message}</p>
+        <p>{write.readExplanation ?? write.message}</p>
         {readFailed ? <p>{READ_FAILED_TOO}</p> : null}
         {readFailed && onReadAgain ? (
           <Button
