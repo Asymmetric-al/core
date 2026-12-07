@@ -76,6 +76,55 @@ function availabilityFor(
 }
 
 describe("contribution operations detail read model", () => {
+  it("shows the posted amount and fund in staff detail while preserving the original charge", () => {
+    const donation = donationInput({ intakeFormat: "line_based" });
+    const updatedFund = {
+      id: "fund_2",
+      name: "Field support",
+      missionary_id: null,
+      goal_amount: null,
+      start_date: null,
+      end_date: null,
+    };
+    const postedLines = [
+      {
+        donation_id: donation.id,
+        line_number: 1,
+        fund_id: updatedFund.id,
+        fund_name: updatedFund.name,
+        missionary_id: null,
+        worker_public_name: null,
+        is_fee_cover: false,
+        amount: 12000,
+      },
+    ];
+    const detail = buildContributionDetail({
+      donation,
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+      postedLines,
+      allocationFunds: [updatedFund],
+      allocations: [
+        {
+          id: "staged",
+          amount: 10000,
+          fund_id: "fund_1",
+          missionary_id: null,
+          memo: null,
+        },
+      ],
+    });
+    expect(detail.shared.amountCents).toBe(12000);
+    expect(detail.shared.designationSummary).toMatchObject({
+      fundId: "fund_2",
+      fundName: "Field support",
+    });
+    expect(detail.designations.lines).toMatchObject([
+      { amountCents: 12000, fundId: "fund_2" },
+    ]);
+    expect(detail.effective.amountCents).toBe(12000);
+    expect(detail.original.amountCents).toBe(10000);
+  });
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({
       donation: {
