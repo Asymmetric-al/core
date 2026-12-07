@@ -67,6 +67,22 @@ ALTER TABLE public.payment_observations VALIDATE CONSTRAINT payment_observations
 
 CREATE UNIQUE INDEX IF NOT EXISTS parked_work_transferred_source ON public.parked_provider_resolutions(tenant_id,source_donation_id)
  WHERE outcome='adopted' AND source_donation_id<>donation_id;
+-- Check a first binding against sealed decisions without granting writers access to them.
+CREATE OR REPLACE FUNCTION private.refuse_superseded_payment_reference()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ IF EXISTS (SELECT 1 FROM public.parked_provider_resolutions r
+            WHERE r.tenant_id=OLD.tenant_id AND r.source_donation_id=OLD.id
+              AND r.outcome='adopted' AND r.source_donation_id<>r.donation_id) THEN
+   RAISE EXCEPTION 'donation_payment_reference_fixed' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.refuse_superseded_payment_reference() FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+CREATE OR REPLACE TRIGGER donations_refuse_superseded_reference BEFORE UPDATE ON public.donations
+ FOR EACH ROW WHEN (OLD.intake_format='line_based' AND OLD.stripe_payment_intent_id IS NULL AND NEW.stripe_payment_intent_id IS NOT NULL)
+ EXECUTE FUNCTION private.refuse_superseded_payment_reference();
+
 CREATE OR REPLACE FUNCTION private.donations_intake_generation()
  RETURNS trigger
  LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
@@ -151,25 +167,19 @@ BEGIN
         USING ERRCODE = '23514',
               DETAIL = 'A line-based intake keeps its tenant, amount, currency, target, entity, binding, account, mode, anonymity and attribution.';
     END IF;
-    IF NEW.stripe_payment_intent_id IS DISTINCT FROM OLD.stripe_payment_intent_id THEN
-      -- Only the authenticated resolution transaction can relinquish the original object.
-      -- A superseded source can never acquire another reference, including the original.
-      IF EXISTS (
-        SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=OLD.tenant_id
-        AND r.source_donation_id=OLD.id AND r.outcome='adopted' AND r.source_donation_id<>r.donation_id
-      ) THEN
-        IF current_user='tenant_guard' AND NEW.stripe_payment_intent_id IS NULL AND EXISTS (
+    IF OLD.stripe_payment_intent_id IS NOT NULL
+       AND NEW.stripe_payment_intent_id IS DISTINCT FROM OLD.stripe_payment_intent_id THEN
+      -- Only the guard may release a recorded reference under a matching signed decision.
+      IF current_user='tenant_guard' AND NEW.stripe_payment_intent_id IS NULL THEN
+        IF EXISTS (
           SELECT 1 FROM public.parked_provider_resolutions r WHERE r.tenant_id=OLD.tenant_id
           AND r.source_donation_id=OLD.id AND r.outcome='adopted' AND r.source_donation_id<>r.donation_id
           AND r.payment_object_id=OLD.stripe_payment_intent_id AND r.provider_account_ref=OLD.provider_account_ref
           AND r.livemode=OLD.livemode
         ) THEN RETURN NEW; END IF;
-        RAISE EXCEPTION 'donation_payment_reference_fixed' USING ERRCODE='23514';
       END IF;
-      IF OLD.stripe_payment_intent_id IS NOT NULL THEN
-        RAISE EXCEPTION 'donation_payment_reference_fixed'
-          USING ERRCODE = '23514', DETAIL = 'Only a signed adoption can transfer a recorded payment reference.';
-      END IF;
+      RAISE EXCEPTION 'donation_payment_reference_fixed'
+        USING ERRCODE = '23514', DETAIL = 'Only a signed adoption can transfer a recorded payment reference.';
     END IF;
   END IF;
 
@@ -548,8 +558,7 @@ GRANT UPDATE(max_attempts) ON public.stripe_connect_events TO tenant_guard;
 GRANT SELECT(created_at),UPDATE(max_attempts) ON public.donation_saga_outbox TO tenant_guard;
 GRANT UPDATE(resolution,resolution_reason,resolved_by,resolved_assignment_id,resolved_at,resolution_details)
  ON public.payment_repair_cases,public.payment_event_cases TO tenant_guard;
-GRANT INSERT(id,tenant_id,legal_entity_id,payment_account_binding_id,provider_account_ref,livemode,amount,currency,status,is_anonymous)
- ON public.donations TO tenant_guard;
+REVOKE INSERT(status) ON public.donations FROM tenant_guard;
 GRANT INSERT(tenant_id,donation_id,legal_entity_id,line_number,fund_id,missionary_id,is_fee_cover,amount) ON public.donation_intake_lines TO tenant_guard;
 
 -- Exception path for a signed collection which cannot pass checkout's exact
@@ -573,8 +582,8 @@ BEGIN
      AND o.livemode=b.livemode AND o.payment_object_id=pi AND o.effect_kind='succeeded') THEN
    RAISE EXCEPTION 'Collection already accounted for' USING ERRCODE='55000';
  END IF;
- INSERT INTO public.donations(id,tenant_id,legal_entity_id,payment_account_binding_id,provider_account_ref,livemode,amount,currency,status,is_anonymous)
- VALUES(target,p_tenant,b.legal_entity_id,b.id,b.provider_account_ref,b.livemode,actual,p_object->>'currency','pending',true);
+ INSERT INTO public.donations(id,tenant_id,legal_entity_id,payment_account_binding_id,provider_account_ref,livemode,amount,currency,is_anonymous)
+ VALUES(target,p_tenant,b.legal_entity_id,b.id,b.provider_account_ref,b.livemode,actual,p_object->>'currency',true);
  -- Hold the destinations in a stable order through the staff decision.
  PERFORM f.id FROM public.funds f WHERE f.tenant_id=p_tenant AND f.id IN (
    SELECT (value->>'fund_id')::uuid FROM pg_catalog.jsonb_array_elements(p_lines)

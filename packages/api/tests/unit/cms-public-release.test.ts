@@ -75,6 +75,7 @@ afterEach(() => {
 describe("readPublicRelease", () => {
   it("reads the body through read_public_release with the host, path and release ID, and keeps it for good", async () => {
     await expect(readPublicRelease(HOST, "/about-us", R1)).resolves.toEqual({
+      family: "standard",
       title: "About our ministry",
       summary: "Who we are.",
       description: "Who we are and how we serve.",
@@ -99,6 +100,22 @@ describe("readPublicRelease", () => {
       expect.objectContaining({ description: "Who we are." }),
     );
   });
+
+  it.each<[unknown, string]>([
+    ["missionary", "missionary"],
+    ["project", "project"],
+    ["standard", "standard"],
+    [undefined, "standard"],
+    ["anything else", "standard"],
+  ])(
+    "gives the page's family, which picks its frame: %j reads as %s",
+    async (family, expected) => {
+      state.answer = { data: [{ body: { ...BODY, family } }], error: null };
+      await expect(readPublicRelease(HOST, "/about-us", R1)).resolves.toEqual(
+        expect.objectContaining({ family: expected }),
+      );
+    },
+  );
 
   it("answers nothing, and keeps nothing, when admission does not answer that release", async () => {
     state.answer = { data: [], error: null };

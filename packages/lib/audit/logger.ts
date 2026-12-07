@@ -1,3 +1,4 @@
+import { visitorAddress } from "@asym/auth/visitor-address";
 import { createAdminClient } from "@asym/database/supabase/admin";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -126,10 +127,7 @@ export function createAuditLogger(
   context: AuthenticatedContext,
   request?: Request,
 ) {
-  const ipAddress =
-    request?.headers.get("x-forwarded-for") ||
-    request?.headers.get("x-real-ip") ||
-    undefined;
+  const ipAddress = (request ? visitorAddress(request) : null) || undefined;
   const userAgent = request?.headers.get("user-agent") || undefined;
   const record =
     (required: boolean) =>

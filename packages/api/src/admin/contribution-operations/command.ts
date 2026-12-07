@@ -3,6 +3,7 @@ import {
   type ContributionActionType,
 } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
+import { isRecord } from "../../shared/json-coerce";
 
 export type ContributionCommandExtras = Record<string, unknown>;
 
@@ -11,6 +12,8 @@ interface ContributionCommandBase {
 }
 
 export interface ResendReceiptCommand extends ContributionCommandBase {
+  currentReceipt?: { adjustmentId: string; choice: "email" | "pdf" };
+  resendOf?: string;
   type: "resend_receipt";
   stagedGiftId?: string;
 }
@@ -179,13 +182,46 @@ export function parseContributionCommand(
 
   switch (actionType) {
     case "resend_receipt": {
+      const resendOf = bag.resendOf;
+      if (
+        resendOf !== undefined &&
+        (typeof resendOf !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            resendOf,
+          ))
+      )
+        throw new ApiHttpError(400, "Invalid receipt delivery id.");
+      let currentReceipt: ResendReceiptCommand["currentReceipt"];
+      if (bag.currentReceipt !== undefined) {
+        const selection = bag.currentReceipt;
+        if (
+          !isRecord(selection) ||
+          typeof selection.adjustmentId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            selection.adjustmentId,
+          ) ||
+          (selection.choice !== "email" && selection.choice !== "pdf")
+        ) {
+          throw new ApiHttpError(400, "Invalid current receipt selection.");
+        }
+        currentReceipt = {
+          adjustmentId: selection.adjustmentId,
+          choice: selection.choice,
+        };
+      }
       const stagedGiftId = optionalStringField(bag.stagedGiftId);
       return {
         type: actionType,
+        ...(resendOf ? { resendOf } : {}),
+        ...(currentReceipt ? { currentReceipt } : {}),
         stagedGiftId,
         extras: extrasFromPayload(
           bag,
-          representedKeys([["stagedGiftId", stagedGiftId]]),
+          representedKeys([
+            ["stagedGiftId", stagedGiftId],
+            ["resendOf", resendOf],
+            ["currentReceipt", currentReceipt],
+          ]),
         ),
       };
     }
@@ -345,6 +381,11 @@ export function serializeContributionCommand(
 ): Record<string, unknown> {
   switch (command.type) {
     case "resend_receipt":
+      return overlayDefined(command.extras, {
+        stagedGiftId: command.stagedGiftId,
+        resendOf: command.resendOf,
+        currentReceipt: command.currentReceipt,
+      });
     case "approve_staged_gift":
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,

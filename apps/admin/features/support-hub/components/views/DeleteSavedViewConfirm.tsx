@@ -15,6 +15,7 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import { useDeleteSupportSavedView } from "../../hooks/use-support-mutations";
+import { supportWriteFailure } from "../../lib/api-client";
 
 import type { SupportSavedView } from "../../types";
 
@@ -45,8 +46,10 @@ export function DeleteSavedViewConfirm({
       await deleteSavedView.mutateAsync({ id: view.id });
       toast.success("View deleted.");
       onClose();
-    } catch {
-      setError("Could not delete the view. Try again.");
+    } catch (error) {
+      setError(
+        supportWriteFailure(error, "Could not delete the view. Try again."),
+      );
     } finally {
       busyRef.current = false;
       setBusy(false);

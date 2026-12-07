@@ -44,6 +44,8 @@ const givingEnv: Record<string, string | undefined> = {
   STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET: LEVEL_2
     ? process.env.STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET
     : "",
+  RESEND_BASE_URL: `http://localhost:${process.env.GUEST_GIVING_MAIL_PORT || 3167}`,
+  RESEND_ENCRYPTION_KEY: process.env.GUEST_GIVING_RESEND_ENCRYPTION_KEY,
   ...(!process.env.PAYLOAD_DATABASE_URI && process.env.GUEST_GIVING_E2E_DB_URL
     ? { PAYLOAD_DATABASE_URI: process.env.GUEST_GIVING_E2E_DB_URL }
     : {}),

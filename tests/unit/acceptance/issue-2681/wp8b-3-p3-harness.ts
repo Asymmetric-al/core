@@ -70,7 +70,11 @@ const TIMESTAMPTZ = 1184;
 const restTypes = {
   getTypeParser: ((oid: number, format?: "text" | "binary") =>
     oid === TIMESTAMPTZ
-      ? (value: string) => new Date(value).toISOString()
+      ? (value: string) => {
+          const iso = new Date(value).toISOString();
+          const microseconds = value.match(/\.[0-9]{3}([0-9]{1,3})/)?.[1];
+          return microseconds ? iso.slice(0, -1) + microseconds + "Z" : iso;
+        }
       : oid === INT8 || oid === NUMERIC
         ? (value: string) => Number(value)
         : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
@@ -97,6 +101,7 @@ export function serviceClient(url: string) {
   const from = (table: string) => {
     const filters: Filter[] = [];
     let cols = "*";
+    let counted = false;
     let limit: number | null = null;
     let offset = 0;
     const orders: { col: string; ascending: boolean }[] = [];
@@ -157,11 +162,12 @@ export function serviceClient(url: string) {
     };
     const exec = async (mode: ReadMode) => {
       try {
-        const rows = await run(async (c) => {
+        const { rows, count } = await run(async (c) => {
           const values: unknown[] = [];
+          const where = whereOf(filters, values);
           const sql = [
             `SELECT ${cols} FROM public.${ident(table)}`,
-            whereOf(filters, values),
+            where,
             orders.length
               ? "ORDER BY " +
                 orders
@@ -171,8 +177,16 @@ export function serviceClient(url: string) {
             limit !== null ? `LIMIT ${limit}` : "",
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
-          return (await c.query(sql, values)).rows as Row[];
+          const found = (await c.query(sql, values)).rows as Row[];
+          if (!counted) return { rows: found, count: undefined };
+          const total = await c.query(
+            `SELECT count(*) AS n FROM public.${ident(table)} ${where}`,
+            values,
+          );
+          return { rows: found, count: Number(total.rows[0].n) };
         });
+        if (mode === "many" && count !== undefined)
+          return { data: rows, count, error: null };
         return selectResult(rows, mode);
       } catch (error) {
         return { data: null, error: errorOf(error) };
@@ -194,13 +208,19 @@ export function serviceClient(url: string) {
         write = { kind: "update", row };
         return chain;
       },
-      select(expr = "*") {
+      select(expr = "*", options?: { count?: "exact" }) {
+        counted = options?.count === "exact";
         cols =
           expr.trim() === "*"
             ? "*"
             : expr
                 .split(",")
-                .map((part) => ident(part.trim()))
+                .map((part) =>
+                  table === "missionaries" &&
+                  part.trim() === "worker_public_name"
+                    ? "public.worker_public_name(missionaries) AS worker_public_name"
+                    : ident(part.trim()),
+                )
                 .join(", ");
         return chain;
       },
@@ -265,20 +285,29 @@ export function serviceClient(url: string) {
     const args = entries
       .map(([key], index) => `${ident(key)} => $${index + 1}`)
       .join(", ");
-    const values = entries.map(([, value]) =>
-      value !== null && typeof value === "object"
-        ? JSON.stringify(value)
-        : value,
-    );
     try {
       const data = await run(async (c) => {
-        const setReturning = (
-          await c.query(
-            "SELECT bool_or(p.proretset) AS set FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = $1",
-            [name],
-          )
-        ).rows[0]?.set as boolean | null;
-        if (setReturning)
+        const { rows: signatures } = await c.query<{
+          returns_set: boolean;
+          array_args: string[];
+        }>(
+          `SELECT p.proretset AS returns_set, ARRAY(
+              SELECT p.proargnames[arg.position] FROM unnest(p.proargtypes) WITH ORDINALITY AS arg(type_id,position)
+              JOIN pg_type t ON t.oid=arg.type_id WHERE t.typcategory='A'
+            ) AS array_args
+            FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='public' AND p.proname=$1
+              AND $2::text[] <@ coalesce(p.proargnames,'{}'::text[])`,
+          [name, Object.keys(params)],
+        );
+        const values = entries.map(([key, value]) =>
+          value !== null &&
+          typeof value === "object" &&
+          !signatures.some((sig) => sig.array_args.includes(key))
+            ? JSON.stringify(value)
+            : value,
+        );
+        if (signatures.some((sig) => sig.returns_set))
           return (
             await c.query(
               `SELECT * FROM public.${ident(name)}(${args})`,
@@ -301,6 +330,47 @@ export function serviceClient(url: string) {
   };
 
   return { from, rpc };
+}
+
+export function receiptClockClient(
+  url: string,
+  readClock: () => Promise<string>,
+) {
+  const client = serviceClient(url);
+  return {
+    ...client,
+    rpc: async (name: string, args: Record<string, unknown> = {}) =>
+      name === "mail_receipt_clock"
+        ? { data: await readClock(), error: null }
+        : client.rpc(name, args),
+  };
+}
+
+export function historicalReceiptClient(url: string, db: pg.Client) {
+  const client = receiptClockClient(
+    url,
+    async () =>
+      (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at,
+  );
+  const commands = new Map([
+    ["mail_delivery_open_anchored", "mail_delivery_open"],
+    ["mail_delivery_claim_anchored", "mail_delivery_claim"],
+    ["mail_delivery_settle_anchored", "mail_delivery_settle"],
+  ]);
+  return {
+    ...client,
+    rpc(name: string, args: Record<string, unknown> = {}) {
+      const historical = commands.get(name);
+      if (!historical) return client.rpc(name, args);
+      const { p_expected_tenant_id, p_source_id, ...delivery } = args;
+      if (typeof p_source_id !== "string")
+        throw new Error("Missing receipt source");
+      return client.rpc(historical, {
+        p_tenant_id: p_expected_tenant_id,
+        ...delivery,
+      });
+    },
+  };
 }
 
 export type MailSide = {

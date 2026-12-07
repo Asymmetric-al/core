@@ -43,6 +43,7 @@ import {
   serveUnderPathsDonorRewrites,
   serveUnderPathsNextConfig,
 } from "../../../scripts/release/serve-under-paths.mjs";
+import { securityHeaderRules } from "../../../scripts/security/headers.mjs";
 
 const ON = { [CORE_SERVE_UNDER_PATHS_ENV]: "1" };
 const ADMIN_UPSTREAM = "https://a.example.test";
@@ -57,7 +58,8 @@ const BOTH_UPSTREAMS = {
 };
 const BUILD_NEEDS =
   "CORE_SERVE_UNDER_PATHS=1 needs it when the donor app is built";
-const ASSET_SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
+const ASSET_SEGMENT =
+  "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
 const EXPECTED_DONOR_REWRITES = {
   beforeFiles: [
     {
@@ -489,6 +491,12 @@ const REWRITTEN_ASSETS = [
   "/admin/_next/static/.../a.js",
   "/admin/_next/image",
   "/missionary/_next/static/css/a.css",
+  "/admin/_next/static/chunks/app/%28app%29/page.js",
+  "/admin/_next/static/chunks/app/%5Bid%5D/page.js",
+  "/admin/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+  "/admin/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+  "/missionary/_next/static/chunks/app/%28app%29/page.js",
+  "/missionary/_next/static/chunks/app/%5bid%5d/page.js",
 ];
 
 const NOT_REWRITTEN = [
@@ -509,6 +517,25 @@ const NOT_REWRITTEN = [
   "/missionary/_next/.",
   "/missionary/_next/../../api/health",
   "/missionary/_next/static/../../../missionary/login",
+  "/admin/_next/static/%2e/chunks/a.js",
+  "/admin/_next/static/%2e%2e/api/health",
+  "/admin/_next/%2e%2e/donor-dashboard",
+  "/missionary/_next/static/%2E/chunks/a.js",
+  "/missionary/_next/static/%2e%2e/api/health",
+  "/admin/_next/static/%2f/chunks/a.js",
+  "/admin/_next/static/%2F/chunks/a.js",
+  "/admin/_next/static/%5c/chunks/a.js",
+  "/admin/_next/static/%5C/chunks/a.js",
+  "/admin/_next/static/a\\b.js",
+  "/admin/_next/static/%25/chunks/a.js",
+  "/admin/_next/static/%252e/chunks/a.js",
+  "/admin/_next/static/%00/chunks/a.js",
+  "/admin/_next/static/%1f/chunks/a.js",
+  "/admin/_next/static/%/chunks/a.js",
+  "/admin/_next/static/%ZZ/chunks/a.js",
+  "/admin/_next/static/chunks/app/%28app%29/%2e%2e/api/health",
+  "/missionary/_next/static/%5c/chunks/a.js",
+  "/missionary/_next/static/%00/chunks/a.js",
 ];
 
 function enabledRewrites() {
@@ -583,7 +610,7 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
-  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which require a file extension and exclude /api and /auth: N3 rest PR 1, F2; and the protected-action doorway's path on all three, AL-2671 N4 2a)", async () => {
+  it("keeps security headers and asset rules and lets the donor proxy handle /home after admission when serve-under-paths is off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
@@ -597,6 +624,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(adminCfg.env?.CORE_APP_BASE_PATH).toBe("");
     expect(adminCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("admin").map((rule) => rule.source),
+      "/api/admin/members/invitations",
+      "/api/admin/workers/:assignmentId/invite",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -613,6 +643,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(missionaryCfg.env?.CORE_APP_BASE_PATH).toBe("");
     expect(missionaryCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await missionaryCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("missionary").map((rule) => rule.source),
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -634,6 +665,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await donorCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/(.*)",
+      "/checkout/:rest*",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:mjs|js|css))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:woff|woff2|ttf|otf|eot))",
@@ -641,12 +673,8 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/robots.txt",
       "/auth/link/:path*",
     ]);
-    expect((await donorCfg.redirects?.())?.map((r) => r.source)).toEqual([
-      "/home",
-      "/missionaries",
-      "/donate",
-      "/give",
-    ]);
+    expect(donorCfg.redirects).toBeUndefined();
+    expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
     expect(donorCfg.images?.formats).toEqual(["image/avif", "image/webp"]);
     expect(donorCfg.rewrites).toBeUndefined();
   });
@@ -680,6 +708,9 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(adminCfg.env?.CORE_APP_BASE_PATH).toBe("/admin");
     expect(adminCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("1");
     expect((await adminCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("admin").map((rule) => rule.source),
+      "/api/admin/members/invitations",
+      "/api/admin/workers/:assignmentId/invite",
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -692,6 +723,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(missionaryCfg.env?.CORE_APP_BASE_PATH).toBe("/missionary");
     expect(missionaryCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("1");
     expect((await missionaryCfg.headers?.())?.map((h) => h.source)).toEqual([
+      ...securityHeaderRules("missionary").map((rule) => rule.source),
       "/invite",
       "/invite/:path*",
       "/auth/link/:path*",
@@ -706,6 +738,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     const donorHeaders = await donorCfg.headers?.();
     expect(donorHeaders?.[0]?.source).not.toBe("/(.*)");
     expect(donorHeaders?.[2]?.source).not.toBe("/:all*(js|css)");
+    expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
     expect(await donorCfg.rewrites?.()).toStrictEqual(EXPECTED_DONOR_REWRITES);
   });
 

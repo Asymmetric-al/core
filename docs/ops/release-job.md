@@ -7,7 +7,22 @@ and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
 **State.** Steps 1–7 are complete. On 23 November 2026 the second production release, Release 45136837286, promoted `c2c8e9173` to all three production domains (`production` = `develop` = `c2c8e9173`), following the first production release on 22 November 2026 (Release 45043933598, `e7045ac55`). Later releases through release 10 on 1 December 2026 (`992a0536e`, run 46505170775; following release 9 on 30 November 2026, `e422ba8cc`, run 46424949834; D-328 to D-331, D-365 to D-369) are listed in the [implementation record](../audits/core-crm-cms-database-implementation-record.md). Production reads disposable development until WP11; use ordinary releases only. For step 8, GitHub environment `release-preview` was wired on 29 November 2026 with its six names and open branch/reviewer rules and has been rehearsed five times (runs 46233708821, 46372091966, 46382422731, 46405406271, and 46459276540); the Vercel `preview-database` custom environment remains deferred on cost (D-38) behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`, so `preview-database` runs green as a database rehearsal without Vercel while that variable is unset or not set to `true` (any letter case) in both the repository and `release-preview`. Step 9 registration is on.
 
-> **Tenant-owned domains (2026-11-24).** The three production domains are Asym's operations hosts. Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`) no tenant is served on them, and package N8 adds a release check through a test tenant domain beside the three project health checks.
+The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
+
+## Release 11 domain preflight and read-back
+
+1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table. On a production release, `.github/workflows/release.yml` starts `release-deploy` automatically when `release-database` succeeds. There is no built-in pause or surface-mapping check between them. If the table already exists in the target environment, the authorized operator must provision and verify the approved mappings before starting the release. If the release will create the table, hold the production push or dispatch until the candidate includes a reviewed database step that populates and verifies the environment-specific mappings before deployment. Use this read-only check in each target environment:
+
+   ```sql
+   SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
+   ```
+
+   Require exactly one approved Core host mapping for each of `donor_account`, `staff` and `missionary` in that environment. A missing or mismatched pair fails the check.
+
+3. **Immediately after the build containing #2927 has been promoted on all three apps**, the release owner performs the global sign-out. This revokes pre-release sessions, including those issued while the old cookie behavior was still serving traffic.
+4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
+5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
 ## What it does
 
@@ -208,7 +223,7 @@ file applied and not recorded, and the next run applies it again (see
 
 ### Serving under paths
 
-The build switch is unset by default. With it on, use `/admin` and
+Keep the build switch unset for Release 11. For an isolated switched-build rehearsal, use `/admin` and
 `/missionary` before each dashboard's health path on its project address. The
 donor prefix is empty in either mode. Supply the same switch to the release
 `check --app <app> --url <deployment-url>` and
@@ -1867,6 +1882,58 @@ single organization `<tenant_id>` is established, repair that one donor row in
 one transaction (`BEGIN; ... COMMIT;`) as role `postgres` with
 `app.current_tenant_id` unset or equal to `<tenant_id>`, in order: (1) record
 the established organization on that one row (`UPDATE public.donors SET tenant_id = '<tenant_id>'::uuid WHERE id = '<donor_id>'::uuid AND tenant_id IS NULL AND party_id IS NULL;`; no trigger on `public.donors` creates a Party on `UPDATE` because `donors_fill_party_after_insert_temp` is `AFTER INSERT` only, and `zz_wp5_assignment_key_update` derives `ministry_assignment_id` automatically; if `<tenant_id>` already has a donor row with the same `profile_id` under `donors_tenant_id_profile_id_key` or normalized email under `donors_tenant_email_normalized_uidx`, PostgreSQL refuses with `23505` — roll back, stop, and report the collision to the repository owner out of band with no donor ID or personal detail logged); (2) in the same transaction, set `party_id` on that same row by passing `<tenant_id>` explicitly (never the row's old null `tenant_id`): `UPDATE public.donors AS d SET party_id = public.donor_party_for_insert('<tenant_id>'::uuid, d.profile_id, d.name, d.email) WHERE d.id = '<donor_id>'::uuid AND d.tenant_id = '<tenant_id>'::uuid AND d.party_id IS NULL;`, preserving `d.profile_id` and satisfying `donors_party_requires_tenant` and `donors_party_same_tenant_fk`, then `COMMIT;`. Report any row that no evidence places in a single organization to the repository owner out of band with no donor ID or personal detail logged, never guess, and hold the release until the count is `0`. Once repaired, run `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again (and re-run `SELECT * FROM private.ministry_assignment_key_report();` after any null-tenant repair), confirm the null-Party count reads **`0`** and assignment keys read **`0` `invalid` and `0` `pending`**, and start a fresh dispatch of the **Release** workflow from branch `production` (`operation: release`), never GitHub's **Re-run**. Its committed-check and recovery are in the file's header ("Recovery."), with "If the migration committed but its ledger row is missing" above.
+
+### Eve retention commands (AL-2681 pull request A: `20261224010000`)
+
+`20261224010000_eve_retention_human_commands.sql` makes storing an Eve replay
+artifact and setting or clearing a retention hold human commands under
+`eve.manage`, and drops the service-key functions that did them. Until
+`apps/admin` is promoted, the older build's calls of those functions answer an
+error and write nothing; its retention page, downloads and retention runs work
+as before.
+
+For a release that carries it:
+
+- No retention run is started between the migration and the promotion of
+  `apps/admin`: meanwhile nobody can place a hold before it. The run has no
+  schedule; only a platform operator starts it, by hand, from Mission
+  Control's retention page. A hold that exists before the migration is
+  honoured throughout. An upload in flight on the older build leaves one
+  pending row with no file, which expires by itself.
+- It locks `public.eve_retention_lifecycle_events` in `ACCESS EXCLUSIVE` mode
+  until it commits, because it replaces the table's check on actions and reads
+  every stored row to check it. `lock_timeout` (5s) bounds the wait for the
+  lock: a long reader makes it stop with `55P03` before anything is applied;
+  dispatch the release again when the retention tables are quiet.
+- Its committed-check, its observed locks and its Down are in the file's
+  header.
+
+### Eve notification settings commands (AL-2681 pull request B: `20261224020000`)
+
+`20261224020000_eve_notification_settings_commands.sql` makes saving an Eve
+notification channel or recipient a human command under `eve.manage`, and
+leaves the service key only `SELECT` on both notification configuration
+tables. Until `apps/admin` is promoted, the older build's saves of a channel
+or a recipient answer an error and write nothing, and so does its
+notification settings page, which writes the channel defaults before it reads
+them; the notification lane delivers as before.
+
+For a release that carries it:
+
+- Between the migration and the promotion of `apps/admin`, staff cannot pause
+  or switch off a channel or remove a recipient through Mission Control while
+  the lane still delivers: a notice they wanted stopped can still go out. What
+  still stops one: the emergency off in Mission Control's Eve settings, which
+  delivery checks before each notice, and, for an email, ending the
+  recipient's administrator membership, after which delivery cancels it.
+  The emergency off is one switch for the whole platform: delivery reads the
+  one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
+  stops every organization's notices, not only those of the organization
+  whose administrator turns it on. An organization's administrator may turn
+  it on; only a platform operator may clear it
+  (`packages/api/src/eve/launch-readiness/route.ts:137-154`).
+- Its committed-check, its observed locks and its Down are in the file's
+  header.
 
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 

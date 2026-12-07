@@ -1,0 +1,241 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import {
+  isOrganizationNameRequest,
+  organizationNameRefusalResponse,
+} from "@asym/auth/organization-name";
+import { TENANT_HEADER } from "@asym/auth/request-headers";
+import {
+  appBasePath,
+  isServeUnderPathsEnabled,
+} from "@asym/database/app-base-path";
+import { createClient } from "@asym/database/supabase/server";
+import { after } from "next/server";
+
+import { accountClaimMail, readAuthSender, type AuthSender } from "./auth-mail";
+import { surfaceOfRequest } from "./doorway-page";
+import { linkOrigin } from "./link-request";
+import {
+  CORE_LINK_GENERATION,
+  newLinkSecrets,
+  sealWithVerifier,
+  verifierDigest,
+} from "./link-seal";
+import {
+  noStoreJson,
+  signInAccountKey,
+  signInClientAddress,
+} from "./sign-in-answers";
+import { endUnsentLink, mailNotSent } from "./unsent-link";
+import { readEntrySite } from "./website-hand-off";
+import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
+import {
+  extendLinkIssuanceLease,
+  issueAccountClaimLink,
+  releaseLinkIssuanceLease,
+  takeLinkIssuance,
+  takeLinkIssuanceLease,
+} from "../identity/protected-links";
+import { ensureJsonBody } from "../shared/http-errors";
+import {
+  createRequestSessionClient,
+  type RequestSessionClient,
+} from "../shared/request-session-client";
+
+const KIND = "account_claim";
+const PURPOSE = "auth_account_claim";
+const SEND_LEASE_SECONDS = 300;
+
+export const CLAIM_RECEIVED = {
+  ok: true,
+  message: "Request received.",
+} as const;
+
+const CLAIM_INVALID = {
+  ok: false,
+  code: "CLAIM_INVALID",
+  error: "Send the request as JSON.",
+} as const;
+
+const CLAIM_SIGN_IN = {
+  ok: false,
+  code: "CLAIM_SIGN_IN",
+  error: "Sign in to add your giving history.",
+} as const;
+
+const CLAIM_NO_SITE = {
+  ok: false,
+  code: "CLAIM_NO_SITE",
+  error: "Open this page from your organization’s website.",
+} as const;
+
+const CLAIM_UNAVAILABLE = {
+  ok: false,
+  code: "CLAIM_UNAVAILABLE",
+  error: "We can’t send a link right now. Try again in a few minutes.",
+} as const;
+
+interface AskedClaim {
+  session: RequestSessionClient;
+  userId: string;
+  email: string;
+  tenantId: string;
+  siteId: string;
+  address: string;
+  basePath: string;
+}
+
+async function openAndSend(
+  asked: AskedClaim,
+  sender: AuthSender,
+  holdForSend: () => Promise<boolean>,
+): Promise<string> {
+  const { error } = await asked.session
+    .rpc("start_account_claim", { p_tenant_id: asked.tenantId })
+    .setHeader(TENANT_HEADER, asked.tenantId);
+  if (error) return "unavailable";
+  const token = randomBytes(32).toString("base64url");
+  const { selector, verifier } = newLinkSecrets();
+  const issuedLink = {
+    selector,
+    verifierDigest: verifierDigest(selector, verifier),
+  };
+  const issued = await issueAccountClaimLink({
+    site: asked.siteId,
+    userId: asked.userId,
+    selector,
+    verifierDigest: issuedLink.verifierDigest,
+    sealedCredential: sealWithVerifier(token, verifier, {
+      tenantId: asked.tenantId,
+      nameGeneration: CORE_LINK_GENERATION,
+      surface: "donor_account",
+      kind: KIND,
+      selector,
+    }),
+    tokenSha256: createHash("sha256").update(token, "utf8").digest(),
+  });
+  if (!issued) return "not-issued";
+  const url = `${linkOrigin(issued.host)}${asked.basePath}/auth/link/${selector}#v1.${verifier}`;
+  let mailAsked = false;
+  try {
+    if (!(await holdForSend())) return "lease-lost";
+    mailAsked = true;
+    const mailed = await deliverAuthMail(
+      {
+        tenantId: asked.tenantId,
+        purpose: PURPOSE,
+        requestId: randomUUID(),
+        recipient: { kind: "login", id: asked.userId, email: issued.email },
+      },
+      accountClaimMail(sender.fromName, url),
+      { selector },
+    );
+    if (mailed.status === "sent") return "sent";
+    if (mailNotSent(mailed)) await endUnsentLink(issuedLink, KIND);
+    return mailed.status === "suppressed" ? "suppressed" : "send-failed";
+  } finally {
+    if (!mailAsked) await endUnsentLink(issuedLink, KIND);
+  }
+}
+
+async function issueClaim(asked: AskedClaim): Promise<string> {
+  const sender = await readAuthSender(asked.tenantId);
+  if (!sender) return "no-sender";
+  if (!(await takeLinkIssuance(signInAccountKey(asked.email), asked.address)))
+    return "limited";
+  const consent = await authMailConsent({
+    tenantId: asked.tenantId,
+    purpose: PURPOSE,
+    email: asked.email,
+  });
+  if (!consent.allowed) return "suppressed";
+  const lease = await takeLinkIssuanceLease(asked.email);
+  if (!lease) return "leased";
+  try {
+    return await openAndSend(asked, sender, () =>
+      extendLinkIssuanceLease(asked.email, lease, SEND_LEASE_SECONDS),
+    );
+  } finally {
+    try {
+      await releaseLinkIssuanceLease(asked.email, lease);
+    } catch {
+      console.error(`[auth] ${KIND}_lease_not_released`);
+    }
+  }
+}
+
+async function claimQuietly(asked: AskedClaim): Promise<void> {
+  try {
+    const outcome = await issueClaim(asked);
+    if (outcome === "unavailable" || outcome === "send-failed")
+      console.error(`[auth] ${KIND}_link_${outcome.replace("-", "_")}`);
+  } catch {
+    console.error(`[auth] ${KIND}_link_unavailable`);
+  }
+}
+
+async function signedInLogin(
+  session: RequestSessionClient,
+): Promise<{ id: string; email: string } | null> {
+  try {
+    const { data } = await session.auth.getUser();
+    const email = data.user?.email?.trim();
+    return data.user && email ? { id: data.user.id, email } : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function POST(request: Request): Promise<Response> {
+  if (isOrganizationNameRequest(request))
+    return organizationNameRefusalResponse();
+  if (surfaceOfRequest(request) !== "donor_account")
+    return new Response(null, { status: 404 });
+  try {
+    await ensureJsonBody(request);
+  } catch {
+    return noStoreJson(CLAIM_INVALID, 400);
+  }
+  const session = await createRequestSessionClient(request, null);
+  const login = await signedInLogin(session);
+  if (!login) return noStoreJson(CLAIM_SIGN_IN, 401);
+  const entry = await readEntrySite(request);
+  if (!entry) return noStoreJson(CLAIM_NO_SITE, 409);
+  const address = signInClientAddress(request);
+  if (!address) return noStoreJson(CLAIM_UNAVAILABLE, 503);
+
+  const asked: AskedClaim = {
+    session,
+    userId: login.id,
+    email: login.email,
+    tenantId: entry.tenantId,
+    siteId: entry.siteId,
+    address,
+    basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
+  };
+  after(() => claimQuietly(asked));
+  return noStoreJson(CLAIM_RECEIVED);
+}
+
+export type ClaimPageState = "signed_out" | "no_site" | "linked" | "claim";
+
+export async function readClaimPageState(
+  headers: Headers,
+): Promise<ClaimPageState> {
+  const session = await createClient(null);
+  const login = await signedInLogin(session);
+  if (!login) return "signed_out";
+  const entry = await readEntrySite(
+    new Request("http://localhost/auth/claim", { headers }),
+  );
+  if (!entry) return "no_site";
+  const { data, error } = await session
+    .rpc("account_claim_status", { p_tenant_id: entry.tenantId })
+    .setHeader(TENANT_HEADER, entry.tenantId);
+  if (error || !Array.isArray(data)) return "claim";
+  return data.some(
+    (row: { status?: unknown } | null) => row?.status === "verified",
+  )
+    ? "linked"
+    : "claim";
+}

@@ -20,7 +20,7 @@ import {
  * WP1.4 acceptance, AL-2671, on the local stack with the switch off: a new
  * address arrives from the organization's website, registers with its address
  * alone, receives the organization's mail with Core's link, and lands signed
- * in on the donor portal after choosing a password. Registration is open in
+ * in on the account claim page after choosing a password. Registration is open in
  * the donor portal only. Runs under `playwright.auth-mail.config.ts`; skipped
  * anywhere else.
  */
@@ -87,9 +87,17 @@ test("a new address registers only after arriving from the organization's websit
     ).toBeVisible();
     await press.getByLabel("Password").fill(password);
     await press.getByRole("button", { name: "Create account" }).click();
-    await expect(press).toHaveURL(`${origin}/donor-dashboard`);
+    await expect(press).toHaveURL(`${origin}/auth/claim`);
     expect(authCookie(await pressing.cookies(origin))).toBe(true);
     expect(await passwordSignInStatus(env, email, password)).toBe(200);
+    await pressing.clearCookies({ name: "asym-entry-site" });
+    await press.goto(`${origin}/auth/claim`);
+    await expect(
+      press.getByText(/Open this page from your organization’s website/),
+    ).toBeVisible();
+    await expect(
+      press.getByRole("button", { name: "Switch account" }),
+    ).toBeVisible();
 
     const replay = await asking.newPage();
     expect(await pressCoreLink(replay, sent.link, sent.path)).toBe(409);

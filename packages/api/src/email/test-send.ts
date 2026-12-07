@@ -14,6 +14,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
+import { type ResendTestSendAnswer } from "./resend-answers";
 import {
   isTenantEmailSettingsStorageUnavailable,
   readTenantEmailSettings,
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: validation.error ?? "Failed to validate Resend API key",
           code: validation.errorCode,
-        },
+        } satisfies ResendTestSendAnswer,
         { status: statusFromErrorCode(validation.errorCode) },
       );
     }
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: blockingWarning.message,
           code: toTestSendBlockingErrorCode(blockingWarning),
-        },
+        } satisfies ResendTestSendAnswer,
         { status: 422 },
       );
     }
@@ -119,6 +120,7 @@ export async function POST(request: NextRequest) {
       supabaseAdmin,
       tenantId: ctx.tenantId,
       askerId: ctx.profileId,
+      settingsId: storedSettings?.id ?? null,
       toEmail: body.toEmail,
       sender: {
         apiKey: resolvedApiKey,

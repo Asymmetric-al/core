@@ -64,8 +64,10 @@ function fakeAdmin(
       const query: Row = {
         select: () => query,
         eq: () => query,
+        in: () => query,
         or: () => query,
         order: () => query,
+        range: () => query,
         limit: (count: number) => {
           limit = count;
           if (table === "donations") limits.push(count);
