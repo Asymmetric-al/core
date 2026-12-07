@@ -36,6 +36,7 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
     body_retrieval_attempts: 0,
     attachment_retrieval_status: "none",
     attachment_retrieval_attempts: 0,
+    attachments_retrieved_at: null,
     conversation_id: null,
     support_message_id: null,
     ...overrides,
@@ -58,6 +59,14 @@ function createInboundClientMock(
   const updates: Array<{ values: Record<string, unknown> }> = [];
 
   const from = vi.fn((table: string) => {
+    if (table === "tenants") {
+      const maybeSingle = vi
+        .fn()
+        .mockResolvedValue({ data: { status: "active" }, error: null });
+      return {
+        select: vi.fn(() => ({ eq: vi.fn(() => ({ maybeSingle })) })),
+      };
+    }
     if (table === "support_messages") {
       const limit = vi.fn().mockResolvedValue({
         data: options.supportMessage ? [options.supportMessage] : [],

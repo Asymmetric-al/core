@@ -184,6 +184,7 @@ let fixedSessionUser: string | null | undefined;
 let retired = false;
 let pendingRetirement = false;
 let retiringSessionUser: string | null | undefined;
+let retiringUserId: string | null | undefined;
 let sessionBound = false;
 const retiredListeners = new Set<() => void>();
 const fixedScopeListeners = new Set<() => void>();
@@ -226,7 +227,10 @@ function notifyScopeRetired(): void {
     reloadClaims: "crossing",
     owner,
     liveOwner: readBrowserSessionSignal() ?? null,
-    userId: fixedScope?.userId ?? null,
+    userId:
+      retiringUserId !== undefined
+        ? retiringUserId
+        : (fixedScope?.userId ?? null),
   });
   fixedScopeListeners.forEach((listener) => listener());
   if (retiredListeners.size === 0) {
@@ -268,6 +272,19 @@ function checkSessionPerson(): void {
   if (!retired && sessionChanged()) {
     retireDocumentScope();
   }
+}
+
+function noteRetiringPerson(
+  signal: string | null | undefined,
+  userId: string | null,
+): void {
+  if (retiringSessionUser !== undefined) return;
+  if (signal === undefined || sessionChanged()) {
+    retiringSessionUser = fixedSessionUser ?? null;
+    return;
+  }
+  retiringSessionUser = signal;
+  retiringUserId = userId;
 }
 
 function sessionChangedSinceFixed(): boolean {
@@ -330,9 +347,7 @@ function fixDocumentScope(
     fixedSessionUser !== scope.sessionSignal
   ) {
     if (!retired) {
-      if (retiringSessionUser === undefined) {
-        retiringSessionUser = scope.sessionSignal;
-      }
+      noteRetiringPerson(scope.sessionSignal, scope.userId);
       retired = true;
       queueMicrotask(notifyScopeRetired);
     }
@@ -374,10 +389,7 @@ export function SessionDocument({
         (signal !== undefined && signal !== fixedSessionUser))
     ) {
       pendingRetirement = true;
-      if (retiringSessionUser === undefined) {
-        retiringSessionUser =
-          signal !== undefined ? signal : (fixedSessionUser ?? null);
-      }
+      noteRetiringPerson(signal, null);
     }
   }
   const isRetired = useSyncExternalStore(
@@ -392,10 +404,7 @@ export function SessionDocument({
         sessionChanged() ||
         (signal !== undefined && signal !== fixedSessionUser))
     ) {
-      if (retiringSessionUser === undefined) {
-        retiringSessionUser =
-          signal !== undefined ? signal : (fixedSessionUser ?? null);
-      }
+      noteRetiringPerson(signal, null);
       retireDocumentScope();
     }
   }, [signal]);

@@ -206,6 +206,68 @@ async function waitForReset(page: Page) {
   });
 }
 
+const NUMBERED_CHALLENGE = `(() => {
+  const issued = [];
+  const widgets = new Map();
+  let made = 0;
+  window.__issuedTokens = issued;
+  const issue = (id) => {
+    const widget = widgets.get(id);
+    if (!widget) return;
+    widget.input.value = "";
+    setTimeout(() => {
+      if (widgets.get(id) !== widget) return;
+      const token = "numbered-challenge-" + (issued.length + 1);
+      issued.push(token);
+      widget.input.value = token;
+      widget.callback(token);
+    }, 50);
+  };
+  window.turnstile = {
+    render(container, options) {
+      made += 1;
+      const id = "numbered-" + made;
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "cf-turnstile-response";
+      container.appendChild(input);
+      widgets.set(id, { input, callback: options.callback });
+      issue(id);
+      return id;
+    },
+    reset(id) {
+      issue(id);
+    },
+    remove(id) {
+      const widget = widgets.get(id);
+      if (!widget) return;
+      widget.input.remove();
+      widgets.delete(id);
+    },
+  };
+})();`;
+
+async function numberChallenges(page: Page) {
+  await page
+    .context()
+    .route(/^https:\/\/challenges\.cloudflare\.com\/turnstile\//, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/javascript",
+        body: NUMBERED_CHALLENGE,
+      }),
+    );
+}
+
+async function issuedTokens(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const issued: unknown = Reflect.get(window, "__issuedTokens");
+    return Array.isArray(issued)
+      ? issued.filter((token): token is string => typeof token === "string")
+      : [];
+  });
+}
+
 async function expectNoSeriousAxeViolations(page: Page) {
   await expect(page, "the document has its title before the scan").toHaveTitle(
     /\S/,
@@ -519,7 +581,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await second.close();
   });
 
-  test("Give creates one gift under one key; a first send that cannot start says so, asks for a fresh challenge, and the next Give sends the same key and, no payment having been handed out for it, says again that it did not start (item 52)", async ({
+  test("An unavailable intake keeps one gift key and asks for a fresh challenge on retry", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -532,17 +594,17 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await waitForChallenge(page);
     expect(posts).toHaveLength(0);
     await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
     await expect(page.locator("form").getByRole("alert")).toHaveText(
-      WORDS.notStarted,
+      WORDS.unconfirmed,
     );
     await expectNoSeriousAxeViolations(page);
     await waitForReset(page);
     await waitForChallenge(page);
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect.poll(() => posts.length).toBe(2);
-    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
-    await expect(page.getByText(WORDS.unconfirmed)).toHaveCount(0);
+    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
+    await expect(page.getByText(WORDS.notStarted)).toHaveCount(0);
     expect(posts[1]?.key).toBe(posts[0]?.key);
     expect(posts[0]).toMatchObject({
       paymentMethod: "card",
@@ -560,7 +622,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(after.requests - before.requests).toBe(1);
   });
 
-  test("two pages of one browser with the same gift send one key: one gift; no payment having been handed out for it, the second page's refusal keeps its own sentence (item 52)", async ({
+  test("Two tabs retrying an unavailable intake use the same gift key and both show an unconfirmed payment", async ({
     page,
   }) => {
     const before = await givingCounts(db, world.tenants.A);
@@ -578,10 +640,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       await waitForChallenge(tab);
     }
     await page.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(page.getByText(WORDS.notStarted)).toBeVisible();
+    await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
     await second.getByRole("button", { name: /^Give \$/ }).click();
-    await expect(second.getByText(WORDS.notStarted)).toBeVisible();
-    await expect(second.getByText(WORDS.unconfirmed)).toHaveCount(0);
+    await expect(second.getByText(WORDS.unconfirmed)).toBeVisible();
+    await expect(second.getByText(WORDS.notStarted)).toHaveCount(0);
     expect(firstPosts).toHaveLength(1);
     expect(secondPosts).toHaveLength(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
@@ -1168,10 +1230,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         const posts = donatePosts(page);
         await page.goto(url);
         await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+        await waitForChallenge(page);
         await expect(
           page.getByRole("link", { name: "Give as a guest instead" }),
-        ).toBeVisible();
-        await waitForChallenge(page);
+          "the closed tab's payment may exist, so the ready form offers no guest way",
+        ).toHaveCount(0);
         await page.getByRole("button", { name: /^Give \$/ }).click();
         await expect(page.getByText(WORDS.signInUnconfirmed)).toBeVisible();
         await expect(
@@ -1258,10 +1321,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     });
   });
 
-  test("item 61 on Core's donor name: a signed-in repeat gift is asked about on the page; Escape takes no payment and lets the key go; Give again with the same key and a fresh challenge confirms once (AL-2671 N5 part 2 PR 2, carry item 3)", async ({
+  test("item 61 on Core's donor name: a signed-in repeat gift is asked about on the page; Escape takes no payment and lets the key go; Give again with the same key and a fresh challenge confirms once, each send carrying a challenge issued after the one before it (AL-2671 N5 part 2 PR 2, carry item 3)", async ({
     page,
   }) => {
     await withDonorLogin("repeat", world.tenants.A, async (email, password) => {
+      await numberChallenges(page);
       await page.context().route("**/api/donate", (route) => {
         if (route.request().method() !== "POST") return route.continue();
         const body = JSON.parse(route.request().postData() ?? "{}") as {
@@ -1328,7 +1392,21 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       expect(posts[1]?.key).not.toBe(posts[0]?.key);
       expect(posts[2]?.key).toBe(posts[1]?.key);
       expect(posts[2]?.repeatDecision).toBe("confirmed_repeat");
-      expect(posts[2]?.challengeToken).toBeTruthy();
+      const issued = await issuedTokens(page);
+      const order = posts.map((post) =>
+        issued.indexOf(String(post.challengeToken)),
+      );
+      expect(order[0], "the first send's challenge was issued").toBeGreaterThan(
+        -1,
+      );
+      expect(
+        order[1],
+        "the second send waited for a challenge issued after the first send",
+      ).toBeGreaterThan(order[0] ?? Infinity);
+      expect(
+        order[2],
+        "the confirmation waited for a challenge issued after the second send",
+      ).toBeGreaterThan(order[1] ?? Infinity);
       const log = await stubLog(page);
       expect(log.confirms).toHaveLength(1);
     });
@@ -1480,7 +1558,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       ).toBe("");
       return;
     }
-    stub = await mailStub(`http://localhost:${MAIL_PORT}`);
+    stub = await mailStub(`http://127.0.0.1:${MAIL_PORT}`);
     savedHosts = (
       await db.query<{ rows: string }>(
         "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",
@@ -1629,10 +1707,8 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         page.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
 
-      const replay = await page.context().newPage();
-      expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
-      await replay.close();
       const linkedPage = await page.context().newPage();
+      expect(await pressCoreLink(linkedPage, link, url.pathname)).toBe(409);
       await linkedPage.goto(`${core()}/auth/claim`, { waitUntil: "commit" });
       await expect(
         linkedPage.getByRole("paragraph").filter({
@@ -1654,23 +1730,21 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         linkedPage.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
       expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
-      await linkedPage.close();
       await joinAsDonor(db, loginId, world.tenants.B);
       const dualOrgPage = await page.context().newPage();
       await dualOrgPage.goto(core() + "/donor-dashboard", {
         waitUntil: "commit",
       });
       await expect(dualOrgPage).toHaveURL(core() + "/no-access");
-      await dualOrgPage.close();
       const revoked = await db.query(
         "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
         [loginId],
       );
       expect(revoked.rowCount).toBe(2);
-      const revokedPage = await page.context().newPage();
-      await revokedPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
-      await expect(revokedPage).toHaveURL(core() + "/no-access");
-      await revokedPage.close();
+      await dualOrgPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
+      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await dualOrgPage.close();
+      await linkedPage.close();
 
       const elsewhere = await browser.newContext();
       try {
@@ -1820,6 +1894,7 @@ async function expectRecordedPaid(
   answers: Array<Promise<IntakeAnswer>>,
   account: string,
   gifts: number,
+  expectedCents?: number,
 ) {
   const received = await Promise.all(answers);
   for (const answer of received)
@@ -1845,7 +1920,7 @@ async function expectRecordedPaid(
           provider_account_ref: account,
           paid_on: account,
           livemode: false,
-          amount,
+          amount: expectedCents ?? amount,
           currency: "usd",
         },
       ]);
@@ -2096,9 +2171,10 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     await expectRecordedPaid(answers, world.accounts.A1, 1);
   });
 
-  test("C30 a signed-in gift on Core's donor name is received @level2", async ({
+  test("C30 a signed-in gift on Core's donor name is received, for the $17 its link asked @level2", async ({
     page,
   }) => {
+    const posts = donatePosts(page);
     const answers = intakeAnswers(page);
     await withDonorLogin("c30", world.tenants.A, async (email, password) => {
       await signInOnCore(
@@ -2110,12 +2186,16 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
       await enterCard(page, "4242424242424242");
       await waitForChallenge(page);
-      await page.getByRole("button", { name: /^Give \$/ }).click();
+      await page.getByRole("button", { name: /^Give \$17(\.00)?$/ }).click();
       await expect(page.getByText(WORDS.received)).toBeVisible({
         timeout: 120_000,
       });
       await shot(page, "c30-signed-in");
-      await expectRecordedPaid(answers, world.accounts.A1, 1);
+      expect(posts[0]?.lines).toEqual([
+        { fundId: world.funds.A1, amountCents: 1700 },
+      ]);
+      expect((await Promise.all(answers))[0]?.amountCents).toBe(1700);
+      await expectRecordedPaid(answers, world.accounts.A1, 1, 1700);
     });
   });
 

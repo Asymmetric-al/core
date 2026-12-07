@@ -30,6 +30,27 @@ describe("AL-2681 P3 F3: the transport reports the attempts for a key that ended
     vi.restoreAllMocks();
   });
 
+  it("marks provider submission only when the prepared message reaches the transport", async () => {
+    const onProviderCall = vi.fn();
+    mockCreateResendClientInstance.mockImplementationOnce(() => {
+      throw new Error("client unavailable");
+    });
+    await expect(
+      sendEmail("re_test_key", BASE_SEND, onProviderCall),
+    ).rejects.toThrow("client unavailable");
+    expect(onProviderCall).not.toHaveBeenCalled();
+
+    const send = vi.fn(async () => {
+      expect(onProviderCall).toHaveBeenCalledOnce();
+      return { data: { id: "fixture-message" }, error: null };
+    });
+    mockCreateResendClientInstance.mockReturnValue({ emails: { send } });
+    expect(
+      await sendEmail("re_test_key", BASE_SEND, onProviderCall),
+    ).toMatchObject({ success: true });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("a timeout, then a 401: the refusal reports the attempt that had no answer", async () => {
     vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort());
     const send = vi

@@ -638,6 +638,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [loginId, email],
+        );
+        await db.query(
           `INSERT INTO public.donations
              (tenant_id, donor_id, fund_id, amount, currency, status, gift_date)
            VALUES ($1, $2, $3, 2500, 'usd', 'completed', '2026-10-01')`,
@@ -1354,6 +1358,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [loginId, email],
+        );
         await db.query(
           "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
           [fx.A.entity],
@@ -3909,7 +3917,7 @@ describe.skipIf(!ADMIN_URL)(
     const REFUND_FILE =
       "supabase/migrations/20261231030000_wp8c2_refund_events.sql";
     const STAFF_ACTIONS_FILE =
-      "supabase/migrations/20270109010000_wp8c2_staff_actions.sql";
+      "supabase/migrations/20270120010000_wp8c2_staff_actions.sql";
     const LATER_APPROVE_D18 =
       "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and 20261221010100 later selects the leaf of the resend chain in the correction receipt claim. The refund migration later replaces the approval, tenant-lines and donor-lifetime functions. This fixture verifies the live bodies before restoring the historical readers for the Down/Up round trip. Reapplying this Up preserves the corresponding definitions, owners and grants";
     const approveBody = (file: string) => {
