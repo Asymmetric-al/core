@@ -54,6 +54,7 @@ export type ContributionDetailDonationInput = {
    * column keep working; absent means "none observed".
    */
   stripeRefundIds?: string[];
+  providerAccountRef?: string | null;
   livemode?: boolean | null;
   giftDate: string;
   campaignId: string | null;
@@ -224,6 +225,7 @@ export interface ContributionDetail {
       chargeId: string | null;
       refundIds: string[];
       replayContext: Record<string, unknown> | null;
+      providerAccountRef?: string | null;
       livemode?: boolean | null;
     };
   };
@@ -727,6 +729,7 @@ export function buildContributionDetail(
         chargeId: donation.stripeChargeId,
         refundIds: donation.stripeRefundIds ?? [],
         replayContext: null,
+        providerAccountRef: donation.providerAccountRef ?? null,
         livemode: donation.livemode ?? null,
       },
     },

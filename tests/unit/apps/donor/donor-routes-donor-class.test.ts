@@ -8,11 +8,15 @@ const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
   resolveDonorPortalContext: vi.fn(),
-  resolveTenantStripe: vi.fn(),
+  findOwnDonor: vi.fn(),
   touched: [] as string[],
   drafts: [] as Array<[string, unknown]>,
 }));
 
+vi.mock(
+  import("../../../../packages/api/src/shared/queries"),
+  async (original) => ({ ...(await original()), findOwnDonor: h.findOwnDonor }),
+);
 vi.mock("next/cache", () => ({
   cacheLife: vi.fn(),
   cacheTag: vi.fn(),
@@ -37,9 +41,6 @@ vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
       gift_date: "2025-01-01",
     };
   },
-}));
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: h.resolveTenantStripe,
 }));
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
@@ -146,7 +147,11 @@ function postsClient() {
 function watchedRequest(url: string, method = "POST") {
   const request = new NextRequest(url, {
     method,
-    headers: { "content-type": "application/json", cookie: "sb-a=b" },
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer fixture",
+      cookie: "sb-a=b",
+    },
     ...(method === "GET" ? {} : { body: "{}" }),
   });
   for (const reader of ["text", "json", "arrayBuffer", "blob", "formData"]) {
@@ -205,8 +210,8 @@ describe.each([
       billingPOST(
         watchedRequest("https://donor.example.test/api/donor/billing-portal"),
       ),
-    status: 409,
-    content: "No Stripe customer is linked",
+    status: 503,
+    content: "billing_unavailable",
   },
 ])("$route", ({ route, call, status, content }) => {
   beforeEach(() => {
@@ -214,7 +219,10 @@ describe.each([
       profile: { id: PROFILE, display_name: "Donor" },
       donor: { id: "donor-1", stripe_customer_id: null },
     });
-    h.resolveTenantStripe.mockResolvedValue({ ok: true });
+    h.findOwnDonor.mockResolvedValue({
+      status: "found",
+      donor: { id: "donor-1" },
+    });
   });
 
   it.each(["staff", "missionary"] as const)(
@@ -234,10 +242,7 @@ describe.each([
         h.resolveDonorPortalContext.mock.calls.length,
         "no donor account lookup",
       ).toBe(0);
-      expect(
-        h.resolveTenantStripe.mock.calls.length,
-        "no tenant Stripe lookup",
-      ).toBe(0);
+      expect(h.findOwnDonor).not.toHaveBeenCalled();
     },
   );
 
@@ -248,6 +253,14 @@ describe.each([
     const response = await call();
     expect(response.status, `donor reaches ${route}`).toBe(status);
     expect(await response.text()).toContain(content);
+    if (route.startsWith("billing")) {
+      expect(h.findOwnDonor).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ userId: "user-donor", tenantId: TENANT }),
+      );
+      expect(h.getAdminClient).not.toHaveBeenCalled();
+      return;
+    }
     expect(
       h.resolveDonorPortalContext.mock.calls.map(([, profile, tenant]) => [
         profile,
