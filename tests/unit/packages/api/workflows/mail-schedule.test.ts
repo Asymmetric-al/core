@@ -669,6 +669,25 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     "makes no provider call for a PDF attempt with %s evidence",
     async (problem) => {
       const { client, result } = await allowedRun(problem);
+      if (problem === "private") {
+        const frozen = client.reads.filter((read) =>
+          read.calls.some(
+            ([op, args]) =>
+              op === "select" && args[0] === "receipt_file_frozen_projection",
+          ),
+        );
+        expect(frozen).toEqual([
+          {
+            table: "gift_receipt_files",
+            calls: [
+              ["select", ["receipt_file_frozen_projection"]],
+              ["eq", ["tenant_id", TENANT]],
+              ["eq", ["storage_key", FILE_KEY]],
+              ["maybeSingle", []],
+            ],
+          },
+        ]);
+      }
       expect(sendEmailMock).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(
