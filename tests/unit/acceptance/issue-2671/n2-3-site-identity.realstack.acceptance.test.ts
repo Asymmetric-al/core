@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { claimSql } from "../issue-2676/site-fixture";
+import { fixtureSessionId } from "../shared/provider-session";
 import { insertRelease } from "../issue-2680/public-admission-fixture";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -95,12 +96,20 @@ describe.skipIf(!ADMIN_URL)(
       params: unknown[] = [],
       opts: { keepWrite?: boolean } = {},
     ): Promise<{ rows: T[]; code: string | null; message: string }> {
+      const sessionId =
+        role === "authenticated" && caller
+          ? await fixtureSessionId(db, role, caller.userId, caller.tenantId)
+          : null;
       await db.query("savepoint sp_n23");
       try {
         await db.query(`set local role ${role}`);
         if (caller) {
           await db.query("select set_config('request.jwt.claims', $1, true)", [
-            JSON.stringify({ sub: caller.userId, role }),
+            JSON.stringify({
+              sub: caller.userId,
+              role,
+              ...(sessionId ? { session_id: sessionId } : {}),
+            }),
           ]);
           await db.query("select set_config('request.headers', $1, true)", [
             JSON.stringify({
@@ -146,10 +155,10 @@ describe.skipIf(!ADMIN_URL)(
         id.userMissionaryA,
         id.userAdminB,
       ]) {
-        await db.query(
-          `insert into auth.users (id, email) values ($1, $2)`,
-          [uid, `n23-${uid.slice(0, 8)}@example.org`],
-        );
+        await db.query(`insert into auth.users (id, email) values ($1, $2)`, [
+          uid,
+          `n23-${uid.slice(0, 8)}@example.org`,
+        ]);
       }
       await db.query(
         `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
@@ -201,66 +210,94 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await db.query(
-        `insert into public.parties (id, tenant_id, display_name)
-         values ($1, $2, 'Worker Alpha')`,
+        `insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+         values ($1, $1, 'Org Alpha Entity', 'US', 'usd', 'Org Alpha Entity')`,
+        [id.TA],
+      );
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
+         values ($1, $2, 'Worker Alpha', 'Alpha Worker', 'standard', 'manual', false)`,
         [id.partyA, id.TA],
       );
       await db.query(
-        `insert into public.missionaries (id, tenant_id, party_id, security_level, publication_alias)
-         values ($1, $2, $3, 'standard', 'Alpha Worker')`,
+        `insert into public.missionaries (id, tenant_id, party_id, profile_id, legal_entity_id)
+         values ($1, $2, $3, null, $2)`,
         [id.missionaryA, id.TA, id.partyA],
       );
       await db.query(
-        `insert into public.funds (id, tenant_id, name, code, fund_type, is_active, public_note)
-         values ($1, $2, 'General Alpha Fund', $3, 'general', true, 'Supports field work')`,
-        [id.fundA, id.TA, `N23-${tag}`],
+        `insert into public.funds (id, tenant_id, legal_entity_id, name, is_active, fund_kind, public_visibility, public_note)
+         values ($1, $2, $2, 'General Alpha Fund', true, 'organization', 'listed', 'Supports field work')`,
+        [id.fundA, id.TA],
       );
 
-      await insertRelease(db, {
-        id: id.relHomeA1,
-        tenantId: id.TA,
-        siteId: id.siteA1,
-        path: "/",
-        body: { kind: "home", title: "Alpha Home" },
-      });
-      await insertRelease(db, {
-        id: id.relNavA1,
-        tenantId: id.TA,
-        siteId: id.siteA1,
-        docKind: "navigation",
-        path: null,
-        body: { items: [{ label: "Home", href: "/" }] },
-      });
-      await insertRelease(db, {
-        id: id.relWorkerA1,
-        tenantId: id.TA,
-        siteId: id.siteA1,
-        path: "/workers/alpha",
-        ministryAssignmentId: id.missionaryA,
-        body: { kind: "worker" },
-      });
-      await insertRelease(db, {
-        id: id.relFundA1,
-        tenantId: id.TA,
-        siteId: id.siteA1,
-        path: "/funds/general",
-        fundId: id.fundA,
-        body: { kind: "fund" },
-      });
-      await insertRelease(db, {
-        id: id.relHomeA2,
-        tenantId: id.TA,
-        siteId: id.siteA2,
-        path: "/",
-        body: { kind: "home", title: "Alpha Campaigns Home" },
-      });
-      await insertRelease(db, {
-        id: id.relHomeB1,
-        tenantId: id.TB,
-        siteId: id.siteB1,
-        path: "/",
-        body: { kind: "home", title: "Beta Home" },
-      });
+      id.relHomeA1 = await insertRelease(
+        db,
+        { user: id.userAdminA, assignment: id.memAdminA },
+        {
+          tenant: id.TA,
+          site: id.siteA1,
+          kind: "page",
+          path: "/",
+          body: { kind: "home", title: "Alpha Home" },
+        },
+      );
+      id.relNavA1 = await insertRelease(
+        db,
+        { user: id.userAdminA, assignment: id.memAdminA },
+        {
+          tenant: id.TA,
+          site: id.siteA1,
+          kind: "navigation",
+          path: null,
+          body: { items: [{ label: "Home", href: "/" }] },
+        },
+      );
+      id.relWorkerA1 = await insertRelease(
+        db,
+        { user: id.userAdminA, assignment: id.memAdminA },
+        {
+          tenant: id.TA,
+          site: id.siteA1,
+          kind: "page",
+          path: "/w-alpha",
+          subject: { kind: "missionary", worker: id.missionaryA },
+          body: { kind: "worker" },
+        },
+      );
+      id.relFundA1 = await insertRelease(
+        db,
+        { user: id.userAdminA, assignment: id.memAdminA },
+        {
+          tenant: id.TA,
+          site: id.siteA1,
+          kind: "page",
+          path: "/f-general",
+          subject: { kind: "project", fund: id.fundA },
+          body: { kind: "fund" },
+        },
+      );
+      id.relHomeA2 = await insertRelease(
+        db,
+        { user: id.userAdminA, assignment: id.memAdminA },
+        {
+          tenant: id.TA,
+          site: id.siteA2,
+          kind: "page",
+          path: "/",
+          body: { kind: "home", title: "Alpha Campaigns Home" },
+        },
+      );
+      id.relHomeB1 = await insertRelease(
+        db,
+        { user: id.userAdminB, assignment: id.memAdminB },
+        {
+          tenant: id.TB,
+          site: id.siteB1,
+          kind: "page",
+          path: "/",
+          body: { kind: "home", title: "Beta Home" },
+        },
+      );
     });
 
     afterAll(async () => {
@@ -361,6 +398,18 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(badName.code).toBe("23514");
 
+      const settingsB = await asRole<{
+        result: { sites: Array<Record<string, unknown>> };
+      }>(
+        "authenticated",
+        adminB,
+        "select public.tenant_site_settings($1) as result",
+        [id.TB],
+      );
+      expect(settingsB.code, settingsB.message).toBeNull();
+      expect(settingsB.rows[0]!.result.sites).toHaveLength(1);
+      expect(settingsB.rows[0]!.result.sites[0]!.id).toBe(id.siteB1);
+
       const updated = await asRole<{ result: Record<string, unknown> }>(
         "authenticated",
         adminA,
@@ -401,18 +450,6 @@ describe.skipIf(!ADMIN_URL)(
         name: "Beta Private",
         footer_credit: false,
       });
-
-      const settingsB = await asRole<{
-        result: { sites: Array<Record<string, unknown>> };
-      }>(
-        "authenticated",
-        adminB,
-        "select public.tenant_site_settings($1) as result",
-        [id.TB],
-      );
-      expect(settingsB.code, settingsB.message).toBeNull();
-      expect(settingsB.rows[0]!.result.sites).toHaveLength(1);
-      expect(settingsB.rows[0]!.result.sites[0]!.id).toBe(id.siteB1);
     });
 
     it("returns public Site name, navigation, credit, site_id, and generation to anon, refuses suspended org and inactive Site, and satisfies Q4 expand-safe callers", async () => {
@@ -518,7 +555,7 @@ describe.skipIf(!ADMIN_URL)(
       const workerFrame = await asRole(
         "anon",
         null,
-        "select worker_id, name from public.read_public_worker_frame($1, '/workers/alpha', $2)",
+        "select worker_id, name from public.read_public_worker_frame($1, '/w-alpha', $2)",
         [hosts.a1, id.relWorkerA1],
       );
       expect(workerFrame.code, workerFrame.message).toBeNull();
@@ -529,7 +566,7 @@ describe.skipIf(!ADMIN_URL)(
       const projectFrame = await asRole(
         "anon",
         null,
-        "select fund_id, name from public.read_public_project_frame($1, '/funds/general', $2)",
+        "select fund_id, name from public.read_public_project_frame($1, '/f-general', $2)",
         [hosts.a1, id.relFundA1],
       );
       expect(projectFrame.code, projectFrame.message).toBeNull();
@@ -555,14 +592,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(orgHost.rows).toEqual([{ host: hosts.a1 }]);
 
       await db.query("savepoint sp_inactive");
-      await db.query("update public.sites set status = 'inactive' where id = $1", [
-        id.siteA2,
-      ]);
+      await db.query(
+        "update public.sites set status = 'inactive' where id = $1",
+        [id.siteA2],
+      );
       expect(
         (
-          await asRole("anon", null, "select * from public.read_public_site($1)", [
-            hosts.a2,
-          ])
+          await asRole(
+            "anon",
+            null,
+            "select * from public.read_public_site($1)",
+            [hosts.a2],
+          )
         ).rows,
       ).toEqual([]);
       expect(
@@ -584,9 +625,12 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(
         (
-          await asRole("anon", null, "select * from public.read_public_site($1)", [
-            hosts.b1,
-          ])
+          await asRole(
+            "anon",
+            null,
+            "select * from public.read_public_site($1)",
+            [hosts.b1],
+          )
         ).rows,
       ).toEqual([]);
       expect(

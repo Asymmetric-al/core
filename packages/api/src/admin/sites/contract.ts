@@ -33,6 +33,7 @@ const siteFields = {
   is_default: z.boolean(),
   status: z.enum(SITE_STATUSES),
   primary_domain: z.string().nullable(),
+  footer_credit: z.boolean(),
 };
 
 export const siteSettingsRpcSchema = z.strictObject({
@@ -55,6 +56,12 @@ export const createSiteBodySchema = z.strictObject({ name: z.string() });
 export const siteStatusBodySchema = z.strictObject({
   siteId: z.guid(),
   status: z.enum(SITE_STATUSES),
+});
+
+export const siteIdentityBodySchema = z.strictObject({
+  siteId: z.guid(),
+  name: z.string(),
+  footerCredit: z.boolean(),
 });
 
 export const brandBodySchema = z.strictObject({ displayName: z.string() });
@@ -92,7 +99,8 @@ export const SITE_ERRORS = {
 
 export type SiteErrorCode = keyof typeof SITE_ERRORS;
 
-export type SitesOperation = "read" | "create" | "status" | "brand";
+export type SitesOperation =
+  "read" | "create" | "status" | "brand" | "identity";
 
 export interface SitesRpcClient {
   rpc(
@@ -149,8 +157,9 @@ export function siteFromCommand(
   if (!parsed.success || !sameTenant(parsed.data.tenant_id, tenantId)) {
     return null;
   }
-  const { id, name, is_default, status, primary_domain } = parsed.data;
-  return { id, name, is_default, status, primary_domain };
+  const { id, name, is_default, status, primary_domain, footer_credit } =
+    parsed.data;
+  return { id, name, is_default, status, primary_domain, footer_credit };
 }
 
 export function brandFromCommand(

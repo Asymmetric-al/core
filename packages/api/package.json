@@ -90,6 +90,7 @@
     "./admin/sites/settings": "./src/admin/sites/settings.ts",
     "./admin/sites/status": "./src/admin/sites/status.ts",
     "./admin/sites/brand": "./src/admin/sites/brand.ts",
+    "./admin/sites/identity": "./src/admin/sites/identity.ts",
     "./domains": "./src/domains/index.ts",
     "./domains/host-validator": "./src/domains/host-validator.ts",
     "./domains/ports": "./src/domains/ports.ts",

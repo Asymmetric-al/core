@@ -47,6 +47,7 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { Switch } from "@asym/ui/components/shadcn/switch";
 import {
   Table,
   TableBody,
@@ -74,6 +75,7 @@ import {
   loadSiteSettings,
   setDonorAccountName,
   setPublicationReachDefault,
+  setSiteIdentity,
   setSiteStatus,
   stripNameEdges,
   type PublicationReachValue,
@@ -367,6 +369,151 @@ function CreateSiteDialog({
   );
 }
 
+function EditSiteIdentityDialog({
+  target,
+  onClose,
+  onSettled,
+  finalFocus,
+}: {
+  target: SiteSummary | null;
+  onClose: () => void;
+  onSettled: Settle;
+  finalFocus: () => HTMLElement | boolean;
+}) {
+  const nameId = useId();
+  const descriptionId = useId();
+  const errorId = useId();
+  const creditId = useId();
+  const creditDescriptionId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const inFlightRef = useRef(false);
+  const [draftSiteId, setDraftSiteId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [footerCredit, setFooterCredit] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  if (target && draftSiteId !== target.id) {
+    setDraftSiteId(target.id);
+    setName(target.name);
+    setFooterCredit(target.footer_credit);
+    setError(null);
+  } else if (!target && draftSiteId !== null) {
+    setDraftSiteId(null);
+  }
+
+  const invalid = isInvalidNameError(error);
+  const unchanged =
+    target !== null &&
+    stripNameEdges(name) === target.name &&
+    footerCredit === target.footer_credit;
+
+  const handleOpenChange = (next: boolean) => {
+    if (next || inFlightRef.current) return;
+    setError(null);
+    onClose();
+  };
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (inFlightRef.current || !target) return;
+    inFlightRef.current = true;
+    const stripped = stripNameEdges(name);
+    setName(stripped);
+    setError(null);
+    setPending(true);
+    let saved = false;
+    try {
+      const updated = await setSiteIdentity(target.id, stripped, footerCredit);
+      saved = true;
+      toast.success(`${updated.name} identity saved.`);
+    } catch (caught) {
+      setError(caught);
+      if (isInvalidNameError(caught)) inputRef.current?.focus();
+    } finally {
+      await onSettled();
+      inFlightRef.current = false;
+      setPending(false);
+      if (saved) onClose();
+    }
+  };
+
+  return (
+    <Dialog open={target !== null} onOpenChange={handleOpenChange}>
+      <DialogContent initialFocus={inputRef} finalFocus={finalFocus}>
+        <DialogHeader>
+          <DialogTitle>Edit Site identity</DialogTitle>
+          <DialogDescription>
+            Update the public Site name and whether the footer shows an
+            Asymmetric.al credit.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          onSubmit={(event) => void handleSubmit(event)}
+          className="flex flex-col gap-4"
+        >
+          <Field data-invalid={invalid || undefined}>
+            <FieldLabel htmlFor={nameId}>Site name</FieldLabel>
+            <Input
+              id={nameId}
+              ref={inputRef}
+              value={name}
+              autoComplete="off"
+              aria-invalid={invalid || undefined}
+              aria-describedby={
+                invalid ? `${descriptionId} ${errorId}` : descriptionId
+              }
+              onChange={(event) => setName(event.target.value)}
+            />
+            <FieldDescription id={descriptionId}>
+              {NAME_DESCRIPTION}
+            </FieldDescription>
+            {invalid ? (
+              <FieldError id={errorId}>{errorText(error)}</FieldError>
+            ) : null}
+          </Field>
+          <Field>
+            <div className="flex items-center justify-between gap-4">
+              <Label htmlFor={creditId}>
+                Show Asymmetric.al credit in footer
+              </Label>
+              <Switch
+                id={creditId}
+                checked={footerCredit}
+                disabled={pending}
+                aria-describedby={creditDescriptionId}
+                onCheckedChange={(checked) => setFooterCredit(Boolean(checked))}
+              />
+            </div>
+            <FieldDescription id={creditDescriptionId}>
+              Off by default. Turn on to show a small Asymmetric.al credit in
+              this Site&apos;s public footer.
+            </FieldDescription>
+          </Field>
+          {error && !invalid ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{errorText(error)}</AlertDescription>
+            </Alert>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => handleOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={pending || unchanged}>
+              Save changes
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DeactivateSiteDialog({
   target,
   onClose,
@@ -449,9 +596,12 @@ function SitesSection({
 }) {
   const headingId = useId();
   const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<SiteSummary | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<SiteSummary | null>(
     null,
   );
+  const editRefs = useRef(new Map<string, HTMLButtonElement>());
+  const lastEditTargetRef = useRef<string | null>(null);
   const [reactivating, setReactivating] = useState<string | null>(null);
   const [reactivateError, setReactivateError] = useState<unknown>(null);
   const reactivateInFlightRef = useRef(false);
@@ -478,6 +628,11 @@ function SitesSection({
   const finalFocus = useCallback(() => {
     const id = lastTargetRef.current;
     return (id ? actionRefs.current.get(id) : undefined) ?? true;
+  }, []);
+
+  const editFinalFocus = useCallback(() => {
+    const id = lastEditTargetRef.current;
+    return (id ? editRefs.current.get(id) : undefined) ?? true;
   }, []);
 
   const createButton = (
@@ -520,6 +675,7 @@ function SitesSection({
                 <TableHead>Name</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Domain</TableHead>
+                <TableHead>Footer credit</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -551,7 +707,32 @@ function SitesSection({
                       )}
                     </TableCell>
                     <TableCell>
-                      <div className="flex justify-end">
+                      <Badge
+                        variant={site.footer_credit ? "secondary" : "outline"}
+                      >
+                        {site.footer_credit ? "On" : "Off"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          ref={(element) => {
+                            if (element) {
+                              editRefs.current.set(site.id, element);
+                            } else {
+                              editRefs.current.delete(site.id);
+                            }
+                          }}
+                          onClick={() => {
+                            lastEditTargetRef.current = site.id;
+                            setEditTarget(site);
+                          }}
+                        >
+                          Edit <span className="sr-only">{site.name}</span>
+                        </Button>
                         {site.is_default ? (
                           <span className="text-sm text-muted-foreground">
                             Always active
@@ -595,6 +776,12 @@ function SitesSection({
         open={createOpen}
         onOpenChange={setCreateOpen}
         onSettled={onSettled}
+      />
+      <EditSiteIdentityDialog
+        target={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSettled={onSettled}
+        finalFocus={editFinalFocus}
       />
       <DeactivateSiteDialog
         target={deactivateTarget}

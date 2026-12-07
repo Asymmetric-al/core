@@ -147,6 +147,7 @@ function siteRow(overrides: Record<string, unknown> = {}) {
     is_default: false,
     status: "active",
     primary_domain: null,
+    footer_credit: false,
     ...overrides,
   };
 }
@@ -288,6 +289,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
           is_default: true,
           status: "active",
           primary_domain: "give-hope-demo.localhost",
+          footer_credit: false,
         },
         {
           id: SITE,
@@ -295,6 +297,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
           is_default: false,
           status: "inactive",
           primary_domain: null,
+          footer_credit: false,
         },
       ],
       brand: { display_name: "GiveHope" },
@@ -336,6 +339,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         is_default: false,
         status: "active",
         primary_domain: null,
+        footer_credit: false,
       },
     });
     expect(rpc).toHaveBeenCalledTimes(1);
@@ -366,6 +370,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         is_default: false,
         status: "inactive",
         primary_domain: null,
+        footer_credit: false,
       },
     });
     expect(rpc).toHaveBeenCalledWith("set_site_status", {
@@ -636,6 +641,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     is_default: false,
     status: "active",
     primary_domain: null,
+    footer_credit: false,
   };
 
   it.each([
@@ -746,6 +752,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         is_default: true,
         status: "active",
         primary_domain: null,
+        footer_credit: false,
       },
       {
         id: SITE,
@@ -753,6 +760,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         is_default: false,
         status: "active",
         primary_domain: null,
+        footer_credit: false,
       },
     ],
     brand: null,
@@ -792,6 +800,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         is_default: false,
         status: "active",
         primary_domain: null,
+        footer_credit: false,
       },
     });
     expect(step).toHaveBeenCalledTimes(1);

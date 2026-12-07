@@ -577,7 +577,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     const invisible = await db.query(
       "select count(*)::int as n from public.field_policies where record_type in ('sites','donor_portal_hosts','donor_account_brands') and surface<>'mission_control' and (visible or editable or exportable)",
     );
-    expect(invisible.rows[0]!.n).toBe(3);
+    expect(invisible.rows[0]!.n).toBe(4);
     const shown = await db.query(
       "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type in ('sites','donor_portal_hosts','donor_account_brands') and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
     );
@@ -585,6 +585,14 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       {
         record_type: "donor_portal_hosts",
         field_key: "primary_domain",
+        surface: "public",
+        visible: true,
+        editable: false,
+        exportable: false,
+      },
+      {
+        record_type: "sites",
+        field_key: "footer_credit",
         surface: "public",
         visible: true,
         editable: false,

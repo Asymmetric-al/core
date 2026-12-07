@@ -97,15 +97,18 @@ function makeAuth(
 }
 
 function postIdentity(body: unknown, contentType = "application/json") {
-  return new NextRequest("https://admin.example.test/api/admin/sites/identity", {
-    method: "POST",
-    headers: {
-      "content-type": contentType,
-      authorization: "Bearer sites-fixture",
-      "x-asym-tenant": OTHER_TENANT,
+  return new NextRequest(
+    "https://admin.example.test/api/admin/sites/identity",
+    {
+      method: "POST",
+      headers: {
+        "content-type": contentType,
+        authorization: "Bearer sites-fixture",
+        "x-asym-tenant": OTHER_TENANT,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
     },
-    body: typeof body === "string" ? body : JSON.stringify(body),
-  });
+  );
 }
 
 describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () => {
@@ -254,9 +257,8 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   });
 
   it("thin Next.js route re-exports POST from @asym/api/admin/sites/identity", async () => {
-    const route = await import(
-      "../../../../../apps/admin/app/api/admin/sites/identity/route"
-    );
+    const route =
+      await import("../../../../../apps/admin/app/api/admin/sites/identity/route");
     expect(route.POST).toBe(identityPOST);
   });
 });

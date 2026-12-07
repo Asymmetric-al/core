@@ -30,6 +30,7 @@ const siteSummarySchema = z.object({
   is_default: z.boolean(),
   status: z.enum(["active", "inactive"]),
   primary_domain: z.string().nullable(),
+  footer_credit: z.boolean(),
 });
 
 const donorAccountBrandSchema = z.object({ display_name: z.string() });
@@ -146,6 +147,18 @@ export async function setSiteStatus(
   const { site } = await send("/api/admin/sites/status", siteAnswerSchema, {
     method: "POST",
     body: { siteId, status },
+  });
+  return site;
+}
+
+export async function setSiteIdentity(
+  siteId: string,
+  name: string,
+  footerCredit: boolean,
+): Promise<SiteSummary> {
+  const { site } = await send("/api/admin/sites/identity", siteAnswerSchema, {
+    method: "POST",
+    body: { siteId, name, footerCredit },
   });
   return site;
 }

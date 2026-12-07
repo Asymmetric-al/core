@@ -113,6 +113,7 @@ export interface Site {
   is_default: boolean;
   status: "active" | "inactive";
   primary_domain: string | null;
+  footer_credit: boolean;
 }
 
 export interface SiteDomain {
@@ -169,6 +170,8 @@ export interface SiteFunctions {
       tenant_id: string;
       release_id: string | null;
       listed: boolean | null;
+      site_id: string;
+      generation: number;
     }[];
   };
   read_public_release: {
@@ -191,7 +194,13 @@ export interface SiteFunctions {
   };
   read_public_site: {
     Args: { p_host: string };
-    Returns: { name: string; navigation: unknown }[];
+    Returns: {
+      name: string;
+      navigation: unknown;
+      footer_credit: boolean;
+      site_id: string;
+      generation: number;
+    }[];
   };
   organization_website_host: {
     Args: Record<string, never>;
@@ -202,7 +211,12 @@ export interface SiteFunctions {
     Returns: {
       sites: Pick<
         Site,
-        "id" | "name" | "is_default" | "status" | "primary_domain"
+        | "id"
+        | "name"
+        | "is_default"
+        | "status"
+        | "primary_domain"
+        | "footer_credit"
       >[];
       brand: Pick<DonorAccountBrand, "display_name"> | null;
     };
@@ -213,6 +227,15 @@ export interface SiteFunctions {
   };
   set_site_status: {
     Args: { p_tenant_id: string; p_site_id: string; p_status: Site["status"] };
+    Returns: Site;
+  };
+  set_site_identity: {
+    Args: {
+      p_tenant_id: string;
+      p_site_id: string;
+      p_name: string;
+      p_footer_credit: boolean;
+    };
     Returns: Site;
   };
   set_account_brand: {

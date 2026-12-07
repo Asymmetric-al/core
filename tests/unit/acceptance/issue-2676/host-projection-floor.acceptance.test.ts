@@ -19,6 +19,7 @@ describe("anonymous host projection", () => {
       },
       "missionaries.id": { category: "public", floor: "internal" },
       "funds.id": { category: "public", floor: "internal" },
+      "sites.name": { category: "public", floor: "contact" },
     });
     expect(manifest.record_types.missionaries.id).toEqual({
       type: "uuid",

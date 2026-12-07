@@ -1,0 +1,45 @@
+import { NextResponse } from "next/server";
+
+import {
+  SITES_CAPABILITY,
+  commandRefusal,
+  readBody,
+  siteFromCommand,
+  siteIdentityBodySchema,
+  sitesFailure,
+  withNoStore,
+  type SitesRpcClient,
+} from "./contract";
+import { withOperation } from "../../shared/with-operation";
+
+export const POST = withNoStore(
+  withOperation(
+    async ({ auth, request, sessionClient, requestId }) => {
+      const body = await readBody(request, siteIdentityBodySchema, "name");
+      if (!body.ok) return body.response;
+      const client = sessionClient as unknown as SitesRpcClient;
+      const { data, error } = await client.rpc("set_site_identity", {
+        p_tenant_id: auth.tenantId,
+        p_site_id: body.data.siteId,
+        p_name: body.data.name,
+        p_footer_credit: body.data.footerCredit,
+      });
+      if (error) {
+        return commandRefusal(
+          "identity",
+          error,
+          {
+            P0002: "SITE_NOT_FOUND",
+            "23514": "INVALID_NAME",
+            "23502": "INVALID_NAME",
+          },
+          requestId,
+        );
+      }
+      const site = siteFromCommand(data, auth.tenantId);
+      if (!site) return sitesFailure("identity", null, requestId);
+      return NextResponse.json({ site }, { status: 200 });
+    },
+    { freshProof: true, capability: SITES_CAPABILITY },
+  ),
+);
