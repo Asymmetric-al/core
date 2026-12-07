@@ -15,13 +15,15 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
   private limitCount: number | null = null;
   private window: { from: number; to: number } | null = null;
   private columns = "";
+  private exactCount = false;
 
   constructor(
     private readonly rows: () => Row[],
     private readonly answered?: (columns: string) => void,
   ) {}
 
-  select(columns?: string) {
+  select(columns?: string, options?: { count?: string }) {
+    this.exactCount = options?.count === "exact";
     this.columns = columns ?? "";
     return this;
   }
@@ -67,7 +69,11 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
     if (this.limitCount !== null) rows = rows.slice(0, this.limitCount);
     const data = rows.map((row) => ({ ...row }));
     this.answered?.(this.columns);
-    return { data, error: null as null };
+    return {
+      data,
+      count: this.exactCount ? rows.length : null,
+      error: null as null,
+    };
   }
   single() {
     const [first] = this.resolved().data;
@@ -234,6 +240,9 @@ type Ledger = {
 
 function racingLedger(input: {
   donations?: Row[];
+  legacy?: boolean;
+  initiallyRefunded?: boolean;
+  afterRecentRead?: (call: number, ledger: Ledger) => void;
   afterPosted?: (call: number, ledger: Ledger) => void;
   afterLifetime?: (call: number, ledger: Ledger) => void;
   afterRefundRead?: (call: number, ledger: Ledger) => void;
@@ -242,7 +251,7 @@ function racingLedger(input: {
 }) {
   const date = input.giftDate ?? "2026-12-06";
   const gift = donation("don-raced", date, {
-    intake_format: "line_based",
+    intake_format: input.legacy ? "legacy_header" : "line_based",
     amount: 10000,
     ...(input.offPage ? { outside_page_filter: true } : {}),
   });
@@ -250,16 +259,27 @@ function racingLedger(input: {
     ...postedLine("pg-raced", "don-raced", date),
     effective_amount_cents: 10000,
   };
+  const entries: Row[] = [];
   const ledger: Ledger = {
     gift,
     line,
     refund(cents, at) {
+      if (!input.legacy)
+        entries.push({
+          tenant_id: TENANT,
+          posted_gift_id: line.posted_gift_id,
+          entry_kind:
+            cents > Number(gift.refund_amount)
+              ? "refund_reversal"
+              : "refund_reinstatement",
+        });
       gift.refund_amount = cents;
       gift.refunded_at = at;
       line.effective_amount_cents = 10000 - cents;
     },
   };
-  const calls = { posted: 0, lifetime: 0, refundRead: 0 };
+  if (input.initiallyRefunded) ledger.refund(2000, "2026-12-07T10:00:00.000Z");
+  const calls = { posted: 0, lifetime: 0, refundRead: 0, recent: 0 };
   const donations = [gift, ...(input.donations ?? [])];
   const tables: Record<string, Row[]> = {
     profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
@@ -270,6 +290,7 @@ function racingLedger(input: {
       { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
     ],
     donations,
+    posted_gift_entries: entries,
     staged_gifts: [
       { tenant_id: TENANT, donation_id: "don-raced", status: "posted" },
     ],
@@ -280,7 +301,7 @@ function racingLedger(input: {
   const client = {
     rpc(fn: string) {
       if (fn === "posted_gift_effective_lines_for_tenant") {
-        const answer = [{ ...line }];
+        const answer = input.legacy ? [] : [{ ...line }];
         calls.posted += 1;
         input.afterPosted?.(calls.posted, ledger);
         return new FakeQuery(() => answer);
@@ -317,6 +338,9 @@ function racingLedger(input: {
         () => tables[table] ?? [],
         table === "donations"
           ? (columns) => {
+              if (columns.replace(/\s/g, "").startsWith("id,amount,")) {
+                input.afterRecentRead?.(++calls.recent, ledger);
+              }
               if (!columns.replace(/\s/g, "").startsWith("id,refund_amount"))
                 return;
               calls.refundRead += 1;
@@ -370,6 +394,42 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const gift = snapshot.donations.find((row) => row.id === "don-raced");
     expect(gift?.amountCents).not.toBe(12000);
     expect(gift).toMatchObject({
+      amountCents: 10000,
+      refundedAmountCents: 2000,
+    });
+  });
+
+  it("keeps the $100 original when two reinstatements leave the same zero refund balance", async () => {
+    const { client } = racingLedger({
+      initiallyRefunded: true,
+      afterPosted(call, ledger) {
+        if (call <= 2) ledger.refund(0, null);
+      },
+      afterRefundRead(call, ledger) {
+        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:02.000Z");
+      },
+    });
+    const snapshot = await snapshotOf(client);
+    expect(
+      snapshot.donations.find((row) => row.id === "don-raced"),
+    ).toMatchObject({
+      amountCents: 10000,
+      refundedAmountCents: 0,
+    });
+    expect(snapshot.summary.lifetimeGivenCents).toBe(10000);
+  });
+
+  it("returns the same legacy refund in the recent gift and lifetime when it commits just after the page read", async () => {
+    const { client } = racingLedger({
+      legacy: true,
+      afterRecentRead(call, ledger) {
+        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+      },
+    });
+    const snapshot = await snapshotOf(client);
+    expect(snapshot.summary.lifetimeGivenCents).toBe(8000);
+    expect(snapshot.donations).toHaveLength(1);
+    expect(snapshot.donations[0]).toMatchObject({
       amountCents: 10000,
       refundedAmountCents: 2000,
     });

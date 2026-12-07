@@ -29,6 +29,7 @@ function fakeDatabase(row: Row) {
     attempts: [row],
     audits: [] as Row[],
     auditMode: "ok" as AuditMode,
+    beforeAuditInsert: undefined as (() => Promise<void>) | undefined,
   };
   const client = {
     from(table: string) {
@@ -38,8 +39,14 @@ function fakeDatabase(row: Row) {
       let op = "select";
       let values: Row = {};
       let limit = Infinity;
-      const run = () => {
+      const run = async () => {
         if (op === "insert") {
+          await db.beforeAuditInsert?.();
+          if (values.id && db.audits.some((audit) => audit.id === values.id))
+            return {
+              data: null,
+              error: { code: "23505", message: "duplicate primary key" },
+            };
           if (db.auditMode === "error")
             return { data: null, error: { message: "audit unavailable" } };
           const inserted = { id: `audit-${db.audits.length + 1}`, ...values };
@@ -81,11 +88,11 @@ function fakeDatabase(row: Row) {
           return chain;
         },
         maybeSingle: async () => {
-          const { data, error } = run();
+          const { data, error } = await run();
           return { data: data?.[0] ?? null, error };
         },
         single: async () => {
-          const { data, error } = run();
+          const { data, error } = await run();
           return data?.[0]
             ? { data: data[0], error: null }
             : { data: null, error: error ?? { message: "no row" } };
@@ -144,6 +151,71 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       needsPerson: true,
       reason: expect.stringContaining("Do not resend"),
     });
+  });
+
+  it("records the staff handoff alongside the execution audit for an automation-finalized pending refund", async () => {
+    const attempt = row();
+    const execution = {
+      id: "execution-1",
+      tenant_id: attempt.tenant_id,
+      donation_id: attempt.donation_id,
+      operation: "refund",
+      source_surface: "automation",
+      correction_id: "correction-1",
+      provider_outcome: { status: "pending" },
+      downstream_effects: {
+        refundAttemptId: attempt.id,
+        correctionRequestId: null,
+      },
+    };
+    const { db, client } = fakeDatabase({
+      ...attempt,
+      recovery_context: { executionAuditId: execution.id },
+    });
+    db.audits.push(execution);
+
+    await adoptLegacyRefundForReview({
+      supabaseAdmin: client,
+      attempt: relisted(db.attempts[0]!),
+    });
+
+    expect(db.audits).toContainEqual(execution);
+    expect(
+      db.audits.filter(
+        (audit) => read(audit, "downstream_effects->>needsPerson") === "true",
+      ),
+    ).toHaveLength(1);
+    expect(db.attempts[0]!.recovery_context).not.toHaveProperty("auditPending");
+  });
+
+  it("records one handoff when a relisted finisher completes before the first insertion", async () => {
+    const { db, client } = fakeDatabase(row());
+    const atInsert = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    db.beforeAuditInsert = () => {
+      db.beforeAuditInsert = undefined;
+      atInsert.resolve();
+      return release.promise;
+    };
+    const finish = () =>
+      adoptLegacyRefundForReview({
+        supabaseAdmin: client,
+        attempt: relisted(db.attempts[0]!),
+      });
+    const first = finish();
+    await atInsert.promise;
+    try {
+      await finish();
+    } finally {
+      release.resolve();
+    }
+    await first;
+
+    expect(db.audits).toHaveLength(1);
+    expect(db.audits[0]).toMatchObject({
+      downstream_effects: { refundAttemptId: row().id, needsPerson: true },
+    });
+    expect(db.attempts[0]!.recovery_context).not.toHaveProperty("auditPending");
   });
 
   it("writes no audit event when another holder changed the attempt first", async () => {
