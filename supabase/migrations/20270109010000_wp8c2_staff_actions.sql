@@ -33,18 +33,23 @@ $function$;
 
 CREATE OR REPLACE VIEW private.posted_gift_revision_state AS
  SELECT g.tenant_id, g.id AS posted_gift_id, last_change.id AS successor_id, facts.id AS current_facts_id,
-        GREATEST(COALESCE(last_change.revision,0), COALESCE(facts.facts_version,1)-1) AS revision,
+        (COALESCE(last_change.staff_changes,0) + ledger.financial_changes + COALESCE(facts.label_changes,0))::integer AS revision,
         COALESCE(visibility.is_anonymous,g.is_anonymous) AS is_anonymous,
-        COALESCE(last_change.action='imported_void',false) OR EXISTS(SELECT 1 FROM public.posted_gift_entries e
-          WHERE e.tenant_id=g.tenant_id AND e.posted_gift_id=g.id
-          GROUP BY e.posted_gift_id HAVING g.amount+sum(e.amount_delta_cents)<=0) AS is_void
+        COALESCE(last_change.action='imported_void',false) OR COALESCE(g.amount+ledger.delta<=0,false) AS is_void
    FROM public.posted_gifts g
-   LEFT JOIN LATERAL (SELECT s.id,s.revision,s.action FROM public.posted_gift_successors s
+   CROSS JOIN LATERAL (
+     SELECT sum(e.amount_delta_cents) AS delta,
+            count(DISTINCT (e.entry_kind,split_part(e.source_key,'/',1))) FILTER (
+              WHERE e.entry_kind IN ('refund_reversal','refund_reinstatement','dispute_reversal','dispute_reinstatement')
+            ) AS financial_changes
+       FROM public.posted_gift_entries e WHERE e.tenant_id=g.tenant_id AND e.posted_gift_id=g.id
+   ) ledger
+   LEFT JOIN LATERAL (SELECT s.id,s.action,count(*) OVER () AS staff_changes FROM public.posted_gift_successors s
      WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id ORDER BY s.revision DESC LIMIT 1) last_change ON true
    LEFT JOIN LATERAL (SELECT s.is_anonymous FROM public.posted_gift_successors s
      WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id AND s.action='anonymity_correction'
      ORDER BY s.revision DESC LIMIT 1) visibility ON true
-   LEFT JOIN LATERAL (SELECT f.id,f.facts_version,f.fact_reason FROM public.gift_receipt_facts f
+   LEFT JOIN LATERAL (SELECT f.id,count(*) FILTER (WHERE f.fact_reason='worker_restricted') OVER () AS label_changes FROM public.gift_receipt_facts f
      WHERE f.tenant_id=g.tenant_id AND f.posted_gift_id=g.id ORDER BY f.facts_version DESC LIMIT 1) facts ON true;
 
 -- Only pre-rollout gift-level entries need replay. New corrections persist an
@@ -815,7 +820,7 @@ BEGIN
   IF p_action<>'anonymity_correction' AND EXISTS (SELECT 1 FROM private.posted_refund_reservations r
     WHERE r.tenant_id=ctx.tenant_id AND r.posted_gift_id=p_gift AND r.state='held') THEN
     RAISE EXCEPTION 'Refund pending for this gift' USING ERRCODE='55000'; END IF;
-  IF p_revision<>state.revision THEN RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001'; END IF;
+  IF p_revision IS DISTINCT FROM state.revision THEN RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001'; END IF;
   IF state.is_void THEN RAISE EXCEPTION 'Gift already voided.' USING ERRCODE='55000'; END IF;
   SELECT f.* INTO prior FROM public.gift_receipt_facts f WHERE f.tenant_id=ctx.tenant_id AND f.posted_gift_id=p_gift
    ORDER BY f.facts_version DESC LIMIT 1;
