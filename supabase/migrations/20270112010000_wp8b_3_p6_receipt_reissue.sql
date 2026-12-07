@@ -8,6 +8,62 @@
 -- SET LOCAL lock_timeout = '5s';
 -- DO $edit$
 -- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
+--   before_text constant text := $old$  IF v_row.resend_of IS NOT NULL AND private.p6_reconciled_parent_accepted(p_tenant_id,v_row.id) THEN
+--     v_withhold := 'receipt_already_accepted';
+--   END IF;
+--   IF v_row.purpose = 'updated_receipt' THEN$old$;
+--   after_text constant text := $new$  IF v_row.purpose = 'updated_receipt' THEN$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+-- 
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
+--   before_text constant text := $old$    IF COALESCE((p_request->>'reconciled')::boolean,false) AND
+--        (v_prior.status <> 'unknown' OR NOT public.receipt_resend_authorized(p_tenant_id,v_prior.id,v_gift)) THEN
+--       RAISE EXCEPTION 'Receipt delivery changed. Review its provider outcome.' USING ERRCODE='40001';
+--     END IF;
+--     IF v_prior.status IN ('pending','submitting') OR (v_prior.status='unknown' AND
+--        NOT COALESCE((p_request->>'reconciled')::boolean,false)) THEN$old$;
+--   after_text constant text := $new$    IF v_prior.status IN ('pending', 'submitting') THEN$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+-- 
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
+--   before_text constant text := $old$       AND l.source_id = v_source_id FOR SHARE;
+--     IF NOT FOUND THEN$old$;
+--   after_text constant text := $new$       AND l.source_id = v_source_id;
+--     IF NOT FOUND THEN$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+-- 
+-- DROP FUNCTION public.receipt_resend_authorized(uuid,uuid,uuid);
+-- DROP TRIGGER consume_receipt_resend_authorization ON public.email_send_logs;
+-- DROP FUNCTION private.p6_consume_receipt_authorization(),private.p6_reconciled_parent_accepted(uuid,uuid);
+-- DROP FUNCTION public.authorize_receipt_resend(uuid,uuid,text,text,text);
+-- SET LOCAL ROLE tenant_guard;
+-- DROP FUNCTION tenant_guard.authorize_receipt_resend(uuid,uuid,text,text,text);
+-- RESET ROLE;
+-- DROP FUNCTION private.p6_record_non_delivery(uuid,uuid,text,text,text,uuid,uuid);
+-- DROP TABLE private.receipt_resend_authorizations;
+-- 
+-- DO $edit$
+-- DECLARE
 --   source text := pg_catalog.pg_get_functiondef(to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)'));
 --   before_text constant text := $old$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.worker_published_name(f.tenant_id,worker.id),'Project')
 --                  ELSE private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label') END$old$;
@@ -836,6 +892,162 @@ BEGIN
   IF source IS NULL THEN RETURN; END IF;
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of private.posted_receipt_claim_current(uuid,uuid)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+CREATE TABLE private.receipt_resend_authorizations (
+  parent_id uuid PRIMARY KEY REFERENCES public.email_send_logs(id),
+  tenant_id uuid NOT NULL, staged_gift_id uuid NOT NULL, donor_id uuid NOT NULL,
+  actor_id uuid NOT NULL, assignment_id uuid NOT NULL,
+  evidence_kind text NOT NULL CHECK (evidence_kind IN ('provider_case','provider_event')),
+  evidence_ref text NOT NULL, provider_identifier text NOT NULL,
+  authorized_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  child_id uuid UNIQUE
+);
+ALTER TABLE private.receipt_resend_authorizations ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON private.receipt_resend_authorizations FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
+CREATE FUNCTION private.p6_record_non_delivery(p_tenant_id uuid,p_delivery_id uuid,p_identifier text,p_kind text,p_reference text,
+                                              p_actor uuid,p_assignment uuid)
+RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE delivery public.email_send_logs%ROWTYPE;
+BEGIN
+  SELECT l.* INTO delivery FROM public.email_send_logs l JOIN public.staged_gifts g ON (g.tenant_id,g.id)=(l.tenant_id,l.staged_gift_id)
+   WHERE l.tenant_id=p_tenant_id AND l.id=p_delivery_id AND l.purpose IN ('receipt','updated_receipt')
+     AND l.recipient_kind='donor' AND l.recipient_id=g.donor_id AND l.status='unknown'
+   FOR UPDATE OF l;
+  IF NOT FOUND OR p_identifier IS NULL OR (p_identifier IS DISTINCT FROM delivery.idempotency_key AND
+       p_identifier IS DISTINCT FROM delivery.resend_message_id) THEN
+    RAISE EXCEPTION 'No matching unknown receipt delivery.' USING ERRCODE='P0002';
+  END IF;
+  IF p_kind IS NULL OR p_kind NOT IN ('provider_event','provider_case') OR p_reference IS NULL
+     OR p_reference COLLATE "C" !~ '^[A-Za-z0-9][A-Za-z0-9_./:-]{1,159}$' THEN
+    RAISE EXCEPTION 'Provider non-delivery evidence is required.' USING ERRCODE='22023';
+  END IF;
+  IF p_kind='provider_event' AND NOT EXISTS(SELECT 1 FROM public.email_events e WHERE e.tenant_id=p_tenant_id
+       AND e.resend_event_id=p_reference AND e.resend_message_id=delivery.resend_message_id
+       AND e.event_type IN ('email.failed','email.bounced','email.suppressed')) THEN
+    RAISE EXCEPTION 'Provider event does not establish non-delivery.' USING ERRCODE='22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.email_send_logs newer WHERE newer.id<>delivery.id
+       AND (newer.tenant_id,newer.staged_gift_id)=(p_tenant_id,delivery.staged_gift_id)
+       AND newer.purpose IN ('receipt','updated_receipt') AND
+       (newer.resend_of=delivery.id OR ((newer.requested_at,newer.id)>(delivery.requested_at,delivery.id)
+        AND newer.id IS DISTINCT FROM delivery.resend_of))) THEN
+    RAISE EXCEPTION 'Review the current receipt delivery.' USING ERRCODE='40001';
+  END IF;
+  INSERT INTO private.receipt_resend_authorizations(parent_id,tenant_id,staged_gift_id,donor_id,actor_id,assignment_id,
+    evidence_kind,evidence_ref,provider_identifier)
+    VALUES (p_delivery_id,p_tenant_id,delivery.staged_gift_id,delivery.recipient_id,p_actor,p_assignment,p_kind,p_reference,p_identifier)
+    ON CONFLICT (parent_id) DO NOTHING;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION private.p6_record_non_delivery(uuid,uuid,text,text,text,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.p6_record_non_delivery(uuid,uuid,text,text,text,uuid,uuid) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+CREATE FUNCTION tenant_guard.authorize_receipt_resend(p_tenant_id uuid,p_delivery_id uuid,p_identifier text,p_kind text,p_reference text)
+RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE ctx tenant_guard.command_context;
+BEGIN
+  ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.manage_receipts');
+  IF ctx.role IS DISTINCT FROM 'staff' OR authz.request_tenant_id() IS DISTINCT FROM ctx.tenant_id
+     OR (NULLIF(current_setting('request.headers',true),'')::jsonb->>'x-asym-assignment') IS DISTINCT FROM ctx.assignment_id::text THEN
+    RAISE EXCEPTION 'An active receipt manager assignment is required.' USING ERRCODE='42501';
+  END IF;
+  RETURN private.p6_record_non_delivery(ctx.tenant_id,p_delivery_id,p_identifier,p_kind,p_reference,ctx.actor_id,ctx.assignment_id);
+END $$;
+REVOKE ALL ON FUNCTION tenant_guard.authorize_receipt_resend(uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.authorize_receipt_resend(uuid,uuid,text,text,text) TO authenticated;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+CREATE FUNCTION public.authorize_receipt_resend(p_tenant_id uuid,p_delivery_id uuid,p_identifier text,p_kind text,p_reference text)
+RETURNS boolean LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ SELECT tenant_guard.authorize_receipt_resend(p_tenant_id,p_delivery_id,p_identifier,p_kind,p_reference)
+$$;
+REVOKE ALL ON FUNCTION public.authorize_receipt_resend(uuid,uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.authorize_receipt_resend(uuid,uuid,text,text,text) TO authenticated;
+
+CREATE FUNCTION public.receipt_resend_authorized(p_tenant_id uuid,p_delivery_id uuid,p_gift_id uuid)
+RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+ SELECT EXISTS (SELECT 1 FROM private.receipt_resend_authorizations a JOIN public.email_send_logs l ON l.id=a.parent_id
+   JOIN public.staged_gifts g ON (g.tenant_id,g.id)=(a.tenant_id,a.staged_gift_id)
+   WHERE a.tenant_id=p_tenant_id AND a.staged_gift_id=p_gift_id AND a.parent_id=p_delivery_id
+     AND l.tenant_id=a.tenant_id AND l.status='unknown' AND a.donor_id=g.donor_id)
+$$;
+REVOKE ALL ON FUNCTION public.receipt_resend_authorized(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.receipt_resend_authorized(uuid,uuid,uuid) TO service_role,tenant_guard;
+
+CREATE FUNCTION private.p6_consume_receipt_authorization() RETURNS trigger
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF EXISTS(SELECT 1 FROM public.email_send_logs p WHERE p.id=NEW.resend_of AND p.tenant_id=NEW.tenant_id AND p.status='unknown') THEN
+    UPDATE private.receipt_resend_authorizations SET child_id=NEW.id
+     WHERE parent_id=NEW.resend_of AND tenant_id=NEW.tenant_id AND child_id IS NULL AND donor_id=NEW.recipient_id AND staged_gift_id=NEW.staged_gift_id;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Review the unknown receipt before resending.' USING ERRCODE='42501'; END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.p6_consume_receipt_authorization() FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+CREATE TRIGGER consume_receipt_resend_authorization AFTER INSERT ON public.email_send_logs FOR EACH ROW
+ WHEN (NEW.resend_of IS NOT NULL AND NEW.purpose IN ('receipt','updated_receipt'))
+ EXECUTE FUNCTION private.p6_consume_receipt_authorization();
+CREATE FUNCTION private.p6_reconciled_parent_accepted(p_tenant uuid,p_child uuid)
+RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+DECLARE state text;
+BEGIN
+  SELECT p.status INTO state FROM private.receipt_resend_authorizations a JOIN public.email_send_logs p
+   ON (p.tenant_id,p.id)=(a.tenant_id,a.parent_id)
+   WHERE a.child_id=p_child AND a.tenant_id=p_tenant FOR SHARE OF p;
+  RETURN COALESCE(state IN ('sent','complained'),false);
+END $$;
+REVOKE ALL ON FUNCTION private.p6_reconciled_parent_accepted(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.p6_reconciled_parent_accepted(uuid,uuid) TO service_role,tenant_guard;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
+  before_text constant text := $old$       AND l.source_id = v_source_id;
+    IF NOT FOUND THEN$old$;
+  after_text constant text := $new$       AND l.source_id = v_source_id FOR SHARE;
+    IF NOT FOUND THEN$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
+  before_text constant text := $old$    IF v_prior.status IN ('pending', 'submitting') THEN$old$;
+  after_text constant text := $new$    IF COALESCE((p_request->>'reconciled')::boolean,false) AND
+       (v_prior.status <> 'unknown' OR NOT public.receipt_resend_authorized(p_tenant_id,v_prior.id,v_gift)) THEN
+      RAISE EXCEPTION 'Receipt delivery changed. Review its provider outcome.' USING ERRCODE='40001';
+    END IF;
+    IF v_prior.status IN ('pending','submitting') OR (v_prior.status='unknown' AND
+       NOT COALESCE((p_request->>'reconciled')::boolean,false)) THEN$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)'::regprocedure);
+  before_text constant text := $old$  IF v_row.purpose = 'updated_receipt' THEN$old$;
+  after_text constant text := $new$  IF v_row.resend_of IS NOT NULL AND private.p6_reconciled_parent_accepted(p_tenant_id,v_row.id) THEN
+    v_withhold := 'receipt_already_accepted';
+  END IF;
+  IF v_row.purpose = 'updated_receipt' THEN$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;

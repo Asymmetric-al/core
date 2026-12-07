@@ -537,18 +537,35 @@ export async function sendStagedGiftReceipt(input: {
       input.tenantId,
       input.stagedGiftId,
     );
+    let reconciled = false;
+    if (parent.status === "unknown") {
+      const result = await mailClient(input.supabaseAdmin).rpc(
+        "receipt_resend_authorized",
+        {
+          p_tenant_id: input.tenantId,
+          p_delivery_id: parent.id,
+          p_gift_id: input.stagedGiftId,
+        },
+      );
+      if (result.error)
+        throw new Error("Could not check receipt reconciliation.");
+      reconciled = result.data === true;
+    }
+    const parentResolved =
+      reconciled || receiptDeliveryIsResolved(parent.status);
     if (
       latest &&
       latest.resend_of === parent.id &&
-      receiptDeliveryIsResolved(parent.status) &&
+      parentResolved &&
       (latest.status === "pending" || latest.status === "submitting")
     ) {
       return { sendLogId: latest.id, status: "in_progress" };
     }
     if (
       !latest ||
-      !receiptDeliveryIsResolved(parent.status) ||
-      !receiptDeliveryIsResolved(latest.status)
+      !parentResolved ||
+      (!receiptDeliveryIsResolved(latest.status) &&
+        !(reconciled && latest.id === parent.id))
     ) {
       throw new ApiHttpError(
         409,
@@ -566,6 +583,7 @@ export async function sendStagedGiftReceipt(input: {
       submission.submissionKey = latest.idempotency_key;
     } else {
       submission.resendOf = parent.id;
+      submission.reconciled = reconciled;
     }
     submission.followUp = false;
   }

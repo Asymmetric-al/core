@@ -107,6 +107,7 @@ export interface MailSubmission {
   followUp: boolean;
   takeUp?: boolean;
   resendOf?: string | null;
+  reconciled?: boolean;
   templateId?: string | null;
   templateVersionId?: string | null;
   artifactId?: string | null;
@@ -498,6 +499,7 @@ export async function deliverMail(
       recipient_id: submission.recipient.id,
       follow_up: !existingKey && submission.followUp,
       resend_of: existingKey ? null : (submission.resendOf ?? null),
+      ...(submission.reconciled ? { reconciled: true } : {}),
       consent,
       sender_ready: sender !== null && !existingKey,
       requested_at: requestTime,
