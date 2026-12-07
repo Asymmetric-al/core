@@ -64,7 +64,6 @@ vi.mock("@asym/ui/components/shadcn/select", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/database/supabase", () => ({ createBrowserClient: () => ({}) }));
 vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-agents",

@@ -2,7 +2,7 @@
 /** #2407 PR (a) (B): LegacyRichTextEditor uploads through the server route. */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LegacyRichTextEditor,
@@ -11,17 +11,7 @@ import {
 
 import type * as Sonner from "sonner";
 
-const h = vi.hoisted(() => ({
-  from: vi.fn(),
-  getSession: vi.fn(),
-  toastError: vi.fn(),
-}));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: { getSession: h.getSession },
-    storage: { from: h.from },
-  }),
-}));
+const h = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", async (importOriginal) => {
   const actual = await importOriginal<typeof Sonner>();
   Object.assign(actual.toast, { error: h.toastError });
@@ -46,9 +36,6 @@ function upload(imagePurpose: EditorImagePurpose = "care-note") {
   return { onChange, file };
 }
 
-beforeEach(() => {
-  h.getSession.mockResolvedValue({ data: { session: { access_token: "t" } } });
-});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -77,7 +64,6 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
     expect(onChange.mock.calls.at(-1)?.[0]).toContain(
       "https://cdn/editor/x.png",
     );
-    expect(h.from).not.toHaveBeenCalled();
   });
 
   it("shows the route's error and inserts nothing when it refuses the file", async () => {
@@ -107,9 +93,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
       );
     const { onChange } = upload();
     await waitFor(() => expect(onChange).toHaveBeenCalled());
-    expect(h.getSession).not.toHaveBeenCalled();
     const [, init] = fetch.mock.calls[0]! as [string, RequestInit];
     expect(new Headers(init.headers).has("authorization")).toBe(false);
-    expect(h.from).not.toHaveBeenCalled();
   });
 });

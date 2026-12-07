@@ -1,29 +1,32 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import {
-  collectionRegistry,
-  supabaseTableCollectionRegistry,
-} from "../../../../packages/database/collections";
+import { collectionRegistry } from "../../../../packages/database/collections";
 
 describe("collection registry", () => {
-  it("lists every existing real Supabase table collection", () => {
+  it("has no kind for a browser table or local-only collection: the apps read table rows through their own routes (AL-2671 N6 part 3a)", () => {
+    const source = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/database/collections/registry.ts",
+      ),
+      "utf8",
+    );
+
+    expect(source).not.toContain('"supabase-table"');
+    expect(source).not.toContain('"local-only"');
+  });
+
+  it("promises no table a browser collection later (AL-2671 N6 part 3a, fix round)", () => {
     expect(
-      supabaseTableCollectionRegistry.map((entry) => entry.name).toSorted(),
-    ).toEqual([
-      "assetsCollection",
-      "donorActivitiesCollection",
-      "donorPledgesCollection",
-      "donorsCollection",
-      "followsCollection",
-      "fundsCollection",
-      "missionariesCollection",
-      "postCommentsCollection",
-      "postFiresCollection",
-      "postLikesCollection",
-      "postPrayersCollection",
-      "postsCollection",
-      "profilesCollection",
-    ]);
+      collectionRegistry
+        .filter((entry) =>
+          /before browser collection|live query composition/i.test(entry.notes),
+        )
+        .map((entry) => entry.name),
+    ).toEqual([]);
   });
 
   it("keeps registry names unique", () => {
@@ -32,23 +35,10 @@ describe("collection registry", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("does not realtime-sync finance and PII tables while RLS is under review", () => {
-    const reviewTables = new Set([
-      "donors",
-      "donor_activities",
-      "donor_pledges",
-      "donations",
-      "profiles",
-    ]);
-
-    const unsafeRealtimeTables = supabaseTableCollectionRegistry.filter(
-      (entry) =>
-        entry.tableName !== undefined &&
-        reviewTables.has(entry.tableName) &&
-        entry.realtime !== "disabled",
-    );
-
-    expect(unsafeRealtimeTables).toEqual([]);
+  it("realtime-syncs no table to the browser (AL-2671 N6 part 3a)", () => {
+    expect(
+      collectionRegistry.filter((entry) => entry.realtime === "enabled"),
+    ).toEqual([]);
   });
 
   it("marks Support Hub collections as route-backed server-command reads", () => {
@@ -67,7 +57,7 @@ describe("collection registry", () => {
     expect(supportHub?.notes).toContain("route + adapter");
   });
 
-  it("marks unsafe requested tables as server-only until RLS and redaction are resolved", () => {
+  it("keeps the requested tables server-only: page code reaches them only through its own app's API", () => {
     const serverOnlyTables = collectionRegistry
       .filter((entry) => entry.kind === "server-only")
       .map((entry) => entry.tableName)

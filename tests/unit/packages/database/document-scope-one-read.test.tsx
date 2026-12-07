@@ -76,8 +76,7 @@ async function load() {
   vi.resetModules();
   const scope = await import("../../../../packages/database/document-scope");
   const ownApi = await import("../../../../packages/database/own-api");
-  const browser = await import("../../../../packages/database/supabase/client");
-  return { ...scope, ...ownApi, createBrowserClient: browser.createClient };
+  return { ...scope, ...ownApi };
 }
 
 async function renderScopedPage(mod: Awaited<ReturnType<typeof load>>) {
@@ -126,34 +125,6 @@ describe("one decision per send", () => {
     for (const headers of sentHeaders()) {
       expect(headers.get("x-asym-assignment")).toBe(SCOPE.assignmentId);
       expect(headers.get("x-asym-tenant")).toBe(TENANT);
-    }
-  });
-
-  it("the Data API fetch: the same (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
-    const mod = await load();
-    await renderScopedPage(mod);
-    const supabase = mod.createBrowserClient();
-
-    reads.queue.push(
-      signalOf(PERSON_A),
-      signalOf(PERSON_B),
-      signalOf(PERSON_B),
-      signalOf(PERSON_B),
-    );
-    await act(async () => {
-      await supabase
-        .from("donor_settings")
-        .update({ theme: "dark" })
-        .eq("id", 1);
-    });
-
-    const dataApi = fetchMock.mock.calls
-      .map((call, index) => [String((call as unknown[])[0]), index] as const)
-      .filter(([url]) => url.includes("/rest/v1/"));
-    for (const [, index] of dataApi) {
-      expect(sentHeaders()[index]!.get("x-asym-assignment")).toBe(
-        SCOPE.assignmentId,
-      );
     }
   });
 

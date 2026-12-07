@@ -3,6 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
+import {
+  type ContributionActionAnswer,
+  type ContributionDetailAnswer,
+  type CorrectionDecisionAnswer,
+} from "./answers";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import {
   correctionReplacesReceipt,
@@ -195,7 +200,10 @@ export const GET = withPlatformOperation(
         receiptDelivery,
       };
 
-      return NextResponse.json({ contribution, requestId });
+      return NextResponse.json({
+        contribution,
+        requestId,
+      } satisfies ContributionDetailAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -301,7 +309,10 @@ export const POST = withPlatformOperation(
         { approvalPolicy, providerDashboardMode },
       );
 
-      return NextResponse.json({ result: projectedResult, requestId });
+      return NextResponse.json({
+        result: projectedResult,
+        requestId,
+      } satisfies ContributionActionAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -423,7 +434,7 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
         result: projectedResult,
         idempotentReplay: outcome.idempotentReplay ?? false,
         requestId,
-      });
+      } satisfies CorrectionDecisionAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -474,9 +485,10 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
 
       return new NextResponse(Buffer.from(rendered.pdf), {
         headers: {
-          "cache-control": "no-store",
+          "cache-control": "private, no-store",
           "content-disposition": `attachment; filename="${safeFilename}"`,
           "content-type": rendered.contentType,
+          "x-content-type-options": "nosniff",
         },
       });
     } catch (error) {

@@ -4,6 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
@@ -1002,9 +1003,12 @@ function GiveForm(props: {
             {shown.signIn ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {props.signInHref ? (
-                  <a className="text-sm underline" href={props.signInHref}>
+                  <TenantLink
+                    className="text-sm underline"
+                    href={props.signInHref}
+                  >
                     Sign in again
-                  </a>
+                  </TenantLink>
                 ) : null}
                 {guestButton}
               </div>
@@ -1317,9 +1321,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     props.accountLinks &&
     signInFirst &&
     (config.state === "ready" || config.state === "sign_in") ? (
-      <a className="self-start text-sm underline" href={signInHref}>
+      <TenantLink className="self-start text-sm underline" href={signInHref}>
         Sign in to give from your account
-      </a>
+      </TenantLink>
     ) : null;
   const configPending = config.state === "loading";
   const showDetails = !formFinal && !heldReading;

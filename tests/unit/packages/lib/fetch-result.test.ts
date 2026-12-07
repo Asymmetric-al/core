@@ -163,4 +163,10 @@ describe("readErrorMessage", () => {
     expect(readErrorMessage("plain")).toBeNull();
     expect(readErrorMessage(null)).toBeNull();
   });
+
+  it("gives no words for an error or message that is blank, so the caller's own words are shown", () => {
+    expect(readErrorMessage({ error: "   " })).toBeNull();
+    expect(readErrorMessage({ message: "\n\t" })).toBeNull();
+    expect(readErrorMessage({ error: "  ", message: "why" })).toBe("why");
+  });
 });

@@ -354,6 +354,7 @@ describe("Eve operator notifications", () => {
         deliveryWindow: {
           secondsLeft: 3_600,
           measuredFromMs: performance.now(),
+          answeredAtMs: performance.now(),
         },
       },
       supabaseAdmin,
@@ -767,6 +768,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
       deliveryWindow: {
         secondsLeft: 86_400,
         measuredFromMs: performance.now(),
+        answeredAtMs: performance.now(),
       },
     });
     const deliver = (
