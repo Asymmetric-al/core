@@ -9,10 +9,11 @@ import {
   SITE_CHROME_STAMP_HEADER,
 } from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
-import { FooterBrand } from "@asym/ui/components/public/footer";
+import { FooterBrand, FooterCredit } from "@asym/ui/components/public/footer";
 import {
   Navbar,
   SiteFooterBrandSlot,
+  SiteFooterCreditSlot,
   SiteNavbar,
   SyncSiteChrome,
 } from "@asym/ui/components/public/navbar";
@@ -64,6 +65,16 @@ export async function SiteFooterBrand() {
     );
   }
   return <SiteFooterBrandSlot initialName={served.site?.name ?? null} />;
+}
+
+export async function SiteFooterCredit() {
+  const served = await servedSite();
+  if (served.kind === "core") {
+    return <FooterCredit />;
+  }
+  return (
+    <SiteFooterCreditSlot initialCredit={served.site?.footerCredit ?? false} />
+  );
 }
 
 export async function SiteChromeSync() {

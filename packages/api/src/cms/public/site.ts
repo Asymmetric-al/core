@@ -23,6 +23,9 @@ export interface PublicSiteMenuItem {
 export interface PublicSite {
   name: string | null;
   menu: readonly PublicSiteMenuItem[];
+  footerCredit: boolean;
+  siteId: string;
+  generation: number;
 }
 
 const MAX_NAME = 120;
@@ -30,9 +33,15 @@ const MAX_LABEL = 60;
 const MAX_MENU_ITEMS = 12;
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
 
+const CANONICAL_SITE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const siteRow = z.object({
   name: z.string().nullable(),
   navigation: z.unknown(),
+  footer_credit: z.boolean(),
+  site_id: z.string().regex(CANONICAL_SITE_ID),
+  generation: z.number().int().positive().refine(Number.isSafeInteger),
 });
 
 const menuItem = z.object({ label: z.string(), href: z.unknown() });
@@ -79,6 +88,9 @@ export async function readPublicSite(host: string): Promise<PublicSite | null> {
     return {
       name: shownText(row.data.name, MAX_NAME),
       menu: menuOf(row.data.navigation),
+      footerCredit: row.data.footer_credit,
+      siteId: row.data.site_id,
+      generation: row.data.generation,
     };
   } catch {
     return null;

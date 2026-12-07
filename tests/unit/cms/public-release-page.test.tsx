@@ -795,17 +795,13 @@ describe("the page draws no link a browser would read as another address than th
 describe("footer credit slot obeys default-off on organization hosts and always-on on Core", () => {
   it("hides the credit by default on an organization host and when the Site cannot be read", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
-    const chrome =
-      (await import("../../../apps/donor/app/(public)/site-chrome")) as {
-        SiteFooterCredit?: () => Promise<ReactElement | null>;
-      };
-    expect(typeof chrome.SiteFooterCredit).toBe("function");
+    const { SiteFooterCredit } =
+      await import("../../../apps/donor/app/(public)/site-chrome");
 
     for (const site of [SITE, null]) {
       state.site = site;
-      const credit = await chrome.SiteFooterCredit!();
       const html = renderToStaticMarkup(
-        <Footer {...({ credit } as Record<string, unknown>)} />,
+        <Footer credit={await SiteFooterCredit()} />,
       );
       expect(html).not.toContain("https://asymmetric.al/");
       expect(html).not.toContain("Asymmetric.al");
@@ -814,14 +810,11 @@ describe("footer credit slot obeys default-off on organization hosts and always-
 
   it("shows the credit on an organization host only when that Site turns footerCredit on", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
-    const chrome =
-      (await import("../../../apps/donor/app/(public)/site-chrome")) as {
-        SiteFooterCredit?: () => Promise<ReactElement | null>;
-      };
+    const { SiteFooterCredit } =
+      await import("../../../apps/donor/app/(public)/site-chrome");
     state.site = { ...SITE, footerCredit: true };
-    const credit = await chrome.SiteFooterCredit!();
     const html = renderToStaticMarkup(
-      <Footer {...({ credit } as Record<string, unknown>)} />,
+      <Footer credit={await SiteFooterCredit()} />,
     );
     expect(html).toContain("https://asymmetric.al/");
     expect(html).toContain("Asymmetric.al");
@@ -829,17 +822,14 @@ describe("footer credit slot obeys default-off on organization hosts and always-
 
   it("always shows the credit on Core's own host without calling readPublicSite", async () => {
     const { Footer } = await import("@asym/ui/components/public/footer");
-    const chrome =
-      (await import("../../../apps/donor/app/(public)/site-chrome")) as {
-        SiteFooterCredit?: () => Promise<ReactElement | null>;
-      };
+    const { SiteFooterCredit } =
+      await import("../../../apps/donor/app/(public)/site-chrome");
     state.headers = new Headers({
       host: "localhost:3168",
       "x-asym-pathname": "/privacy",
     });
-    const credit = await chrome.SiteFooterCredit!();
     const html = renderToStaticMarkup(
-      <Footer {...({ credit } as Record<string, unknown>)} />,
+      <Footer credit={await SiteFooterCredit()} />,
     );
     expect(readPublicSite).not.toHaveBeenCalled();
     expect(html).toContain("https://asymmetric.al/");
