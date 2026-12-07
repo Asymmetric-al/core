@@ -1,3 +1,10 @@
+import { Footer } from "@asym/ui/components/public/footer";
+import {
+  SiteChromeProvider,
+  SiteNavbar,
+} from "@asym/ui/components/public/navbar";
+import { Suspense } from "react";
+
 import {
   publicLayoutMetadata,
   SiteFooterBrand,

@@ -1035,3 +1035,105 @@ test("soft navigation from the Site home page through the Site menu commits the 
   );
   expect(survived).toBe(sentinel);
 });
+
+test("two Sites serve their own names, footer credit settings, and clean metadata, moving a name to the other Site never serves the old cached page, and Core's host keeps its own identity", async ({
+  page,
+}) => {
+  const siteBId = randomUUID();
+  const movedHost = `site-move-${siteBId.slice(0, 8)}.localhost`;
+  const siteBHost = `site-b-${siteBId.slice(0, 8)}.localhost`;
+  const siteBName = "Beacon Field Fellowship";
+
+  await db.query(
+    "UPDATE public.sites SET footer_credit = false WHERE id = $1",
+    [world.site],
+  );
+  await db.query(
+    `INSERT INTO public.site_domains (tenant_id, site_id, host, surfaces, state, is_home)
+     VALUES ($1, $2, $3, ARRAY['website']::text[], 'active', false)`,
+    [world.tenant, world.site, movedHost],
+  );
+  await publishPlainPage(db, world, "/identity-move", "Harbor Light Identity");
+
+  await db.query(
+    `INSERT INTO public.sites (id, tenant_id, name, is_default, status, primary_domain, footer_credit)
+     VALUES ($1, $2, $3, false, 'active', $4, true)`,
+    [siteBId, world.tenant, siteBName, siteBHost],
+  );
+  await db.query(
+    `INSERT INTO public.site_domains (tenant_id, site_id, host, surfaces, state, is_home)
+     VALUES ($1, $2, $3, ARRAY['website']::text[], 'active', false)`,
+    [world.tenant, siteBId, siteBHost],
+  );
+  const worldB: ReleaseWorld = { ...world, site: siteBId, host: siteBHost };
+  await publishPlainPage(db, worldB, "/", "Beacon Field Home");
+  await publishPlainPage(db, worldB, "/identity-move", "Beacon Field Identity");
+
+  const movedOrigin = (path: string) => `${releaseOrigin(movedHost)}${path}`;
+  const siteBOrigin = (path: string) => `${releaseOrigin(siteBHost)}${path}`;
+
+  expect((await page.goto(movedOrigin("/identity-move")))?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Harbor Light Identity" }),
+  ).toBeVisible();
+  await expect(page.getByRole("banner")).toContainText(SITE_NAME);
+  await expect(
+    page.getByRole("contentinfo").locator('a[href="https://asymmetric.al/"]'),
+  ).toHaveCount(0);
+
+  const rawA = await rawGet(movedHost, "/identity-move");
+  expect(rawA.body).toContain(
+    `<meta name="application-name" content="${SITE_NAME}"/>`,
+  );
+  expect(rawA.body).not.toContain("og-image.png");
+  expect(rawA.body).not.toContain('name="keywords"');
+  expect(rawA.body).not.toContain('name="twitter:creator"');
+  expect(rawA.body).not.toContain('name="msvalidate.01"');
+  expect(rawA.body).not.toContain('rel="manifest"');
+
+  expect((await page.goto(siteBOrigin("/identity-move")))?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Beacon Field Identity" }),
+  ).toBeVisible();
+  await expect(page.getByRole("banner")).toContainText(siteBName);
+  await expect(
+    page.getByRole("contentinfo").locator('a[href="https://asymmetric.al/"]'),
+  ).toBeVisible();
+
+  await db.query("BEGIN");
+  try {
+    await db.query(
+      "DELETE FROM public.site_domains WHERE tenant_id = $1 AND host = $2",
+      [world.tenant, movedHost],
+    );
+    await db.query(
+      `INSERT INTO public.site_domains (tenant_id, site_id, host, surfaces, state, is_home)
+       VALUES ($1, $2, $3, ARRAY['website']::text[], 'active', false)`,
+      [world.tenant, siteBId, movedHost],
+    );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+
+  expect((await page.goto(movedOrigin("/identity-move")))?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Beacon Field Identity" }),
+  ).toBeVisible();
+  await expect(page.getByText("Harbor Light Identity")).toHaveCount(0);
+  await expect(page.getByRole("banner")).toContainText(siteBName);
+  await expect(
+    page.getByRole("contentinfo").locator('a[href="https://asymmetric.al/"]'),
+  ).toBeVisible();
+
+  const coreHost = `localhost:${PUBLIC_RELEASE_PORT}`;
+  expect((await page.goto(`http://${coreHost}/privacy`))?.status()).toBe(200);
+  await expect(
+    page.getByRole("contentinfo").locator('a[href="https://asymmetric.al/"]'),
+  ).toBeVisible();
+  const rawCore = await rawGet(coreHost, "/privacy");
+  expect(rawCore.body).toContain("og-image.png");
+  expect(rawCore.body).toContain('name="twitter:creator"');
+  expect(rawCore.body).toContain('name="application-name"');
+});
