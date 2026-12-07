@@ -126,11 +126,20 @@ function ChangeRow({
 }) {
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const sending = useRef(false);
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject") =>
       send({ requestId: request.id, decision, reason, confirmed }, "PATCH"),
     onSuccess: onSaved,
+    onSettled: () => {
+      sending.current = false;
+    },
   });
+  const submitDecision = (decision: "approve" | "reject") => {
+    if (sending.current) return;
+    sending.current = true;
+    decide.mutate(decision);
+  };
   const { proposal } = request;
   const proposed =
     proposal.amountCents !== undefined
@@ -182,7 +191,7 @@ function ChangeRow({
                 disabled={
                   !confirmed || !validReason(reason) || decide.isPending
                 }
-                onClick={() => decide.mutate(d)}
+                onClick={() => submitDecision(d)}
               >
                 {decide.isPending && decide.variables === d
                   ? pendingLabel
