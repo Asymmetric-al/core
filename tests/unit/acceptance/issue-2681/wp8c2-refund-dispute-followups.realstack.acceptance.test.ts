@@ -375,4 +375,54 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         expect(await booked()).toEqual({ gifts: 1, entries: 2, delta: -total });
       }),
   );
+  it.each([false, true])(
+    "posts a partial gift on clean dispute closure and preserves an independent hold: %s",
+    (held) =>
+      inTx(db, async () => {
+        const f = await gift(true),
+          id = "dp_" + randomUUID().replaceAll("-", ""),
+          re = "re_" + randomUUID().replaceAll("-", "");
+        expect((await dispute(f, id, "needs_response", 2500)).outcome).toBe(
+          "applied",
+        );
+        expect(
+          (
+            await deliver(f, "refund.updated", {
+              object: "refund",
+              id: re,
+              status: "succeeded",
+              amount: 1000,
+            })
+          ).outcome,
+        ).toBe("awaiting_staff_posting");
+        if (held)
+          expect(
+            (
+              await replica(
+                db,
+                "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
+                [f.A.tenant, f.stage, f.id, f.A.entity],
+              )
+            ).length,
+          ).toBe(1);
+        expect((await dispute(f, id, "prevented", 2500)).outcome).toBe(
+          "applied",
+        );
+        expect((await dispute(f, id, "prevented", 2500)).outcome).toBe(
+          "applied",
+        );
+        expect(
+          (
+            await db.query(
+              "select count(distinct g.id)::int gifts,count(e.id)::int entries,coalesce(sum(e.amount_delta_cents),0)::int delta from public.posted_gifts g left join public.posted_gift_entries e on e.tenant_id=g.tenant_id and e.posted_gift_id=g.id and e.entry_kind='refund_reversal' where g.tenant_id=$1 and g.donation_id=$2",
+              [f.A.tenant, f.id],
+            )
+          ).rows,
+        ).toEqual([
+          held
+            ? { gifts: 0, entries: 0, delta: 0 }
+            : { gifts: 1, entries: 1, delta: -1000 },
+        ]);
+      }),
+  );
 });
