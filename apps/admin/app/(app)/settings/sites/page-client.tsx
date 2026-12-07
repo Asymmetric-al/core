@@ -467,6 +467,7 @@ function EditSiteIdentityDialog({
               id={nameId}
               ref={inputRef}
               value={name}
+              disabled={pending}
               autoComplete="off"
               aria-invalid={invalid || undefined}
               aria-describedby={
