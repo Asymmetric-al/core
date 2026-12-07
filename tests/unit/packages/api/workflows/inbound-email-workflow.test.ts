@@ -10,6 +10,8 @@ import {
   type InboundEmailRow,
 } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ROW_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
@@ -58,15 +60,15 @@ function createInboundClientMock(
 ) {
   const updates: Array<{ values: Record<string, unknown> }> = [];
 
+  const tenants = strictTableClient({
+    tenants: [
+      { id: TENANT_ID, status: "active" },
+      { id: "44444444-4444-4444-8444-444444444444", status: "suspended" },
+    ],
+  });
+
   const from = vi.fn((table: string) => {
-    if (table === "tenants") {
-      const maybeSingle = vi
-        .fn()
-        .mockResolvedValue({ data: { status: "active" }, error: null });
-      return {
-        select: vi.fn(() => ({ eq: vi.fn(() => ({ maybeSingle })) })),
-      };
-    }
+    if (table === "tenants") return tenants.from(table);
     if (table === "support_messages") {
       const limit = vi.fn().mockResolvedValue({
         data: options.supportMessage ? [options.supportMessage] : [],

@@ -613,30 +613,34 @@ describe.skipIf(!ADMIN_URL)(
                   : target.from(table)
             : Reflect.get(target, key),
       });
-      let thrown: string | undefined;
-      wire.route.mockImplementationOnce(async (message) => {
+      wire.route.mockImplementation(async (message) => {
         wire.client = failing;
         try {
           return await router.routeInboundToSupportHub(message);
-        } catch (error) {
-          thrown = (error as Error).message;
-          throw error;
         } finally {
           wire.client = real;
         }
       });
       try {
-        await work(envelope!).catch(() => undefined);
-        expect(thrown).toBeDefined();
-        await recordInboundProcessingFailure(
-          client as never,
-          {
-            tenantId: held,
-            inboundEmailRowId: mail.id,
-            dispatchRequestId: envelope!.dispatchRequestId,
+        const attempts = 1 + inboundEmailProcessing.opts.retries;
+        let failure: Error | undefined;
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          const run = await work(envelope!);
+          expect(run.error).toMatchObject({
+            message: expect.stringContaining("inbound_tenant_status_failed"),
+          });
+          failure = new Error(run.error!.message);
+        }
+        expect(wire.route).toHaveBeenCalledTimes(attempts);
+        await inboundEmailProcessing.opts.onFailure({
+          event: {
+            name: "inngest/function.failed",
+            data: {
+              event: { name: EMAIL_INBOUND_PROCESS_EVENT, data: envelope },
+            },
           },
-          thrown,
-        );
+          error: failure,
+        } as never);
         const row = await db.query(
           "SELECT body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = $1",
           [mail.id],
