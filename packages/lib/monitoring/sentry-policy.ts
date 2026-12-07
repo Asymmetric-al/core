@@ -186,6 +186,12 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
   return {
     block: [...SIGN_IN_DOM_BLOCK_SELECTORS],
     beforeAddRecordingEvent(event) {
+      const win = (
+        globalThis as { window?: { location?: { pathname?: string } } }
+      ).window;
+      if (win?.location?.pathname && isSignInScreen(win.location.pathname)) {
+        return null;
+      }
       return scrubInviteFragmentsDeep(event);
     },
   };
@@ -210,6 +216,14 @@ type ReplayWindowLike = {
   setTimeout: (callback: () => void, delay: number) => unknown;
 };
 
+type ReplayContainerLike = {
+  isEnabled?: () => boolean;
+  startRecording?: () => void;
+  stopRecording?: () => boolean;
+};
+
+const guardedReplayContainers = new WeakSet<ReplayContainerLike>();
+
 export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   replay: Replay,
   options: {
@@ -222,6 +236,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   if (!win) return () => undefined;
   const { install, sessionSampleRate, random = Math.random } = options;
   let installed = false;
+  let halting = false;
   let stopping: Promise<void> | null = null;
   let checkQueued = false;
   let operatorAreaShown = false;
@@ -231,8 +246,37 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     return operatorAreaShown || isSignInScreen(pathname);
   };
 
+  const getContainer = (): ReplayContainerLike | undefined =>
+    (replay as { _replay?: ReplayContainerLike })._replay;
+
+  const guardContainer = () => {
+    const container = getContainer();
+    if (!container || guardedReplayContainers.has(container)) return;
+    guardedReplayContainers.add(container);
+    const originalStartRecording = container.startRecording;
+    if (typeof originalStartRecording === "function") {
+      container.startRecording = function (this: ReplayContainerLike) {
+        if (
+          halting ||
+          isSignInScreen(win.location.pathname) ||
+          (typeof this.isEnabled === "function" && !this.isEnabled())
+        ) {
+          this.stopRecording?.();
+          return;
+        }
+        return originalStartRecording.call(this);
+      };
+    }
+  };
+
   const halt = () => {
-    if (!installed || replay.getRecordingMode() === undefined) return;
+    halting = true;
+    guardContainer();
+    if (!installed) return;
+    if (replay.getRecordingMode() === undefined) {
+      getContainer()?.stopRecording?.();
+      return;
+    }
     const stopped: Promise<void> = replay.stop({ flush: false }).then(
       () => undefined,
       () => undefined,
@@ -240,6 +284,12 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     stopping = stopped;
     void stopped.then(() => {
       if (stopping === stopped) stopping = null;
+      if (halting || isSignInScreen(win.location.pathname)) {
+        getContainer()?.stopRecording?.();
+        if (replay.getRecordingMode() !== undefined) {
+          halt();
+        }
+      }
     });
   };
 
@@ -249,11 +299,14 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
       void stopping.then(resume);
       return;
     }
+    halting = false;
     if (!installed) {
       installed = true;
       install(replay);
+      guardContainer();
       return;
     }
+    guardContainer();
     if (replay.getRecordingMode() !== undefined) return;
     if (random() < sessionSampleRate) replay.start();
     else replay.startBuffering();
