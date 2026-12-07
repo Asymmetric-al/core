@@ -57,6 +57,21 @@ const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
 });
+const CANONICAL_HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function organizationGivingHref(
+  host: string | null | undefined,
+): string | null {
+  const normalized = host?.trim().toLowerCase() ?? "";
+  if (
+    !normalized ||
+    normalized.length > 253 ||
+    !CANONICAL_HOST.test(normalized)
+  )
+    return null;
+  return `https://${normalized}/#support-our-ministry`;
+}
 
 function dateOnly(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
@@ -436,6 +451,13 @@ export function DonorDashboardMainBody() {
                   {`Give to ${giveAgain.name} again`}
                 </span>
               </Link>
+            ) : organizationGivingHref(portal?.organizationWebsiteHost) ? (
+              <a
+                href={organizationGivingHref(portal?.organizationWebsiteHost)!}
+                className={buttonVariants()}
+              >
+                Support our ministry
+              </a>
             ) : null}
           </div>
           <div className="grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11">

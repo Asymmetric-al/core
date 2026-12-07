@@ -34,11 +34,12 @@ export function useSupportConversation(
     queryKey: conversationId
       ? supportHubQueryKeys.conversation(conversationId)
       : [...supportHubQueryKeys.conversations, "empty"],
-    queryFn: async () =>
+    queryFn: async ({ signal }) =>
       (
         await supportApiGet(
           `/api/admin/support/conversations/${conversationId}`,
           supportConversationAnswerFor(conversationId ?? ""),
+          signal,
         )
       ).conversation,
     enabled: Boolean(conversationId),

@@ -1149,7 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(probe.rows).toEqual([{ available: false }]);
       }));
 
-    it("(B3) settlement does not attach a signed-in gift to the address's record once another login holds it, by an account link, a worker row or the record's own login: it refuses (21000 giver_record_taken) and the gift keeps no donor (at the base it landed on that record)", () =>
+    it("(B3) stages a paid signed-in gift for staff review when another login holds the matched donor through an account link, a worker row or the donor profile", () =>
       inTx(db, async () => {
         const w = await world(db);
         const s = await ready(w);
@@ -1178,11 +1178,20 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           await db.query("savepoint held");
           try {
-            await db.query(sql, [...params]);
-            await expect(settledDonor(db, w.A, gift), how).rejects.toThrow(
-              /21000 giver_record_taken/,
-            );
+            expect((await db.query(sql, [...params])).rowCount, how).toBe(1);
+            expect(await settledDonor(db, w.A, gift), how).toMatchObject({
+              outcome: "applied",
+              donor: null,
+            });
             expect((await outcome(s, gift)).gift_donor, how).toBeNull();
+            const staged = await db.query(
+              `select donor_id, donor_match_status from public.staged_gifts
+                where tenant_id = $1 and donation_id = $2`,
+              [w.A.tenant, gift.donation_id],
+            );
+            expect(staged.rows, how).toEqual([
+              { donor_id: null, donor_match_status: "needs_review" },
+            ]);
           } finally {
             await db.query("rollback to savepoint held");
           }

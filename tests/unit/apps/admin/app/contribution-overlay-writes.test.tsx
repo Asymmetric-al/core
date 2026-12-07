@@ -47,8 +47,10 @@ const DONATION_ID = "00000000-0000-4000-8000-0000000000e1";
 const UNKNOWN =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
-function detailAnswer() {
-  const base = fullContributionDetail(DONATION_ID);
+const OTHER_DONATION_ID = "00000000-0000-4000-8000-0000000000e2";
+
+function detailAnswer(donationId = DONATION_ID) {
+  const base = fullContributionDetail(donationId);
   return {
     requestId: "req-overlay",
     contribution: {
@@ -103,16 +105,20 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   return { reread, detailReads: () => detailReads };
 }
 
-function renderOverlay() {
-  return render(
+function overlayOf(donationId: string) {
+  return (
     <QueryProvider>
       <ContributionDetailOverlay
-        donationId={DONATION_ID}
+        donationId={donationId}
         sourceSurface="contribution_hub"
         onClose={vi.fn()}
       />
-    </QueryProvider>,
+    </QueryProvider>
   );
+}
+
+function renderOverlay() {
+  return render(overlayOf(DONATION_ID));
 }
 
 beforeEach(() => {
@@ -182,6 +188,36 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     },
   );
 
+  it("holds a receipt send on a gift opened from a link that spells its id in capitals, so Send receipt stays unavailable until the gift is read again (red: the hold sat under the stored spelling, and Send receipt came back while the read was pending)", async () => {
+    const routes = stubRoutes(async () =>
+      Response.json(
+        { error: "Internal error", requestId: "req-5xx" },
+        { status: 500 },
+      ),
+    );
+    const view = render(overlayOf(DONATION_ID.toUpperCase()));
+
+    fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+        description: UNKNOWN,
+      }),
+    );
+    await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+
+    routes.reread.open();
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: /send receipt/i }),
+      ).toHaveProperty("disabled", false),
+    );
+  });
+
   it("keeps saying a receipt send is unconfirmed when the read after it fails, and Read again confirms it", async () => {
     let readsFail = true;
     let detailReads = 0;
@@ -242,6 +278,71 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     ).toBeNull();
 
     routes.reread.open();
+    await waitFor(() =>
+      expect(
+        statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
+      ).toBeTruthy(),
+    );
+    expect(statusRow().queryByText(NOT_CONFIRMED)).toBeNull();
+  });
+
+  it("an approval whose outcome is unknown is held on the gift it was sent for, even when another gift is open when its answer is lost (red: held on the gift open at the time)", async () => {
+    const approval = gate();
+    const rereadOfSent = gate();
+    let readsOfSent = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/actions")) {
+          await approval.opened;
+          return Response.json(
+            { error: "Internal error", requestId: "req-5xx" },
+            { status: 500 },
+          );
+        }
+        if (url.includes(OTHER_DONATION_ID)) {
+          return Response.json(detailAnswer(OTHER_DONATION_ID));
+        }
+        readsOfSent += 1;
+        if (readsOfSent > 1) await rereadOfSent.opened;
+        return Response.json(detailAnswer());
+      }),
+    );
+    const view = renderOverlay();
+    const statusRow = () => within(view.getByText("Amount").parentElement!);
+    fireEvent.click(
+      await view.findByRole("button", { name: /approve and post/i }),
+    );
+
+    view.rerender(overlayOf(OTHER_DONATION_ID));
+    await waitFor(() =>
+      expect(
+        getQueryClient().getQueryData(
+          contributionDetailQueryKey(OTHER_DONATION_ID),
+        ),
+      ).toBeDefined(),
+    );
+    approval.open();
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Gift may have been approved", {
+        description: UNKNOWN,
+      }),
+    );
+    expect(
+      statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),
+    ).toBeTruthy();
+    expect(statusRow().queryByText(NOT_CONFIRMED)).toBeNull();
+
+    view.rerender(overlayOf(DONATION_ID));
+    expect(
+      await waitFor(() => statusRow().getByText(NOT_CONFIRMED)),
+    ).toBeTruthy();
+    expect(
+      statusRow().queryByText(SHARED_PAYMENT_STATUS_LABELS.completed),
+    ).toBeNull();
+
+    rereadOfSent.open();
     await waitFor(() =>
       expect(
         statusRow().getByText(SHARED_PAYMENT_STATUS_LABELS.completed),

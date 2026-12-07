@@ -1,3 +1,5 @@
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+
 import type { z } from "zod";
 
 export const unreadAnswer = (subject: string) =>
@@ -44,8 +46,30 @@ export function readRefusalError(payload: unknown): string | null {
 
 type RefusalReader = (payload: unknown) => string | null;
 
-function outcomeUnknown(status: number, payload: unknown) {
-  return status === 408 || payload === null || status >= 500;
+function outcomeUnknown(status: number | undefined, payload: unknown) {
+  return (
+    status === 408 ||
+    payload === null ||
+    (status !== undefined && status >= 500)
+  );
+}
+
+interface RouteAnswerLike {
+  status?: number;
+  headers?: { get(name: string): string | null };
+}
+
+function markedByRoute(answer: RouteAnswerLike) {
+  return answer.headers?.get(ROUTE_REFUSAL_HEADER) === "1";
+}
+
+export function routeRefusal(
+  answer: RouteAnswerLike,
+  payload: unknown,
+): string | null {
+  return outcomeUnknown(answer.status, payload) || !markedByRoute(answer)
+    ? null
+    : readRefusalError(payload);
 }
 
 export async function readRouteAnswer<Schema extends z.ZodType>(
@@ -86,6 +110,7 @@ export async function writeRoute<Schema extends z.ZodType>(
     refused: string;
     unknown?: string;
     incomplete?: (payload: unknown) => string | null;
+    onlyRouteRefuses?: boolean;
   },
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
@@ -104,6 +129,9 @@ export async function writeRoute<Schema extends z.ZodType>(
       throw new UnknownOutcomeError(unknown);
     }
     const said = readRefusal(payload);
+    if (words.onlyRouteRefuses && (said === null || !markedByRoute(response))) {
+      throw new UnknownOutcomeError(unknown);
+    }
     throw new RefusedWrite(
       said?.trim() ? said : words.refused,
       response.status,
@@ -117,7 +145,7 @@ export async function writeRoute<Schema extends z.ZodType>(
 
 export async function writeRouteNoContent(
   send: () => Promise<Response>,
-  words: { refused: string; unknown?: string },
+  words: { refused: string; unknown?: string; onlyRouteRefuses?: boolean },
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<void> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
@@ -133,6 +161,9 @@ export async function writeRouteNoContent(
     throw new UnknownOutcomeError(unknown);
   }
   const said = readRefusal(payload);
+  if (words.onlyRouteRefuses && (said === null || !markedByRoute(response))) {
+    throw new UnknownOutcomeError(unknown);
+  }
   throw new RefusedWrite(
     said?.trim() ? said : words.refused,
     response.status,

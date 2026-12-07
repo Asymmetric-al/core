@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
+import { instant } from "@next/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 
@@ -26,7 +27,7 @@ import {
   restrictWorker,
   SEED_WORKER_PAGES,
   seedReleaseWorld,
-  wayBackHost,
+  accountWayBackHost,
   withdrawPath,
   withFailingReleaseRead,
   withNoReleaseRow,
@@ -834,10 +835,10 @@ test("a failed admission answers 503 with no-store, and the next request after i
   ).toBeVisible();
 });
 
-test("checkout's way back from the organization's home to the Site the gift came from lands on the Site's home page", async ({
+test("the account checkout's way back, from the signed-in config of a giver with a donor assignment, to the Site the gift came from lands on the Site's home page", async ({
   page,
 }) => {
-  const host = await wayBackHost(db, giving);
+  const host = await accountWayBackHost(db, giving);
   expect(host).toBe(world.host);
   const response = await page.goto(onLocalServer(`https://${host}`));
   expect(response?.status()).toBe(200);
@@ -994,4 +995,43 @@ test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads 
   });
   expect(elapsed).toBeLessThanOrEqual(RESTRICTION_BOUND_MS);
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
+});
+
+test("soft navigation from the Site home page through the Site menu commits the loading shell under instant() and then shows the destination page", async ({
+  page,
+}) => {
+  expect((await page.goto(at("/")))?.status()).toBe(200);
+  const aboutLink = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: MENU_LABEL });
+  await expect(aboutLink).toBeVisible();
+
+  const loadingShell = page.getByRole("status", { name: "Loading page" });
+  const destinationHeading = page.getByRole("heading", {
+    level: 1,
+    name: WORDS.aboutTitle,
+  });
+
+  const sentinel = `soft-nav-${Date.now()}`;
+  await page.evaluate((value) => {
+    (window as unknown as Record<string, unknown>).__publicSoftNavSentinel =
+      value;
+  }, sentinel);
+
+  await instant(
+    page,
+    async () => {
+      await aboutLink.click();
+      await expect(loadingShell).toBeVisible();
+      await expect(destinationHeading).toHaveCount(0);
+    },
+    { baseURL: releaseOrigin(world.host) },
+  );
+
+  await expect(destinationHeading).toBeVisible();
+  const survived = await page.evaluate(
+    () =>
+      (window as unknown as Record<string, unknown>).__publicSoftNavSentinel,
+  );
+  expect(survived).toBe(sentinel);
 });

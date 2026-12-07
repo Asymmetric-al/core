@@ -828,3 +828,98 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     ).toContain("pi_donor_b_secret");
   });
 });
+
+describe("AL-2671 N6 part 3f notes: a later subscription answered for another person retires the earlier person's records", () => {
+  it("passes the earlier person's session as the owner, so the live person's saved state and gift key stay", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const policy = (
+      await import("../../../packages/database/session-cookie")
+    ).browserSessionCookiePolicy()!;
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const personA = { id: "user-a" } as User;
+    const personB = { id: "user-b" } as User;
+    const answers = [personA, personB];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ user: answers.shift() ?? null, profile: null }),
+      ),
+    );
+    const giftKey = (owner: string) =>
+      JSON.stringify({
+        key: `gift-${owner}`,
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner,
+      });
+
+    try {
+      document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+      const { subscribeToClientAuthState } =
+        await import("../../../packages/auth/client-session");
+      const first = vi.fn();
+      const stopFirst = subscribeToClientAuthState(first, {
+        includeProfile: false,
+      });
+      await vi.waitFor(() =>
+        expect(first).toHaveBeenLastCalledWith({
+          user: personA,
+          profile: null,
+          loading: false,
+        }),
+      );
+
+      window.localStorage.setItem(
+        "saved-filters-donors::user-a::tenant-1",
+        "[1]",
+      );
+      window.localStorage.setItem(
+        "saved-filters-donors::user-b::tenant-1",
+        "[2]",
+      );
+      window.localStorage.setItem(
+        "asym.checkout.gift-key.v3:owner-a",
+        giftKey("sig-donor-a"),
+      );
+      window.localStorage.setItem(
+        "asym.checkout.gift-key.v3:owner-b",
+        giftKey("sig-donor-b"),
+      );
+      document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+
+      const second = vi.fn();
+      const stopSecond = subscribeToClientAuthState(second, {
+        includeProfile: false,
+      });
+      await vi.waitFor(() =>
+        expect(second).toHaveBeenLastCalledWith({
+          user: personB,
+          profile: null,
+          loading: false,
+        }),
+      );
+      stopFirst();
+      stopSecond();
+
+      expect(
+        window.localStorage.getItem("saved-filters-donors::user-a::tenant-1"),
+      ).toBeNull();
+      expect(
+        window.localStorage.getItem("saved-filters-donors::user-b::tenant-1"),
+      ).toBe("[2]");
+      expect(
+        window.localStorage.getItem("asym.checkout.gift-key.v3:owner-a"),
+      ).toBeNull();
+      expect(
+        window.localStorage.getItem("asym.checkout.gift-key.v3:owner-b"),
+      ).toBe(giftKey("sig-donor-b"));
+    } finally {
+      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      vi.unstubAllEnvs();
+    }
+  });
+});
