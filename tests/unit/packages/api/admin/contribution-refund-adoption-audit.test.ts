@@ -1,85 +1,135 @@
 import { describe, expect, it } from "vitest";
 
-import { adoptLegacyRefundForReview } from "../../../../../packages/api/src/admin/contribution-operations/store";
+import {
+  adoptLegacyRefundForReview,
+  listLegacyRefundsForReview,
+} from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 type Row = Record<string, unknown>;
-type Call = { table: string; op: string; values: Row | null; filters: Row };
+type AuditMode = "ok" | "error" | "unclear";
+type Filter = { column: string; op: "eq" | "is" | "in"; value: unknown };
 
-function fakeAdmin(answers: {
-  adopted: Row | null;
-  auditError?: { message: string };
-}) {
-  const calls: Call[] = [];
+function read(row: Row, column: string) {
+  const [base, key] = column.split("->>");
+  const value = key ? (row[base!] as Row | null)?.[key] : row[base!];
+  return value === undefined || value === null ? null : String(value);
+}
+
+function matches(row: Row, filters: Filter[]) {
+  return filters.every(({ column, op, value }) => {
+    const actual = read(row, column);
+    if (op === "is") return actual === value;
+    if (op === "in") return (value as unknown[]).map(String).includes(actual!);
+    return actual === String(value);
+  });
+}
+
+function fakeDatabase(row: Row) {
+  const db = {
+    attempts: [row],
+    audits: [] as Row[],
+    auditMode: "ok" as AuditMode,
+  };
   const client = {
     from(table: string) {
-      const call: Call = { table, op: "", values: null, filters: {} };
-      calls.push(call);
+      const rows =
+        table === "contribution_refund_attempts" ? db.attempts : db.audits;
+      const filters: Filter[] = [];
+      let op = "select";
+      let values: Row = {};
+      let limit = Infinity;
+      const run = () => {
+        if (op === "insert") {
+          if (db.auditMode === "error")
+            return { data: null, error: { message: "audit unavailable" } };
+          const inserted = { id: `audit-${db.audits.length + 1}`, ...values };
+          db.audits.push(inserted);
+          return db.auditMode === "unclear"
+            ? { data: null, error: { message: "connection reset" } }
+            : { data: [inserted], error: null };
+        }
+        const found = rows.filter((r) => matches(r, filters)).slice(0, limit);
+        if (op === "update") for (const r of found) Object.assign(r, values);
+        return { data: found.map((r) => ({ ...r })), error: null };
+      };
       const chain: Row = {
-        update(values: Row) {
-          call.op = "update";
-          call.values = values;
+        update(next: Row) {
+          op = "update";
+          values = next;
           return chain;
         },
-        insert(values: Row) {
-          call.op = "insert";
-          call.values = values;
-          return chain;
-        },
-        eq(column: string, value: unknown) {
-          call.filters[column] = value;
-          return chain;
-        },
-        in(column: string, value: unknown) {
-          call.filters[column] = value;
-          return chain;
-        },
-        is(column: string, value: unknown) {
-          call.filters[column] = value;
+        insert(next: Row) {
+          op = "insert";
+          values = next;
           return chain;
         },
         select: () => chain,
-        maybeSingle: async () => ({
-          data:
-            call.op === "update" && table === "contribution_refund_attempts"
-              ? call.filters.updated_at === "2026-12-01T00:00:00.000Z"
-                ? answers.adopted
-                : { id: "attempt-1" }
-              : null,
-          error: null,
-        }),
-        single: async () =>
-          answers.auditError
-            ? { data: null, error: answers.auditError }
-            : { data: { id: "audit-1" }, error: null },
+        eq(column: string, value: unknown) {
+          filters.push({ column, op: "eq", value });
+          return chain;
+        },
+        is(column: string, value: unknown) {
+          filters.push({ column, op: "is", value });
+          return chain;
+        },
+        in(column: string, value: unknown) {
+          filters.push({ column, op: "in", value });
+          return chain;
+        },
+        limit(count: number) {
+          limit = count;
+          return chain;
+        },
+        maybeSingle: async () => {
+          const { data, error } = run();
+          return { data: data?.[0] ?? null, error };
+        },
+        single: async () => {
+          const { data, error } = run();
+          return data?.[0]
+            ? { data: data[0], error: null }
+            : { data: null, error: error ?? { message: "no row" } };
+        },
+        then(resolve: (value: unknown) => unknown) {
+          return Promise.resolve(run()).then(resolve);
+        },
       };
       return chain;
     },
   };
-  return { client: client as never, calls };
+  return { db, client: client as never };
 }
 
-const attempt = {
+const row = () => ({
   id: "attempt-1",
-  tenantId: "tenant-1",
-  donationId: "donation-1",
+  tenant_id: "tenant-1",
+  donation_id: "donation-1",
   state: "finalized",
-  recoveryContext: { legacy: true },
-  updatedAt: "2026-12-01T00:00:00.000Z",
-} as never;
+  provider_outcome: { status: "pending" },
+  recovery_context: { legacy: true },
+  updated_at: "2026-12-01T00:00:00.000Z",
+});
+
+const relisted = (current: Row) =>
+  ({
+    id: current.id,
+    tenantId: current.tenant_id,
+    donationId: current.donation_id,
+    state: current.state,
+    providerOutcome: current.provider_outcome,
+    recoveryContext: current.recovery_context,
+    updatedAt: current.updated_at,
+  }) as never;
 
 describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Piece 7b)", () => {
-  it("writes one automation audit event for the gift with the attempt it adopted", async () => {
-    const { client, calls } = fakeAdmin({
-      adopted: { id: "attempt-1", updated_at: "2026-12-07T00:00:00.000Z" },
-    });
+  it("writes one automation audit event for the gift and organization of the row it updated", async () => {
+    const { db, client } = fakeDatabase(row());
+    const stale = { ...relisted(row()), donationId: "donation-stale" };
     await expect(
-      adoptLegacyRefundForReview({ supabaseAdmin: client, attempt }),
+      adoptLegacyRefundForReview({ supabaseAdmin: client, attempt: stale }),
     ).resolves.toBe(true);
-    const audits = calls.filter(
-      (c) => c.table === "contribution_operation_audit_events",
-    );
-    expect(audits).toHaveLength(1);
-    expect(audits[0]!.values).toMatchObject({
+    expect(db.audits).toHaveLength(1);
+    expect(db.audits[0]).toMatchObject({
       tenant_id: "tenant-1",
       donation_id: "donation-1",
       resource_id: "donation-1",
@@ -89,37 +139,121 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
       reason: expect.stringContaining("Do not resend"),
       downstream_effects: { refundAttemptId: "attempt-1", needsPerson: true },
     });
+    expect(db.attempts[0]!.recovery_context).toEqual({
+      legacy: true,
+      needsPerson: true,
+      reason: expect.stringContaining("Do not resend"),
+    });
   });
 
   it("writes no audit event when another holder changed the attempt first", async () => {
-    const { client, calls } = fakeAdmin({ adopted: null });
+    const { db, client } = fakeDatabase({
+      ...row(),
+      updated_at: "2026-12-02T00:00:00.000Z",
+    });
     await expect(
-      adoptLegacyRefundForReview({ supabaseAdmin: client, attempt }),
+      adoptLegacyRefundForReview({
+        supabaseAdmin: client,
+        attempt: relisted(row()),
+      }),
     ).resolves.toBe(false);
-    expect(
-      calls.some((c) => c.table === "contribution_operation_audit_events"),
-    ).toBe(false);
+    expect(db.audits).toHaveLength(0);
+    expect(db.attempts[0]!.recovery_context).toEqual({ legacy: true });
   });
 
-  it("puts the attempt back for the next sweep when its audit event cannot be written", async () => {
-    const { client, calls } = fakeAdmin({
-      adopted: { id: "attempt-1", updated_at: "2026-12-07T00:00:00.000Z" },
-      auditError: { message: "audit unavailable" },
-    });
+  it("keeps the mark when the audit insert answers unclearly, and the next sweep finishes it without a second event", async () => {
+    const { db, client } = fakeDatabase(row());
+    db.auditMode = "unclear";
     await expect(
-      adoptLegacyRefundForReview({ supabaseAdmin: client, attempt }),
+      adoptLegacyRefundForReview({
+        supabaseAdmin: client,
+        attempt: relisted(row()),
+      }),
     ).rejects.toThrow();
-    const updates = calls.filter(
-      (c) => c.table === "contribution_refund_attempts" && c.op === "update",
-    );
-    expect(updates).toHaveLength(2);
-    expect(updates[1]!.values).toMatchObject({
-      recovery_context: { legacy: true },
+    expect(db.audits).toHaveLength(1);
+    expect(db.attempts[0]!.recovery_context).toMatchObject({
+      needsPerson: true,
+      auditPending: true,
     });
-    expect(updates[1]!.filters).toMatchObject({
+
+    db.auditMode = "ok";
+    await expect(
+      adoptLegacyRefundForReview({
+        supabaseAdmin: client,
+        attempt: relisted(db.attempts[0]!),
+      }),
+    ).resolves.toBe(true);
+    expect(db.audits).toHaveLength(1);
+    expect(db.attempts[0]!.recovery_context).toEqual({
+      legacy: true,
+      needsPerson: true,
+      reason: expect.stringContaining("Do not resend"),
+    });
+  });
+
+  it("finishes a mark whose audit insert failed on a later sweep", async () => {
+    const { db, client } = fakeDatabase(row());
+    db.auditMode = "error";
+    await expect(
+      adoptLegacyRefundForReview({
+        supabaseAdmin: client,
+        attempt: relisted(row()),
+      }),
+    ).rejects.toThrow();
+    expect(db.audits).toHaveLength(0);
+    expect(db.attempts[0]!.recovery_context).toMatchObject({
+      needsPerson: true,
+      auditPending: true,
+    });
+
+    db.auditMode = "ok";
+    await expect(
+      adoptLegacyRefundForReview({
+        supabaseAdmin: client,
+        attempt: relisted(db.attempts[0]!),
+      }),
+    ).resolves.toBe(true);
+    expect(db.audits).toHaveLength(1);
+    expect(db.audits[0]).toMatchObject({
       tenant_id: "tenant-1",
-      id: "attempt-1",
-      updated_at: "2026-12-07T00:00:00.000Z",
+      donation_id: "donation-1",
+      downstream_effects: { refundAttemptId: "attempt-1", needsPerson: true },
     });
+    expect(db.attempts[0]!.recovery_context).not.toHaveProperty("auditPending");
+  });
+
+  it("lists a mark that still waits for its audit event, so later sweeps do not skip it", async () => {
+    const ors: string[] = [];
+    const isFilters: Array<[string, unknown]> = [];
+    const chain: Row = {
+      select: () => chain,
+      or(filter: string) {
+        ors.push(filter);
+        return chain;
+      },
+      is(column: string, value: unknown) {
+        isFilters.push([column, value]);
+        return chain;
+      },
+      lte: () => chain,
+      gt: () => chain,
+      order: () => chain,
+      limit: () => chain,
+      then(resolve: (value: unknown) => unknown) {
+        return Promise.resolve({ data: [], error: null }).then(resolve);
+      },
+    };
+    await listLegacyRefundsForReview({
+      supabaseAdmin: { from: () => chain } as never,
+      afterId: null,
+      cutoff: "2026-12-07T00:00:00.000Z",
+    });
+    expect(isFilters).not.toContainEqual([
+      "recovery_context->>needsPerson",
+      null,
+    ]);
+    expect(ors).toContain(
+      "recovery_context->>needsPerson.is.null,recovery_context->>auditPending.eq.true",
+    );
   });
 });

@@ -3577,14 +3577,6 @@ describe("ended account payment reads", () => {
       /^comparison_refused unrecognized_answer/,
     ],
     [
-      "recording the reply fails",
-      (reply: unknown) =>
-        reply
-          ? { data: null, error: { code: "40001", message: "conflict" } }
-          : null,
-      /^comparison_refused 40001 conflict/,
-    ],
-    [
       "recording the reply answers an unknown outcome",
       (reply: unknown) =>
         reply ? { data: { outcome: "surprise" }, error: null } : null,
@@ -3615,4 +3607,32 @@ describe("ended account payment reads", () => {
       expect(result.parts.at(-1)?.error).toMatch(expected);
     },
   );
+  it("reports a database error while recording a valid provider reply as its own outcome", async () => {
+    const { rpc } = fakeRpc(due, {
+      ended_payment_comparison: (args: Record<string, unknown>) =>
+        args.p_reply
+          ? { data: null, error: { code: "40001", message: "conflict" } }
+          : {
+              data: {
+                outcome: "read",
+                kind: "page",
+                ticket: OP3,
+                account: "acct_frozen",
+                created_gte: 10,
+                cursor: null,
+              },
+              error: null,
+            },
+    });
+    const list = vi.fn(async () => ({ payments: [], hasMore: false }));
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list }) }, rpc),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(result.parts.at(-1)).toMatchObject({ failures: 1 });
+    expect(result.parts.at(-1)?.error).toMatch(
+      /^comparison_unrecorded 40001 conflict/,
+    );
+    expect(result.parts.at(-1)?.error).not.toMatch(/comparison_refused/);
+  });
 });

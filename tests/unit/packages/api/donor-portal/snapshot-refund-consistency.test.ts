@@ -14,10 +14,15 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
   private orders: Array<{ column: string; ascending: boolean }> = [];
   private limitCount: number | null = null;
   private window: { from: number; to: number } | null = null;
+  private columns = "";
 
-  constructor(private readonly rows: () => Row[]) {}
+  constructor(
+    private readonly rows: () => Row[],
+    private readonly answered?: (columns: string) => void,
+  ) {}
 
-  select() {
+  select(columns?: string) {
+    this.columns = columns ?? "";
     return this;
   }
   eq(column: string, value: unknown) {
@@ -60,7 +65,9 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
     }
     if (this.window) rows = rows.slice(this.window.from, this.window.to + 1);
     if (this.limitCount !== null) rows = rows.slice(0, this.limitCount);
-    return { data: rows.map((row) => ({ ...row })), error: null as null };
+    const data = rows.map((row) => ({ ...row }));
+    this.answered?.(this.columns);
+    return { data, error: null as null };
   }
   single() {
     const [first] = this.resolved().data;
@@ -219,6 +226,116 @@ function refundLandsAfterFirstPostedRead() {
   return client as never;
 }
 
+type Ledger = {
+  gift: Row;
+  line: Row;
+  refund: (cents: number, at: string | null) => void;
+};
+
+function racingLedger(input: {
+  donations?: Row[];
+  afterPosted?: (call: number, ledger: Ledger) => void;
+  afterLifetime?: (call: number, ledger: Ledger) => void;
+  afterRefundRead?: (call: number, ledger: Ledger) => void;
+  giftDate?: string;
+  offPage?: boolean;
+}) {
+  const date = input.giftDate ?? "2026-12-06";
+  const gift = donation("don-raced", date, {
+    intake_format: "line_based",
+    amount: 10000,
+    ...(input.offPage ? { outside_page_filter: true } : {}),
+  });
+  const line = {
+    ...postedLine("pg-raced", "don-raced", date),
+    effective_amount_cents: 10000,
+  };
+  const ledger: Ledger = {
+    gift,
+    line,
+    refund(cents, at) {
+      gift.refund_amount = cents;
+      gift.refunded_at = at;
+      line.effective_amount_cents = 10000 - cents;
+    },
+  };
+  const calls = { posted: 0, lifetime: 0, refundRead: 0 };
+  const donations = [gift, ...(input.donations ?? [])];
+  const tables: Record<string, Row[]> = {
+    profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
+    account_links: [
+      { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
+    ],
+    donors: [
+      { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
+    ],
+    donations,
+    staged_gifts: [
+      { tenant_id: TENANT, donation_id: "don-raced", status: "posted" },
+    ],
+    funds: [{ id: FUND, tenant_id: TENANT, name: "General Fund" }],
+    donor_pledges: [],
+    donor_feed_preferences: [],
+  };
+  const client = {
+    rpc(fn: string) {
+      if (fn === "posted_gift_effective_lines_for_tenant") {
+        const answer = [{ ...line }];
+        calls.posted += 1;
+        input.afterPosted?.(calls.posted, ledger);
+        return new FakeQuery(() => answer);
+      }
+      if (fn === "line_based_gift_lines") {
+        return new FakeQuery(() => [
+          {
+            donation_id: "don-raced",
+            line_number: 1,
+            fund_id: FUND,
+            fund_name: "General Fund",
+            missionary_id: null,
+            worker_public_name: null,
+            is_fee_cover: false,
+            amount: 10000,
+          },
+        ]);
+      }
+      if (
+        fn === "donor_portal_lifetime" ||
+        fn === "donor_portal_login_lifetime"
+      ) {
+        const answer = [
+          { given_cents: line.effective_amount_cents, gift_count: 1 },
+        ];
+        calls.lifetime += 1;
+        input.afterLifetime?.(calls.lifetime, ledger);
+        return new FakeQuery(() => answer);
+      }
+      return new FakeQuery(() => []);
+    },
+    from(table: string) {
+      return new FakeQuery(
+        () => tables[table] ?? [],
+        table === "donations"
+          ? (columns) => {
+              if (!columns.replace(/\s/g, "").startsWith("id,refund_amount"))
+                return;
+              calls.refundRead += 1;
+              input.afterRefundRead?.(calls.refundRead, ledger);
+            }
+          : undefined,
+      );
+    },
+  };
+  return { client: client as never, calls };
+}
+
+const snapshotOf = (client: never) =>
+  getDonorPortalSnapshot({
+    supabaseAdmin: client,
+    profileId: "prof-1",
+    tenantId: TENANT,
+  });
+
 describe("donor portal snapshot: posted amounts and refunds from one consistent read (AL-2681 WP8c-2 Piece 7b)", () => {
   it("shows the original amount of a recent and an off-page gift unchanged when a refund lands between the posted and refund reads", async () => {
     const snapshot = await getDonorPortalSnapshot({
@@ -235,6 +352,71 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     });
     expect(byId.get("pg-off-page")).toMatchObject({
       amountCents: 8000,
+      refundedAmountCents: 1000,
+    });
+  });
+
+  it("never accepts two equal reads when the ledger moved between them (refund, reinstatement, second refund)", async () => {
+    const { client } = racingLedger({
+      afterPosted: (call, ledger) => {
+        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 2) ledger.refund(2000, "2026-12-07T10:00:03.000Z");
+      },
+      afterRefundRead: (call, ledger) => {
+        if (call === 1) ledger.refund(0, null);
+      },
+    });
+    const snapshot = await snapshotOf(client);
+    const gift = snapshot.donations.find((row) => row.id === "don-raced");
+    expect(gift?.amountCents).not.toBe(12000);
+    expect(gift).toMatchObject({
+      amountCents: 10000,
+      refundedAmountCents: 2000,
+    });
+  });
+
+  it("reads the lifetime total inside the same consistent read", async () => {
+    const { client, calls } = racingLedger({
+      afterLifetime: (call, ledger) => {
+        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+      },
+    });
+    const snapshot = await snapshotOf(client);
+    const gift = snapshot.donations.find((row) => row.id === "don-raced");
+    expect(gift).toMatchObject({
+      amountCents: 10000,
+      refundedAmountCents: 2000,
+    });
+    expect(snapshot.summary.lifetimeGivenCents).toBe(8000);
+    expect(calls.lifetime).toBeGreaterThan(1);
+  });
+
+  it("keeps a capped history's off-page posted gift tied on the boundary date, with its original and refunded amounts", async () => {
+    const fillers = Array.from({ length: 250 }, (_, i) =>
+      donation(
+        `don-filler-${String(i).padStart(3, "0")}`,
+        new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+      ),
+    );
+    const recent = donation("don-recent", "2026-12-06");
+    const { client } = racingLedger({
+      donations: [...fillers, recent],
+      giftDate: "2026-01-02",
+      offPage: true,
+      afterPosted: (call, ledger) => {
+        if (call === 1) ledger.refund(1000, "2026-12-07T10:00:01.000Z");
+      },
+    });
+    const snapshot = await snapshotOf(client);
+    const ids = new Set(snapshot.donations.map((row) => row.id));
+    expect(ids.has("don-filler-000")).toBe(false);
+    expect(ids.has("don-filler-001")).toBe(true);
+    expect(ids.has("don-raced")).toBe(false);
+    expect(
+      snapshot.donations.find((row) => row.id === "pg-raced"),
+    ).toMatchObject({
+      date: expect.stringContaining("2026-01-02"),
+      amountCents: 10000,
       refundedAmountCents: 1000,
     });
   });
