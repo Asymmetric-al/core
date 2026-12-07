@@ -46,6 +46,22 @@ GRANT SELECT ON private.ended_payment_policy TO tenant_guard,service_role;
 GRANT SELECT,INSERT,UPDATE ON private.ended_payment_cursors TO tenant_guard;
 GRANT SELECT (tenant_id,binding_id,checked_at,lease_until,access_lost,finished) ON private.ended_payment_cursors TO service_role;
 
+CREATE TABLE IF NOT EXISTS private.ended_payment_handoffs (
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  binding_id uuid NOT NULL,
+  payment_intent text NOT NULL CHECK (payment_intent ~ '^pi_[A-Za-z0-9]+$'),
+  handed_off_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  PRIMARY KEY (binding_id,payment_intent),
+  FOREIGN KEY (tenant_id,binding_id) REFERENCES public.payment_account_bindings(tenant_id,id)
+);
+ALTER TABLE private.ended_payment_handoffs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.ended_payment_handoffs FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS ended_payment_handoff_binding ON private.ended_payment_handoffs;
+CREATE POLICY ended_payment_handoff_binding ON private.ended_payment_handoffs TO tenant_guard
+ USING(tenant_id=(SELECT tenant_guard.current_tenant_id())) WITH CHECK(tenant_id=(SELECT tenant_guard.current_tenant_id()));
+REVOKE ALL ON private.ended_payment_handoffs FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+GRANT SELECT,INSERT ON private.ended_payment_handoffs TO tenant_guard;
+
 -- A failed debit can later succeed. Only a terminal signed observation or a
 -- settled intake removes a known intent. The binding, account and mode travel together.
 CREATE OR REPLACE FUNCTION private.unresolved_ended_payments(
@@ -55,7 +71,7 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
  WITH binding AS (
    SELECT b.* FROM public.payment_account_bindings b WHERE b.tenant_id=p_tenant AND b.id=p_binding
  ), intakes AS (
-   SELECT d.id,d.stripe_payment_intent_id,d.status FROM public.donations d JOIN binding b
+   SELECT d.tenant_id,d.id,d.stripe_payment_intent_id,d.status FROM public.donations d JOIN binding b
      ON d.tenant_id=b.tenant_id AND d.payment_account_binding_id=b.id AND d.legal_entity_id=b.legal_entity_id
      AND d.provider_account_ref=b.provider_account_ref AND d.livemode=b.livemode
    WHERE d.intake_format='line_based'
@@ -66,6 +82,20 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
      JOIN binding b ON b.tenant_id=o.tenant_id AND b.provider_account_ref=o.provider_account_ref AND b.livemode=o.livemode
    WHERE o.request_kind='create_payment'
    UNION ALL
+   SELECT d.id,NULL::uuid,e.processing_outcome->>'payment_object_id'
+     FROM intakes d
+     JOIN public.donation_saga_outbox o ON o.tenant_id=d.tenant_id AND o.donation_id=d.id
+     JOIN public.payment_repair_cases rc ON rc.tenant_id=o.tenant_id AND rc.operation_id=o.id AND rc.donation_id=d.id
+     JOIN binding b ON b.tenant_id=o.tenant_id AND b.provider_account_ref=o.provider_account_ref AND b.livemode=o.livemode
+     JOIN public.stripe_connect_events e ON e.tenant_id=b.tenant_id AND e.provider_account_id=b.provider_account_ref AND e.livemode=b.livemode
+    WHERE o.kind='provider_request' AND o.request_kind='create_payment'
+      AND rc.resolved_at IS NULL
+      AND e.processing_status='processed'
+      AND e.processing_outcome->>'outcome'='case_evidence'
+      AND e.processing_outcome->>'case_id'=rc.id::text
+      AND e.processing_outcome->>'donation_id'=d.id::text
+      AND e.processing_outcome->>'payment_object_id'=e.raw_payload#>>'{data,object,id}'
+   UNION ALL
    SELECT c.donation_id,c.id,c.payment_object_id FROM binding b
      JOIN public.payment_event_cases c ON c.tenant_id=b.tenant_id AND c.resolved_at IS NULL
      LEFT JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id AND e.id=c.event_id
@@ -74,10 +104,14 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
      AND (EXISTS(SELECT 1 FROM intakes d WHERE d.id=c.donation_id)
        OR (c.donation_id IS NULL AND NOT EXISTS(
          SELECT 1 FROM public.payment_account_bindings other WHERE other.tenant_id=b.tenant_id
-         AND other.provider_account_ref=b.provider_account_ref AND other.livemode=b.livemode AND other.id<>b.id)))
+         AND other.provider_account_ref=b.provider_account_ref AND other.livemode=b.livemode AND other.id<>b.id
+         AND (other.status<>'disconnected' OR other.created_at>b.created_at
+           OR (other.created_at=b.created_at AND other.id>b.id)))))
  ), outstanding AS (
    SELECT DISTINCT ON (c.pi) c.donation_id,c.case_id,c.pi FROM candidates c
    WHERE c.pi ~ '^pi_[A-Za-z0-9]+$'
+     AND NOT EXISTS(SELECT 1 FROM private.ended_payment_handoffs h WHERE h.tenant_id=p_tenant
+       AND h.binding_id=p_binding AND h.payment_intent=c.pi)
      AND NOT EXISTS(SELECT 1 FROM intakes d WHERE d.stripe_payment_intent_id=c.pi AND d.status IN ('completed','refunded'))
      AND NOT EXISTS(SELECT 1 FROM public.payment_observations o JOIN intakes d ON d.id=o.donation_id
        JOIN binding b ON o.tenant_id=b.tenant_id AND o.provider_account_ref=b.provider_account_ref AND o.livemode=b.livemode
@@ -105,7 +139,7 @@ BEGIN
     ON t.tenant_id=l.tenant_id AND t.id=l.task_id WHERE l.tenant_id=p_tenant AND (
        (l.record_type='payment_event_case' AND l.record_id=p_case::text AND t.status IN ('open','in_progress'))
        OR (l.record_type=subject AND l.record_id=target AND ((l.relationship=kind AND (p_intent IS NULL OR l.metadata->>'payment_intent'=p_intent))
-        OR (p_intent IS NULL AND (l.relationship='disconnected_binding' OR l.metadata->>'access_lost'='true')
+        OR (p_intent IS NULL AND l.metadata->>'access_lost'='true'
           AND t.status IN ('open','in_progress')))))) THEN RETURN; END IF;
  INSERT INTO public.mission_control_tasks(tenant_id,title,description,status,urgency,source_module,issue_type,created_by_kind)
  VALUES (p_tenant,CASE WHEN p_intent IS NULL THEN 'Ended payment account cannot be read' ELSE 'Review an unresolved payment' END,
@@ -684,12 +718,24 @@ BEGIN
  expires:=binding.disconnected_at+read_period;
  IF state.finished THEN RETURN jsonb_build_object('outcome','expired'); END IF;
  IF expires IS NULL OR now_at>=expires THEN
-   FOR target IN SELECT u.* FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,state.handoff_position,25) u LOOP
+   IF p_reply IS NOT NULL AND state.ticket IS NOT NULL AND state.ticket::text=p_reply->>'ticket' THEN
+     IF p_reply->>'account' IS DISTINCT FROM binding.provider_account_ref THEN
+       RAISE EXCEPTION 'comparison_account_changed' USING ERRCODE='22023';
+     END IF;
+     IF p_reply->'access_lost'='true'::jsonb AND NOT state.access_lost THEN
+       PERFORM private.ended_payment_finance_task(p_tenant_id,p_binding_id,NULL,NULL);
+       state.access_lost:=true;
+     END IF;
+   END IF;
+   FOR target IN SELECT u.* FROM private.unresolved_ended_payments(p_tenant_id,p_binding_id,NULL,25) u LOOP
      PERFORM private.ended_payment_finance_task(p_tenant_id,p_binding_id,target.donation_id,target.intent,target.case_id);
+     INSERT INTO private.ended_payment_handoffs(tenant_id,binding_id,payment_intent)
+       VALUES(p_tenant_id,p_binding_id,target.intent) ON CONFLICT DO NOTHING;
      state.handoff_position:=target.seek_key;
      task_count:=task_count+1;
    END LOOP;
    UPDATE private.ended_payment_cursors SET finished=(task_count<25), ticket=NULL,lease_until=NULL,
+     access_lost=state.access_lost,
      checked_at=now_at,handoff_position=state.handoff_position WHERE binding_id=p_binding_id;
    RETURN jsonb_build_object('outcome','expired','reviewed',task_count);
  END IF;
@@ -698,10 +744,12 @@ BEGIN
  -- account closure or an earlier access-loss report also stops provider I/O.
  IF NOT state.access_lost THEN
    SELECT EXISTS(SELECT 1 FROM public.payment_account_bindings other WHERE other.tenant_id=p_tenant_id
-       AND other.id<>binding.id AND other.provider_account_ref=binding.provider_account_ref AND other.livemode=binding.livemode)
+       AND other.id<>binding.id AND other.provider_account_ref=binding.provider_account_ref AND other.livemode=binding.livemode
+       AND (other.status<>'disconnected' OR other.created_at>binding.created_at
+         OR (other.created_at=binding.created_at AND other.id>binding.id)))
      OR EXISTS(SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant_id
        AND l.record_type='payment_account_binding' AND l.record_id=binding.id::text
-       AND (l.relationship='disconnected_binding' OR l.metadata->>'access_lost'='true'))
+       AND (l.relationship='ended_payment_access_lost' OR l.metadata->>'access_lost'='true'))
      INTO was_lost;
    IF was_lost THEN
      PERFORM private.ended_payment_finance_task(p_tenant_id,p_binding_id,NULL,NULL);
@@ -731,7 +779,7 @@ BEGIN
      prefer_target=(state.target_intent IS NULL) WHERE binding_id=p_binding_id;
    RETURN jsonb_build_object('outcome','read','kind',CASE WHEN state.target_intent IS NULL THEN 'page' ELSE 'intent' END,
      'ticket',state.ticket,'account',binding.provider_account_ref,'payment_intent',state.target_intent,
-     'cursor',state.cursor,'created_gte',state.window_from);
+     'cursor',state.cursor,'created_gte',state.window_from,'expires_at',expires);
  END IF;
 
  IF state.ticket IS NULL OR state.ticket::text IS DISTINCT FROM p_reply->>'ticket' THEN RETURN jsonb_build_object('outcome','stale'); END IF;
@@ -943,21 +991,30 @@ BEGIN ATOMIC
     ORDER BY g.created_at, g.id
     LIMIT p_limit)
   UNION ALL
-  (SELECT CASE WHEN b.status='disconnected' THEN 'ended_account' ELSE 'account' END,
-          CASE WHEN b.status='disconnected' THEN b.id ELSE a.id END, a.tenant_id,
-          CASE WHEN b.status='disconnected' THEN NULL ELSE a.provider_account_id END
-     FROM public.payment_provider_accounts a
-     JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
-       AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
-     LEFT JOIN private.ended_payment_cursors s ON s.tenant_id=b.tenant_id AND s.binding_id=b.id
-    WHERE NOT a.livemode AND (b.status IN ('pending','active','restricted')
-       OR (b.status='disconnected' AND NOT coalesce(s.finished,false)
-        AND has_function_privilege('service_role','public.ended_payment_comparison(uuid,jsonb)','EXECUTE')
-        AND ((NOT coalesce(s.access_lost,false) AND (s.lease_until IS NULL OR s.lease_until<=clock_timestamp()))
-          OR b.disconnected_at IS NULL OR b.disconnected_at+
-          make_interval(days=>(SELECT p.tail_days FROM private.ended_payment_policy p WHERE p.singleton))<=clock_timestamp())))
-    ORDER BY CASE WHEN b.status='disconnected' THEN s.checked_at ELSE a.reconciled_at END NULLS FIRST,b.id
-    LIMIT p_limit);
+  (SELECT w.kind, w.id, w.tenant_id, w.detail
+     FROM (
+       (SELECT 'account'::text AS kind, a.id, a.tenant_id, a.provider_account_id AS detail, a.reconciled_at AS sort_at
+          FROM public.payment_provider_accounts a
+          JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
+            AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
+         WHERE NOT a.livemode AND b.status IN ('pending','active','restricted')
+         ORDER BY a.reconciled_at NULLS FIRST, b.id
+         LIMIT p_limit)
+       UNION ALL
+       (SELECT 'ended_account'::text AS kind, b.id, a.tenant_id, NULL::text AS detail, s.checked_at AS sort_at
+          FROM public.payment_provider_accounts a
+          JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
+            AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
+          LEFT JOIN private.ended_payment_cursors s ON s.tenant_id=b.tenant_id AND s.binding_id=b.id
+         WHERE NOT a.livemode AND b.status='disconnected' AND NOT coalesce(s.finished,false)
+           AND pg_catalog.has_function_privilege('service_role','public.ended_payment_comparison(uuid,jsonb)','EXECUTE')
+           AND ((NOT coalesce(s.access_lost,false) AND (s.lease_until IS NULL OR s.lease_until<=pg_catalog.clock_timestamp()))
+             OR b.disconnected_at IS NULL OR b.disconnected_at+
+             pg_catalog.make_interval(days=>(SELECT p.tail_days FROM private.ended_payment_policy p WHERE p.singleton))<=pg_catalog.clock_timestamp())
+         ORDER BY s.checked_at NULLS FIRST, b.id
+         LIMIT p_limit)
+     ) AS w
+    ORDER BY w.sort_at NULLS FIRST, w.id);
 END;
 NOTIFY pgrst,'reload schema';
 COMMIT;
