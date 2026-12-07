@@ -120,8 +120,7 @@ export interface MailSubmission {
     | { superseded: true }
     | {
         refusal:
-          | "corrected_receipt_file_unavailable"
-          | "receipt_file_not_ready";
+          "corrected_receipt_file_unavailable" | "receipt_file_not_ready";
       }
     | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
     | {

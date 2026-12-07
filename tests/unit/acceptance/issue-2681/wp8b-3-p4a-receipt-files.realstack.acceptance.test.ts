@@ -1664,7 +1664,10 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual(
           [
-            { previous_facts_id: failedBase!.id, mail_disposition: "uncertain" },
+            {
+              previous_facts_id: failedBase!.id,
+              mail_disposition: "uncertain",
+            },
             { previous_facts_id: sentBase!.id, mail_disposition: "uncertain" },
           ].sort((a, b) =>
             a.previous_facts_id.localeCompare(b.previous_facts_id),
