@@ -50,7 +50,6 @@ function replaceNumbersOutsideIdentifiers(value: string): string {
   let from = 0;
   for (const match of value.matchAll(IDENTIFIER_SHAPE_PATTERN)) {
     if (!IDENTIFIER_PATTERN.test(match[0])) {
-      if (replaceNumbers(match[0]) === match[0]) continue;
       sanitized += replaceNumbers(
         value.slice(from, match.index + match[0].length),
       );

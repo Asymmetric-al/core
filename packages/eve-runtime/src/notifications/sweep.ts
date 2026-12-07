@@ -4,6 +4,7 @@ import { loadEveGovernanceSnapshot } from "@asym/api/eve/governance";
 import {
   EveNotificationDeferralUnrecorded,
   EveNotificationDeliveredUnrecorded,
+  EveNotificationReportRefusal,
   claimDueEveNotificationRecords,
   completeEveNotificationAttempt,
   deliverEveNotificationRecord,
@@ -97,7 +98,8 @@ export async function runEveNotificationSweep() {
       runtimeFailures += 1;
       if (
         error instanceof EveNotificationDeliveredUnrecorded ||
-        error instanceof EveNotificationDeferralUnrecorded
+        error instanceof EveNotificationDeferralUnrecorded ||
+        error instanceof EveNotificationReportRefusal
       )
         continue;
       if (!config) {

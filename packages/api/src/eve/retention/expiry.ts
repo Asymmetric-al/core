@@ -173,25 +173,31 @@ async function askOnceMore(
     : first;
 }
 
-function isBusyRelease(answer: RpcAnswer): boolean {
+function isMatchingBusyRelease(
+  answer: RpcAnswer,
+  anchor: { readonly id: string; readonly tenant_id: string },
+): boolean {
   if (answer.error) return false;
   const parsed = artifactReportSchema.safeParse(answer.data);
   return (
     parsed.success &&
     !("outcome" in parsed.data) &&
     !parsed.data.released &&
-    parsed.data.busy === true
+    parsed.data.busy === true &&
+    parsed.data.tenant_id === anchor.tenant_id &&
+    parsed.data.artifact_id === anchor.id
   );
 }
 
 async function releaseWithinBudget(
   ask: () => PromiseLike<RpcAnswer>,
+  anchor: { readonly id: string; readonly tenant_id: string },
   startedAt: number,
 ): Promise<RpcAnswer> {
   const mayRepeat = withinBudget(startedAt);
   let answer = await askOnceMore(ask, mayRepeat);
   let retry = 0;
-  while (isBusyRelease(answer)) {
+  while (isMatchingBusyRelease(answer, anchor)) {
     const remainingMs =
       EVE_RETENTION_STEP_BUDGET_MS - (performance.now() - startedAt);
     if (remainingMs <= 0) break;
@@ -356,6 +362,7 @@ export async function expireEveReplayArtifacts(input: {
               p_artifact_id: anchor.id,
               p_deletion_started_at: start,
             }),
+          anchor,
           startedAt,
         );
     refusal = runRefusal(report);
