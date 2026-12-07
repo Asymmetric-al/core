@@ -10,6 +10,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { useQuery } from "@tanstack/react-query";
+import { Clock } from "lucide-react";
 
 import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "./contribution-detail-query";
 
@@ -17,8 +18,7 @@ type ReceiptFileFieldState =
   ReceiptFileState | { state: "none" } | { state: "forbidden" };
 
 const PENDING_LINES: Readonly<Record<ReceiptFilePendingReason, string>> = {
-  awaiting_safe_reissue:
-    "Waiting for a replacement PDF with the current public names.",
+  awaiting_safe_reissue: "Being reissued",
   awaiting_render:
     "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
   renderer_not_configured: "Not made: PDF rendering is not turned on yet.",
@@ -114,6 +114,14 @@ export function ReceiptFileField({
   }
 
   return (
-    <span className="text-muted-foreground">{pendingLine(query.data)}</span>
+    <span
+      role="status"
+      className="inline-flex items-center gap-1 text-muted-foreground"
+    >
+      {query.data.state === "pending" && (
+        <Clock aria-hidden className="size-4" />
+      )}
+      {pendingLine(query.data)}
+    </span>
   );
 }

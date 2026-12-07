@@ -21,6 +21,7 @@ import {
   type ReceiptFileStoreClient,
 } from "../storage/receipt-file-store";
 
+import type { requireWorkflowAdminClient } from "../workflows/admin-client";
 import type { DocRaptorClient } from "@asym/docraptor-client";
 
 export const RECEIPT_FILE_JOB_LIMIT = 10;
@@ -64,8 +65,10 @@ export type ReceiptFileJobClient = ReceiptFileStoreClient & {
   }>;
 };
 
-export function receiptFileJobClient(client: unknown): ReceiptFileJobClient {
-  return client as ReceiptFileJobClient;
+export function receiptFileJobClient(
+  client: ReturnType<typeof requireWorkflowAdminClient>,
+): ReceiptFileJobClient {
+  return client as unknown as ReceiptFileJobClient;
 }
 
 export type ReceiptFileJobResult =

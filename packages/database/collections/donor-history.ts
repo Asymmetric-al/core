@@ -39,6 +39,7 @@ const donorHistoryTransactionSchema = z.object({
     .discriminatedUnion("state", [
       z.object({ state: z.literal("ready"), url: z.string().min(1) }),
       z.object({ state: z.literal("pending") }),
+      z.object({ state: z.literal("reissuing") }),
     ])
     .optional(),
 });
@@ -151,7 +152,8 @@ export function toDonorHistoryTransaction(
     type: donation.type,
     method: donation.method,
     status: donation.status,
-    receiptUrl: donation.receiptUrl,
+    receiptUrl:
+      donation.receiptFile?.state === "reissuing" ? null : donation.receiptUrl,
     ...(donation.receiptFile ? { receiptFile: donation.receiptFile } : {}),
   };
 }

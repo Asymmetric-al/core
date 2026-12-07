@@ -13,7 +13,13 @@ import {
 } from "@asym/ui/components/shadcn/data-table/tanstack";
 import { useOwnApiDownload } from "@asym/ui/hooks";
 import { format } from "date-fns";
-import { ArrowDown, ArrowUp, ChevronsUpDown, Download } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
+  Clock,
+  Download,
+} from "lucide-react";
 import Link from "next/link";
 
 import { GIFT_TYPE_LABELS, STATUS_VARIANTS, type Transaction } from "./types";
@@ -82,6 +88,14 @@ function receiptLabel(tx: Transaction) {
 export function ReceiptLink({ tx }: { tx: Transaction }) {
   const { download, buttonProps } = useOwnApiDownload();
   const storedFile = tx.status === "Paid" ? tx.receiptFile : undefined;
+  if (storedFile?.state === "reissuing") {
+    return (
+      <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+        <Clock aria-hidden className="size-4" />
+        Being reissued
+      </span>
+    );
+  }
   if (storedFile?.state === "pending") {
     return (
       <span className="text-sm text-muted-foreground">
