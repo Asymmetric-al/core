@@ -1,6 +1,6 @@
 -- Function and grant DDL locks catalog objects. SQL body validation can take ACCESS SHARE on referenced tables.
 -- Existing financial rows are untouched.
--- Down: restore the previous application, then run rollback_20270118010000_wp8c2_parked_followups.sql.
+-- Down: restore the previous application, then run rollback_20270124010000_wp8c2_parked_followups.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
