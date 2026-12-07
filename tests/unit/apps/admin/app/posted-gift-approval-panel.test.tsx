@@ -13,6 +13,7 @@ import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/con
 
 const giftId = "10000000-0000-4000-8000-000000000001";
 const requestId = "10000000-0000-4000-8000-000000000002";
+const nextId = "10000000-0000-4000-8000-000000000003";
 const gift = {
   giftId,
   currency: "USD",
@@ -33,6 +34,14 @@ const gift = {
   ],
 };
 
+function panel(id: string) {
+  return (
+    <QueryProvider>
+      <PostedGiftApprovalPanel donationId={id} />
+    </QueryProvider>
+  );
+}
+
 function show(write: () => Promise<Response>, read: unknown = gift) {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST" || init?.method === "PATCH"
@@ -40,11 +49,7 @@ function show(write: () => Promise<Response>, read: unknown = gift) {
       : Response.json(read),
   );
   vi.stubGlobal("fetch", fetcher);
-  render(
-    <QueryProvider>
-      <PostedGiftApprovalPanel donationId={giftId} />
-    </QueryProvider>,
-  );
+  render(panel(giftId));
   return fetcher;
 }
 
@@ -216,8 +221,45 @@ it.each(["submit", "approve", "refuse"])(
   },
 );
 
+it.each(["request", "decision"])(
+  "refetches the original gift's requests when a %s succeeds after switching gifts",
+  async (kind) => {
+    const gate = delayed();
+    const readOriginal = vi.fn(() => Response.json(gift));
+    const readNext = vi.fn(() =>
+      Response.json({ ...gift, giftId: nextId, requests: [] }),
+    );
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "POST" || init?.method === "PATCH")
+        return gate.write();
+      return String(url).includes(nextId) ? readNext() : readOriginal();
+    });
+
+    const view = render(panel(giftId));
+    if (kind === "request") fireEvent.click(await fillRequest());
+    else {
+      await fillDecision();
+      fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
+    }
+    await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+    view.rerender(panel(nextId));
+    await screen.findByText("No change requests.");
+    await act(async () =>
+      gate.finish(
+        Response.json({
+          id: requestId,
+          status: kind === "request" ? "pending" : "approved",
+        }),
+      ),
+    );
+    await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+    view.rerender(panel(giftId));
+    await waitFor(() => expect(readOriginal).toHaveBeenCalledTimes(2));
+    expect(readNext).toHaveBeenCalledTimes(1);
+  },
+);
+
 it("preserves the newly opened gift's draft when a previous gift's send finishes", async () => {
-  const nextId = "10000000-0000-4000-8000-000000000003";
   const gate = delayed();
   vi.stubGlobal(
     "fetch",
@@ -229,11 +271,6 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
             giftId: String(url).includes(nextId) ? nextId : giftId,
           }),
     ),
-  );
-  const panel = (id: string) => (
-    <QueryProvider>
-      <PostedGiftApprovalPanel donationId={id} />
-    </QueryProvider>
   );
   const view = render(panel(nextId));
   await screen.findByLabelText("Amount in cents");
