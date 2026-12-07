@@ -1,6 +1,10 @@
 import { readPublicRelease } from "@asym/api/cms/public";
 import { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
-import { RELEASE_ID_HEADER } from "@asym/auth/request-headers";
+import {
+  NAME_GENERATION_HEADER,
+  RELEASE_ID_HEADER,
+  SITE_ID_HEADER,
+} from "@asym/auth/request-headers";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
@@ -29,6 +33,13 @@ type PageProps = {
 
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
+
+function parsePositiveInteger(value: string | null): number | null {
+  if (value === null || !POSITIVE_INTEGER.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
 
 const SUPPORT_ANCHOR = "support-our-ministry";
 
@@ -67,8 +78,27 @@ async function requestedRelease(
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
   const releaseId = requestHeaders.get(RELEASE_ID_HEADER);
-  if (!host || !releaseId || !CANONICAL_ID.test(releaseId)) return null;
-  const page = await readPublicRelease(host, path, releaseId);
+  const siteId = requestHeaders.get(SITE_ID_HEADER);
+  const generation = parsePositiveInteger(
+    requestHeaders.get(NAME_GENERATION_HEADER),
+  );
+  if (
+    !host ||
+    !releaseId ||
+    !CANONICAL_ID.test(releaseId) ||
+    !siteId ||
+    !CANONICAL_ID.test(siteId) ||
+    generation === null
+  ) {
+    return null;
+  }
+  const page = await readPublicRelease(
+    host,
+    path,
+    releaseId,
+    siteId,
+    generation,
+  );
   return page ? { page, host, path, releaseId } : null;
 }
 

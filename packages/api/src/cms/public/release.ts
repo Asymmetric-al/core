@@ -1,6 +1,11 @@
-import { withinPublicReadDeadline } from "@asym/auth/release-admission";
+import {
+  admitPublicRequest,
+  withinPublicReadDeadline,
+} from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
-import { cacheLife } from "next/cache";
+import { cacheLife, cacheTag } from "next/cache";
+
+import { publicSiteGenerationTag } from "./cache-tags";
 
 import type { SiteFunctions } from "@asym/database/types";
 
@@ -18,6 +23,8 @@ export interface PublicReleasePage {
 }
 
 const UNAVAILABLE = "public_release_unavailable";
+const CANONICAL_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function optionalText(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -47,10 +54,9 @@ function releasePage(body: unknown): PublicReleasePage {
 }
 
 async function askForRelease(
+  client: NonNullable<ReturnType<typeof createAnonymousClient>>,
   args: ReleaseRead["Args"],
 ): Promise<readonly ReleaseRead["Returns"][number][]> {
-  const client = createAnonymousClient();
-  if (!client) throw new Error(UNAVAILABLE);
   const answer = await withinPublicReadDeadline((signal) =>
     client.rpc("read_public_release", args).abortSignal(signal),
   );
@@ -66,9 +72,34 @@ export async function readPublicRelease(
   tenantHost: string,
   path: string,
   releaseId: string,
+  siteId: string,
+  generation: number,
 ): Promise<PublicReleasePage | null> {
   "use cache";
-  const rows = await askForRelease({
+  if (
+    !CANONICAL_ID.test(siteId) ||
+    !Number.isSafeInteger(generation) ||
+    generation <= 0
+  ) {
+    cacheLife({ stale: 0, revalidate: 0, expire: 0 });
+    return null;
+  }
+  const client = createAnonymousClient();
+  if (!client) throw new Error(UNAVAILABLE);
+  const admitted = await admitPublicRequest(tenantHost, path, client);
+  if (admitted.kind === "unavailable") {
+    throw new Error(UNAVAILABLE);
+  }
+  if (
+    admitted.kind === "refused" ||
+    admitted.releaseId !== releaseId ||
+    admitted.siteId !== siteId ||
+    admitted.generation !== generation
+  ) {
+    cacheLife({ stale: 0, revalidate: 0, expire: 0 });
+    return null;
+  }
+  const rows = await askForRelease(client, {
     p_host: tenantHost,
     p_path: path,
     p_release_id: releaseId,
@@ -79,6 +110,7 @@ export async function readPublicRelease(
     return null;
   }
   const page = releasePage(row.body);
+  cacheTag(publicSiteGenerationTag(siteId, generation));
   cacheLife("max");
   return page;
 }

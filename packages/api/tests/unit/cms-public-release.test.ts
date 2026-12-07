@@ -55,8 +55,8 @@ vi.mock("next/cache", () => ({
   },
 }));
 
-const publicCms = await import("../../src/cms/public");
-const { readPublicRelease, isValidPublicCacheTag } = publicCms;
+const { readPublicRelease, publicSiteGenerationTag, isValidPublicCacheTag } =
+  await import("../../src/cms/public");
 
 const BODY = {
   schemaVersion: 1,
@@ -100,14 +100,9 @@ afterEach(() => {
 
 describe("readPublicRelease", () => {
   it("reads the body through read_public_release with the host, path, release ID, site ID and generation, tags it, and keeps it for good", async () => {
-    const read = readPublicRelease as (
-      host: string,
-      path: string,
-      releaseId: string,
-      siteId: string,
-      generation: number,
-    ) => Promise<unknown>;
-    await expect(read(HOST, "/about-us", R1, S1, GEN)).resolves.toEqual({
+    await expect(
+      readPublicRelease(HOST, "/about-us", R1, S1, GEN),
+    ).resolves.toEqual({
       family: "standard",
       title: "About our ministry",
       summary: "Who we are.",
@@ -125,30 +120,13 @@ describe("readPublicRelease", () => {
         args: { p_host: HOST, p_path: "/about-us", p_release_id: R1 },
       },
     ]);
-    const tagBuilder = (
-      publicCms as {
-        publicSiteGenerationTag?: (
-          siteId: string,
-          generation: number,
-        ) => string;
-      }
-    ).publicSiteGenerationTag;
-    expect(typeof tagBuilder).toBe("function");
-    const expectedTag = tagBuilder!(S1, GEN);
+    const expectedTag = publicSiteGenerationTag(S1, GEN);
     expect(isValidPublicCacheTag(expectedTag)).toBe(true);
     expect(state.tags).toEqual([expectedTag]);
     expect(state.lives).toEqual(["max"]);
   });
 
   it("refuses a row of another Site or another generation and keeps nothing", async () => {
-    const read = readPublicRelease as (
-      host: string,
-      path: string,
-      releaseId: string,
-      siteId: string,
-      generation: number,
-    ) => Promise<unknown>;
-
     state.admitAnswer = {
       data: [
         {
@@ -161,7 +139,9 @@ describe("readPublicRelease", () => {
       ],
       error: null,
     };
-    await expect(read(HOST, "/about-us", R1, S1, GEN)).resolves.toBeNull();
+    await expect(
+      readPublicRelease(HOST, "/about-us", R1, S1, GEN),
+    ).resolves.toBeNull();
     expect(state.lives).toEqual([{ stale: 0, revalidate: 0, expire: 0 }]);
     expect(state.tags).toEqual([]);
     expect(state.calls.some((call) => call.fn === "read_public_release")).toBe(
@@ -183,7 +163,9 @@ describe("readPublicRelease", () => {
       ],
       error: null,
     };
-    await expect(read(HOST, "/about-us", R1, S1, GEN)).resolves.toBeNull();
+    await expect(
+      readPublicRelease(HOST, "/about-us", R1, S1, GEN),
+    ).resolves.toBeNull();
     expect(state.lives).toEqual([{ stale: 0, revalidate: 0, expire: 0 }]);
     expect(state.tags).toEqual([]);
     expect(state.calls.some((call) => call.fn === "read_public_release")).toBe(
@@ -192,13 +174,6 @@ describe("readPublicRelease", () => {
   });
 
   it("refuses the old Site and generation when a name moves to another Site and serves the new generation with its own tag", async () => {
-    const read = readPublicRelease as (
-      host: string,
-      path: string,
-      releaseId: string,
-      siteId: string,
-      generation: number,
-    ) => Promise<unknown>;
     const movedBody = { ...BODY, title: "New Site About" };
 
     state.admitAnswer = {
@@ -215,24 +190,18 @@ describe("readPublicRelease", () => {
     };
     state.answer = { data: [{ body: movedBody }], error: null };
 
-    await expect(read(HOST, "/about-us", R1, S1, 1)).resolves.toBeNull();
+    await expect(
+      readPublicRelease(HOST, "/about-us", R1, S1, 1),
+    ).resolves.toBeNull();
     expect(state.lives).toEqual([{ stale: 0, revalidate: 0, expire: 0 }]);
     expect(state.tags).toEqual([]);
 
     state.lives = [];
     state.tags = [];
-    await expect(read(HOST, "/about-us", R2, S2, 2)).resolves.toEqual(
-      expect.objectContaining({ title: "New Site About" }),
-    );
-    const tagBuilder = (
-      publicCms as {
-        publicSiteGenerationTag?: (
-          siteId: string,
-          generation: number,
-        ) => string;
-      }
-    ).publicSiteGenerationTag;
-    expect(state.tags).toEqual([tagBuilder!(S2, 2)]);
+    await expect(
+      readPublicRelease(HOST, "/about-us", R2, S2, 2),
+    ).resolves.toEqual(expect.objectContaining({ title: "New Site About" }));
+    expect(state.tags).toEqual([publicSiteGenerationTag(S2, 2)]);
     expect(state.lives).toEqual(["max"]);
   });
 
