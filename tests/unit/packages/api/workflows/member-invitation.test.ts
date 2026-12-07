@@ -143,8 +143,21 @@ describe("member invitation dispatch", () => {
     );
     expect(h.mail).not.toHaveBeenCalled();
   });
-  it("requires the configured tenant sender name at delivery", async () => {
-    h.sender.mockResolvedValue({ fromName: " " });
+  it.each([null, " "])(
+    "delivers from the configured address with optional display name %j",
+    async (fromName) => {
+      h.sender.mockResolvedValue({
+        fromEmail: "members@example.test",
+        fromName,
+      });
+      expect(await processMemberInvitation(event, eventId)).toBe("sent");
+      expect(h.mint).toHaveBeenCalledOnce();
+      expect(h.mail).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("requires a ready tenant sender at delivery", async () => {
+    h.sender.mockResolvedValue(null);
     expect(await processMemberInvitation(event, eventId)).toBe(
       "reissue_required",
     );
@@ -152,7 +165,7 @@ describe("member invitation dispatch", () => {
     expect(h.mint).not.toHaveBeenCalled();
     expect(h.record).toHaveBeenCalledWith(
       expect.objectContaining({ id: event.dispatchRequestId }),
-      "invitation_sender_name_missing",
+      "invitation_sender_unready",
     );
   });
 });

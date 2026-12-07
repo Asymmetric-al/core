@@ -2,7 +2,7 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
@@ -649,6 +649,18 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ ok: true }]);
+        await db.query("savepoint remapped");
+        expect(
+          (
+            await db.query(
+              "update private.core_surface_hosts set host='remapped.example' where surface='staff'",
+            )
+          ).rowCount,
+        ).toBe(1);
+        const refusedReplay = await worker(mintSql, args);
+        expect(refusedReplay.code).toBe("42501");
+        expect(refusedReplay.rows.length).toBe(0);
+        await db.query("rollback to savepoint remapped");
         const replay = await worker(mintSql, args);
         expect(replay.rows[0]?.r).toMatchObject({
           outcome: "already_minted",
@@ -883,22 +895,50 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(claim.rows[0]?.r).toMatchObject({ claimed: true });
         await db.query("commit");
-        const mint = (client: pg.Client) =>
-          runCommittedAs(client, "service_role", null, mintSql, {
-            params: [first.dispatch_id, 1],
-          });
-        const results = await Promise.all([mint(db), mint(s2)]);
-        expect(results.map((r) => r.code)).toEqual([null, null]);
-        const values = results.map(
-          (r) => r.rows[0]!.r as Record<string, string>,
+        const {
+          rows: [secondSession],
+        } = await s2.query<{ pid: number }>("select pg_backend_pid() pid");
+        await db.query("begin");
+        const opts = { params: [first.dispatch_id, 1] };
+        const firstMint = await runAs(db, "service_role", null, mintSql, opts);
+        expect(firstMint.code).toBeNull();
+        const secondMint = runCommittedAs(
+          s2,
+          "service_role",
+          null,
+          mintSql,
+          opts,
+        );
+        try {
+          await vi.waitFor(
+            async () => {
+              const { rows } = await db.query<{ blocked: boolean }>(
+                "select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked",
+                [secondSession!.pid],
+              );
+              expect(rows[0]?.blocked).toBe(true);
+            },
+            { timeout: 5000, interval: 25 },
+          );
+          await db.query("commit");
+        } catch (error) {
+          await db.query("rollback");
+          await secondMint;
+          throw error;
+        }
+        const secondResult = await secondMint;
+        expect(secondResult.code).toBeNull();
+        const values = [firstMint, secondResult].map(
+          (r) => r.rows[0]!.r as Record<string, unknown>,
         );
         expect(values.map((r) => r.outcome).sort()).toEqual([
           "already_minted",
           "minted",
         ]);
-        expect(
-          values.filter((r) => typeof r.verifier === "string"),
-        ).toHaveLength(1);
+        const minted = values.find((r) => r.outcome === "minted")!;
+        const replay = values.find((r) => r.outcome === "already_minted")!;
+        expect(typeof minted.verifier).toBe("string");
+        expect(Object.hasOwn(replay, "verifier")).toBe(false);
         expect(values.every((r) => r.submission_id === first.dispatch_id)).toBe(
           true,
         );
