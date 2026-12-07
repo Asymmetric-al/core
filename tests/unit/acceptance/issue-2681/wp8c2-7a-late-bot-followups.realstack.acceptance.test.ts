@@ -9,7 +9,6 @@ import {
   pay,
   giftIntake,
   giftOf,
-  feeFund,
   asCaller,
   inTx,
   blockedBy,
@@ -24,25 +23,13 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
-  async function fixture(amounts = [6000, 4000], withFee = false) {
-    const { A, B } = await seedTwoTenants(db),
-      admin = await staff(db, A, "admin"),
-      other = await staff(db, A, "admin"),
-      foreign = await staff(db, B, "admin");
-    await db.query(
-      "update public.legal_entities set tax_id='99-0011223' where id=$1",
-      [A.entity],
-    );
-    const fee = withFee ? await feeFund(db, A) : undefined;
-    const intake = await giftIntake(db, A, {
-      lines: amounts.map((amount, i) =>
-        fee && i === amounts.length - 1
-          ? { amount, fund: fee, fee: true }
-          : { amount },
-      ),
-    });
-    const { pi } = await pay(db, intake),
-      stage = (await giftOf(db, intake.donationId))!;
+  async function fixture() {
+    const { A } = await seedTwoTenants(db);
+    const admin = await staff(db, A, "admin");
+    const other = await staff(db, A, "admin");
+    const intake = await giftIntake(db, A);
+    await pay(db, intake);
+    const stage = (await giftOf(db, intake.donationId))!;
     const rev = (
       await db.query(
         "select updated_at::text rev from public.staged_gifts where id=$1",
@@ -57,13 +44,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
     );
     expect(posted.ok, posted.message).toBe(true);
     const gift = posted.rows[0].r.posted_gift_id;
-    const ids = (
-      await db.query(
-        "select id from public.posted_gift_lines where posted_gift_id=$1 order by line_number",
-        [gift],
-      )
-    ).rows.map((r) => r.id as string);
-    return { A, B, admin, other, foreign, intake, pi, gift, ids };
+    return { A, admin, other, gift };
   }
   const setPolicy = (who: Staff, mode: string) =>
     asCaller(

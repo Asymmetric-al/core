@@ -198,7 +198,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         db,
         f.admin,
         "select public.request_contribution_change($1,'anonymity_correction',$2,$3,true,$4,false) r",
-        [f.gift, { anonymous: true }, "Donor privacy", randomUUID()],
+        [
+          f.gift,
+          { anonymous: true, reviewedRevision: 0 },
+          "Donor privacy",
+          randomUUID(),
+        ],
       );
       expect(r.ok, r.message).toBe(true);
       const decide = (who: Staff, verdict: string) =>
@@ -247,7 +252,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       db,
       f.admin,
       "select public.request_contribution_change($1,$2,$3,$4,true,$5,false) r",
-      [f.gift, action, proposal, "Review gift change", randomUUID()],
+      [
+        f.gift,
+        action,
+        { ...proposal, reviewedRevision: await revision(f) },
+        "Review gift change",
+        randomUUID(),
+      ],
     );
     expect(r.ok, r.message).toBe(true);
     expect(r.rows[0].r.status).toBe("pending");
@@ -658,7 +669,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           "select public.request_contribution_change($1,'refund',$2,$3,true,$4,false) r",
           [
             f.gift,
-            { amountCents: value, lines: { [f.ids[0]]: 100 } },
+            {
+              reviewedRevision: 0,
+              amountCents: value,
+              lines: { [f.ids[0]]: 100 },
+            },
             "Review refund",
             randomUUID(),
           ],
@@ -1551,7 +1566,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     asCaller(
       db,
       who,
-      "select public.apply_posted_gift_item($1,$2,$3,$4,null,$5,true) r",
+      "select public.apply_posted_gift_item($1,$2,$3,$4,0,$5,true) r",
       [gift, key, action, proposal, "Confirmed batch item"],
     );
   it("gives each batch item one effect across retries, authority changes and independent approval", () =>

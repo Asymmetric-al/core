@@ -23,7 +23,7 @@ import {
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 
 const requestSql =
-  "SELECT public.request_contribution_change($1,$2,$3,$4,$5,$6,$7) AS answer";
+  "SELECT public.request_contribution_change($1,$2,$3::jsonb || jsonb_build_object('reviewedRevision',0),$4,$5,$6,$7) AS answer";
 const decideSql =
   "SELECT public.decide_contribution_change_request($1,$2,$3,$4) AS answer";
 const policySql =
