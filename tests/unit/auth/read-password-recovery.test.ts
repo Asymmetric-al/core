@@ -188,9 +188,9 @@ describe("requiring an anonymous visitor", () => {
     ).rejects.toThrow("redirect:/settings/eve");
     expect(redirectInTenant).toHaveBeenLastCalledWith("/settings/eve");
 
-    await expect(
-      requireAnonymousVisitor({ appId: "admin" }),
-    ).rejects.toThrow("redirect:/");
+    await expect(requireAnonymousVisitor({ appId: "admin" })).rejects.toThrow(
+      "redirect:/",
+    );
     expect(redirectInTenant).toHaveBeenLastCalledWith("/");
   });
 });
