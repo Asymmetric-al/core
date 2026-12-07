@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -740,5 +740,112 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       act(() => rootReplaced?.unmount());
       containerReplaced.remove();
     }
+  });
+});
+
+describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving", () => {
+  const sigA = signalOf(PERSON_A);
+  const sigB = signalOf(PERSON_B);
+  const SCOPE_B = { ...SCOPE, userId: PERSON_B, sessionSignal: sigB };
+  const giftKey = (owner: string) =>
+    JSON.stringify({
+      key: `gift-${owner}`,
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: "fund:1",
+      mode: "signed_in",
+      owner,
+    });
+
+  function seed() {
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      `saved-filters-a::${PERSON_A}::tenant-a`,
+      "[1]",
+    );
+    window.localStorage.setItem(
+      `saved-filters-b::${PERSON_B}::tenant-b`,
+      "[2]",
+    );
+    window.localStorage.setItem("asym.checkout.gift-key.v3:a", giftKey(sigA));
+    window.localStorage.setItem("asym.checkout.gift-key.v3:b", giftKey(sigB));
+  }
+  const stored = (name: string) => window.localStorage.getItem(name);
+
+  it("a scope rendered for the person who left, under a document bound to the live person, clears that person's saved state", async () => {
+    seed();
+    signInBrowserAs(PERSON_B);
+    const mod = await load();
+    await act(async () => {
+      render(
+        <mod.SessionDocument signal={sigB}>
+          <mod.DocumentScopeProvider scope={SCOPE}>
+            <p>care rows of the first organization</p>
+          </mod.DocumentScopeProvider>
+        </mod.SessionDocument>,
+      );
+    });
+
+    expect(stored(`saved-filters-a::${PERSON_A}::tenant-a`)).toBeNull();
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
+  });
+
+  it("a server render for the new person, after the browser changed person, retires the person the document was bound to", async () => {
+    seed();
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    const view = render(
+      <mod.SessionDocument signal={sigA}>
+        <p>page</p>
+      </mod.SessionDocument>,
+    );
+
+    signInBrowserAs(PERSON_B);
+    await act(async () => {
+      view.rerender(
+        <mod.SessionDocument signal={sigB}>
+          <p>page</p>
+        </mod.SessionDocument>,
+      );
+    });
+
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
+  });
+
+  it("a scope for the new person, mounted after the browser changed person, retires the person the document was bound to", async () => {
+    seed();
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    let show: (scope: typeof SCOPE_B) => void = () => undefined;
+    function Pages() {
+      const [scope, setScope] = useState<typeof SCOPE_B | null>(null);
+      show = setScope;
+      return scope ? (
+        <mod.DocumentScopeProvider scope={scope}>
+          <p>portal</p>
+        </mod.DocumentScopeProvider>
+      ) : (
+        <p>home</p>
+      );
+    }
+    render(
+      <mod.SessionDocument signal={sigA}>
+        <Pages />
+      </mod.SessionDocument>,
+    );
+
+    signInBrowserAs(PERSON_B);
+    await act(async () => {
+      show(SCOPE_B);
+    });
+
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
   });
 });
