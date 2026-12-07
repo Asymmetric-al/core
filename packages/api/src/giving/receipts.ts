@@ -521,6 +521,72 @@ export async function prepareStagedGiftReceipt(input: {
   };
 }
 
+export async function reviewReceiptResend(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  donorId: string | null;
+  resendOf: string;
+  latest?: Awaited<ReturnType<typeof readGiftReceiptAttempt>>;
+}) {
+  const latest =
+    input.latest === undefined
+      ? await readGiftReceiptAttempt(
+          input.supabaseAdmin,
+          input.tenantId,
+          input.stagedGiftId,
+        )
+      : input.latest;
+  const parent =
+    latest?.id === input.resendOf
+      ? latest
+      : await readGiftReceiptAttempt(
+          input.supabaseAdmin,
+          input.tenantId,
+          input.stagedGiftId,
+          input.resendOf,
+        );
+  if (!parent || !input.donorId || parent.recipient_id !== input.donorId)
+    throw new ApiHttpError(404, "Receipt delivery not found.");
+  let reconciled = false;
+  if (parent.status === "unknown") {
+    const result = await mailClient(input.supabaseAdmin).rpc(
+      "receipt_resend_authorized",
+      {
+        p_tenant_id: input.tenantId,
+        p_delivery_id: parent.id,
+        p_gift_id: input.stagedGiftId,
+      },
+    );
+    if (result.error)
+      throw new Error("Could not check receipt reconciliation.");
+    reconciled = result.data === true;
+  }
+  if (!latest || (!reconciled && !receiptDeliveryIsResolved(parent.status)))
+    throw new ApiHttpError(
+      409,
+      "Delivery is unresolved. Review the provider outcome before sending another receipt.",
+    );
+  if (latest.id !== parent.id && latest.resend_of !== parent.id)
+    throw new ApiHttpError(
+      409,
+      "Reload and review the current receipt delivery before sending another copy.",
+    );
+  const inProgress =
+    latest.resend_of === parent.id &&
+    (latest.status === "pending" || latest.status === "submitting");
+  if (
+    !inProgress &&
+    !receiptDeliveryIsResolved(latest.status) &&
+    !(reconciled && latest.id === parent.id)
+  )
+    throw new ApiHttpError(
+      409,
+      "Delivery is unresolved. Review the provider outcome before sending another receipt.",
+    );
+  return { parent, latest, reconciled, inProgress };
+}
+
 export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
@@ -531,59 +597,13 @@ export async function sendStagedGiftReceipt(input: {
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
   const submission = await prepareStagedGiftReceipt(input);
   if (input.resendOf) {
-    const parent = await readGiftReceiptAttempt(
-      input.supabaseAdmin,
-      input.tenantId,
-      input.stagedGiftId,
-      input.resendOf,
-    );
-    if (!parent || parent.recipient_id !== submission.recipient.id)
-      throw new ApiHttpError(404, "Receipt delivery not found.");
-    const latest = await readGiftReceiptAttempt(
-      input.supabaseAdmin,
-      input.tenantId,
-      input.stagedGiftId,
-    );
-    let reconciled = false;
-    if (parent.status === "unknown") {
-      const result = await mailClient(input.supabaseAdmin).rpc(
-        "receipt_resend_authorized",
-        {
-          p_tenant_id: input.tenantId,
-          p_delivery_id: parent.id,
-          p_gift_id: input.stagedGiftId,
-        },
-      );
-      if (result.error)
-        throw new Error("Could not check receipt reconciliation.");
-      reconciled = result.data === true;
-    }
-    const parentResolved =
-      reconciled || receiptDeliveryIsResolved(parent.status);
-    if (
-      latest &&
-      latest.resend_of === parent.id &&
-      parentResolved &&
-      (latest.status === "pending" || latest.status === "submitting")
-    ) {
-      return { sendLogId: latest.id, status: "in_progress" };
-    }
-    if (
-      !latest ||
-      !parentResolved ||
-      (!receiptDeliveryIsResolved(latest.status) &&
-        !(reconciled && latest.id === parent.id))
-    ) {
-      throw new ApiHttpError(
-        409,
-        "Delivery is unresolved. Review the provider outcome before sending another receipt.",
-      );
-    }
-    if (latest.id !== parent.id && latest.resend_of !== parent.id)
-      throw new ApiHttpError(
-        409,
-        "Reload and review the current receipt delivery before sending another copy.",
-      );
+    const { parent, latest, reconciled, inProgress } =
+      await reviewReceiptResend({
+        ...input,
+        resendOf: input.resendOf,
+        donorId: submission.recipient.id,
+      });
+    if (inProgress) return { sendLogId: latest.id, status: "in_progress" };
     if (parent.purpose === "updated_receipt")
       throw correctedReceiptFileUnavailable();
     if (latest.resend_of === parent.id) {
@@ -634,6 +654,7 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   content: ReceiptSnapshotContentV1;
   resendOf?: string;
   existingSubmissionKey?: string;
+  reconciled?: boolean;
   resumeReservation?: boolean;
   beforeSend?: () => Promise<boolean>;
   mail?: MailDependencies;
@@ -727,6 +748,7 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
         !input.existingSubmissionKey &&
         !input.resumeReservation,
       resendOf: input.existingSubmissionKey ? undefined : input.resendOf,
+      reconciled: !input.existingSubmissionKey && input.reconciled,
       metadata: {
         donationId: gift.donationId,
         source: "updated_donation_receipt",

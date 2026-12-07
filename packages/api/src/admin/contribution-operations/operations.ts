@@ -8,7 +8,6 @@ import {
   correctionReplacesReceipt,
   firstReceiptNotGone,
   isCompletedContributionPaymentStatus,
-  receiptDeliveryIsResolved,
   giftTakesCorrectedReceipt,
 } from "./catalog";
 import { correctionEffectiveValues } from "./correction-effective-values";
@@ -36,6 +35,7 @@ import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import {
   receiptRecipientDonorId,
   receiptTimestampKey,
+  reviewReceiptResend,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
@@ -1757,31 +1757,15 @@ export async function deliverCurrentLegacyReceipt(input: {
     input.tenantId,
     input.stagedGiftId,
   );
-  if (input.resendOf) {
-    const reviewed =
-      latest?.id === input.resendOf
-        ? latest
-        : await readGiftReceiptAttempt(
-            input.supabaseAdmin,
-            input.tenantId,
-            input.stagedGiftId,
-            input.resendOf,
-          );
-    const donorId = await receiptRecipientDonorId(input);
-    if (!reviewed || !donorId || reviewed.recipient_id !== donorId)
-      throw new ApiHttpError(404, "Receipt delivery not found.");
-    if (!receiptDeliveryIsResolved(reviewed.status))
-      throw new ApiHttpError(
-        409,
-        "Review the provider outcome before sending another receipt.",
-      );
-  }
-  if (
-    latest &&
-    (!input.resendOf ||
-      !receiptDeliveryIsResolved(latest.status) ||
-      (latest.id !== input.resendOf && latest.resend_of !== input.resendOf))
-  )
+  const reviewed = input.resendOf
+    ? await reviewReceiptResend({
+        ...input,
+        latest,
+        resendOf: input.resendOf,
+        donorId: await receiptRecipientDonorId(input),
+      })
+    : null;
+  if (latest && !reviewed)
     throw new ApiHttpError(
       409,
       "Review the current delivery and its provider outcome before sending another receipt.",
@@ -1790,6 +1774,21 @@ export async function deliverCurrentLegacyReceipt(input: {
     ...input,
     kind: "email",
   });
+  if (
+    reviewed?.reconciled &&
+    (reviewed.parent.purpose !== "updated_receipt" ||
+      reviewed.parent.source_id !== currentSnapshot?.id)
+  )
+    throw new ApiHttpError(
+      409,
+      "The reviewed delivery does not belong to the current correction.",
+    );
+  if (reviewed?.inProgress && currentSnapshot)
+    return emailReceiptOutcome(
+      { affectedFields, requested: selection, confirmed: selection },
+      "in_progress",
+      currentSnapshot.id,
+    );
   const reviewedCurrent =
     latest?.purpose === "updated_receipt" &&
     latest.source_id === currentSnapshot?.id;
@@ -1805,6 +1804,7 @@ export async function deliverCurrentLegacyReceipt(input: {
       content: currentSnapshot.content,
       resumeReservation: !reviewedCurrent,
       resendOf: reviewedCurrent ? input.resendOf : undefined,
+      reconciled: reviewed?.reconciled,
       existingSubmissionKey:
         reviewedCurrent && latest && latest.resend_of === input.resendOf
           ? latest.idempotency_key
