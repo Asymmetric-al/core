@@ -177,7 +177,6 @@ describe.each([
       [SITE_A, "/privacy", {}, "pass"],
       [SITE_A, "/checkout", {}, "pass"],
       [SITE_A, "/api/checkout/config", {}, "pass"],
-      [SITE_A, "/api/media/x", {}, "pass"],
       [SITE_A, "/api/health", {}, "pass"],
       [SITE_A, "/api/donate", SAME_ORIGIN_POST, "pass"],
       [UNKNOWN, "/", {}, 404],
@@ -199,6 +198,25 @@ describe.each([
       state.answer = () => ({ data: null, error: { message: "down" } });
       const proxy = await loadProxy(true);
       await answerOf(proxy, SITE_A, "/privacy", {}, 503);
+    });
+
+    it("the media route passes to its own handler with no lookup and no name, even while the lookup is down (AL-2680 WP7 4f part 1, N1)", async () => {
+      state.answer = () => ({ data: null, error: { message: "down" } });
+      const proxy = await loadProxy(true);
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      for (const host of [SITE_A, UNKNOWN]) {
+        const res = await proxy(donorRequest(host, "/api/media/x"));
+        expect(res.status, host).toBe(200);
+        expect(res.headers.get("x-middleware-next"), host).toBe("1");
+        expect(res.headers.get("x-robots-tag"), host).toBeNull();
+        expect(res.headers.get("set-cookie"), host).toBeNull();
+        expect(forwarded(res, NAME), host).toBeNull();
+        expect(forwarded(res, "x-asym-release-id"), host).toBeNull();
+      }
+      expect(state.lookups).toEqual([]);
+      expect(state.admissionReads).toBe(0);
+      expect(state.sessionReads).toBe(0);
     });
   });
 });

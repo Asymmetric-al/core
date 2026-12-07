@@ -99,6 +99,7 @@ export const nextConfig: NextConfig & {
       process.env.VERCEL_ENV === "preview",
   },
   images: {
+    localPatterns: [],
     remotePatterns: [
       {
         protocol: "https",

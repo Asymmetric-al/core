@@ -57,8 +57,15 @@ describe("apps/donor next.config images", () => {
       const loadConfig = require(
         require.resolve("next/dist/server/config", { paths: [appDir] }),
       ).default;
+      const { normalizeConfig } = require(
+        require.resolve("next/dist/server/config-shared", { paths: [appDir] }),
+      );
+      const configured = await normalizeConfig(
+        "phase-production-server",
+        mod.default,
+      );
       const config = await loadConfig("phase-production-server", appDir, {
-        customConfig: mod.default,
+        customConfig: configured,
         silent: true,
       });
       const patterns = config.images.localPatterns;
@@ -73,7 +80,7 @@ describe("apps/donor next.config images", () => {
       ]) {
         expect(hasLocalMatch(patterns, path), path).toBe(false);
       }
-      expect(mod.default.images.localPatterns).toEqual([]);
+      expect(configured.images.localPatterns).toEqual([]);
       for (const dir of [
         "/_next/static/media/",
         "/_next/static/immutable/media/",
