@@ -31,14 +31,11 @@ const LOCAL_DEV_CMS_BASE_URL = "http://127.0.0.1:3030";
 /**
  * The Payload media file route on the CMS origin — the only public media
  * path. It moved under `/web-studio/api` with Payload's REST routes (AL-2675,
- * WP2b slice C). The release job promotes the apps one after another, so for
- * this release both routes are admitted (plan 7.4); the next release removes
- * `/api/media/file/**`.
+ * WP2b slice C). The old `/api/media/file/**` was admitted beside it only for
+ * the release that moved it, while the apps were promoted one after another
+ * (plan 7.4).
  */
-const CMS_MEDIA_FILE_PATHNAMES = [
-  "/web-studio/api/media/file/**",
-  "/api/media/file/**",
-];
+const CMS_MEDIA_FILE_PATHNAMES = ["/web-studio/api/media/file/**"];
 
 /**
  * @typedef {{ protocol: "http" | "https", hostname: string, port: string, pathname?: string }} CmsImageRemotePattern
