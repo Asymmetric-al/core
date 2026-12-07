@@ -6,8 +6,11 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   existingDonor,
+  giftIntake,
   inTx,
   seedTwoTenants,
+  staff,
+  worker,
   type Side,
 } from "./wp8a-rest1-harness";
 
@@ -200,5 +203,196 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       ]) {
         expect((await asCaller(db, who, sql, [2024])).rows).toEqual([]);
       }
+    }));
+
+  async function postedLine(initial: "fund" | "worker" = "fund") {
+    const { A } = await seedTwoTenants(db);
+    const donor = await viewer(A);
+    const finance = await staff(db, A, "finance");
+    const workerId = await worker(db, A, "standard");
+    const newFunds = await db.query<{
+      id: string;
+      missionary_id: string | null;
+    }>(
+      `INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility)
+       VALUES ($1,$2,'Field education',null,'direct_link_only'),
+              ($1,$2,'Internal worker fund',$3,'direct_link_only') RETURNING id, missionary_id`,
+      [A.tenant, A.entity, workerId],
+    );
+    const newFund = newFunds.rows.find((f) => f.missionary_id === null)!.id;
+    const workerFund = newFunds.rows.find(
+      (f) => f.missionary_id === workerId,
+    )!.id;
+    const { donationId } = await giftIntake(db, A, {
+      lines: [{ amount: 1000 }],
+    });
+    expect(
+      (
+        await db.query(
+          "UPDATE public.donations SET donor_id=$1 WHERE tenant_id=$2 AND id=$3",
+          [donor.donor, A.tenant, donationId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const gift = randomUUID();
+    await db.query(
+      `INSERT INTO public.posted_gifts(id,tenant_id,donation_id,source_occurrence_key,posting_kind,donor_id,
+         legal_entity_id,amount,currency,gift_date,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+       VALUES ($1,$2,$3,$1::uuid::text,'manual',$4,$5,1000,'usd','2024-12-31','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+      [gift, A.tenant, donationId, donor.donor, A.entity],
+    );
+    const line = await db.query<{ id: string }>(
+      `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
+       VALUES ($1,$2,$3,'usd',1,$4,1000) RETURNING id`,
+      [A.tenant, gift, A.entity, initial === "worker" ? workerFund : A.fund],
+    );
+    await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+    await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
+      RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+        SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+
+    let revision = 0;
+    async function correct(
+      action: string,
+      proposal: { fundId: string } | { designation: string },
+    ) {
+      const result = await asCaller(
+        db,
+        finance,
+        "SELECT pg_temp.apply_successor($1,$2,$3,$4,$5,'Reviewed correction',true)",
+        [
+          gift,
+          revision,
+          randomUUID(),
+          action,
+          { lineId: line.rows[0]!.id, ...proposal },
+        ],
+      );
+      expect(result.ok, result.message).toBe(true);
+      revision++;
+    }
+    async function names(
+      field: "fund_name" | "worker_public_name",
+      historyName: string,
+      exportName = historyName,
+    ) {
+      await db.query("SET LOCAL ROLE service_role");
+      const history = await db.query(
+        "SELECT fund_name, worker_public_name FROM public.line_based_gift_lines($1,ARRAY[$2::uuid])",
+        [A.tenant, donationId],
+      );
+      await db.query("RESET ROLE");
+      expect(history.rows).toEqual([
+        expect.objectContaining({ [field]: historyName }),
+      ]);
+      const annual = await asCaller(db, donor, sql, [2024]);
+      expect(annual.ok, annual.message).toBe(true);
+      expect(annual.rows).toMatchObject([
+        {
+          gifts: [
+            {
+              id: donationId,
+              gross: 1000,
+              refunded: 0,
+              designation: exportName,
+            },
+          ],
+        },
+      ]);
+      return JSON.stringify(annual.rows);
+    }
+    async function protectWorker(
+      doNotPublish: boolean,
+      securityLevel: "standard" | "restricted" = "standard",
+    ) {
+      const changed = await db.query(
+        `UPDATE public.parties p SET do_not_publish=$3,security_level=$4
+           FROM public.missionaries m
+          WHERE (p.tenant_id,p.id)=(m.tenant_id,m.party_id) AND m.tenant_id=$1 AND m.id=$2`,
+        [A.tenant, workerId, doNotPublish, securityLevel],
+      );
+      expect(changed.rowCount).toBe(1);
+    }
+    return {
+      newFund,
+      workerFund,
+      names,
+      protectWorker,
+      move: (fundId: string) => correct("fund_correction", { fundId }),
+      designate: (designation: string) =>
+        correct("designation_correction", { designation }),
+    };
+  }
+
+  it("names the original fund before any correction", () =>
+    inTx(db, async () => {
+      const gift = await postedLine();
+      await gift.names("fund_name", "R1a fund");
+    }));
+  it("names the corrected fund from giving history", () =>
+    inTx(db, async () => {
+      const gift = await postedLine();
+      await gift.move(gift.newFund);
+      await gift.names("fund_name", "Field education");
+    }));
+  it("names the public worker after a transfer to a worker fund", () =>
+    inTx(db, async () => {
+      const gift = await postedLine();
+      await gift.move(gift.workerFund);
+      await gift.names("worker_public_name", "Field partner");
+    }));
+  it("exports Project when a transfer targets a do-not-publish worker whose alias history can show", () =>
+    inTx(db, async () => {
+      const gift = await postedLine();
+      await gift.protectWorker(true);
+      await gift.move(gift.workerFund);
+      expect(
+        await gift.names("worker_public_name", "Field partner", "Project"),
+      ).not.toContain("Field partner");
+    }));
+  it("names the new fund after a transfer away from a do-not-publish worker", () =>
+    inTx(db, async () => {
+      const gift = await postedLine("worker");
+      await gift.protectWorker(true);
+      await gift.move(gift.newFund);
+      await gift.names("fund_name", "Field education");
+    }));
+  it("names the current designation from giving history", () =>
+    inTx(db, async () => {
+      const gift = await postedLine();
+      await gift.designate("Training places");
+      await gift.names("fund_name", "Training places");
+    }));
+  it("drops a superseded designation when the next correction changes the fund", () =>
+    inTx(db, async () => {
+      const gift = await postedLine();
+      await gift.designate("Former designation");
+      await gift.move(gift.newFund);
+      expect(await gift.names("fund_name", "Field education")).not.toContain(
+        "Former designation",
+      );
+    }));
+  it("withdraws a worker's corrected label from the whole export when publication stops", () =>
+    inTx(db, async () => {
+      const gift = await postedLine("worker");
+      await gift.designate("Field team placement");
+      await gift.names("fund_name", "Field team placement");
+      await gift.protectWorker(true);
+      const document = await gift.names(
+        "worker_public_name",
+        "Field partner",
+        "Project",
+      );
+      expect(document).not.toContain("Field team placement");
+      expect(document).not.toContain("Field partner");
+    }));
+  it("applies receipt designation safety when a worker with a corrected label becomes restricted", () =>
+    inTx(db, async () => {
+      const gift = await postedLine("worker");
+      await gift.designate("Field team placement");
+      await gift.protectWorker(false, "restricted");
+      expect(await gift.names("fund_name", "Field partner")).not.toContain(
+        "Field team placement",
+      );
     }));
 });
