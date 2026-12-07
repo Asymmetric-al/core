@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import { receiptProjectionDigest } from "./publication";
 import {
   receiptFileFactsSchema,
   receiptFileLineSchema,
+  receiptFileLineName,
   receiptFileTemplate,
 } from "./template";
 import { assertProductionReceiptRenderMode } from "../admin/contribution-operations/receipt-pdf";
@@ -206,7 +208,16 @@ async function makeFile(
       if (!isPdf(rendered)) {
         throw new Error("The renderer did not return a PDF.");
       }
-      await storeReceiptFileIfAbsent(client, file.storageKey, rendered);
+      await storeReceiptFileIfAbsent(
+        client,
+        file.storageKey,
+        rendered,
+        receiptProjectionDigest(
+          file.input.lines
+            .filter((line) => line.kind === "worker")
+            .map((line) => [line.line_number, receiptFileLineName(line)]),
+        ),
+      );
       bytes = await readReceiptFile(client, file.storageKey);
     }
     if (!bytes) {
