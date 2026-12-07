@@ -66,7 +66,8 @@ const {
   const lifecycle = { status: "active" };
   const read = (result: () => unknown) => {
     const query: Record<string, unknown> = {};
-    for (const step of ["select", "eq", "is"]) query[step] = vi.fn(() => query);
+    for (const step of ["select", "eq", "is", "order"])
+      query[step] = vi.fn(() => query);
     query.maybeSingle = vi.fn(async () => result());
     query.then = (
       resolve: (value: unknown) => unknown,
@@ -746,8 +747,8 @@ describe("api/email/webhooks/resend", () => {
     expect(body.resolutionSource).toBe("inbound_recipients");
     expect(tableCalls()).toEqual([
       "tenants",
-      "workflow_dispatch_requests",
       "email_inbound_messages",
+      "workflow_dispatch_requests",
     ]);
     expect(storeInboundMock).toHaveBeenCalledTimes(1);
     const firstUpsertCall = storeInboundMock.mock.calls[0];
