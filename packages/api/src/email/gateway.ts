@@ -34,7 +34,8 @@ export type MailPurpose =
   | "auth_invitation"
   | "auth_address_change_current"
   | "auth_address_change_new"
-  | "auth_address_changed";
+  | "auth_address_changed"
+  | "auth_account_claim";
 
 export type MailSourceKind =
   | "staged_gift"
@@ -113,7 +114,8 @@ export interface MailSubmission {
   metadata: Record<string, string | number | string[] | null>;
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
-  content: (requestedAt: Date) => MailContent;
+  requestedAt?: string;
+  content: (requestedAt: Date, timestamp?: string) => MailContent;
 }
 
 export type MailRefusal = Pick<
@@ -434,7 +436,9 @@ export async function deliverMail(
   deps: MailDependencies,
 ): Promise<MailOutcome> {
   if (!isBareMailbox(submission.recipient.email)) return unaddressable();
-  const now = deps.now?.() ?? new Date();
+  const requestTime =
+    submission.requestedAt ?? (deps.now?.() ?? new Date()).toISOString();
+  const now = new Date(requestTime);
   const sender = await deps.readSender(submission.tenantId);
   const consent = await deps.evaluateConsent(consentInput(submission));
   if (submission.beforeOpen && !(await submission.beforeOpen())) {
@@ -454,7 +458,7 @@ export async function deliverMail(
   const refusalMessage = consent.allowed
     ? null
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
-  const first = submission.content(now);
+  const first = submission.content(now, requestTime);
   const digest = requestDigest(submission, sender, first);
   const opened = await call(client, "mail_delivery_open", {
     p_tenant_id: submission.tenantId,
@@ -470,7 +474,7 @@ export async function deliverMail(
       resend_of: submission.resendOf ?? null,
       consent,
       sender_ready: sender !== null,
-      requested_at: now.toISOString(),
+      requested_at: requestTime,
       request_digest: digest,
       metadata: { ...submission.metadata, address_format: 2 },
       message_type: "transactional",
@@ -493,7 +497,9 @@ export async function deliverMail(
 
   const requestedAt = asString(opened.requested_at);
   const content =
-    created || !requestedAt ? first : submission.content(new Date(requestedAt));
+    created || !requestedAt
+      ? first
+      : submission.content(new Date(requestedAt), requestedAt);
   const claimDigest = created
     ? digest
     : requestDigest(submission, sender, content);

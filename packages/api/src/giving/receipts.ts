@@ -129,6 +129,14 @@ async function loadDonorReceiptIdentity(input: {
   };
 }
 
+function ordinaryReceiptKey(
+  tenantId: string,
+  donationId: string,
+  stagedGiftId: string,
+) {
+  return `donation-receipt/${tenantId}/${donationId}/${stagedGiftId}`;
+}
+
 export function buildDonationReceiptEmail(input: {
   tenantId: string;
   donationId: string;
@@ -148,7 +156,11 @@ export function buildDonationReceiptEmail(input: {
       `<p>Thank you for your gift of <strong>${formattedAmount}</strong> on ${receiptDate}.</p>`,
       `<p>Donation ID: <code>${escapeHtml(input.donationId)}</code></p>`,
     ].join("\n"),
-    idempotencyKey: `donation-receipt/${input.tenantId}/${input.donationId}/${input.stagedGiftId}`,
+    idempotencyKey: ordinaryReceiptKey(
+      input.tenantId,
+      input.donationId,
+      input.stagedGiftId,
+    ),
     subject: `Your donation receipt for ${formattedAmount}`,
     text: [
       `Hello ${input.donorName},`,
@@ -271,7 +283,11 @@ function receiptAnswer(
   answer: "attempt" | "row",
 ): ReceiptSendResult {
   const sendLogId = outcome.recordId || null;
-  if (outcome.errorCode === "receipt_superseded" && !outcome.called) {
+  if (
+    outcome.status === "not_sent" &&
+    outcome.errorCode === "receipt_superseded" &&
+    !outcome.called
+  ) {
     throw new ApiHttpError(409, RECEIPT_SUPERSEDED_REASON);
   }
   switch (outcome.status) {
@@ -322,7 +338,14 @@ type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
   correctedPaymentStatus?: string | null;
 };
 
-function correctedAt(gift: ReceiptGift, at: Date | null) {
+function instantKey(timestamp: string) {
+  const tail = (timestamp.match(/\.(\d+)/)?.[1] ?? "")
+    .padEnd(6, "0")
+    .slice(3, 6);
+  return new Date(timestamp).toISOString().slice(0, -1) + tail;
+}
+
+function correctedAt(gift: ReceiptGift, at: string | null) {
   return deriveEffectiveContribution({
     original: {
       amountCents: gift.amount,
@@ -332,7 +355,7 @@ function correctedAt(gift: ReceiptGift, at: Date | null) {
     },
     adjustments: (gift.corrections ?? []).filter(
       (correction) =>
-        at === null || new Date(correction.createdAt).getTime() <= at.getTime(),
+        at === null || instantKey(correction.createdAt) <= instantKey(at),
     ),
   }).effective;
 }
@@ -387,13 +410,16 @@ function receiptSubmission(
   gift: ReceiptGift,
   { donor, recipient }: Awaited<ReturnType<typeof receiptRecipient>>,
 ): MailSubmission {
-  const receiptAt = (requestedAt: Date) =>
+  const receiptAt = (
+    requestedAt: Date,
+    timestamp = requestedAt.toISOString(),
+  ) =>
     buildDonationReceiptEmail({
       tenantId: gift.tenantId,
       donationId: gift.donationId,
       stagedGiftId: gift.id,
       donorName: donor.name,
-      amount: correctedAt(gift, requestedAt).amountCents,
+      amount: correctedAt(gift, timestamp).amountCents,
       currency: gift.currency,
       receiptDate: requestedAt,
     });
@@ -403,7 +429,7 @@ function receiptSubmission(
     source: { kind: "staged_gift", id: gift.id },
     stagedGiftId: gift.id,
     recipient,
-    submissionKey: receiptAt(new Date()).idempotencyKey,
+    submissionKey: ordinaryReceiptKey(gift.tenantId, gift.donationId, gift.id),
     followUp: true,
     metadata: {
       donationId: gift.donationId,
@@ -411,7 +437,8 @@ function receiptSubmission(
       stagedGiftId: gift.id,
     },
     refusalMessage: (consent) => consentSkipMessage(consent.reason),
-    content: (requestedAt) => contentOf(receiptAt(requestedAt)),
+    content: (requestedAt, timestamp) =>
+      contentOf(receiptAt(requestedAt, timestamp)),
   };
 }
 
@@ -440,14 +467,32 @@ export async function sendStagedGiftReceipt(input: {
   stagedGiftId: string;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
+  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+  const clock = await mailClient(input.supabaseAdmin).rpc(
+    "mail_receipt_clock",
+    {},
+  );
+  if (clock.error) throw new Error(clock.error.message);
+  if (
+    typeof clock.data !== "string" ||
+    !Number.isFinite(Date.parse(clock.data))
+  ) {
+    throw new Error("Receipt request time is unavailable.");
+  }
   const gift = await loadReceiptGift(input);
   if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
-    receiptSubmission(gift, await receiptRecipient(input.supabaseAdmin, gift)),
-    input.mail ?? defaultMailDependencies(input.supabaseAdmin),
+    {
+      ...receiptSubmission(
+        gift,
+        await receiptRecipient(input.supabaseAdmin, gift),
+      ),
+      requestedAt: clock.data,
+    },
+    deps,
   );
   return receiptAnswer(outcome, "attempt");
 }
@@ -518,6 +563,20 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
     },
     deps,
   );
-  if (outcome.withdrawn) return { sendLogId: null, status: "superseded" };
+  if (
+    outcome.withdrawn ||
+    (outcome.status === "not_sent" &&
+      !outcome.called &&
+      outcome.errorCode === "receipt_superseded")
+  ) {
+    return { sendLogId: outcome.recordId || null, status: "superseded" };
+  }
+  if (
+    !outcome.called &&
+    outcome.errorCode === "gift_refunded" &&
+    outcome.status !== "unknown"
+  ) {
+    return { sendLogId: outcome.recordId || null, status: "withheld" };
+  }
   return receiptAnswer(outcome, "row");
 }

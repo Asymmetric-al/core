@@ -1,5 +1,6 @@
 "use client";
 
+import { supportReportsAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -10,17 +11,7 @@ import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { buildReportSeries } from "../lib/report-aggregations";
 
-import type {
-  SupportConversation,
-  SupportMessage,
-  SupportReportRequest,
-  SupportReportSeries,
-} from "../types";
-
-interface ReportsResponse {
-  conversations: SupportConversation[];
-  messages: SupportMessage[];
-}
+import type { SupportReportRequest, SupportReportSeries } from "../types";
 
 interface UseSupportReportsReturn {
   data: SupportReportSeries;
@@ -51,7 +42,7 @@ export function useSupportReport(
       request.scope.kind === "inbox" ? (request.scope.id ?? null) : null,
     ),
     queryFn: async () =>
-      supportApiGet<ReportsResponse>("/api/admin/support/reports"),
+      supportApiGet("/api/admin/support/reports", supportReportsAnswer),
     ...supportApiQueryDefaults,
   });
   const labels = useSupportLabels();

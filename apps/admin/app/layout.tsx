@@ -1,8 +1,11 @@
 import "@asym/env";
-import { TenantSegmentBoundary } from "@asym/auth/tenant-navigation";
+import { POLICY_PAGE_PATHS } from "@asym/auth/policy-pages";
+import {
+  DocumentPolicyBoundary,
+  TenantSegmentBoundary,
+} from "@asym/auth/tenant-navigation";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
-import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { MotionProvider } from "@asym/lib/motion-provider";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
@@ -22,21 +25,6 @@ import { PayloadClipboardGuard } from "@/src/cms-ui/web-studio/shell/payload-cli
 // Layer order first: it decides how Payload's stylesheets rank against Tailwind.
 import "./css-layer-order.css";
 import "./globals.css";
-
-function getSupabaseOrigin() {
-  const { url } = getSupabasePublicConfig();
-  if (!url) {
-    return null;
-  }
-
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-const supabaseOrigin = getSupabaseOrigin();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
@@ -69,14 +57,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang={siteConfig.language} suppressHydrationWarning>
-      <head>
-        {supabaseOrigin ? (
-          <>
-            <link rel="preconnect" href={supabaseOrigin} />
-            <link rel="dns-prefetch" href={supabaseOrigin} />
-          </>
-        ) : null}
-      </head>
       <body className={`${fontVariables} font-sans antialiased`}>
         <ThemeProvider
           attribute="class"
@@ -94,13 +74,15 @@ export default function RootLayout({
                 new document, so no client state crosses it (AL-2675). */}
             <ScopeReloadNotices>
               <TenantSegmentBoundary>
-                <QueryProvider>
-                  <TooltipProvider delay={0}>
-                    <MotionProvider>
-                      <NuqsAdapter>{children}</NuqsAdapter>
-                    </MotionProvider>
-                  </TooltipProvider>
-                </QueryProvider>
+                <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.admin}>
+                  <QueryProvider>
+                    <TooltipProvider delay={0}>
+                      <MotionProvider>
+                        <NuqsAdapter>{children}</NuqsAdapter>
+                      </MotionProvider>
+                    </TooltipProvider>
+                  </QueryProvider>
+                </DocumentPolicyBoundary>
               </TenantSegmentBoundary>
             </ScopeReloadNotices>
             <AdminTanStackDevtools />

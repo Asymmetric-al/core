@@ -35,7 +35,7 @@ describe("admin PDF Studio native UI", () => {
       "utf8",
     );
     expect(paneSource).toMatch(
-      /<iframe\b(?=[^>]*\s+title\s*=\s*"Native PDF authoring preview")(?=[^>]*\s+sandbox\s*=\s*"allow-same-origin")[^>]*>/,
+      /<iframe\b(?=[^>]*\s+title\s*=\s*"Native PDF authoring preview")(?=[^>]*\s+sandbox\s*=\s*"")[^>]*>/,
     );
     expect(source).not.toContain("@asym/docraptor-client");
     expect(source).not.toContain("@asym/pdf-renderer/docraptor-preview");
