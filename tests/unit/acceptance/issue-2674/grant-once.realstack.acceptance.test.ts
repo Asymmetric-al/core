@@ -415,6 +415,42 @@ describe.skipIf(!ADMIN_URL)(
           expect(await audits()).toBe(1);
         }));
 
+      it("returns a previously accepted grant during emergency off and audits a new identity as blocked", () =>
+        tx(async () => {
+          const policy = await activePolicy();
+          const accepted = randomUUID();
+          const blocked = randomUUID();
+          expect(await grant(accepted, policy)).toEqual({
+            rows: [{ granted: accepted }],
+            error: null,
+          });
+          expect(
+            (
+              await db.query(
+                "UPDATE public.eve_governance_state SET emergency_off=true WHERE id='global'",
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(await grant(accepted, policy)).toEqual({
+            rows: [{ granted: accepted }],
+            error: null,
+          });
+          const blockedAudits = () =>
+            count(
+              "SELECT count(*) FROM public.eve_audit_events WHERE tenant_id=$1 AND actor_profile_id=$2 AND action='model_policy.budget_override' AND result='blocked'",
+              [TA, people.actor],
+            );
+          expect(await blockedAudits()).toBe(0);
+          expect(await grant(blocked, policy)).toEqual({
+            rows: [{ granted: null }],
+            error: null,
+          });
+          expect(await grants([accepted])).toBe(1);
+          expect(await grants([blocked])).toBe(0);
+          expect(await blockedAudits()).toBe(1);
+          expect(await audits()).toBe(1);
+        }));
+
       it("applies one identity a platform operator sends twice, with no organization, once, and answers both with it", () =>
         tx(async () => {
           const policyId = await activePolicy();
