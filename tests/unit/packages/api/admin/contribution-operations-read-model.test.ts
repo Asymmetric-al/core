@@ -91,7 +91,7 @@ describe("contribution operations detail read model", () => {
         donation_id: donation.id,
         line_number: 1,
         fund_id: updatedFund.id,
-        fund_name: updatedFund.name,
+        fund_name: "Field support — current designation",
         missionary_id: null,
         worker_public_name: null,
         is_fee_cover: false,
@@ -117,7 +117,7 @@ describe("contribution operations detail read model", () => {
     expect(detail.shared.amountCents).toBe(12000);
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
-      fundName: "Field support",
+      fundName: "Field support — current designation",
     });
     expect(detail.designations.lines).toMatchObject([
       { amountCents: 12000, fundId: "fund_2" },
