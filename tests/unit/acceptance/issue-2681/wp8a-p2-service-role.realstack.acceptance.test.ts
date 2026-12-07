@@ -758,6 +758,15 @@ describe.skipIf(!ADMIN_URL)(
         f.function ===
           "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
       expect(gate.failures.filter(staffSessionLeafAddedLater)).toHaveLength(1);
+      const launchPolicyAddedLater = (f: { code: string; table?: string }) =>
+        f.code === "NO_POLICY_UNLISTED" &&
+        [
+          "eve_budget_emergency_overrides",
+          "eve_launch_manifests",
+          "eve_launch_records",
+          "eve_policy_decisions",
+        ].includes(f.table ?? "");
+      expect(gate.failures.filter(launchPolicyAddedLater)).toHaveLength(4);
       const later = (f: {
         code: string;
         table?: string;
@@ -766,6 +775,7 @@ describe.skipIf(!ADMIN_URL)(
       }) =>
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
+        launchPolicyAddedLater(f) ||
         redeemReviewedLater(f) ||
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
@@ -806,6 +816,10 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([
         "contribution_receipt_snapshots",
         "email_send_logs",
+        "eve_budget_emergency_overrides",
+        "eve_launch_manifests",
+        "eve_launch_records",
+        "eve_policy_decisions",
         "tenant_email_settings",
       ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
@@ -825,6 +839,9 @@ describe.skipIf(!ADMIN_URL)(
           detail: 'policy "planted" admits staff',
         }),
       ).toBe(false);
+      expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
+        false,
+      );
       expect(
         later({
           code: "POLICY_EXCEPTION_CHANGED",
