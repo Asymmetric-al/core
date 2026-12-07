@@ -1658,6 +1658,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         await enable(f.A.tenant);
         await setPolicy(f.admin, "one_approver");
         await db.query("COMMIT");
+        expect(
+          (
+            await right.query(
+              "SELECT has_column_privilege('tenant_guard', 'public.donations', 'status', 'INSERT') AS can_insert_status",
+            )
+          ).rows,
+        ).toEqual([{ can_insert_status: false }]);
         await db.query("BEGIN");
         await right.query("BEGIN");
         expect((await refund(f.admin, f.gift, 7000)).ok).toBe(true);
