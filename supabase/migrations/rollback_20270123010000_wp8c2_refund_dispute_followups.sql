@@ -1,0 +1,73 @@
+-- Run under the release maintenance window with financial writers paused.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+DO $guard$
+BEGIN
+ IF EXISTS(SELECT 1 FROM public.stripe_connect_events e
+   WHERE e.processing_status='deferred' AND e.processing_outcome->>'outcome'='needs_review' AND e.event_type LIKE 'charge.dispute.%') THEN
+   RAISE EXCEPTION 'Resolve outstanding dispute reviews before rollback';
+ END IF;
+END $guard$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+DO $patch$
+DECLARE
+ definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)'::regprocedure);
+ old_text constant text := $old$ IF decision='applied' THEN
+   -- The accepted case now owns this exposure. Finish only older, verified
+   -- observations of that exact dispute so they cannot strand posting.
+   IF c.status IN ('open','closed','lost','won') THEN
+     UPDATE public.stripe_connect_events prior SET processing_status='processed',
+       processing_outcome=prior.processing_outcome||jsonb_build_object('outcome','applied','reconciled_by',p_event_id),
+       processed_at=clock_timestamp(),updated_at=clock_timestamp()
+     FROM private.reviewed_open_dispute_events(p_tenant_id,intake.id) reviewed
+     WHERE prior.tenant_id=p_tenant_id AND prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id
+       AND c.donation_id=intake.id AND reviewed.cents=c.amount_cents AND reviewed.observed_at<=c.observed_at;
+   END IF;
+   UPDATE public.mission_control_tasks t SET issue_type='payment_dispute'$old$;
+ new_text constant text := $new$ IF decision='applied' THEN
+   UPDATE public.mission_control_tasks t SET issue_type='payment_dispute'$new$;
+BEGIN
+ IF strpos(definition,new_text)>0 THEN
+   IF strpos(substr(definition,strpos(definition,new_text)+length(new_text)),new_text)>0 OR strpos(replace(definition,new_text,''),old_text)>0 THEN
+     RAISE EXCEPTION 'Repeated installed definition in tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)';
+   END IF;
+   RETURN;
+ END IF;
+ IF strpos(definition,old_text)=0 OR strpos(substr(definition,strpos(definition,old_text)+length(old_text)),old_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)';
+ END IF;
+ EXECUTE replace(definition,old_text,new_text);
+END $patch$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+DO $patch$
+DECLARE
+ definition text := pg_catalog.pg_get_functiondef('private.available_dispute_cents(uuid,uuid,text,text,uuid)'::regprocedure);
+ old_text constant text := $old$coalesce(sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute),0) +
+     (SELECT coalesce(sum(held.cents),0) FROM (
+        SELECT r.dispute_id,max(greatest(0,r.cents-coalesce(booked.reserved_cents,0))) AS cents
+        FROM private.reviewed_open_dispute_events(p_tenant,p_donation) r
+        LEFT JOIN public.gift_disputes booked ON booked.tenant_id=d.tenant_id AND booked.donation_id=d.id
+          AND booked.dispute_id=r.dispute_id AND booked.provider_account_ref=d.provider_account_ref AND booked.livemode=d.livemode
+        WHERE r.dispute_id IS DISTINCT FROM p_dispute
+          AND (booked.id IS NULL OR NOT (booked.amount_cents=r.cents AND
+             (booked.status IN ('open','lost','won') OR (booked.status='closed' AND booked.observed_at>=r.observed_at))))
+        GROUP BY r.dispute_id
+      ) held) AS reserved$old$;
+ new_text constant text := $new$sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved$new$;
+BEGIN
+ IF strpos(definition,new_text)>0 THEN
+   IF strpos(substr(definition,strpos(definition,new_text)+length(new_text)),new_text)>0 OR strpos(replace(definition,new_text,''),old_text)>0 THEN
+     RAISE EXCEPTION 'Repeated installed definition in private.available_dispute_cents(uuid,uuid,text,text,uuid)';
+   END IF;
+   RETURN;
+ END IF;
+ IF strpos(definition,old_text)=0 OR strpos(substr(definition,strpos(definition,old_text)+length(old_text)),old_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.available_dispute_cents(uuid,uuid,text,text,uuid)';
+ END IF;
+ EXECUTE replace(definition,old_text,new_text);
+END $patch$;
+DROP FUNCTION private.reviewed_open_dispute_events(uuid,uuid);
+NOTIFY pgrst,'reload schema';
+COMMIT;
