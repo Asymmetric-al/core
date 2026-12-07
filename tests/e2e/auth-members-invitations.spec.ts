@@ -26,7 +26,6 @@ const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
 const MISSIONARY_PORT = Number(process.env.AUTH_MAIL_MISSIONARY_PORT || 4100);
 const ADMIN_ORIGIN = `http://localhost:${ADMIN_PORT}`;
 const MISSIONARY_ORIGIN = `http://localhost:${MISSIONARY_PORT}`;
-// Invitation fragments and typed passwords stay out of Playwright artifacts.
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 type ProofPerson = {
@@ -253,7 +252,6 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       subject: { type: "membership_invitation", id },
       dispatchRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
-    // This local process runs the registered worker with only the ID envelope from the HTTP recorder.
     const run = async () => {
       try {
         const answer = await promisify(execFile)(
