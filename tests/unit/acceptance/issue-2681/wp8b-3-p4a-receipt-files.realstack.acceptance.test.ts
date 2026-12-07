@@ -1327,8 +1327,6 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ n: 0 }]);
         const key = "bucket-check/" + randomUUID() + ".pdf";
         await store(key, 64);
-        // The plain migration fixture does not install the Storage API's normal table privileges.
-        // Grant them in this rolled-back transaction so RLS, not a missing grant, decides.
         await db.query(
           "GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role",
         );
@@ -1377,11 +1375,10 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
+    it("after removing the later computed field, the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
       inTx(db, async () => {
         const { text, body } = headerDown();
         await role(db, null);
-        // Reverse the later computed-field dependency before exercising the P4a Down.
         await db.query(
           "DROP FUNCTION public.receipt_file_reissue_pending(public.gift_receipt_files)",
         );
