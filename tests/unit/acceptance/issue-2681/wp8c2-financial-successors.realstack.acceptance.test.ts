@@ -676,30 +676,29 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       const delivery = await db.query(
         "select exists(select from pg_proc p where p.oid=to_regprocedure('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)') and p.prosrc like '%check_correction_receipt_claim_current%') as installed",
       );
-      if (delivery.rows[0].installed) {
-        const log = await db.query(
-          `insert into public.email_send_logs
-          (tenant_id,idempotency_key,correlation_id,purpose,source_kind,source_id,staged_gift_id,recipient_kind,
-           recipient_id,status,consent,request_digest)
-          select g.tenant_id,$1::text,$1::text,'updated_receipt','receipt_snapshot',$2,$3,'donor',
-                 g.donor_id,'pending','{"allowed":true}',repeat('a',64) from public.posted_gifts g
-           where g.tenant_id=$4 and g.donation_id=$5 returning id`,
-          [randomUUID(), snapshot, stage!.id, A.tenant, intake.donationId],
-        );
-        expect(log.rowCount).toBe(1);
-        await db.query("set local role service_role");
-        const claim = await db.query(
-          "select public.mail_delivery_claim($1,$2,repeat('a',64)) as result",
-          [A.tenant, log.rows[0].id],
-        );
-        expect(claim.rows[0].result).toMatchObject({
-          claimed: false,
-          withheld: true,
-          status: "not_sent",
-          error_code: "receipt_superseded",
-        });
-        await db.query("reset role");
-      }
+      expect(delivery.rows[0].installed).toBe(true);
+      const log = await db.query(
+        `insert into public.email_send_logs
+        (tenant_id,idempotency_key,correlation_id,purpose,source_kind,source_id,staged_gift_id,recipient_kind,
+         recipient_id,status,consent,request_digest)
+        select g.tenant_id,$1::text,$1::text,'updated_receipt','receipt_snapshot',$2,$3,'donor',
+               g.donor_id,'pending','{"allowed":true}',repeat('a',64) from public.posted_gifts g
+         where g.tenant_id=$4 and g.donation_id=$5 returning id`,
+        [randomUUID(), snapshot, stage!.id, A.tenant, intake.donationId],
+      );
+      expect(log.rowCount).toBe(1);
+      await db.query("set local role service_role");
+      const claim = await db.query(
+        "select public.mail_delivery_claim($1,$2,repeat('a',64)) as result",
+        [A.tenant, log.rows[0].id],
+      );
+      expect(claim.rows[0].result).toMatchObject({
+        claimed: false,
+        withheld: true,
+        status: "not_sent",
+        error_code: "receipt_superseded",
+      });
+      await db.query("reset role");
       expect(
         (
           await db.query(

@@ -1275,10 +1275,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             (
               await catalog.query(
-                "SELECT to_regclass('private.receipt_reissues') AS queue",
+                `SELECT to_regclass('private.receipt_reissues') AS queue,
+                        to_regprocedure('private.receipt_worker_label(uuid,uuid,text)') AS label_fn`,
               )
             ).rows,
-          ).toEqual([{ queue: null }]);
+          ).toEqual([{ queue: null, label_fn: null }]);
         } finally {
           await catalog.end();
           await replay.close();
