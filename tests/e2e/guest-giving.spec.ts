@@ -657,7 +657,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(page.getByText(WORDS.lostConnection)).toHaveCount(0);
     await page.reload();
     await expect(page.getByText(WORDS.received)).toBeVisible();
-    await expect(page.getByText(WORDS.claim)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: WORDS.claim })).toHaveAttribute(
+      "href",
+      `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
+    );
     expect(
       await page.evaluate(
         () =>
@@ -846,7 +849,15 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await page.reload();
     await expect(page.getByText(WORDS.received)).toBeVisible();
     await expect(page.getByLabel("Email")).toHaveCount(0);
-    await expect(page.getByText(WORDS.claim)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: WORDS.claim })).toHaveAttribute(
+      "href",
+      `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
+    );
+    await page.getByRole("link", { name: WORDS.claim }).click();
+    await expect(page).toHaveURL(core() + "/auth/claim");
+    await expect(
+      page.getByRole("link", { name: "Sign in", exact: true }),
+    ).toBeVisible();
   });
 
   test("the website's Give signed in carries the gift through Core's hand-off and sign-in to Core's checkout, which gives as the account in the designation's organization and offers the guest gift back on the website; the organization's home still answers sign-in with 404 and no session (AL-2671 N5 part 2 PR 2, invariant 1 and carry item 3)", async ({
@@ -921,6 +932,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         await page.getByRole("button", { name: /^Give \$/ }).click();
         await expect(page.getByText(WORDS.received)).toBeVisible();
         expect(posts).toHaveLength(1);
+        await expect(
+          page.getByRole("link", { name: WORDS.claim }),
+        ).toHaveAttribute("href", "/auth/claim");
         expect(posts[0]).toMatchObject({
           mode: "signed_in",
           contact: { email },
@@ -1550,6 +1564,16 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         (url) => url.origin === core() && url.pathname === "/login",
       );
       await signInOnCore(page, email, password, "/auth/claim");
+      await page.goto(core() + "/donor-dashboard");
+      await expect(page).toHaveURL(core() + "/auth/claim");
+      await joinAsDonor(db, loginId, world.tenants.A);
+      await page.goto(core() + "/donor-dashboard");
+      await expect(page).toHaveURL(core() + "/auth/claim");
+      const removed = await db.query(
+        "DELETE FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2 AND role = 'donor'",
+        [loginId, world.tenants.A],
+      );
+      expect(removed.rowCount).toBe(1);
       await expect(
         page.getByRole("heading", { name: "Add your giving history" }),
       ).toBeVisible();
@@ -1601,16 +1625,52 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         [world.tenants.A, email],
       );
       expect(linked.rows[0]).toEqual({ claims: ["verified"], donor: true });
+      await expect(
+        page.getByRole("navigation", { name: "Donor workspace" }),
+      ).toBeVisible();
 
       const replay = await page.context().newPage();
       expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
       await replay.close();
-      await page.goto(`${core()}/auth/claim`);
+      const linkedPage = await page.context().newPage();
+      await linkedPage.goto(`${core()}/auth/claim`, { waitUntil: "commit" });
       await expect(
-        page.getByRole("paragraph").filter({
+        linkedPage.getByRole("paragraph").filter({
           hasText: "Your giving history is already on your account.",
         }),
       ).toBeVisible();
+
+      const portalDocuments: string[] = [];
+      linkedPage.on("request", (request) => {
+        if (
+          request.isNavigationRequest() &&
+          request.frame() === linkedPage.mainFrame() &&
+          new URL(request.url()).pathname === "/donor-dashboard"
+        )
+          portalDocuments.push(request.url());
+      });
+      await linkedPage.getByRole("link", { name: "Go to your giving" }).click();
+      await expect(
+        linkedPage.getByRole("navigation", { name: "Donor workspace" }),
+      ).toBeVisible();
+      expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
+      await linkedPage.close();
+      await joinAsDonor(db, loginId, world.tenants.B);
+      const dualOrgPage = await page.context().newPage();
+      await dualOrgPage.goto(core() + "/donor-dashboard", {
+        waitUntil: "commit",
+      });
+      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await dualOrgPage.close();
+      const revoked = await db.query(
+        "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
+        [loginId],
+      );
+      expect(revoked.rowCount).toBe(2);
+      const revokedPage = await page.context().newPage();
+      await revokedPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
+      await expect(revokedPage).toHaveURL(core() + "/no-access");
+      await revokedPage.close();
 
       const elsewhere = await browser.newContext();
       try {

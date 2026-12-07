@@ -83,7 +83,6 @@ packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
 packages/api/src/admin/contribution-operations/route.ts operation_admin_context 4
 packages/api/src/admin/contributions/index.ts admin_client 1
 packages/api/src/admin/contributions/offline-route.ts operation_admin_context 1
-packages/api/src/admin/contributions/reconcile.ts operation_admin_context 1
 packages/api/src/admin/contributions/replay.ts operation_admin_context 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/admin/fund-directory.ts operation_admin_context 1

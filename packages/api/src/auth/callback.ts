@@ -16,6 +16,7 @@ import {
   readNameTenantState,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
+import { isNonOperator } from "@asym/auth/resolve-user-role";
 import { ROLE_HOME, routeForRole } from "@asym/auth/roles";
 import {
   crossAppHref,
@@ -24,6 +25,8 @@ import {
 } from "@asym/database/document-reload";
 import { createClient } from "@asym/database/supabase/server";
 import { NextResponse } from "next/server";
+
+import { donorPortalLinkRedirect } from "./donor-portal-admission";
 
 /**
  * A private 307 to a path on the same host.
@@ -67,10 +70,12 @@ const CLASS_PRECEDENCE = ["staff", "missionary", "donor"] as const;
  * it, else their first class by precedence. `null` when they hold none or the
  * read fails, so the callback falls back to `next`.
  */
-async function homeMembershipClass(
-  supabase: Parameters<typeof createRpcAssignmentReader>[0],
+async function callbackLanding(
+  supabase: Awaited<ReturnType<typeof createClient>>,
   request: Request,
-): Promise<(typeof CLASS_PRECEDENCE)[number] | null> {
+  userId: string,
+  enteringPortal: boolean,
+): Promise<(typeof CLASS_PRECEDENCE)[number] | "claim" | "refused" | null> {
   const name = readNameTenantState(request.headers);
   if (isNameTenantRefused(name)) return null;
   const nameTenantId = nameTenantIdOf(name);
@@ -85,6 +90,34 @@ async function homeMembershipClass(
         .map((row) => row.role),
     );
     const surface = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
+    if (
+      surface === "donor" &&
+      enteringPortal &&
+      rows.length === 0 &&
+      nameTenantId === null
+    )
+      return (await isNonOperator(supabase)) ? "claim" : "refused";
+    if (surface === "donor" && enteringPortal && held.has(surface)) {
+      const donors = rows.filter(
+        (row) =>
+          row.role === "donor" &&
+          (!nameTenantId || row.tenant_id === nameTenantId),
+      );
+      const [donor] = donors;
+      if (
+        donors.length !== 1 ||
+        !donor ||
+        donor.user_id !== userId ||
+        !donor.id
+      )
+        return "refused";
+      const redirect = await donorPortalLinkRedirect({
+        userId,
+        tenantId: donor.tenant_id,
+        assignmentId: donor.id,
+      });
+      if (redirect) return redirect === "/auth/claim" ? "claim" : "refused";
+    }
     if (surface && held.has(surface)) return surface;
     return CLASS_PRECEDENCE.find((roleClass) => held.has(roleClass)) ?? null;
   } catch {
@@ -130,7 +163,19 @@ export async function GET(request: Request) {
       } = await supabase.auth.getUser();
 
       if (user) {
-        const role = await homeMembershipClass(supabase, request);
+        const role = await callbackLanding(
+          supabase,
+          request,
+          user.id,
+          next === "/" || /^\/donor-dashboard(?:[/?#]|$)/.test(next),
+        );
+        if (role === "refused")
+          return markSharedOriginSessionChange(
+            callbackRedirect(NO_ACCESS_PATH),
+          );
+        if (role === "claim") {
+          return markSharedOriginSessionChange(callbackRedirect("/auth/claim"));
+        }
         const roleRoute = routeForRole(role);
         const surface = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
         if (role && role === surface && requestedNext) {

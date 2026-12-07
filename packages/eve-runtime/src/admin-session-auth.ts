@@ -4,11 +4,14 @@ import {
   EveRouteAuthError,
   toEveSessionAuthSnapshot,
 } from "@asym/api/eve/session-ownership";
+import { isCoreName } from "@asym/auth/core-names";
 import { verifiedStampedOriginForRequest } from "@asym/auth/front-stamp";
 import {
+  API_SCOPE_CLAIM_HEADERS,
   mutationMediaType,
   trustedMutationSource,
 } from "@asym/auth/request-headers";
+import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import {
   ForbiddenError,
   UnauthenticatedError,
@@ -21,6 +24,14 @@ import type {
   SendFn,
 } from "eve/channels";
 import type { EveChannel, EveChannelEvents } from "eve/channels/eve";
+
+function isCoreFrontOrigin(origin: string): boolean {
+  try {
+    return isCoreName(new URL(origin).host, process.env);
+  } catch {
+    return false;
+  }
+}
 
 function isLoopbackVerificationRequest(request: Request): boolean {
   if (process.argv[2] !== "eval") {
@@ -41,7 +52,31 @@ function isLoopbackVerificationRequest(request: Request): boolean {
 // included, so a cookie-carrying write needs no empty-write exception.
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-async function sameOriginSubject(request: Request): Promise<Request> {
+function sameOriginSubject(
+  request: Request,
+  stampedOrigin: string | null,
+): Request {
+  if (!stampedOrigin) return request;
+  const headers = new Headers(request.headers);
+  headers.set("host", new URL(stampedOrigin).host);
+  return new Request(request.url, { method: request.method, headers });
+}
+
+function sanitizeEveAuthRequest(request: Request): Request {
+  const headers = new Headers(request.headers);
+  for (const name of [...headers.keys()]) {
+    const lower = name.toLowerCase();
+    if (
+      lower.startsWith("x-asym-") &&
+      !API_SCOPE_CLAIM_HEADERS.includes(lower)
+    ) {
+      headers.delete(name);
+    }
+  }
+  return new Request(request.url, { method: request.method, headers });
+}
+
+export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
   const stampedOrigin = await verifiedStampedOriginForRequest(
     request,
     "/admin",
@@ -50,17 +85,22 @@ async function sameOriginSubject(request: Request): Promise<Request> {
       previousKey: process.env.FRONT_STAMP_KEY_PREVIOUS,
     },
   );
-  if (!stampedOrigin) return request;
-  const headers = new Headers(request.headers);
-  headers.set("host", new URL(stampedOrigin).host);
-  return new Request(request.url, { method: request.method, headers });
-}
+  const loopbackEval = isLoopbackVerificationRequest(request);
 
-export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
+  if (
+    isServeUnderPathsEnabled() &&
+    !loopbackEval &&
+    (!stampedOrigin || !isCoreFrontOrigin(stampedOrigin))
+  ) {
+    throw new ForbiddenError({
+      message: "Eve admin routes require a verified front stamp.",
+    });
+  }
+
   if (
     WRITE_METHODS.has(request.method) &&
     request.headers.has("cookie") &&
-    (!trustedMutationSource(await sameOriginSubject(request)) ||
+    (!trustedMutationSource(sameOriginSubject(request, stampedOrigin)) ||
       mutationMediaType(request) !== "application/json")
   ) {
     throw new ForbiddenError({
@@ -71,12 +111,14 @@ export const adminEveRouteAuth: AuthFn<Request> = async (request) => {
   // Preserve #425's offline deterministic eval without trusting Host alone.
   // Eve runs local evals in this process with the `eval` CLI command, and the
   // following localDev() authenticator independently rechecks loopback.
-  if (isLoopbackVerificationRequest(request)) {
+  if (loopbackEval) {
     return null;
   }
 
   try {
-    const identity = await authorizeEveAdminRouteRequest(request);
+    const identity = await authorizeEveAdminRouteRequest(
+      sanitizeEveAuthRequest(request),
+    );
     return toEveSessionAuthSnapshot(identity);
   } catch (error) {
     if (!(error instanceof EveRouteAuthError)) {

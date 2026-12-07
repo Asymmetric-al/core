@@ -276,7 +276,7 @@ describe("admin/contribution-operations GET payload projections", () => {
   it("builds the receiptDelivery block from tenant policy and donor context", () => {
     const receiptDelivery = buildContributionReceiptDeliveryView({
       policy: resolveTenantReceiptDeliveryPolicy(null),
-      donor: { email: null, doNotEmail: false },
+      donor: { email: null, doNotEmail: false, doNotContact: false },
       viewerCapabilities: ["contributions.manage_receipts"],
     });
 
@@ -284,7 +284,7 @@ describe("admin/contribution-operations GET payload projections", () => {
       defaultChoice: "pdf",
       deferReasonRequired: true,
       requireDeliveryAction: false,
-      donor: { email: null, doNotEmail: false },
+      donor: { email: null, doNotEmail: false, doNotContact: false },
     });
     expect(receiptDelivery.options.map((option) => option.choice)).toEqual([
       "email",
@@ -301,7 +301,11 @@ describe("admin/contribution-operations GET payload projections", () => {
     (receiptStatus) => {
       const receiptDelivery = buildContributionReceiptDeliveryView({
         policy: resolveTenantReceiptDeliveryPolicy(null),
-        donor: { email: "donor@example.com", doNotEmail: false },
+        donor: {
+          email: "donor@example.com",
+          doNotEmail: false,
+          doNotContact: false,
+        },
         viewerCapabilities: ["contributions.manage_receipts"],
         receiptStatus,
       });
@@ -327,7 +331,11 @@ describe("admin/contribution-operations GET payload projections", () => {
     const view = (viewerCapabilities: string[]) =>
       buildContributionReceiptDeliveryView({
         policy: resolveTenantReceiptDeliveryPolicy(null),
-        donor: { email: "donor@example.com", doNotEmail: false },
+        donor: {
+          email: "donor@example.com",
+          doNotEmail: false,
+          doNotContact: false,
+        },
         viewerCapabilities,
         receiptStatus: "pending",
         approvalPolicy: resolveCorrectionApprovalPolicy({

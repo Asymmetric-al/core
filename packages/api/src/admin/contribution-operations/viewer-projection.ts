@@ -66,7 +66,9 @@ export interface ContributionReceiptDeliveryView {
   defaultChoice: ReceiptDeliveryChoice | null;
   deferReasonRequired: boolean;
   requireDeliveryAction: boolean;
-  donor: ReceiptDeliveryDonorContext;
+  donor: Omit<ReceiptDeliveryDonorContext, "doNotContact"> & {
+    doNotContact?: boolean;
+  };
   approverChoosesFor?: ContributionActionType[];
 }
 
@@ -80,6 +82,7 @@ export type ViewerProjectedContributionDetail = Omit<
   ContributionDetail,
   "correctionRequests"
 > & {
+  canReviewPostedChanges?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
   /**
@@ -98,6 +101,15 @@ export type ViewerProjectedContributionDetail = Omit<
    */
   receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
+  correctedReceiptPending?: boolean;
+  legacyReceipt?: {
+    adjustmentId: string;
+    snapshotId: string | null;
+    emailAllowed: boolean;
+    hasCurrentDelivery?: boolean;
+    canPreparePdf: boolean;
+  } | null;
+  receiptAttempt?: { id: string; status: string } | null;
 };
 
 export interface ContributionViewerProjectionOptions {
