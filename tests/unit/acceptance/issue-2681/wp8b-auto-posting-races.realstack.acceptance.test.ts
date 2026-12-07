@@ -399,6 +399,75 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    for (const form of ["direct", "fund"] as const)
+      for (const first of ["approve", "restrict"] as const) {
+        it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
+          withTwoSessions(async (a, b, fx) => {
+            const admin = await staff(db, fx.A, "admin"),
+              manager = await staff(db, fx.A, "finance");
+            const w = await worker(db, fx.A, "standard");
+            const party = (
+              await db.query(
+                "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
+                [fx.A.tenant, w],
+              )
+            ).rows[0].party_id;
+            const line =
+              form === "fund"
+                ? { fund: await workerFund(fx.A, w) }
+                : { missionary: w };
+            const gift = await committedPaidGift(fx.A, {
+              lines: [{ ...line, amount: 4500 }],
+            });
+            const approve = async (c: pg.Client) => {
+              await prepareCallerTx(c, manager);
+              return launch(c, APPROVE, [
+                fx.A.tenant,
+                gift.id,
+                gift.rev,
+                randomUUID(),
+                "Approved by finance",
+              ]);
+            };
+            const restrict = async (c: pg.Client) => {
+              await prepareCallerTx(c, admin);
+              return launch(
+                c,
+                "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Field restriction') AS r",
+                [fx.A.tenant, party],
+              );
+            };
+            const lead = first === "approve" ? approve : restrict,
+              follow = first === "approve" ? restrict : approve;
+            const result = await race(
+              a,
+              b,
+              async () => {
+                const done = await lead(a);
+                expect(done.ok, done.message).toBe(true);
+              },
+              () => follow(b),
+            );
+            expect(result.waited).toBe(true);
+            if (first === "restrict") {
+              expect(result.followed.ok).toBe(false);
+              expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
+              expect(await postedOf(gift.id)).toEqual([]);
+            } else {
+              expect(result.followed.ok, result.followed.message).toBe(true);
+              expect(await postedOf(gift.id)).toHaveLength(1);
+              expect(
+                (
+                  await db.query(
+                    "SELECT q.previous_facts_id FROM private.receipt_reissues q JOIN public.posted_gifts g ON g.id=q.posted_gift_id WHERE q.tenant_id=$1 AND g.staged_gift_id=$2",
+                    [fx.A.tenant, gift.id],
+                  )
+                ).rowCount,
+              ).toBe(1);
+            }
+          }));
+      }
+
     for (const order of ["worker_first", "review_first"] as const) {
       it(`worker vs. review and re-split (${order}): one post; a review committed first is what the worker posts, a review after the post is refused 23514`, () =>
         withTwoSessions(async (s1, s2, fx) => {
@@ -530,6 +599,15 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s1, adminA);
                 expect((await restrict(s1)).ok).toBe(true);
+                await s1.query("RESET ROLE");
+                expect(
+                  (
+                    await s1.query(
+                      "SELECT reason FROM public.staged_gift_holds WHERE tenant_id=$1 AND staged_gift_id=$2 AND resolved_at IS NULL",
+                      [fx.A.tenant, gift.id],
+                    )
+                  ).rows,
+                ).toEqual([{ reason: "restricted_worker" }]);
               },
               async () => {
                 await prepareServiceTx(s2);
@@ -539,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(waited).toBe(true);
             expect(answerOf(followed)).toMatchObject({
               outcome: "held",
-              recorded: ["restricted_worker"],
+              recorded: [],
             });
             expect(await postedOf(gift.id)).toEqual([]);
             expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);

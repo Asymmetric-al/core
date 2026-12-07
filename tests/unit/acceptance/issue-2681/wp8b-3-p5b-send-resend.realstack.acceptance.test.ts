@@ -422,6 +422,121 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).toBe(sha(new Uint8Array(await download.arrayBuffer())));
   });
 
+  it("keeps a deferred PDF failure pending only when the current claim has never reached the provider", async () => {
+    const gift = await posted(world.B);
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const mail = mailDeps(replay.url, sink.send);
+    const first = await sendStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: store as never,
+      mail,
+    });
+    const x = await rebuildStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: store as never,
+    });
+    expect(x.submission).toBeTruthy();
+    for (const status of ["pending", "submitting"]) {
+      await db.query(
+        "UPDATE public.email_send_logs SET status=$2,claimed_at=CASE WHEN $2='submitting' THEN now()-interval '11 minutes' ELSE NULL END,retry_count=0 WHERE id=$1",
+        [first.sendLogId, status],
+      );
+      await expect(
+        deliverMail(
+          store,
+          {
+            ...x.submission!,
+            takeUp: true,
+            followUp: false,
+            receiptPayload: async () => ({
+              existingKey: x.submission!.submissionKey,
+              loadClaimedAttachment: async () => {
+                throw new Error("Private object missing");
+              },
+            }),
+          },
+          mail,
+        ),
+      ).rejects.toThrow("Private object missing");
+      expect(
+        (
+          await db.query(
+            "SELECT status FROM public.email_send_logs WHERE id=$1",
+            [first.sendLogId],
+          )
+        ).rows,
+      ).toEqual([{ status }]);
+      expect(sink.calls).toHaveLength(1);
+    }
+  });
+
+  it("cancels an authorized child if the provider accepts the parent before the child claims", async () => {
+    const gift = await posted(world.B);
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const mail = mailDeps(replay.url, sink.send);
+    const old = await sendStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: store as never,
+      mail,
+    });
+    const message = "receipt-" + randomUUID();
+    await db.query(
+      "UPDATE public.email_send_logs SET status='unknown',resend_message_id=$2 WHERE id=$1",
+      [old.sendLogId, message],
+    );
+    await db.query("BEGIN");
+    try {
+      const manager = await staff(db, world.B, "finance");
+      const approved = await asCaller(
+        db,
+        manager,
+        "SELECT public.authorize_receipt_resend($1,$2,$3,'provider_case','case-212')",
+        [gift.tenantId, old.sendLogId, message],
+      );
+      expect(approved.ok, approved.message).toBe(true);
+      await db.query("COMMIT");
+    } catch (e) {
+      await db.query("ROLLBACK");
+      throw e;
+    }
+    let accepted = false;
+    const interleaved = {
+      ...store,
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "mail_delivery_claim_anchored" && !accepted) {
+          await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
+            JSON.stringify({
+              event_id: randomUUID(),
+              message_id: message,
+              type: "email.delivered",
+              occurred_at: new Date().toISOString(),
+            }),
+          ]);
+          accepted = true;
+        }
+        return store.rpc(name, args);
+      },
+    };
+    const child = await sendStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: interleaved as never,
+      mail,
+      resendOf: old.sendLogId!,
+    });
+    expect(accepted).toBe(true);
+    expect(sink.calls).toHaveLength(1);
+    expect(
+      (
+        await db.query(
+          "SELECT status,error_code FROM public.email_send_logs WHERE id=$1",
+          [child.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ status: "not_sent", error_code: "receipt_already_accepted" }]);
+  });
+
   it("a manager can reconcile one unknown receipt against its exact provider case and open only one linked copy", async () => {
     const gift = await posted(world.A);
     const store = client();

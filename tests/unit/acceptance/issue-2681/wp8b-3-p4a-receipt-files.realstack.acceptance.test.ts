@@ -252,6 +252,21 @@ describe.skipIf(!ADMIN_URL)(
       return rows.filter((r) => r.tenant_id === tenant);
     }
 
+    async function nextTenantClaim(tenant: string): Promise<Claimed[]> {
+      const backlog = await db.query(
+        "SELECT count(*)::int AS n FROM public.gift_receipt_facts",
+      );
+      for (
+        let page = 0;
+        page <= Math.ceil(backlog.rows[0].n / 25) + 1;
+        page++
+      ) {
+        const rows = await claim(25, tenant);
+        if (rows.length) return rows;
+      }
+      throw new Error("The tenant's current receipt file was never claimed");
+    }
+
     async function finish(
       id: string,
       token: string,
@@ -785,11 +800,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await first(fx.A.tenant);
 
-        const claimed = await claim(25, fx.A.tenant);
-        expect(claimed.map((c) => c.id)).toEqual([files[1]!.id]);
+        const claimed = await nextTenantClaim(fx.A.tenant);
+        expect(claimed.map((c) => c.id)).toEqual([(await filesOf(id))[2]!.id]);
+        expect((await factsOf(id)).map((f) => f.facts_version)).toEqual([
+          1, 2, 3,
+        ]);
         expect(claimed[0]!.facts).toMatchObject({
-          facts_version: 2,
-          fact_reason: "correction",
+          facts_version: 3,
+          fact_reason: "worker_restricted",
         });
         expect(claimed[0]!.lines).toEqual([
           {
@@ -859,8 +877,11 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(await partyOf(w), ALIAS, true);
         await first(fx.A.tenant);
 
-        const [c] = await claim(25, fx.A.tenant);
-        expect(c!.facts).toMatchObject({ facts_version: 2 });
+        const [c] = await nextTenantClaim(fx.A.tenant);
+        expect(c!.facts).toMatchObject({
+          facts_version: 3,
+          fact_reason: "worker_restricted",
+        });
         expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
           ["worker", null],
           ["worker", null],
@@ -871,7 +892,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const withheld of [ALIAS, FREE_TEXT, "Rest1 worker"]) {
           expect(html).not.toContain(withheld);
         }
-        expect(await snapshotsOf(id)).toEqual(frozen);
+        const history = await snapshotsOf(id);
+        expect(history.slice(0, -1)).toEqual(frozen);
+        expect(
+          history.at(-1)?.lines_snapshot.map((line) => line.label),
+        ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
       }));
 
     it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before", () =>
@@ -900,7 +925,11 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(hidden.party, "Hidden partner", true);
         await first(fx.A.tenant);
 
-        const [c] = await claim(25, fx.A.tenant);
+        const [c] = await nextTenantClaim(fx.A.tenant);
+        expect(c!.facts).toMatchObject({
+          facts_version: 2,
+          fact_reason: "worker_restricted",
+        });
         expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
           ["worker", "Quiet partner"],
           ["worker", null],
@@ -917,7 +946,11 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect(html).not.toContain(withheld);
         }
-        expect(await snapshotsOf(id)).toEqual(frozen);
+        const history = await snapshotsOf(id);
+        expect(history.slice(0, -1)).toEqual(frozen);
+        expect(
+          history.at(-1)?.lines_snapshot.map((line) => line.label),
+        ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
       }));
 
     it("(a)(note 1) when the file row cannot be written, because another session holds a lock on the file table, the posting still succeeds: the trigger's wait is bounded, no file row is written, and the next claim seeds it", async () => {
@@ -943,7 +976,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await factsOf(id)).toHaveLength(1);
           expect(await filesOf(id)).toEqual([]);
 
-          expect(await claim(25, fx.A.tenant)).toHaveLength(1);
+          expect(await nextTenantClaim(fx.A.tenant)).toHaveLength(1);
           expect(await filesOf(id)).toEqual([
             expect.objectContaining({ status: "rendering", attempts: 1 }),
           ]);
@@ -1169,6 +1202,27 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ n: 0 }]);
+        const key = "bucket-check/" + randomUUID() + ".pdf";
+        await store(key, 64);
+        // The plain migration fixture does not install the Storage API's normal table privileges.
+        // Grant them in this rolled-back transaction so RLS, not a missing grant, decides.
+        await db.query(
+          "GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role",
+        );
+        await db.query(
+          "GRANT SELECT ON storage.objects TO anon,authenticated,service_role",
+        );
+        for (const reader of ["anon", "authenticated", "service_role"]) {
+          await role(db, reader);
+          const rows = await db.query(
+            "SELECT name,metadata->>'size' AS size FROM storage.objects WHERE bucket_id='gift-files' AND name=$1",
+            [key],
+          );
+          expect(rows.rows).toEqual(
+            reader === "service_role" ? [{ name: key, size: "64" }] : [],
+          );
+        }
+        await role(db, null);
       }));
 
     it("refuses bad input: a claim outside 1..25, a hash that is not 64 lower-case hex digits, a size below one byte and a reason it does not know", () =>
@@ -1204,6 +1258,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { text, body } = headerDown();
         await role(db, null);
+        // Reverse the later computed-field dependency before exercising the P4a Down.
+        await db.query(
+          "DROP FUNCTION public.receipt_file_reissue_pending(public.gift_receipt_files)",
+        );
         await db.query(STORAGE_DELETE_GUARD);
         expect(
           await attempt(
