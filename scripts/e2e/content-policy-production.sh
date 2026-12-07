@@ -141,4 +141,75 @@ for app in "${apps[@]}"; do
   fi
   kill -TERM -- "-$server" 2>/dev/null || true
 done
+
+if printf '%s\n' "${apps[@]}" | grep -qx "donor"; then
+  dashboard_stub_port="${CONTENT_POLICY_DASHBOARD_STUB_PORT:-24597}"
+  donor_front_port="${CONTENT_POLICY_DONOR_FRONT_PORT:-24653}"
+  if assert_port_free "$dashboard_stub_port" && assert_port_free "$donor_front_port"; then
+    setsid node -e '
+      const http = require("node:http");
+      const port = Number(process.argv[1]);
+      http.createServer((req, res) => {
+        if (req.url === "/admin/_next/static/chunks/proof.js") {
+          res.writeHead(200, { "content-type": "application/javascript" });
+          res.end("export const surface = \"admin-static-proof\";");
+          return;
+        }
+        if (req.url === "/missionary/_next/static/chunks/proof.js") {
+          res.writeHead(200, { "content-type": "application/javascript" });
+          res.end("export const surface = \"missionary-static-proof\";");
+          return;
+        }
+        if (req.url === "/") {
+          res.writeHead(200, { "content-type": "text/plain" });
+          res.end("ok");
+          return;
+        }
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("not found");
+      }).listen(port, "127.0.0.1");
+    ' "$dashboard_stub_port" &
+    dashboard_stub_pid="$!"
+    pids+=("$dashboard_stub_pid")
+    if wait_for "http://127.0.0.1:${dashboard_stub_port}/" "$dashboard_stub_pid"; then
+      echo "==> donor (CORE_SERVE_UNDER_PATHS=1): production build for front-prefixed Service-Worker refusal"
+      rm -rf "apps/donor/.next"
+      if env CORE_SERVE_UNDER_PATHS=1 \
+        FRONT_ADMIN_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
+        FRONT_MISSIONARY_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
+        FRONT_STAMP_KEY="content-policy-front-stamp-key-0123456789" \
+        node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor build; then
+        NODE_OPTIONS="${NODE_OPTIONS:+${NODE_OPTIONS} }--dns-result-order=ipv4first" \
+          CORE_SERVE_UNDER_PATHS=1 \
+          FRONT_ADMIN_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
+          FRONT_MISSIONARY_ORIGIN="http://127.0.0.1:${dashboard_stub_port}" \
+          FRONT_STAMP_KEY="content-policy-front-stamp-key-0123456789" \
+          setsid node scripts/run-with-ci-env.mjs -- bun run --cwd apps/donor start -- \
+          --port "$donor_front_port" --hostname localhost &
+        donor_front_server=$!
+        pids+=("$donor_front_server")
+        if wait_for "http://localhost:${donor_front_port}/" "$donor_front_server"; then
+          if ! env CORE_SERVE_UNDER_PATHS=1 \
+            PLAYWRIGHT_DONOR_BASE_URL="http://localhost:${donor_front_port}" \
+            node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test \
+            -c playwright.donor.config.ts tests/e2e/content-policy.spec.ts \
+            --project=donor-boneyard -g "refuses Service-Worker requests on static assets and redirects with 403" \
+            --retries=0 --workers=1 "$@"; then
+            status=1
+          fi
+        else
+          status=1
+        fi
+        kill -TERM -- "-$donor_front_server" 2>/dev/null || true
+      else
+        status=1
+      fi
+    else
+      status=1
+    fi
+    kill -TERM -- "-$dashboard_stub_pid" 2>/dev/null || true
+  else
+    status=1
+  fi
+fi
 exit "$status"

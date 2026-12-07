@@ -1,4 +1,7 @@
-import { serverEnv } from "@asym/env";
+import {
+  coreSurfaceOrigin,
+  type CoreSurfaceEnvironment,
+} from "../shared/core-surface-origin";
 
 import type Stripe from "stripe";
 
@@ -246,34 +249,27 @@ export async function fetchConnectedAccountSnapshot(
   return normalizeConnectedAccount(account);
 }
 
-export function resolveAdminConfiguredOrigin(envSource?: {
-  NEXT_PUBLIC_APP_URL?: string | null;
-  NEXT_PUBLIC_SITE_URL?: string | null;
-}): string {
-  const raw = envSource
-    ? envSource.NEXT_PUBLIC_APP_URL?.trim() ||
-      envSource.NEXT_PUBLIC_SITE_URL?.trim() ||
-      ""
-    : serverEnv.NEXT_PUBLIC_APP_URL?.trim() ||
-      serverEnv.NEXT_PUBLIC_SITE_URL?.trim() ||
-      "";
-  if (!raw) {
-    throw new Error(
-      "Admin origin is not configured. Set NEXT_PUBLIC_APP_URL or NEXT_PUBLIC_SITE_URL.",
-    );
-  }
-  const parsed = new URL(raw);
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Admin origin must use http or https.");
-  }
-  return parsed.origin;
+export function resolveAdminConfiguredOrigin(
+  env?: CoreSurfaceEnvironment,
+): string {
+  const origin = coreSurfaceOrigin("admin", env);
+  if (!origin)
+    throw new Error("Core admin origin is not configured or is invalid.");
+  return origin;
+}
+
+export function requireConnectOrigin(candidate: string): string {
+  const configured = resolveAdminConfiguredOrigin();
+  if (candidate !== configured && candidate !== configured + "/")
+    throw new Error("Connect requires the configured Core admin origin.");
+  return configured;
 }
 
 export function buildConnectOnboardingUrls(origin: string): {
   returnUrl: string;
   refreshUrl: string;
 } {
-  const base = new URL(origin).origin;
+  const base = requireConnectOrigin(origin);
   return {
     returnUrl: `${base}/settings/payments?onboarding=return`,
     refreshUrl: `${base}/settings/payments?onboarding=refresh`,
