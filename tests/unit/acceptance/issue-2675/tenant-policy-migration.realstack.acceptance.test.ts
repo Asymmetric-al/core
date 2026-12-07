@@ -233,6 +233,10 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     currency: "'usd'",
     entry_kind: "'correction_delta'",
   },
+  posted_gift_successors: {
+    action: "'amount_correction'",
+    command_digest: "sha256('acc2675'::bytea)",
+  },
   gift_receipt_facts: {
     fact_reason: "'initial'",
     issuer_country_code: "'US'",
