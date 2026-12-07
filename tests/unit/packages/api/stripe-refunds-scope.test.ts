@@ -17,7 +17,6 @@ const h = vi.hoisted(() => ({
   note: vi.fn(),
   standing: vi.fn(),
   loadAttempt: vi.fn(),
-  resolveTenantStripe: vi.fn(),
 }));
 
 vi.mock("../../../../packages/api/src/giving/staged-gifts", () => ({
@@ -41,10 +40,6 @@ vi.mock(
     loadContributionRefundAttemptByProviderReference: h.loadAttempt,
   }),
 );
-
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: h.resolveTenantStripe,
-}));
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -165,10 +160,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.markStagedGiftRefunded.mockResolvedValue({ id: "staged_1" });
   h.converge.mockResolvedValue({ converged: true });
-  h.resolveTenantStripe.mockResolvedValue({
-    ok: true,
-    stripe: { refunds: { retrieve: vi.fn() }, charges: { retrieve: vi.fn() } },
-  });
 });
 
 describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to the asking organization's own legacy gift", () => {
@@ -292,14 +283,10 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
   it("converges a succeeded provider refund onto the owning organization's gift only", async () => {
     h.loadAttempt.mockResolvedValue(pending);
-    h.resolveTenantStripe.mockResolvedValueOnce({
-      ok: true,
-      stripe: {
-        charges: { retrieve: vi.fn().mockResolvedValue(charge("pi_shared")) },
-      },
-    });
+    const retrieve = vi.fn().mockResolvedValue(charge("pi_shared"));
     const db = donationsDb();
     const outcome = await reconcileStripeRefundLifecycle({
+      stripe: { charges: { retrieve } } as never,
       supabaseAdmin: db.client,
       tenantId: TENANT_B,
       refund: {
@@ -327,10 +314,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         },
       }),
     );
-    expect(h.resolveTenantStripe).toHaveBeenCalledWith({
-      supabaseAdmin: db.client,
-      tenantId: TENANT_B,
-    });
+    expect(retrieve).toHaveBeenCalledWith("ch_1");
   });
 
   it("AL-2681 part C-2b fix round F3: a succeeded refund whose expanded charge lists no refunds still records its own id on the gift", async () => {

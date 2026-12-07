@@ -3,11 +3,7 @@ import {
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
 import { firstReceiptNotGone } from "./catalog";
-import {
-  providerDashboardModeOfGift,
-  stripeDashboardUrls,
-  type ProviderDashboardMode,
-} from "./provider-dashboard";
+import { stripeDashboardUrls } from "./provider-dashboard";
 import { evaluateReceiptDeliveryOptions } from "./receipt-delivery";
 import {
   buildCorrectionActionAvailability,
@@ -107,7 +103,6 @@ export interface ContributionViewerProjectionOptions {
    * (`resolveCorrectionApprovalPolicy(null)`).
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
-  providerDashboardMode?: ProviderDashboardMode | null;
 }
 
 export type ProjectContributionDetailOptions =
@@ -296,10 +291,8 @@ export function projectContributionDetailForViewer(
       dashboardUrls: stripeDashboardUrls({
         paymentIntentId,
         chargeId,
-        mode: providerDashboardModeOfGift(
-          detail.payment.stripe.livemode,
-          options.providerDashboardMode,
-        ),
+        account: detail.payment.stripe.providerAccountRef,
+        livemode: detail.payment.stripe.livemode,
       }),
     },
   };

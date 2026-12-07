@@ -8,9 +8,7 @@ import {
   releaseContributionRefundClaim,
   refundInProgress,
 } from "./store";
-import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
-import { createStripeClient } from "../../stripe/client";
 import {
   applyRefundedChargeToDonation,
   REFUND_LOCAL_MATCH_FAILED,
@@ -72,8 +70,7 @@ export interface RefundContributionThroughStripeInput {
   expectedRevision?: string | null;
   idempotencyKey: string;
   correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  /** Test seam: builds the Stripe client for the resolved secret key. */
-  createStripe?: (secretKey: string) => StripeRefundsApi;
+  createStripe?: () => StripeRefundsApi;
 }
 
 function formatCentsAsCurrency(cents: number, currency: string): string {
@@ -87,17 +84,6 @@ function isCompletedPaymentStatus(status: string): boolean {
   return (
     status === "completed" || status === "succeeded" || status === "success"
   );
-}
-
-async function resolveTenantStripeSecretKey(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
-}): Promise<string> {
-  const secretKey = await loadTenantStripeSecretKey(input);
-
-  if (!secretKey) refuseRefundWithoutConnectedAccount();
-
-  return secretKey;
 }
 
 export function refuseRefundWithoutConnectedAccount(): never {
@@ -197,10 +183,7 @@ export async function refundContributionThroughStripe(
     );
   }
 
-  const secretKey = await resolveTenantStripeSecretKey({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-  });
+  if (!input.createStripe) refuseRefundWithoutConnectedAccount();
 
   const claimed = await claimContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
@@ -264,8 +247,7 @@ export async function refundContributionThroughStripe(
     }
   };
 
-  const buildStripeClient = input.createStripe ?? createStripeClient;
-  const stripe: StripeRefundsApi = buildStripeClient(secretKey);
+  const stripe = input.createStripe();
 
   let liveCharge: Stripe.Charge | null;
   try {
