@@ -435,6 +435,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       fake.rpcCalls.forEach((c) => fns.add(c.fn));
       fake.storageCalls.forEach((c) => buckets.add(c.bucket));
       tables.push(...fake.tables);
+      expect(sendEmailMock).not.toHaveBeenCalled();
     }
     expect([...fns].sort()).toEqual([
       "gift_receipt_file_claim",

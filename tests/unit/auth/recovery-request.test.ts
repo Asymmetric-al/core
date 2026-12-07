@@ -448,6 +448,29 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       return [issued.selector, issued.verifierDigest];
     };
 
+    it("ends the issued link when its pre-delivery selector lookup fails", async () => {
+      const { deliverAuthMail } = await vi.importActual<
+        typeof import("../../../packages/api/src/identity/auth-mail-store")
+      >("../../../packages/api/src/identity/auth-mail-store");
+      const db = await import("@asym/database/supabase/admin");
+      const lookup = vi.fn(async (name: string) => {
+        expect(name).toBe("mail_link_source_id");
+        return { data: null, error: { message: "unavailable" } };
+      });
+      const admin = vi
+        .spyOn(db, "getAdminClient")
+        .mockReturnValue({ client: { rpc: lookup }, error: null } as never);
+      try {
+        h.deliver.mockImplementationOnce(deliverAuthMail);
+        await ask("known@example.test");
+        await settle();
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(h.end.mock.calls).toEqual([issuedLink()]);
+        expect(h.send).not.toHaveBeenCalled();
+      } finally {
+        admin.mockRestore();
+      }
+    });
     it.each(["suppressed", "not_sent", "failed"])(
       "ends the record after a %s answer, and the person is told what they were told before",
       async (status) => {

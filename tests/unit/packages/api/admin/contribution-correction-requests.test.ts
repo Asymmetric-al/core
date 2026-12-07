@@ -27,6 +27,7 @@ interface RequestRow extends Record<string, unknown> {
 interface StubState {
   request: RequestRow;
   auditInserts: Array<Record<string, unknown>>;
+  storedReceiptDecision?: string;
   insertedRequests?: Array<Record<string, unknown>>;
 }
 
@@ -161,6 +162,15 @@ class QueryBuilder {
         return { data: existing ?? null, error: null };
       }
       return { data: { ...this.state.request }, error: null };
+    }
+    if (
+      this.table === "contribution_adjustments" &&
+      this.state.storedReceiptDecision
+    ) {
+      return {
+        data: { receipt_decision: this.state.storedReceiptDecision },
+        error: null,
+      };
     }
     if (this.table === "contribution_approval_policies") {
       return { data: null, error: null };
@@ -1023,4 +1033,33 @@ describe("decideContributionCorrectionRequest", () => {
       expect(secondReplay.idempotentReplay).toBe(true);
     },
   );
+});
+
+it("does not resume an approved correction whose stored decision is not_due when the snapshot is absent", async () => {
+  const state: StubState = {
+    request: pendingRequest(),
+    auditInserts: [],
+    storedReceiptDecision: "not_due",
+  };
+  Object.assign(state.request, {
+    status: "approved",
+    applied_adjustment_id: "adj-1",
+    decided_by_profile_id: "approver-1",
+  });
+  state.request.payload.confirmedReceiptDelivery = { choice: "email" };
+  const dependencies = approverDependencies(state);
+  const result = await decideContributionCorrectionRequest({
+    supabaseAdmin: createStub(state),
+    tenantId: TENANT_ID,
+    requestId: REQUEST_ID,
+    decision: "approve",
+    deciderProfileId: "approver-1",
+    deciderCapabilities: [
+      "contributions.approve_corrections",
+      "contributions.apply_corrections",
+    ],
+    dependencies,
+  });
+  expect(result.idempotentReplay).toBe(true);
+  expect(dependencies.applyCorrection).not.toHaveBeenCalled();
 });

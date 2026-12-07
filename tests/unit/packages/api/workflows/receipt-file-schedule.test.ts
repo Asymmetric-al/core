@@ -1,6 +1,11 @@
-import { readFileSync } from "node:fs";
+import { InngestTestEngine } from "@inngest/test";
 
 import { describe, expect, it, vi } from "vitest";
+
+const { served } = vi.hoisted(() => ({
+  served: vi.fn(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn() })),
+}));
+vi.mock("inngest/next", () => ({ serve: served }));
 
 const adminClient = vi.hoisted(() => ({
   rpc: vi.fn(async (fn: string) =>
@@ -36,10 +41,7 @@ vi.mock(
   }),
 );
 
-import {
-  receiptFileSchedule,
-  receiptFileScheduleHandler,
-} from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
+import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
 
 describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
   it("runs every 30 minutes, one at a time, without retries", () => {
@@ -52,7 +54,12 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
   });
 
   it("with the PDF provider off, holds the waiting files and builds no provider client", async () => {
-    await expect(receiptFileScheduleHandler()).resolves.toEqual({
+    vi.stubEnv("RECEIPT_FILE_RENDER_ENABLED", "false");
+    const engine = new InngestTestEngine({ function: receiptFileSchedule });
+    const { result } = await engine.execute({
+      events: [{ name: "inngest/scheduled.timer", data: {} }],
+    });
+    expect(result).toEqual({
       outcome: "held",
       held: 2,
     });
@@ -61,11 +68,12 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
     ]);
   });
 
-  it("is served with the other workflow functions", () => {
-    const serve = readFileSync("packages/api/src/workflows/serve.ts", "utf8");
-    expect(serve).toContain(
-      'import { receiptFileSchedule } from "./functions/receipt-file-schedule";',
+  it("registers the receipt scheduler in the served function list", async () => {
+    await import("../../../../../packages/api/src/workflows/serve");
+    expect(served).toHaveBeenCalledWith(
+      expect.objectContaining({
+        functions: expect.arrayContaining([receiptFileSchedule]),
+      }),
     );
-    expect(serve).toMatch(/const functions = \[[^\]]*\breceiptFileSchedule,/);
   });
 });
