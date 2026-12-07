@@ -834,6 +834,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("records issuer_tax_id_missing and issuer_not_supported without receipt facts, preserves donor_account/NULL entry surfaces and missing source_code_id, and refuses unpaid, refunded, refund-reserved, deferred-event, legacy and org-B gifts", () =>
       inTx(db, async () => {
+        await db.query(
+          "LOCK TABLE public.legal_entities IN ACCESS EXCLUSIVE MODE",
+        );
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
 
