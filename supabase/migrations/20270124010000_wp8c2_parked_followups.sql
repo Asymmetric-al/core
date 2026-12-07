@@ -123,12 +123,13 @@ BEGIN
  EXECUTE replace(body,before_text,after_text);
 END $edit$;
 
--- Check active dispatch eligibility before requeueing or closing the repair case.
+-- Match the worker's binding eligibility before requeueing or closing the repair case.
 DO $edit$
 DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
  before_text constant text := $before$   IF v_live_binding='disconnected' OR (op.first_sent_at IS NOT NULL AND clock_timestamp()+interval '900 seconds'>op.send_deadline) THEN$before$;
- after_text constant text := $after$   IF v_live_binding IS DISTINCT FROM 'active' THEN
-     RAISE EXCEPTION 'The original payment binding must be active to retry.' USING ERRCODE='55000', HINT='PARKED_BINDING_INACTIVE';
+ after_text constant text := $after$   IF v_live_binding IS DISTINCT FROM 'active'
+      AND (op.request_kind='refund' AND v_live_binding='restricted') IS NOT TRUE THEN
+     RAISE EXCEPTION 'The original payment binding cannot retry this operation in its current state.' USING ERRCODE='55000', HINT='PARKED_BINDING_INACTIVE';
    END IF;
    IF (op.first_sent_at IS NOT NULL AND clock_timestamp()+interval '900 seconds'>op.send_deadline) THEN$after$;
  at_pos integer := strpos(body,before_text);
@@ -141,19 +142,6 @@ END $edit$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
--- Offer the same manual refund retry the resolver will accept.
-DO $edit$
-DECLARE body text := pg_catalog.pg_get_functiondef('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)'::regprocedure);
- before_text constant text := $before$'refundCanRetry',CASE WHEN o.request_kind='refund' THEN binding.status IN ('active','restricted') AND$before$;
- after_text constant text := $after$'refundCanRetry',CASE WHEN o.request_kind='refund' THEN binding.status='active' AND$after$;
- at_pos integer := strpos(body,before_text);
-BEGIN
- IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
-   RAISE EXCEPTION 'Unexpected definition of private.parked_work_page(uuid,timestamp with time zone,uuid,integer)';
- END IF;
- EXECUTE replace(body,before_text,after_text);
-END $edit$;
 
 CREATE FUNCTION private.parked_decision_operation(p_tenant uuid,p_account text,p_mode boolean,p_source uuid,p_object jsonb)
 RETURNS uuid LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $owner$
@@ -318,6 +306,24 @@ BEGIN
    RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
  END IF;
  EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+-- Both conflicts are stale; an exact decision replay still returns its stored outcome.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$RAISE EXCEPTION 'Item already decided' USING ERRCODE='55000';$before$;
+ after_text constant text := $after$RAISE EXCEPTION 'Item already decided' USING ERRCODE='55000', HINT='PARKED_GENERATION_CHANGED';$after$;
+ anchor text;
+ at_pos integer;
+BEGIN
+ FOREACH anchor IN ARRAY ARRAY['EXCEPTION WHEN data_exception THEN ', 'AND prior.donation_id IS DISTINCT FROM v_source)) THEN '] LOOP
+   at_pos := strpos(body,anchor||before_text);
+   IF at_pos=0 OR strpos(substr(body,at_pos+length(anchor||before_text)),anchor||before_text)>0 THEN
+     RAISE EXCEPTION 'Unexpected decision conflict in tenant_guard.resolve_parked_provider_work';
+   END IF;
+   body := replace(body,anchor||before_text,anchor||after_text);
+ END LOOP;
+ EXECUTE body;
 END $edit$;
 
 RESET ROLE;

@@ -225,6 +225,7 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       expect(await decide(f, "retry")).toMatchObject({
         ok: false,
         code: "55000",
+        hint: "PARKED_BINDING_INACTIVE",
       });
       expect(await state()).toEqual([{ status: "parked", open: true }]);
       expect(

@@ -1278,10 +1278,11 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   );
   it("serializes opposite resolutions on a real row lock", async () => {
     await db.query("begin");
-    let f: Staff, id: string;
+    let f: Staff, competingStaff: Staff, id: string;
     try {
       const { A } = await seedTwoTenants(db);
       f = await staff(db, A, "admin");
+      competingStaff = await staff(db, A, "admin");
       id = (await operation(A)).id;
       await db.query("commit");
     } catch (e) {
@@ -1295,7 +1296,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       await other.query("begin");
       const right = await pidOf(other);
       expect((await resolve(db, f, id, "retry")).ok).toBe(true);
-      const loser = resolve(other, f, id, "abandon");
+      const loser = resolve(other, competingStaff, id, "abandon");
       try {
         expect(await blockedBy(db, right)).toBe(true);
       } finally {

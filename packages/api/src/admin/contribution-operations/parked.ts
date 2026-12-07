@@ -76,7 +76,7 @@ function response(
     if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE")
       throw new ApiHttpError(
         409,
-        "The original payment account must be active before you retry.",
+        "The original payment account cannot retry this operation in its current state.",
       );
     if (error.code === "55000" && error.hint === "PARKED_DISPUTE_EXPOSURE")
       throw new ApiHttpError(

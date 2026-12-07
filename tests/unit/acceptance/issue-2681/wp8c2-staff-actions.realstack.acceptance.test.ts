@@ -1571,12 +1571,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       ).toBe(false);
     }));
   it.each([
-    ["restricted", "unknown", "parked"],
-    ["restricted", "not_performed", "dead_letter"],
-    ["disconnected", "unknown", "parked"],
+    ["restricted", "parked", "held"],
+    ["restricted", "dead_letter", "held"],
+    ["restricted", "dead_letter", "released"],
+    ["disconnected", "parked", "held"],
   ] as const)(
-    "matches the manual refund retry offer and write on a %s binding (%s)",
-    (binding, result, state) =>
+    "matches the manual refund retry offer and write on a %s binding (%s, %s reservation)",
+    (binding, state, reservation) =>
       inTx(db, async () => {
         const f = await fixture();
         await enable(f.A.tenant);
@@ -1591,12 +1592,20 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         );
         const sent = await claim(db, id, 900);
         expect(sent.outcome).toBe("claimed");
-        expect(
-          await report(db, id, Number(sent.attempt), {
-            result,
-            retry_delay_seconds: 30,
-          }),
-        ).toMatchObject({ outcome: state });
+        if (state === "dead_letter" && reservation === "held") {
+          await replica(
+            db,
+            "update public.donation_saga_outbox set status='dead_letter',lease_expires_at=null where tenant_id=$1 and id=$2 and status='sending'",
+            [f.A.tenant, id],
+          );
+        } else {
+          expect(
+            await report(db, id, Number(sent.attempt), {
+              result: state === "parked" ? "unknown" : "not_performed",
+              retry_delay_seconds: 30,
+            }),
+          ).toMatchObject({ outcome: state });
+        }
         const changed = await db.query(
           `update public.payment_account_bindings set status=$3,
          restricted_at=case when $3='restricted' then now() end,
@@ -1616,7 +1625,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           (row: { id: string }) => row.id === id,
         );
         expect(entry).toMatchObject({ requestKind: "refund", state });
-        const allowed = binding === "restricted";
+        const allowed = binding === "restricted" && reservation === "held";
         expect.soft(entry.refundCanRetry).toBe(allowed);
         const decision = await asCaller(
           db,
@@ -1634,7 +1643,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           expect(decision).toMatchObject({
             ok: false,
             code: "55000",
-            hint: "PARKED_BINDING_INACTIVE",
+            ...(binding === "disconnected"
+              ? { hint: "PARKED_BINDING_INACTIVE" }
+              : { message: "Refund is no longer reserved for a send" }),
           });
         }
         expect(
@@ -1650,8 +1661,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).toEqual([
           {
             status: allowed ? "retry_wait" : state,
-            reservation: "held",
-            open_cases: allowed ? 0 : 1,
+            reservation,
+            open_cases: !allowed && state === "parked" ? 1 : 0,
           },
         ]);
       }),

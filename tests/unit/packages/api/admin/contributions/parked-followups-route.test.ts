@@ -42,6 +42,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
 it.each([
   ["PARKED_GENERATION_CHANGED", "Item changed"],
   ["PARKED_GENERATION_CHANGED", "Item already decided"],
+  ["PARKED_BINDING_INACTIVE", "blocked binding"],
   ["unrelated", "private database detail"],
 ])(
   "only identifies actual stale decisions on the wire (%s, %s)",
@@ -69,6 +70,10 @@ it.each([
     expect(answer.code).toBe(
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
+    if (hint === "PARKED_BINDING_INACTIVE")
+      expect(answer.error).toBe(
+        "The original payment account cannot retry this operation in its current state.",
+      );
     expect(JSON.stringify(answer)).not.toContain(message);
   },
 );
