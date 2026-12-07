@@ -36,6 +36,24 @@ BEGIN
 END;
 $function$;
 
+CREATE FUNCTION public.caller_has_donor_history()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $history$
+  SELECT EXISTS (
+    SELECT 1 FROM authz.memberships AS m
+    WHERE m.user_id = (SELECT auth.uid()) AND m.role = 'donor' AND m.revoked_at IS NOT NULL
+  ) OR EXISTS (
+    SELECT 1 FROM public.account_links AS l WHERE l.user_id = (SELECT auth.uid())
+  );
+$history$;
+ALTER FUNCTION public.caller_has_donor_history() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.caller_has_donor_history() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.caller_has_donor_history() TO authenticated;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -731,6 +749,7 @@ COMMIT;
 -- BEGIN;
 --
 -- SET LOCAL lock_timeout = '5s';
+-- DROP FUNCTION public.caller_has_donor_history();
 --
 -- CREATE OR REPLACE FUNCTION public.handle_new_user()
 --  RETURNS trigger
