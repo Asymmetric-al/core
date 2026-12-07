@@ -165,8 +165,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     amounts: number[],
   ) {
     const { rows } = await db.query(
-      `SELECT CASE WHEN e.entry_kind = 'dispute_reinstatement' AND l.line_number IN (1,2)
-                   THEN 3 - l.line_number ELSE l.line_number END AS line_number,
+      `SELECT l.line_number,
               e.entry_kind, e.amount_delta_cents::int AS cents
          FROM public.posted_gift_entries e
          JOIN public.posted_gift_lines l ON l.tenant_id = e.tenant_id AND l.id = e.posted_gift_line_id
