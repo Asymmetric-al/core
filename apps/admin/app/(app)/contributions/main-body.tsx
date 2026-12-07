@@ -878,7 +878,9 @@ function ContributionSummarySection({
 interface HeldBulkReceipt {
   token: string;
   rows: Contribution[];
-  selectedIds: readonly string[];
+  records: ReadonlyArray<
+    Pick<Contribution, "id" | "receiptStatus" | "stagedGiftId">
+  >;
   excludedCount: number;
   includeResends: boolean;
   continuation: ContributionBatchResponse | null;
@@ -912,21 +914,13 @@ async function runHeldBulkReceipt(
 ): Promise<ContributionBatchResponse> {
   const current = () => heldBulkReceipt === held;
   try {
-    const records = bulkReceiptRowsToSend(
-      planBulkReceipt(held.rows),
-      held.includeResends,
-    ).map((row) => ({
-      id: row.id,
-      receiptStatus: row.receiptStatus,
-      stagedGiftId: row.stagedGiftId,
-    }));
     held.continuation ??= await createContributionBatch((signal) =>
       ownApiFetch("/api/admin/contribution-batches", {
         body: JSON.stringify({
           actionType: "resend_receipt",
           confirmationToken: held.token,
           reason: "Bulk receipt resend requested from Contribution Hub.",
-          records,
+          records: held.records,
         }),
         headers: {
           "content-type": "application/json",
@@ -1099,11 +1093,10 @@ export function ContributionsMainBody({
           setBulkReceiptHeldMessage(held.message);
         };
         void held.running?.then(settled, settled);
-        const heldIds = new Set(held.selectedIds);
-        const selectedNow = new Set(selectedIds);
+        const heldIds = new Set(held.records.map((record) => record.id));
         const outside = selectedIds.filter((id) => !heldIds.has(id)).length;
         setBulkReceiptEarlierBatch(
-          outside === 0 && held.selectedIds.every((id) => selectedNow.has(id))
+          outside === 0 && heldIds.size === selectedIds.length
             ? null
             : { selected: selectedIds.length, outside },
         );
@@ -1190,14 +1183,19 @@ export function ContributionsMainBody({
     const held = heldBulkReceipt;
     const selectedRows = held?.rows ?? pendingBulkReceiptRows;
     const includeResends = held?.includeResends ?? includeBulkReceiptResends;
-    const rows = bulkReceiptRowsToSend(
-      planBulkReceipt(selectedRows),
-      includeResends,
-    );
+    const records =
+      held?.records ??
+      bulkReceiptRowsToSend(planBulkReceipt(selectedRows), includeResends).map(
+        ({ id, receiptStatus, stagedGiftId }) => ({
+          id,
+          receiptStatus,
+          stagedGiftId,
+        }),
+      );
     // A saved batch continues with its own records, whatever the rows say.
     if (
-      (rows.length === 0 && !held?.continuation) ||
-      (!held && rows.length > MAX_CONTRIBUTION_BATCH_RECORDS) ||
+      (records.length === 0 && !held?.continuation) ||
+      (!held && records.length > MAX_CONTRIBUTION_BATCH_RECORDS) ||
       isBulkReceiptSubmittingRef.current
     ) {
       return;
@@ -1206,7 +1204,7 @@ export function ContributionsMainBody({
     const batch = (heldBulkReceipt = held ?? {
       token: crypto.randomUUID(),
       rows: selectedRows,
-      selectedIds,
+      records,
       excludedCount: pendingExcludedCount,
       includeResends,
       continuation: null,
@@ -1221,7 +1219,7 @@ export function ContributionsMainBody({
     try {
       await sendHeldBulkReceipt(batch);
       closeBulkReceiptDialog();
-      const sent = new Set(batch.selectedIds);
+      const sent = new Set(batch.records.map((record) => record.id));
       setRowSelection((previous) =>
         Object.fromEntries(
           Object.entries(previous).filter(([id]) => !sent.has(id)),
@@ -1250,7 +1248,6 @@ export function ContributionsMainBody({
     pendingExcludedCount,
     includeBulkReceiptResends,
     onBulkReceiptSuccess,
-    selectedIds,
   ]);
 
   return (
