@@ -6,6 +6,43 @@ SET LOCAL ROLE tenant_guard;
 DO $patch$
 DECLARE
  definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
+ old_text constant text := $old$     -- Count historical refunds only when this complete snapshot names each
+     -- ID once and its later signed failure explains why today's total is lower.
+     IF obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known<(obj->>'amount_refunded')::bigint
+        AND (NOT (obj->'refunds'?'has_more') OR obj#>'{refunds,has_more}'='false'::jsonb) THEN
+       SELECT CASE WHEN count(*)=count(DISTINCT member->>'id')
+          AND bool_and((member->>'status'='succeeded' AND member->>'object'='refund'
+            AND f.currency=member->>'currency' AND to_jsonb(f.amount)=member->'amount'
+            AND (f.state='confirmed' OR (f.state='failed' AND terminal.event_created_at>e.event_created_at))) IS TRUE)
+          AND sum(f.amount)=(obj->>'amount_refunded')::bigint
+         THEN (obj->>'amount_refunded')::bigint ELSE known END INTO known
+       FROM jsonb_array_elements(items) member
+       LEFT JOIN private.gift_refunds f ON f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.account=e.provider_account_id
+         AND f.livemode=e.livemode AND f.refund_id=member->>'id'
+       LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id
+         AND terminal.provider_account_id=f.account AND terminal.livemode=f.livemode;
+     END IF;
+     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$old$;
+ new_text constant text := $new$     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$new$;
+BEGIN
+ IF strpos(definition,new_text)>0 THEN
+   IF strpos(substr(definition,strpos(definition,new_text)+length(new_text)),new_text)>0 OR strpos(replace(definition,new_text,''),old_text)>0 THEN
+     RAISE EXCEPTION 'Repeated installed definition in tenant_guard.reduce_deferred_refund(uuid,uuid,integer)';
+   END IF;
+   RETURN;
+ END IF;
+ IF strpos(definition,old_text)=0 OR strpos(substr(definition,strpos(definition,old_text)+length(old_text)),old_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.reduce_deferred_refund(uuid,uuid,integer)';
+ END IF;
+ EXECUTE replace(definition,old_text,new_text);
+END $patch$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+DO $patch$
+DECLARE
+ definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
  old_text constant text := $old$IF (partial OR private.preposted_refund_matches(p_tenant_id,intake)) AND EXISTS(SELECT 1 FROM public.staged_gifts$old$;
  new_text constant text := $new$IF partial AND EXISTS(SELECT 1 FROM public.staged_gifts$new$;
 BEGIN
