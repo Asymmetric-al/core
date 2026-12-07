@@ -126,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const site = (host: string) =>
       asAnon<{ name: string; navigation: unknown }>(
-        "select * from public.read_public_site($1)",
+        "select name, navigation from public.read_public_site($1)",
         [host],
       );
     const pagePath = async (slug: string) =>
@@ -260,8 +260,15 @@ describe.skipIf(!ADMIN_URL)(
             volatility: "s",
             definer: true,
             config: ['search_path=""'],
-            names: ["p_host", "name", "navigation"],
-            modes: ["i", "t", "t"],
+            names: [
+              "p_host",
+              "name",
+              "navigation",
+              "footer_credit",
+              "site_id",
+              "generation",
+            ],
+            modes: ["i", "t", "t", "t", "t", "t"],
             arguments: "p_host text",
             anon: true,
             authenticated: true,
@@ -457,11 +464,11 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
         expect(flags).toEqual({
-          "name mission_control": "contact v--",
-          "name donor": "contact ---",
-          "name missionary": "contact ---",
-          "name public": "contact v--",
-          "name export": "contact ---",
+          "name mission_control": "public ve-",
+          "name donor": "public ---",
+          "name missionary": "public ---",
+          "name public": "public v--",
+          "name export": "public ---",
           "primary_domain mission_control": "internal v--",
           "primary_domain donor": "internal ---",
           "primary_domain missionary": "internal ---",
@@ -485,6 +492,7 @@ describe.skipIf(!ADMIN_URL)(
             .sort(),
         ).toEqual([
           "organization_website_hosts.host donor",
+          "sites.footer_credit public",
           "sites.name public",
         ]);
       });
@@ -633,19 +641,41 @@ describe.skipIf(!ADMIN_URL)(
                 "utf8",
               ),
             )![0];
-          for (const statement of [...drops, restore!, before])
+          for (const statement of [
+            ...drops,
+            restore!,
+            "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
+            before,
+          ])
             await db.query(statement);
 
           expect(await shape(SITE_READ)).toEqual([]);
           expect(await pagePath("give")).toBeNull();
           expect(await pagePath("donate")).toBeNull();
-          const shown = await db.query<{ field: string }>(
-            `select field_key || ' ' || surface as field from public.field_policies
-              where tenant_id is null and record_type = 'sites' and surface <> 'mission_control'
+          const shown = await db.query<{
+            field_key: string;
+            surface: string;
+            visible: boolean;
+            editable: boolean;
+            exportable: boolean;
+          }>(
+            `select field_key, surface, visible, editable, exportable
+               from public.field_policies
+              where tenant_id is null
+                and record_type = 'sites'
+                and surface <> 'mission_control'
                 and (visible or editable or exportable)
-              order by 1`,
+              order by field_key, surface`,
           );
-          expect(shown.rows.map((row) => row.field)).toEqual([]);
+          expect(shown.rows).toEqual([
+            {
+              field_key: "footer_credit",
+              surface: "public",
+              visible: true,
+              editable: false,
+              exportable: false,
+            },
+          ]);
 
           const counted = (
             await db.query<{ freed: number; refused: number }>(
@@ -772,7 +802,12 @@ describe.skipIf(!ADMIN_URL)(
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
             readFileSync(migration("_wp7_restriction_rescreen_linear"), "utf8"),
           )![0];
-        for (const statement of [...drops, restore, before])
+        for (const statement of [
+          ...drops,
+          restore,
+          "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
+          before,
+        ])
           await db.query(statement);
         notices.length = 0;
         await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));

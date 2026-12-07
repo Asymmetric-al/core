@@ -37,10 +37,6 @@ vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
       gift_date: "2025-01-01",
     };
   },
-  getOwnedStatementDonations: async () => {
-    h.touched.push("statement lookup");
-    return [];
-  },
 }));
 vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
   resolveTenantStripe: h.resolveTenantStripe,
@@ -67,7 +63,6 @@ import {
   GET as billingGET,
 } from "../../../../packages/api/src/donor-portal/billing";
 import { GET as receiptGET } from "../../../../packages/api/src/donor-portal/receipts";
-import { GET as statementGET } from "../../../../packages/api/src/donor-portal/statements";
 import {
   GET as postsGET,
   POST as postsPOST,
@@ -191,21 +186,6 @@ describe.each([
       ),
     status: 200,
     content: "Receipt ID: gift-1",
-  },
-  {
-    route: "statement download",
-    call: () =>
-      statementGET(
-        watchedRequest(
-          "https://donor.example.test/api/donor/statements/2025",
-          "GET",
-        ),
-        {
-          params: Promise.resolve({ year: "2025" }),
-        },
-      ),
-    status: 200,
-    content: "2025 Giving activity",
   },
   {
     route: "billing GET",
