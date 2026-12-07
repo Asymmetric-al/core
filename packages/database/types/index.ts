@@ -93,7 +93,6 @@ export type {
   ContributionNotificationMode,
   ContributionNotificationSetting,
   ParkedProviderResolution,
-  ParkedAllocationDecision,
   ParkedProviderWorkItem,
   ParkedProviderWorkPage,
   ContributionOperationAuditEvent,

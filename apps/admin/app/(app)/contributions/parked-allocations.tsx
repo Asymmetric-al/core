@@ -8,7 +8,7 @@ import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useId } from "react";
 
-import type { ParkedAllocationDecision } from "@asym/database/types";
+import type { ParkedProviderWorkItem } from "@asym/database/types";
 
 type Kind = "fund" | "missionary";
 export type AllocationDraft = {
@@ -55,7 +55,7 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
 }
 
 async function eligiblePage(
-  decision: ParkedAllocationDecision,
+  decision: ParkedProviderWorkItem,
   kind: Kind,
   offset: number,
   signal: AbortSignal,
@@ -94,7 +94,7 @@ function AllocationRow({
   change: (line: AllocationDraft) => void;
   remove?: () => void;
   currency: string;
-  decision: ParkedAllocationDecision;
+  decision: ParkedProviderWorkItem;
 }) {
   const scope = useDocumentScope(),
     id = useId();
@@ -189,7 +189,7 @@ export function ParkedAllocations({
   lines: AllocationDraft[];
   update: (lines: AllocationDraft[]) => void;
   currency: string;
-  decision: ParkedAllocationDecision;
+  decision: ParkedProviderWorkItem;
 }) {
   return (
     <div className="grid gap-2">
