@@ -623,7 +623,7 @@ export function buildDonorPortalSnapshot(input: {
         : "Saved payment method",
       receiptUrl: null,
       ...storedReceiptFile(input.receiptFiles, postedGiftId),
-      statementYear: null,
+      statementYear: new Date(date).getUTCFullYear(),
       designation,
       missionary: primaryLine.missionary_id
         ? { id: primaryLine.missionary_id, name: workerName!, avatarUrl: null }
@@ -672,7 +672,11 @@ export function buildDonorPortalSnapshot(input: {
         input.receiptFiles,
         postedGiftIdByDonationId.get(donation.id),
       ),
-      statementYear: receipted ? new Date(date).getUTCFullYear() : null,
+      statementYear:
+        postedGiftIdByDonationId.has(donation.id) ||
+        (receipted && (status === "Paid" || status === "Refunded"))
+          ? new Date(date).getUTCFullYear()
+          : null,
       designation: designationFromDonation(donation),
       missionary: lineMissionary(donation) ?? giftMissionary(donation),
       fund: lineFund(donation) ?? giftFund(donation),
@@ -756,9 +760,9 @@ export function buildDonorPortalSnapshot(input: {
   const activeRecurringGiftCount = recurringGifts.filter((gift) =>
     ["active", "processing", "trialing"].includes(gift.status.toLowerCase()),
   ).length;
-  const statementYears = [...new Set(settledLegacy.map(yearOf))].sort(
-    (a, b) => b - a,
-  );
+  const statementYears = [
+    ...new Set(donationModels.flatMap((gift) => gift.statementYear ?? [])),
+  ].sort((a, b) => b - a);
   const supportedDesignations = new Set<string>();
 
   settledDonations.forEach((donation) => {

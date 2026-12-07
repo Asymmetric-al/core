@@ -2086,6 +2086,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
       const filter = view.getByRole("region", { name: "Fund filter" });
       expect(filter.textContent).toContain("General Fund");
+      expect(filter.textContent).toMatch(/checks and bank transfers.*import/i);
       expect(filter.textContent).toContain("Unrestricted");
       expect(filter.textContent).toContain("$85.00");
       expect(filter.textContent).toContain("2 gifts");

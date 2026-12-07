@@ -14,11 +14,11 @@ import {
 } from "./identity-keys.postgrest-fixture";
 import { renderContributionReceiptSnapshotPdf } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
+import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
 import {
   getDonorPortalSnapshot,
   getOwnedDonation,
-  getOwnedStatementDonations,
   resolveDonorPortalContext,
 } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
@@ -307,19 +307,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(named([row])).toEqual([[gift, name]]);
           receipts.push(row);
         }
-        const statement = await getOwnedStatementDonations({
-          supabaseAdmin: client as never,
-          donorId: ids.dGiver!,
-          tenantId: TA,
-          year: new Date().getUTCFullYear(),
+        const giverClient = createClient(url!, anon!, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${token.giver}`,
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mGiver!,
+            },
+          },
         });
+        const statement = await loadAnnualActivity(
+          giverClient,
+          new Date().getUTCFullYear(),
+        );
         expect(
-          statement.map((row) => [row.id, row.missionary?.worker_public_name]),
+          statement.gifts.map(({ id, designation }) => [id, designation]),
         ).toEqual([
-          [ids.gV, "Party Vale"],
-          [ids.gW, "Cedar"],
-        ]);
-        expect(named(statement)).toEqual([
           [ids.gV, "Party Vale"],
           [ids.gW, "Cedar"],
         ]);
