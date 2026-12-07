@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({ getClaims: vi.fn(), getUser: vi.fn() }));
 const createClient = vi.hoisted(() => vi.fn(async () => ({ auth })));
-const connection = vi.hoisted(() => vi.fn(async () => undefined));
+const connection = vi.hoisted(() =>
+  vi.fn(async (): Promise<void> => undefined),
+);
 const redirectInTenant = vi.hoisted(() =>
   vi.fn(async (url: string): Promise<never> => {
     throw new Error(`redirect:${url}`);
