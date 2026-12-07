@@ -445,7 +445,6 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           currency: "usd",
           payment_intent: f.pi,
         };
-        // Provider creation times and delivery order are independent.
         await deliver(f, "refund.updated", base, 1700000000);
         await deliver(
           f,
