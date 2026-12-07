@@ -741,9 +741,12 @@ describe.skipIf(!ADMIN_URL)(
       const gift = await committedPaidGift(side, {
         lines: [{ missionary: workerId, amount: 2500 }],
       });
-      expect((await db.query(AUTO_POST, [gift.id])).rows[0].r.outcome).toBe(
-        "posted",
-      );
+      await committed(async () => {
+        await db.query("SET LOCAL ROLE service_role");
+        expect((await db.query(AUTO_POST, [gift.id])).rows[0].r.outcome).toBe(
+          "posted",
+        );
+      });
       const receipt = (
         await db.query(
           `SELECT f.id AS facts,f.posted_gift_id AS posted,r.id AS file,m.party_id AS party
