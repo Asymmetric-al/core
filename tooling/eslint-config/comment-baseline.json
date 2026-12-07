@@ -14,7 +14,7 @@
   "apps/admin/app/(app)/contributions/data.ts": 6,
   "apps/admin/app/(app)/contributions/freshness-indicator.tsx": 3,
   "apps/admin/app/(app)/contributions/hub-model.ts": 20,
-  "apps/admin/app/(app)/contributions/main-body.tsx": 101,
+  "apps/admin/app/(app)/contributions/main-body.tsx": 98,
   "apps/admin/app/(app)/contributions/needs-attention-panel.tsx": 23,
   "apps/admin/app/(app)/contributions/offline-gift/offline-gift-entry-dialog.tsx": 11,
   "apps/admin/app/(app)/contributions/offline-gift/offline-gift-form-model.ts": 15,

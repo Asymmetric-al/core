@@ -82,6 +82,7 @@ const authOptions: AuthMiddlewareOptions = {
   loginPath: "/login",
   redirectAuthenticatedTo: "/donor-dashboard",
   unauthorizedRedirectTo: "/no-access",
+  unassignedDonorRedirectTo: "/auth/claim",
   rootRedirect: { signedOut: "/login" },
   // The donor portal acts on the donor row (plan 5.1). Until WP3 resolves the
   // portal host, the tenant is the one of the person's one live donor
