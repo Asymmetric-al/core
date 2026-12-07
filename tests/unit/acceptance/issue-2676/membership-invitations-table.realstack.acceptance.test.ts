@@ -376,6 +376,26 @@ describe.skipIf(!ADMIN_URL)(
         expect(suspended.code).toBe("42501");
       }));
 
+    it("keeps the dispatch shape private and the legacy input unchanged", () =>
+      tx(async () => {
+        const result = await db.query(
+          "select attname from pg_attribute where attrelid='public.membership_invitations'::regclass and attname in ('dispatch_id','issuance_key','issuance_host','recipient_digest','minted_at') order by attname",
+        );
+        expect(result.rows.map((r) => r.attname)).toEqual([
+          "dispatch_id",
+          "issuance_host",
+          "issuance_key",
+          "minted_at",
+          "recipient_digest",
+        ]);
+        expect(
+          (
+            await db.query(
+              "select relrowsecurity and relforcerowsecurity as forced from pg_class where oid in ('public.workflow_dispatch_requests'::regclass,'public.membership_invitations'::regclass)",
+            )
+          ).rows,
+        ).toEqual([{ forced: true }, { forced: true }]);
+      }));
     it("seeds five field_policies rows per column with security secrets hidden on every surface (D-18, AL-2678 WP5 rest part B: the column party_id adds its five rows)", () =>
       tx(async () => {
         const policies = await db.query<{
@@ -392,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
               and tenant_id is null
             order by field_key, surface`,
         );
-        expect(policies.rows).toHaveLength(23 * 5);
+        expect(policies.rows).toHaveLength(28 * 5);
         for (const secretCol of [
           "selector",
           "verifier_digest",

@@ -293,6 +293,255 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    const queueSql =
+      "select public.prepare_member_invitation($1,$2,'staff','finance',false,'Join finance',$3,$4) r";
+    const mintSql = "select public.mint_member_invitation($1,$2) r";
+    const activation = ["public", "tenant_guard"]
+      .map(
+        (schema) =>
+          schema +
+          ".prepare_member_invitation(uuid,text,text,text,boolean,text,uuid,text)",
+      )
+      .join(", ");
+    type World = ReturnType<typeof makeIds>;
+    const address = (i: World) =>
+      "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
+
+    async function sender(i: World) {
+      await db.query(
+        "insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email,default_from_name) values($1,true,true,'fixture','staff@example.org','Finance')",
+        [i.tenantA],
+      );
+    }
+    const prepare = (
+      i: World,
+      key: string,
+      mode = "email",
+      user = i.adminA,
+      assignment = i.mAdminA,
+      target = i.tenantA,
+    ) =>
+      runAs(db, "authenticated", user, queueSql, {
+        tenant: i.tenantA,
+        headers: { "x-asym-assignment": assignment },
+        params: [target, address(i), key, mode],
+      });
+    async function opened(i: World, key: string, mode = "email") {
+      const result = await prepare(i, key, mode);
+      expect(result.code, result.message ?? "").toBeNull();
+      return result.rows[0]!.r as Record<string, string>;
+    }
+    const worker = (sql: string, params: unknown[]) =>
+      runAs(db, "service_role", null, sql, { params });
+
+    it("keeps the producer dormant and atomically creates one unredeemable invitation and dispatch for a proved administrator", () =>
+      tx(async (i) => {
+        const key = randomUUID();
+        expect((await prepare(i, key)).code).toBe("42501");
+        await db.query(
+          "grant execute on function " + activation + " to authenticated",
+        );
+        await sender(i);
+        expect((await prepare(i, key, "email", i.staffA, i.mStaffA)).code).toBe(
+          "42501",
+        );
+        expect(
+          (await prepare(i, key, "email", i.adminA, i.mAdminA, i.tenantB)).code,
+        ).toBe("42501");
+        const first = await opened(i, key);
+        expect(first).toMatchObject({
+          outcome: "queued",
+          tenant_id: i.tenantA,
+        });
+        expect(first).not.toHaveProperty("verifier");
+        expect(await opened(i, key)).toEqual(first);
+        const result = await db.query(
+          "select i.verifier_digest is null as pending,i.verifier_digest_version as version,r.context,r.subject_id,r.tenant_id,i.id::text as id from public.membership_invitations i join public.workflow_dispatch_requests r on r.id=i.dispatch_id where i.issuance_key=$1",
+          [key],
+        );
+        expect(result.rows).toEqual([
+          {
+            pending: true,
+            version: 0,
+            context: {},
+            subject_id: first.invitation_id,
+            tenant_id: i.tenantA,
+            id: first.invitation_id,
+          },
+        ]);
+        await db.query("savepoint inject_failure");
+        await db.query(
+          "alter table public.workflow_dispatch_requests add constraint fixture_refuse_invitation check (workflow_name <> 'membership/invitation.requested') not valid",
+        );
+        const other = randomUUID();
+        expect((await prepare(i, other)).code).toBe("23514");
+        expect(
+          (
+            await db.query(
+              "select 1 from public.membership_invitations where issuance_key=$1",
+              [other],
+            )
+          ).rowCount,
+        ).toBe(0);
+        await db.query("rollback to savepoint inject_failure");
+      }));
+
+    it("fences the mint to its live attempt and original recipient, freezes the Core host, and never remints on replay", () =>
+      tx(async (i) => {
+        await db.query(
+          "grant execute on function " + activation + " to authenticated",
+        );
+        await sender(i);
+        const invite = await opened(i, randomUUID());
+        const args = [invite.dispatch_id, 1];
+        expect((await worker(mintSql, args)).code).toBe("55000");
+        const claim = await worker(
+          "select public.claim_workflow_dispatch_request($1,300) r",
+          [invite.dispatch_id],
+        );
+        expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
+        expect((await worker(mintSql, [invite.dispatch_id, 2])).code).toBe(
+          "55000",
+        );
+        for (const mutation of [
+          "update public.membership_invitations set email='another@example.org' where id=$1",
+          "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1",
+          "update public.membership_invitations set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where id=$1",
+          "update private.core_surface_hosts set host='changed.example' where surface='staff' and $1::uuid is not null",
+          "update public.tenants set status='suspended' where id=(select tenant_id from public.membership_invitations where id=$1)",
+        ]) {
+          await db.query("savepoint changed");
+          expect(
+            (await db.query(mutation, [invite.invitation_id])).rowCount,
+          ).toBe(1);
+          expect((await worker(mintSql, args)).code).toBe("42501");
+          await db.query("rollback to savepoint changed");
+        }
+        const minted = await worker(mintSql, args);
+        expect(minted.code, minted.message ?? "").toBeNull();
+        const answer = minted.rows[0]!.r as Record<string, string>;
+        expect(answer.outcome).toBe("minted");
+        expect(answer.submission_id).toBe(invite.dispatch_id);
+        expect(answer.email).toBe(address(i));
+        expect(
+          (
+            await db.query(
+              "select verifier_digest=sha256(convert_to('asym-membership-invitation:v1:'||selector||':'||$2,'UTF8')) ok from public.membership_invitations where id=$1",
+              [invite.invitation_id, answer.verifier],
+            )
+          ).rows,
+        ).toEqual([{ ok: true }]);
+        const replay = await worker(mintSql, args);
+        expect(replay.rows[0]?.r).toMatchObject({
+          outcome: "already_minted",
+          submission_id: invite.dispatch_id,
+        });
+        expect(replay.rows[0]?.r).not.toHaveProperty("verifier");
+        const leaked = await db.query(
+          "select position($2 in concat((select jsonb_agg(to_jsonb(r)) from public.workflow_dispatch_requests r where tenant_id=$1),(select jsonb_agg(to_jsonb(a)) from public.audit_logs a where tenant_id=$1),(select jsonb_agg(to_jsonb(m)) from public.email_send_logs m where tenant_id=$1),(select jsonb_agg(to_jsonb(i)) from public.membership_invitations i where tenant_id=$1))) > 0 as leaked",
+          [i.tenantA, answer.verifier],
+        );
+        expect(leaked.rows).toEqual([{ leaked: false }]);
+      }));
+
+    it("hands over once only on a known unready sender; an issued email or a hard suppression never becomes a handoff", () =>
+      tx(async (i) => {
+        await db.query(
+          "grant execute on function " + activation + " to authenticated",
+        );
+        const key = randomUUID();
+        const hand = await opened(i, key, "member_handoff");
+        expect(hand.outcome).toBe("handoff");
+        expect(typeof hand.verifier).toBe("string");
+        expect(await opened(i, key, "member_handoff")).not.toHaveProperty(
+          "verifier",
+        );
+        expect(
+          (
+            await db.query(
+              "select count(*)::int as n from public.workflow_dispatch_requests where tenant_id=$1",
+              [i.tenantA],
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+        await sender(i);
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+        await opened(i, randomUUID());
+        await db.query(
+          "update public.tenant_email_settings set default_from_name=null where tenant_id=$1",
+          [i.tenantA],
+        );
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+        await db.query(
+          "insert into public.email_suppressions(tenant_id,email,suppression_type) values ($1,$2,'bounce')",
+          [i.tenantA, address(i)],
+        );
+        await db.query(
+          "delete from public.membership_invitations where tenant_id=$1 and delivery_mode='email'",
+          [i.tenantA],
+        );
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+      }));
+    it("serializes simultaneous consumers without crossing organizations that share a Core host", async () => {
+      const i = makeIds();
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      await s2.connect();
+      try {
+        await db.query("begin");
+        await db.query(seedFixtureSql(i));
+        await db.query(
+          "grant execute on function " + activation + " to authenticated",
+        );
+        await sender(i);
+        const first = await opened(i, randomUUID());
+        await db.query(
+          "revoke execute on function " + activation + " from authenticated",
+        );
+        const claim = await worker(
+          "select public.claim_workflow_dispatch_request($1,300) r",
+          [first.dispatch_id],
+        );
+        expect(claim.rows[0]?.r).toMatchObject({ claimed: true });
+        await db.query("commit");
+        const mint = (client: pg.Client) =>
+          runCommittedAs(client, "service_role", null, mintSql, {
+            params: [first.dispatch_id, 1],
+          });
+        const results = await Promise.all([mint(db), mint(s2)]);
+        expect(results.map((r) => r.code)).toEqual([null, null]);
+        const values = results.map(
+          (r) => r.rows[0]!.r as Record<string, string>,
+        );
+        expect(values.map((r) => r.outcome).sort()).toEqual([
+          "already_minted",
+          "minted",
+        ]);
+        expect(
+          values.filter((r) => typeof r.verifier === "string"),
+        ).toHaveLength(1);
+        expect(values.every((r) => r.submission_id === first.dispatch_id)).toBe(
+          true,
+        );
+        expect(
+          (
+            await db.query(
+              "select 1 from public.membership_invitations where tenant_id=$1 and minted_at is not null",
+              [i.tenantB],
+            )
+          ).rowCount,
+        ).toBe(0);
+      } finally {
+        await db.query("rollback");
+        await s2.end();
+        await cleanupCommittedFixture(db, i);
+      }
+    });
     it("item 2: invite_member issues staff and missionary invitations, audits without secrets, writes no mail dispatch, and refuses unauthorized or invalid calls", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
