@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+
 import { type NextRequest } from "next/server";
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -54,6 +56,67 @@ vi.mock("@asym/env", () => ({
 import { POST } from "../../../../../packages/api/src/email/assets";
 import { generateCloudinarySignature } from "../../../../../packages/lib/cloudinary-server";
 
+const PNG_TRUNCATED = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
+const pixelInput = {
+  create: {
+    width: 2,
+    height: 2,
+    channels: 4 as const,
+    background: { r: 24, g: 96, b: 180, alpha: 1 },
+  },
+};
+
+const REAL_PNG = new Uint8Array(await sharp(pixelInput).png().toBuffer());
+const REAL_JPEG = new Uint8Array(await sharp(pixelInput).jpeg().toBuffer());
+const REAL_GIF = new Uint8Array(await sharp(pixelInput).gif().toBuffer());
+const REAL_WEBP = new Uint8Array(await sharp(pixelInput).webp().toBuffer());
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngBytesOfLength(size: number): Uint8Array {
+  const iendOffset = REAL_PNG.byteLength - 12;
+  const textPayloadSize = size - REAL_PNG.byteLength - 12;
+  if (textPayloadSize < 0) {
+    const padded = new Uint8Array(size);
+    padded.set(PNG_TRUNCATED.subarray(0, size));
+    return padded;
+  }
+  const chunkType = new TextEncoder().encode("tEXt");
+  const payload = new Uint8Array(textPayloadSize);
+  payload.fill(0x61);
+  if (textPayloadSize >= 2) {
+    payload[0] = 0x6b;
+    payload[1] = 0x00;
+  }
+  const chunk = new Uint8Array(12 + textPayloadSize);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, textPayloadSize, false);
+  chunk.set(chunkType, 4);
+  chunk.set(payload, 8);
+  view.setUint32(
+    8 + textPayloadSize,
+    crc32(chunk.subarray(4, 8 + textPayloadSize)),
+    false,
+  );
+  const out = new Uint8Array(size);
+  out.set(REAL_PNG.subarray(0, iendOffset), 0);
+  out.set(chunk, iendOffset);
+  out.set(REAL_PNG.subarray(iendOffset), iendOffset + chunk.byteLength);
+  return out;
+}
+
 function createUploadRequest(
   file: File,
   templateId = "template_1",
@@ -106,7 +169,7 @@ describe("api/email/assets/upload", () => {
     [4_000_001, 413],
   ])("a multipart image of %i bytes gets %i", async (size, status) => {
     const req = createUploadRequest(
-      new File([new Uint8Array(size)], "test.png", { type: "image/png" }),
+      new File([pngBytesOfLength(size)], "test.png", { type: "image/png" }),
     );
     expect((await req.clone().arrayBuffer()).byteLength).toBeLessThan(
       4_500_000,
@@ -155,7 +218,7 @@ describe("api/email/assets/upload", () => {
   it("stores images in tenant-scoped Supabase Storage paths", async () => {
     const response = await POST(
       createUploadRequest(
-        new File(["png"], "hero.png", { type: "image/png" }),
+        new File([REAL_PNG], "hero.png", { type: "image/png" }),
         "template_9",
       ),
     );
@@ -182,7 +245,9 @@ describe("api/email/assets/upload", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
 
     const response = await POST(
-      createUploadRequest(new File(["png"], "hero.png", { type: "image/png" })),
+      createUploadRequest(
+        new File([REAL_PNG], "hero.png", { type: "image/png" }),
+      ),
     );
     const body = await response.json();
 
@@ -228,7 +293,9 @@ describe("api/email/assets/upload", () => {
       .digest("hex");
 
     const response = await POST(
-      createUploadRequest(new File(["png"], "hero.png", { type: "image/png" })),
+      createUploadRequest(
+        new File([REAL_PNG], "hero.png", { type: "image/png" }),
+      ),
     );
     const body = await response.json();
 
@@ -279,5 +346,128 @@ describe("api/email/assets/upload", () => {
       timestamp: "1315060510",
     });
     expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "SVG disguised as PNG",
+      new File(['<svg onload="alert(1)"></svg>'], "evil.png", {
+        type: "image/png",
+      }),
+    ],
+    [
+      "HTML disguised as PNG",
+      new File(["<!doctype html><script>alert(1)</script>"], "evil.png", {
+        type: "image/png",
+      }),
+    ],
+    [
+      "JPEG bytes claiming image/png",
+      new File([REAL_JPEG], "mismatch.png", { type: "image/png" }),
+    ],
+    [
+      "PNG bytes with spoofed .svg filename",
+      new File([REAL_PNG], "evil.svg", { type: "image/png" }),
+    ],
+    [
+      "PNG bytes with spoofed .html filename",
+      new File([REAL_PNG], "evil.html", { type: "image/png" }),
+    ],
+    [
+      "PNG bytes with mismatched .jpg filename",
+      new File([REAL_PNG], "wrong.jpg", { type: "image/png" }),
+    ],
+  ])("refuses %s with 415 before any upload", async (_label, file) => {
+    const response = await POST(createUploadRequest(file));
+    expect(response.status).toBe(415);
+    expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PNG", REAL_PNG, "blob", "image/png", "png"],
+    ["JPEG", REAL_JPEG, "photo.jpeg", "image/jpeg", "jpg"],
+    ["GIF", REAL_GIF, "anim", "image/gif", "gif"],
+    ["WebP", REAL_WEBP, "banner.webp", "image/webp", "webp"],
+  ] as const)(
+    "accepts verified %s bytes and derives stored extension and MIME type from bytes",
+    async (_label, bytes, filename, expectedMime, expectedExt) => {
+      const response = await POST(
+        createUploadRequest(
+          new File([bytes], filename, { type: expectedMime }),
+          "template_2",
+        ),
+      );
+      const body = await response.json();
+      expect(response.status).toBe(201);
+      expect(body.asset.contentType).toBe(expectedMime);
+      expect(uploadMock).toHaveBeenCalledWith(
+        `email-assets/tenant_1/template_2/uuid-1234.${expectedExt}`,
+        expect.any(File),
+        expect.objectContaining({ contentType: expectedMime }),
+      );
+    },
+  );
+
+  it.each(["../other-tenant/evil", "a/b", "..", "a\\b", "a%2fb", "bad id"])(
+    "rejects malformed or traversal templateId %s with 400 before Storage or Cloudinary",
+    async (badTemplateId) => {
+      const fetchMock = vi.spyOn(globalThis, "fetch");
+      for (const useCloudinary of [false, true]) {
+        envState.NEXT_PUBLIC_CLOUDINARY_ENABLED = useCloudinary;
+        envState.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME = "demo";
+        envState.NEXT_PUBLIC_CLOUDINARY_API_KEY = "1234";
+        envState.CLOUDINARY_API_SECRET = "abcd";
+        const response = await POST(
+          createUploadRequest(
+            new File([REAL_PNG], "hero.png", { type: "image/png" }),
+            badTemplateId,
+          ),
+        );
+        expect(response.status).toBe(400);
+      }
+      expect(uploadMock).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses truncated 12-byte PNG headers and corrupted payloads with 415", async () => {
+    const corrupted = new Uint8Array([
+      ...PNG_TRUNCATED,
+      0xde,
+      0xad,
+      0xbe,
+      0xef,
+    ]);
+    for (const payload of [PNG_TRUNCATED, corrupted]) {
+      const response = await POST(
+        createUploadRequest(
+          new File([payload], "broken.png", { type: "image/png" }),
+        ),
+      );
+      expect(response.status).toBe(415);
+    }
+    expect(uploadMock).not.toHaveBeenCalled();
+  });
+
+  it("re-encodes uploaded images through sharp to strip trailing polyglot bytes before upload", async () => {
+    const marker = new TextEncoder().encode("<script>alert(1)</script>");
+    const polyglot = new Uint8Array(REAL_PNG.byteLength + marker.byteLength);
+    polyglot.set(REAL_PNG, 0);
+    polyglot.set(marker, REAL_PNG.byteLength);
+
+    const response = await POST(
+      createUploadRequest(
+        new File([polyglot], "hero.png", { type: "image/png" }),
+        "template_2",
+      ),
+    );
+    expect(response.status).toBe(201);
+    const uploadedFile = uploadMock.mock.calls[0]?.[1] as File;
+    const uploadedBytes = new Uint8Array(await uploadedFile.arrayBuffer());
+    const uploadedText = new TextDecoder("latin1").decode(uploadedBytes);
+    expect(uploadedText).not.toContain("<script>alert(1)</script>");
+    const meta = await sharp(uploadedBytes).metadata();
+    expect(meta.format).toBe("png");
+    expect(meta.exif).toBeUndefined();
   });
 });

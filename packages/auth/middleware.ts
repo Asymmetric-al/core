@@ -24,7 +24,11 @@ import {
   type E2EAuthSession,
 } from "./e2e-auth";
 import { frontNotFound } from "./front";
-import { admitApiMutation } from "./mutation-admission";
+import {
+  admitApiMutation,
+  admitPolicyReport,
+  isPolicyReportAddress,
+} from "./mutation-admission";
 import {
   anonymousRequest,
   isOrganizationNameRequest,
@@ -47,6 +51,7 @@ import {
   API_SCOPE_CLAIM_HEADERS,
   ASSIGNMENT_HEADER,
   PAGE_SCOPE_HEADERS,
+  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   setCoreNameHeader,
   setVerifiedNameHeaders,
@@ -151,13 +156,13 @@ function forwardedRequestHeaders(
   name: VerifiedNameFacts,
 ) {
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-asym-pathname", pathname);
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
   for (const header of PAGE_SCOPE_HEADERS) {
     if (isApiRequest && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
     requestHeaders.delete(header);
   }
+  requestHeaders.set(PATHNAME_HEADER, pathname);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
   if (!name.nameTenantId && !isOrganizationNameRequest(request))
@@ -190,13 +195,15 @@ export async function anonymousPassThrough(
   roleClass: RoleClass | null,
   name: VerifiedNameFacts = {},
 ): Promise<NextResponse> {
-  const refusal = await admitApiMutation(request, pathname, roleClass);
+  const refusal = isPolicyReportAddress(request)
+    ? admitPolicyReport(request)
+    : await admitApiMutation(request, pathname, roleClass);
   if (refusal) return refusal;
   return NextResponse.next({
     request: {
       headers: forwardedRequestHeaders(
         anonymousRequest(request),
-        request.nextUrl.pathname,
+        pathname,
         roleClass,
         pathname.startsWith("/api/"),
         name,
@@ -409,6 +416,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   ) {
     const { nameTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
+    if (isPolicyReportAddress(request)) {
+      return anonymousPassThrough(request, addressPathname, roleClass, name);
+    }
     const refusal = await admitApiMutation(request, addressPathname, roleClass);
     if (refusal) return refusal;
 
