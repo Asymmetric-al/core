@@ -1114,6 +1114,39 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ rls: true, forced: true, policies: 0 }]);
       }));
 
+    it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+        const [old] = await claim(1, fx.A.tenant);
+        expect(old).toBeDefined();
+        await withhold(await partyOf(w), ALIAS, true);
+        await store(old!.storage_key, 120);
+        expect(
+          r(await finish(old!.id, old!.claim_token, "a".repeat(64), 120))
+            .outcome,
+        ).toBe("stale_claim");
+        await claim(25, fx.A.tenant);
+        await claim(25, fx.A.tenant);
+        const versions = await db.query(
+          `SELECT fact_reason,receipt_number::text,donor_id,total_amount_cents::int,lines_snapshot->0->>'label' AS label
+          FROM public.gift_receipt_facts WHERE posted_gift_id=(SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1)
+          ORDER BY facts_version`,
+          [id],
+        );
+        expect(versions.rows).toHaveLength(2);
+        expect(versions.rows[1]).toEqual({
+          ...versions.rows[0],
+          fact_reason: "worker_restricted",
+          label: "Project",
+        });
+        expect(await filesOf(id)).toHaveLength(2);
+      }));
+
     it("the store: gift-files is private, PDF only, at most 2 MB, and no storage.objects policy names it", () =>
       inTx(db, async () => {
         await role(db, null);
