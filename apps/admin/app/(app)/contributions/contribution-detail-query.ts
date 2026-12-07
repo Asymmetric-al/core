@@ -1,5 +1,6 @@
 "use client";
 
+import { contributionDetailAnswerSchema } from "@asym/api/admin/contribution-operations/answers";
 import {
   ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,
   ADMIN_CRM_RECORDS_QUERY_KEY,
@@ -12,13 +13,25 @@ import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "./use-admin-contributions";
 
 import type { ViewerProjectedContributionDetail } from "@asym/api/admin/contribution-operations";
 
+import { readRoute } from "@/features/mission-control/route-answer";
+
+const DETAIL_REFUSED = "Could not load contribution detail.";
+const DETAIL_UNREAD = "The contribution couldn’t be read.";
+
 export const ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY = [
   "admin",
   "contribution-detail",
 ] as const;
 
+export function canonicalGiftId(donationId: string) {
+  return donationId.trim().toLowerCase();
+}
+
 export function contributionDetailQueryKey(donationId: string) {
-  return [...ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, donationId] as const;
+  return [
+    ...ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
+    canonicalGiftId(donationId),
+  ] as const;
 }
 
 /**
@@ -77,23 +90,19 @@ export async function invalidateContributionOperationQueries(
   ]);
 }
 
-async function fetchContributionDetail(donationId: string) {
-  const response = await ownApiFetch(
-    `/api/admin/contribution-operations/${encodeURIComponent(donationId)}`,
-    { headers: { accept: "application/json" } },
+async function fetchContributionDetail(
+  donationId: string,
+): Promise<ViewerProjectedContributionDetail> {
+  const { contribution } = await readRoute(
+    () =>
+      ownApiFetch(
+        `/api/admin/contribution-operations/${encodeURIComponent(donationId)}`,
+        { headers: { accept: "application/json" } },
+      ),
+    contributionDetailAnswerSchema,
+    { refused: DETAIL_REFUSED, unread: DETAIL_UNREAD },
   );
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load contribution detail.");
-  }
-
-  const body = (await response.json()) as {
-    contribution: ViewerProjectedContributionDetail;
-  };
-  return body.contribution;
+  return contribution;
 }
 
 export function useContributionDetail(donationId: string | null) {

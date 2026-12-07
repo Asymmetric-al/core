@@ -782,9 +782,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     it("returns 1,000 rows at most in one call, whatever the caller asks", () =>
       tx(async () => {
         await db.query(
-          `insert into auth.users (id, raw_app_meta_data)
-           select gen_random_uuid(), jsonb_build_object('tenant_id', $1::text)
-             from generate_series(1, 1001)`,
+          `with logins as (
+             insert into auth.users (id, raw_app_meta_data)
+             select gen_random_uuid(), jsonb_build_object('tenant_id', $1::text)
+               from generate_series(1, 1001) returning id
+           )
+           insert into authz.memberships (tenant_id,user_id,role)
+           select $1::uuid,id,'donor' from logins`,
           [id.TB],
         );
         const first = await as(
@@ -805,7 +809,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
             5000,
           ),
         );
-        // 1,001 sign-ups and mDonB.
+        // 1,001 explicit donor memberships and mDonB.
         expect(rest.rows).toHaveLength(2);
       }));
   });
@@ -993,44 +997,40 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       }));
   });
 
-  describe("sign-up for this release (WP2 'Interim rules')", () => {
-    // Council round 1 on WP2a, F3 (plan 7.4 over WP2's wording, a recorded
-    // deviation): the release already running reads a person's tenant from
-    // profiles.tenant_id, so sign-up keeps writing the membership's tenant
-    // there too until the migration that drops the column (WP5). Nothing in
-    // WP2a reads it as authority; the reader manifest still enforces that.
-    it("creates a donor membership in the demo tenant, or the app-metadata tenant, and the same tenant on the profile", () =>
+  describe("sign-up creates only the login and profile", () => {
+    it("keeps the profile tenant with and without tenant metadata and grants no membership", () =>
       tx(async () => {
         const plain = crypto.randomUUID();
         const invited = crypto.randomUUID();
+        const existing = await one(
+          "select * from authz.memberships where id = $1",
+          [id.mDonB],
+        );
+        expect(existing.id).toBe(id.mDonB);
         await db.query(
           `insert into auth.users (id, raw_app_meta_data) values ($1, '{}'::jsonb), ($2, jsonb_build_object('tenant_id', $3::text))`,
           [plain, invited, id.TB],
         );
-        const r = await rows(
-          `select p.user_id, p.role, p.tenant_id profile_tenant, m.tenant_id, m.role::text membership_role, m.is_active
-             from public.profiles p join authz.memberships m on m.user_id = p.user_id
-            where p.user_id = any($1::uuid[]) order by p.user_id = $2 desc`,
-          [[plain, invited], plain],
-        );
-        expect(r).toEqual([
-          {
-            user_id: plain,
-            role: "donor",
-            profile_tenant: DEMO_TENANT,
-            tenant_id: DEMO_TENANT,
-            membership_role: "donor",
-            is_active: true,
-          },
-          {
-            user_id: invited,
-            role: "donor",
-            profile_tenant: id.TB,
-            tenant_id: id.TB,
-            membership_role: "donor",
-            is_active: true,
-          },
+        expect(
+          await rows(
+            "select user_id, tenant_id, role from public.profiles where user_id = any($1::uuid[]) order by user_id = $2 desc",
+            [[plain, invited], plain],
+          ),
+        ).toEqual([
+          { user_id: plain, tenant_id: DEMO_TENANT, role: "donor" },
+          { user_id: invited, tenant_id: id.TB, role: "donor" },
         ]);
+        expect(
+          await rows(
+            "select id from authz.memberships where user_id = any($1::uuid[])",
+            [[plain, invited]],
+          ),
+        ).toEqual([]);
+        expect(
+          await one("select * from authz.memberships where id = $1", [
+            id.mDonB,
+          ]),
+        ).toEqual(existing);
       }));
   });
 

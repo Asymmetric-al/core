@@ -3,6 +3,8 @@ set -euo pipefail
 
 export LC_ALL=C
 
+source "$(dirname "${BASH_SOURCE[0]}")/apt-own-processes.sh"
+
 APT_ETC_DIR="${APT_ETC_DIR:-/etc/apt}"
 APT_MONOTONIC_CLOCK_FILE="${APT_MONOTONIC_CLOCK_FILE:-/proc/uptime}"
 APT_STEP_TIMEOUT_SECONDS="${APT_STEP_TIMEOUT_SECONDS:-480}"
@@ -108,7 +110,7 @@ bounded_apt_install() {
     last_install_status=124
     return 124
   fi
-  if sudo timeout --kill-after=10s "${attempt_timeout}s" \
+  if apt_run_recorded sudo timeout --kill-after=10s "${attempt_timeout}s" \
     apt-get install -y "${canvas_packages[@]}" >"$install_stdout" 2>"$install_stderr"; then
     cat "$install_stdout"
     cat "$install_stderr" >&2
@@ -130,6 +132,7 @@ if ! bounded_apt_install; then
   if [ "$budget_exhausted" -eq 1 ]; then
     exit "$first_status"
   fi
+  apt_end_own_processes "apt-get install (canvas)" || exit "$first_status"
   if ! now=$(monotonic_seconds); then
     exit 1
   fi
@@ -140,7 +143,7 @@ if ! bounded_apt_install; then
   fi
 
   need_repair=0
-  if [ "$first_status" -eq 124 ] || [ "$first_status" -eq 137 ] || [ "$first_status" -ge 128 ]; then
+  if [ "$apt_own_ended" -eq 1 ] || [ "$first_status" -eq 124 ] || [ "$first_status" -eq 137 ] || [ "$first_status" -ge 128 ]; then
     need_repair=1
   elif grep -Eq '(dpkg was interrupted|dpkg: error|Sub-process /usr/bin/dpkg|Unpacking |Setting up |half-installed|unconfigured)' "$install_stdout" "$install_stderr"; then
     need_repair=1
@@ -154,7 +157,7 @@ if ! bounded_apt_install; then
       fi
       exit 124
     fi
-    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
+    if apt_run_recorded sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" dpkg --configure -a; then
       dpkg_repair_status=0
     else
       dpkg_repair_status=$?
@@ -182,40 +185,46 @@ if ! bounded_apt_install; then
 
   sleep 5
   APT_PRESERVE_ACTIVE_SOURCE=1
-  export APT_PRESERVE_ACTIVE_SOURCE
-  bash scripts/github/prepare-apt.sh
+  APT_PREFER_IMAGE_MIRROR=1
+  export APT_PRESERVE_ACTIVE_SOURCE APT_PREFER_IMAGE_MIRROR
+  refresh_status=0
+  bash scripts/github/prepare-apt.sh || refresh_status=$?
+  if [ "$refresh_status" -ne 0 ]; then
+    echo "apt-get install (canvas): apt index refresh failed (exit ${refresh_status}) using $(active_apt_source); retrying once on the current index" >&2
+  fi
 
   if [ "$need_repair" -eq 1 ]; then
     if ! resolve_install_timeout; then
       if [ "$clock_error" -eq 1 ]; then
         exit 1
       fi
-      exit 124
+      exit "$first_status"
     fi
     repair_status=0
-    if sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
+    if apt_run_recorded sudo env DEBIAN_FRONTEND=noninteractive LC_ALL=C timeout --kill-after=10s "${attempt_timeout}s" apt-get install -f -y; then
       repair_status=0
     else
       repair_status=$?
     fi
     if [ "$repair_status" -ne 0 ]; then
       if [ "$dpkg_repair_status" -ne 0 ]; then
-        echo "apt-get install (canvas) stopped: interrupted package state repair failed (dpkg --configure -a exit ${dpkg_repair_status}; apt-get install -f exit ${repair_status}) using $(active_apt_source)" >&2
+        echo "apt-get install (canvas): interrupted package state repair failed (dpkg --configure -a exit ${dpkg_repair_status}; apt-get install -f exit ${repair_status}) using $(active_apt_source); making the second install anyway" >&2
       else
-        echo "apt-get install (canvas) stopped: interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status})" >&2
+        echo "apt-get install (canvas): interrupted package state repair (apt-get install -f) failed using $(active_apt_source) (exit ${repair_status}); making the second install anyway" >&2
       fi
-      exit "$repair_status"
     fi
   fi
 
+  apt_end_own_processes "apt-get install (canvas)" || exit "$first_status"
   if ! bounded_apt_install; then
     second_status=$last_install_status
     if [ "$clock_error" -eq 1 ]; then
       exit 1
     fi
-    if [ "$budget_exhausted" -eq 0 ]; then
-      echo "apt-get install (canvas) failed after index refresh retry using $(active_apt_source) (exit ${second_status})" >&2
+    if [ "$budget_exhausted" -eq 1 ]; then
+      exit "$first_status"
     fi
+    echo "apt-get install (canvas) failed after index refresh retry using $(active_apt_source) (exit ${second_status})" >&2
     exit "$second_status"
   fi
 fi

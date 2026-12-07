@@ -298,68 +298,14 @@
       "count": 1
     }
   },
-  "packages/ui/components/shadcn-studio/blocks/chart-sales-metrics.tsx": {
-    "shadcn/no-restyle": {
-      "count": 4
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 1
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/dialog-activity.tsx": {
-    "shadcn/no-raw-colors": {
-      "count": 8
-    },
-    "shadcn/no-restyle": {
-      "count": 23
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/dialog-search.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-raw-colors": {
-      "count": 8
-    },
-    "shadcn/no-restyle": {
-      "count": 54
-    },
-    "shadcn/no-unknown-classes": {
-      "count": 2
-    }
-  },
   "packages/ui/components/shadcn-studio/blocks/dropdown-language.tsx": {
     "shadcn/no-restyle": {
       "count": 21
     }
   },
-  "packages/ui/components/shadcn-studio/blocks/dropdown-notification.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 68
-    }
-  },
   "packages/ui/components/shadcn-studio/blocks/dropdown-profile.tsx": {
     "shadcn/no-restyle": {
       "count": 7
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/hero-section-09/header.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 1
-    },
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
-  "packages/ui/components/shadcn-studio/blocks/hero-section-09/hero-section-09.tsx": {
-    "shadcn/no-arbitrary-values": {
-      "count": 12
-    },
-    "shadcn/no-restyle": {
-      "count": 33
     }
   },
   "packages/ui/components/shadcn-studio/blocks/menu-dropdown.tsx": {

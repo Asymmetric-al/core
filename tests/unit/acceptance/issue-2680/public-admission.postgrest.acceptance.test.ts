@@ -36,6 +36,7 @@ describe.skipIf(!required && !(url && anon && database))(
     const tenants = [id.TA, id.TS, id.TB];
     let db: pg.Client | undefined;
     let seeded: Seeded;
+    let hostAGeneration: number;
 
     beforeAll(async () => {
       if (
@@ -51,6 +52,11 @@ describe.skipIf(!required && !(url && anon && database))(
       await db.query("begin");
       try {
         seeded = await seedAdmission(db, id);
+        const { rows } = await db.query<{ generation: string }>(
+          "select generation::text from public.site_domains where host = $1",
+          [id.hosts.a],
+        );
+        hostAGeneration = Number(rows[0]!.generation);
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -105,6 +111,8 @@ describe.skipIf(!required && !(url && anon && database))(
               tenant_id: id.TA,
               release_id: seeded.releases["/about-us"],
               listed: true,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
             },
           ]);
           const linkOnly = await admit(id.hosts.a, "/w-restricted-link");
@@ -113,11 +121,19 @@ describe.skipIf(!required && !(url && anon && database))(
               tenant_id: id.TA,
               release_id: seeded.releases["/w-restricted-link"],
               listed: false,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
             },
           ]);
           const status = await admit(id.hosts.a, null);
           expect(status.data).toEqual([
-            { tenant_id: id.TA, release_id: null, listed: null },
+            {
+              tenant_id: id.TA,
+              release_id: null,
+              listed: null,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
+            },
           ]);
         });
 

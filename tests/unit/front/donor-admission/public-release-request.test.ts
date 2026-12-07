@@ -85,14 +85,18 @@ type CompiledMatcher = Parameters<typeof getMiddlewareRouteMatcher>[0];
 
 const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
   getMiddlewareMatchers: (
-    matcher: string[],
+    matcher: typeof donorModule.config.matcher,
     nextConfig: Record<string, unknown>,
   ) => CompiledMatcher;
 };
 
 function proxyRunsOn(pathname: string): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
-  return getMiddlewareRouteMatcher(matchers)(pathname, {} as never, {});
+  return getMiddlewareRouteMatcher(matchers)(
+    pathname,
+    { headers: {} } as never,
+    {},
+  );
 }
 
 const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
@@ -153,14 +157,87 @@ describe("the one predicate for a path the proxy never sees", () => {
     "/admin/_next/./a.js",
     "/admin/_next//a.js",
     "/missionary/_next/static/a.css",
+    "/_next/x/../y",
+    "/_next/..",
+    "/_next/static/%2e/a.js",
+    "/_next/static/%2e%2e/api/health",
+    "/admin/_next/static/%2e/a.js",
+    "/missionary/_next/static/%2e%2e/a.js",
+    "/_next/static/chunks/app/%28app%29/support-hub/page.js",
+    "/_next/static/chunks/app/%28dashboard%29/donor-dashboard/settings/page.js",
+    "/_next/static/chunks/app/%5Bid%5D/page.js",
+    "/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+    "/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+    "/admin/_next/static/chunks/app/%28app%29/page.js",
+    "/missionary/_next/static/chunks/app/%28app%29/page.js",
+    "/_next/static/%2f/a.js",
+    "/_next/static/%5c/a.js",
+    "/_next/static/%252e/a.js",
+    "/_next/static/%00/a.js",
+    "/_next/static/%ZZ/a.js",
     "/missionary/_next/x/../y",
     "/about-us.rsc",
     "/about-us.segments/_tree.segment.rsc",
     "/privacy",
     "/api/x.json",
     "/donor-dashboard/x.json",
+    "/api/monitoring",
+    "/api/monitoring/",
+    "/api/monitoringx",
+    "/api/monitoring/x",
+    "/api/Monitoring",
+    "/admin/api/monitoring",
   ])("decides %s as the proxy's matcher does", (path) => {
     expect(releaseRequest.isProxySkippedPath(path)).toBe(!proxyRunsOn(path));
+  });
+
+  it("skips legitimate percent-encoded Next.js asset paths and refuses traversal or malformed escapes", () => {
+    for (const safePath of [
+      "/_next/static/chunks/app/%28app%29/support-hub/page.js",
+      "/_next/static/chunks/app/%28dashboard%29/donor-dashboard/settings/page.js",
+      "/_next/static/chunks/app/%5Bid%5D/page.js",
+      "/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+      "/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+      "/admin/_next/static/chunks/app/%28app%29/page.js",
+      "/missionary/_next/static/chunks/app/%28app%29/page.js",
+    ]) {
+      expect(releaseRequest.isProxySkippedPath(safePath), safePath).toBe(true);
+      expect(proxyRunsOn(safePath), safePath).toBe(false);
+    }
+    for (const unsafePath of [
+      "/_next/static/%2e/a.js",
+      "/_next/static/%2E/a.js",
+      "/_next/static/%2f/a.js",
+      "/_next/static/%2F/a.js",
+      "/_next/static/%5c/a.js",
+      "/_next/static/%5C/a.js",
+      "/_next/static/a\\b.js",
+      "/_next/static/%25/a.js",
+      "/_next/static/%252e/a.js",
+      "/_next/static/%00/a.js",
+      "/_next/static/%1f/a.js",
+      "/_next/static/%/a.js",
+      "/_next/static/%ZZ/a.js",
+      "/admin/_next/static/%2e%2e/api/health",
+      "/missionary/_next/static/%5c/a.js",
+    ]) {
+      expect(releaseRequest.isProxySkippedPath(unsafePath), unsafePath).toBe(
+        false,
+      );
+      expect(proxyRunsOn(unsafePath), unsafePath).toBe(true);
+    }
+  });
+
+  it("leaves the error tunnel's exact address to its own route, and no other spelling (AL-2671 N6 part 3c)", () => {
+    expect(releaseRequest.isProxySkippedPath("/api/monitoring")).toBe(true);
+    expect(releaseRequest.publicPagePath(["api", "monitoring"])).toBeNull();
+    for (const path of [
+      "/api/monitoring/",
+      "/api/monitoringx",
+      "/monitoring",
+    ]) {
+      expect(releaseRequest.isProxySkippedPath(path), path).toBe(false);
+    }
   });
 });
 

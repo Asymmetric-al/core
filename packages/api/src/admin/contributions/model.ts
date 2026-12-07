@@ -57,8 +57,8 @@ export interface ContributionGridRow {
   currency: string;
   date: string;
   contributionDate: string;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: string | null;
+  updatedAt: string | null;
   settlementDate: string | null;
   depositDate: string | null;
   status: ContributionGridStatus;
@@ -118,8 +118,8 @@ type RawDonation = {
   refund_amount: number;
   source: string | null;
   intake_format?: string | null;
-  created_at: string;
-  updated_at: string;
+  created_at: string | null;
+  updated_at: string | null;
 };
 
 type RawDonor = {

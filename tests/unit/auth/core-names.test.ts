@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isCoreName } from "../../../packages/auth/core-names";
+import { coreHostText, isCoreName } from "../../../packages/auth/core-names";
 import { isCoreSessionHost } from "../../../packages/auth/staff-session";
 import { isLegacyPlatformHost } from "../../../packages/auth/verified-name";
 
@@ -56,6 +56,15 @@ const CASES: ReadonlyArray<readonly [string, boolean]> = [
   ["admin.asymmetric.al​", false],
   ["user@admin.asymmetric.al", false],
   ["admin.asymmetric.al:abc", false],
+  ["evil.example,give.asymmetric.al", false],
+  ["evil.example,give.asymmetric.al:443", false],
+  ["evil.example,localhost", false],
+  ["evil.example/give.asymmetric.al", false],
+  ["evil.example?give.asymmetric.al", false],
+  ["evil.example#give.asymmetric.al", false],
+  ["evil.example;give.asymmetric.al", false],
+  ["evil.example:80:give.asymmetric.al", false],
+  ["[evil.example]:443", false],
 ];
 
 describe("isCoreName: the one rule for names Core controls", () => {
@@ -77,5 +86,32 @@ describe("isCoreName: the one rule for names Core controls", () => {
         else process.env[key] = saved[key];
       }
     }
+  });
+});
+
+describe("AL-2671 N5 part 2 PR 2, carry item 12: a host is one name, or it is no name", () => {
+  it.each([
+    "evil.example,give.asymmetric.al",
+    "give.asymmetric.al,evil.example",
+    "evil.example/give.asymmetric.al",
+    "evil.example?give.asymmetric.al",
+    "evil.example#give.asymmetric.al",
+    "evil.example;give.asymmetric.al",
+    "evil.example:80:give.asymmetric.al",
+    "[evil.example]",
+    "give..asymmetric.al",
+  ])("%s reads as no host", (raw) => {
+    expect(coreHostText(raw)).toBe("");
+  });
+
+  it.each([
+    ["give.asymmetric.al", "give.asymmetric.al"],
+    ["Give.Asymmetric.AL.:443", "give.asymmetric.al"],
+    ["www.hope-mission.org", "www.hope-mission.org"],
+    ["localhost:3000", "localhost"],
+    ["[::1]:3000", "::1"],
+    ["0:0:0:0:0:0:0:1", "0:0:0:0:0:0:0:1"],
+  ])("%s reads as %s", (raw, host) => {
+    expect(coreHostText(raw)).toBe(host);
   });
 });

@@ -268,8 +268,9 @@ describe.skipIf(!ADMIN_URL)(
         ) =>
           attempt(
             db,
-            `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id, relationship)
-             VALUES ($1, $2, $3, $4, $5)`,
+            `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id, relationship, metadata)
+             SELECT tenant_id, task_id, record_type, record_id, relationship, metadata FROM public.mission_control_task_links
+              WHERE tenant_id=$1 AND task_id=$2 AND record_type=$3 AND record_id=$4 AND relationship=$5`,
             [
               fx.A.tenant,
               await taskOf(recordId),
@@ -278,6 +279,15 @@ describe.skipIf(!ADMIN_URL)(
               relationship,
             ],
           );
+        const missingAttempt = await attempt(
+          db,
+          "INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship) VALUES($1,$2,'donation_saga_outbox',$3,'provider_request_dead_letter')",
+          [fx.A.tenant, await taskOf(dead.operationId), dead.operationId],
+        );
+        expect(missingAttempt).toMatchObject({
+          code: "23514",
+          constraint: "provider_dead_letter_link_attempt_check",
+        });
         const parkedDuplicate = await duplicate(
           "payment_repair_case",
           second.case_id as string,

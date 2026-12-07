@@ -1,0 +1,417 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
+import {
+  createGuestIntakeHandler,
+  type GuestActor,
+} from "../../../../packages/api/src/donate/guest/intake-handler";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  actorOf,
+  answer,
+  attempt,
+  giftRow,
+  giver,
+  inTx,
+  paymentIntent,
+  recordReference,
+  revoke,
+  role,
+  step,
+  world,
+  writes,
+} from "./n5-2-signed-in-checkout-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const CORE = "give.asymmetric.al";
+
+const WRAPPERS: Record<string, string> = {
+  signed_in_gift_for_fund:
+    "SELECT public.signed_in_gift_for_fund(p_fund_id => $1::uuid, p_step => $2, p_request => $3::jsonb) AS r",
+  signed_in_gift_for_worker:
+    "SELECT public.signed_in_gift_for_worker(p_missionary_id => $1::uuid, p_step => $2, p_request => $3::jsonb) AS r",
+};
+
+type Wire = {
+  calls: string[];
+  after?: (step: string, nth: number) => Promise<void>;
+};
+
+type Line = { fundId?: string; missionaryId?: string; amountCents: number };
+
+function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
+  const wire: Wire = { calls: [] };
+  const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
+  const sent = new Map<string, string>();
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    const sql = WRAPPERS[fn];
+    if (!sql)
+      return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
+    const name = String(args.p_step);
+    wire.calls.push(name);
+    await role(db, null);
+    await db.query(
+      "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+    );
+    await role(db, "service_role");
+    const a = await attempt(db, sql, [
+      args.p_fund_id ?? args.p_missionary_id,
+      name,
+      JSON.stringify(args.p_request),
+    ]);
+    await role(db, null);
+    await wire.after?.(name, wire.calls.filter((c) => c === name).length);
+    return a.ok
+      ? { data: a.rows[0]!.r, error: null }
+      : { data: null, error: { code: a.code, message: a.message ?? "" } };
+  };
+  const intake = createGuestIntakeHandler({
+    enabled: () => true,
+    challengeSecret: () => "1x0000000000000000000000000000000AA",
+    verifyChallenge: async () => ({ ok: true as const }),
+    rpc: () => rpc as never,
+    resolveActor: async () => who.actor,
+    readPayment: async () => {
+      counts.readPayment += 1;
+      throw new Error("the provider is not reachable in this test");
+    },
+    sendFirst: async (operationId: string) => {
+      counts.sendFirst += 1;
+      if (!sent.has(operationId))
+        sent.set(operationId, `pi_http${sent.size + 1}`);
+      const paymentIntentId = sent.get(operationId)!;
+      await role(db, null);
+      await db.query(
+        `UPDATE public.donations SET stripe_payment_intent_id = $2
+          WHERE id = (SELECT o.donation_id FROM public.donation_saga_outbox AS o WHERE o.id = $1)`,
+        [operationId, paymentIntentId],
+      );
+      return { paymentIntentId };
+    },
+    clientSecret: async ({ paymentIntentId }) => {
+      counts.clientSecret += 1;
+      return `${paymentIntentId}_secret_http`;
+    },
+  });
+  const config = createGivingConfigHandler({
+    enabled: () => true,
+    publishableKey: () => "pk_test_http0001",
+    rpc: () => rpc as never,
+    resolveActor: async () => who.actor,
+  });
+  const post = (path: string, payload: unknown) =>
+    new Request(`https://${CORE}${path}`, {
+      method: "POST",
+      headers: {
+        host: CORE,
+        "content-type": "application/json",
+        "x-forwarded-for": "198.51.100.4",
+      },
+      body: JSON.stringify(payload),
+    });
+  return {
+    wire,
+    counts,
+    sent,
+    give: async (body: Record<string, unknown>) => {
+      const res = await intake(post("/api/donate/guest", body));
+      return { status: res.status, body: await res.json() };
+    },
+    read: async (body: Record<string, unknown>) => {
+      const res = await config(post("/api/checkout/config", body));
+      return { status: res.status, body: await res.json() };
+    },
+  };
+}
+
+const giftBody = (lines: Line[], over: Record<string, unknown> = {}) => ({
+  key: randomUUID(),
+  mode: "signed_in",
+  surface: "donor_account",
+  lines,
+  coverFees: false,
+  paymentMethod: "card",
+  isAnonymous: false,
+  sourceCode: null,
+  contact: {
+    email: "typed@example.test",
+    firstName: "Signed",
+    lastName: "Giver",
+  },
+  challengeToken: "token-http",
+  sourceSiteId: null,
+  ...over,
+});
+
+const without = (counts: Record<string, number>, key: string) =>
+  Object.fromEntries(Object.entries(counts).filter(([k]) => k !== key));
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 N5 part 2, PR 2, fix round: the signed-in checkout through HTTP against the database (real stack; the intake and config handlers call the wrappers as service_role; every test rolled back)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    it("H2: a second giver who posts the first giver's key and terms gets a gift and a payment of their own; the first giver's retry gets the first gift and payment again, and nothing is sent again", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const g = await giver(db, [w.A]);
+        const other = await giver(db, [w.A]);
+        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const http = onDatabase(db, who);
+        const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
+        const first = await http.give(body);
+        expect(first.status).toBe(200);
+        who.actor = actorOf(other);
+        const second = await http.give(body);
+        expect(second).toMatchObject({ status: 200 });
+        expect(second.body.intakeId).not.toBe(first.body.intakeId);
+        expect(await giftRow(db, second.body.intakeId)).toMatchObject({
+          tenant_id: w.A.tenant,
+          actor_user_id: other.user,
+        });
+        expect(second.body.clientSecret).not.toBe(first.body.clientSecret);
+        who.actor = actorOf(g);
+        const retry = await http.give(body);
+        expect(retry).toMatchObject({
+          status: 200,
+          body: {
+            intakeId: first.body.intakeId,
+            clientSecret: first.body.clientSecret,
+          },
+        });
+        expect(http.counts.sendFirst).toBe(2);
+        expect(http.sent.size).toBe(2);
+      }));
+
+    it("H2: a second giver who retries with the first giver's key, terms and decision neither clears nor replaces the first giver's waiting check, and the first giver then confirms it", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const g = await giver(db, [w.A]);
+        const other = await giver(db, [w.A]);
+        const earlier = answer(
+          await step(db, { fund: w.A.fund }, "begin", {
+            giver: g,
+            lines: [{ fund: w.A.fund, amount: 2500 }],
+          }),
+        );
+        await recordReference(
+          db,
+          earlier.donation_id as string,
+          paymentIntent(),
+        );
+        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const http = onDatabase(db, who);
+        const body = giftBody([{ fundId: w.A.fund, amountCents: 2500 }]);
+        expect(await http.give(body)).toEqual({
+          status: 200,
+          body: { repeatCheck: { state: "unavailable", amountCents: 2500 } },
+        });
+        expect(http.counts.readPayment).toBe(1);
+        const pauses = async () => {
+          await role(db, null);
+          return (
+            await db.query(
+              "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+              [w.A.tenant],
+            )
+          ).rows;
+        };
+        const held = await pauses();
+        expect(held).toHaveLength(1);
+        const decided = { ...body, repeatDecision: "confirmed_unchecked" };
+        who.actor = actorOf(other);
+        const theirs = await http.give(decided);
+        expect(theirs.status).toBe(200);
+        expect(await giftRow(db, theirs.body.intakeId)).toMatchObject({
+          actor_user_id: other.user,
+        });
+        expect(await pauses()).toEqual(held);
+        who.actor = actorOf(g);
+        const mine = await http.give(decided);
+        expect(mine.status).toBe(200);
+        expect(mine.body.intakeId).not.toBe(theirs.body.intakeId);
+        expect(await giftRow(db, mine.body.intakeId)).toMatchObject({
+          actor_user_id: g.user,
+        });
+      }));
+
+    it("N10: the two-organization cases: a donor of A and of B gives to A with B's Site and to B through a worker; staff of B who is a donor of A gives to A; a donor of B only gets 403 with A's website and nothing begins; lines of A and B together are 400 with no gift", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const both = await giver(db, [w.A, w.B]);
+        const who: { actor: GuestActor | null } = { actor: actorOf(both) };
+        const http = onDatabase(db, who);
+
+        const toA = await http.give(
+          giftBody([{ fundId: w.A.fund, amountCents: 2500 }], {
+            sourceSiteId: w.siteB.siteId,
+          }),
+        );
+        expect(toA).toMatchObject({
+          status: 200,
+          body: { connectedAccountId: w.A.account },
+        });
+        expect(await giftRow(db, toA.body.intakeId)).toMatchObject({
+          tenant_id: w.A.tenant,
+          site_id: null,
+        });
+        const toB = await http.give(
+          giftBody([{ missionaryId: w.workerB, amountCents: 4000 }], {
+            sourceSiteId: w.siteA.siteId,
+          }),
+        );
+        expect(toB).toMatchObject({
+          status: 200,
+          body: { connectedAccountId: w.B.account },
+        });
+        expect(await giftRow(db, toB.body.intakeId)).toMatchObject({
+          tenant_id: w.B.tenant,
+          site_id: null,
+        });
+        expect(
+          await http.read({
+            targets: [{ fundId: w.A.fund }],
+            surface: "donor_account",
+            sourceSiteId: w.siteB.siteId,
+          }),
+        ).toMatchObject({
+          status: 200,
+          body: { connectedAccountId: w.A.account, wayBackHost: null },
+        });
+
+        who.actor = actorOf(await giver(db, [w.A], [w.B]));
+        const staffToA = await http.give(
+          giftBody([{ fundId: w.A.fund, amountCents: 2500 }]),
+        );
+        expect(staffToA.status).toBe(200);
+        expect(await giftRow(db, staffToA.body.intakeId)).toMatchObject({
+          tenant_id: w.A.tenant,
+        });
+
+        who.actor = actorOf(await giver(db, [w.B]));
+        const sent = { ...http.counts };
+        const before = await writes(db, [w.A.tenant, w.B.tenant]);
+        const refused = {
+          status: 403,
+          body: { error: "no_donor_account", guestGivingHost: w.siteA.host },
+        };
+        expect(
+          await http.give(giftBody([{ fundId: w.A.fund, amountCents: 2500 }])),
+        ).toEqual(refused);
+        expect(
+          await http.read({
+            targets: [{ fundId: w.A.fund }],
+            surface: "donor_account",
+          }),
+        ).toEqual(refused);
+        expect(await writes(db, [w.A.tenant, w.B.tenant])).toEqual(before);
+        expect(http.counts).toEqual(sent);
+
+        who.actor = actorOf(both);
+        const mixedBefore = await writes(db, [w.A.tenant, w.B.tenant]);
+        expect(
+          await http.give(
+            giftBody([
+              { fundId: w.A.fund, amountCents: 2500 },
+              { fundId: w.B.fund, amountCents: 2500 },
+            ]),
+          ),
+        ).toEqual({ status: 400, body: { error: "target_not_found" } });
+        expect(
+          without(await writes(db, [w.A.tenant, w.B.tenant]), "attempts"),
+        ).toEqual(without(mixedBefore, "attempts"));
+        expect(http.counts).toEqual(sent);
+      }));
+
+    it("N10: config answers the same for an absent fund, a hidden fund, an inactive fund and an absent worker, to a donor of A and to a donor of B only", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        await role(db, null);
+        const fund = async (column: string, value: string | boolean) =>
+          (
+            await db.query(
+              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, ${column})
+               VALUES ($1, $2, 'Unlisted', $3) RETURNING id`,
+              [w.A.tenant, w.A.entity, value],
+            )
+          ).rows[0].id as string;
+        const hidden = await fund("public_visibility", "hidden");
+        const inactive = await fund("is_active", false);
+        const who: { actor: GuestActor | null } = { actor: null };
+        const http = onDatabase(db, who);
+        for (const g of [await giver(db, [w.A]), await giver(db, [w.B])]) {
+          who.actor = actorOf(g);
+          const answers = [];
+          for (const target of [
+            { fundId: randomUUID() },
+            { fundId: hidden },
+            { fundId: inactive },
+            { missionaryId: randomUUID() },
+          ])
+            answers.push(
+              await http.read({ targets: [target], surface: "donor_account" }),
+            );
+          expect(answers).toEqual(
+            answers.map(() => ({
+              status: 503,
+              body: { error: "giving_unavailable" },
+            })),
+          );
+        }
+      }));
+
+    it("N10: a refusal after the provider was read is counted: the repeat check reads the earlier payment once, the assignment is revoked before the second check, which is refused 403; no payment is created or read again", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const g = await giver(db, [w.A]);
+        const earlier = answer(
+          await step(db, { fund: w.A.fund }, "begin", {
+            giver: g,
+            lines: [{ fund: w.A.fund, amount: 2500 }],
+          }),
+        );
+        await recordReference(
+          db,
+          earlier.donation_id as string,
+          paymentIntent(),
+        );
+        const who: { actor: GuestActor | null } = { actor: actorOf(g) };
+        const http = onDatabase(db, who);
+        http.wire.after = async (name, nth) => {
+          if (name === "check" && nth === 1)
+            await revoke(db, g.assignments[w.A.tenant]!);
+        };
+        const before = await writes(db, [w.A.tenant]);
+        expect(
+          await http.give(giftBody([{ fundId: w.A.fund, amountCents: 2500 }])),
+        ).toEqual({
+          status: 403,
+          body: { error: "no_donor_account", guestGivingHost: w.siteA.host },
+        });
+        expect(http.wire.calls).toEqual([
+          "limit",
+          "check",
+          "check",
+          "guest_way",
+        ]);
+        expect(http.counts).toEqual({
+          readPayment: 1,
+          sendFirst: 0,
+          clientSecret: 0,
+        });
+        const after = await writes(db, [w.A.tenant]);
+        expect(without(after, "attempts")).toEqual(without(before, "attempts"));
+        expect(after.attempts).toBe(before.attempts + 2);
+      }));
+  },
+);

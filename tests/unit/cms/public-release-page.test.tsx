@@ -40,6 +40,14 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+vi.mock("@asym/auth/tenant-navigation", () => ({
+  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
+    <a data-policy-aware="" {...props}>
+      {children}
+    </a>
+  ),
+}));
+
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -558,7 +566,9 @@ describe("the public page draws the release through the block registry", () => {
     const html = await markup();
     expect(html).toContain('href="/team"');
     expect(html).not.toContain("https:team");
-    expect(html).toContain('href="/checkout?fund=general"');
+    expect(html).toMatch(
+      /<a(?=[^>]*data-policy-aware)(?=[^>]*href="\/checkout\?fund=general")[^>]*>/,
+    );
     expect(html).toMatch(
       /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,
     );

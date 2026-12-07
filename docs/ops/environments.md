@@ -4,7 +4,7 @@
 
 This document is the canonical reference for how environments are defined and operated across the Asymmetric.al platform. Production is where real donor data and live Stripe transactions will live, so strict environment discipline is required for every release and operational action. Today neither hosted Supabase project holds real donor data: the [database census](../audits/core-crm-cms-database-census.md) of 17 November 2026 found demo data, test personas and a few team members' logins in both, and the owner has classed all of it as fixtures (decision D-15 in the [implementation record](../audits/core-crm-cms-database-implementation-record.md)). For companion procedures that are out of scope here, see [production release controls](./production-release.md) and the [deploy checklist](./deploy-checklist.md). Each deployment needs its own reviewed rollback/forward-fix plan; this repository does not supply a universal database rollback procedure.
 
-> **Tenant-owned domains (2026-11-24).** Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`), the `asymmetric.al` hosts below serve only Asym's operations checks and Asym's own demonstration organization, never a tenant. Every tenant is served on names it owns, and release checks will also run through a test tenant domain (package N8).
+> **Domain ownership (2 December 2026).** Core domains serve sign-in, callbacks, host-only sessions, dashboards and signed-in checkout. An active organization domain serves its public website and can hand visitors to Core. Guest giving has a separate opening decision. See the [domain decision](../../openspec/changes/adopt-tenant-owned-domains/design.md).
 
 ## 2. Four-Environment Matrix
 
@@ -308,12 +308,15 @@ Assign these domains to each project's `core-development` environment and point 
 
 ### 5.5 Stripe webhooks (test mode)
 
-Use these Stripe test-mode event destinations, both on the admin app:
+Use these Stripe test-mode event destinations, both on the admin app.
+`<prefix>` is `/admin` when the admin build has `CORE_SERVE_UNDER_PATHS=1`, and
+empty with the switch off (the default; see
+[Serving under paths](./release-job.md#serving-under-paths)):
 
-| App   | Endpoint URL                                                                                                                                                                                                                   |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Admin | `https://development-admin.asymmetric.al/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`, optional until configured) |
-| Admin | `https://development-admin.asymmetric.al/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`, optional until configured)                    |
+| App   | Endpoint URL                                                                                                                                                                                                                           |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin | `https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`, optional until configured) |
+| Admin | `https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`, optional until configured)                    |
 
 The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary was retired in AL-2681 part C-2b; delete it in Stripe.
 
@@ -329,7 +332,7 @@ Preferred protected-development setup:
    parameter:
 
    ```text
-   https://development-admin.asymmetric.al/api/webhooks/stripe-payment-events?x-vercel-protection-bypass=<VERCEL_AUTOMATION_BYPASS_SECRET>
+   https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events?x-vercel-protection-bypass=<VERCEL_AUTOMATION_BYPASS_SECRET>
    ```
 
 3. Do not add `x-vercel-set-bypass-cookie` to Stripe webhook URLs; Stripe
@@ -344,7 +347,7 @@ Preferred protected-development setup:
 5. Verify without exposing secrets:
 
    ```bash
-   curl -i -X POST "https://development-admin.asymmetric.al/api/webhooks/stripe-payment-events" \
+   curl -i -X POST "https://development-admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events" \
      -H "content-type: application/json" \
      --data "{}"
    ```
@@ -382,55 +385,58 @@ adjust app-level deployment branch gates.
 
 Set these Vercel variables in the **Production** scope before deploying:
 
-| Variable                               | Admin                     | Donor                       | Missionary                | Notes                                                                                                                                                                     |
-| -------------------------------------- | ------------------------- | --------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_SUPABASE_URL`             | Yes                       | Yes                         | Yes                       | Development project until WP11                                                                                                                                            |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY`        | Yes                       | Yes                         | Yes                       | Client-safe key from that same project                                                                                                                                    |
-| `SUPABASE_SERVICE_ROLE_KEY`            | Yes                       | Yes                         | Yes                       | Server-only key from that same project                                                                                                                                    |
-| `STRIPE_SECRET_KEY`                    | Yes                       | Yes                         | Yes                       | Use test mode pending live cutover; not observable from the public bundle                                                                                                 |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Yes                       | Yes                         | Yes                       | Use test mode; verify the delivered bundle before accepting the release                                                                                                   |
-| `STRIPE_CONNECT_WEBHOOK_SECRET`        | Optional until configured | No                          | No                        | Signing secret (`whsec_...`) of the thin event destination for Accounts v2 account events at `/api/webhooks/stripe-connect`; returns `503` while unset                    |
-| `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` | Optional until configured | No                          | No                        | Signing secret (`whsec_...`) of the snapshot event destination for connected accounts' payment events at `/api/webhooks/stripe-payment-events`; returns `503` while unset |
-| `TURNSTILE_SECRET_KEY`                 | No                        | Optional until giving opens | No                        | Secret of this environment's Cloudflare Turnstile key pair; server-only                                                                                                   |
-| `GUEST_GIVING_ENABLED`                 | No                        | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                            |
-| `PUBLIC_RELEASES_ENABLED`              | No                        | `false` until releases open | No                        | `true` admits by the proxy's one `admit_public_request` read and renders live pages; unset or `false` keeps the name lookup and 404s page paths; other values fail builds |
-| `SENTRY_DSN`                           | Yes                       | Yes                         | Yes                       | Required by protected deployment env validation                                                                                                                           |
-| `NEXT_PUBLIC_SENTRY_DSN`               | Yes                       | Yes                         | Yes                       | Public client DSN when browser reporting is enabled                                                                                                                       |
-| `SENTRY_AUTH_TOKEN`                    | If uploading source maps  | If uploading source maps    | If uploading source maps  | Build-only token; enables Sentry release creation and source map upload                                                                                                   |
-| `SENTRY_ORG`                           | Optional                  | Optional                    | Optional                  | Build-time Sentry org override; defaults to `asymmetrical-4w`                                                                                                             |
-| `SENTRY_PROJECT`                       | Optional                  | Optional                    | Optional                  | Build-time Sentry project override; defaults to `javascript-nextjs`                                                                                                       |
-| `SENTRY_RELEASE`                       | Optional                  | Optional                    | Optional                  | Manual release name override; otherwise the Vercel commit SHA is used                                                                                                     |
-| `RESEND_API_KEY`                       | Yes                       | Yes                         | Yes                       | Production Resend API key; use `re_...`                                                                                                                                   |
-| `RESEND_WEBHOOK_SECRET`                | Yes                       | Yes                         | Yes                       | Production Resend webhook signing secret                                                                                                                                  |
-| `RESEND_ENCRYPTION_KEY`                | Yes                       | Yes                         | Yes                       | At least 32 characters; protects tenant email secrets                                                                                                                     |
-| `RESEND_ENCRYPTION_KEY_PREVIOUS`       | Unset (optional rotation) | Unset (optional rotation)   | Unset (optional rotation) | At least 32 characters when set; read, never written; set only during a rotation (section 9, step 1)                                                                      |
-| `NEXT_PUBLIC_APP_URL`                  | Yes                       | Yes                         | Yes                       | App canonical origin                                                                                                                                                      |
-| `NEXT_PUBLIC_SITE_URL`                 | Yes                       | Yes                         | Yes                       | Same origin as the app unless a split site exists                                                                                                                         |
-| `NEXT_PUBLIC_MAIN_DOMAIN`              | Yes                       | Yes                         | Yes                       | `asymmetric.al`                                                                                                                                                           |
-| `PAYLOAD_SECRET`                       | Yes                       | No                          | No                        | Required by admin Web Studio outside local/test                                                                                                                           |
-| `PAYLOAD_DATABASE_URI`                 | Yes                       | No                          | No                        | Restricted `cms_runtime` login via the development session pooler; verify-full.                                                                                           |
-| `PAYLOAD_DATABASE_SSL_CA`              | Yes                       | No                          | No                        | Development database CA.                                                                                                                                                  |
-| `CMS_BASE_URL`                         | Yes                       | Yes                         | No                        | Admin origin: `https://admin.asymmetric.al`.                                                                                                                              |
-| `INNGEST_EVENT_KEY`                    | Yes                       | Yes                         | Yes                       | From Inngest Production; server-side event publishing.                                                                                                                    |
-| `INNGEST_SIGNING_KEY`                  | Yes                       | Yes                         | Yes                       | From Inngest Production; verifies signed requests.                                                                                                                        |
-| `PAYLOAD_DATABASE_POOL_MAX`            | Optional                  | No                          | No                        | Optional Payload Postgres pool override; hosted runtime defaults to `2`                                                                                                   |
-| `NEXT_PUBLIC_DONOR_URL`                | Yes                       | No                          | No                        | `https://donor.asymmetric.al` for Web Studio previews                                                                                                                     |
-| `DONOR_APP_URL`                        | Yes                       | No                          | No                        | Server-side donor origin for Web Studio previews                                                                                                                          |
+| Variable                               | Admin                               | Donor                       | Missionary                | Notes                                                                                                                                                                                    |
+| -------------------------------------- | ----------------------------------- | --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`             | Yes                                 | Yes                         | Yes                       | Development project until WP11                                                                                                                                                           |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY`        | Yes                                 | Yes                         | Yes                       | Client-safe key from that same project                                                                                                                                                   |
+| `SUPABASE_SERVICE_ROLE_KEY`            | Yes                                 | Yes                         | Yes                       | Server-only key from that same project                                                                                                                                                   |
+| `STRIPE_SECRET_KEY`                    | Yes                                 | Yes                         | Yes                       | Use test mode pending live cutover; not observable from the public bundle                                                                                                                |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`   | Yes                                 | Yes                         | Yes                       | Use test mode; verify the delivered bundle before accepting the release                                                                                                                  |
+| `STRIPE_CONNECT_WEBHOOK_SECRET`        | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the thin event destination for Accounts v2 account events at `/api/webhooks/stripe-connect`; returns `503` while unset                                   |
+| `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` | Optional until configured           | No                          | No                        | Signing secret (`whsec_...`) of the snapshot event destination for connected accounts' payment events at `/api/webhooks/stripe-payment-events`; returns `503` while unset                |
+| `TURNSTILE_SECRET_KEY`                 | No                                  | Optional until giving opens | No                        | Secret of this environment's Cloudflare Turnstile key pair; server-only                                                                                                                  |
+| `GUEST_GIVING_ENABLED`                 | No                                  | `false` until giving opens  | No                        | `true` opens the anonymous checkout config read; while `false` it answers "giving unavailable"                                                                                           |
+| `PUBLIC_RELEASES_ENABLED`              | No                                  | `false` until releases open | No                        | `true` admits by one `admit_public_request` read and renders live pages; other values keep the name lookup, 404 page paths and fail validation unless empty or `false`                   |
+| `RECEIPT_FILE_RENDERING_ENABLED`       | `false` until the owner turns it on | No                          | No                        | `true` lets the half-hourly receipt-file job render through the PDF provider when that provider is configured in production mode; unset or `false` renders nothing and calls no provider |
+| `SENTRY_DSN`                           | Yes                                 | Yes                         | Yes                       | Required by protected deployment env validation                                                                                                                                          |
+| `NEXT_PUBLIC_SENTRY_DSN`               | Yes                                 | Yes                         | Yes                       | Public client DSN when browser reporting is enabled                                                                                                                                      |
+| `SENTRY_AUTH_TOKEN`                    | If uploading source maps            | If uploading source maps    | If uploading source maps  | Build-only token; enables Sentry release creation and source map upload                                                                                                                  |
+| `SENTRY_ORG`                           | Optional                            | Optional                    | Optional                  | Build-time Sentry org override; defaults to `asymmetrical-4w`                                                                                                                            |
+| `SENTRY_PROJECT`                       | Optional                            | Optional                    | Optional                  | Build-time Sentry project override; defaults to `javascript-nextjs`                                                                                                                      |
+| `SENTRY_RELEASE`                       | Optional                            | Optional                    | Optional                  | Manual release name override; otherwise the Vercel commit SHA is used                                                                                                                    |
+| `RESEND_API_KEY`                       | Yes                                 | Yes                         | Yes                       | Production Resend API key; use `re_...`                                                                                                                                                  |
+| `RESEND_WEBHOOK_SECRET`                | Yes                                 | Yes                         | Yes                       | Production Resend webhook signing secret                                                                                                                                                 |
+| `RESEND_ENCRYPTION_KEY`                | Yes                                 | Yes                         | Yes                       | At least 32 characters; protects tenant email secrets                                                                                                                                    |
+| `RESEND_ENCRYPTION_KEY_PREVIOUS`       | Unset (optional rotation)           | Unset (optional rotation)   | Unset (optional rotation) | At least 32 characters when set; read, never written; set only during a rotation (section 9, step 1)                                                                                     |
+| `NEXT_PUBLIC_APP_URL`                  | Yes                                 | Yes                         | Yes                       | App canonical origin                                                                                                                                                                     |
+| `NEXT_PUBLIC_SITE_URL`                 | Yes                                 | Yes                         | Yes                       | Same origin as the app unless a split site exists                                                                                                                                        |
+| `NEXT_PUBLIC_MAIN_DOMAIN`              | Yes                                 | Yes                         | Yes                       | `asymmetric.al`                                                                                                                                                                          |
+| `PAYLOAD_SECRET`                       | Yes                                 | No                          | No                        | Required by admin Web Studio outside local/test                                                                                                                                          |
+| `PAYLOAD_DATABASE_URI`                 | Yes                                 | No                          | No                        | Restricted `cms_runtime` login via the development session pooler; verify-full.                                                                                                          |
+| `PAYLOAD_DATABASE_SSL_CA`              | Yes                                 | No                          | No                        | Development database CA.                                                                                                                                                                 |
+| `CMS_BASE_URL`                         | Yes                                 | Yes                         | No                        | Admin origin: `https://admin.asymmetric.al`.                                                                                                                                             |
+| `INNGEST_EVENT_KEY`                    | Yes                                 | Yes                         | Yes                       | From Inngest Production; server-side event publishing.                                                                                                                                   |
+| `INNGEST_SIGNING_KEY`                  | Yes                                 | Yes                         | Yes                       | From Inngest Production; verifies signed requests.                                                                                                                                       |
+| `PAYLOAD_DATABASE_POOL_MAX`            | Optional                            | No                          | No                        | Optional Payload Postgres pool override; hosted runtime defaults to `2`                                                                                                                  |
+| `NEXT_PUBLIC_DONOR_URL`                | Yes                                 | No                          | No                        | `https://donor.asymmetric.al` for Web Studio previews                                                                                                                                    |
+| `DONOR_APP_URL`                        | Yes                                 | No                          | No                        | Server-side donor origin for Web Studio previews                                                                                                                                         |
 
-Production Stripe webhook endpoints:
+Production Stripe webhook endpoints (`<prefix>` as in section 5.5):
 
-| App   | Endpoint URL                                                                                                                                                                            |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Admin | `https://admin.asymmetric.al/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`) |
-| Admin | `https://admin.asymmetric.al/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`)                    |
+| App   | Endpoint URL                                                                                                                                                                                    |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Admin | `https://admin.asymmetric.al<prefix>/api/webhooks/stripe-connect` (event destination: events from your account, thin payload, Accounts v2 account events; uses `STRIPE_CONNECT_WEBHOOK_SECRET`) |
+| Admin | `https://admin.asymmetric.al<prefix>/api/webhooks/stripe-payment-events` (connected accounts' payment events, snapshot payload; uses `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET`)                    |
 
 The legacy `/api/webhooks/stripe` endpoint on admin, donor and missionary, with its `payment_intent.*` and `charge.refunded` subscription, was retired in AL-2681 part C-2b; delete it in Stripe. The `/api/webhooks/stripe-connect` destination takes Accounts v2 account events as thin payloads, and its signing secret goes only in `STRIPE_CONNECT_WEBHOOK_SECRET` on the admin app. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
 
-Production Resend webhook endpoint:
+Production Resend webhook endpoint (`<prefix>` as in section 5.5; with a
+prefix, give this address as the workflow's `endpoint`, whose default has
+none):
 
-| App   | Endpoint URL                                            |
-| ----- | ------------------------------------------------------- |
-| Admin | `https://admin.asymmetric.al/api/email/webhooks/resend` |
+| App   | Endpoint URL                                                    |
+| ----- | --------------------------------------------------------------- |
+| Admin | `https://admin.asymmetric.al<prefix>/api/email/webhooks/resend` |
 
 The Resend webhook secret must come from Resend's webhook configuration for the
 endpoint above. Use the guarded manual workflow
@@ -523,8 +529,7 @@ exists and whether `bun run verify:sentry-release` passed.
 
 ### 5.8 Dashboards under paths (`CORE_SERVE_UNDER_PATHS`)
 
-The build switch and front-routing runtime variables remain **unset everywhere**
-(Local, Preview, `core-development`, and Production) until the coordinator dispatches the switch-on release. Never expose any of these with a `NEXT_PUBLIC_` prefix.
+Keep the build switch and front-routing runtime variables unset across Local, Preview, `core-development` and Production. The table describes the dormant build and its isolated test configuration. Keep these settings server-only.
 
 | Variable                     | Scope             | Admin                     | Donor | Missionary                | Notes                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ----------------- | ------------------------- | ----- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -536,11 +541,7 @@ The build switch and front-routing runtime variables remain **unset everywhere**
 | `FRONT_ADMIN_ORIGIN`         | Build and runtime | No                        | Unset | No                        | Server-only canonical upstream origin of the staff dashboard (`https://...` or loopback `http://localhost:...`, `http://127.x.x.x:...`, `http://[::1]:...`). With `CORE_SERVE_UNDER_PATHS=1` the donor build needs it too; a change needs a donor rebuild.                                                       |
 | `FRONT_MISSIONARY_ORIGIN`    | Build and runtime | No                        | Unset | No                        | Server-only canonical upstream origin of the missionary dashboard (`https://...` or loopback `http://...`). With `CORE_SERVE_UNDER_PATHS=1` the donor build needs it too; a change needs a donor rebuild.                                                                                                        |
 
-The donor front checks the signed origin’s host in the verified-name lookup once.
-Staff require a ready or active home admitted for staff. Missionaries require
-an active home admitted for missionaries. A refusal returns 404 with no store,
-and a lookup failure returns 503 with no store. Production accepts the build
-switch. Only deployments staged and checked together by Release may be promoted.
+The isolated under-paths build exercises signed forwarding and dashboard admission. Under the December decision, staff and missionaries use Core origins. An organization’s verified home name grants access only to its public website.
 
 `FRONT_ADMIN_ORIGIN` and `FRONT_MISSIONARY_ORIGIN` are checked whenever they
 hold a non-empty value, whether or not `CORE_SERVE_UNDER_PATHS` is on. When the
@@ -603,17 +604,13 @@ on the migration handler's own answer and follows no redirect
 (`vercel-release.mjs:353,409`). The protected migration-health detail reports the built
 switch state even on the donor project, whose health URL never changes.
 
-#### Switch-on checklist
+#### Release configuration
 
-1. Confirm WP3b admission and N3 PR 2 (operator sign-in on the operations address) have merged. Verify the operator enrollment step in the operator runbook.
-2. Confirm the demonstration organization's verified home row. Keep each dashboard project's own address for provider traffic and release checks. Prove both on a preview before moving any Asym name.
-3. Verify both front signing keys and both upstream origins on donor, and the matching verification key on each dashboard. Run production readiness, using `--skip-health` until the projects serve the new paths. Check protected migration health on each staged build.
-4. On the shared origin verify that a sign-in or sign-out in each app clears the prior person's Web Studio clipboard when admin opens.
-5. No operator is on the list without a verified factor when the switch goes on: list the operators (`scripts/platform/operators.mjs list`) and check each one's verified TOTP factor in the project's Auth users ([platform operators](platform-operators.md#owner-steps-for-a-hosted-project), steps 2 and 3).
-6. Record hosted observations 0–13, including upload, provider paths and the rollback floor, as passed or unobserved. The N3 implementation has no hosted observations from this window.
-7. Core's sign-in limits count by the visitor's address. With the switch on, the front signs the platform's address of the visitor into the stamp of every request it rewrites to the two dashboards, and a dashboard counts by that stamped address only ([ADR 0019](../../packages/auth/docs/adr/0019-sign-in-through-core.md), N4 1b). A dashboard answers `403` to a stamp of a version it does not verify, so the switch goes on only when donor and both dashboards run a build that verifies the version donor signs (`v2` from N4 1b).
-8. Recovery, registration and invitations issue their links with the provider's secret key (`SUPABASE_SECRET_KEY`, sensitive), with the switch on or off, so it is set on all three projects before any deploy: `vercel-production-readiness.mjs` fails by name without it in both modes. The forwarded-address Auth setting (`security_sb_forwarded_for_enabled`) is on, so the provider counts by the visitor's address. Each organization's sender is connected and domain-authenticated before its people are asked to reset a password: otherwise recovery answers that the organization can't send email. Locally, a `*.localhost` name links on the port in `CORE_LOCAL_NAME_PORT`.
-9. The switch-on release, and any later switch-off, is dispatched by hand by the coordinator and watched to its end: after a stop or a cancelled run, dispatch again until `plan` logs every app in the release's state and the run passes. Follow [Release job](release-job.md#if-a-promotion-fails-part-way).
+Keep `CORE_SERVE_UNDER_PATHS` off. On each environment, compare the approved donor-account, staff and missionary Core hosts to the three surface mappings. Check the server-only `SUPABASE_SECRET_KEY` is present on all three Vercel projects by name only. Recovery, registration and invitations need it with the switch off. The readiness check is `vercel-production-readiness.mjs`. Keep the provider's “Password changed” notification off and verify the protected doorway headers on hosting.
+
+With the routing switch off, the owner still enables Supabase Auth’s `security_sb_forwarded_for_enabled` in each hosted project so the provider counts sign-ins by the forwarded visitor address. See [sign-in limits](../security/sign-in-limits.md). For local HTTP links on loopback or `*.localhost`, set `CORE_LOCAL_NAME_PORT` to the local app port when the host has no explicit port. An explicit port takes precedence.
+
+Use the [Release 11 domain preflight and read-back](release-job.md#release-11-domain-preflight-and-read-back) for the project domain inventory, provisioning order and release evidence. Use the [operator runbook](platform-operators.md#recovery) for incident recovery.
 
 ### 5.9 The operator area's operations address (`OPERATIONS_NAMES`)
 

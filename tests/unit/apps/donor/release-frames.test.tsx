@@ -2,6 +2,11 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  DonorPolicyBoundary,
+  expectDocumentClick,
+} from "./donor-policy-navigation-fixture";
+
 import type { ReactNode } from "react";
 
 const HOST = "site-a.example.org";
@@ -98,7 +103,7 @@ afterEach(() => {
 async function show(node: Promise<ReactNode>) {
   const rendered = await node;
   if (rendered === null) return null;
-  return render(<>{rendered}</>);
+  return render(<>{rendered}</>, { wrapper: DonorPolicyBoundary });
 }
 
 describe("AL-2680 WP7 4e: the worker frame", () => {
@@ -141,6 +146,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
   it("offers Give to the worker by the ID the frame read, named for the worker, when checkout takes the gift", async () => {
     await show(WorkerFrame(PROPS));
     expect(state.asked).toEqual([[HOST, [{ missionary_id: WORKER }]]]);
+    expectDocumentClick(screen.getByRole("link", { name: "Give to Alias ok" }));
     expect(
       screen
         .getByRole("link", { name: "Give to Alias ok" })
@@ -223,6 +229,9 @@ describe("AL-2680 WP7 4e: the project frame", () => {
     ).toBeTruthy();
     expect(screen.getByText("Wells.")).toBeTruthy();
     expect(state.asked).toEqual([[HOST, [{ fund_id: FUND }]]]);
+    expectDocumentClick(
+      screen.getByRole("link", { name: "Give to Clean water" }),
+    );
     expect(
       screen
         .getByRole("link", { name: "Give to Clean water" })

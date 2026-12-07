@@ -209,7 +209,12 @@ describe("readPublicSite", () => {
     const tooLong = "a".repeat(NAME_MAX_CODE_POINTS + 1);
     const unshowableWithinLimit = "a".repeat(80) + "\u2028" + "a".repeat(79);
 
-    for (const shown of [exactAscii, exactEmoji]) {
+    for (const shown of [
+      "x".repeat(121),
+      "é".repeat(160),
+      exactAscii,
+      exactEmoji,
+    ]) {
       state.answer = {
         data: [
           {

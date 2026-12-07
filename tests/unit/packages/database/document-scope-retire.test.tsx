@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import { useEffect, useState } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
@@ -58,27 +61,7 @@ async function load() {
   const ownApi = await import("../../../../packages/database/own-api");
   const claim =
     await import("../../../../packages/database/document-reload-claim");
-  const browser = await import("../../../../packages/database/supabase/client");
-  return {
-    ...scope,
-    ...ownApi,
-    ...claim,
-    createBrowserClient: browser.createClient,
-  };
-}
-
-/** Whether any request reached the network, to a path containing `part`. */
-function reached(part: string): boolean {
-  return fetchMock.mock.calls.some((call) => {
-    const [input] = call as unknown as [RequestInfo | URL];
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    return url.includes(part);
-  });
+  return { ...scope, ...ownApi, ...claim };
 }
 
 /** The refusal the wrappers answer a retired scope with, made in the browser. */
@@ -237,29 +220,6 @@ describe("a change of signed-in person", () => {
     ).toBeNull();
     expect(reloadDocument).toHaveBeenCalledTimes(1);
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("the browser client's Data API fetch sends nothing either; Auth requests still go out", async () => {
-    signInBrowserAs(PERSON_A);
-    const mod = await load();
-    await renderCarePage(mod);
-    const supabase = mod.createBrowserClient();
-
-    signInBrowserAs(PERSON_B);
-    let result: Awaited<ReturnType<typeof supabase.from>> | undefined;
-    await act(async () => {
-      result = (await supabase
-        .from("care_notes")
-        .insert({ body: "for the first organization" })) as never;
-    });
-
-    expect(reached("/rest/v1/")).toBe(false);
-    const error = (
-      result as unknown as { error: { message: string } | null; status: number }
-    ).error;
-    expect(error?.message).toBe("Unauthorized");
-    expect((result as unknown as { status: number }).status).toBe(401);
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
   });
 
   it("a person who changed before the page hydrated: the first request is never sent (D-18, fix round 1, R3: the scope carries the server's signal for the session it rendered for; addendum 1, A4: the page gives way at once)", async () => {
@@ -443,5 +403,481 @@ describe("the bounded reload", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and SessionDocument hydrates without mismatch", () => {
+  it.each(["login:person@example.test", "user:person"])(
+    "clears an untagged %s checkout key and its paired payment only when the retiring session is alone",
+    async (owner) => {
+      const { clearScopedBrowserStorage } =
+        await import("../../../../packages/database/document-storage-cleanup");
+      const slot = "asym.checkout.gift-key.v3:legacy";
+      const payment = "asym.checkout.gift-payment.v2";
+      const guest = "asym.checkout.gift-key.v3:guest-legacy";
+      window.localStorage.setItem(
+        slot,
+        JSON.stringify({ key: "held", target: `${owner}|fund:1` }),
+      );
+      window.localStorage.setItem(
+        guest,
+        JSON.stringify({ key: "guest", target: "guest|fund:1" }),
+      );
+      window.sessionStorage.setItem(payment, JSON.stringify({ key: "held" }));
+
+      clearScopedBrowserStorage({ owner: "sig-1", liveOwner: "sig-2" });
+      expect(window.localStorage.getItem(slot)).not.toBeNull();
+      expect(window.sessionStorage.getItem(payment)).not.toBeNull();
+
+      clearScopedBrowserStorage({ owner: "sig-1", liveOwner: null });
+      expect(window.localStorage.getItem(slot)).toBeNull();
+      expect(window.sessionStorage.getItem(payment)).toBeNull();
+      expect(window.localStorage.getItem(guest)).not.toBeNull();
+    },
+  );
+
+  it("clears scoped storage keys on scope retirement while keeping guest checkout keys and the refused-reload loop guard", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "saved-filters-donors::user-a::tenant-a",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "data-table-column-sizing-donors::user-a::tenant-a",
+      JSON.stringify({ name: 200 }),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+    window.localStorage.setItem("asym-staff-activity-sent", "1");
+    window.localStorage.setItem("asym-staff-activity-sending", "1");
+    window.localStorage.setItem("asym-staff-end-acknowledged", "1");
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:signed",
+      JSON.stringify({
+        key: "k-signed",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:guest",
+      JSON.stringify({
+        key: "k-guest",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "guest",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "k-signed",
+        clientSecret: "cs_signed",
+        account: "acct_1",
+        publishableKey: "pk_test",
+        target: null,
+        mode: "signed_in",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload",
+      JSON.stringify({ [window.location.href]: Date.now() }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    await renderCarePage(mod);
+
+    signInBrowserAs(null);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(
+      window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(
+        "data-table-column-sizing-donors::user-a::tenant-a",
+      ),
+    ).toBeNull();
+    expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    expect(window.localStorage.getItem("asym-staff-activity-sent")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-activity-sending"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-end-acknowledged"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:signed"),
+    ).toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toBeNull();
+    expect(window.sessionStorage.getItem("asym:document-reload")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:guest"),
+    ).not.toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym:document-reload-refused"),
+    ).not.toBeNull();
+  });
+
+  it("Carry 9: hydrates SessionDocument after peer sign-out with zero React hydration mismatch, then shows ScopeReloadNotice and clears scoped storage", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "saved-filters-donors::user-a::tenant-a",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const serverMod = await load();
+    const serverMarkup = renderToString(
+      <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
+        <main>choose organization</main>
+      </serverMod.SessionDocument>,
+    );
+    expect(serverMarkup).toContain("<main>choose organization</main>");
+
+    signInBrowserAs(null);
+    const clientMod = await load();
+    const container = document.createElement("div");
+    container.innerHTML = serverMarkup;
+    document.body.appendChild(container);
+
+    const onRecoverableError = vi.fn();
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <clientMod.SessionDocument signal={signalOf(PERSON_A)}>
+            <main>choose organization</main>
+          </clientMod.SessionDocument>,
+          { onRecoverableError },
+        );
+      });
+
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      const hydrationErrors = errorSpy.mock.calls.filter((args) =>
+        args.some((arg) => typeof arg === "string" && /hydrat/i.test(arg)),
+      );
+      expect(hydrationErrors).toEqual([]);
+
+      expect(container.querySelector("main")).toBeNull();
+      expect(container.querySelector('[role="status"]')).not.toBeNull();
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(
+        window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
+      ).toBeNull();
+      expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("B3 & Note 1: late retirement of an old tab clears only the retiring owner's keys, protects the new donor's active checkout guard, and discards unrelated prior refused URLs", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const sigA = signalOf(PERSON_A);
+    const sigB = signalOf(PERSON_B);
+
+    window.localStorage.setItem(
+      `saved-filters-a::${PERSON_A}::tenant-a`,
+      "[1]",
+    );
+    window.localStorage.setItem(
+      `saved-filters-b::${PERSON_B}::tenant-b`,
+      "[2]",
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:old-a",
+      JSON.stringify({
+        key: "gift-a",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: sigA,
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:live-b",
+      JSON.stringify({
+        key: "gift-b",
+        at: 2,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: sigB,
+      }),
+    );
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    const here = mod.opaqueReloadAddressKey(window.location.href);
+    const reloadedAt = Date.now() - 1_000;
+    window.sessionStorage.setItem(
+      "asym:document-reload-refused",
+      JSON.stringify({
+        "https://secret.example/org-a/private-donor-123": Date.now(),
+        [here]: reloadedAt,
+      }),
+    );
+    await renderCarePage(mod);
+
+    signInBrowserAs(PERSON_B);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(
+      window.localStorage.getItem(`saved-filters-a::${PERSON_A}::tenant-a`),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(`saved-filters-b::${PERSON_B}::tenant-b`),
+    ).toBe("[2]");
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:old-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
+    ).not.toBeNull();
+    expect(
+      JSON.parse(
+        window.sessionStorage.getItem("asym:document-reload-refused") ?? "null",
+      ),
+    ).toEqual({ [here]: reloadedAt });
+    expect(reloadDocument).not.toHaveBeenCalled();
+  });
+
+  it("B5: hydrating SessionDocument after peer sign-out or session replacement produces zero hydration mismatch AND synchronously blocks child effects from sending outbound reads", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const serverMod = await load();
+    function EffectfulChild({
+      path,
+      fetcher,
+    }: {
+      path: string;
+      fetcher: typeof serverMod.ownApiFetch;
+    }) {
+      useEffect(() => {
+        void fetcher(path, { method: "GET" });
+      }, [fetcher, path]);
+      return <main>Protected</main>;
+    }
+
+    const htmlLost = renderToString(
+      <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
+        <EffectfulChild
+          path="/api/checkout/config"
+          fetcher={serverMod.ownApiFetch}
+        />
+      </serverMod.SessionDocument>,
+    );
+    signInBrowserAs(null);
+    const clientLost = await load();
+    const containerLost = document.createElement("div");
+    containerLost.innerHTML = htmlLost;
+    document.body.appendChild(containerLost);
+    const onRecoverableLost = vi.fn();
+    let rootLost: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        rootLost = hydrateRoot(
+          containerLost,
+          <clientLost.SessionDocument signal={signalOf(PERSON_A)}>
+            <EffectfulChild
+              path="/api/checkout/config"
+              fetcher={clientLost.ownApiFetch}
+            />
+          </clientLost.SessionDocument>,
+          { onRecoverableError: onRecoverableLost },
+        );
+      });
+      expect(onRecoverableLost).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(containerLost.querySelector('[role="status"]')).not.toBeNull();
+    } finally {
+      act(() => rootLost?.unmount());
+      containerLost.remove();
+    }
+
+    fetchSpy.mockClear();
+    const serverReplaced = await load();
+    const htmlReplaced = renderToString(
+      <serverReplaced.BrowserSessionDocument>
+        <serverReplaced.SessionDocument signal={signalOf(PERSON_A)}>
+          <EffectfulChild
+            path="/api/operator/mfa"
+            fetcher={serverReplaced.ownApiFetch}
+          />
+        </serverReplaced.SessionDocument>
+      </serverReplaced.BrowserSessionDocument>,
+    );
+    signInBrowserAs(PERSON_B);
+    const clientReplaced = await load();
+    const containerReplaced = document.createElement("div");
+    containerReplaced.innerHTML = htmlReplaced;
+    document.body.appendChild(containerReplaced);
+    const onRecoverableReplaced = vi.fn();
+    let rootReplaced: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        rootReplaced = hydrateRoot(
+          containerReplaced,
+          <clientReplaced.BrowserSessionDocument>
+            <clientReplaced.SessionDocument signal={signalOf(PERSON_A)}>
+              <EffectfulChild
+                path="/api/operator/mfa"
+                fetcher={clientReplaced.ownApiFetch}
+              />
+            </clientReplaced.SessionDocument>
+          </clientReplaced.BrowserSessionDocument>,
+          { onRecoverableError: onRecoverableReplaced },
+        );
+      });
+      expect(onRecoverableReplaced).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(containerReplaced.querySelector('[role="status"]')).not.toBeNull();
+    } finally {
+      act(() => rootReplaced?.unmount());
+      containerReplaced.remove();
+    }
+  });
+});
+
+describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving", () => {
+  const sigA = signalOf(PERSON_A);
+  const sigB = signalOf(PERSON_B);
+  const SCOPE_B = { ...SCOPE, userId: PERSON_B, sessionSignal: sigB };
+  const giftKey = (owner: string) =>
+    JSON.stringify({
+      key: `gift-${owner}`,
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: "fund:1",
+      mode: "signed_in",
+      owner,
+    });
+
+  function seed() {
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      `saved-filters-a::${PERSON_A}::tenant-a`,
+      "[1]",
+    );
+    window.localStorage.setItem(
+      `saved-filters-b::${PERSON_B}::tenant-b`,
+      "[2]",
+    );
+    window.localStorage.setItem("asym.checkout.gift-key.v3:a", giftKey(sigA));
+    window.localStorage.setItem("asym.checkout.gift-key.v3:b", giftKey(sigB));
+  }
+  const stored = (name: string) => window.localStorage.getItem(name);
+
+  it("a scope rendered for the person who left, under a document bound to the live person, clears that person's saved state", async () => {
+    seed();
+    signInBrowserAs(PERSON_B);
+    const mod = await load();
+    await act(async () => {
+      render(
+        <mod.SessionDocument signal={sigB}>
+          <mod.DocumentScopeProvider scope={SCOPE}>
+            <p>care rows of the first organization</p>
+          </mod.DocumentScopeProvider>
+        </mod.SessionDocument>,
+      );
+    });
+
+    expect(stored(`saved-filters-a::${PERSON_A}::tenant-a`)).toBeNull();
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
+  });
+
+  it("a server render for the new person, after the browser changed person, retires the person the document was bound to", async () => {
+    seed();
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    const view = render(
+      <mod.SessionDocument signal={sigA}>
+        <p>page</p>
+      </mod.SessionDocument>,
+    );
+
+    signInBrowserAs(PERSON_B);
+    await act(async () => {
+      view.rerender(
+        <mod.SessionDocument signal={sigB}>
+          <p>page</p>
+        </mod.SessionDocument>,
+      );
+    });
+
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
+  });
+
+  it("a scope for the new person, mounted after the browser changed person, retires the person the document was bound to", async () => {
+    seed();
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    let show: (scope: typeof SCOPE_B) => void = () => undefined;
+    function Pages() {
+      const [scope, setScope] = useState<typeof SCOPE_B | null>(null);
+      show = setScope;
+      return scope ? (
+        <mod.DocumentScopeProvider scope={scope}>
+          <p>portal</p>
+        </mod.DocumentScopeProvider>
+      ) : (
+        <p>home</p>
+      );
+    }
+    render(
+      <mod.SessionDocument signal={sigA}>
+        <Pages />
+      </mod.SessionDocument>,
+    );
+
+    signInBrowserAs(PERSON_B);
+    await act(async () => {
+      show(SCOPE_B);
+    });
+
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
   });
 });

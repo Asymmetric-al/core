@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -27,6 +29,66 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
+        if (table === "contribution_receipt_snapshots") {
+          const pdf = {
+            id: "a0000000-0000-4000-8000-000000000001",
+            tenant_id: "tenant-1",
+            donation_id: CONTRIBUTION_ID,
+            adjustment_id: CURRENT_ADJUSTMENT_ID,
+            kind: "pdf",
+            created_at: "2026-05-02",
+          };
+          return strictTableClient({
+            contribution_receipt_snapshots: [
+              pdf,
+              {
+                ...pdf,
+                id: "foreign",
+                tenant_id: "tenant-2",
+                created_at: "2026-05-03",
+              },
+              {
+                ...pdf,
+                id: "other-gift",
+                donation_id: "other",
+                created_at: "2026-05-04",
+              },
+              {
+                ...pdf,
+                id: "previous",
+                adjustment_id: "old",
+                created_at: "2026-05-05",
+              },
+            ],
+          }).from(table);
+        }
+        if (table === "email_send_logs") {
+          const current = {
+            id: "80000000-0000-4000-8000-000000000001",
+            tenant_id: "tenant-1",
+            staged_gift_id: "staged-1",
+            purpose: "receipt",
+            status: "complained",
+            requested_at: "2026-01-01",
+          };
+          return strictTableClient({
+            email_send_logs: [
+              current,
+              {
+                ...current,
+                id: "other",
+                tenant_id: "tenant-2",
+                requested_at: "2026-02-01",
+              },
+              {
+                ...current,
+                id: "auth",
+                purpose: "auth_recovery",
+                requested_at: "2026-03-01",
+              },
+            ],
+          }).from(table);
+        }
         const answer =
           table === "donors"
             ? { data: { email: "donor@example.test", do_not_email: false } }
@@ -83,12 +145,15 @@ vi.mock(
 
 const CONTRIBUTION_ID = "11111111-1111-4111-8111-111111111111";
 
+const CURRENT_ADJUSTMENT_ID = "a0000000-0000-4000-8000-000000000002";
+
 type CorrectionRequests = ContributionDetailInput["correctionRequests"];
 
 function detail(input: {
   receiptStatus: string;
   paymentStatus?: string;
   correctionRequests?: CorrectionRequests;
+  adjustments?: ContributionDetailInput["adjustments"];
 }) {
   const source: ContributionDetailInput = {
     donation: {
@@ -139,6 +204,7 @@ function detail(input: {
       twentyRecordId: null,
     },
     correctionRequests: input.correctionRequests,
+    adjustments: input.adjustments,
   };
   return buildContributionDetail(source);
 }
@@ -168,6 +234,7 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
   const body = (await response.json()) as {
     contribution: {
       receiptDelivery: Record<string, unknown> | null;
+      receiptFileVisible?: boolean;
       correctionRequests: Array<{ id: string; viewerCanDecide: boolean }>;
     };
   };
@@ -202,6 +269,79 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
     resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
   });
+
+  it("the detail parser retains the authorized receipt download and reviewed delivery reference", async () => {
+    const contribution = await contributionOf({ receiptStatus: "sent" });
+    const attempt = {
+      id: "80000000-0000-4000-8000-000000000001",
+      status: "complained",
+    };
+    expect(contribution).toMatchObject({
+      receiptAttempt: attempt,
+      receiptFileVisible: true,
+    });
+    const parsed = contributionDetailAnswerSchema.parse({
+      requestId: "detail",
+      contribution: {
+        ...contribution,
+        receiptFileVisible: true,
+        receiptAttempt: attempt,
+      },
+    });
+    expect(parsed.contribution).toMatchObject({
+      receiptFileVisible: true,
+      receiptAttempt: attempt,
+    });
+  });
+
+  it("offers this gift's current corrected PDF without claiming that the earlier receipt delivered the correction", async () => {
+    const contribution = await contributionOf({
+      receiptStatus: "sent",
+      adjustments: [
+        {
+          id: CURRENT_ADJUSTMENT_ID,
+          adjustmentType: "amount_correction",
+          status: "applied",
+          effectiveValues: { amountCents: 25_000 },
+          reason: "Corrected amount",
+          actorProfileId: "finance",
+          sourceSurface: "contribution_hub",
+          createdAt: "2026-05-01T01:00:00Z",
+        },
+      ],
+    });
+    const answer = contributionDetailAnswerSchema.parse({
+      requestId: "detail",
+      contribution,
+    });
+    expect(answer.contribution.legacyReceipt).toEqual({
+      adjustmentId: CURRENT_ADJUSTMENT_ID,
+      snapshotId: "a0000000-0000-4000-8000-000000000001",
+      hasCurrentDelivery: false,
+      emailAllowed: true,
+      canPreparePdf: true,
+    });
+  });
+
+  it.each([true, false, undefined])(
+    "preserves the no-contact flag (%s) when the client reads a contribution",
+    async (doNotContact) => {
+      const contribution = await contributionOf({ receiptStatus: "sent" });
+      const donor = {
+        email: "donor@example.test",
+        doNotEmail: false,
+        ...(doNotContact === undefined ? {} : { doNotContact }),
+      };
+      const body = contributionDetailAnswerSchema.parse({
+        requestId: "req-contact",
+        contribution: {
+          ...contribution,
+          receiptDelivery: { ...contribution.receiptDelivery, donor },
+        },
+      });
+      expect(body.contribution.receiptDelivery?.donor).toEqual(donor);
+    },
+  );
 
   it.each(["pending", "failed"])(
     "while the first receipt reads %s, GET answers a block that requires email or PDF and refuses deferring",
@@ -355,5 +495,41 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       ["request-own", false],
       ["request-other", true],
     ]);
+  });
+
+  it("(note 9) GET answers receiptFileVisible true for staff who hold the organization's PDF capability, with or without a delivery block", async () => {
+    expect(
+      (await contributionOf({ receiptStatus: "sent" })).receiptFileVisible,
+    ).toBe(true);
+    expect(
+      (await contributionOf({ receiptStatus: "not_required" }))
+        .receiptFileVisible,
+    ).toBe(true);
+  });
+
+  it("(note 9) GET answers receiptFileVisible false for staff without the organization's PDF capability", async () => {
+    getAuthContextMock.mockResolvedValue({
+      userId: "user-2",
+      email: "care@example.test",
+      tenantId: "tenant-1",
+      role: "staff",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          staffRole: "development",
+          isActive: true,
+        },
+      ],
+      profileId: "profile-2",
+      isAuthenticated: true,
+    });
+    expect(
+      (await contributionOf({ receiptStatus: "sent" })).receiptFileVisible,
+    ).toBe(false);
+    expect(
+      (await contributionOf({ receiptStatus: "not_required" }))
+        .receiptFileVisible,
+    ).toBe(false);
   });
 });

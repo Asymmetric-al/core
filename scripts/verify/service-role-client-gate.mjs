@@ -83,7 +83,6 @@ packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
 packages/api/src/admin/contribution-operations/route.ts operation_admin_context 4
 packages/api/src/admin/contributions/index.ts admin_client 1
 packages/api/src/admin/contributions/offline-route.ts operation_admin_context 1
-packages/api/src/admin/contributions/reconcile.ts operation_admin_context 1
 packages/api/src/admin/contributions/replay.ts operation_admin_context 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/admin/fund-directory.ts operation_admin_context 1
@@ -92,7 +91,6 @@ packages/api/src/admin/mission-control-automations/route.ts operation_admin_cont
 packages/api/src/admin/mission-control-tasks/route.ts operation_admin_context 1
 packages/api/src/admin/missionary-directory.ts operation_admin_context 1
 packages/api/src/admin/posts/index.ts admin_client 1
-packages/api/src/admin/posts/post.ts admin_client 1
 packages/api/src/admin/support-hub/adapter/supabase.ts admin_client 1
 packages/api/src/admin/support-hub/inbound-retry.ts operation_admin_context 1
 packages/api/src/admin/support-hub/inbound-route.ts operation_admin_context 2
@@ -145,11 +143,13 @@ packages/api/src/missionary-portal/route-helpers.ts admin_client 1
 packages/api/src/missionary-portal/task.ts operation_admin_context 2
 packages/api/src/missionary-portal/tasks.ts operation_admin_context 2
 packages/api/src/pdf-templates/store.ts admin_client 1
-packages/api/src/posts/index.ts admin_client 2
+packages/api/src/posts/index.ts admin_client 1
 packages/api/src/posts/post.ts admin_client 1
 packages/api/src/posts/reaction-route-handlers.ts admin_client 1
 packages/api/src/profile/index.ts admin_client 2
 packages/api/src/reads/dashboard-stats.ts admin_client 1
+packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
+packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1
@@ -159,6 +159,7 @@ packages/api/src/workflows/functions/dispatch-recovery-scan.ts workflow_admin_wr
 packages/api/src/workflows/functions/inbound-email-processing.ts workflow_admin_wrapper 1
 packages/api/src/workflows/functions/mail-schedule.ts workflow_admin_wrapper 1 ruling:W8-R42
 packages/api/src/workflows/functions/money-schedule.ts workflow_admin_wrapper 1 ruling:W8-R40
+packages/api/src/workflows/functions/receipt-file-schedule.ts workflow_admin_wrapper 1 ruling:W8-R43
 packages/database/scripts/seed-demo-users.ts service_role_key 2
 packages/env/src/schema.ts service_role_key 4
 packages/eve-runtime/agent/channels/github.ts admin_client 3
@@ -617,6 +618,43 @@ export function listScannedFiles(root = repoRoot) {
 const isObject = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
+const keyedCounts = (items) =>
+  new Map(items.map((item) => [`${item.file} ${item.kind}`, item.count]));
+const allowlistEntries = (allowlist) =>
+  isObject(allowlist) && Array.isArray(allowlist.entries)
+    ? allowlist.entries.filter(isObject)
+    : [];
+
+export function ceilingRoom({
+  baseRows,
+  headRows,
+  baseAllowlist,
+  headAllowlist,
+  sites,
+}) {
+  const baseCeiling = keyedCounts(baseRows);
+  const baseListed = keyedCounts(allowlistEntries(baseAllowlist));
+  const headListed = keyedCounts(allowlistEntries(headAllowlist));
+  const found = new Map();
+  for (const site of sites) {
+    const key = `${site.file} ${site.kind}`;
+    found.set(key, (found.get(key) ?? 0) + 1);
+  }
+  const failures = [];
+  for (const row of headRows) {
+    const key = `${row.file} ${row.kind}`;
+    const touched =
+      baseCeiling.get(key) !== row.count ||
+      baseListed.get(key) !== headListed.get(key);
+    const count = found.get(key) ?? 0;
+    if (touched && row.count > count)
+      failures.push(
+        `CEILING_ROOM ${key}: ceiling ${row.count}, ${count ? `${count} found; lower the row to ${count}` : "none found; delete the row"}`,
+      );
+  }
+  return failures;
+}
+
 /**
  * Pure evaluator. `found` is [{ file, kind, line }] sites plus [{ file, kind,
  * line }] reexports; `allowlist` is the parsed JSON (or an Error). Returns
@@ -820,7 +858,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
       );
     }
   }
-  return { ...result, ok: !result.failures.length, found };
+  return { ...result, ok: !result.failures.length, found, allowlist };
 }
 
 const GATE_PATH = "scripts/verify/service-role-client-gate.mjs";
@@ -879,7 +917,22 @@ function resolveCeilingBase(root, { requested, pushedFrom, requireBase }) {
     : { base: null, failure: null };
 }
 
-function ceilingFailuresSince(root, base) {
+function baseAllowlistAt(root, base) {
+  const shown = gitAt(root, ["show", `${base}:${ALLOWLIST_PATH}`]);
+  if (shown.status !== 0)
+    return {
+      failure: `CEILING_BASE_UNRESOLVED ${base}: cannot read ${ALLOWLIST_PATH} at the base (${gitError(shown)})`,
+    };
+  try {
+    return { allowlist: JSON.parse(shown.stdout) };
+  } catch (error) {
+    return {
+      failure: `CEILING_BASE_UNRESOLVED ${base}: ${ALLOWLIST_PATH} at the base does not parse (${error.message})`,
+    };
+  }
+}
+
+function ceilingFailuresSince(root, base, { found, allowlist }) {
   const shown = gitAt(root, ["show", `${base}:${GATE_PATH}`]);
   if (shown.status !== 0)
     return [
@@ -895,7 +948,19 @@ function ceilingFailuresSince(root, base) {
     return [
       `CEILING_BASE_UNRESOLVED ${base}: the base ceiling does not parse (${parsed.problems.join("; ")})`,
     ];
-  return ceilingGrowth(parsed.rows, parseCeilingRows(CEILING_ROWS).rows);
+  const baseListed = baseAllowlistAt(root, base);
+  if (baseListed.failure) return [baseListed.failure];
+  const headRows = parseCeilingRows(CEILING_ROWS).rows;
+  return [
+    ...ceilingGrowth(parsed.rows, headRows),
+    ...ceilingRoom({
+      baseRows: parsed.rows,
+      headRows,
+      baseAllowlist: baseListed.allowlist,
+      headAllowlist: allowlist,
+      sites: found.sites,
+    }),
+  ];
 }
 
 if (
@@ -922,17 +987,26 @@ if (
     pushedFrom: process.env.SERVICE_ROLE_CEILING_PUSHED_FROM ?? "",
     requireBase: options["require-base"],
   });
-  if (!failure && base === null)
+  if (!failure && base === null) {
     console.log(
-      "service-role client gate: no base, so ceiling growth was not checked",
+      "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row, and a row with room is reported as a note, not failed",
     );
+    for (const line of ceilingRoom({
+      baseRows: [],
+      headRows: parseCeilingRows(CEILING_ROWS).rows,
+      baseAllowlist: null,
+      headAllowlist: result.allowlist,
+      sites: result.found.sites,
+    }))
+      console.log(`note: ${line}`);
+  }
   const failures = [
     ...result.failures,
     ...(failure
       ? [failure]
       : base === null
         ? []
-        : ceilingFailuresSince(repoRoot, base)),
+        : ceilingFailuresSince(repoRoot, base, result)),
   ];
   if (failures.length) {
     for (const line of failures) console.error(line);

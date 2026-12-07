@@ -123,7 +123,7 @@ function mutationCases(): MutationCase[] {
     },
     {
       name: "budget override",
-      rpcName: "create_eve_model_budget_override",
+      rpcName: "apply_eve_model_budget_override",
       blockedResult: null,
       successResult: OVERRIDE_ID,
       unexpectedResult: true,
@@ -135,6 +135,7 @@ function mutationCases(): MutationCase[] {
           additionalUsdMicros: 1,
           auth,
           expiresAt: "2026-07-20T00:00:00.000Z",
+          overrideId: OVERRIDE_ID,
           policyId: POLICY_ID,
           reason: "Incident response",
           scopeId: "agent",
