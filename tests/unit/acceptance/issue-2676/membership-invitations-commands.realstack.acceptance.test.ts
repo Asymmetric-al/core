@@ -375,6 +375,50 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.code).toBe("55000");
       }));
 
+    it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>
+      tx(async (i) => {
+        await sender(i);
+        const queued = await opened(i, randomUUID());
+        const list = () =>
+          runAs(
+            db,
+            "authenticated",
+            i.adminA,
+            "select id,mail_delivery from public.tenant_membership_invitations($1)",
+            {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": i.mAdminA },
+              params: [i.tenantA],
+            },
+          );
+        expect((await list()).rows).toEqual([
+          { id: queued.invitation_id, mail_delivery: "waiting" },
+        ]);
+        expect(
+          (
+            await db.query(
+              "update public.workflow_dispatch_requests set status='dispatched', last_error_code='invitation_sender_name_missing' where id=$1",
+              [queued.dispatch_id],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await list()).rows).toEqual([
+          { id: queued.invitation_id, mail_delivery: "sender_name_missing" },
+        ]);
+        const other = await runAs(
+          db,
+          "authenticated",
+          i.adminA,
+          "select * from public.tenant_membership_invitations($1)",
+          {
+            tenant: i.tenantA,
+            headers: { "x-asym-assignment": i.mAdminA },
+            params: [i.tenantB],
+          },
+        );
+        expect(other.code).toBe("42501");
+      }));
+
     it("activates only the caller lane, selects delivery from stored readiness and gives the issuer one private handoff", () =>
       tx(async (i) => {
         const call = (

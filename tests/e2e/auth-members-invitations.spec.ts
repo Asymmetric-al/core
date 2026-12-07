@@ -987,6 +987,20 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         [tenantId, reasonAdmin!.userId],
       ),
     );
+    await page.reload();
+    for (const [email, description] of [
+      [noContact, "asked not to be contacted"],
+      [bounced, "bounced or was blocked"],
+      [uncertain, "Delivery could not be confirmed"],
+    ] as const) {
+      const row = page
+        .getByRole("listitem")
+        .filter({ has: page.getByText(email, { exact: true }) });
+      await expect(row).toContainText(description);
+      await expect(row).toContainText(
+        "Revoke this invitation and invite again",
+      );
+    }
     expect(recorder!.uncertainKeys).toHaveLength(1);
     expect(records.rows.map(({ status }) => status)).toEqual([
       "suppressed",
@@ -1010,11 +1024,59 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         [tenantId, party],
       ),
     );
+    recorder!.transport.available = false;
     const reissued = await createInviteFromMembersScreen(page, {
       email: noContact,
       role: "staff",
       reason: "Invite again once the request is lifted",
     });
+    await expect
+      .poll(() =>
+        withOwner(
+          stack,
+          async (db) =>
+            (
+              await db.query(
+                "select status from public.workflow_dispatch_requests where tenant_id=$1 and subject_id=$2 and workflow_name='membership/invitation.requested'",
+                [tenantId, reissued],
+              )
+            ).rows[0]?.status,
+        ),
+      )
+      .toBe("failed");
+    expect(recorder!.events.has(reissued)).toBe(false);
+    await withOwner(stack, async (db) =>
+      expect(
+        (
+          await db.query(
+            "update public.workflow_dispatch_requests set next_attempt_at=now() where tenant_id=$1 and subject_id=$2 and status='failed'",
+            [tenantId, reissued],
+          )
+        ).rowCount,
+      ).toBe(1),
+    );
+    recorder!.transport.available = true;
+    for (let scan = 0; scan < 2; scan++) {
+      try {
+        await promisify(execFile)(
+          "bun",
+          ["tests/e2e/helpers/consume-member-invitation.ts", "recover"],
+          {
+            env: {
+              ...process.env,
+              SKIP_ENV_VALIDATION: "1",
+              INNGEST_BASE_URL: recorder!.origin,
+              INNGEST_EVENT_KEY: "local-invitation-events",
+              INNGEST_DEV: "0",
+              RESEND_BASE_URL: recorder!.origin,
+            },
+          },
+        );
+      } catch {
+        throw new Error("Local dispatch recovery failed.");
+      }
+    }
+    expect(recorder!.accepted.filter((id) => id === reissued)).toHaveLength(1);
     expect(await deliverQueued(reissued)).toBe("sent");
     expect((await dispatchedLink(mail, noContact)).subject).toMatch(/invit/i);
 

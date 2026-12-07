@@ -8,6 +8,8 @@ export async function invitationRecorder() {
     string,
     { id: string; data: ReturnType<typeof memberInvitationEvent.parse> }
   >();
+  const accepted: string[] = [];
+  const transport = { available: true };
   const uncertainKeys: string[] = [];
   const server = createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");
@@ -31,6 +33,17 @@ export async function invitationRecorder() {
       for await (const chunk of req) chunks.push(chunk);
       const batch: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       if (!Array.isArray(batch)) throw new Error();
+      if (!transport.available) {
+        res
+          .writeHead(400)
+          .end(
+            JSON.stringify({
+              status: 400,
+              error: "local event handoff unavailable",
+            }),
+          );
+        return;
+      }
       const ids: string[] = [];
       for (const item of batch) {
         const data = memberInvitationEvent.parse(item.data);
@@ -39,6 +52,7 @@ export async function invitationRecorder() {
           item.id !== data.workflowName + ":" + data.dispatchRequestId
         )
           throw new Error();
+        accepted.push(data.subject.id);
         ids.push(item.id);
         events.set(data.subject.id, { id: item.id, data });
       }
@@ -53,6 +67,8 @@ export async function invitationRecorder() {
     server.listen(port, "127.0.0.1", resolve);
   });
   return {
+    accepted,
+    transport,
     events,
     uncertainKeys,
     origin: `http://127.0.0.1:${port}`,

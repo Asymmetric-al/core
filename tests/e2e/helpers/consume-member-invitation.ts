@@ -1,3 +1,5 @@
+import { requireWorkflowAdminClient } from "../../../packages/api/src/workflows/admin-client";
+import { runDispatchRecoveryScan } from "../../../packages/api/src/workflows/recovery";
 import { memberInvitationEvent } from "../../../packages/api/src/workflows/events";
 import { processMemberInvitation } from "../../../packages/api/src/workflows/functions/member-invitation";
 
@@ -10,7 +12,15 @@ if (
   throw new Error("Invitation test requires loopback auth and mail.");
 }
 const [id, raw] = process.argv.slice(2);
-const envelope = memberInvitationEvent.parse(JSON.parse(raw!));
-if (id !== envelope.workflowName + ":" + envelope.dispatchRequestId)
-  throw new Error("Invalid test event identity");
-process.stdout.write(await processMemberInvitation(envelope, id));
+if (id === "recover") {
+  if (!local(process.env.INNGEST_BASE_URL))
+    throw new Error("Recovery requires the loopback event recorder");
+  await runDispatchRecoveryScan({
+    client: requireWorkflowAdminClient("invitation_test"),
+  });
+} else {
+  const envelope = memberInvitationEvent.parse(JSON.parse(raw!));
+  if (id !== envelope.workflowName + ":" + envelope.dispatchRequestId)
+    throw new Error("Invalid test event identity");
+  process.stdout.write(await processMemberInvitation(envelope, id));
+}

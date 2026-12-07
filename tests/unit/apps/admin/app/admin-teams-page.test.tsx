@@ -646,6 +646,51 @@ describe("Members screen", () => {
     },
   );
 
+  it.each([
+    ["waiting", "Waiting to send"],
+    ["sent", "Email sent"],
+    ["sender_name_missing", "sender name"],
+    ["suppressed", "bounced or was blocked"],
+    ["do_not_contact", "asked not to be contacted"],
+    ["uncertain", "Delivery could not be confirmed"],
+  ])(
+    "shows %s from the pending invitation and how to reissue when needed",
+    async (delivery, copy) => {
+      fetchMock.mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          String(url).includes("/invitations")
+            ? {
+                invitations: [
+                  {
+                    id: "inv-status",
+                    tenant_id: "t-1",
+                    email: "pending@example.org",
+                    role: "missionary",
+                    staff_role: null,
+                    is_tenant_admin: false,
+                    purpose: "member_invite",
+                    delivery_mode: "email",
+                    status: "issued",
+                    created_at: "2026-12-01",
+                    expires_at: "2099-01-01",
+                    mail_delivery: delivery,
+                  },
+                ],
+              }
+            : { users: [] },
+      }));
+      const view = show();
+      await view.findByText("pending@example.org");
+      expect(
+        (await view.findByText(new RegExp(copy, "i"))).textContent,
+      ).toContain(copy);
+      if (!["sent", "waiting"].includes(delivery))
+        expect(
+          view.getByText(/revoke this invitation and invite again/i),
+        ).toBeTruthy();
+    },
+  );
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {

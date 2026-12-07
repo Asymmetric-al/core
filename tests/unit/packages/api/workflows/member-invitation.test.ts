@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  prepare: vi.fn(),
+  issuer: vi.fn(),
+  record: vi.fn(),
   mint: vi.fn(),
   status: vi.fn(),
   profile: vi.fn(),
@@ -9,6 +12,9 @@ const h = vi.hoisted(() => ({
   mail: vi.fn(),
 }));
 vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
+  readInvitationDispatch: h.prepare,
+  readInvitationIssuer: h.issuer,
+  recordInvitationFailure: h.record,
   mintDispatchedInvitation: h.mint,
   invitationSubmissionStatus: h.status,
   invitationInviterProfile: h.profile,
@@ -42,6 +48,8 @@ describe("member invitation dispatch", () => {
       verifier: "v".repeat(43),
       expires_at: "2030-01-01T00:00:00Z",
     });
+    h.prepare.mockResolvedValue({ attempt: 1, stopped: false });
+    h.issuer.mockResolvedValue(issuer);
     h.profile.mockResolvedValue(profile);
     h.sender.mockResolvedValue({ fromName: "Tenant sender" });
     h.mail.mockResolvedValue("sent");
@@ -77,15 +85,41 @@ describe("member invitation dispatch", () => {
     expect(h.mint).not.toHaveBeenCalled();
   });
   it("ignores a stale or unrelated anchor", async () => {
+    h.prepare.mockResolvedValue(null);
     h.mint.mockResolvedValue(null);
     expect(await processMemberInvitation(event, eventId)).toBe("inactive");
     expect(h.sender).not.toHaveBeenCalled();
   });
+  it.each(["settings", "profile"])(
+    "retries a transient %s failure before minting, then sends once",
+    async (cause) => {
+      if (cause === "settings") h.sender.mockResolvedValueOnce("unavailable");
+      else
+        h.profile.mockRejectedValueOnce(new Error("temporarily unavailable"));
+      await expect(processMemberInvitation(event, eventId)).rejects.toThrow();
+      expect(h.mint).not.toHaveBeenCalled();
+      expect(h.mail).not.toHaveBeenCalled();
+      expect(await processMemberInvitation(event, eventId)).toBe("sent");
+      expect(h.mint).toHaveBeenCalledTimes(1);
+      expect(h.mail).toHaveBeenCalledTimes(1);
+      expect(h.sender.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+        h.mint.mock.invocationCallOrder[0]!,
+      );
+      expect(h.profile.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+        h.mint.mock.invocationCallOrder[0]!,
+      );
+    },
+  );
   it("requires the configured tenant sender name at delivery", async () => {
     h.sender.mockResolvedValue({ fromName: " " });
     expect(await processMemberInvitation(event, eventId)).toBe(
       "reissue_required",
     );
     expect(h.mail).not.toHaveBeenCalled();
+    expect(h.mint).not.toHaveBeenCalled();
+    expect(h.record).toHaveBeenCalledWith(
+      expect.objectContaining({ id: event.dispatchRequestId }),
+      "invitation_sender_name_missing",
+    );
   });
 });
