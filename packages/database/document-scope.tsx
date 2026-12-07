@@ -15,7 +15,7 @@ import {
   requestDocumentReload,
 } from "./document-reload-claim";
 import { readBrowserSessionSignal } from "./document-session";
-import { clearScopedBrowserStorage } from "./document-storage";
+import { clearScopedBrowserStorage } from "./document-storage-cleanup";
 import { ScopeReloadNotice } from "./scope-reload-notice";
 
 import type { ReactNode } from "react";
