@@ -393,7 +393,6 @@ describe("CorrectionApprovalPanel", () => {
           /could not confirm/i,
         );
       }
-      // Another staff member made the gift anonymous after this review.
       await act(async () => {
         client.setQueriesData(
           { queryKey: ["posted-gift-requests"] },
