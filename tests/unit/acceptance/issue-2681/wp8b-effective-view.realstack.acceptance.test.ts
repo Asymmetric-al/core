@@ -4244,6 +4244,26 @@ describe.skipIf(!ADMIN_URL)(
           lineReader,
           laterBody(STAFF_ACTIONS_FILE, lineReader),
         );
+        const reissueDown = readFileSync(
+          resolve(
+            process.cwd(),
+            "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
+          ),
+          "utf8",
+        )
+          .split("\n-- COMMIT;")[0]!
+          .replace(/^-- /gm, "");
+        const claimCheckDown = Array.from(
+          reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
+        )
+          .map(([sql]) => sql)
+          .filter((sql) =>
+            sql.includes(
+              "pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure)",
+            ),
+          );
+        expect(claimCheckDown).toHaveLength(1);
+        await db.query(claimCheckDown[0]!);
         const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
         for (const [qualifiedName, expectedBody] of expectedReaders) {
           const signature = signatures.find((sig) =>

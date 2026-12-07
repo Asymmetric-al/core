@@ -775,7 +775,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         },
       ]);
       expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
-      await seal(earlier);
+      expect(await seal(earlier)).toEqual(originalSnapshot);
       expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
 
       const later = await makeCorrection("0 seconds");
@@ -783,8 +783,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(updated.outcome).toBe("proceed");
       expect(await current(later, updated.snapshot_id)).toBe(true);
 
-      // Provider financial revisions can add receipt facts without a staff successor row.
-      await db.query("savepoint before_refund");
+      await db.query("savepoint before_provider_refund");
       await db.query(
         copyReceiptFacts(
           "jsonb_set(lines_snapshot,'{0,amount_cents}',to_jsonb($3::bigint))",
@@ -792,7 +791,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         [postedId, "refund", 800],
       );
       expect(await current(later, updated.snapshot_id)).toBe(false);
-      await db.query("rollback to savepoint before_refund");
+      await db.query("rollback to savepoint before_provider_refund");
       const financial = await write(
         "amount_correction",
         { amountCents: 750 },

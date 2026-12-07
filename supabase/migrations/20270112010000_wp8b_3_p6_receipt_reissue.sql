@@ -21,6 +21,8 @@
 -- this schema. Older readers still withhold unsafe print evidence; keep mail disabled.
 -- On a pristine schema only, drain commands and workers before running the inline Down.
 -- Every line of a void receipt must carry a numeric zero, including fee lines.
+-- Financial successors withhold correction mail. A label-only reissue admits a later
+-- correction and email snapshot. Retry advances the snapshot time but leaves the adjustment time intact.
 -- Down:
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
@@ -34,6 +36,30 @@
 --     RAISE EXCEPTION 'Receipt reissue work or evidence is retained. Keep the schema and pause its workers.' USING ERRCODE='55000';
 --   END IF;
 -- END $guard$;
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure);
+--   before_text constant text := $old$state.successor_id IS NOT NULL OR EXISTS (
+--         SELECT 1 FROM public.gift_receipt_facts f
+--         LEFT JOIN private.receipt_reissues r ON (r.tenant_id,r.successor_facts_id)=(f.tenant_id,f.id)
+--         WHERE (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id) AND f.facts_version>1
+--           AND (f.fact_reason<>'worker_restricted' OR NOT EXISTS (
+--             SELECT 1 FROM public.contribution_receipt_snapshots s
+--             LEFT JOIN public.contribution_adjustments a
+--               ON (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id)
+--             WHERE (s.tenant_id,s.donation_id,s.id)=(g.tenant_id,g.donation_id,p_snapshot_id)
+--               AND s.created_at>COALESCE(r.completed_at,f.created_at)
+--               AND (s.adjustment_id IS NULL OR a.created_at>COALESCE(r.completed_at,f.created_at))
+--           ))
+--       )$old$;
+--   after_text constant text := $new$state.revision>0$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('private.serialize_receipt_fact_version()'::regprocedure);
@@ -1836,6 +1862,30 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of private.serialize_receipt_fact_version()';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure);
+  before_text constant text := $old$state.revision>0$old$;
+  after_text constant text := $new$state.successor_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM public.gift_receipt_facts f
+        LEFT JOIN private.receipt_reissues r ON (r.tenant_id,r.successor_facts_id)=(f.tenant_id,f.id)
+        WHERE (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id) AND f.facts_version>1
+          AND (f.fact_reason<>'worker_restricted' OR NOT EXISTS (
+            SELECT 1 FROM public.contribution_receipt_snapshots s
+            LEFT JOIN public.contribution_adjustments a
+              ON (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id)
+            WHERE (s.tenant_id,s.donation_id,s.id)=(g.tenant_id,g.donation_id,p_snapshot_id)
+              AND s.created_at>COALESCE(r.completed_at,f.created_at)
+              AND (s.adjustment_id IS NULL OR a.created_at>COALESCE(r.completed_at,f.created_at))
+          ))
+      )$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
