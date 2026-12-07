@@ -20,6 +20,7 @@
 -- A rollback with work, evidence or issued versions pauses the new workers and keeps
 -- this schema. Older readers still withhold unsafe print evidence; keep mail disabled.
 -- On a pristine schema only, drain commands and workers before running the inline Down.
+-- Every line of a void receipt must carry a numeric zero, including fee lines.
 -- Down:
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
@@ -33,6 +34,24 @@
 --     RAISE EXCEPTION 'Receipt reissue work or evidence is retained. Keep the schema and pause its workers.' USING ERRCODE='55000';
 --   END IF;
 -- END $guard$;
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('private.serialize_receipt_fact_version()'::regprocedure);
+--   before_text constant text := $old$  IF NEW.fact_reason='void' AND EXISTS (
+--     SELECT 1 FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) AS line
+--      WHERE (line->'amount_cents') IS DISTINCT FROM '0'::jsonb
+--   ) THEN
+--     RAISE EXCEPTION 'Every void receipt line must have a zero amount.' USING ERRCODE='23514';
+--   END IF;
+--   IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$old$;
+--   after_text constant text := $new$  IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of private.serialize_receipt_fact_version()';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('private.require_mail_source(uuid,uuid,jsonb)'::regprocedure);
@@ -1799,6 +1818,24 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of private.require_mail_source(uuid,uuid,jsonb)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('private.serialize_receipt_fact_version()'::regprocedure);
+  before_text constant text := $old$  IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$old$;
+  after_text constant text := $new$  IF NEW.fact_reason='void' AND EXISTS (
+    SELECT 1 FROM pg_catalog.jsonb_array_elements(NEW.lines_snapshot) AS line
+     WHERE (line->'amount_cents') IS DISTINCT FROM '0'::jsonb
+  ) THEN
+    RAISE EXCEPTION 'Every void receipt line must have a zero amount.' USING ERRCODE='23514';
+  END IF;
+  IF NEW.facts_version=1 AND prior.id IS NOT NULL THEN$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of private.serialize_receipt_fact_version()';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;

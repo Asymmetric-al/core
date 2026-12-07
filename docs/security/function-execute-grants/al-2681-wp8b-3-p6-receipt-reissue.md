@@ -33,3 +33,5 @@ Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-aut
 Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check for the worker-restricted version. It requires the WP8c Piece 7a financial claim definition.
 
 For an implicit receipt follow-up, `private.require_mail_source(uuid,uuid,jsonb)` checks the newest childless attempt. If its status is failed, not sent or suppressed at that lookup, the guard takes a key-share lock on it before locking the donation. Its EXECUTE grants are recorded in the gateway anchors fragment.
+
+The posting trigger `private.serialize_receipt_fact_version()` validates each void receipt line. It runs as its owner, `postgres`, who holds its only EXECUTE grant.
