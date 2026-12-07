@@ -342,7 +342,9 @@ async function tunnelRefusesWithNoBody(
 async function refusesServiceWorkerRequests(
   request: APIRequestContext,
   entryPath: string,
-  extraStaticPaths: readonly string[],
+  extraStaticPaths: ReadonlyArray<
+    string | { path: string; expectedBody: string }
+  >,
   redirectPath: string,
 ) {
   const entry = await request.fetch(entryPath, { maxRedirects: 0 });
@@ -352,11 +354,21 @@ async function refusesServiceWorkerRequests(
     chunkMatch,
     `expected a built /_next/static JS chunk in ${entryPath}`,
   ).not.toBeNull();
-  const staticPaths = [chunkMatch![0], ...extraStaticPaths];
+  const staticChecks = [
+    { path: chunkMatch![0], expectedBody: null },
+    ...extraStaticPaths.map((item) =>
+      typeof item === "string" ? { path: item, expectedBody: null } : item,
+    ),
+  ];
 
-  for (const assetPath of staticPaths) {
+  for (const { path: assetPath, expectedBody } of staticChecks) {
     const ordinary = await request.fetch(assetPath, { maxRedirects: 0 });
     expect(ordinary.status(), `ordinary ${assetPath}`).toBe(200);
+    if (expectedBody !== null) {
+      expect(await ordinary.text(), `ordinary body ${assetPath}`).toContain(
+        expectedBody,
+      );
+    }
 
     const refused = await request.fetch(assetPath, {
       headers: { "Service-Worker": "script" },
@@ -662,11 +674,11 @@ window.unlayer.createEditor = (options) => {
     );
     await expect(nativeFrame).toBeVisible();
     await expect(nativeFrame).toHaveAttribute("sandbox", "");
-    await expect(
-      page
-        .frameLocator('iframe[title="Native PDF authoring preview"]')
-        .locator("body"),
-    ).toContainText(/[A-Za-z]{4,}/);
+    const nativeBody = page
+      .frameLocator('iframe[title="Native PDF authoring preview"]')
+      .locator("body");
+    await expect(nativeBody.getByText("Donation Receipt")).toBeVisible();
+    await expect(nativeBody.getByText("Gift Summary")).toBeVisible();
   });
 
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
@@ -888,10 +900,24 @@ test.describe("the donor app on its production build", () => {
   test("refuses Service-Worker requests on static assets and redirects with 403", async ({
     request,
   }) => {
+    const extraStaticPaths =
+      process.env.CORE_SERVE_UNDER_PATHS === "1"
+        ? [
+            "/maplibre/maplibre-gl-worker.mjs",
+            {
+              path: "/admin/_next/static/chunks/proof.js",
+              expectedBody: "admin-static-proof",
+            },
+            {
+              path: "/missionary/_next/static/chunks/proof.js",
+              expectedBody: "missionary-static-proof",
+            },
+          ]
+        : ["/maplibre/maplibre-gl-worker.mjs"];
     await refusesServiceWorkerRequests(
       request,
       "/login",
-      ["/maplibre/maplibre-gl-worker.mjs"],
+      extraStaticPaths,
       "/home",
     );
   });
