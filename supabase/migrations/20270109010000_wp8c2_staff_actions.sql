@@ -3784,9 +3784,12 @@ BEGIN
    ELSIF p_action<>'refund' THEN PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.apply_corrections'); END IF;
    RETURN saved.result;
  END IF;
+ required:=private.posted_action_needs_approval(p_tenant_id,p_action) OR (p_action<>'refund' AND NOT 'contributions.apply_corrections'=ANY(caps));
+ IF required AND p_revision IS NOT NULL THEN
+   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_gift_id::text,2681));
+ END IF;
  IF p_revision IS NOT NULL AND p_revision IS DISTINCT FROM private.posted_action_revision(p_tenant_id,p_gift_id) THEN
    RAISE EXCEPTION 'Gift revision changed' USING ERRCODE='40001'; END IF;
- required:=private.posted_action_needs_approval(p_tenant_id,p_action) OR (p_action<>'refund' AND NOT 'contributions.apply_corrections'=ANY(caps));
  IF required THEN
    result:=tenant_guard.request_contribution_change(p_tenant_id,p_gift_id,p_action,p_proposal,reason,true,p_command,false);
  ELSIF p_action='refund' THEN
