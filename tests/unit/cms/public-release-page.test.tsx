@@ -1097,3 +1097,108 @@ describe("Y4: legal and checkout leaves carry no Core social image on organizati
     });
   });
 });
+
+describe("Y5: Core routes outside the public group keep Core defaults on Core's host and stay neutral on org hosts", () => {
+  async function resolveMeta(mod: {
+    metadata?: Record<string, unknown>;
+    generateMetadata?: () => Promise<Record<string, unknown>>;
+  }) {
+    return typeof mod.generateMetadata === "function"
+      ? mod.generateMetadata()
+      : (mod.metadata ?? {});
+  }
+
+  it("composes Core metadata defaults on login and the dashboard layout on Core's host", async () => {
+    const { siteConfig } = await import("@asym/config/site");
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/login",
+    });
+    const login =
+      (await import("../../../apps/donor/app/(auth)/login/page")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    const dashboardGroup =
+      (await import("../../../apps/donor/app/(dashboard)/layout")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    const dashboardLeaf =
+      (await import("../../../apps/donor/app/(dashboard)/donor-dashboard/layout")) as {
+        metadata?: Record<string, unknown>;
+      };
+
+    const loginMeta = await resolveMeta(login);
+    expect(loginMeta.metadataBase).toEqual(new URL(siteConfig.url));
+    expect(loginMeta.keywords).toEqual([...siteConfig.keywords]);
+    expect(loginMeta.creator).toBe(siteConfig.name);
+    expect(loginMeta.publisher).toBe(siteConfig.name);
+    expect(loginMeta.openGraph).toMatchObject({
+      siteName: siteConfig.name,
+      images: [expect.objectContaining({ url: siteConfig.ogImage })],
+    });
+    expect(loginMeta.twitter).toMatchObject({
+      creator: siteConfig.social.twitter,
+      images: [siteConfig.ogImage],
+    });
+    expect(loginMeta).toHaveProperty("verification");
+    expect(loginMeta).toHaveProperty("other");
+
+    const dashboardMeta = {
+      ...(await resolveMeta(dashboardGroup)),
+      ...(dashboardLeaf.metadata ?? {}),
+    };
+    expect(dashboardMeta.metadataBase).toEqual(new URL(siteConfig.url));
+    expect(dashboardMeta.title).toEqual({
+      default: `${siteConfig.name} | ${siteConfig.tagline}`,
+      template: `%s | ${siteConfig.name}`,
+    });
+    expect(dashboardMeta.keywords).toEqual([...siteConfig.keywords]);
+    expect(dashboardMeta.openGraph).toMatchObject({
+      siteName: siteConfig.name,
+      images: [expect.objectContaining({ url: siteConfig.ogImage })],
+    });
+    expect(dashboardMeta.twitter).toMatchObject({
+      creator: siteConfig.social.twitter,
+      images: [siteConfig.ogImage],
+    });
+    expect(dashboardMeta.robots).toMatchObject({ index: false, follow: false });
+  });
+
+  it("keeps login and the dashboard layout neutral on an organization host", async () => {
+    state.headers = new Headers({
+      host: HOST,
+      "x-asym-pathname": "/login",
+    });
+    const login =
+      (await import("../../../apps/donor/app/(auth)/login/page")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    const dashboardGroup =
+      (await import("../../../apps/donor/app/(dashboard)/layout")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+
+    const loginMeta = await resolveMeta(login);
+    const dashboardMeta = await resolveMeta(dashboardGroup);
+    for (const meta of [loginMeta, dashboardMeta]) {
+      for (const forbidden of [
+        "metadataBase",
+        "keywords",
+        "authors",
+        "creator",
+        "publisher",
+        "openGraph",
+        "twitter",
+        "verification",
+        "other",
+        "applicationName",
+      ]) {
+        expect(meta).not.toHaveProperty(forbidden);
+      }
+    }
+  });
+});
