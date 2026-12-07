@@ -581,7 +581,7 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
           return new NextResponse(null, {
             status: 307,
             headers: {
-              location: `/api/admin/contributions/${encodeURIComponent(snapshot.data.donation_id)}/receipt-file/pdf`,
+              location: `../../../contributions/${encodeURIComponent(snapshot.data.donation_id)}/receipt-file/pdf`,
               "cache-control": "private, no-store",
             },
           });

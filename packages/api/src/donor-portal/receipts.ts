@@ -58,7 +58,7 @@ export async function GET(
       return new NextResponse(null, {
         status: 307,
         headers: {
-          location: `/api/donor/receipt-files/${encodeURIComponent(row.postedReceiptGiftId)}`,
+          location: `../receipt-files/${encodeURIComponent(row.postedReceiptGiftId)}`,
           "cache-control": "private, no-store",
         },
       });
