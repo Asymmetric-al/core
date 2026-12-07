@@ -168,8 +168,6 @@ function renderHeading(node: LexicalNode, key: string) {
   const children = renderChildren(node, key);
 
   switch (node.tag) {
-    case "h1":
-      return <h1 key={key}>{children}</h1>;
     case "h3":
       return <h3 key={key}>{children}</h3>;
     case "h4":

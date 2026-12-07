@@ -155,7 +155,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
 | admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
 | admin      | `/api/admin/contributions/offline`                             | Node.js (no `runtime` segment export) | Offline gift entry, admin client                                        |
-| admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Giving reconciliation, admin client                                     |
+| admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
 | admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
 | admin      | `/api/admin/contributions/replay`                              | Node.js (no `runtime` segment export) | Giving replay tooling                                                   |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
@@ -292,6 +292,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/cms/media/delete`                                        | Node.js (no `runtime` segment export) | Staff media asset tombstone command                                     |
 | admin      | `/api/cms/media/finalize`                                      | Node.js (no `runtime` segment export) | Staff media sanitization and custody finalize                           |
 | admin      | `/api/cms/media/start`                                         | Node.js (no `runtime` segment export) | Staff media upload-start and signed upload token                        |
+| admin      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | admin      | `/api/email/connect`                                           | Node.js (no `runtime` segment export) | Resend admin integration                                                |
 | admin      | `/api/email/assets/upload`                                     | Node.js (no `runtime` segment export) | Email Studio asset upload                                               |
 | admin      | `/api/email/test-send`                                         | Node.js (no `runtime` segment export) | Resend admin integration                                                |
@@ -311,6 +312,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/invitations/accept`                                      | Node.js (no `runtime` segment export) | Caller-token pre-membership invitation accept                           |
 | admin      | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                          |
 | admin      | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |
+| admin      | `/api/monitoring`                                              | Node.js (no `runtime` segment export) | Error tunnel to the one configured Sentry project, at most 2 MiB        |
 | admin      | `/api/operator/domains`                                        | Node.js (no `runtime` segment export) | AAL2 operator domain onboarding read and first TXT (`OPERATIONS_NAMES`) |
 | admin      | `/api/operator/domains/attach`                                 | Node.js (no `runtime` segment export) | AAL2 operator manual attachment record (`OPERATIONS_NAMES`)             |
 | admin      | `/api/operator/domains/check`                                  | Node.js (no `runtime` segment export) | AAL2 operator proof and `/admin/login` check (`OPERATIONS_NAMES`)       |
@@ -330,6 +332,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/webhooks/stripe-connect`                                 | Node.js (no `runtime` segment export) | Connected-accounts Stripe webhook (`W8-R10`), admin client              |
 | admin      | `/api/webhooks/stripe-payment-events`                          | Node.js (no `runtime` segment export) | Connected accounts payment events (`W8-R39`), admin client              |
 | donor      | `/api/[...slug]`                                               | Node.js (no `runtime` segment export) | Reserved-address miss: `404`, `no-store`, reads nothing                 |
+| donor      | `/api/account/claim`                                           | Node.js (no `runtime` segment export) | Requests a mailed giving-history link for the login and its entry Site  |
 | donor      | `/api/auth/activity`                                           | Node.js (no `runtime` segment export) | Staff idle limit: POST is the activity signal, GET reads the deadlines  |
 | donor      | `/api/auth/cleanup-demo-users`                                 | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/auth/demo-account`                                       | Node.js (no `runtime` segment export) | Demo auth server action                                                 |
@@ -344,6 +347,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
+| donor      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | donor      | `/api/donate`                                                  | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |
 | donor      | `/api/donations`                                               | Node.js (no `runtime` segment export) | Admin client                                                            |
 | donor      | `/api/donor/billing-portal`                                    | Node.js (no `runtime` segment export) | Stripe Billing Portal, admin client                                     |
@@ -357,6 +361,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                             |
 | donor      | `/api/health/migrations`                                       | Node.js (no `runtime` segment export) | Migration-head check for the release job                                |
 | donor      | `/api/media/[assetId]`                                         | Node.js (no `runtime` segment export) | Signed-in staff bounded media variant delivery                          |
+| donor      | `/api/monitoring`                                              | Node.js (no `runtime` segment export) | Error tunnel to the one configured Sentry project, at most 2 MiB        |
 | donor      | `/api/playwright-ready`                                        | Node.js (no `runtime` segment export) | DB-independent Playwright readiness probe                               |
 | donor      | `/api/posts`                                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/posts/[postId]/comments`                                 | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
@@ -375,6 +380,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/auth/session`                                            | Node.js (no `runtime` segment export) | Signed-in user and own profile for the browser, no token                |
 | missionary | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | missionary | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
+| missionary | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | missionary | `/api/follower-requests`                                       | Node.js (no `runtime` segment export) | Selected missionary RPC, service-role client                            |
 | missionary | `/api/follower-requests/[requestId]`                           | Node.js (no `runtime` segment export) | Selected missionary RPC, service-role client                            |
 | missionary | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                             |
@@ -389,6 +395,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/donors/[donorId]/activities`                  | Node.js (no `runtime` segment export) | Missionary donor activity log, `@asym/api`                              |
 | missionary | `/api/missionaries`                                            | Node.js (no `runtime` segment export) | Admin client                                                            |
 | missionary | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |
+| missionary | `/api/monitoring`                                              | Node.js (no `runtime` segment export) | Error tunnel to the one configured Sentry project, at most 2 MiB        |
 | missionary | `/api/posts`                                                   | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]`                                          | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | missionary | `/api/posts/[postId]/comments`                                 | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
@@ -412,6 +419,9 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/[contributionId]`                         | Node.js (no `runtime` segment export) | Contribution operation detail             |
 | admin | `/api/admin/contribution-operations/actions`                                  | Node.js (no `runtime` segment export) | Contribution operation action executor    |
 | admin | `/api/admin/contribution-operations/correction-requests/[requestId]/decision` | Node.js (no `runtime` segment export) | Contribution correction approval decision |
+| admin | `/api/admin/contribution-operations/parked`                                   | Node.js (no `runtime` segment export) | Read and resolve parked provider payments |
+| admin | `/api/admin/contribution-operations/policy`                                   | Node.js (no `runtime` segment export) | Set posted gift approval policy           |
+| admin | `/api/admin/contribution-operations/posted-changes`                           | Node.js (no `runtime` segment export) | Read, request or decide posted changes    |
 | admin | `/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf`       | Node.js (no `runtime` segment export) | Updated receipt snapshot PDF download     |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file`                      | Node.js (no `runtime` segment export) | Staff receipt file state                  |
 | admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf`                  | Node.js (no `runtime` segment export) | Staff receipt file PDF download           |

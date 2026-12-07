@@ -233,6 +233,10 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     currency: "'usd'",
     entry_kind: "'correction_delta'",
   },
+  posted_gift_successors: {
+    action: "'amount_correction'",
+    command_digest: "sha256('acc2675'::bytea)",
+  },
   gift_receipt_facts: {
     fact_reason: "'initial'",
     issuer_country_code: "'US'",
@@ -1732,7 +1736,11 @@ describe.skipIf(!ADMIN_URL)(
           const tables = candidates.filter((t) => !pinned.has(t));
           expect(tables.length).toBeGreaterThan(40);
           expect(tables).toEqual(
-            expect.arrayContaining(["missionaries", "donor_feed_preferences"]),
+            expect.arrayContaining([
+              "missionaries",
+              "donor_feed_preferences",
+              "gift_disputes",
+            ]),
           );
           // A row of each pinned table that no caller below may read.
           const pinnedRow: Record<string, Record<string, string>> = {
@@ -1741,9 +1749,41 @@ describe.skipIf(!ADMIN_URL)(
           expect(candidates.filter((t) => pinned.has(t))).toEqual(
             [...Object.keys(pinnedRow).sort(), "field_policies"].sort(),
           );
+          const donationId = `'${randomUUID()}'`;
+          const eventId = `'${randomUUID()}'`;
+          const entityId = `'${randomUUID()}'`;
+          const bindingId = `'${randomUUID()}'`;
+          const account = "'acct_acc2675'";
+          const intent = "'pi_acc2675'";
           const subject: Record<string, Record<string, string>> = {
             account_claim_requests: { requested_by: q("UB") },
             account_links: { linked_via: "'account_claim'" },
+            contribution_correction_requests: { donation_id: q("g1") },
+            donations: {
+              id: donationId,
+              intake_format: "'line_based'",
+              legal_entity_id: entityId,
+              payment_account_binding_id: bindingId,
+              provider_account_ref: account,
+              stripe_payment_intent_id: intent,
+              livemode: "false",
+              currency: "'usd'",
+              amount: "100",
+              status: "'completed'",
+              is_anonymous: "false",
+            },
+            legal_entities: { id: entityId },
+            payment_account_bindings: {
+              id: bindingId,
+              legal_entity_id: entityId,
+              provider_account_ref: account,
+              livemode: "false",
+            },
+            payment_provider_accounts: {
+              legal_entity_id: entityId,
+              provider_account_id: account,
+              livemode: "false",
+            },
             external_identifiers: EXTERNAL_TARGET,
             member_care_private_notes: { author_user_id: q("UADM") },
             donor_feed_preferences: { donor_id: q("dDON") },
@@ -1751,8 +1791,10 @@ describe.skipIf(!ADMIN_URL)(
           };
           const only: Record<string, string> = {};
           await replica(true);
-          for (const t of tables)
-            await insertRow(t, { tenant_id: q("TA"), ...(subject[t] ?? {}) });
+          for (const t of tables) {
+            if (t !== "gift_disputes")
+              await insertRow(t, { tenant_id: q("TA"), ...(subject[t] ?? {}) });
+          }
           for (const [t, given] of Object.entries(pinnedRow)) {
             only[t] = randomUUID();
             await insertRow(t, {
@@ -1763,6 +1805,27 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
           await replica(false);
+          await insertRow("stripe_connect_events", {
+            id: eventId,
+            tenant_id: q("TA"),
+            provider_account_id: account,
+            livemode: "false",
+            stripe_event_id: "'evt_acc2675'",
+            event_type: "'charge.dispute.created'",
+            payload_sha256: "repeat('0', 64)",
+          });
+          await insertRow("gift_disputes", {
+            tenant_id: q("TA"),
+            donation_id: donationId,
+            provider_account_ref: account,
+            livemode: "false",
+            payment_intent_id: intent,
+            dispute_id: "'dp_acc2675'",
+            amount_cents: "100",
+            currency: "'usd'",
+            status: "'open'",
+            last_event_id: eventId,
+          });
           /** A pinned table counts only its swept row; field_policies whole. */
           const scope = (t: string) =>
             only[t] ? ` where id = '${only[t]}'` : "";
@@ -1807,6 +1870,7 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe(0);
           }
           // Positive controls: with both headers the subject's rows come back.
+          expect(await count("UFC", under("mFin"), "gift_disputes")).toBe(1);
           expect(
             await count("UDON", under("mDon"), "donor_feed_preferences"),
           ).toBeGreaterThan(0);

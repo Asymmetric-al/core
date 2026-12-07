@@ -1,3 +1,4 @@
+import { signSiteChromeProof } from "@asym/auth/release-admission";
 import { Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,10 +12,15 @@ const state = vi.hoisted(() => ({
   headers: new Headers(),
   headerReads: 0,
   page: null as unknown,
+  site: null as unknown,
 }));
 
 const readPublicRelease = vi.hoisted(() =>
   vi.fn(async (..._args: [string, string, string]) => state.page),
+);
+
+const readPublicSite = vi.hoisted(() =>
+  vi.fn(async (_host: string) => state.site),
 );
 
 vi.mock("next/headers", () => ({
@@ -28,6 +34,14 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
+}));
+
+vi.mock("@asym/auth/tenant-navigation", () => ({
+  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
+    <a data-policy-aware="" {...props}>
+      {children}
+    </a>
+  ),
 }));
 
 vi.mock("next/link", () => ({
@@ -49,6 +63,7 @@ vi.mock("next/link", () => ({
 
 vi.mock("@asym/api/cms/public", () => ({
   readPublicRelease,
+  readPublicSite,
   readPublicWorkerFrame: async () => null,
   readPublicProjectFrame: async () => null,
 }));
@@ -162,16 +177,36 @@ const ABOUT = {
   content: null,
 };
 
-function liveHeaders(extra: Record<string, string> = {}) {
-  return new Headers({ host: HOST, "x-asym-release-id": R1, ...extra });
+const SITE = {
+  name: "Harbor Light Mission",
+  menu: [{ label: "About us", href: "/about-us" }],
+};
+
+async function liveHeaders(extra: Record<string, string> = {}) {
+  const host = extra.host ?? HOST;
+  const pathname = extra["x-asym-pathname"] ?? "/about-us";
+  const stamp =
+    extra["x-asym-site-chrome"] ??
+    (await signSiteChromeProof(host, pathname)) ??
+    "";
+  return new Headers({
+    host,
+    "x-asym-release-id": R1,
+    "x-asym-pathname": pathname,
+    "x-asym-site-chrome": stamp,
+    ...extra,
+  });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
-  state.headers = liveHeaders();
+  vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
+  state.headers = await liveHeaders();
   state.headerReads = 0;
   state.page = ABOUT;
+  state.site = SITE;
   readPublicRelease.mockClear();
+  readPublicSite.mockClear();
 });
 
 afterEach(() => {
@@ -243,7 +278,7 @@ describe("the public page reads its release by host, path and release ID", () =>
   });
 
   it("takes the host the proxy admitted, trimmed, and no forwarded host", async () => {
-    state.headers = liveHeaders({
+    state.headers = await liveHeaders({
       host: ` ${HOST} `,
       "x-forwarded-host": "other.example",
     });
@@ -260,13 +295,142 @@ describe("the public page reads its release by host, path and release ID", () =>
     );
   });
 
-  it("names the page from the same read", async () => {
+  it("names the page from the same read, with the served Site's own name and the page's own address, and no other name (AL-2680 4e part 2b)", async () => {
     const page = await loadPage();
+    const title = `${ABOUT.title} | ${SITE.name}`;
+    const address = `https://${HOST}/about-us`;
     await expect(
       page.generateMetadata(propsFor(["about-us"])),
-    ).resolves.toEqual({ title: ABOUT.title, description: ABOUT.description });
+    ).resolves.toEqual({
+      title: { absolute: title },
+      description: ABOUT.description,
+      alternates: { canonical: address },
+      openGraph: {
+        type: "website",
+        url: address,
+        title,
+        description: ABOUT.description,
+        siteName: SITE.name,
+      },
+      twitter: { card: "summary", title, description: ABOUT.description },
+    });
     expect(readPublicRelease).toHaveBeenCalledWith(HOST, "/about-us", R1);
+    expect(readPublicSite).toHaveBeenCalledWith(HOST);
   });
+
+  it("gives the home page its own address, never Core's", async () => {
+    const page = await loadPage();
+    const metadata = await page.generateMetadata(propsFor(undefined));
+    expect(metadata.alternates).toEqual({ canonical: `https://${HOST}/` });
+    expect(metadata.openGraph).toMatchObject({ url: `https://${HOST}/` });
+  });
+
+  it.each<[string, string]>([
+    ["HarborLight.Org", "https://harborlight.org/about-us"],
+    ["harborlight.org.", "https://harborlight.org/about-us"],
+    ["harborlight.org:443", "https://harborlight.org/about-us"],
+    ["harborlight.org:8443", "https://harborlight.org/about-us"],
+    ["HarborLight.Org.:8443", "https://harborlight.org/about-us"],
+    ["SITE-A.LOCALHOST.:3168", "https://site-a.localhost:3168/about-us"],
+    ["site-a.localhost:443", "https://site-a.localhost/about-us"],
+  ])(
+    "normalizes host %s to canonical production origin %s matching admit_public_request",
+    async (rawHost, expectedUrl) => {
+      state.headers = await liveHeaders({ host: rawHost });
+      const page = await loadPage();
+      const metadata = await page.generateMetadata(propsFor(["about-us"]));
+      expect(metadata.alternates).toEqual({ canonical: expectedUrl });
+      expect(metadata.openGraph).toMatchObject({ url: expectedUrl });
+    },
+  );
+
+  it.each<[string, Record<string, string>]>([
+    ["missing x-asym-pathname (proxy skipped)", { host: HOST }],
+    [
+      "proxy-skipped /maplibre/ path",
+      { host: HOST, "x-asym-pathname": "/maplibre/about-us" },
+    ],
+    [
+      "proxy-skipped /og-image.png path",
+      { host: HOST, "x-asym-pathname": "/og-image.png" },
+    ],
+    [
+      "spoofed x-asym-pathname without server-verified proxy proof",
+      {
+        host: HOST,
+        "x-asym-pathname": "/",
+        "x-asym-release-id": R1,
+      },
+    ],
+    [
+      "spoofed x-asym-pathname with forged proxy proof",
+      {
+        host: HOST,
+        "x-asym-pathname": "/",
+        "x-asym-release-id": R1,
+        "x-asym-site-chrome":
+          "v1.9999999999.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      },
+    ],
+  ])(
+    "gates Site chrome so %s does not call readPublicSite or render Site chrome",
+    async (_label, values) => {
+      state.headers = new Headers(values);
+      const chrome =
+        await import("../../../apps/donor/app/(public)/site-chrome");
+      const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      const footerHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(headerHtml).not.toContain(SITE.name);
+      expect(footerHtml).toBe("");
+    },
+  );
+
+  it("includes x-asym-pathname and x-asym-site-chrome in PAGE_SCOPE_HEADERS so common header stripping removes spoofed headers", async () => {
+    const { PAGE_SCOPE_HEADERS, PATHNAME_HEADER, SITE_CHROME_STAMP_HEADER } =
+      await import("../../../packages/auth/request-headers");
+    expect(PAGE_SCOPE_HEADERS).toContain(PATHNAME_HEADER);
+    expect(PAGE_SCOPE_HEADERS).toContain(SITE_CHROME_STAMP_HEADER);
+  });
+
+  it("rejects a valid proxy proof when replayed for another host or pathname", async () => {
+    const otherHostStamp = await signSiteChromeProof(
+      "other.localhost:3168",
+      "/about-us",
+    );
+    const otherPathStamp = await signSiteChromeProof(HOST, "/privacy");
+    expect(otherHostStamp).not.toBeNull();
+    expect(otherPathStamp).not.toBeNull();
+    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+    for (const stamp of [otherHostStamp, otherPathStamp]) {
+      if (!stamp) throw new Error("expected non-null proof");
+      state.headers = new Headers({
+        host: HOST,
+        "x-asym-pathname": "/about-us",
+        "x-asym-site-chrome": stamp,
+      });
+      const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      expect(readPublicSite).not.toHaveBeenCalled();
+      expect(headerHtml).not.toContain(SITE.name);
+    }
+  });
+
+  it.each<[string, unknown]>([
+    ["a Site whose name cannot be shown", { name: null, menu: [] }],
+    ["a Site that cannot be read", null],
+  ])(
+    "names the page alone for %s, and still gives its own address",
+    async (_label, site) => {
+      state.site = site;
+      const page = await loadPage();
+      const metadata = await page.generateMetadata(propsFor(["about-us"]));
+      expect(metadata.title).toEqual({ absolute: ABOUT.title });
+      expect(metadata.openGraph).not.toHaveProperty("siteName");
+      expect(metadata.alternates).toEqual({
+        canonical: `https://${HOST}/about-us`,
+      });
+    },
+  );
 });
 
 describe("the public page draws the release through the block registry", () => {
@@ -306,7 +470,9 @@ describe("the public page draws the release through the block registry", () => {
     const html = await markup();
     expect(html).toContain('href="/team"');
     expect(html).not.toContain("https:team");
-    expect(html).toContain('href="/checkout?fund=general"');
+    expect(html).toMatch(
+      /<a(?=[^>]*data-policy-aware)(?=[^>]*href="\/checkout\?fund=general")[^>]*>/,
+    );
     expect(html).toMatch(
       /<a href="https:\/\/example\.org\/partners" target="_blank" rel="noopener noreferrer">our partner network<\/a>/,
     );
@@ -451,12 +617,28 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     ).toBe("support-our-ministry");
   });
 
-  it("draws one heading of the first rank, the page's title: the frames and the list draw none of their own", async () => {
+  it("draws one heading of the first rank, the page's title: body h1 nodes are demoted and frames draw none of their own", async () => {
+    state.page = {
+      ...ABOUT,
+      content: {
+        root: {
+          type: "root",
+          children: [
+            {
+              type: "heading",
+              tag: "h1",
+              children: [text("Authored body heading")],
+            },
+          ],
+        },
+      },
+    };
     const page = await loadPage();
     const html = renderToStaticMarkup(
       await page.default(propsFor(["about-us"])),
     );
     expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
+    expect(html).toContain("<h2>Authored body heading</h2>");
   });
 });
 

@@ -371,6 +371,7 @@ interface ContributionDetailSheetProps {
    * Correction requests for this gift (AL-263). Pending requests the viewer
    * can decide render an inline approval panel.
    */
+  postedChangeIntakeId?: string | null;
   correctionRequests?: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
@@ -576,6 +577,7 @@ export function ContributionDetailSheet({
   crmPostState,
   onRetryCrmPost,
   recurring,
+  postedChangeIntakeId,
   correctionRequests,
   detailRevision,
   stagedGiftUpdatedAt,
@@ -751,6 +753,7 @@ export function ContributionDetailSheet({
 
         {/* ---- Correction approvals (AL-263) ---- */}
         <ContributionCorrectionSection
+          postedChangeIntakeId={postedChangeIntakeId}
           correctionRequests={correctionRequests}
           detailRevision={detailRevision}
           stagedGiftUpdatedAt={stagedGiftUpdatedAt}
@@ -1851,6 +1854,7 @@ function ReceiptAction({
 }
 
 function ContributionCorrectionSection({
+  postedChangeIntakeId,
   correctionRequests,
   detailRevision,
   stagedGiftUpdatedAt,
@@ -1858,6 +1862,7 @@ function ContributionCorrectionSection({
   writeHold,
   onDecided,
 }: {
+  postedChangeIntakeId: ContributionDetailSheetProps["postedChangeIntakeId"];
   correctionRequests: ContributionDetailSheetProps["correctionRequests"];
   detailRevision: ContributionDetailSheetProps["detailRevision"];
   stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
@@ -1866,10 +1871,10 @@ function ContributionCorrectionSection({
   onDecided: ContributionDetailSheetProps["onDecided"];
 }) {
   return (
-    correctionRequests &&
-    correctionRequests.length > 0 && (
+    (postedChangeIntakeId || Boolean(correctionRequests?.length)) && (
       <CorrectionApprovalPanel
-        correctionRequests={correctionRequests}
+        postedChangeIntakeId={postedChangeIntakeId}
+        correctionRequests={correctionRequests ?? []}
         detailRevision={detailRevision}
         stagedGiftUpdatedAt={stagedGiftUpdatedAt}
         receiptDelivery={receiptDelivery}

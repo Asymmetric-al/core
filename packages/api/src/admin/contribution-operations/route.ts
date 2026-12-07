@@ -241,6 +241,13 @@ export const GET = withPlatformOperation(
       const eligible = currentLegacyReceiptEligible(detail);
       const contribution = {
         ...projected,
+        canReviewPostedChanges:
+          detail.isPostedLineBasedGift &&
+          viewerCapabilities.some(
+            (cap) =>
+              cap === "contributions.request_corrections" ||
+              cap === "contributions.approve_corrections",
+          ),
         correctionRequests,
         receiptDelivery,
         correctedReceiptPending:
@@ -557,9 +564,10 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
 
       return new NextResponse(Buffer.from(rendered.pdf), {
         headers: {
-          "cache-control": "no-store",
+          "cache-control": "private, no-store",
           "content-disposition": `attachment; filename="${safeFilename}"`,
           "content-type": rendered.contentType,
+          "x-content-type-options": "nosniff",
         },
       });
     } catch (error) {
@@ -572,3 +580,12 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
   },
   { capability: "admin.gifts.manage" },
 );
+
+export {
+  postedPolicyPUT,
+  postedChangesGET,
+  postedChangesPOST,
+  postedChangesPATCH,
+} from "./posted-change-routes";
+
+export { parkedGET, parkedPOST } from "./parked";

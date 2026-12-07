@@ -104,7 +104,7 @@ export function freshKey() {
 export type Init = {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | ReadableStream<Uint8Array>;
 };
 
 export function donorRequest(
@@ -117,7 +117,11 @@ export function donorRequest(
   if (host !== null && !("host" in headers)) {
     headers.host = host;
   }
-  return new NextRequest(`${origin}${path}`, { ...init, headers });
+  return new NextRequest(`${origin}${path}`, {
+    ...init,
+    headers,
+    ...(typeof init.body === "object" ? { duplex: "half" } : {}),
+  } as RequestInit);
 }
 
 export function rawPathRequest(host: string, rawPathname: string) {

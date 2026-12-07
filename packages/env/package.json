@@ -9,7 +9,8 @@
     "./front-origin": "./src/front-origin.ts",
     "./operations-names": "./src/operations-names.ts",
     "./target-env": "./src/target-env.ts",
-    "./turnstile-keys": "./src/turnstile-keys.ts"
+    "./turnstile-keys": "./src/turnstile-keys.ts",
+    "./zod-jitless": "./src/zod-jitless.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

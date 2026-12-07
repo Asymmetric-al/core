@@ -20,8 +20,13 @@ import {
   frontNotFound,
   frontRefusal,
 } from "./front";
-import { admitApiMutation } from "./mutation-admission";
-import { PAGE_SCOPE_HEADERS } from "./request-headers";
+import {
+  admitApiMutation,
+  admitPolicyReport,
+  isPolicyReportAddress,
+} from "./mutation-admission";
+import { anonymousRequest } from "./organization-name";
+import { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } from "./request-headers";
 import {
   parseSubRoleAddress,
   parseTenantAddress,
@@ -147,7 +152,11 @@ export function isOperationsSignIn(
   env: Record<string, string | undefined>,
 ): boolean {
   if (!isServeUnderPathsEnabled()) return false;
-  if (PAGE_SCOPE_HEADERS.some((name) => headers.get(name) !== null)) {
+  if (
+    PAGE_SCOPE_HEADERS.some(
+      (name) => name !== PATHNAME_HEADER && headers.get(name) !== null,
+    )
+  ) {
     return false;
   }
   return isOperationsAddress(headers, operationsNamesFromEnv(env));
@@ -376,7 +385,9 @@ export async function admitOperationsSignIn(
             ? "core-sign-in"
             : pathname === CORE_SESSION_PATH && reads
               ? "session"
-              : null;
+              : isPolicyReportAddress(request)
+                ? "report"
+                : null;
   if (step === null) return null;
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return null;
@@ -386,7 +397,15 @@ export async function admitOperationsSignIn(
     const refusal = await admitApiMutation(request, pathname);
     if (refusal) return refusal;
   }
+  if (step === "report") {
+    const refusal = admitPolicyReport(request);
+    if (refusal) return refusal;
+  }
   return NextResponse.next({
-    request: { headers: withoutAsymHeaders(request) },
+    request: {
+      headers: withoutAsymHeaders(
+        step === "report" ? anonymousRequest(request) : request,
+      ),
+    },
   });
 }

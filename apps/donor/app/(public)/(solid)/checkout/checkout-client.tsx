@@ -4,11 +4,14 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { TenantLink } from "@asym/auth/tenant-navigation";
+import { isDocumentSessionAuthorityWithheld } from "@asym/database/document-scope";
+import { readBrowserSessionSignal } from "@asym/database/document-session";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCurrency } from "@asym/lib/utils";
 import { useShortcut } from "@asym/ui/components/primitives/shortcut";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card } from "@asym/ui/components/shadcn/card";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
@@ -21,7 +24,6 @@ import {
   useStripe,
 } from "@stripe/react-stripe-js";
 import { loadStripe, type Stripe } from "@stripe/stripe-js";
-import Link from "next/link";
 import {
   useEffect,
   useMemo,
@@ -35,6 +37,7 @@ import {
   forgetPayment,
   pageGifts,
   rememberedPayment,
+  canRestoreHeldPayment,
   rememberPayment,
   safeStorage,
   takeSecretFromAddress,
@@ -258,17 +261,36 @@ const ownerOf = (accountSurface: boolean, email: string | null) =>
 const giftScope = (owner: string | null, target: CheckoutTarget | null) =>
   owner && target ? `${owner}|${target.kind}:${target.id}` : null;
 
-const ownedBy = (held: StoredPayment, owner: string | null) =>
-  owner !== null && (held.owner ?? "guest") === owner;
+function liveCheckoutOwner(): string | null {
+  return readBrowserSessionSignal() ?? null;
+}
+
+function ownsPayment(
+  stored: StoredPayment,
+  mode: "guest" | "signed_in",
+  checkoutOwner: string | null,
+) {
+  return (
+    checkoutOwner !== null &&
+    (stored.checkoutOwner === undefined ||
+      stored.checkoutOwner === checkoutOwner) &&
+    canRestoreHeldPayment(stored, mode, liveCheckoutOwner())
+  );
+}
 
 function holdsPaymentFor(
   target: CheckoutTarget | null,
-  owner: string | null,
+  currentMode: "guest" | "signed_in",
+  checkoutOwner: string | null,
 ): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined" || isDocumentSessionAuthorityWithheld()) {
+    return false;
+  }
   const stored = rememberedPayment(safeStorage("session"));
   return Boolean(
-    stored && ownedBy(stored, owner) && sameTarget(stored, target),
+    stored &&
+    sameTarget(stored, target) &&
+    ownsPayment(stored, currentMode, checkoutOwner),
   );
 }
 
@@ -339,7 +361,15 @@ function FinalView(props: {
   outcome: Outcome;
   wayBack: WayBack;
   onAgain: () => void;
+  client: CheckoutPageClientProps;
 }) {
+  const { surface, siteId, accountOrigin } = props.client;
+  const claimHref =
+    surface === "donor_account"
+      ? "/auth/claim"
+      : siteId && accountOrigin
+        ? `${accountOrigin}/auth/hand-off?${new URLSearchParams({ site: siteId, to: "claim" })}`
+        : null;
   const announced = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = announced.current;
@@ -355,6 +385,25 @@ function FinalView(props: {
           <AlertDescription>{props.outcome.notice.text}</AlertDescription>
         </Alert>
       </div>
+      {props.outcome.known ? (
+        <Alert role="note">
+          <AlertDescription>
+            {claimHref ? (
+              <a
+                href={claimHref}
+                className={buttonVariants({
+                  variant: "link",
+                  className: "h-auto whitespace-normal p-0",
+                })}
+              >
+                {CHECKOUT_WORDS.claimOffer}
+              </a>
+            ) : (
+              CHECKOUT_WORDS.claimOffer
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         {props.outcome.known ? (
           <Button type="button" variant="outline" onClick={props.onAgain}>
@@ -593,7 +642,13 @@ function GiveForm(props: {
     }
     const signal = mounted.current?.signal;
     const owner = props.owner;
-    const gone = () => signal?.aborted === true || ownerNow.current !== owner;
+    const sessionOwner = signedIn ? liveCheckoutOwner() : null;
+    const gone = () =>
+      signal?.aborted === true ||
+      ownerNow.current !== owner ||
+      isDocumentSessionAuthorityWithheld() ||
+      (signedIn && sessionOwner !== liveCheckoutOwner());
+    if (gone()) return;
     let claimedKey: string | null = null;
     giving.current = true;
     setBusy(true);
@@ -625,6 +680,7 @@ function GiveForm(props: {
       const claimed = await pageGifts.claim(giftInputs(), shared, {
         tab,
         target: props.scope,
+        owner: sessionOwner,
         signal,
       });
       if (gone()) return;
@@ -636,6 +692,11 @@ function GiveForm(props: {
       claimedKey = key;
       const held = rememberedPayment(tab);
       if (held?.key === key) {
+        if (!ownsPayment(held, props.mode, owner)) {
+          pageGifts.release(key);
+          setOutcome(LOST);
+          return;
+        }
         if (signedIn) {
           const refusal = await refusalToGive(
             props.client.link.target,
@@ -803,7 +864,9 @@ function GiveForm(props: {
         account,
         publishableKey: props.config.publishableKey,
         target: props.client.link.target,
-        owner: props.owner,
+        mode: props.mode,
+        ...(sessionOwner ? { owner: sessionOwner } : {}),
+        ...(signedIn ? { checkoutOwner: props.owner } : {}),
       });
       if (account !== props.config.account) {
         const replayed = await readHeld({
@@ -837,6 +900,7 @@ function GiveForm(props: {
   if (shown?.final) {
     return (
       <FinalView
+        client={props.client}
         outcome={shown}
         wayBack={props.wayBack}
         onAgain={() => {
@@ -975,9 +1039,12 @@ function GiveForm(props: {
             {shown.signIn ? (
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {props.signInHref ? (
-                  <Link className="text-sm underline" href={props.signInHref}>
+                  <TenantLink
+                    className="text-sm underline"
+                    href={props.signInHref}
+                  >
                     Sign in again
-                  </Link>
+                  </TenantLink>
                 ) : null}
                 {guestButton}
               </div>
@@ -1039,7 +1106,11 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   });
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
-  const [heldAtStart] = useState(() => holdsPaymentFor(link.target, owner));
+  const mode: "guest" | "signed_in" =
+    email && accountSurface ? "signed_in" : "guest";
+  const [heldAtStart] = useState(() =>
+    holdsPaymentFor(link.target, mode, owner),
+  );
   const holdsPayment = useSyncExternalStore(
     subscribeNowhere,
     () => heldAtStart,
@@ -1059,8 +1130,6 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     (heldGate === "read" || heldGate === "wait") &&
     !heldRead &&
     !held;
-  const mode: "guest" | "signed_in" =
-    email && accountSurface ? "signed_in" : "guest";
 
   const targetKind = link.target?.kind ?? null;
   const targetValue = link.target?.id ?? null;
@@ -1069,11 +1138,19 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   }, []);
 
   useEffect(() => {
+    if (isDocumentSessionAuthorityWithheld()) return;
     const tab = safeStorage("session");
     const stored = rememberedPayment(tab);
     if (!stored) return;
-    if (!ownedBy(stored, owner)) {
-      forgetPayment(tab);
+    if (!ownsPayment(stored, mode, owner)) {
+      if (
+        stored.mode === "signed_in" ||
+        (stored.mode === undefined &&
+          typeof stored.owner === "string" &&
+          stored.owner.startsWith("login:"))
+      ) {
+        forgetPayment(tab);
+      }
       return;
     }
     const target: CheckoutTarget | null =
@@ -1106,7 +1183,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     return () => {
       active = false;
     };
-  }, [targetKind, targetValue, owner, heldGate]);
+  }, [targetKind, targetValue, owner, mode, heldGate]);
 
   useEffect(() => {
     if (!link.target || signedOutOnCore) return;
@@ -1290,9 +1367,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     props.accountLinks &&
     signInFirst &&
     (config.state === "ready" || config.state === "sign_in") ? (
-      <Link className="self-start text-sm underline" href={signInHref}>
+      <TenantLink className="self-start text-sm underline" href={signInHref}>
         Sign in to give from your account
-      </Link>
+      </TenantLink>
     ) : null;
   const configPending = config.state === "loading";
   const showDetails = !formFinal && !heldReading;
@@ -1375,7 +1452,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
               </div>
             )
           ) : held?.final ? (
-            <FinalView outcome={held} wayBack={wayBack} onAgain={startAgain} />
+            <FinalView
+              client={props}
+              outcome={held}
+              wayBack={wayBack}
+              onAgain={startAgain}
+            />
           ) : (
             <>
               {showDetails ? (

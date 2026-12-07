@@ -92,12 +92,13 @@ export const CORE_LINK_CASES: CoreLinkCase[] = [
   },
   {
     href: "/give?fund_id=" + LINK_FUND,
-    pagePaths: [],
+    pagePaths: ["/give"],
     workerIds: [],
     fundIds: [LINK_FUND],
   },
-  { href: "/donate", ...none },
-  { href: "/donate/monthly", ...none },
+  { href: "/give/monthly", ...none },
+  { ...none, href: "/donate", pagePaths: ["/donate"] },
+  { ...none, href: "/donate/monthly", pagePaths: ["/donate/monthly"] },
   {
     href: "/team?missionary_id=" + LINK_WORKER.toUpperCase(),
     pagePaths: ["/team"],

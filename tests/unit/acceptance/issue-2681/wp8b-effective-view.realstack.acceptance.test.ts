@@ -1358,7 +1358,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(mapB.get(donorOnlyB.id)).toBe(12000);
       }));
 
-    it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant carry frozen fee_cover_amount_cents while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
+    it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant include the remaining fee cover while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
@@ -1442,12 +1442,14 @@ describe.skipIf(!ADMIN_URL)(
           { total_received: "10000", successful_count: "1" },
         ]);
 
-        await db.query(
+        const refunded = await db.query(
           `INSERT INTO public.posted_gift_entries
              (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
-           VALUES ($1, $2, NULL, $3, 'usd', 'refund_reversal', -10000, 'full-ref-r7')`,
+           SELECT tenant_id, posted_gift_id, id, $3, 'usd', 'refund_reversal', -amount, 'full-ref-r7/' || id
+             FROM public.posted_gift_lines WHERE tenant_id = $1 AND posted_gift_id = $2`,
           [fx.A.tenant, postedGiftId, fx.A.entity],
         );
+        expect(refunded.rowCount).toBe(2);
 
         await role(db, "service_role");
         const afterFullRefundLifetime = (
@@ -3922,23 +3924,12 @@ describe.skipIf(!ADMIN_URL)(
       "supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const DOWN_FILE =
       "supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql";
-    const LATER_APPROVE_FILE =
-      "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
+    const REFUND_FILE =
+      "supabase/migrations/20261231030000_wp8c2_refund_events.sql";
+    const STAFF_ACTIONS_FILE =
+      "supabase/migrations/20270109010000_wp8c2_staff_actions.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores the three original bodies, predating donor-history refund checks, and the receipt claim checker’s grants from before the mail worker existed.";
-    const receiptBody = (file: string, name: string) => {
-      const source = readFileSync(resolve(process.cwd(), file), "utf8");
-      const declaration = source.match(
-        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
-      );
-      if (!declaration || declaration.index === undefined)
-        throw new Error("Missing " + name + " in " + file);
-      const body = source
-        .slice(declaration.index)
-        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
-      if (!body) throw new Error("Missing body for " + name + " in " + file);
-      return body[1]!;
-    };
+      "D-18, AL-2681: verify the live refund and staff-action readers before restoring their historical bodies. Up restores the original approval, correction receipt claim and adjustment bodies, and the correction claim checker grants from before the mail worker existed.";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -3952,6 +3943,19 @@ describe.skipIf(!ADMIN_URL)(
     };
     const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
+    const receiptBody = (file: string, name: string) => {
+      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      const declaration = source.match(
+        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
+      );
+      if (!declaration || declaration.index === undefined)
+        throw new Error("Missing " + name + " in " + file);
+      const body = source
+        .slice(declaration.index)
+        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
+      if (!body) throw new Error("Missing body for " + name + " in " + file);
+      return body[1]!;
+    };
     const upBody = () => {
       const s = readFileSync(migrationPath(), "utf8");
       return s.slice(
@@ -4057,7 +4061,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly (${LATER_APPROVE_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4200,6 +4204,77 @@ describe.skipIf(!ADMIN_URL)(
           ),
         });
 
+        const successors = readFileSync(
+          resolve(
+            process.cwd(),
+            "supabase/migrations/20261231020000_wp8c2_financial_successors.sql",
+          ),
+          "utf8",
+        );
+        const readers = Array.from(
+          successors.matchAll(
+            /^CREATE OR REPLACE FUNCTION (public\.\w+)\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$;/gm,
+          ),
+        );
+        expect(readers).toHaveLength(6);
+        const laterBody = (file: string, qualifiedName: string) => {
+          const sql = readFileSync(resolve(process.cwd(), file), "utf8");
+          const declaration =
+            "CREATE OR REPLACE FUNCTION " + qualifiedName + "(";
+          const start = sql.indexOf("\n" + declaration);
+          expect(start, qualifiedName).toBeGreaterThanOrEqual(0);
+          return sql
+            .slice(start)
+            .split("\nAS $function$")[1]!
+            .split("$function$;")[0]!;
+        };
+        const tenantLines = "public.posted_gift_effective_lines_for_tenant";
+        const lifetime = "public.donor_portal_login_lifetime";
+        const expectedReaders = new Map(
+          readers.map(([, name, body]) => [name!, body!] as const),
+        );
+        const refundLines = laterBody(REFUND_FILE, tenantLines);
+        expect(refundLines).toContain(
+          "CASE WHEN v.is_void THEN 0 ELSE private.refund_fee_balance(g.tenant_id,g.id) END",
+        );
+        expectedReaders.set(tenantLines, refundLines);
+        expectedReaders.set(lifetime, laterBody(REFUND_FILE, lifetime));
+        const lineReader = "public.line_based_gift_lines";
+        expectedReaders.set(
+          lineReader,
+          laterBody(STAFF_ACTIONS_FILE, lineReader),
+        );
+        const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
+        for (const [qualifiedName, expectedBody] of expectedReaders) {
+          const signature = signatures.find((sig) =>
+            sig.startsWith(`${qualifiedName}(`),
+          );
+          expect(signature).toBeDefined();
+          const catalog = await db.query(
+            "SELECT prosrc FROM pg_proc WHERE oid=$1::regprocedure",
+            [signature],
+          );
+          expect(catalog.rows[0]?.prosrc, qualifiedName).toBe(expectedBody);
+          const original = upBody()
+            .split("\n")
+            .findIndex(
+              (line) =>
+                line === `CREATE FUNCTION ${qualifiedName}(` ||
+                line === `CREATE OR REPLACE FUNCTION ${qualifiedName}(`,
+            );
+          expect(original).toBeGreaterThanOrEqual(0);
+          const declaration = upBody()
+            .split("\n")
+            .slice(original)
+            .join("\n")
+            .split("\n$fn$;")[0];
+          await db.query(
+            declaration.replace(
+              /^CREATE FUNCTION /,
+              "CREATE OR REPLACE FUNCTION ",
+            ) + "\n$fn$;",
+          );
+        }
         const before = await snapshot();
         const expectedAfterUp = structuredClone(before);
         const claimCheckAt = addedFns.indexOf(
@@ -4239,7 +4314,12 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
         const approveBefore = await liveApproveBody();
-        expect(approveBefore).toBe(approveBody(LATER_APPROVE_FILE));
+        expect(approveBefore).toBe(
+          laterBody(
+            STAFF_ACTIONS_FILE,
+            "tenant_guard.approve_and_post_staged_gift",
+          ),
+        );
 
         const sourceUpToThis = listSourceMigrations({
           root: process.cwd(),

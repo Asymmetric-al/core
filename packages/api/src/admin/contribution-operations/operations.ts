@@ -153,11 +153,11 @@ export function isActionBlockedOnPostedLineBasedGift(
   );
 }
 
-async function hasPostedGiftRecord(input: {
+export async function findPostedGiftId(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
-}): Promise<boolean> {
+}): Promise<string | null> {
   const { data, error } = await input.supabaseAdmin
     .from("posted_gifts")
     .select("id")
@@ -166,7 +166,11 @@ async function hasPostedGiftRecord(input: {
     .maybeSingle();
 
   assertNoError(error, "Failed to verify posted gift status.");
-  return isRecord(data) && Boolean(asString(data.id));
+  if (data === null || (Array.isArray(data) && data.length === 0)) return null;
+  const id = isRecord(data) ? asString(data.id) : null;
+  if (!id)
+    throw new ApiHttpError(500, "Could not confirm the posted gift identity.");
+  return id;
 }
 
 export async function assertNotPostedLineBasedGift(input: {
@@ -204,7 +208,7 @@ export async function assertNotPostedLineBasedGift(input: {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
   }
 
-  if (await hasPostedGiftRecord(input)) {
+  if (await findPostedGiftId(input)) {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
   }
 
@@ -651,7 +655,7 @@ async function loadContributionOperationDetail(input: {
   const isLineBasedGift = donation.intakeFormat === "line_based";
   const isPostedLineBasedGift =
     isLineBasedGift &&
-    (stagedGift?.status === "posted" || (await hasPostedGiftRecord(input)));
+    (stagedGift?.status === "posted" || Boolean(await findPostedGiftId(input)));
   const lineBasedRefundApprovalBlock =
     isLineBasedGift && !isPostedLineBasedGift
       ? await loadLineBasedRefundApprovalBlock({

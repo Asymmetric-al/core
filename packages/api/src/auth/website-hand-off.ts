@@ -40,6 +40,7 @@ const WEBSITE_PAGES: ReadonlySet<string> = new Set([
 const DESTINATIONS: Readonly<Record<string, string>> = {
   login: "/login",
   portal: "/donor-dashboard",
+  claim: "/auth/claim",
   checkout: "/checkout",
 };
 const GIFT_TARGET_KEYS = [
@@ -51,7 +52,7 @@ const LOCAL_CORE_DONOR_ORIGIN = "http://localhost:3000";
 
 type Env = Record<string, string | undefined>;
 
-export type WebsiteAccountDestination = "login" | "portal";
+export type WebsiteAccountDestination = "login" | "portal" | "claim";
 
 export interface EntrySite {
   readonly siteId: string;
@@ -237,11 +238,16 @@ export async function handOffGET(request: Request): Promise<Response> {
     path === "/checkout" ? checkoutDestination(params, binding) : path;
   const sites = params.getAll("site");
   const siteId = sites.length === 1 ? sites[0]!.toLowerCase() : "";
-  if (!CANONICAL_UUID.test(siteId)) return coreRedirect(destination(null));
+  const unbound = () =>
+    to === "claim"
+      ? organizationNameRefusalResponse()
+      : coreRedirect(destination(null));
+  if (!CANONICAL_UUID.test(siteId)) return unbound();
   const check = await checkHandOff(siteId, null);
-  if (check.kind !== "bound") return coreRedirect(destination(null));
+  if (check.kind !== "bound") return unbound();
   const returns = params.getAll("return");
-  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+  const returnUrl =
+    to !== "claim" && returns.length === 1 ? publicReturnUrl(returns[0]) : null;
   return coreRedirect(
     destination({ siteId, returnUrl }),
     entryCookie(entryCookieValue(siteId, returnUrl)),
@@ -290,7 +296,8 @@ export function websiteAccountHref(input: {
   const origin = coreDonorOrigin(env);
   if (!origin) return null;
   const params = new URLSearchParams({ site: siteId, to: input.to });
-  const returnUrl = publicReturnUrl(input.returnUrl);
+  const returnUrl =
+    input.to === "claim" ? null : publicReturnUrl(input.returnUrl);
   if (returnUrl) params.set("return", returnUrl);
   return `${origin}/auth/hand-off?${params.toString()}`;
 }
