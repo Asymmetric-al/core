@@ -34,6 +34,7 @@ describe("anonymous host projection", () => {
         category: "public",
         floor: "internal",
       },
+      "sites.name": { category: "public", floor: "contact" },
     });
     expect(
       (
