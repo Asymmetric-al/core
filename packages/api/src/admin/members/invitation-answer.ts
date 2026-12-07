@@ -1,4 +1,4 @@
-import { isCoreDevelopmentHost, isCoreName } from "@asym/auth/core-names";
+import { isCoreDevelopmentHost } from "@asym/auth/core-names";
 import { z } from "zod";
 
 import {
@@ -93,7 +93,6 @@ export const readableCreatedMembershipInvitationSchema = z.union([
     handoffUrl: z.url().refine((raw) => {
       const url = new URL(raw);
       return (
-        isCoreName(url.host) &&
         (url.protocol === "https:" ||
           (url.protocol === "http:" && isCoreDevelopmentHost(url.hostname))) &&
         !url.username &&

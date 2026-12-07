@@ -873,7 +873,7 @@ function InviteMemberDialog({
     created?.delivery === "queued"
       ? "The invitation is queued for email delivery."
       : created?.delivery === "handoff"
-        ? "Email is not connected. Share this one-time link privately with the invited person. It is shown only here."
+        ? "Your organization’s email sender isn’t ready. Share this one-time link privately with the invited person. It is shown only here."
         : created?.delivery === "already_issued"
           ? "Check pending invitations. To get another link, revoke the original invitation and invite again."
           : created?.delivery === "mailed"

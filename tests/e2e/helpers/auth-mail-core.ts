@@ -136,9 +136,7 @@ export function coreMailFor(
       const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";
       expect(sent.body.html).toContain(`href="${link}"`);
       const url = new URL(link);
-      expect(url.pathname).toMatch(
-        /\/(?:auth\/link|invite)\/[A-Za-z0-9_-]{43}$/,
-      );
+      expect(url.pathname).toMatch(/\/auth\/link\/[A-Za-z0-9_-]{43}$/);
       expect(url.hash).toMatch(/^#v1\.[A-Za-z0-9_-]{43}$/);
       return { link, path: url.pathname, subject: sent.body.subject };
     },
@@ -155,9 +153,7 @@ export async function pressCoreLink(
   const answered = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
-      [path, path.replace("/invite/", "/auth/link/")].includes(
-        new URL(response.url()).pathname,
-      ),
+      new URL(response.url()).pathname === path,
   );
   await page.getByRole("button", { name: "Continue" }).click();
   return (await answered).status();

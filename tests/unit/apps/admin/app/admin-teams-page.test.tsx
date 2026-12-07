@@ -533,6 +533,48 @@ describe("Members screen", () => {
       is_tenant_admin: false,
     };
 
+    it("shows only the issuer's returned handoff, clears it on dismissal and keeps it out of cached reads", async () => {
+      const handoffUrl =
+        "https://staff.asymmetric.al/invite/" +
+        "a".repeat(32) +
+        "#" +
+        "b".repeat(43);
+      answering({
+        ok: true,
+        body: { invitation: created, delivery: "handoff", handoffUrl },
+      });
+      const view = await invite();
+      const field = await view.findByLabelText<HTMLInputElement>(
+        "Private invitation link",
+      );
+      expect(field.value === handoffUrl && field.readOnly).toBe(true);
+      expect(Boolean(field.closest("[data-sentry-block]"))).toBe(true);
+      expect(
+        JSON.stringify(
+          client
+            .getQueryCache()
+            .getAll()
+            .map((q) => q.state.data),
+        ).includes(handoffUrl),
+      ).toBe(false);
+      fireEvent.click(view.getByRole("button", { name: "Done" }));
+      fireEvent.click(view.getByRole("button", { name: /invite member/i }));
+      expect(view.queryByLabelText("Private invitation link")).toBeNull();
+    });
+
+    it.each(["queued", "already_issued"])(
+      "offers no copy link on a %s receipt",
+      async (delivery) => {
+        answering({ ok: true, body: { invitation: created, delivery } });
+        const view = await invite();
+        await view.findByRole("button", { name: "Done" });
+        expect(view.queryByLabelText("Private invitation link")).toBeNull();
+        expect(
+          view.queryByRole("button", { name: "Copy invitation link" }),
+        ).toBeNull();
+      },
+    );
+
     it("gives a reason this page does not know a truthful general sentence, never an empty alert", async () => {
       answering({
         ok: true,
