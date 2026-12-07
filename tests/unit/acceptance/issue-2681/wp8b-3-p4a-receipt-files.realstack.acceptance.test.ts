@@ -1249,6 +1249,60 @@ describe.skipIf(!ADMIN_URL)(
         expect(await factsOf(gift)).toEqual(facts);
       }));
 
+    it("a ready restriction version overtaken by a financial successor leaves the mail sweep permanently", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const gift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, gift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+        const [base] = await factsOf(gift);
+        await db.query("SELECT private.process_receipt_reissues(25)");
+        const [, safe] = await factsOf(gift);
+        expect(safe).toBeDefined();
+        expect(
+          (
+            await db.query(
+              "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1 RETURNING facts_id",
+              [safe!.id, HASH_A],
+            )
+          ).rows,
+        ).toEqual([{ facts_id: safe!.id }]);
+        await db.query(
+          `INSERT INTO public.gift_receipt_facts
+          SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
+            to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','correction'))).*
+          FROM public.gift_receipt_facts f WHERE id=$1`,
+          [safe!.id],
+        );
+        expect(
+          (
+            await db.query(
+              "SELECT private.receipt_version_obsolete($1,$2,$3) AS obsolete",
+              [fx.A.tenant, gift, safe!.id],
+            )
+          ).rows,
+        ).toEqual([{ obsolete: true }]);
+        for (let i = 0; i < 2; i++) {
+          const due = (
+            await db.query("SELECT private.due_receipt_reissues(200) AS rows")
+          ).rows[0].rows;
+          expect(
+            due.some((row: { facts_id: string }) => row.facts_id === safe!.id),
+          ).toBe(false);
+        }
+        expect(
+          (
+            await db.query(
+              "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
+              [base!.id],
+            )
+          ).rows,
+        ).toEqual([{ mail_disposition: "ineligible" }]);
+      }));
+
     it("the store: gift-files is private, PDF only, at most 2 MB, and no storage.objects policy names it", () =>
       inTx(db, async () => {
         await role(db, null);
