@@ -644,9 +644,7 @@ describe.skipIf(!ready)(
         });
         await expect(refund(100)).rejects.toMatchObject({
           status: 409,
-          message: expect.stringContaining(
-            "provider's remaining refundable amount",
-          ),
+          message: "Refund exceeds the unreserved balance.",
         });
         expect(create).toHaveBeenCalledTimes(2);
         expect(charge.amount_refunded).toBe(10_000);
