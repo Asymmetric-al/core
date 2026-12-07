@@ -28,16 +28,38 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-async function signedInEmail(): Promise<string | null> {
+type SessionRead =
+  | { state: "signed_in"; email: string; userId: string }
+  | { state: "signed_out" }
+  | { state: "unavailable" };
+
+const SIGNED_OUT: SessionRead = { state: "signed_out" };
+
+function serviceFailed(error: { name?: string; status?: number } | null) {
+  if (!error) return false;
+  if (error.name === "AuthRetryableFetchError") return true;
+  if (error.name === "AuthUnknownError") return true;
+  return (
+    typeof error.status !== "number" ||
+    error.status === 429 ||
+    error.status === 0 ||
+    error.status >= 500
+  );
+}
+
+async function readSession(): Promise<SessionRead> {
   await connection();
   try {
     const supabase = await createClient(null);
     const {
       data: { user },
+      error,
     } = await supabase.auth.getUser();
-    return user?.email ?? null;
+    if (user?.email && user.id)
+      return { state: "signed_in", email: user.email, userId: user.id };
+    return serviceFailed(error) ? { state: "unavailable" } : SIGNED_OUT;
   } catch {
-    return null;
+    return { state: "unavailable" };
   }
 }
 
@@ -62,7 +84,8 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const host = requestHeaders.get("host")?.trim() ?? "";
   const coreName = isCoreName(host);
   const siteId = coreName ? null : await readWebsiteSiteId(host);
-  const email = coreName ? await signedInEmail() : null;
+  const session = coreName ? await readSession() : SIGNED_OUT;
+  const email = session.state === "signed_in" ? session.email : null;
   const checkout = (
     <CheckoutPageClient
       link={link}
@@ -73,6 +96,8 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       accountLinks={coreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}
+      signedInUserId={session.state === "signed_in" ? session.userId : null}
+      sessionUnavailable={session.state === "unavailable"}
     />
   );
   return email ? bindSignedInDocument(checkout) : checkout;

@@ -133,9 +133,11 @@ describe("contribution batch continuation", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher).toHaveBeenNthCalledWith(1, processAction.href, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
     expect(fetcher).toHaveBeenNthCalledWith(2, processAction.href, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
     expect(onProgress).toHaveBeenLastCalledWith(result.batch);
     expect(result.batch.status).toBe("complete");
@@ -289,6 +291,64 @@ describe("contribution batch continuation", () => {
       Response.json({ batch: { ...runningBatch, status: "complete" } }),
     );
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+  });
+
+  it("gives the first request and each step a deadline that covers reading the answer, so an answer whose body never arrives is an unknown outcome, the request is aborted, and the step is kept (red: it waited for ever)", async () => {
+    vi.useFakeTimers();
+    try {
+      const stalled = () => ({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: () => new Promise<never>(() => {}),
+      });
+      const signals: Array<AbortSignal | undefined> = [];
+      let created: unknown = "still waiting";
+      void createContributionBatch((signal?: AbortSignal) => {
+        signals.push(signal);
+        return Promise.resolve(stalled());
+      }).then(
+        () => {
+          created = "answered";
+        },
+        (caught: unknown) => {
+          created = caught;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(created).toMatchObject({
+        name: "UnknownOutcomeError",
+        message: BULK_RECEIPT_CREATE_UNKNOWN,
+      });
+
+      const onContinuationAction = vi.fn();
+      let continued: unknown = "still waiting";
+      void continueContributionBatch({
+        fetcher: (_path: string, init?: RequestInit) => {
+          signals.push(init?.signal ?? undefined);
+          return Promise.resolve(stalled());
+        },
+        initialResponse: { batch: runningBatch, nextAction: processAction },
+        onContinuationAction,
+      }).then(
+        () => {
+          continued = "answered";
+        },
+        (caught: unknown) => {
+          continued = caught;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(continued).toMatchObject({
+        name: "UnknownOutcomeError",
+        message: BULK_RECEIPT_PROCESS_UNKNOWN,
+      });
+      expect(onContinuationAction).toHaveBeenLastCalledWith(processAction);
+      expect(signals).toHaveLength(2);
+      expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects a successful response with an unknown batch status", async () => {

@@ -100,24 +100,30 @@ describe("apps/donor/proxy (auth middleware)", () => {
     mockedGetUser.mockResolvedValue({
       data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
     });
-    for (const [operator, expected] of [
-      [false, "/auth/claim"],
-      [true, "/no-access"],
-      [null, "/no-access"],
+    for (const [operator, history, expected] of [
+      [false, false, "/auth/claim"],
+      [false, true, "/no-access"],
+      [false, null, "/no-access"],
+      [true, false, "/no-access"],
+      [null, false, "/no-access"],
     ] as const) {
+      const rpc = vi.fn(async (name: string) => {
+        if (name === "current_user_assignments")
+          return { data: [], error: null };
+        const data =
+          name === "caller_is_platform_operator" ? operator : history;
+        return { data, error: data === null ? { message: "offline" } : null };
+      });
       mockedCreateServerClient.mockReturnValue({
         auth: { getUser: mockedGetUser, getSession: mockedGetSession },
-        rpc: async (name: string) =>
-          name === "current_user_assignments"
-            ? { data: [], error: null }
-            : {
-                data: operator,
-                error: operator === null ? { message: "offline" } : null,
-              },
+        rpc,
       });
       const response = await invokeDonorProxy(
         "https://give.asymmetric.al/donor-dashboard",
       );
+      expect(
+        rpc.mock.calls.filter(([name]) => name === "caller_has_donor_history"),
+      ).toHaveLength(operator === false ? 1 : 0);
       expect(response.headers.get("location")).toBe(
         "https://give.asymmetric.al" + expected,
       );

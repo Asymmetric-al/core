@@ -635,7 +635,6 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/mc",
       "/mc/",
       "/mc/:path*",
-      "/api/media/file/:path*",
     ]);
 
     const missionaryCfg = missionaryMod.default;
