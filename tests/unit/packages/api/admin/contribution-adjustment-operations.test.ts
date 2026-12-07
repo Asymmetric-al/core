@@ -167,7 +167,6 @@ describe("receipt manager recovery", () => {
         resendOf: String(parent.id),
         authorization: { requestKey, authorize, onReplay },
       });
-    // Authorization committed, but the action lost its response before it opened a child.
     await authorize();
     await expect(linked()).resolves.toMatchObject({
       status: "emailed",

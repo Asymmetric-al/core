@@ -55,7 +55,10 @@ import {
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "./viewer-projection";
-import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
+import {
+  isLinkedReceiptReplay,
+  readGiftReceiptAttempt,
+} from "../../giving/receipt-attempt";
 import {
   sendStagedGiftReceipt,
   type LinkedReceiptAuthorization,
@@ -458,6 +461,7 @@ export const POST = withPlatformOperation(
         sessionClient: callerSession.sessionClient,
       });
       let replayed = false;
+      let expectedRevision = body.expectedRevision ?? null;
       if (body.receiptEvidence) {
         const evidence = body.receiptEvidence;
         const session = callerSession.sessionClient;
@@ -469,8 +473,54 @@ export const POST = withPlatformOperation(
             403,
             "An active receipt manager assignment is required.",
           );
+        const requestKey = body.idempotencyKey!;
+        const parentId = String(body.payload.resendOf);
+        if (
+          expectedRevision &&
+          isLinkedReceiptReplay(
+            await readGiftReceiptAttempt(
+              supabaseAdmin,
+              auth.tenantId,
+              body.stagedGiftId!,
+            ),
+            parentId,
+            requestKey,
+          )
+        )
+          expectedRevision = null;
+        const appendAudit = dependencies.appendAuditEvent!;
+        dependencies.appendAuditEvent = async (event) => {
+          if (replayed) {
+            const previous = await supabaseAdmin
+              .from("contribution_operation_audit_events")
+              .select("id")
+              .eq("tenant_id", auth.tenantId)
+              .eq("donation_id", body.contributionId)
+              .eq("staged_gift_id", body.stagedGiftId!)
+              .eq("operation", "resend_receipt")
+              .eq("downstream_effects->>linkedReceiptRequestKey", requestKey)
+              .eq("downstream_effects->>reviewedDeliveryId", parentId)
+              .order("created_at", { ascending: true })
+              .limit(1)
+              .maybeSingle();
+            if (previous.error)
+              throw new ApiHttpError(
+                503,
+                "Could not read the recorded resend. Retry the same request.",
+              );
+            if (previous.data?.id) return previous.data.id;
+          }
+          return appendAudit({
+            ...event,
+            downstreamEffects: {
+              ...event.downstreamEffects,
+              linkedReceiptRequestKey: requestKey,
+              reviewedDeliveryId: parentId,
+            },
+          });
+        };
         const authorization: LinkedReceiptAuthorization = {
-          requestKey: body.idempotencyKey!,
+          requestKey,
           onReplay: () => {
             replayed = true;
           },
@@ -514,7 +564,7 @@ export const POST = withPlatformOperation(
         command: parseContributionCommand(body.actionType, body.payload),
         reason: body.reason ?? null,
         confirmationToken: body.confirmationToken ?? null,
-        expectedRevision: body.expectedRevision ?? null,
+        expectedRevision,
         expectedStagedGiftUpdatedAt: body.expectedStagedGiftUpdatedAt ?? null,
         idempotencyKey: body.idempotencyKey ?? null,
         dependencies,

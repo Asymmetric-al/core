@@ -1,4 +1,5 @@
 import {
+  isLinkedReceiptReplay,
   readGiftReceiptAttempt,
   readPostedCorrectionAttempt,
 } from "./receipt-attempt";
@@ -600,8 +601,11 @@ export async function reviewReceiptResend(input: {
       );
     if (latest.resend_of === parent.id) {
       if (
-        latest.metadata?.receipt_resend_request_key !==
-        input.authorization.requestKey
+        !isLinkedReceiptReplay(
+          latest,
+          parent.id,
+          input.authorization.requestKey,
+        )
       )
         throw new ApiHttpError(
           409,

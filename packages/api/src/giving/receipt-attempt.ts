@@ -74,6 +74,17 @@ export async function readGiftReceiptAttempt(
   return id ? read() : latestInChain(read);
 }
 
+export function isLinkedReceiptReplay(
+  latest: Awaited<ReturnType<typeof readGiftReceiptAttempt>>,
+  parentId: string,
+  requestKey: string,
+) {
+  return (
+    latest?.resend_of === parentId &&
+    latest.metadata?.receipt_resend_request_key === requestKey
+  );
+}
+
 export async function readPostedCorrectionAttempt(
   client: AdminSupabaseClient,
   tenantId: string,
