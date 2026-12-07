@@ -643,7 +643,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           "select public.request_contribution_change($1,'designation_correction',$2,$3,true,$4,false) r",
           [
             posted,
-            { designation: "Training project" },
+            { designation: "Training project", reviewedRevision: 0 },
             "Correct designation",
             randomUUID(),
           ],
