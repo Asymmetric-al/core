@@ -25,7 +25,8 @@ DECLARE
      wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$old$;
  new_text constant text := $new$     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$new$;
 BEGIN
- IF strpos(definition,new_text)>0 THEN
+ -- The previous short statement is also the suffix of the installed block.
+ IF strpos(definition,new_text)>0 AND strpos(definition,old_text)=0 THEN
    IF strpos(substr(definition,strpos(definition,new_text)+length(new_text)),new_text)>0 OR strpos(replace(definition,new_text,''),old_text)>0 THEN
      RAISE EXCEPTION 'Repeated installed definition in tenant_guard.reduce_deferred_refund(uuid,uuid,integer)';
    END IF;
