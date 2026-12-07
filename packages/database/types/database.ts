@@ -519,13 +519,23 @@ export interface ContributionApprovalPolicy {
 export interface ContributionCorrectionRequest {
   id: string;
   tenant_id: string;
-  donation_id: string;
+  donation_id: string | null;
+  posted_gift_id: string | null;
+  requester_assignment_id: string | null;
+  request_command_id: string | null;
   action_type: string;
   payload: Record<string, unknown>;
   reason: string;
   requested_by_profile_id: string | null;
   source_surface: ContributionOperationSourceSurface;
-  status: "pending" | "approved" | "rejected" | "superseded";
+  status:
+    | "pending"
+    | "approved"
+    | "rejected"
+    | "superseded"
+    | "decision_pending"
+    | "decision_approved"
+    | "decision_refused";
   expected_revision: string | null;
   idempotency_key: string | null;
   receipt_delivery_proposal: Record<string, unknown>;
