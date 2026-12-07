@@ -85,6 +85,7 @@ describe("readPublicWorkerFrame", () => {
   it("reads the frame through read_public_worker_frame with the host, path and release ID, as plain text", async () => {
     await expect(readPublicWorkerFrame(HOST, "/w-ok", R1)).resolves.toEqual({
       workerId: WORKER,
+      photoAssetId: null,
       name: "Alias ok",
       tagline: "Serving in the hills",
       story: ["First paragraph.", "Second line wraps here."],
@@ -93,6 +94,7 @@ describe("readPublicWorkerFrame", () => {
           position: 0,
           title: "Newest",
           paragraphs: ["A new well."],
+          images: [],
           createdAt: "2026-12-01T10:00:00+00:00",
         },
       ],
@@ -103,6 +105,57 @@ describe("readPublicWorkerFrame", () => {
         args: { p_host: HOST, p_path: "/w-ok", p_release_id: R1 },
       },
     ]);
+  });
+
+  it("projects the approved photo and nested custody images without carrying content URLs", async () => {
+    const image = (src: unknown, alt?: unknown) => ({
+      type: "image",
+      attrs: { src, alt },
+    });
+    state.answer.data = [
+      {
+        ...WORKER_ROW,
+        photo_asset_id: R1,
+        updates: [
+          {
+            ...WORKER_ROW.updates[0],
+            content: doc([
+              {
+                type: "paragraph",
+                content: [
+                  text("A new well."),
+                  image(`/api/media/${WORKER}`, "The well"),
+                  image(`/api/media/${FUND}`),
+                  image(`/api/media/${R1.toUpperCase()}`),
+                  image(`https://external.test/api/media/${FUND}`),
+                  image(`/api/media/%2F${FUND}`),
+                  image("/other/path"),
+                  image(`/api/media/${R1}?redirect=outside`),
+                ],
+              },
+            ]),
+          },
+        ],
+      },
+    ];
+    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+      photoAssetId: R1,
+      updates: [
+        {
+          paragraphs: ["A new well."],
+          images: [
+            { assetId: WORKER, alt: "The well" },
+            { assetId: FUND, alt: "" },
+          ],
+        },
+      ],
+    });
+    expect(state.calls).toHaveLength(1);
+    state.answer.data = [{ ...WORKER_ROW, photo_asset_id: `/api/media/${R1}` }];
+    expect(await readPublicWorkerFrame(HOST, "/w-ok", R1)).toMatchObject({
+      photoAssetId: null,
+      name: "Alias ok",
+    });
   });
 
   it("a restricted worker's frame, the alias alone, reads as the alias and nothing else", async () => {
@@ -120,6 +173,7 @@ describe("readPublicWorkerFrame", () => {
     };
     await expect(readPublicWorkerFrame(HOST, "/w-r", R1)).resolves.toEqual({
       workerId: WORKER,
+      photoAssetId: null,
       name: "Alias restricted",
       tagline: null,
       story: [],

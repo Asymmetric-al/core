@@ -69,12 +69,14 @@ const FRAME = {
   story: ["We dig wells.", "We train local teams."],
   updates: [
     {
+      images: [],
       position: 0,
       title: "A new well",
       paragraphs: ["The well is finished.", "Thank you."],
       createdAt: "2026-12-01T10:00:00+00:00",
     },
     {
+      images: [],
       position: 1,
       title: null,
       paragraphs: ["Visit our site <a href=x>here</a>"],
@@ -124,6 +126,31 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       frame.querySelector('time[datetime="2026-12-01T10:00:00+00:00"]'),
     ).not.toBeNull();
     expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
+  });
+
+  it("draws the approved photo and update images directly from the media route", async () => {
+    state.worker = {
+      ...FRAME,
+      photoAssetId: R1,
+      updates: [
+        {
+          ...FRAME.updates[0],
+          images: [{ assetId: FUND, alt: "The new well" }],
+        },
+      ],
+    };
+    const view = await show(WorkerFrame(PROPS));
+    const images = [...view!.container.querySelectorAll("img")];
+    expect(
+      images.map((image) => [
+        image.getAttribute("src"),
+        image.alt,
+        image.loading || image.getAttribute("loading"),
+      ]),
+    ).toEqual([
+      [`/api/media/${R1}?variant=w320`, "", "lazy"],
+      [`/api/media/${FUND}?variant=w960`, "The new well", "lazy"],
+    ]);
   });
 
   it("shows an update's text as text: the only link is Give, and no image or embed is drawn", async () => {

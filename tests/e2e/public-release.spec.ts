@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
 import { instant } from "@next/playwright";
@@ -14,6 +14,7 @@ import {
   type GivingWorld,
 } from "./helpers/guest-giving";
 import {
+  aboutBody,
   breakAdmission,
   databaseReads,
   EXTENSION_LIKE_PATHS,
@@ -132,7 +133,7 @@ test("the Site's home page is served at / from its live release, with its action
   expect(response?.headers()["x-robots-tag"]).toBeUndefined();
 });
 
-test("a page renders its seven blocks through the registry: stored markup stays text, links come from the parse step, images are refused and an unknown block is dropped", async ({
+test("a page renders its seven blocks through the registry: stored markup stays text, links come from the parse step, published images use custody paths and an unknown block is dropped", async ({
   page,
 }) => {
   const response = await page.goto(at("/about-us"));
@@ -161,7 +162,13 @@ test("a page renders its seven blocks through the registry: stored markup stays 
       () => (window as { __releaseMarkup?: number }).__releaseMarkup,
     ),
   ).toBeUndefined();
-  await expect(main.locator("b, iframe, img")).toHaveCount(0);
+  await expect(main.locator("b, iframe")).toHaveCount(0);
+  await expect(
+    main.getByRole("img", { name: "A team at work" }),
+  ).toHaveAttribute("src", /^\/api\/media\/[0-9a-f-]{36}\?variant=w1600$/);
+  await expect(
+    main.getByRole("img", { name: "Workers in the field" }),
+  ).toHaveAttribute("src", /^\/api\/media\/[0-9a-f-]{36}\?variant=w960$/);
   const outside = main.getByRole("link", { name: WORDS.outsideLink });
   await expect(outside).toHaveAttribute("href", "https://example.org/partners");
   await expect(outside).toHaveAttribute("target", "_blank");
@@ -173,6 +180,123 @@ test("a page renders its seven blocks through the registry: stored markup stays 
   await expect(
     main.getByRole("link", { name: WORDS.ctaLabel }),
   ).toHaveAttribute("href", "/checkout?fund=general");
+});
+
+test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({
+  page,
+}) => {
+  const asset = randomUUID();
+  const objectKey = `${world.tenant}/${asset}/w960.png`;
+  const storage = new URL(
+    "/storage/v1/object/cms-media",
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  );
+  const credential = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (
+    !["127.0.0.1", "localhost", "[::1]"].includes(storage.hostname) ||
+    storage.protocol !== "http:" ||
+    !credential
+  )
+    throw new Error("The image fixture needs loopback Storage.");
+  const headers = { apikey: credential, Authorization: `Bearer ${credential}` };
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const uploaded = await fetch(`${storage.href}/${objectKey}`, {
+    method: "POST",
+    redirect: "error",
+    headers: { ...headers, "Content-Type": "image/png" },
+    body: png,
+  });
+  expect(uploaded.status).toBe(200);
+  try {
+    const variant = {
+      key: objectKey,
+      width: 1,
+      height: 1,
+      byte_size: png.length,
+      mime_type: "image/png",
+    };
+    await db.query(
+      `INSERT INTO public.media_assets
+      (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,variants,created_by)
+      VALUES ($1,$2,'ready',$3,'image/png','image/png',$4,$5,$3,1,1,$6::jsonb,$7)`,
+      [
+        asset,
+        world.tenant,
+        png.length,
+        createHash("sha256").update(png).digest("hex"),
+        objectKey,
+        JSON.stringify({ w960: variant }),
+        world.user,
+      ],
+    );
+    async function publish(path: string) {
+      const body = {
+        ...aboutBody(asset),
+        path,
+        slug: path.slice(1),
+        blocks: [
+          {
+            blockType: "media-feature",
+            title: "Field report",
+            mediaId: asset,
+            mediaAlt: "A village well",
+          },
+        ],
+      };
+      const release = await insertRelease(db, world, {
+        tenant: world.tenant,
+        site: world.site,
+        path,
+        kind: "page",
+        body,
+      });
+      await db.query(
+        "INSERT INTO public.media_uses(tenant_id,asset_id,release_id,created_by) VALUES ($1,$2,$3,$4)",
+        [world.tenant, asset, release, world.user],
+      );
+    }
+    const path = "/field-report";
+    const src = `/api/media/${asset}?variant=w960`;
+    await publish(path);
+    await page.goto(at(path));
+    const image = page.getByRole("img", { name: "A village well" });
+    await expect(image).toHaveAttribute("src", src);
+    await image.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBe(1);
+    const live = await rawGet(world.host, src);
+    expect(live.status).toBe(200);
+    expect(live.headers["cache-control"]).toBe("private, no-cache");
+    expect(live.headers.etag).toBeTruthy();
+    const validator = { "If-None-Match": live.headers.etag! };
+    expect((await rawGet(world.host, src, validator)).status).toBe(304);
+    expect((await rawGet(giving.hosts.siteB, src, validator)).status).toBe(404);
+    await withdrawPath(db, world, path);
+    expect((await rawGet(world.host, src, validator)).status).toBe(404);
+    await publish("/field-report-again");
+    expect((await rawGet(world.host, src)).status).toBe(200);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.media_assets SET status='contained' WHERE tenant_id=$1 AND id=$2",
+          [world.tenant, asset],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await rawGet(world.host, src, validator)).status).toBe(404);
+  } finally {
+    const removed = await fetch(storage, {
+      method: "DELETE",
+      redirect: "error",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ prefixes: [objectKey] }),
+    });
+    expect(removed.ok).toBe(true);
+  }
 });
 
 test("a link-only page is served with X-Robots-Tag noindex", async ({
