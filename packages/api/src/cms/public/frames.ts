@@ -1,11 +1,17 @@
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
+import {
+  isReleaseAssetId,
+  readReleaseImage,
+  type ReleaseImage,
+} from "@asym/lib/cms/release-image";
 import { z } from "zod";
 
 import type { SiteFunctions } from "@asym/database/types";
 
 export interface PublicWorkerUpdate {
   position: number;
+  images: readonly ReleaseImage[];
   title: string | null;
   paragraphs: readonly string[];
   createdAt: string | null;
@@ -13,6 +19,7 @@ export interface PublicWorkerUpdate {
 
 export interface PublicWorkerFrame {
   workerId: string;
+  photoAssetId: string | null;
   name: string | null;
   tagline: string | null;
   story: readonly string[];
@@ -33,11 +40,14 @@ const DIRECTION = /\p{Bidi_Control}/gu;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
 const MAX_PARAGRAPHS = 40;
 const MAX_PARAGRAPH = 4000;
+const MAX_UPDATE_IMAGES = 10;
+const MAX_IMAGE_ALT = 500;
 
 const text = z.string().nullable();
 
 const workerRow = z.object({
   worker_id: z.string().regex(UUID),
+  photo_asset_id: z.unknown().optional(),
   name: text,
   tagline: text,
   story: text,
@@ -62,23 +72,30 @@ function shownText(value: string | null, maxLength: number): string | null {
   return value;
 }
 
+function cleanAuthoredText(value: string): string {
+  return value
+    .replace(DIRECTION, "")
+    .replace(CONTROL, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function paragraphsOf(value: string): string[] {
   return value
     .replace(/\r\n?/g, "\n")
     .split(/\n[^\S\n]*\n/)
-    .map((paragraph) =>
-      paragraph
-        .replace(DIRECTION, "")
-        .replace(CONTROL, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
+    .map(cleanAuthoredText)
     .filter((paragraph) => paragraph !== "")
     .slice(0, MAX_PARAGRAPHS)
     .map((paragraph) => [...paragraph].slice(0, MAX_PARAGRAPH).join(""));
 }
 
-type RichTextNode = { type?: unknown; text?: unknown; content?: unknown };
+type RichTextNode = {
+  attrs?: unknown;
+  type?: unknown;
+  text?: unknown;
+  content?: unknown;
+};
 
 const isNode = (value: unknown): value is RichTextNode =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -94,13 +111,39 @@ const BLOCKS = new Set([
   "tableHeader",
 ]);
 
-function documentText(node: unknown): string {
+function documentText(node: unknown, images: ReleaseImage[]): string {
   if (!isNode(node)) return "";
+  if (node.type === "image") {
+    if (images.length >= MAX_UPDATE_IMAGES) return "";
+    const attrs = node.attrs;
+    if (
+      attrs &&
+      typeof attrs === "object" &&
+      "src" in attrs &&
+      typeof attrs.src === "string"
+    ) {
+      const match =
+        /^\/api\/media\/([^/?]+)(?:\?variant=w(?:320|960|1600))?$/.exec(
+          attrs.src,
+        );
+      const image = readReleaseImage(
+        match?.[1],
+        "alt" in attrs ? attrs.alt : null,
+      );
+      if (image) {
+        const alt = [...cleanAuthoredText(image.alt)]
+          .slice(0, MAX_IMAGE_ALT)
+          .join("");
+        images.push({ assetId: image.assetId, alt });
+      }
+    }
+    return "";
+  }
   if (node.type === "text")
     return typeof node.text === "string" ? node.text : "";
   if (node.type === "hardBreak") return "\n";
   const children = Array.isArray(node.content)
-    ? node.content.map(documentText).join("")
+    ? node.content.map((child) => documentText(child, images)).join("")
     : "";
   return typeof node.type === "string" && BLOCKS.has(node.type)
     ? `${children}\n\n`
@@ -159,10 +202,18 @@ function markupText(content: string): string {
   );
 }
 
-export function plainUpdateParagraphs(content: string | null): string[] {
-  if (content === null) return [];
+function updateBody(content: string | null) {
+  const images: ReleaseImage[] = [];
+  if (content === null) return { paragraphs: [], images };
   const stored = storedDocument(content);
-  return paragraphsOf(stored ? documentText(stored) : markupText(content));
+  const paragraphs = paragraphsOf(
+    stored ? documentText(stored, images) : markupText(content),
+  );
+  return { paragraphs, images };
+}
+
+export function plainUpdateParagraphs(content: string | null): string[] {
+  return updateBody(content).paragraphs;
 }
 
 function updateOf(value: unknown, position: number): PublicWorkerUpdate[] {
@@ -173,7 +224,7 @@ function updateOf(value: unknown, position: number): PublicWorkerUpdate[] {
       {
         position,
         title: shownText(update.data.title, 300),
-        paragraphs: plainUpdateParagraphs(update.data.content),
+        ...updateBody(update.data.content),
         createdAt: update.data.created_at,
       },
     ];
@@ -216,6 +267,9 @@ export async function readPublicWorkerFrame(
   if (!row.success) return null;
   return {
     workerId: row.data.worker_id,
+    photoAssetId: isReleaseAssetId(row.data.photo_asset_id)
+      ? row.data.photo_asset_id
+      : null,
     name: shownText(row.data.name, 160),
     tagline: shownText(row.data.tagline, 300),
     story: row.data.story === null ? [] : paragraphsOf(row.data.story),
