@@ -79,7 +79,9 @@ status. Activation no longer takes the target from its caller: the server
 records the target of the deployment it runs with
 `public.attest_eve_launch_runtime`, executable by `service_role` alone, into
 `private.eve_launch_runtime_attestations` (RLS forced, no grant), and the
-activation command spends that attestation once, within five minutes, for
+activation command takes one wall-clock reading after it locks governance and
+the manifest. It uses that instant for every freshness check and activation
+timestamp. It spends that attestation once, within five minutes, for
 the same organization, manifest and operator, requires its target to be the
 manifest's, and evaluates the stored document again, so an evidence item
 that has expired since stops it. `public.is_eve_launch_safe_text` is

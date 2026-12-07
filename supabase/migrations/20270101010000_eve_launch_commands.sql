@@ -113,7 +113,8 @@
 --    review_eve_launch_manifest (release.review) and
 --    activate_eve_launch_manifest and close_eve_launch_canary
 --    (release.activate), as the old functions did, except that activation
---    takes the server's attestation instead of the target fields, spends it,
+--    samples the wall clock after locking governance and the manifest, uses
+--    that instant for all freshness checks and writes, spends the attestation,
 --    requires its target to be the manifest's, and evaluates the stored
 --    document again (every evidence item still fresh, the hash still the
 --    document's), with the SQLSTATEs the
@@ -1847,6 +1848,7 @@ DECLARE
   governance public.eve_governance_state%ROWTYPE;
   runtime private.eve_launch_runtime_attestations%ROWTYPE;
   v_check JSONB;
+  v_now TIMESTAMPTZ;
   launch_id UUID := gen_random_uuid();
   review_count INTEGER;
   review_role_count INTEGER;
@@ -1872,21 +1874,22 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'missing_eve_launch_manifest' USING ERRCODE = 'P0002';
   END IF;
-  v_check := private.eve_launch_manifest_check(manifest.document, pg_catalog.now());
-  IF manifest.status <> 'ready' OR manifest.expires_at <= pg_catalog.now()
+  v_now := pg_catalog.clock_timestamp();
+  v_check := private.eve_launch_manifest_check(manifest.document, v_now);
+  IF manifest.status <> 'ready' OR manifest.expires_at <= v_now
      OR (manifest.evaluation ->> 'ready')::BOOLEAN IS NOT TRUE
      OR (v_check ->> 'valid')::BOOLEAN IS NOT TRUE
      OR (v_check -> 'evaluation' ->> 'ready')::BOOLEAN IS NOT TRUE
      OR manifest.content_hash IS DISTINCT FROM v_check ->> 'contentHash' THEN
     RAISE EXCEPTION 'eve_launch_not_ready' USING ERRCODE = '55000';
   END IF;
-  UPDATE private.eve_launch_runtime_attestations AS a SET consumed_at = pg_catalog.now()
+  UPDATE private.eve_launch_runtime_attestations AS a SET consumed_at = v_now
    WHERE a.id = p_attestation_id
      AND a.tenant_id = p_tenant_id
      AND a.manifest_id = p_manifest_id
      AND a.operator_id = v_operator
      AND a.consumed_at IS NULL
-     AND a.attested_at > pg_catalog.now() - INTERVAL '5 minutes'
+     AND a.attested_at > v_now - INTERVAL '5 minutes'
   RETURNING a.* INTO runtime;
   IF NOT FOUND
      OR manifest.content_hash IS DISTINCT FROM p_content_hash
@@ -1931,14 +1934,14 @@ BEGIN
     release_enabled = TRUE,
     state_version = state_version + 1,
     updated_by_profile_id = v_profile,
-    updated_at = pg_catalog.now()
+    updated_at = v_now
   WHERE id = 'global' RETURNING * INTO governance;
   INSERT INTO public.eve_audit_events (
     tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
     initiator_type, initiator_id, policy_id, policy_status,
     governance_state_version, action, target, result, model_role,
     evidence_summary, change_summary, decision_summary, debug_metadata,
-    redaction_version
+    redaction_version, created_at, expires_at
   ) VALUES (
     p_tenant_id, v_operator::TEXT, v_profile, 'super_admin',
     'admin', 'authenticated_admin', v_operator::TEXT, 'eve-final-launch-v1',
@@ -1951,14 +1954,14 @@ BEGIN
     )::TEXT,
     pg_catalog.jsonb_build_object('releaseEnabled', TRUE, 'stateVersion', governance.state_version)::TEXT,
     'A permissioned human activated the existing Eve release switch for one reviewed target.',
-    pg_catalog.jsonb_build_object('operation', 'activate_eve_launch_manifest'), 'eve-audit-v1'
+    pg_catalog.jsonb_build_object('operation', 'activate_eve_launch_manifest'), 'eve-audit-v1', v_now, v_now + INTERVAL '180 days'
   ) RETURNING id INTO v_audit;
   INSERT INTO public.eve_launch_records (
     id, tenant_id, manifest_id, status, activated_by_profile_id,
-    activation_audit_id, canary_deadline
+    activation_audit_id, activated_at, created_at, canary_deadline
   ) VALUES (
     launch_id, p_tenant_id, p_manifest_id, 'active', v_profile,
-    v_audit, pg_catalog.now() + INTERVAL '15 minutes'
+    v_audit, v_now, v_now, v_now + INTERVAL '15 minutes'
   );
   UPDATE public.eve_launch_manifests SET status = 'active' WHERE id = p_manifest_id;
   RETURN pg_catalog.jsonb_build_object('launchId', launch_id, 'stateVersion', governance.state_version);
