@@ -60,6 +60,7 @@ import {
   readGiftReceiptAttempt,
 } from "../../giving/receipt-attempt";
 import {
+  receiptWithheld,
   sendStagedGiftReceipt,
   type LinkedReceiptAuthorization,
 } from "../../giving/receipts";
@@ -309,8 +310,12 @@ export const GET = withPlatformOperation(
               : undefined
             : attempt.purpose === "receipt" &&
                 !needsCorrectedFile &&
-                (!detail.isLineBasedGift ||
-                  detail.stagedGift?.status === "posted")
+                detail.stagedGift &&
+                receiptWithheld({
+                  intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+                  status: detail.stagedGift.status ?? "received",
+                  correctedPaymentStatus: detail.effective.paymentStatus,
+                }) === null
               ? { kind: "ordinary" as const }
               : undefined;
       const contribution = {
