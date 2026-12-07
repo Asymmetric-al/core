@@ -1719,7 +1719,7 @@ test("@cms nothing of Payload's answers under /api, old media links are no longe
     `${base}/api/media/file/anything.png?width=640`,
     { maxRedirects: 0, headers: NO_IDLE_CONNECTION },
   );
-  expect(media.status()).toBeGreaterThanOrEqual(400);
+  expect(media.status()).toBe(404);
   expect(media.headers()["location"]).toBeUndefined();
   expect(
     (
