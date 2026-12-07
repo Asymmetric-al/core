@@ -1,0 +1,121 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  toErrorResponse,
+} from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+
+const authority = { capability: "contributions.use_provider_actions" } as const;
+const cursor = z
+  .strictObject({
+    before: z.iso.datetime({ offset: true }).optional(),
+    id: z.guid().optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(50),
+  })
+  .refine(
+    ({ before, id }) => Boolean(before) === Boolean(id),
+    "Supply both cursor fields.",
+  );
+const allocation = z.union([
+  z.strictObject({ fund_id: z.guid(), amount: z.number().int().positive() }),
+  z.strictObject({
+    missionary_id: z.guid(),
+    amount: z.number().int().positive(),
+  }),
+]);
+const decision = z
+  .strictObject({
+    kind: z.enum(["operation", "event_case", "event"]),
+    id: z.guid(),
+    generation: z.number().int().nonnegative(),
+    action: z.enum(["adopt", "retry", "abandon"]),
+    reason: z.string().trim().min(3).max(500),
+    confirmed: z.literal(true),
+    eventId: z.guid().optional(),
+    lines: z.array(allocation).min(1).max(100).optional(),
+  })
+  .refine(
+    (b) => b.action === "adopt" || !b.lines,
+    "Allocations are only used to adopt a collection.",
+  );
+
+function response(data: unknown, error: { code: string } | null) {
+  if (error) {
+    const refusal = databaseStaffRefusal(error);
+    if (refusal) return refusal;
+    if (error.code === "42501" || error.code === "22004")
+      throw new ApiHttpError(
+        403,
+        "Provider actions require a permitted staff assignment.",
+      );
+    if (error.code === "P0002")
+      throw new ApiHttpError(404, "Item or evidence unavailable.");
+    if (["55000", "40001", "23505", "55P03"].includes(error.code))
+      throw new ApiHttpError(
+        409,
+        "The item changed or the evidence does not support this decision. Refresh and review it.",
+      );
+    if (["22023", "22P02", "23514"].includes(error.code))
+      throw new ApiHttpError(
+        400,
+        "Check your allocations, evidence and confirmation.",
+      );
+    throw new ApiHttpError(500, "Could not access parked provider work.");
+  }
+  return NextResponse.json(data, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+export const parkedGET = withOperation(
+  async ({ request, requestId, sessionClient }) => {
+    try {
+      const page = cursor.parse(
+        Object.fromEntries(new URL(request.url).searchParams),
+      );
+      const result = await sessionClient.rpc("parked_provider_work", {
+        p_before: page.before ?? null,
+        p_id: page.id ?? null,
+        p_limit: page.limit,
+      });
+      return response(result.data, result.error);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Could not load parked provider work.",
+        requestId,
+      );
+    }
+  },
+  authority,
+);
+
+export const parkedPOST = withOperation(
+  async ({ request, requestId, sessionClient }) => {
+    try {
+      const body = decision.parse(await ensureJsonBody(request));
+      const result = await sessionClient.rpc("resolve_parked_provider_work", {
+        p_kind: body.kind,
+        p_id: body.id,
+        p_generation: body.generation,
+        p_action: body.action,
+        p_reason: body.reason,
+        p_confirmed: body.confirmed,
+        p_event: body.eventId ?? null,
+        p_lines: body.lines ?? null,
+      });
+      return response(result.data, result.error);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Could not resolve parked provider work.",
+        requestId,
+      );
+    }
+  },
+  authority,
+);

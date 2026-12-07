@@ -585,6 +585,9 @@ describe.skipIf(!ADMIN_URL)(
           "parked>adopted",
           "parked>abandoned",
           "parked>retry_wait",
+          "dead_letter>retry_wait",
+          "dead_letter>adopted",
+          "dead_letter>abandoned",
         ]);
         const inStatus: Record<ProviderStatus, string> = {
           queued: (await guardIntake(db, fx.A)).operationId,
@@ -617,6 +620,26 @@ describe.skipIf(!ADMIN_URL)(
           }
         expect(others).toHaveLength(81 - edges.size);
         expect(others).toEqual(expected);
+
+        const moveDeadLetter = (to: ProviderStatus) =>
+          guardUpdate(
+            db,
+            t,
+            "UPDATE public.donation_saga_outbox SET status = $2 WHERE id = $1 RETURNING status",
+            [r7.operationId, to],
+          );
+        expect(await moveDeadLetter("retry_wait")).toMatchObject({
+          code: "23514",
+          message: "provider_request_retry_outside_window",
+        });
+        expect(await moveDeadLetter("adopted")).toMatchObject({
+          code: "23514",
+          constraint: "donation_saga_outbox_object_check",
+        });
+        expect(await moveDeadLetter("abandoned")).toMatchObject({
+          ok: true,
+          rows: [{ status: "abandoned" }],
+        });
       }));
   },
 );
