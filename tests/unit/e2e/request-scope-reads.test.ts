@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { collectReads } from "../../e2e/helpers/request-scope-reads";
@@ -35,15 +36,13 @@ describe("collectReads", () => {
       /^\/api\/donor\/portal$/,
     );
     const body = { portal: { donor: { id: "donor-1" } } };
-    const done = Promise.withResolvers<typeof body>();
     page.emit("response", {
       request: () => ({ method: () => "GET", headers: () => ({}) }),
       url: () => "http://localhost/api/donor/portal",
       status: () => 200,
-      json: () => done.promise,
+      json: async () => body,
     });
     expect(reads).toEqual([]);
-    done.resolve(body);
     await vi.waitFor(() =>
       expect(reads).toMatchObject([{ status: 200, json: body }]),
     );
