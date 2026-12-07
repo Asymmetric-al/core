@@ -1,4 +1,5 @@
 import {
+  parseCheckoutAmountCents,
   readCheckoutTarget,
   type CheckoutSearchParams,
   type CheckoutTarget,
@@ -14,16 +15,20 @@ export type CheckoutLink = {
   monthly: boolean;
   coverFees: boolean;
   sourceSiteId: string | null;
+  returnUrl: string | null;
+};
+
+export type CheckoutTerms = {
+  target: CheckoutTarget | null;
+  amountCents: number | null;
+  monthly?: boolean;
+  coverFees: boolean;
+  sourceSiteId: string | null;
+  returnUrl?: string | null;
 };
 
 const first = (value: string | string[] | undefined) =>
   (Array.isArray(value) ? value[0] : value)?.trim() || null;
-
-export function parseAmountCents(raw: string | null): number | null {
-  if (!raw || !/^\d{1,8}(\.\d{1,2})?$/.test(raw)) return null;
-  const cents = Math.round(Number(raw) * 100);
-  return cents > 0 ? cents : null;
-}
 
 const PLAIN_AMOUNT = /^\d{1,8}(\.\d{0,2})?$/;
 const GROUPED_AMOUNT = /^[1-9]\d{0,2}(,\d{3}){1,2}(\.\d{0,2})?$/;
@@ -35,35 +40,29 @@ export function parseTypedAmount(text: string): number | null {
   return cents > 0 && cents < 10_000_000_000 ? cents : null;
 }
 
-export function readCheckoutLink(params: CheckoutSearchParams): CheckoutLink {
+export function readCheckoutLink(
+  params: CheckoutSearchParams,
+  publicReturn: (raw: string | null) => string | null = () => null,
+): CheckoutLink {
   const target = readCheckoutTarget(params);
   const source = first(params.sourceSiteId);
   return {
     target,
-    amountCents: parseAmountCents(first(params.amount)),
+    amountCents: parseCheckoutAmountCents(first(params.amount)),
     monthly: first(params.frequency)?.toLowerCase() === "monthly",
     coverFees: first(params.coverFees) === "1",
     sourceSiteId: source && UUID.test(source) ? source.toLowerCase() : null,
+    returnUrl: publicReturn(first(params.return)),
   };
 }
 
 export function checkoutSurface(input: {
-  hostSurface: "website" | "donor_account";
-  isHome: boolean;
-  sourceSiteId: string | null;
+  coreName: boolean;
 }): "website" | "donor_account" {
-  return input.sourceSiteId && input.isHome
-    ? "donor_account"
-    : input.hostSurface;
+  return input.coreName ? "donor_account" : "website";
 }
 
-export function checkoutPath(input: {
-  target: CheckoutTarget | null;
-  amountCents: number | null;
-  coverFees: boolean;
-  sourceSiteId: string | null;
-}): string {
-  const params = new URLSearchParams();
+function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
   if (input.target)
     params.set(
       input.target.kind === "fund" ? "fund_id" : "missionary_id",
@@ -71,17 +70,53 @@ export function checkoutPath(input: {
     );
   if (input.amountCents)
     params.set("amount", (input.amountCents / 100).toFixed(2));
+  if (input.monthly) params.set("frequency", "monthly");
   params.set("coverFees", input.coverFees ? "1" : "0");
+}
+
+export function checkoutPath(input: CheckoutTerms): string {
+  const params = new URLSearchParams();
+  setGiftTerms(params, input);
   if (input.sourceSiteId) params.set("sourceSiteId", input.sourceSiteId);
+  if (input.returnUrl) params.set("return", input.returnUrl);
   return `/checkout?${params.toString()}`;
 }
 
-export function handOffHref(input: {
-  homeHost: string;
+export function giftHandOffHref(input: {
+  accountOrigin: string;
+  siteId: string;
   target: CheckoutTarget;
   amountCents: number | null;
+  monthly: boolean;
   coverFees: boolean;
-  sourceSiteId: string | null;
+  returnUrl: string | null;
 }): string {
-  return `https://${input.homeHost}${checkoutPath(input)}`;
+  const params = new URLSearchParams({ site: input.siteId, to: "checkout" });
+  setGiftTerms(params, { ...input, sourceSiteId: null });
+  if (input.returnUrl) params.set("return", input.returnUrl);
+  return `${input.accountOrigin}/auth/hand-off?${params.toString()}`;
+}
+
+export function handOffReturn(
+  websiteHost: string,
+  returnUrl: string | null,
+  checkout: string,
+): string {
+  const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
+  return back && back.host === websiteHost
+    ? back.href
+    : `https://${websiteHost}${checkout}`;
+}
+
+export function wayBackHref(
+  wayBackHost: string | null,
+  returnUrl: string | null,
+): string | null {
+  if (!wayBackHost) return null;
+  const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
+  return back &&
+    back.host === wayBackHost &&
+    !/^\/checkout(?:\/|$)/i.test(back.pathname)
+    ? back.href
+    : `https://${wayBackHost}`;
 }

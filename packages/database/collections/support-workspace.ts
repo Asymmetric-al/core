@@ -1,11 +1,39 @@
-export type SupportQueueId =
-  "donor_care" | "missionary_support" | "mobilization";
+import { z } from "zod";
 
-export type SupportTicketStatus = "open" | "waiting" | "resolved" | "escalated";
+export const SUPPORT_QUEUE_IDS = [
+  "donor_care",
+  "missionary_support",
+  "mobilization",
+] as const;
 
-export type SupportTicketPriority = "low" | "normal" | "high" | "urgent";
+export type SupportQueueId = (typeof SUPPORT_QUEUE_IDS)[number];
 
-export type SupportTicketChannel = "email" | "chat" | "form" | "phone";
+export const SUPPORT_TICKET_STATUSES = [
+  "open",
+  "waiting",
+  "resolved",
+  "escalated",
+] as const;
+
+export type SupportTicketStatus = (typeof SUPPORT_TICKET_STATUSES)[number];
+
+export const SUPPORT_TICKET_PRIORITIES = [
+  "low",
+  "normal",
+  "high",
+  "urgent",
+] as const;
+
+export type SupportTicketPriority = (typeof SUPPORT_TICKET_PRIORITIES)[number];
+
+export const SUPPORT_TICKET_CHANNELS = [
+  "email",
+  "chat",
+  "form",
+  "phone",
+] as const;
+
+export type SupportTicketChannel = (typeof SUPPORT_TICKET_CHANNELS)[number];
 
 export interface SupportQueue {
   id: SupportQueueId;
@@ -23,25 +51,27 @@ export interface SupportContact {
   givingSummary?: string;
 }
 
-export interface SupportTicket {
-  id: string;
-  subject: string;
-  contactId?: string;
-  contactEmail?: string;
-  contactEmailSnapshot?: string;
-  contactName?: string;
-  contactNameSnapshot?: string;
-  queueId: SupportQueueId;
-  status: SupportTicketStatus;
-  priority: SupportTicketPriority;
-  channel: SupportTicketChannel;
-  followUpAt?: string;
-  updatedAt: string;
-  summary: string;
-  tags: string[];
-  assignedTo?: string;
-  assignedToName?: string;
-}
+export const supportTicketSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  contactId: z.string().optional(),
+  contactEmail: z.string().optional(),
+  contactEmailSnapshot: z.string().optional(),
+  contactName: z.string().optional(),
+  contactNameSnapshot: z.string().optional(),
+  queueId: z.enum(SUPPORT_QUEUE_IDS),
+  status: z.enum(SUPPORT_TICKET_STATUSES),
+  priority: z.enum(SUPPORT_TICKET_PRIORITIES),
+  channel: z.enum(SUPPORT_TICKET_CHANNELS),
+  followUpAt: z.string().optional(),
+  updatedAt: z.string(),
+  summary: z.string(),
+  tags: z.array(z.string()),
+  assignedTo: z.string().optional(),
+  assignedToName: z.string().optional(),
+});
+
+export type SupportTicket = z.infer<typeof supportTicketSchema>;
 
 export interface SupportMacro {
   id: string;

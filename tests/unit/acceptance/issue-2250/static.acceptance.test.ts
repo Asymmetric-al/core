@@ -139,7 +139,7 @@ describe("#2250 routed callers (criterion 10)", () => {
   });
 
   it.each([
-    "workflows/recovery",
+    "workflows/ledger",
     "workflows/adapters/inbound-email",
     "admin/support-hub/move-service",
   ])(

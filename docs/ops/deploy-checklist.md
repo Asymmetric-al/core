@@ -52,11 +52,16 @@ not create or target one.
 - [ ] If syncing from GitHub Secrets, run `Sync Vercel Production Env` with
       `dry_run=true`, then with `dry_run=false` after the dry-run passes
 - [ ] Resend production webhook exists at
-      `https://admin.asymmetric.al/api/email/webhooks/resend`; if missing, run
-      `Configure Resend Production Webhook` with `dry_run=true`, then
-      `dry_run=false`
-- [ ] Stripe event destinations exist on admin at `/api/webhooks/stripe-connect`
-      and `/api/webhooks/stripe-payment-events`; the legacy per-app
+      `https://admin.asymmetric.al<prefix>/api/email/webhooks/resend`
+      (`<prefix>` is `/admin` when the admin build has
+      `CORE_SERVE_UNDER_PATHS=1`, and empty with the switch off; see
+      [Serving under paths](./release-job.md#serving-under-paths)); if missing,
+      run `Configure Resend Production Webhook` with `dry_run=true`, then
+      `dry_run=false`, giving that address as `endpoint` when the prefix is
+      not empty
+- [ ] Stripe event destinations exist on admin at
+      `<prefix>/api/webhooks/stripe-connect` and
+      `<prefix>/api/webhooks/stripe-payment-events`; the legacy per-app
       `/api/webhooks/stripe` endpoints were retired in AL-2681 part C-2b
 - [ ] Before Release 9 is promoted, and once legacy intake is quiet, each
       hosted database answers `0` to
@@ -79,15 +84,23 @@ not create or target one.
 
 ## 3. Post-deploy smoke tests (within 5 minutes)
 
-- [ ] App loads:
+- [ ] App loads. With `CORE_SERVE_UNDER_PATHS` on, read the two dashboards
+      through the donor front: their own domains answer an unstamped page or
+      `/api/health` with an empty `403`, and only `/api/health/migrations` and
+      the webhooks pass there (`packages/auth/front.ts`; see
+      [Serving under paths](./release-job.md#serving-under-paths)):
   - `https://donor.asymmetric.al/`
-  - `https://missionary.asymmetric.al/`
-  - `https://admin.asymmetric.al/`
+  - switch off: `https://missionary.asymmetric.al/` and
+    `https://admin.asymmetric.al/`
+  - switch on: `https://donor.asymmetric.al/missionary/` and
+    `https://donor.asymmetric.al/admin/`
 - [ ] Health checks return `status:"ok"`, `checks.supabase:"ok"`, and
       `observability.release` metadata for the deployed surface:
   - `curl -sS https://donor.asymmetric.al/api/health`
-  - `curl -sS https://missionary.asymmetric.al/api/health`
-  - `curl -sS https://admin.asymmetric.al/api/health`
+  - switch off: `curl -sS https://missionary.asymmetric.al/api/health` and
+    `curl -sS https://admin.asymmetric.al/api/health`
+  - switch on: `curl -sS https://donor.asymmetric.al/missionary/api/health`
+    and `curl -sS https://donor.asymmetric.al/admin/api/health`
 - [ ] Auth works: log in with a test account, log out, then log back in
 - [ ] Stripe webhook works: trigger a test event via Stripe CLI/dashboard and verify receipt
 - [ ] Supabase connectivity works: perform at least one read and one write action

@@ -44,8 +44,8 @@ The Mobilize pipeline no longer renders a table: it shows a "Pipeline not connec
 
 ## Shared data (`packages/database`)
 
-| Layer               | Path                                                     |
-| ------------------- | -------------------------------------------------------- |
-| Collections         | `collections/client-db.ts`, `collections/collections.ts` |
-| Live-query hooks    | `hooks/hooks.ts`, `hooks/index.ts`                       |
-| Query client / keys | `providers/query-client.ts`, `query-keys.ts`             |
+| Layer               | Path                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Collections         | route-backed: `collections/admin-locations.ts`, `collections/donor-history.ts`, `collections/support-hub.ts` |
+| Live-query hooks    | `hooks/*.ts`, exported from `hooks/index.ts`                                                                 |
+| Query client / keys | `providers/query-client.ts`, `query-keys.ts`                                                                 |

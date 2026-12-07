@@ -24,6 +24,7 @@ vi.mock("@asym/auth/client-signout", () => ({
   signOutOnServer: h.signOutOnServer,
 }));
 
+import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
 import {
   lastSentAt,
   STAFF_ACTIVITY_SENT_KEY,
@@ -300,6 +301,53 @@ describe("the staff idle limit on a page", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(h.reloadDocument).not.toHaveBeenCalled();
   });
+});
+
+describe("what the ended session left in the browser", () => {
+  it("is removed at the deadline, before the reload", async () => {
+    const ended = vi.fn();
+    const stop = registerSessionEndCleanup(ended);
+    render(
+      <StaffIdleLimit
+        appName="Mission Control"
+        deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+      />,
+    );
+    await advance(59 * MINUTE);
+    expect(ended).not.toHaveBeenCalled();
+    await advance(MINUTE);
+    expect(ended).toHaveBeenCalled();
+    expect(ended.mock.invocationCallOrder[0]).toBeLessThan(
+      h.reloadDocument.mock.invocationCallOrder[0]!,
+    );
+    stop();
+  });
+
+  it.each([
+    ["confirms it", { ok: true }],
+    [
+      "does not confirm it",
+      { ok: false, message: "Unable to sign out. Please try again." },
+    ],
+  ])(
+    "is removed when Sign out is pressed and the server %s",
+    async (_case, reply) => {
+      const ended = vi.fn();
+      const stop = registerSessionEndCleanup(ended);
+      render(
+        <StaffIdleLimit
+          appName="Mission Control"
+          deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
+        />,
+      );
+      await advance(55 * MINUTE);
+      h.signOutOnServer.mockResolvedValue(reply);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await advance(0);
+      expect(ended).toHaveBeenCalledTimes(1);
+      stop();
+    },
+  );
 });
 
 describe("a person's input", () => {

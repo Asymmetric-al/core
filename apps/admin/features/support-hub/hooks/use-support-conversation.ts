@@ -1,5 +1,6 @@
 "use client";
 
+import { supportConversationAnswerFor } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 
 import {
@@ -10,10 +11,6 @@ import {
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportConversation } from "@asym/database/hooks";
-
-interface ConversationResponse {
-  conversation: SupportConversation;
-}
 
 interface UseSupportConversationReturn {
   data: SupportConversation | undefined;
@@ -37,10 +34,12 @@ export function useSupportConversation(
     queryKey: conversationId
       ? supportHubQueryKeys.conversation(conversationId)
       : [...supportHubQueryKeys.conversations, "empty"],
-    queryFn: async () =>
+    queryFn: async ({ signal }) =>
       (
-        await supportApiGet<ConversationResponse>(
+        await supportApiGet(
           `/api/admin/support/conversations/${conversationId}`,
+          supportConversationAnswerFor(conversationId ?? ""),
+          signal,
         )
       ).conversation,
     enabled: Boolean(conversationId),

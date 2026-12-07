@@ -10,30 +10,17 @@ import {
 import { serverEnv } from "@asym/env";
 import { type NextRequest, NextResponse } from "next/server";
 
-import { EMAIL_INBOUND_PROCESS_EVENT } from "../../workflows/events";
-import { requestWorkflowDispatch } from "../../workflows/ledger";
-import { extractEmailAddress, withoutAddress } from "../address";
+import { withoutAddress } from "../address";
 import { MAIL_RECORD_MARK, mailClient } from "../gateway";
+import {
+  dispatchInboundMessage,
+  storeInboundMessage,
+} from "../inbound-delivery";
 
 type JsonRecord = Record<string, unknown>;
 type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
-
-type TenantResolutionWarningCode =
-  | "tenant_resolution_unresolved"
-  | "tenant_resolution_ambiguous"
-  | "tenant_resolution_unproved"
-  | "tenant_resolution_dependency_unavailable";
-
-interface TenantResolutionResult {
-  tenantId: string | null;
-  warningCode?: TenantResolutionWarningCode;
-  warning?: string;
-  retryable?: boolean;
-  candidateTenantIds?: string[];
-  matchedDomains?: string[];
-}
 
 interface SupabaseErrorLike {
   code?: string;
@@ -181,50 +168,6 @@ export function getHeaderValue(
   }
 
   return null;
-}
-
-function normalizeToken(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function extractDomainFromEmail(value: unknown): string | null {
-  const email = extractEmailAddress(value);
-  if (!email) {
-    return null;
-  }
-
-  const domain = email.split("@")[1];
-  return domain ? normalizeToken(domain) : null;
-}
-
-function collectInboundRecipients(eventData: JsonRecord): string[] {
-  const merged = [
-    ...asStringArray(eventData.to),
-    ...asStringArray(eventData.cc),
-    ...asStringArray(eventData.bcc),
-  ];
-
-  const uniqueRecipients = new Set<string>();
-  for (const recipient of merged) {
-    const normalizedRecipient = extractEmailAddress(recipient);
-    if (normalizedRecipient) {
-      uniqueRecipients.add(normalizedRecipient);
-    }
-  }
-
-  return Array.from(uniqueRecipients);
-}
-
-function collectRecipientDomains(recipients: string[]): string[] {
-  const uniqueDomains = new Set<string>();
-  for (const recipient of recipients) {
-    const domain = extractDomainFromEmail(recipient);
-    if (domain) {
-      uniqueDomains.add(domain);
-    }
-  }
-
-  return Array.from(uniqueDomains);
 }
 
 function getWebhookHeaders(request: NextRequest): ResendWebhookHeaders {
@@ -502,106 +445,6 @@ function extractOccurredAt(event: ResendWebhookEnvelope): string {
   return asString(event.created_at) ?? new Date().toISOString();
 }
 
-async function resolveTenantIdFromInboundRecipients(
-  supabaseAdmin: AdminSupabaseClient,
-  recipients: string[],
-): Promise<TenantResolutionResult> {
-  const recipientDomains = collectRecipientDomains(recipients);
-  if (recipientDomains.length === 0) {
-    return {
-      tenantId: null,
-      warningCode: "tenant_resolution_unresolved",
-      warning:
-        "Inbound event did not include a resolvable recipient domain for tenant lookup.",
-    };
-  }
-
-  const matchedDomains = new Set<string>();
-  const matchedTenantIds = new Set<string>();
-  const unprovedTenantIds = new Set<string>();
-
-  for (const domain of recipientDomains) {
-    const { data, error } = await supabaseAdmin
-      .from("tenant_email_settings")
-      .select("tenant_id, default_from_email, inbound_domain_proven")
-      .eq("is_connected", true)
-      .ilike("default_from_email", `%@${domain}`);
-
-    if (error) {
-      return {
-        tenantId: null,
-        warningCode: "tenant_resolution_dependency_unavailable",
-        warning:
-          "Unable to resolve tenant because tenant_email_settings lookup failed.",
-        retryable: true,
-        matchedDomains: Array.from(matchedDomains),
-      };
-    }
-
-    if (!data || data.length === 0) {
-      continue;
-    }
-
-    for (const row of data) {
-      const senderDomain = extractDomainFromEmail(row.default_from_email);
-      if (senderDomain !== domain) {
-        continue;
-      }
-
-      const tenantId = asString(row.tenant_id);
-      if (!tenantId) {
-        continue;
-      }
-
-      matchedDomains.add(domain);
-      if (asString(row.inbound_domain_proven)?.toLowerCase() === domain) {
-        matchedTenantIds.add(tenantId);
-      } else {
-        unprovedTenantIds.add(tenantId);
-      }
-    }
-  }
-
-  const resolvedTenantIds = Array.from(matchedTenantIds);
-  const resolvedDomains = Array.from(matchedDomains);
-
-  if (resolvedTenantIds.length === 1) {
-    return {
-      tenantId: resolvedTenantIds[0] ?? null,
-      matchedDomains: resolvedDomains,
-    };
-  }
-
-  if (resolvedTenantIds.length > 1) {
-    return {
-      tenantId: null,
-      warningCode: "tenant_resolution_ambiguous",
-      warning:
-        "Inbound recipients matched multiple connected tenants. Tenant resolution is ambiguous.",
-      candidateTenantIds: resolvedTenantIds,
-      matchedDomains: resolvedDomains,
-    };
-  }
-
-  if (unprovedTenantIds.size > 0) {
-    return {
-      tenantId: null,
-      warningCode: "tenant_resolution_unproved",
-      warning:
-        "Inbound recipients matched only connected tenants that have not proved the domain.",
-      matchedDomains: resolvedDomains,
-    };
-  }
-
-  return {
-    tenantId: null,
-    warningCode: "tenant_resolution_unresolved",
-    warning:
-      "No connected tenant matched the inbound recipient domains for this event.",
-    matchedDomains: resolvedDomains,
-  };
-}
-
 async function holdInbound(
   supabaseAdmin: AdminSupabaseClient,
   input: {
@@ -663,62 +506,41 @@ async function receiveInboundEvent(
   if (!emailId) {
     return holdInbound(supabaseAdmin, input, null, null);
   }
-  const tenantResolution = await resolveTenantIdFromInboundRecipients(
+  const context = { eventType: event.type, emailId };
+  const { data, error } = await storeInboundMessage(
     supabaseAdmin,
-    collectInboundRecipients(eventData),
+    {
+      id: emailId,
+      from: asString(eventData.from),
+      subject: asString(eventData.subject),
+      to: asStringArray(eventData.to),
+      cc: asStringArray(eventData.cc),
+      bcc: asStringArray(eventData.bcc),
+      receivedAt: occurredAt,
+    },
+    { id: input.eventId, legacyId: input.olderEventId, payload: eventData },
   );
-
-  if (tenantResolution.retryable) {
+  if (error?.code === "MI001") {
     return NextResponse.json(
       {
         accepted: false,
         eventType: event.type,
-        code: tenantResolution.warningCode,
-        error: tenantResolution.warning,
+        code: "tenant_resolution_dependency_unavailable",
+        error: "Unable to resolve the organization for this inbound message.",
       },
       { status: 503 },
     );
   }
-
-  const tenantId = tenantResolution.tenantId;
-  if (!tenantId) {
-    const cause =
-      tenantResolution.warningCode === "tenant_resolution_ambiguous"
-        ? "inbound_many_organizations"
-        : tenantResolution.warningCode === "tenant_resolution_unproved"
-          ? "inbound_domain_unproved"
-          : "inbound_no_organization";
-    return holdInbound(supabaseAdmin, input, emailId, cause);
-  }
-
-  const context = { eventType: event.type, emailId, tenantId };
-  const { data, error } = await mailClient(supabaseAdmin).rpc(
-    "mail_inbound_store",
-    {
-      p_message: {
-        tenant_id: tenantId,
-        resend_email_id: emailId,
-        event_id: input.eventId,
-        legacy_event_id: input.olderEventId,
-        from_email: asString(eventData.from) ?? "unknown@example.invalid",
-        subject: asString(eventData.subject),
-        to_recipients: asStringArray(eventData.to),
-        cc_recipients: asStringArray(eventData.cc),
-        bcc_recipients: asStringArray(eventData.bcc),
-        received_at: occurredAt,
-        payload: eventData,
-      },
-    },
-  );
   await assertSupabaseWrite("mail_inbound_store", { error }, context);
   const stored = isJsonRecord(data) ? data : {};
 
   if (stored.held === true) {
     if (stored.duplicate !== true) {
-      console.warn(
-        "Resend inbound email held: another organization already stored it",
-        { eventType: event.type, emailId, cause: asString(stored.cause) },
-      );
+      console.warn("Resend inbound email held", {
+        eventType: event.type,
+        emailId,
+        cause: asString(stored.cause),
+      });
     }
     return NextResponse.json(
       {
@@ -740,7 +562,8 @@ async function receiveInboundEvent(
 
   const inboundRowId = asString(stored.id);
 
-  if (!inboundRowId) {
+  const tenantId = asString(stored.tenant_id);
+  if (!inboundRowId || !tenantId) {
     return NextResponse.json(
       {
         accepted: false,
@@ -759,20 +582,15 @@ async function receiveInboundEvent(
   // an already accepted event.
   let dispatchOutcome: string;
   try {
-    const dispatch = await requestWorkflowDispatch(
-      { client: supabaseAdmin },
-      {
-        tenantId,
-        productArea: "email",
-        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-        subject: { type: "email_inbound_message", id: inboundRowId },
-        idempotencyKey: `inbound-email/${emailId}`,
-      },
+    const dispatch = await dispatchInboundMessage(
+      supabaseAdmin,
+      tenantId,
+      inboundRowId,
+      emailId,
     );
-    dispatchOutcome = dispatch.outcome;
+    dispatchOutcome =
+      dispatch.outcome === "held" ? "pending" : dispatch.outcome;
   } catch {
-    // Without a ledger record the handoff would be unrecoverable, so let
-    // the provider retry: inbound storage is replay-safe by design.
     return NextResponse.json(
       {
         accepted: false,

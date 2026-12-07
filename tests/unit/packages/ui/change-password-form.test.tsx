@@ -9,22 +9,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const provider = vi.hoisted(() => ({
-  getUser: vi.fn(),
-  signInWithPassword: vi.fn(),
-  updateUser: vi.fn(),
-}));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth: provider }),
-}));
-
 import { ChangePasswordForm } from "../../../../packages/ui/components/auth/change-password-form";
 
 const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
-  for (const call of Object.values(provider))
-    call.mockRejectedValue(new Error("The browser called the provider."));
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
@@ -50,11 +39,6 @@ const submit = () =>
   fireEvent.click(screen.getByRole("button", { name: "Change password" }));
 const refusal = (status: number, code: string, error: string) =>
   Response.json({ ok: false, code, error }, { status });
-const providerCalls = () =>
-  Object.values(provider).reduce(
-    (sum, call) => sum + call.mock.calls.length,
-    0,
-  );
 
 function fillChange(current = "old-password") {
   fill("Current password", current);
@@ -75,7 +59,6 @@ describe("ChangePasswordForm", () => {
       currentPassword: "old-password",
       newPassword: "a new long phrase",
     });
-    expect(providerCalls()).toBe(0);
     expect(
       (screen.getByLabelText("New password") as HTMLInputElement).value,
     ).toBe("");

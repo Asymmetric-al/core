@@ -119,6 +119,7 @@ export function createEveGovernanceStore(
 
 export async function loadEveGovernanceAdminView(input: {
   supabaseAdmin: AdminSupabaseClient;
+  tenantId: string;
 }): Promise<EveGovernanceAdminView> {
   const [snapshot, recentRunsResult] = await Promise.all([
     loadEveGovernanceSnapshot(input),
@@ -127,6 +128,7 @@ export async function loadEveGovernanceAdminView(input: {
       .select(
         "id, action, target, governance_decision, decision_reason, status, updated_at",
       )
+      .eq("tenant_id", input.tenantId)
       .order("updated_at", { ascending: false })
       .limit(20),
   ]);

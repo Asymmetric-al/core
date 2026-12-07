@@ -5,6 +5,7 @@ import { createResendClientInstance } from "./sdk";
 
 import type { ResendReceivedAttachment, ResendReceivedEmail } from "../types";
 import type { ResendInboundResult } from "./types";
+import type { ListReceivingEmail } from "resend";
 
 // Provider IDs are opaque single path segments. Reject encoded separators,
 // dot segments, backslashes and whitespace before constructing SDK requests.
@@ -16,6 +17,17 @@ function invalidEmailId(emailId: string) {
     error: "A valid inbound email ID is required",
     errorCode: RESEND_ERROR_CODES.VALIDATION_ERROR,
   };
+}
+
+export async function listReceivedEmails(
+  apiKey: string,
+  limit: number,
+): Promise<ListReceivingEmail[]> {
+  const response = await createResendClientInstance(
+    apiKey,
+  ).emails.receiving.list({ limit });
+  if (response.error) throw new Error("Received mail could not be listed");
+  return response.data.data;
 }
 
 export async function getReceivedEmail(

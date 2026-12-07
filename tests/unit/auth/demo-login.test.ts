@@ -255,6 +255,8 @@ describe("auth/demo-login: next is checked through every address an app forwards
     "/web-studio/api/users/me",
     "/Web-Studio/API/users/me",
     "/web-studio/api",
+    "/api/media/file/a.png",
+    "/API/Media/File/a.png",
     "/eve/v1/health",
     "/EVE/v1/session",
     "/mc/eve/v1/health",

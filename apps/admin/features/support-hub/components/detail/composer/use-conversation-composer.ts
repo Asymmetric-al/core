@@ -6,7 +6,10 @@ import { toast } from "sonner";
 import { serializeReplyPayload } from "./serialize-payload";
 import { useSupportAgents } from "../../../hooks/use-support-agents";
 import { useSupportConversation } from "../../../hooks/use-support-conversation";
-import { useSupportFailureRecovery } from "../../../hooks/use-support-failure-recovery";
+import {
+  useSupportFailureRecovery,
+  type SupportFailureKind,
+} from "../../../hooks/use-support-failure-recovery";
 import {
   useAddSupportPrivateNote,
   useSendSupportReply,
@@ -18,6 +21,8 @@ import { isRichTextPayloadDirty } from "../../../lib/rich-text-dirty";
 
 import type { SupportAttachmentDraft } from "../../../models/editor-payload";
 import type { SupportAssignee } from "../../../types";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 export type ComposerMode = "reply" | "note";
 
@@ -80,6 +85,9 @@ const EMPTY_DRAFT: ComposerDraft = {
   attachments: [],
   appendSignature: true,
 };
+
+const RETRY_WAITS =
+  "Another change in this conversation is still being sent. Retry once it finishes.";
 
 export function useConversationComposer({
   conversationId,
@@ -180,12 +188,41 @@ export function useConversationComposer({
   const isDirty = isRichTextPayloadDirty(value) || attachments.length > 0;
 
   const runMutation = async (action: () => Promise<void>) => {
-    if (mutationInFlight.current) return;
+    if (mutationInFlight.current) return false;
     mutationInFlight.current = true;
     try {
       await action();
+      return true;
     } finally {
       mutationInFlight.current = false;
+    }
+  };
+
+  const attempt = async (
+    kind: SupportFailureKind,
+    perform: () => Promise<void>,
+    fallback: string,
+    retrying = false,
+  ): Promise<void> => {
+    let ran = false;
+    try {
+      ran = await runMutation(perform);
+    } catch (error) {
+      const message = extractErrorMessage(error, fallback);
+      if (!retrying) toast.error(message);
+      failure.report({
+        kind,
+        message,
+        unknown: isUnknownOutcome(error),
+        conversationId,
+        retry: () => attempt(kind, perform, fallback, true),
+      });
+      if (retrying) throw error;
+      return;
+    }
+    if (retrying && !ran) {
+      toast.info(RETRY_WAITS);
+      throw new Error(RETRY_WAITS);
     }
   };
 
@@ -221,18 +258,7 @@ export function useConversationComposer({
         failure.clear();
         reset();
       };
-      try {
-        await runMutation(performAddNote);
-      } catch (error) {
-        const message = extractErrorMessage(error, "Could not save the note.");
-        toast.error(message);
-        failure.report({
-          kind: "add-note",
-          message,
-          conversationId,
-          retry: () => runMutation(performAddNote),
-        });
-      }
+      await attempt("add-note", performAddNote, "Could not save the note.");
       return;
     }
 
@@ -258,18 +284,7 @@ export function useConversationComposer({
       failure.clear();
       reset();
     };
-    try {
-      await runMutation(performSend);
-    } catch (error) {
-      const message = extractErrorMessage(error, "Could not send the reply.");
-      toast.error(message);
-      failure.report({
-        kind: "send-reply",
-        message,
-        conversationId,
-        retry: () => runMutation(performSend),
-      });
-    }
+    await attempt("send-reply", performSend, "Could not send the reply.");
   };
 
   const saveDraft = async () => {
@@ -304,18 +319,7 @@ export function useConversationComposer({
       failure.clear();
       reset();
     };
-    try {
-      await runMutation(performDraft);
-    } catch (error) {
-      const message = extractErrorMessage(error, "Could not save the draft.");
-      toast.error(message);
-      failure.report({
-        kind: "save-draft",
-        message,
-        conversationId,
-        retry: () => runMutation(performDraft),
-      });
-    }
+    await attempt("save-draft", performDraft, "Could not save the draft.");
   };
 
   return {

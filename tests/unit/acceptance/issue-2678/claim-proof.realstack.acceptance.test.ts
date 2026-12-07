@@ -1,0 +1,1249 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  keepAs,
+  waitsOn,
+  waitsOrSettles,
+} from "./harness";
+import {
+  answer,
+  committedWorld,
+  giver,
+  inTx,
+  pidOf,
+  settledDonor,
+  step,
+  stepIn,
+  stepRequest,
+  uniqueEmail,
+  world,
+  type Giver,
+  type World,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { removeRest2aTenants } from "../issue-2681/wp8a-rest2a-harness";
+import { fixtureSessionId } from "../shared/provider-session";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const token = () => randomBytes(32).toString("base64url");
+const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
+const RECEIVED = [{ r: { status: "received" } }];
+const REFUSED = [{ r: { status: "refused" } }];
+const LINKED = [{ r: { status: "linked" } }];
+const PROVENANCE = "private.donor_email_provenance";
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2678 WP5 claim A: where a donor's address came from, and a claim that links a login only to a record that is its own",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const id: Record<string, string> = {};
+    const key = (k: string) => (id[k] ??= randomUUID());
+    const act = keepAs(db, id);
+    const mail = (k: string) => `claim-proof-${key(k)}@example.test`;
+
+    async function savepoint(fn: () => Promise<void>) {
+      await db.query("savepoint proof_case");
+      try {
+        await fn();
+      } finally {
+        await db.query("rollback to savepoint proof_case");
+      }
+    }
+
+    async function login(k: string, email = mail(k)) {
+      await db.query(
+        "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
+        [key(k), email],
+      );
+      await db.query("delete from authz.memberships where user_id = $1", [
+        id[k],
+      ]);
+    }
+
+    async function staffEntered(k: string, tenant: string, email: string) {
+      await db.query(
+        "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, public.donor_party_for_insert($2, null, 'Entered donor', $3), 'Entered donor', $3)",
+        [key(k), id[tenant], email],
+      );
+    }
+
+    async function giverDonor(k: string, tenant: string, email: string | null) {
+      await db.query("select set_config('app.current_tenant_id', $1, true)", [
+        id[tenant],
+      ]);
+      const party = (
+        await db.query(
+          "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
+          [id[tenant], email],
+        )
+      ).rows[0].p as string;
+      id[k] = (
+        await db.query(
+          "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
+          [id[tenant], party, email],
+        )
+      ).rows[0].d as string;
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+    }
+
+    async function staffProves(k: string, tenant: string) {
+      await db.query(
+        `update ${PROVENANCE} set email_source = 'staff' where tenant_id = $1 and donor_id = $2`,
+        [id[tenant], id[k]],
+      );
+    }
+
+    const proof = async (k: string) =>
+      (
+        await db.query(
+          `select email_source as source, email_revision::int as revision from ${PROVENANCE} where donor_id = $1`,
+          [id[k]],
+        )
+      ).rows[0] as { source: string; revision: number } | undefined;
+
+    const inOrg = (sub: string, header = "TA") => ({
+      sub,
+      headers: { "x-asym-tenant": id[header] },
+    });
+    const start = (sub: string, tenant = "TA") =>
+      act(
+        "authenticated",
+        inOrg(sub, tenant) as never,
+        `select public.start_account_claim('${id[tenant]}') as r`,
+      );
+    const redeem = (sub: string, t: string, tenant = "TA", header = tenant) =>
+      act(
+        "authenticated",
+        inOrg(sub, header) as never,
+        `select public.redeem_account_claim('${id[tenant]}', '${t}') as r`,
+      );
+    const claims = async (user: string, tenant = "TA") =>
+      (
+        await db.query(
+          "select * from public.account_claim_requests where tenant_id = $1 and requested_by = $2 order by status, id",
+          [id[tenant], id[user]],
+        )
+      ).rows;
+    const issue = async (claim: string, t: string) => {
+      const issued = await db.query(
+        "select public.issue_account_claim_token($1, $2) as r",
+        [claim, digest(t)],
+      );
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+      return issued.rows[0].r as Record<string, unknown>;
+    };
+    const links = async (user: string, tenant = "TA") =>
+      (
+        await db.query(
+          "select party_id from public.account_links where tenant_id = $1 and user_id = $2",
+          [id[tenant], id[user]],
+        )
+      ).rows.map((r) => r.party_id as string);
+    const partyOf = async (k: string) =>
+      (
+        await db.query("select party_id from public.donors where id = $1", [
+          id[k],
+        ])
+      ).rows[0].party_id as string;
+
+    async function reasons(
+      action: string,
+      user: string,
+      call: () => ReturnType<typeof start>,
+    ) {
+      const before = (
+        await db.query(
+          "select id::text from public.audit_logs where action = $1 and user_id = $2",
+          [action, id[user]],
+        )
+      ).rows.map((r) => r.id as string);
+      const out = await call();
+      expect(out.code, `${action}: ${out.message}`).toBeNull();
+      const after = (
+        await db.query(
+          "select coalesce(details->>'reason', details->>'outcome') as why from public.audit_logs where action = $1 and user_id = $2 and not (id::text = any($3::text[]))",
+          [action, id[user], before],
+        )
+      ).rows.map((r) => r.why as string);
+      return { rows: out.rows, why: after };
+    }
+
+    async function openAndIssue(user: string, tenant = "TA") {
+      expect((await start(user, tenant)).rows).toEqual(RECEIVED);
+      const open = (await claims(user, tenant)).filter(
+        (c) => c.status === "pending" && c.token_sha256 === null,
+      );
+      expect(open, `${user}: one new claim`).toHaveLength(1);
+      const t = token();
+      expect(await issue(open[0].id as string, t)).toMatchObject({
+        issued: true,
+      });
+      return { claim: open[0].id as string, t };
+    }
+
+    async function planted(user: string, donor: string, withToken = true) {
+      const t = token();
+      const claim = (
+        await db.query(
+          `insert into public.account_claim_requests
+             (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
+           select d.tenant_id, d.id, d.email, $2, $3, case when $3::bytea is null then null else now() + interval '1 hour' end,
+                  case when $3::bytea is null then null else d.email_normalized end,
+                  case when $3::bytea is null then null else p.email_revision end
+             from public.donors d
+             left join ${PROVENANCE} p on p.tenant_id = d.tenant_id and p.donor_id = d.id
+            where d.id = $1
+           returning id`,
+          [id[donor], id[user], withToken ? digest(t) : null],
+        )
+      ).rows[0].id as string;
+      return { claim, t };
+    }
+
+    beforeAll(async () => {
+      await db.connect();
+      await db.query("begin");
+      for (const t of ["TA", "TB"]) {
+        await db.query(
+          "insert into public.tenants (id, name, slug) values ($1::uuid, 'claim proof', 'claim-proof-' || $1::text)",
+          [key(t)],
+        );
+        await db.query(
+          "insert into public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) values ($1, $1, 'E', 'US', 'usd', 'E')",
+          [id[t]],
+        );
+      }
+    });
+    afterAll(async () => {
+      await db.query("rollback");
+      await db.end();
+    });
+
+    describe("where an address came from", () => {
+      it("a new gift's donor is proven by the giver at revision 1; a donor the gift command writes with no address stays unproven", () =>
+        savepoint(async () => {
+          await giverDonor("dG", "TA", mail("G"));
+          expect(await proof("dG")).toEqual({ source: "giver", revision: 1 });
+          await giverDonor("dG0", "TA", null);
+          expect(await proof("dG0")).toEqual({
+            source: "unproven",
+            revision: 1,
+          });
+        }));
+
+      it.each(["giver", "staff"] as const)(
+        "moving a donor to another organization clears %s proof and advances the revision once",
+        (source) =>
+          savepoint(async () => {
+            const email = mail("transfer");
+            await giverDonor("transferDonor", "TA", email);
+            if (source === "staff") await staffProves("transferDonor", "TA");
+            expect(await proof("transferDonor")).toEqual({
+              source,
+              revision: 1,
+            });
+
+            const moved = await db.query(
+              `update public.donors
+                  set tenant_id = $2,
+                      party_id = public.donor_party_for_insert($2, null, 'Moved donor', $3)
+                where id = $1 returning id`,
+              [id.transferDonor, id.TB, email],
+            );
+            expect(moved.rows).toEqual([{ id: id.transferDonor }]);
+            const provenance = await db.query(
+              `select tenant_id, email_source, email_revision::int as revision
+                 from ${PROVENANCE} where donor_id = $1`,
+              [id.transferDonor],
+            );
+            expect(provenance.rows).toEqual([
+              { tenant_id: id.TB, email_source: "unproven", revision: 2 },
+            ]);
+          }),
+      );
+
+      it("any other write starts a donor unproven at revision 1 in the private table, and deleting the donor removes its row", () =>
+        savepoint(async () => {
+          await staffEntered("dP1", "TA", mail("P1"));
+          expect(await proof("dP1")).toEqual({
+            source: "unproven",
+            revision: 1,
+          });
+          await db.query("delete from public.donors where id = $1", [id.dP1]);
+          expect(await proof("dP1")).toBeUndefined();
+        }));
+
+      it("(B2) authenticated, service_role and tenant_guard can neither read nor write the private table; a donors write the guard is granted moves the address through the trigger and leaves it unproven", () =>
+        savepoint(async () => {
+          await giverDonor("dW", "TA", mail("W"));
+          for (const role of [
+            "authenticated",
+            "service_role",
+            "tenant_guard",
+          ]) {
+            for (const sql of [
+              `select email_source, email_revision from ${PROVENANCE}`,
+              `update ${PROVENANCE} set email_source = 'staff' where donor_id = '${id.dW}'`,
+              `insert into ${PROVENANCE} (tenant_id, donor_id, email_source) values ('${id.TA}', '${randomUUID()}', 'giver')`,
+              `delete from ${PROVENANCE} where donor_id = '${id.dW}'`,
+            ]) {
+              await db.query("savepoint direct");
+              await db.query(
+                "select set_config('app.current_tenant_id', $1, true)",
+                [id.TA],
+              );
+              await db.query(`set local role ${role}`);
+              const code = await db.query(sql).then(
+                () => "done",
+                (e: { code?: string }) => e.code,
+              );
+              await db.query("rollback to savepoint direct");
+              expect(code, `${role}: ${sql}`).toBe("42501");
+            }
+          }
+          expect(await proof("dW")).toEqual({ source: "giver", revision: 1 });
+
+          await db.query(
+            "grant update (email), insert (id, tenant_id, party_id, name, email) on public.donors to tenant_guard",
+          );
+          const party = (
+            await db.query(
+              "select public.donor_party_for_insert($1, null, 'Guard typed', $2) as p",
+              [id.TA, mail("WI")],
+            )
+          ).rows[0].p as string;
+          await db.query(
+            "select set_config('app.current_tenant_id', $1, true)",
+            [id.TA],
+          );
+          await db.query("set local role tenant_guard");
+          await db.query("update public.donors set email = $2 where id = $1", [
+            id.dW,
+            mail("W2"),
+          ]);
+          await db.query(
+            "insert into public.donors (id, tenant_id, party_id, name, email) values ($1, $2, $3, 'Guard typed', $4)",
+            [key("dWI"), id.TA, party, mail("WI")],
+          );
+          await db.query("reset role");
+          expect(await proof("dW")).toEqual({
+            source: "unproven",
+            revision: 2,
+          });
+          expect(await proof("dWI")).toEqual({
+            source: "unproven",
+            revision: 1,
+          });
+        }));
+
+      it("changing the address moves its revision and drops its proof; changing it back restores neither (A to B to A); a change of case keeps both", () =>
+        savepoint(async () => {
+          await giverDonor("dR", "TA", mail("R"));
+          await db.query(
+            "update public.donors set email = upper(email) where id = $1",
+            [id.dR],
+          );
+          expect(await proof("dR")).toEqual({ source: "giver", revision: 1 });
+          await db.query("update public.donors set email = $2 where id = $1", [
+            id.dR,
+            mail("R-other"),
+          ]);
+          expect(await proof("dR")).toEqual({
+            source: "unproven",
+            revision: 2,
+          });
+          await staffProves("dR", "TA");
+          expect(await proof("dR")).toEqual({ source: "staff", revision: 2 });
+          await db.query("update public.donors set email = $2 where id = $1", [
+            id.dR,
+            mail("R"),
+          ]);
+          expect(await proof("dR")).toEqual({
+            source: "unproven",
+            revision: 3,
+          });
+          await db.query(
+            "update public.donors set email = null where id = $1",
+            [id.dR],
+          );
+          expect(await proof("dR")).toEqual({
+            source: "unproven",
+            revision: 4,
+          });
+        }));
+
+      it("(B2) a linked donor reads neither where its address came from nor its revision: public.donors has no such columns and the private table is closed to it; its own row still reads, and the claim that linked it read the proof through its matchers", () =>
+        savepoint(async () => {
+          await login("L");
+          await giverDonor("dL", "TA", mail("L"));
+          const own = await openAndIssue("L");
+          expect((await redeem("L", own.t)).rows).toEqual(LINKED);
+          id.mL = (
+            await db.query(
+              "select id from authz.memberships where tenant_id = $1 and user_id = $2 and role = 'donor' and is_active",
+              [id.TA, id.L],
+            )
+          ).rows[0].id as string;
+          const asDonor = (sql: string) =>
+            act(
+              "authenticated",
+              {
+                sub: "L",
+                headers: {
+                  "x-asym-tenant": id.TA,
+                  "x-asym-assignment": id.mL,
+                },
+              } as never,
+              sql,
+            );
+          const row = await asDonor(
+            `select * from public.donors where id = '${id.dL}'`,
+          );
+          expect(row.code, row.message).toBeNull();
+          expect(row.rows.map((r) => r.id)).toEqual([id.dL]);
+          expect(
+            Object.keys(row.rows[0]!).filter((k) =>
+              ["email_source", "email_revision"].includes(k),
+            ),
+          ).toEqual([]);
+          for (const column of ["email_source", "email_revision"])
+            expect(
+              (
+                await asDonor(
+                  `select ${column} from public.donors where id = '${id.dL}'`,
+                )
+              ).code,
+              column,
+            ).toBe("42703");
+          expect((await asDonor(`select * from ${PROVENANCE}`)).code).toBe(
+            "42501",
+          );
+          expect(
+            (
+              await db.query(
+                "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name in ('email_source', 'email_revision')",
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(
+            (
+              await db.query(
+                "select count(*)::int as n from public.field_policies where record_type = 'donors' and field_key in ('email_source', 'email_revision')",
+              )
+            ).rows,
+          ).toEqual([{ n: 0 }]);
+          expect(await proof("dL")).toEqual({ source: "giver", revision: 1 });
+        }));
+    });
+
+    describe("a claim links a login only to a record that is its own", () => {
+      it("an unproven address opens no claim, and a token planted for it is refused; a proven one links that organization's donor only", () =>
+        savepoint(async () => {
+          await login("U");
+          await staffEntered("dU", "TA", mail("U"));
+          const opened = await reasons("account_claim_started", "U", () =>
+            start("U"),
+          );
+          expect(opened).toEqual({ rows: RECEIVED, why: ["email_unproven"] });
+          expect(await claims("U")).toEqual([]);
+          const stale = await planted("U", "dU", false);
+          expect(await issue(stale.claim, token())).toMatchObject({
+            issued: false,
+          });
+          const forged = await planted("U", "dU");
+          expect(
+            await reasons("account_claim_refused", "U", () =>
+              redeem("U", forged.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["email_unproven"] });
+          expect(await links("U")).toEqual([]);
+
+          await login("P");
+          await giverDonor("dPA", "TA", mail("P"));
+          await giverDonor("dPB", "TB", mail("P"));
+          const own = await openAndIssue("P");
+          expect(
+            (
+              await db.query(
+                "select donor_email_at_issue, donor_email_revision_at_issue::int as revision from public.account_claim_requests where id = $1",
+                [own.claim],
+              )
+            ).rows,
+          ).toEqual([{ donor_email_at_issue: mail("P"), revision: 1 }]);
+          expect((await redeem("P", own.t)).rows).toEqual(LINKED);
+          expect(await links("P")).toEqual([await partyOf("dPA")]);
+          expect(await links("P", "TB")).toEqual([]);
+          expect(await claims("P", "TB")).toEqual([]);
+        }));
+
+      it("another's address: a start matches only the login's own confirmed address, and a claim naming the login for another's record is refused at the token step and at redemption", () =>
+        savepoint(async () => {
+          await login("X");
+          await login("V");
+          await giverDonor("dV", "TA", mail("V"));
+          expect(
+            await reasons("account_claim_started", "X", () => start("X")),
+          ).toEqual({ rows: RECEIVED, why: ["no_matching_donor"] });
+          expect(await claims("X")).toEqual([]);
+          const pending = await planted("X", "dV", false);
+          expect(await issue(pending.claim, token())).toMatchObject({
+            issued: false,
+          });
+          const forged = await planted("X", "dV");
+          expect(
+            await reasons("account_claim_refused", "X", () =>
+              redeem("X", forged.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["login_email_changed"] });
+          expect(await links("X")).toEqual([]);
+          expect(await links("V")).toEqual([]);
+        }));
+
+      it("a forged id: the redemption takes only a token, another login's token is refused, the token step is closed to signed-in callers, and another organization's name finds nothing", () =>
+        savepoint(async () => {
+          await login("F");
+          await login("FO");
+          await giverDonor("dF", "TA", mail("F"));
+          const own = await openAndIssue("F");
+          expect(
+            await reasons("account_claim_refused", "FO", () =>
+              redeem("FO", own.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["wrong_user"] });
+          const direct = await act(
+            "authenticated",
+            inOrg("FO") as never,
+            `select public.issue_account_claim_token('${own.claim}', '\\x${digest(token()).toString("hex")}'::bytea) as r`,
+          );
+          expect(direct.code).toBe("42501");
+          expect(
+            await reasons("account_claim_refused", "F", () =>
+              redeem("F", own.t, "TB"),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["unknown_token"] });
+          expect((await redeem("F", own.t, "TB", "TA")).code).toBe("42501");
+          expect(await links("FO")).toEqual([]);
+          expect(await links("F", "TB")).toEqual([]);
+          expect((await redeem("F", own.t)).rows).toEqual(LINKED);
+          expect(await links("F")).toEqual([await partyOf("dF")]);
+        }));
+
+      it("a replay: a new request supersedes the open claim, so its link is refused; the newer link works once", () =>
+        savepoint(async () => {
+          await login("R");
+          await giverDonor("dRr", "TA", mail("R"));
+          const first = await openAndIssue("R");
+          const second = await openAndIssue("R");
+          expect(
+            (await claims("R")).map((c) => ({
+              id: c.id,
+              status: c.status,
+              closed: c.resolved_at !== null,
+            })),
+          ).toEqual([
+            { id: first.claim, status: "expired", closed: true },
+            { id: second.claim, status: "pending", closed: false },
+          ]);
+          expect(
+            await reasons("account_claim_refused", "R", () =>
+              redeem("R", first.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["not_pending"] });
+          expect((await redeem("R", second.t)).rows).toEqual(LINKED);
+          expect(
+            await reasons("account_claim_refused", "R", () =>
+              redeem("R", second.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["already_redeemed"] });
+          expect(await links("R")).toEqual([await partyOf("dRr")]);
+        }));
+
+      it("a changed own address: a link issued before the login's address changed is refused, and the token step refuses the requester", () =>
+        savepoint(async () => {
+          await login("C");
+          await giverDonor("dC", "TA", mail("C"));
+          const issued = await openAndIssue("C");
+          const pending = await planted("C", "dC", false);
+          await db.query("update auth.users set email = $2 where id = $1", [
+            id.C,
+            mail("C-moved"),
+          ]);
+          expect(
+            await reasons("account_claim_refused", "C", () =>
+              redeem("C", issued.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["login_email_changed"] });
+          expect(await issue(pending.claim, token())).toMatchObject({
+            issued: false,
+          });
+          expect(await links("C")).toEqual([]);
+        }));
+
+      it("a changed donor address and back again: the link is refused, also after staff prove the address again; a new claim then links", () =>
+        savepoint(async () => {
+          await login("D");
+          await giverDonor("dD", "TA", mail("D"));
+          const issued = await openAndIssue("D");
+          await db.query("update public.donors set email = $2 where id = $1", [
+            id.dD,
+            mail("D-other"),
+          ]);
+          await db.query("update public.donors set email = $2 where id = $1", [
+            id.dD,
+            mail("D"),
+          ]);
+          expect(
+            await reasons("account_claim_refused", "D", () =>
+              redeem("D", issued.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["contact_changed"] });
+          await staffProves("dD", "TA");
+          expect(
+            await reasons("account_claim_refused", "D", () =>
+              redeem("D", issued.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["contact_changed"] });
+          expect(await links("D")).toEqual([]);
+          const again = await openAndIssue("D");
+          expect((await redeem("D", again.t)).rows).toEqual(LINKED);
+          expect(await links("D")).toEqual([await partyOf("dD")]);
+        }));
+
+      it("a worker record another login owns: its donor counts as linked at the start, the token step and the redemption", () =>
+        savepoint(async () => {
+          await login("K");
+          await login("Kw");
+          await giverDonor("dK", "TA", mail("K"));
+          await db.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
+            [id.TA, await partyOf("dK"), id.Kw],
+          );
+          expect(
+            await reasons("account_claim_started", "K", () => start("K")),
+          ).toEqual({ rows: RECEIVED, why: ["donor_already_linked"] });
+          expect(await claims("K")).toEqual([]);
+          const pending = await planted("K", "dK", false);
+          expect(await issue(pending.claim, token())).toMatchObject({
+            issued: false,
+          });
+          const forged = await planted("K", "dK");
+          expect(
+            await reasons("account_claim_refused", "K", () =>
+              redeem("K", forged.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["donor_already_linked"] });
+          expect(await links("K")).toEqual([]);
+        }));
+
+      it("the login's own worker record on the donor's Party does not block its claim: the start opens it, the token step issues it and the redemption links that Party (at the base: donor_already_linked)", () =>
+        savepoint(async () => {
+          await login("KO");
+          await giverDonor("dKO", "TA", mail("KO"));
+          await db.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1)",
+            [id.TA, await partyOf("dKO"), id.KO],
+          );
+          const own = await openAndIssue("KO");
+          expect(
+            await reasons("account_claim_refused", "KO", () =>
+              redeem("KO", own.t),
+            ),
+          ).toEqual({ rows: LINKED, why: [] });
+          expect(await links("KO")).toEqual([await partyOf("dKO")]);
+        }));
+
+      it("a deleted or operator login: the token step refuses its claim and the redemption refuses its link", () =>
+        savepoint(async () => {
+          await login("G");
+          await giverDonor("dGo", "TA", mail("G"));
+          const gone = await openAndIssue("G");
+          const gonePending = await planted("G", "dGo", false);
+          await db.query(
+            "alter table auth.users add column if not exists deleted_at timestamptz",
+          );
+          await db.query(
+            "update auth.users set deleted_at = now() where id = $1",
+            [id.G],
+          );
+          expect(await issue(gonePending.claim, token())).toMatchObject({
+            issued: false,
+          });
+          expect(
+            await reasons("account_claim_refused", "G", () =>
+              redeem("G", gone.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["login_not_confirmed"] });
+
+          await login("O");
+          await giverDonor("dO", "TA", mail("O"));
+          expect((await start("O")).rows).toEqual(RECEIVED);
+          const [opened] = await claims("O");
+          await db.query(
+            "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'claim-proof', 'fixture operator')",
+            [id.O],
+          );
+          expect(await issue(opened.id as string, token())).toMatchObject({
+            issued: false,
+          });
+          const forged = await planted("O", "dO");
+          expect(
+            await reasons("account_claim_refused", "O", () =>
+              redeem("O", forged.t),
+            ),
+          ).toEqual({ rows: REFUSED, why: ["platform_operator"] });
+          for (const user of ["G", "O"])
+            expect(await links(user), user).toEqual([]);
+        }));
+    });
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2678 WP5 claim A, carry item 16: a claim that lands while another login's gift is open cannot move that gift to the claimant's record, in either order",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    type Ready = {
+      w: World;
+      g: Giver;
+      giverLogin: string;
+      claimant: string;
+      donor: string;
+      t: string;
+      gift?: Record<string, unknown>;
+    };
+    type Scene = Ready & { gift: Record<string, unknown> };
+
+    const lines = (w: World) => [{ fund: w.A.fund, amount: 2500 }];
+    const begin = async (w: World, g: Giver) =>
+      answer(
+        await step(db, { fund: w.A.fund }, "begin", {
+          giver: g,
+          lines: lines(w),
+        }),
+      );
+
+    async function claimAs(
+      client: pg.Client,
+      user: string,
+      tenant: string,
+      sql: string,
+      params: unknown[],
+    ) {
+      const session = await fixtureSessionId(
+        client,
+        "authenticated",
+        user,
+        tenant,
+      );
+      await client.query("set local role authenticated");
+      await client.query(
+        "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
+        [
+          JSON.stringify({
+            session_id: session,
+            sub: user,
+            role: "authenticated",
+          }),
+          JSON.stringify({ "x-asym-tenant": tenant }),
+        ],
+      );
+      try {
+        return (await client.query(sql, params)).rows[0].r as Record<
+          string,
+          unknown
+        >;
+      } finally {
+        await client.query("reset role");
+        await client.query(
+          "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
+        );
+      }
+    }
+
+    async function provenDonor(tenant: string, email: string) {
+      await db.query("select set_config('app.current_tenant_id', $1, true)", [
+        tenant,
+      ]);
+      const party = (
+        await db.query(
+          "select public.donor_party_for_insert($1, null, 'Address owner', $2) as p",
+          [tenant, email],
+        )
+      ).rows[0].p as string;
+      const donor = (
+        await db.query(
+          "select private.insert_giver_donor($1, $2, 'Address owner', $3, null) as d",
+          [tenant, party, email],
+        )
+      ).rows[0].d as string;
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+      return donor;
+    }
+
+    const startClaim = (claimant: string, w: World) =>
+      claimAs(
+        db,
+        claimant,
+        w.A.tenant,
+        "select public.start_account_claim($1) as r",
+        [w.A.tenant],
+      );
+    const pendingClaim = async (claimant: string, w: World) =>
+      (
+        await db.query(
+          "select id from public.account_claim_requests where tenant_id = $1 and requested_by = $2 and status = 'pending'",
+          [w.A.tenant, claimant],
+        )
+      ).rows[0].id as string;
+    async function issueToken(claim: string, t = token()) {
+      const issued = await db.query(
+        "select public.issue_account_claim_token($1, $2) as r",
+        [claim, digest(t)],
+      );
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+      return issued.rows[0].r as Record<string, unknown>;
+    }
+
+    async function ready(w: World, claimantGives = false): Promise<Ready> {
+      const address = uniqueEmail("claim-address");
+      const g = await giver(db, [w.A], [], { email: address });
+      const donor = await provenDonor(w.A.tenant, address);
+      let claimant = g.user;
+      let gift: Record<string, unknown> | undefined;
+      if (claimantGives) gift = await begin(w, g);
+      else {
+        claimant = randomUUID();
+        await db.query(
+          "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
+          [claimant, address.toUpperCase()],
+        );
+        await db.query("delete from authz.memberships where user_id = $1", [
+          claimant,
+        ]);
+      }
+      expect(await startClaim(claimant, w)).toEqual({ status: "received" });
+      const t = token();
+      expect(
+        await issueToken(await pendingClaim(claimant, w), t),
+      ).toMatchObject({ issued: true });
+      return { w, g, giverLogin: g.user, claimant, donor, t, gift };
+    }
+
+    async function scene(w: World, claimantGives = false): Promise<Scene> {
+      const r = await ready(w, claimantGives);
+      return { ...r, gift: r.gift ?? (await begin(w, r.g)) };
+    }
+
+    const redemption = (client: pg.Client, s: Ready) =>
+      claimAs(
+        client,
+        s.claimant,
+        s.w.A.tenant,
+        "select public.redeem_account_claim($1, $2) as r",
+        [s.w.A.tenant, s.t],
+      );
+
+    async function outcome(s: Ready, gift = s.gift) {
+      const read = await db.query(
+        `select (select d.donor_id from public.donations d where d.id = $1) as gift_donor,
+                (select count(*)::int from public.account_links al where al.tenant_id = $2 and al.user_id = $3) as links,
+                (select array_agg(coalesce(details->>'reason', details->>'outcome') order by created_at)
+                   from public.audit_logs where tenant_id = $2 and user_id = $3 and action = 'account_claim_refused') as refused`,
+        [gift?.donation_id ?? null, s.w.A.tenant, s.claimant],
+      );
+      return read.rows[0] as {
+        gift_donor: string | null;
+        links: number;
+        refused: string[] | null;
+      };
+    }
+
+    async function committedRace<S extends Ready>(
+      build: (w: World) => Promise<S>,
+      fn: (s: S, s1: pg.Client, s2: pg.Client) => Promise<void>,
+    ) {
+      const s1 = new pg.Client({ connectionString: ADMIN_URL });
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      await s1.connect();
+      await s2.connect();
+      let w: World | undefined;
+      const users: string[] = [];
+      try {
+        w = await committedWorld(db);
+        await db.query("begin");
+        const s = await build(w);
+        await db.query("commit");
+        users.push(s.giverLogin, s.claimant);
+        await fn(s, s1, s2);
+      } finally {
+        await Promise.all([s1, s2].map((c) => c.end().catch(() => undefined)));
+        await db.query("rollback").catch(() => undefined);
+        if (w) {
+          await db.query("begin");
+          await db.query("set local session_replication_role = replica");
+          await db.query(
+            "delete from public.account_claim_requests where tenant_id = any($1::uuid[])",
+            [[w.A.tenant, w.B.tenant]],
+          );
+          await db.query("commit");
+          await removeRest2aTenants(db, { A: w.A, B: w.B } as never);
+          await db.query(
+            "delete from auth.sessions where user_id = any($1::uuid[])",
+            [users],
+          );
+          await db.query("delete from auth.users where id = any($1::uuid[])", [
+            users,
+          ]);
+        }
+      }
+    }
+
+    it("checks the claim deadline after an address writer releases its lock", () =>
+      committedRace(ready, async (s, writer, caller) => {
+        const tenant = s.w.A.tenant;
+        const holder = await pidOf(writer);
+        const waiter = await pidOf(caller);
+        await writer.query("begin");
+        await writer.query(
+          "select pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext($1))",
+          [tenant + ":" + s.g.email],
+        );
+        await caller.query("begin");
+        const result = redemption(caller, { ...s, claimant: s.g.user });
+        try {
+          await waitsOn(db, waiter, holder);
+          expect(
+            (
+              await writer.query(
+                "update public.account_claim_requests set token_expires_at=clock_timestamp() where tenant_id=$1 and requested_by=$2 and status='pending'",
+                [tenant, s.claimant],
+              )
+            ).rowCount,
+          ).toBe(1);
+          await writer.query("commit");
+          expect(await result).toEqual({ status: "refused" });
+          await caller.query("commit");
+          expect((await outcome({ ...s, claimant: s.g.user })).refused).toEqual(
+            ["expired"],
+          );
+        } finally {
+          await writer.query("rollback");
+          await result.catch(() => undefined);
+        }
+      }));
+
+    it("checks the repeat decision deadline after an address writer releases its lock", () =>
+      committedRace(ready, async (s, writer, caller) => {
+        const tenant = s.w.A.tenant;
+        const anchor = { fund: s.w.A.fund };
+        const request = { giver: s.g, key: randomUUID(), lines: lines(s.w) };
+        const scopedKey =
+          "login:" + s.g.user + ":" + digest(request.key).toString("hex");
+        const holder = await pidOf(writer);
+        const waiter = await pidOf(caller);
+        await writer.query("begin");
+        expect(await redemption(writer, s)).toEqual({ status: "linked" });
+        const decision = await db.query(
+          `insert into public.signed_in_repeat_checks
+             (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
+           values ($1,$2,$3,encode(sha256(convert_to(jsonb_build_object('entry_surface','donor_account','lines',$4::jsonb,'fee_cover',0)::text,'UTF8')),'hex'),
+             'check_unavailable',clock_timestamp(),clock_timestamp()+interval '2 seconds')
+          `,
+          [
+            tenant,
+            digest(scopedKey).toString("hex"),
+            s.g.user,
+            JSON.stringify(stepRequest(request).lines),
+          ],
+        );
+        const result = stepIn(caller, anchor, "checked_begin", {
+          ...request,
+          repeatCheck: "confirmed_unchecked",
+        });
+        try {
+          await waitsOn(db, waiter, holder);
+          expect(decision.rowCount).toBe(1);
+          await writer.query(
+            "select pg_sleep(greatest(0,extract(epoch from (expires_at-clock_timestamp())))) from public.signed_in_repeat_checks where tenant_id=$1 and actor_user_id=$2",
+            [tenant, s.g.user],
+          );
+          await writer.query("commit");
+          expect(await result).toMatchObject({
+            ok: false,
+            message: "repeat_check_expired",
+          });
+          expect(
+            (
+              await db.query(
+                "select count(*)::int n from public.donation_intake_requests where tenant_id=$1",
+                [tenant],
+              )
+            ).rows,
+          ).toEqual([{ n: 0 }]);
+        } finally {
+          await writer.query("rollback");
+          await result.catch(() => undefined);
+        }
+      }));
+
+    it("the claim first: it holds the address while it refuses, the gift's settlement waits for it, and the gift lands on the address's record, which no login holds", () =>
+      committedRace(scene, async (s, s1, s2) => {
+        await s2.query("begin");
+        expect(await redemption(s2, s)).toEqual({ status: "refused" });
+        await s1.query("begin");
+        const settling = settledDonor(s1, s.w.A, s.gift);
+        await waitsOn(db, await pidOf(s1), await pidOf(s2));
+        await s2.query("commit");
+        expect(await settling).toMatchObject({
+          outcome: "applied",
+          donor: s.donor,
+        });
+        await s1.query("commit");
+        expect(await outcome(s)).toEqual({
+          gift_donor: s.donor,
+          links: 0,
+          refused: ["other_giver"],
+        });
+      }));
+
+    it("the gift first: its settlement holds the address, the claim waits for it, then refuses the record that now holds another login's gift", () =>
+      committedRace(scene, async (s, s1, s2) => {
+        await s1.query("begin");
+        expect(await settledDonor(s1, s.w.A, s.gift)).toMatchObject({
+          outcome: "applied",
+          donor: s.donor,
+        });
+        await s2.query("begin");
+        const redeeming = redemption(s2, s);
+        await waitsOn(db, await pidOf(s2), await pidOf(s1));
+        await s1.query("commit");
+        expect(await redeeming).toEqual({ status: "refused" });
+        await s2.query("commit");
+        expect(await outcome(s)).toEqual({
+          gift_donor: s.donor,
+          links: 0,
+          refused: ["other_giver"],
+        });
+      }));
+
+    it("(B3) another login at the same address begins a signed-in gift first: its begin holds the address, the claim waits for it, then refuses the record, and the gift settles on the record no login holds (at the base the claim linked at once)", () =>
+      committedRace(ready, async (s, s1, s2) => {
+        const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
+        await s1.query("begin");
+        const begun = await stepIn(s1, { fund: s.w.A.fund }, "begin", {
+          giver: s.g,
+          lines: lines(s.w),
+        });
+        expect(begun.ok, JSON.stringify(begun)).toBe(true);
+        const gift = (begun as { r: Record<string, unknown> }).r;
+        await s2.query("begin");
+        const redeeming = redemption(s2, s);
+        expect(await waitsOrSettles(db, redeeming, p2, p1)).toBe("waiting");
+        await s1.query("commit");
+        expect(await redeeming).toEqual({ status: "refused" });
+        await s2.query("commit");
+        await s1.query("begin");
+        expect(await settledDonor(s1, s.w.A, gift)).toMatchObject({
+          outcome: "applied",
+          donor: s.donor,
+        });
+        await s1.query("commit");
+        expect(await outcome(s, gift)).toEqual({
+          gift_donor: s.donor,
+          links: 0,
+          refused: ["other_giver"],
+        });
+      }));
+
+    it("(B3) the claim first: it holds the address while it links, another login's signed-in begin at that address waits for it, then is refused (42501 donor_assignment_required) and opens no gift (at the base the begin was admitted at once)", () =>
+      committedRace(ready, async (s, s1, s2) => {
+        const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
+        await s2.query("begin");
+        expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        const key = randomUUID();
+        const beginning = stepIn(s1, { fund: s.w.A.fund }, "begin", {
+          key,
+          giver: s.g,
+          lines: lines(s.w),
+        });
+        expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        const probe = await db.query(
+          "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
+          [
+            "begin_line_gift:" +
+              s.w.A.tenant +
+              ":" +
+              digest(
+                "login:" + s.g.user + ":" + digest(key).toString("hex"),
+              ).toString("hex"),
+          ],
+        );
+        await s2.query("commit");
+        expect(await beginning).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "donor_assignment_required",
+        });
+        expect(
+          (
+            await db.query(
+              "select count(*)::int as n from public.donation_intake_contacts where tenant_id = $1 and actor_user_id = $2",
+              [s.w.A.tenant, s.giverLogin],
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+        expect((await outcome(s)).links).toBe(1);
+        expect(probe.rows).toEqual([{ available: false }]);
+      }));
+
+    it("(B3) the claim first, a repeat-checked begin: the giver's check ran before the claim; the checked begin takes the address after its check's own locks, waits for the claim, then is refused (42501 donor_assignment_required) and opens no gift (at the base it was admitted at once)", () =>
+      committedRace(ready, async (s, s1, s2) => {
+        const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
+        const request = { giver: s.g, lines: lines(s.w), key: randomUUID() };
+        expect(
+          await stepIn(s1, { fund: s.w.A.fund }, "check", request),
+        ).toMatchObject({ ok: true, r: { state: "clear" } });
+        await s2.query("begin");
+        expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        const beginning = stepIn(s1, { fund: s.w.A.fund }, "checked_begin", {
+          ...request,
+          repeatCheck: "clear",
+        });
+        expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        const probe = await db.query(
+          "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
+          [
+            "begin_line_gift:" +
+              s.w.A.tenant +
+              ":" +
+              digest(
+                "login:" + s.g.user + ":" + digest(request.key).toString("hex"),
+              ).toString("hex"),
+          ],
+        );
+        await s2.query("commit");
+        expect(await beginning).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "donor_assignment_required",
+        });
+        expect(
+          (
+            await db.query(
+              "select count(*)::int as n from public.donation_intake_contacts where tenant_id = $1 and actor_user_id = $2",
+              [s.w.A.tenant, s.giverLogin],
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+        expect((await outcome(s)).links).toBe(1);
+        expect(probe.rows).toEqual([{ available: false }]);
+      }));
+
+    it("(B3) stages a paid signed-in gift for staff review when another login holds the matched donor through an account link, a worker row or the donor profile", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const s = await ready(w);
+        const gift = await begin(w, s.g);
+        const party = (
+          await db.query("select party_id from public.donors where id = $1", [
+            s.donor,
+          ])
+        ).rows[0].party_id as string;
+        for (const [how, sql, params] of [
+          [
+            "account link",
+            "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
+            [w.A.tenant, s.claimant, party],
+          ],
+          [
+            "worker row",
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $3, $2, $4)",
+            [w.A.tenant, s.claimant, party, w.A.entity],
+          ],
+          [
+            "own login",
+            "update public.donors set profile_id = $2 where tenant_id = $1 and party_id = $3",
+            [w.A.tenant, s.claimant, party],
+          ],
+        ] as const) {
+          await db.query("savepoint held");
+          try {
+            expect((await db.query(sql, [...params])).rowCount, how).toBe(1);
+            expect(await settledDonor(db, w.A, gift), how).toMatchObject({
+              outcome: "applied",
+              donor: null,
+            });
+            expect((await outcome(s, gift)).gift_donor, how).toBeNull();
+            const staged = await db.query(
+              `select donor_id, donor_match_status from public.staged_gifts
+                where tenant_id = $1 and donation_id = $2`,
+              [w.A.tenant, gift.donation_id],
+            );
+            expect(staged.rows, how).toEqual([
+              { donor_id: null, donor_match_status: "needs_review" },
+            ]);
+          } finally {
+            await db.query("rollback to savepoint held");
+          }
+        }
+        expect(await settledDonor(db, w.A, gift)).toMatchObject({
+          outcome: "applied",
+          donor: s.donor,
+        });
+      }));
+
+    it("(Note 5) the token step refuses a claim on a record another login's gift is open under, and still refuses once that gift settled on it (at the base it issued)", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const address = uniqueEmail("claim-address");
+        const g = await giver(db, [w.A], [], { email: address });
+        await provenDonor(w.A.tenant, address);
+        const gift = await begin(w, g);
+        const claimant = randomUUID();
+        await db.query(
+          "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",
+          [claimant, address.toUpperCase()],
+        );
+        await db.query("delete from authz.memberships where user_id = $1", [
+          claimant,
+        ]);
+        expect(await startClaim(claimant, w)).toEqual({ status: "received" });
+        const claim = await pendingClaim(claimant, w);
+        expect(await issueToken(claim)).toMatchObject({ issued: false });
+        await settledDonor(db, w.A, gift);
+        expect(await issueToken(claim)).toMatchObject({ issued: false });
+        expect(
+          (
+            await db.query(
+              "select token_sha256 from public.account_claim_requests where id = $1",
+              [claim],
+            )
+          ).rows,
+        ).toEqual([{ token_sha256: null }]);
+      }));
+
+    it("the giver's own open gift does not stop their claim, and settles on the record the claim linked", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const s = await scene(w, true);
+        expect(await redemption(db, s)).toEqual({ status: "linked" });
+        const settled = await settledDonor(db, w.A, s.gift);
+        expect(settled).toMatchObject({ outcome: "applied", donor: s.donor });
+        expect(await outcome(s)).toEqual({
+          gift_donor: s.donor,
+          links: 1,
+          refused: null,
+        });
+      }));
+  },
+);

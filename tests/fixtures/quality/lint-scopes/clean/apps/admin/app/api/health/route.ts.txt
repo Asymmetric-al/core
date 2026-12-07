@@ -1,7 +1,7 @@
 import { createServerClient } from "@asym/database/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export { createClient } from "@asym/database/supabase";
+export { getAdminClient } from "@asym/database/supabase/admin";
 
 export type Client = SupabaseClient;
 

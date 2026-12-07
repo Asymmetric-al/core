@@ -15,9 +15,9 @@ const startAccountClaim = "tenant_guard.start_account_claim(p_tenant_id uuid)";
 const redeemAccountClaim =
   "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)";
 const startAccountClaimReason =
-  "AL-2678 W5-R5, findings B2, B3 and B5, ruling on B4: a signed-in person with no membership in the tenant starts a donor account claim; the caller is the session's login, the request's x-asym-tenant must name the tenant (42501), the tenant must be active, a platform operator never matches, the confirmed non-deleted Auth email is the only match key, locks run tenant, the caller's memberships, then the Party without waiting (a Party another caller holds is recorded as claim_already_open), then the claim, nothing is linked or granted, and every outcome answers the same at once";
+  "AL-2678 W5-R5, findings B2, B3 and B5, ruling on B4: a signed-in person with no membership in the tenant starts a donor account claim; the caller is the session's login, the request's x-asym-tenant must name the tenant (42501), the tenant must be active, a platform operator never matches, the confirmed non-deleted Auth email is the only match key, locks run tenant, the caller's memberships FOR SHARE NOWAIT, then the Party without waiting (a Party another caller holds is recorded as claim_already_open), then the claim, nothing is linked or granted, and every outcome answers the same at once; AL-2678 WP5 claim A: only an address a gift or staff proved (private.donor_email_provenance) opens a claim, and the reread after the Party's lock must still carry the caller's address, proven; an eligible caller's request first tries the donor writer's lock on (tenant, caller) without waiting (held, it records claim_already_open), then locks the caller's open claims there without waiting and supersedes them (one the token step holds records claim_already_open and closes nothing); a worker row another login holds counts as linked, the caller's own does not";
 const redeemAccountClaimReason =
-  "AL-2678 W5-R5, findings B2, B3 and B5, WP5 rest 2 item zero (b): a signed-in person with no membership in the tenant redeems a mailed claim token; the request's x-asym-tenant must name the tenant (42501), the token's SHA-256 under the tenant, the donor writer's lock on (tenant, caller), membership, Party and claim locks is the authority, it is single-use, expires, is bound to the requester and the donor's email at issue, a platform operator, a login without a confirmed address or a login already tied to another Party of the tenant is refused, the link insert cannot raise a unique violation, every failure answers the same, and it runs only at READ COMMITTED (25001 before any read; issue 2835, 28 November)";
+  "AL-2678 W5-R5, findings B2, B3 and B5, WP5 rest 2 item zero (b): a signed-in person with no membership in the tenant redeems a mailed claim token; the request's x-asym-tenant must name the tenant (42501), the token's SHA-256 under the tenant, the donor writer's lock on (tenant, caller), membership, Party and claim locks is the authority, it is single-use, checks expiry against wall time after the locks, is bound to the requester and the donor's email at issue, a platform operator, a login without a confirmed address or a login already tied to another Party of the tenant is refused, the link insert cannot raise a unique violation, every failure answers the same, and it runs only at READ COMMITTED (25001 before any read; issue 2835, 28 November); AL-2678 WP5 claim A: after the claim is found it takes settlement's lock on the donor's address (donor_email_writer, tenant:address) before the Party's, and refuses a login no longer confirmed at the claim's address, a donor whose address or address revision moved since the token step or whose address is unproven, and a record another login gave to or is giving to under that address; a worker row another login holds counts as linked, the caller's own does not";
 export const reviewedPreMembership = Object.freeze({
   [acceptInvitationFunction]: Object.freeze({
     reason: acceptInvitationReason,
@@ -25,11 +25,11 @@ export const reviewedPreMembership = Object.freeze({
   }),
   [startAccountClaim]: Object.freeze({
     reason: startAccountClaimReason,
-    digest: "bca3eaeb1cf4059144d502daf37a9050eee2918085fd8494438651d7b064544c",
+    digest: "6da03a3a0a7f1eaccd6306818ddf35affdeed41e6ba77329ae584268bc156eb8",
   }),
   [redeemAccountClaim]: Object.freeze({
     reason: redeemAccountClaimReason,
-    digest: "ca4da5c9dae4b4b23b21d2c82b008b141d3c887129b579699709904bbf396533",
+    digest: "d7c43201e337e66e40735dffd19c08813bd9ead150ff6ac62d9b360ae722c826",
   }),
 });
 export const preMembershipEntries = Object.freeze([
@@ -547,7 +547,11 @@ function isLookupAnchorStatement(statement, variable, scope) {
 }
 
 function isAnchorStatement(statement, variable, scope) {
-  if (isLookupAnchorStatement(statement, variable, scope)) return true;
+  if (
+    !scope.namedParams.has("p_expected_tenant_id") &&
+    isLookupAnchorStatement(statement, variable, scope)
+  )
+    return true;
   const into = variable
     ? `\\s+INTO\\s+(?:STRICT\\s+)?${escapeRegExp(variable)}`
     : "";
@@ -575,6 +579,26 @@ function isAnchorStatement(statement, variable, scope) {
     column === scope.functionName
   )
     return false;
+  if (scope.namedParams.has("p_expected_tenant_id")) {
+    const row = escapeRegExp(qualifier);
+    const keyPredicate = new RegExp(
+      `^\\s*${row}\\s*\\.\\s*tenant_id\\s*=\\s*p_expected_tenant_id\\s+AND\\s+` +
+        `${row}\\s*\\.\\s*(${IDENT})\\s*=\\s*(${IDENT})(?=\\s*(?:AND\\b|$))`,
+      "i",
+    ).exec(predicate);
+    const keyColumn = keyPredicate?.[1].toLowerCase();
+    const input = keyPredicate?.[2].toLowerCase();
+    if (
+      column !== "tenant_id" ||
+      !input ||
+      keyColumn === "tenant_id" ||
+      keyColumn === input ||
+      input === variable ||
+      !(scope.namedParams.has(input) || scope.locals.has(input)) ||
+      /\bOR\b/i.test(predicate)
+    )
+      return false;
+  }
   return isPlainPredicate(predicate);
 }
 
@@ -670,9 +694,15 @@ export function workerWrapperPassesTenantArg(
   if (WORKER_WRAPPER_TENANT_ARG_EXCEPTIONS.includes(signature)) return false;
   const { namedParams, wrapperShortName } = parseWrapperParameters(signature);
   for (const name of namedParams) {
-    if (name.includes("tenant")) return true;
+    if (name.includes("tenant") && name !== "p_expected_tenant_id") return true;
   }
   const text = normalizedBody(body, stripComments);
+  if (
+    namedParams.has("p_expected_tenant_id") &&
+    ((text.match(/\bp_expected_tenant_id\b/gi) ?? []).length !== 1 ||
+      /\$\d+/.test(text))
+  )
+    return true;
   if (/#\s*variable_conflict\b/i.test(text)) return true;
   for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi))
     if (/\bALIAS\b/i.test(block[1])) return true;

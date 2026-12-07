@@ -169,6 +169,48 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(await body(otherTenant)).toEqual([]);
     });
 
+    it("WP5 claim A fix round (B2): a linked donor reads no record of where its address came from through the Data API: a select naming email_source or email_revision on donors answers 400, its whole row carries neither, and the private provenance table is not served; its own row still reads, and the owner reads its provenance", async () => {
+      for (const column of ["email_source", "email_revision"]) {
+        const named = await as(
+          "donor",
+          `rest/v1/donors?select=id,${column}&id=eq.${ids.dDonor}`,
+        );
+        expect([column, named.status]).toEqual([column, 400]);
+      }
+      const whole = await as(
+        "donor",
+        `rest/v1/donors?select=*&id=eq.${ids.dDonor}`,
+      );
+      const rows = await body(whole);
+      expect(whole.status, JSON.stringify(rows)).toBe(200);
+      expect(rows.map((r: { id: string }) => r.id)).toEqual([ids.dDonor]);
+      expect(
+        Object.keys(rows[0]).filter((k) =>
+          ["email_source", "email_revision"].includes(k),
+        ),
+      ).toEqual([]);
+      for (const [headers, status, code] of [
+        [{}, 404, "PGRST205"],
+        [{ "Accept-Profile": "private" }, 406, "PGRST106"],
+      ] as const) {
+        const hidden = await as(
+          "donor",
+          "rest/v1/donor_email_provenance?select=*",
+          { headers },
+        );
+        expect(hidden.status).toBe(status);
+        expect(await body(hidden)).toMatchObject({ code });
+      }
+      expect(
+        (
+          await fx.db!.query(
+            "select email_source, email_revision::int as revision from private.donor_email_provenance where tenant_id = $1 and donor_id = $2",
+            [TA, ids.dDonor],
+          )
+        ).rows,
+      ).toEqual([{ email_source: "unproven", revision: 1 }]);
+    });
+
     it("the running build's caller-token statements still answer a backfilled donor: the donor record by profile, the profile by id and by user_id, and the feed-preference read and upsert", async () => {
       const byProfile = await as(
         "donor",
@@ -404,8 +446,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [ownDonor, own, claimedDonor, claimable, TA, user.plain, mail],
         );
         await db.query(
-          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue)
-           values ($1, $2, $3, $4, sha256(convert_to($5, 'UTF8')), now() + interval '1 hour', $3)`,
+          "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2",
+          [TA, claimedDonor],
+        );
+        await db.query(
+          `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
+           values ($1, $2, $3, $4, sha256(convert_to($5, 'UTF8')), now() + interval '1 hour', $3, (select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2))`,
           [TA, claimedDonor, mail, user.plain, t],
         );
         const redeemed = await api("rest/v1/rpc/redeem_account_claim", {

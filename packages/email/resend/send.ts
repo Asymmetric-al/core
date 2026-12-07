@@ -249,6 +249,7 @@ function sendFailure(
 export async function sendEmail(
   apiKey: string,
   options: SendEmailOptions,
+  onProviderCall?: () => void,
 ): Promise<EmailSendResult> {
   const correlationId = crypto.randomUUID();
   const resend = createResendClientInstance(apiKey);
@@ -306,6 +307,7 @@ export async function sendEmail(
     };
 
     try {
+      onProviderCall?.();
       const response = await resend.emails.send(payload, sendOptions);
 
       if (!response.error) {

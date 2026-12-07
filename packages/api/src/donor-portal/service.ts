@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   buildDonorPortalSnapshot,
+  postedGiftIdsShown,
   isSettledDonationStatus,
   type DonorPortalDonationRow,
   type DonorPortalDonorRow,
@@ -10,6 +11,7 @@ import {
   type DonorPortalProfileRow,
   type DonorPortalSnapshot,
 } from "./model";
+import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError } from "../shared/http-errors";
 import {
   COUNTED_INTAKE_FILTER,
@@ -364,7 +366,7 @@ export async function getDonorPortalSnapshot(input: {
       ? `donor_id.eq.${donor.id},and(donor_id.is.null,id.in.(${actorGifts.join(",")}))`
       : `donor_id.eq.${donor.id}`;
 
-  const [donationsResult, pledgesResult, preferencesResult, postedGiftLines] =
+  const [donationsResult, pledgesResult, preferencesResult, rawPostedLines] =
     await Promise.all([
       input.supabaseAdmin
         .from("donations")
@@ -394,6 +396,7 @@ export async function getDonorPortalSnapshot(input: {
         SupabaseResult<DonorPortalFeedPreferencesRow>
       >,
       loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
+        donorReversals: true,
         tenantId: input.tenantId,
         donorId: donor.id,
       }),
@@ -410,9 +413,39 @@ export async function getDonorPortalSnapshot(input: {
     normalizeDonationRows(donationRows.slice(0, RECENT_GIFT_LIMIT)),
   );
   const knownDonationIds = new Set(donations.map((row) => row.id));
-  const extraPostedLines = postedGiftLines.filter(
+  const extraPostedLines = rawPostedLines.filter(
     (line) => !line.donation_id || !knownDonationIds.has(line.donation_id),
   );
+  const extraIntakeIds = [
+    ...new Set(
+      extraPostedLines.flatMap((line) =>
+        line.donation_id ? [line.donation_id] : [],
+      ),
+    ),
+  ];
+  const postedRefundsByIntake = new Map<string, number>();
+  for (let from = 0; from < extraIntakeIds.length; from += 100) {
+    const balances = await input.supabaseAdmin
+      .from("donations")
+      .select("id,refund_amount")
+      .eq("tenant_id", input.tenantId)
+      .in("id", extraIntakeIds.slice(from, from + 100));
+    for (const row of assertArrayResult(
+      balances,
+      "Unable to load returned gift amounts",
+    )) {
+      postedRefundsByIntake.set(
+        row.id,
+        Math.max(0, Number(row.refund_amount ?? 0)),
+      );
+    }
+  }
+  const postedGiftLines = rawPostedLines.map((line) => ({
+    ...line,
+    refundedAmountCents: line.donation_id
+      ? postedRefundsByIntake.get(line.donation_id)
+      : undefined,
+  }));
   const extraFundIds = [
     ...new Set(
       extraPostedLines.flatMap((line) => (line.fund_id ? [line.fund_id] : [])),
@@ -471,18 +504,29 @@ export async function getDonorPortalSnapshot(input: {
     );
   }
 
+  const snapshotInput = {
+    profile,
+    donor,
+    donations,
+    pledges,
+    feedPreferences: preferencesResult.data,
+    lifetime,
+    donationsComplete,
+    postedGiftLines,
+    postedDesignations: { fundsById, workersById },
+  };
+  const postedGiftIds = postedGiftIdsShown(
+    buildDonorPortalSnapshot(snapshotInput).donations,
+    postedGiftLines,
+  );
+  const receiptFiles = await loadDonorReceiptFiles(input.supabaseAdmin, {
+    tenantId: input.tenantId,
+    donorId: donor.id,
+    postedGiftIds,
+  });
+
   return {
-    ...buildDonorPortalSnapshot({
-      profile,
-      donor,
-      donations,
-      pledges,
-      feedPreferences: preferencesResult.data,
-      lifetime,
-      donationsComplete,
-      postedGiftLines,
-      postedDesignations: { fundsById, workersById },
-    }),
+    ...buildDonorPortalSnapshot({ ...snapshotInput, receiptFiles }),
     donationsComplete,
     recurringGiftsComplete,
   };

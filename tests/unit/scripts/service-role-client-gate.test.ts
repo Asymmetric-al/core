@@ -28,7 +28,7 @@ const FACTORY = "@asym/database/supabase/admin";
 const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
-const FILE = "packages/api/src/posts/index.ts";
+const FILE = "packages/api/src/profile/index.ts";
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
     [s.kind, s.line].join(":"),
@@ -606,7 +606,7 @@ describe("evaluateServiceRoleClientGate", () => {
     );
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT admin_client .*posts\/index\.ts:1: .*never allowlisted/,
+        /^REEXPORT admin_client .*profile\/index\.ts:1: .*never allowlisted/,
       ),
     ]);
   });
@@ -812,7 +812,13 @@ const gateRepo = () => {
   ceilingRepos.push(root);
   mkdirSync(path.join(root, "scripts/verify"), { recursive: true });
   mkdirSync(path.join(root, "docs/security"), { recursive: true });
-  writeFileSync(path.join(root, GATE_FILE), readFileSync(GATE_FILE, "utf8"));
+  writeFileSync(
+    path.join(root, GATE_FILE),
+    readFileSync(GATE_FILE, "utf8").replace(
+      /(const CEILING_ROWS = `)[\s\S]*?`/,
+      (_, head: string) => `${head}\``,
+    ),
+  );
   writeFileSync(
     path.join(root, "docs/security/service-role-client-allowlist.json"),
     JSON.stringify({ version: 1, entries: [] }),
@@ -834,6 +840,58 @@ const addCeilingRow = (root: string, row: string) => {
     ),
   );
   repoGit(root, "commit", "--quiet", "--all", `--message=add ${row}`);
+};
+const NEW_FILE = "tooling/zzz/new.ts";
+const ROOM_FILE = "tooling/zzz/room.ts";
+type SiteState = { sites: number; listed: number; row: string | null };
+const commitSiteState = (
+  root: string,
+  file: string,
+  { sites, listed, row }: SiteState,
+) => {
+  mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  writeFileSync(
+    path.join(root, file),
+    `import { getAdminClient } from "${FACTORY}";\n${"getAdminClient();\n".repeat(sites)}`,
+  );
+  writeFileSync(
+    path.join(root, "docs/security/service-role-client-allowlist.json"),
+    JSON.stringify({
+      version: 1,
+      entries: listed
+        ? [
+            {
+              file,
+              kind: "admin_client",
+              count: listed,
+              lines: [],
+              reason: "fixture",
+              path_ref: "fixture",
+              follow_up: "fixture",
+            },
+          ]
+        : [],
+    }),
+  );
+  const gate = path.join(root, GATE_FILE);
+  writeFileSync(
+    gate,
+    readFileSync(gate, "utf8").replace(
+      /(const CEILING_ROWS = `)([\s\S]*?)`/,
+      (_, head: string, rows: string) =>
+        `${head}${rows
+          .split("\n")
+          .filter((line) => !line.startsWith(`${file} `))
+          .join("\n")}${row === null ? "" : `${row}\n`}\``,
+    ),
+  );
+  repoGit(root, "add", "--all");
+  repoGit(
+    root,
+    "commit",
+    "--quiet",
+    `--message=${file}: ${sites} sites, ${listed} listed, row ${row}`,
+  );
 };
 const runGate = (
   root: string,
@@ -865,6 +923,23 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain(
       "service-role client gate: no base, so ceiling growth was not checked",
+    );
+  });
+
+  it("fixture 7d: with no base, ceiling room is checked on every row and a row above the sites found is reported, not failed, since a fixture tree holding a copy of the gate carries the real ceiling (PR 3028 review, note 6; #2253 criterion 9)", () => {
+    const root = gateRepo();
+    commitSiteState(root, ROOM_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
+    });
+    const r = runGate(root);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(
+      /^note: CEILING_ROOM tooling\/zzz\/room\.ts admin_client: ceiling 2, 1 found; lower the row to 1$/m,
+    );
+    expect(r.out).toContain(
+      "service-role client gate: no base, so ceiling growth was not checked; ceiling room was checked on every row, and a row with room is reported as a note, not failed",
     );
   });
 
@@ -912,20 +987,153 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
 
   it("fixture 8: a base commit plus a token-less row fails CEILING_GROWTH only; a row with ruling:W8-R10 passes", () => {
     const root = gateRepo();
-    addCeilingRow(root, "zzz/new.ts admin_client 1");
+    commitSiteState(root, NEW_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${NEW_FILE} admin_client 1`,
+    });
     const r = runGate(root, ["--base", "HEAD~1", "--require-base"]);
     expect(r.status, r.out).toBe(1);
     expect(r.out).toMatch(
-      /^CEILING_GROWTH zzz\/new\.ts admin_client: added at 1 without a ruling token$/m,
+      /^CEILING_GROWTH tooling\/zzz\/new\.ts admin_client: added at 1 without a ruling token$/m,
     );
     expect(r.out).not.toMatch(
-      /NEW_SITE|ALLOWLIST_GROWTH|CEILING_BASE_UNRESOLVED/,
+      /NEW_SITE|ALLOWLIST_GROWTH|CEILING_BASE_UNRESOLVED|CEILING_ROOM/,
     );
 
     const control = gateRepo();
-    addCeilingRow(control, "zzz/new.ts admin_client 1 ruling:W8-R10");
+    commitSiteState(control, NEW_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${NEW_FILE} admin_client 1 ruling:W8-R10`,
+    });
     const ok = runGate(control, ["--base", "HEAD~1", "--require-base"]);
     expect(ok.status, ok.out).toBe(0);
     expect(ok.out).toContain("PASS: service-role client gate:");
+  });
+});
+
+describe("ceiling room: a row may not stand above the sites the gate finds (AL-2674)", () => {
+  afterAll(() => {
+    for (const root of ceilingRepos.splice(0))
+      rmSync(root, { recursive: true, force: true });
+  });
+
+  const roomRepo = (state: SiteState) => {
+    const root = gateRepo();
+    commitSiteState(root, ROOM_FILE, state);
+    return root;
+  };
+  const roomLine = (detail: string) =>
+    new RegExp(
+      `^CEILING_ROOM tooling/zzz/room\\.ts admin_client: ${detail}$`,
+      "m",
+    );
+  const againstBase = (root: string) =>
+    runGate(root, ["--base", "HEAD~1", "--require-base"]);
+
+  it("removing a site and shrinking the allowlist entry without lowering the ceiling row fails, naming the row and the count to lower it to", () => {
+    const root = roomRepo({
+      sites: 2,
+      listed: 2,
+      row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
+    });
+    commitSiteState(root, ROOM_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
+    });
+    const r = againstBase(root);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toMatch(roomLine("ceiling 2, 1 found; lower the row to 1"));
+    expect(r.out).not.toMatch(
+      /NEW_SITE|STALE|ALLOWLIST_GROWTH|CEILING_GROWTH|CEILING_BASE_UNRESOLVED/,
+    );
+  });
+
+  it("removing every site of a row and its allowlist entry without deleting the row fails, saying to delete it", () => {
+    const root = roomRepo({
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
+    });
+    commitSiteState(root, ROOM_FILE, {
+      sites: 0,
+      listed: 0,
+      row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
+    });
+    const r = againstBase(root);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toMatch(roomLine("ceiling 1, none found; delete the row"));
+  });
+
+  it("a row added or raised above the count found fails even with a ruling token", () => {
+    const added = gateRepo();
+    commitSiteState(added, ROOM_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
+    });
+    const r = againstBase(added);
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toMatch(roomLine("ceiling 2, 1 found; lower the row to 1"));
+    expect(r.out).not.toMatch(/CEILING_GROWTH/);
+
+    const raised = roomRepo({
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
+    });
+    commitSiteState(raised, ROOM_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 3 ruling:W8-R11`,
+    });
+    const s = againstBase(raised);
+    expect(s.status, s.out).toBe(1);
+    expect(s.out).toMatch(roomLine("ceiling 3, 1 found; lower the row to 1"));
+  });
+
+  it("controls: lowering the row with the sites, or deleting it with the last one, passes", () => {
+    const lowered = roomRepo({
+      sites: 2,
+      listed: 2,
+      row: `${ROOM_FILE} admin_client 2 ruling:W8-R10`,
+    });
+    commitSiteState(lowered, ROOM_FILE, {
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
+    });
+    const r = againstBase(lowered);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("PASS: service-role client gate:");
+
+    const deleted = roomRepo({
+      sites: 1,
+      listed: 1,
+      row: `${ROOM_FILE} admin_client 1 ruling:W8-R10`,
+    });
+    commitSiteState(deleted, ROOM_FILE, { sites: 0, listed: 0, row: null });
+    const s = againstBase(deleted);
+    expect(s.status, s.out).toBe(0);
+  });
+
+  it("every ceiling row on this checkout equals the count of sites the gate finds, so no row leaves room for a site to come back", () => {
+    const found = new Map<string, number>();
+    for (const site of runServiceRoleClientGate().found.sites as {
+      file: string;
+      kind: string;
+    }[]) {
+      const key = `${site.file} ${site.kind}`;
+      found.set(key, (found.get(key) ?? 0) + 1);
+    }
+    const room = [...CEILING]
+      .filter(([key, count]) => count > (found.get(key) ?? 0))
+      .map(
+        ([key, count]) =>
+          `${key}: ceiling ${count}, ${found.get(key) ?? 0} found`,
+      );
+    expect(room).toEqual([]);
   });
 });

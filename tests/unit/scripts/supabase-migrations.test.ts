@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   AUTHENTICATED_DEFINERS,
   KEPT_READS,
@@ -60,6 +60,8 @@ const LISTED = (
 ).entries.length;
 const roots: string[] = [];
 const itPosix = process.platform === "win32" ? it.skip : it;
+const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
+const VERIFIER_CHILD_LIMIT_MS = 150_000;
 afterEach(() => {
   for (const directory of roots.splice(0))
     rmSync(directory, { recursive: true, force: true });
@@ -71,6 +73,7 @@ function runVerifier(
   allowNonlocal = false,
   ambient: Record<string, string> = {},
   cliArgs: string[] = [],
+  childLimitMs = VERIFIER_CHILD_LIMIT_MS,
 ) {
   const temporary = mkdtempSync(path.join(os.tmpdir(), "migration-census-"));
   roots.push(temporary);
@@ -432,8 +435,13 @@ const args = process.argv.slice(2);
 const stdinSql = args.includes("-f") || args.includes("-c") ? null : fs.readFileSync(0, "utf8");
 const pg = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith("PG")));
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, stdinSql, pg }) + "\\n");
-if (!args.includes("-c")) process.exit(0);
 const mode = ${JSON.stringify(mode)};
+const hangMarker = ${JSON.stringify(path.join(temporary, "hung"))};
+if (mode === "hang" && !fs.existsSync(hangMarker)) {
+  fs.writeFileSync(hangMarker, "");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
+}
+if (!args.includes("-c")) process.exit(0);
 const data = JSON.parse(fs.readFileSync(${JSON.stringify(snapshot)}, "utf8"));
 const sql = args[args.indexOf("-c") + 1];
 if (mode === "query-failure") {
@@ -481,6 +489,8 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     {
       cwd: repo,
       encoding: "utf8",
+      timeout: childLimitMs,
+      killSignal: "SIGKILL",
       env: {
         ...process.env,
         ...(repo === root
@@ -580,6 +590,7 @@ describe("supabase migrations verifier", () => {
         ),
       ).toBe(true);
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   itPosix.each([
@@ -601,29 +612,51 @@ describe("supabase migrations verifier", () => {
       if (mode === "rls-gate-malformed")
         expect(result.stderr).toContain("printed no snapshot");
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
-  itPosix.each([
-    "v3-row-missing",
-    "v3-row-drift",
-    "v3-column-missing",
-    "v3-third-column",
-    "v3-source-edited",
-  ])(
-    "fails the #2256 v3 census for %s (D-18, AL-2678: person_id is dropped, so each drift case now drifts party_id, the identity key that replaced it; the source case still edits the pinned person-anchor migration)",
-    (mode) => {
-      const clean = runVerifier("clean");
-      expect(clean.status, "clean baseline must pass first").toBe(0);
-      const result = runVerifier(mode);
-      expect(result.status).not.toBe(0);
-      expect(result.stdout).not.toContain("forward Supabase migrations");
-      // #2400 criterion 7: the failure is the source-hash check itself, now the
-      // manifest gate's pinned-source check (AL-2674).
-      if (mode === "v3-source-edited") {
-        const mismatch = `PINNED ${MIGRATION} changed`;
-        expect(clean.stderr).not.toContain(mismatch);
-        expect(result.stderr).toContain(mismatch);
-      }
+  describe.skipIf(process.platform === "win32")(
+    "the #2256 v3 census against one clean baseline for the group",
+    VERIFIER_RUN_LIMIT,
+    () => {
+      let clean: ReturnType<typeof runVerifier>;
+      beforeAll(() => {
+        clean = runVerifier("clean");
+        expect(clean.status, "clean baseline must pass first").toBe(0);
+      }, VERIFIER_RUN_LIMIT.timeout);
+
+      it.each([
+        ["v3-row-missing", "ROW_MISSING donors|party_id|export|"],
+        ["v3-row-drift", "ROW_DRIFT missionaries|party_id|public|"],
+        ["v3-column-missing", "STALE donors.party_id"],
+        ["v3-third-column", "UNCLASSIFIED profiles.party_id"],
+        // #2400 criterion 7: the failure is the source-hash check itself, now the
+        // manifest gate's pinned-source check (AL-2674).
+        ["v3-source-edited", `PINNED ${MIGRATION} changed`],
+      ])(
+        "fails the #2256 v3 census for %s (D-18, AL-2678: person_id is dropped, so each drift case now drifts party_id, the identity key that replaced it; the source case still edits the pinned person-anchor migration)",
+        (mode, problem) => {
+          const result = runVerifier(mode);
+          expect(result.status).not.toBe(0);
+          expect(result.stdout).not.toContain("forward Supabase migrations");
+          expect(clean.stderr).not.toContain(problem);
+          expect(result.stderr).toContain(problem);
+          expect(result.stderr).toContain(
+            "field-policy gate failed (1 problems)",
+          );
+        },
+      );
+    },
+  );
+
+  itPosix(
+    "a verifier child that does not return is stopped by its own limit, because no Vitest timer fires while spawnSync waits (PR 3028 review, note 5)",
+    () => {
+      const started = Date.now();
+      const result = runVerifier("hang", undefined, false, {}, [], 2_000);
+      expect(String(result.error)).toContain("ETIMEDOUT");
+      expect(result.signal).toBe("SIGKILL");
+      expect(Date.now() - started).toBeLessThan(20_000);
     },
   );
 
@@ -688,6 +721,7 @@ describe("supabase migrations verifier", () => {
         expect(JSON.stringify(args)).not.toContain("s3cret-verify");
       }
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   // WP1.6, joined with PR #2714's review: the hosted-defaults step of the
@@ -730,6 +764,7 @@ describe("supabase migrations verifier", () => {
         PGPASSWORD: "s3cret-verify",
       });
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 
   itPosix(
@@ -744,5 +779,6 @@ describe("supabase migrations verifier", () => {
         `PASS: all ${ROWS} public.field_policies rows equal the manifest`,
       );
     },
+    VERIFIER_RUN_LIMIT.timeout,
   );
 });

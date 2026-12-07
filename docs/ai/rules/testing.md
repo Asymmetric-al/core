@@ -118,7 +118,10 @@ restated (`tests/docs/adr/0005-pins-read-their-source.md`).
   a demo model stays gone) is fine.
 - When a test must read files, list them with `git ls-files` and a narrow
   pathspec, or name them. Reading every file under `tests/` or the repository
-  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`).
+  times out under load (`tests/unit/helpers/migrate-jobs.test.ts`). To find
+  files by what they contain, one `git grep -l` with source-file pathspecs is
+  allowed: git searches in one native process, and the test reads only the
+  files it lists. What stays forbidden is the test reading a tree file by file.
 - Do not add a test that reads a merged migration's SQL text: CI replays the
   chain and the real-stack suites test the result. Checks that only the text
   can make (`lock_timeout`, `NOT VALID` before `VALIDATE`, rollback order) are
@@ -157,6 +160,34 @@ server bound to `127.0.0.1`) runs only on production builds:
 Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database
 migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
 extra production builds and a Payload database in a job of its own.
+
+## The content policy on production builds
+
+`tests/e2e/helpers/content-policy.ts` exports a Playwright `test` whose
+fixture fails a test on any content policy violation: one a page or frame
+raises (`securitypolicyviolation`, which a report-only policy raises too) or
+one a report to `/api/csp-report` carries. A spec that runs a flow the policy
+must admit imports `test` from it; `tests/e2e/guest-giving.spec.ts` does, so
+both levels of the giving proof fail on a violation. `contentPolicy.take()`
+drains what was seen, for a test that causes a violation on purpose; such a
+test counts only the violation it meant, by its directive and its blocked
+origin (`sortViolations` in `tests/e2e/helpers/policy-violation.ts`), and
+fails on any other. The fixture keeps each address without its query or
+fragment from the moment it records it (`violationLog`), so neither what
+`take()` returns nor any failure holds one. `contentPolicy.reportEvidence()`
+gives the `Origin`, `Sec-Fetch-Site` and `Referer` each report carried, as far
+as Playwright sees them.
+
+`tests/e2e/content-policy.spec.ts` runs the policy's flows on production
+builds of the three apps:
+`bun run test:e2e:content-policy:production [admin|missionary|donor] [-- <playwright args>]`
+(`scripts/e2e/content-policy-production.sh`). It builds each app against the
+Supabase stub, with its error key on a loopback ingest stub
+(`tests/e2e/fixtures/error-ingest-stub.mjs`, on `CONTENT_POLICY_ERROR_PORT`)
+that records what each app's error tunnel forwards, and with the signed-in
+person's avatar on the stub's Storage
+(`SUPABASE_STUB_AVATAR_URL`), and needs no database. CI does not run it yet: it needs three extra
+production builds in a job of its own.
 
 ## Working in parallel checkouts
 

@@ -5,12 +5,27 @@ import type {
   ContributionBatchSummary,
 } from "@asym/api/admin/contribution-batches";
 
+import {
+  routeRefusal,
+  UnknownOutcomeError,
+} from "@/features/mission-control/route-answer";
+
 export type {
   ContributionBatchApiResponse as ContributionBatchResponse,
   ContributionBatchNextAction,
 };
 
 export const MAX_CONTRIBUTION_BATCH_PROCESS_REQUESTS = 50;
+
+export const MAX_CONTRIBUTION_BATCH_RECORDS = 1000;
+
+export const CONTRIBUTION_BATCH_REQUEST_DEADLINE_MS = 120_000;
+
+export const BULK_RECEIPT_CREATE_UNKNOWN =
+  "The receipt batch may have been made, and some receipts may have been sent, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
+
+export const BULK_RECEIPT_PROCESS_UNKNOWN =
+  "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
 
 const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
   running: true,
@@ -22,6 +37,8 @@ const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
 
 interface BatchResponseLike {
   ok: boolean;
+  status?: number;
+  headers?: { get(name: string): string | null };
   json: () => Promise<unknown>;
 }
 
@@ -106,24 +123,65 @@ function parseContributionBatchResponse(
 
 export async function readContributionBatchResponse(
   response: BatchResponseLike,
-  fallbackMessage: string,
+  unknownMessage: string,
 ): Promise<ContributionBatchApiResponse> {
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const errorMessage =
-      isRecord(body) && typeof body.error === "string"
-        ? body.error
-        : fallbackMessage;
-    throw new Error(errorMessage);
+    const refusal = routeRefusal(response, body);
+    if (refusal === null) throw new UnknownOutcomeError(unknownMessage);
+    throw new Error(refusal);
   }
 
   const parsed = parseContributionBatchResponse(body);
   if (!parsed) {
-    throw new Error(fallbackMessage);
+    throw new UnknownOutcomeError(unknownMessage);
   }
 
   return parsed;
+}
+
+type BatchSend = (signal: AbortSignal) => Promise<BatchResponseLike>;
+
+export async function sendContributionBatchRequest(
+  send: BatchSend,
+  unknownMessage: string,
+): Promise<ContributionBatchApiResponse> {
+  const deadline = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      deadline.abort();
+      reject(new UnknownOutcomeError(unknownMessage));
+    }, CONTRIBUTION_BATCH_REQUEST_DEADLINE_MS);
+  });
+  const answered = (async () => {
+    let response: BatchResponseLike;
+    try {
+      response = await send(deadline.signal);
+    } catch {
+      throw new UnknownOutcomeError(unknownMessage);
+    }
+    return readContributionBatchResponse(response, unknownMessage);
+  })();
+  try {
+    return await Promise.race([answered, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function createContributionBatch(
+  send: BatchSend,
+): Promise<ContributionBatchApiResponse> {
+  const created = await sendContributionBatchRequest(
+    send,
+    BULK_RECEIPT_CREATE_UNKNOWN,
+  );
+  if (created.batch.status === "running" && !created.nextAction) {
+    throw new UnknownOutcomeError(BULK_RECEIPT_CREATE_UNKNOWN);
+  }
+  return created;
 }
 
 export async function continueContributionBatch(input: {
@@ -161,12 +219,10 @@ export async function continueContributionBatch(input: {
     requestCount += 1
   ) {
     input.onContinuationAction?.(continuationAction);
-    const response = await input.fetcher(continuationAction.href, {
-      method: continuationAction.method,
-    });
-    currentResponse = await readContributionBatchResponse(
-      response,
-      "Could not continue the contribution batch.",
+    const action = continuationAction;
+    currentResponse = await sendContributionBatchRequest(
+      (signal) => input.fetcher(action.href, { method: action.method, signal }),
+      BULK_RECEIPT_PROCESS_UNKNOWN,
     );
     input.onProgress?.(currentResponse.batch);
 

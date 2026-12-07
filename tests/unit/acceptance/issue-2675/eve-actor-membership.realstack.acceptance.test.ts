@@ -16,6 +16,16 @@
  * operator list and a live row in the tenant, and the triggers on the
  * notification recipients and the two grant tables read membership.
  *
+ * Amended by AL-2681 (the Eve human commands, A;
+ * 20261224010000_eve_retention_human_commands.sql): the retention hold is a
+ * human command, called on the person's own session with no actor role and
+ * no organization: the request names the tenant, and the selected assignment
+ * is the person's staff row there when they hold one. The database reads
+ * eve.manage from that assignment, which only a live staff row with the flag
+ * holds, whatever the profile says; the operator list alone grants nothing.
+ * The calls with no actor role and with the super_admin actor role are gone
+ * with the arguments that carried them.
+ *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL; without it the block
  * skips, except in the CI `migrate` job, where it fails. Every check runs in
  * its own transaction, rolled back.
@@ -26,6 +36,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -50,8 +61,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
   type Person = keyof typeof people;
   /**
    * [profile role, profile tenant column, staff row: tenant, flagged, live].
-   * Every login also gets the donor row the sign-up trigger writes in its
-   * profile's tenant, except platformOwnerNoTenant, which holds no row.
+   * A non-null profile tenant also names the explicitly seeded donor membership.
    */
   const fixture: Record<
     Person,
@@ -92,10 +102,11 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update public.profiles set role = $2, tenant_id = $3 where id = $1",
           [id, role, tenant],
         );
-        if (tenant === null)
-          await db.query("delete from authz.memberships where user_id = $1", [
-            id,
-          ]);
+        if (tenant !== null)
+          await db.query(
+            "insert into authz.memberships (user_id, tenant_id, role) values ($1, $2, 'donor')",
+            [id, tenant],
+          );
         if (staff) {
           const [staffTenant, flagged, live] = staff;
           await db.query(
@@ -167,12 +178,46 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       )
     ).rows[0]!.emergency_off as boolean;
 
-  const hold = (person: Person, tenant: string, role = "admin") =>
-    asService(
-      `select public.set_eve_retention_hold($1::uuid, $2::uuid, $3::text,
-         'incident', 'category', 'audit_record', 'incident drill')`,
-      [tenant, people[person], role],
-    );
+  async function hold(person: Person, tenant: string) {
+    const user = people[person];
+    const staffRow = (
+      await db.query(
+        "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff'",
+        [user, tenant],
+      )
+    ).rows[0]?.id as string | undefined;
+    const session = await fixtureSessionId(db, "authenticated", user, tenant);
+    await db.query("savepoint call");
+    try {
+      await db.query(
+        `select set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true)`,
+        [
+          JSON.stringify({
+            session_id: session,
+            sub: user,
+            role: "authenticated",
+          }),
+          JSON.stringify({
+            "x-asym-tenant": tenant,
+            ...(staffRow ? { "x-asym-assignment": staffRow } : {}),
+          }),
+        ],
+      );
+      await db.query("set local role authenticated");
+      await db.query(
+        "select public.set_eve_retention_hold('incident', 'category', 'audit_record', 'incident drill')",
+      );
+      await db.query("reset role");
+      await db.query("release savepoint call");
+      return null;
+    } catch (error) {
+      await db.query("rollback to savepoint call");
+      await db.query("reset role");
+      return (error as { code?: string }).code ?? String(error);
+    }
+  }
   /** Puts a person on the platform operator list (WP2c), as the operator script would. */
   const onList = (person: Person) =>
     db.query(
@@ -314,7 +359,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       }));
   });
 
-  describe("a retention hold (set_eve_retention_hold)", () => {
+  describe("a retention hold (set_eve_retention_hold, a human command since AL-2681)", () => {
     it.each([
       ["a person whose profile role is super_admin", "superAdminFlagged"],
       ["an administrator whose profile role is staff", "staffProfileFlagged"],
@@ -337,42 +382,19 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       ["a revoked row", "revoked"],
     ] as const)("is refused to %s, and nothing changes", (_who, person) =>
       tx(async () => {
-        expect(await hold(person, TA)).toMatch(
-          /eve_retention_actor_tenant_mismatch/,
-        );
+        expect(await hold(person, TA)).toBe("42501");
         expect(await holds(person)).toBe(0);
       }),
     );
 
-    // Council round 2 on WP2a, R8a: the person's profile names this tenant,
-    // so the old test (`NULL NOT IN (...) OR NOT EXISTS (profile in the
-    // tenant)` is `NULL OR false`, which raises nothing) let the call
-    // through; only the refusal of a missing role stops it now.
-    it("refuses a call that names no actor role, even for a member whose profile names the tenant", () =>
+    it("refuses a platform operator with no flagged staff row in the tenant, on the list or not", () =>
       tx(async () => {
-        expect(
-          await asService(
-            `select public.set_eve_retention_hold($1::uuid, $2::uuid, null,
-               'incident', 'category', 'audit_record', 'incident drill')`,
-            [TA, people.staffProfileFlagged],
-          ),
-        ).toMatch(/eve_retention_actor_tenant_mismatch/);
-        expect(await holds("staffProfileFlagged")).toBe(0);
-      }));
-
-    // Rewritten by AL-2675 (WP2c, part 1; record D-18), as for emergency off.
-    it("judges the super_admin actor role by the operator list and a live row in the tenant (WP2c)", () =>
-      tx(async () => {
-        expect(await hold("platformOwner", TA, "super_admin")).toMatch(
-          /eve_retention_actor_tenant_mismatch/,
-        );
-        await onList("platformOwnerNoTenant");
-        expect(await hold("platformOwnerNoTenant", TA, "super_admin")).toMatch(
-          /eve_retention_actor_tenant_mismatch/,
-        );
+        expect(await hold("platformOwner", TA)).toBe("42501");
         await onList("platformOwner");
-        expect(await hold("platformOwner", TA, "super_admin")).toBeNull();
-        expect(await holds("platformOwner")).toBe(1);
+        await onList("platformOwnerNoTenant");
+        expect(await hold("platformOwner", TA)).toBe("42501");
+        expect(await hold("platformOwnerNoTenant", TA)).toBe("42501");
+        expect(await holds("platformOwner")).toBe(0);
         expect(await holds("platformOwnerNoTenant")).toBe(0);
       }));
   });
@@ -618,7 +640,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         }),
     );
 
-    /** Revokes every row of the `revoked` person, whose donor row the sign-up trigger left live. */
+    /** Revokes every row of the `revoked` person, whose fixture includes a live donor row. */
     const revokeAll = () =>
       db.query(
         "update authz.memberships set is_active = false where user_id = $1",

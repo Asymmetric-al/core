@@ -482,7 +482,12 @@ export interface ResendValidationSnapshot {
   spfVerified: boolean;
 }
 
+export type ResendInboundProof =
+  | { status: "unproved"; domain: string | null }
+  | { status: "proved"; domain: string; provedAt: string | null };
+
 export interface ConnectResendResponse {
+  inboundProof?: ResendInboundProof;
   success: boolean;
   sendReady: boolean;
   connectionId?: string;
@@ -498,6 +503,7 @@ export interface ConnectResendResponse {
 }
 
 export interface ResendConnectionStateResponse {
+  inboundProof?: ResendInboundProof;
   success: boolean;
   connected: boolean;
   sendReady: boolean;
