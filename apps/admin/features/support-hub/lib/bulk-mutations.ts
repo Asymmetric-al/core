@@ -1,3 +1,5 @@
+import { isSupportWriteHeld } from "./api-client";
+
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 export interface BulkMutationReport {
@@ -5,6 +7,7 @@ export interface BulkMutationReport {
   succeeded: number;
   failed: number;
   unknown: number;
+  held: number;
   firstError: Error | null;
 }
 
@@ -25,7 +28,11 @@ export async function runBulkMutations<T>(
     total: items.length,
     succeeded: results.length - failures.length,
     failed: failures.length,
-    unknown: failures.filter((failure) => isUnknownOutcome(failure.reason))
+    unknown: failures.filter(
+      (failure) =>
+        isUnknownOutcome(failure.reason) && !isSupportWriteHeld(failure.reason),
+    ).length,
+    held: failures.filter((failure) => isSupportWriteHeld(failure.reason))
       .length,
     firstError: toError(failures[0]?.reason),
   };
@@ -35,10 +42,20 @@ function conversations(count: number) {
   return count === 1 ? "1 conversation" : `${count} conversations`;
 }
 
-function mayHaveBeenMade({ succeeded, failed, unknown }: BulkMutationReport) {
-  const refused = failed - unknown;
+function mayHaveBeenMade({
+  succeeded,
+  failed,
+  unknown,
+  held,
+}: BulkMutationReport) {
+  const refused = failed - unknown - held;
   return [
-    `The change may have been made to ${conversations(unknown)}: what is stored is being read again, so check before you try again.`,
+    unknown > 0
+      ? `The change may have been made to ${conversations(unknown)}: what is stored is being read again, so check before you try again.`
+      : null,
+    held > 0
+      ? `It was not sent for ${conversations(held)}: an earlier change there may have been made and is being read again, so check before you try again.`
+      : null,
     succeeded > 0 ? `It was made to ${conversations(succeeded)}.` : null,
     refused > 0 ? `It could not be made to ${conversations(refused)}.` : null,
   ]
@@ -53,7 +70,7 @@ export function describeBulkReport(
 ): BulkReportToast | null {
   if (report.total === 0) return null;
   if (report.failed === 0) return { tone: "success", message: successMessage };
-  if (report.unknown > 0) {
+  if (report.unknown > 0 || report.held > 0) {
     return { tone: "warning", message: mayHaveBeenMade(report) };
   }
   if (report.succeeded > 0) {

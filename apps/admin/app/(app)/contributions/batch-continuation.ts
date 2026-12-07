@@ -34,6 +34,7 @@ const contributionBatchStatuses: Record<ContributionBatchStatus, true> = {
 interface BatchResponseLike {
   ok: boolean;
   status?: number;
+  headers?: { get(name: string): string | null };
   json: () => Promise<unknown>;
 }
 
@@ -123,7 +124,7 @@ export async function readContributionBatchResponse(
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const refusal = routeRefusal(response.status, body);
+    const refusal = routeRefusal(response, body);
     if (refusal === null) throw new UnknownOutcomeError(unknownMessage);
     throw new Error(refusal);
   }

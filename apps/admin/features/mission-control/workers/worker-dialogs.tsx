@@ -1252,14 +1252,24 @@ function inviteThing(email: string) {
 function waitingInvitation(
   things: string[],
   invitations: MembershipInvitationSummary[] | undefined,
+  made: (invitation: MembershipInvitationSummary) => boolean = () => true,
 ) {
   return (
     invitations?.find(
       (invitation) =>
+        made(invitation) &&
         invitation.status === "issued" &&
         invitation.role === "missionary" &&
+        Date.parse(invitation.expires_at) > Date.now() &&
         things.includes(inviteThing(invitation.email)),
     )?.email ?? null
+  );
+}
+
+function invitationsBefore(): Promise<ReadonlySet<string> | null> {
+  return readInvitations().then(
+    (invitations) => new Set(invitations.map((invitation) => invitation.id)),
+    () => null,
   );
 }
 
@@ -1270,6 +1280,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
+  const before = useRef<ReadonlySet<string> | null>(null);
   const latch = useLatchedSubmit(
     useRereadAfterUnknown(
       invitationQueryKey(worker.assignmentId),
@@ -1278,11 +1289,16 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         setWaiting(waitingInvitation(things, invitations)),
     ),
     () => inviteThing(email),
-    (thing) => (invitations) =>
-      waitingInvitation(
-        [thing],
-        invitations as MembershipInvitationSummary[] | undefined,
-      ) !== null,
+    (thing) => {
+      const existing = before.current;
+      return (invitations) =>
+        existing !== null &&
+        waitingInvitation(
+          [thing],
+          invitations as MembershipInvitationSummary[] | undefined,
+          (invitation) => !existing.has(invitation.id),
+        ) !== null;
+    },
   );
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);
@@ -1346,6 +1362,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         ];
         if (!fields.check(problems)) return;
         void latch.run(async () => {
+          before.current = await invitationsBefore();
           setCreated(await invite.mutateAsync({ email: email.trim(), reason }));
         });
       }}

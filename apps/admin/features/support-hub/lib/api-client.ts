@@ -8,10 +8,17 @@ import {
   isUnknownOutcome,
   readRefusalError,
   RefusedWrite,
+  UnknownOutcomeError,
   unreadAnswer,
   writeRoute,
   writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
+
+export class SupportWriteHeld extends UnknownOutcomeError {}
+
+export function isSupportWriteHeld(error: unknown): error is SupportWriteHeld {
+  return error instanceof SupportWriteHeld;
+}
 
 export class SupportApiError extends Error {
   constructor(

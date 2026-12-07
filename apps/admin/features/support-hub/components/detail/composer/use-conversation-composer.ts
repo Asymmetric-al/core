@@ -86,6 +86,9 @@ const EMPTY_DRAFT: ComposerDraft = {
   appendSignature: true,
 };
 
+const RETRY_WAITS =
+  "Another change in this conversation is still being sent. Retry once it finishes.";
+
 export function useConversationComposer({
   conversationId,
   agentId,
@@ -185,10 +188,11 @@ export function useConversationComposer({
   const isDirty = isRichTextPayloadDirty(value) || attachments.length > 0;
 
   const runMutation = async (action: () => Promise<void>) => {
-    if (mutationInFlight.current) return;
+    if (mutationInFlight.current) return false;
     mutationInFlight.current = true;
     try {
       await action();
+      return true;
     } finally {
       mutationInFlight.current = false;
     }
@@ -200,8 +204,9 @@ export function useConversationComposer({
     fallback: string,
     retrying = false,
   ): Promise<void> => {
+    let ran = false;
     try {
-      await runMutation(perform);
+      ran = await runMutation(perform);
     } catch (error) {
       const message = extractErrorMessage(error, fallback);
       if (!retrying) toast.error(message);
@@ -213,6 +218,11 @@ export function useConversationComposer({
         retry: () => attempt(kind, perform, fallback, true),
       });
       if (retrying) throw error;
+      return;
+    }
+    if (retrying && !ran) {
+      toast.info(RETRY_WAITS);
+      throw new Error(RETRY_WAITS);
     }
   };
 

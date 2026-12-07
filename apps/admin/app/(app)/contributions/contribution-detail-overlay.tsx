@@ -14,6 +14,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import {
+  canonicalGiftId,
   contributionDetailQueryKey,
   INVALID_CONTRIBUTION_LINK_MESSAGE,
   invalidateContributionOperationQueries,
@@ -385,7 +386,9 @@ export function ContributionDetailOverlay({
           contributionDetailQueryKey(giftId),
           error,
           thing,
-          (read) => read?.id === giftId,
+          (read) =>
+            read !== undefined &&
+            canonicalGiftId(read.id) === canonicalGiftId(giftId),
         ),
     });
 

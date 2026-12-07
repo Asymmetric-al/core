@@ -1,3 +1,5 @@
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+
 import type { z } from "zod";
 
 export const unreadAnswer = (subject: string) =>
@@ -52,11 +54,22 @@ function outcomeUnknown(status: number | undefined, payload: unknown) {
   );
 }
 
+interface RouteAnswerLike {
+  status?: number;
+  headers?: { get(name: string): string | null };
+}
+
+function markedByRoute(answer: RouteAnswerLike) {
+  return answer.headers?.get(ROUTE_REFUSAL_HEADER) === "1";
+}
+
 export function routeRefusal(
-  status: number | undefined,
+  answer: RouteAnswerLike,
   payload: unknown,
 ): string | null {
-  return outcomeUnknown(status, payload) ? null : readRefusalError(payload);
+  return outcomeUnknown(answer.status, payload) || !markedByRoute(answer)
+    ? null
+    : readRefusalError(payload);
 }
 
 export async function readRouteAnswer<Schema extends z.ZodType>(
@@ -116,7 +129,7 @@ export async function writeRoute<Schema extends z.ZodType>(
       throw new UnknownOutcomeError(unknown);
     }
     const said = readRefusal(payload);
-    if (said === null && words.onlyRouteRefuses) {
+    if (words.onlyRouteRefuses && (said === null || !markedByRoute(response))) {
       throw new UnknownOutcomeError(unknown);
     }
     throw new RefusedWrite(
@@ -148,7 +161,7 @@ export async function writeRouteNoContent(
     throw new UnknownOutcomeError(unknown);
   }
   const said = readRefusal(payload);
-  if (said === null && words.onlyRouteRefuses) {
+  if (words.onlyRouteRefuses && (said === null || !markedByRoute(response))) {
     throw new UnknownOutcomeError(unknown);
   }
   throw new RefusedWrite(

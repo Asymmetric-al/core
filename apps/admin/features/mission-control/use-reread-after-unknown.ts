@@ -42,6 +42,7 @@ export type AccountsFor = (data: unknown) => boolean;
 const NOTHING_HELD: ReadState = { holds: {} };
 let states = new Map<string, ReadState>();
 let accounts = new Map<string, AccountsFor>();
+let readsBegun = new Map<string, number>();
 const listeners = new Set<() => void>();
 let lastTicket = 0;
 
@@ -72,6 +73,7 @@ function subscribe(listener: () => void) {
 export function forgetUnconfirmedWrites() {
   states = new Map();
   accounts = new Map();
+  readsBegun = new Map();
   notify();
 }
 
@@ -110,6 +112,14 @@ function releaseByChoice(key: string, thing: string) {
       Object.entries(state.holds).filter(([held]) => held !== thing),
     ),
   });
+}
+
+function newestOf(holds: Array<[string, Hold]>) {
+  return holds.reduce<[string, Hold] | undefined>(
+    (found, held) =>
+      !found || held[1].ticket > found[1].ticket ? held : found,
+    undefined,
+  );
 }
 
 function finishRead(key: string, ticket: number, read: ReadResult) {
@@ -161,6 +171,7 @@ export function useRereadAfterUnknown<T = unknown>(
 
   const readAgain = () => {
     const ticket = readStarted();
+    readsBegun.set(key, ticket);
     const loadingFirst =
       source.isFetching === true && source.data === undefined;
     const read = loadingFirst
@@ -169,10 +180,19 @@ export function useRereadAfterUnknown<T = unknown>(
     void read.then((result) => readApplied(ticket, result));
   };
 
+  const holds = Object.entries(state.holds);
+  const newest = newestOf(holds);
+  const newestTicket = newest?.[1].ticket ?? 0;
+
   const readHeldOnMount = useEffectEvent(() => {
     if (Object.keys(stateOf(key).holds).length > 0) readAgain();
   });
   useEffect(() => readHeldOnMount(), [key]);
+
+  const readLateHold = useEffectEvent(() => {
+    if (newestTicket > (readsBegun.get(key) ?? 0)) readAgain();
+  });
+  useEffect(() => readLateHold(), [key, newestTicket]);
 
   const afterWriteErrorOn = (
     writtenKey: QueryKey,
@@ -197,17 +217,12 @@ export function useRereadAfterUnknown<T = unknown>(
     accountsFor?: (data: T | undefined) => boolean,
   ) => afterWriteErrorOn(queryKey, error, thing, accountsFor);
 
-  const holds = Object.entries(state.holds);
   const unavailable = holds.length > 0;
-  const newest = holds.reduce<[string, Hold] | undefined>(
-    (found, held) =>
-      !found || held[1].ticket > found[1].ticket ? held : found,
-    undefined,
-  );
-  const write: HeldWrite | undefined = newest && {
-    thing: newest[0],
-    incomplete: newest[1].incomplete,
-    message: newest[1].message,
+  const shown = newestOf(holds.filter(([, hold]) => hold.failed)) ?? newest;
+  const write: HeldWrite | undefined = shown && {
+    thing: shown[0],
+    incomplete: shown[1].incomplete,
+    message: shown[1].message,
   };
 
   const settledError = (error: Error | null) =>
