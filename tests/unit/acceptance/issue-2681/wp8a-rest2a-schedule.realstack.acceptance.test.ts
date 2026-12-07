@@ -347,7 +347,6 @@ describe.skipIf(!ADMIN_URL)(
             accountEvent,
             mapped,
           ];
-          // Other suites also commit accounts. Include every account in this tick.
           const {
             rows: [accounts],
           } = await db.query(
