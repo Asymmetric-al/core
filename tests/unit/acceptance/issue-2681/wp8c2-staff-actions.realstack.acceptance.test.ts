@@ -610,6 +610,89 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(result.code).toBe("22023");
       }),
   );
+  it.each(["matching", "different first"] as const)(
+    "preserves the converged staff refund balance when signed evidence arrives: %s",
+    (order) =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const intake = await giftIntake(db, A, { lines: [{ amount: 10000 }] });
+        const { pi } = await pay(db, intake);
+        const ref = "re_" + randomUUID().replaceAll("-", ""),
+          key = randomUUID();
+        await machine(
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,6000,$3) a",
+          [A.tenant, intake.donationId, key],
+        );
+        expect(
+          (
+            await db.query(
+              "update public.donations set refund_amount=6000, refunded_at=now(), stripe_refund_ids=array[$3::text] where tenant_id=$1 and id=$2 returning id",
+              [A.tenant, intake.donationId, ref],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          await machine(
+            "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+            [key, { status: "succeeded", referenceId: ref }, ref],
+          ),
+        ).toMatchObject({ applied: true });
+        const balances = async () =>
+          (
+            await db.query(
+              `select refund_amount::int as refunded, private.available_dispute_cents(tenant_id,id,null,null,null)::int as available
+        from public.donations where tenant_id=$1 and id=$2`,
+              [A.tenant, intake.donationId],
+            )
+          ).rows;
+        expect(await balances()).toEqual([{ refunded: 6000, available: 4000 }]);
+        if (order === "different first") {
+          const separate = "re_" + randomUUID().replaceAll("-", "");
+          expect(
+            (
+              await signed(
+                { A, pi, intake },
+                "refund",
+                separate,
+                "succeeded",
+                1000,
+              )
+            ).outcome,
+          ).toBe("awaiting_staff_posting");
+          expect(await balances()).toEqual([
+            { refunded: 7000, available: 3000 },
+          ]);
+        }
+        const confirmation = await signed(
+          { A, pi, intake },
+          "refund",
+          ref,
+          "succeeded",
+          6000,
+        );
+        expect(confirmation.outcome).toBe("awaiting_staff_posting");
+        const expected =
+          order === "matching"
+            ? [{ refunded: 6000, available: 4000 }]
+            : [{ refunded: 7000, available: 3000 }];
+        expect(await balances()).toEqual(expected);
+        const replay = await machine(
+          "select public.reduce_deferred_refund(s.id,s.process_attempts) r from public.stripe_connect_events s where s.id=$1",
+          [confirmation.eventId],
+        );
+        expect(replay.outcome).toBe(confirmation.outcome);
+        expect(await balances()).toEqual(expected);
+        expect(
+          (
+            await db.query(
+              "select state,amount::int from private.gift_refunds where tenant_id=$1 and donation_id=$2 and refund_id=$3",
+              [A.tenant, intake.donationId, ref],
+            )
+          ).rows,
+        ).toEqual([{ state: "confirmed", amount: 6000 }]);
+      }),
+  );
+
   it("schedules an unposted gift only once signed refund evidence matches a finalized local-update failure", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
