@@ -8,10 +8,12 @@ import {
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "./ledger";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
 } from "../email/inbound-delivery";
+import { resumeDeferredInboundRecovery } from "../email/inbound-recovery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -63,26 +65,67 @@ export async function runDispatchRecoveryScan(
   const now = options.now ?? new Date();
   const maxAttempts = options.maxAttempts ?? MAX_DISPATCH_ATTEMPTS;
 
-  const due = await deps.client
-    .from(LEDGER_TABLE)
-    .select("*")
-    .in("status", ["pending", "failed"])
-    .lte("next_attempt_at", now.toISOString())
-    .order("next_attempt_at", { ascending: true })
-    .limit(limit);
-
-  if (due.error) {
-    throw new Error(`workflow_recovery_scan_failed: ${due.error.message}`);
-  }
-
-  const rows = (due.data ?? []) as WorkflowDispatchRequestRow[];
   const summary: DispatchRecoveryScanSummary = {
-    scanned: rows.length,
+    scanned: 0,
     dispatched: 0,
     failed: 0,
     skippedClaimed: 0,
     deadLettered: 0,
   };
+
+  await resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {
+    console.error("[workflows] inbound_recovery_resume_failed");
+  });
+
+  const missing = await findInboundMessagesWithoutDispatch(deps.client, limit);
+  summary.scanned += missing.length;
+  for (const row of missing) {
+    try {
+      const result = await dispatchInboundMessage(
+        deps.client,
+        row.tenant_id,
+        row.id,
+        row.resend_email_id,
+        dispatcher,
+      );
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+    }
+  }
+
+  const dueQuery = (columns: string) =>
+    deps.client
+      .from(LEDGER_TABLE)
+      .select(columns)
+      .in("status", ["pending", "failed"])
+      .lte("next_attempt_at", now.toISOString());
+  const [others, inbound] = await Promise.all([
+    dueQuery("*")
+      .neq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
+      .order("next_attempt_at", { ascending: true })
+      .limit(limit),
+    dueQuery("*, tenants!inner(status)")
+      .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
+      .eq("tenants.status", "active")
+      .order("next_attempt_at", { ascending: true })
+      .limit(limit),
+  ]);
+
+  const failure = others.error ?? inbound.error;
+  if (failure) {
+    throw new Error(`workflow_recovery_scan_failed: ${failure.message}`);
+  }
+
+  const rows = [
+    ...((others.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
+    ...((inbound.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
+  ]
+    .sort((a, b) => a.next_attempt_at.localeCompare(b.next_attempt_at))
+    .slice(0, limit);
+  summary.scanned += rows.length;
 
   // Exhausted rows dead-letter together in one UPDATE; only rows still
   // inside the attempt budget go through the per-row claim + redispatch.
@@ -133,23 +176,5 @@ export async function runDispatchRecoveryScan(
     }
   }
 
-  const missing = await findInboundMessagesWithoutDispatch(deps.client, limit);
-  summary.scanned += missing.length;
-  for (const row of missing) {
-    try {
-      const result = await dispatchInboundMessage(
-        deps.client,
-        row.tenant_id,
-        row.id,
-        row.resend_email_id,
-        dispatcher,
-      );
-      if (result.outcome === "pending") summary.skippedClaimed++;
-      else if (result.outcome === "dispatched") summary.dispatched++;
-      else if (result.outcome === "failed") summary.failed++;
-    } catch {
-      summary.failed++;
-    }
-  }
   return summary;
 }

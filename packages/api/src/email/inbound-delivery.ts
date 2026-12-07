@@ -2,9 +2,13 @@ import { EMAIL_INBOUND_PROCESS_EVENT } from "../workflows/events";
 import {
   createOrReuseDispatchRequest,
   dispatchWithWorkClaim,
+  isInboundResumeKey,
+  mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
   type RequestWorkflowDispatchDeps,
   type RequestWorkflowDispatchResult,
+  type WorkflowDispatchRequest,
+  type WorkflowDispatchRequestRow,
 } from "../workflows/ledger";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -88,39 +92,100 @@ export async function findInboundMessagesWithoutDispatch(
 export type InboundDispatchResult =
   { outcome: "held" } | RequestWorkflowDispatchResult;
 
-export async function dispatchInboundMessage(
+type Dispatcher = RequestWorkflowDispatchDeps["dispatcher"];
+
+async function readDispatchRequest(
+  client: AdminSupabaseClient,
+  tenantId: string,
+  id: string,
+): Promise<WorkflowDispatchRequest | null> {
+  const { data, error } = await client
+    .from("workflow_dispatch_requests")
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error("inbound_dispatch_link_failed: " + error.message);
+  return data
+    ? mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow)
+    : null;
+}
+
+async function readInboundLink(
   client: AdminSupabaseClient,
   tenantId: string,
   rowId: string,
-  emailId: string,
-  dispatcher?: RequestWorkflowDispatchDeps["dispatcher"],
-): Promise<InboundDispatchResult> {
-  if (!(await isInboundTenantActive(client, tenantId)))
-    return { outcome: "held" };
-  const subject = { type: "email_inbound_message", id: rowId };
-  const earlier = await client
-    .from("workflow_dispatch_requests")
-    .select("id", { count: "exact" })
-    .eq("tenant_id", tenantId)
-    .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
-    .eq("subject_type", subject.type)
-    .eq("subject_id", rowId);
-  if (earlier.error)
-    throw new Error(
-      "inbound_dispatch_history_failed: " + earlier.error.message,
-    );
-  const prior = earlier.count ?? 0;
-  const row = await client
+): Promise<string | null> {
+  const { data, error } = await client
     .from("email_inbound_messages")
     .select("initial_dispatch_request_id")
     .eq("id", rowId)
     .eq("tenant_id", tenantId)
     .maybeSingle();
-  if (row.error)
-    throw new Error("inbound_dispatch_link_failed: " + row.error.message);
-  const link = (row.data as { initial_dispatch_request_id?: string } | null)
-    ?.initial_dispatch_request_id;
-  if (prior === 0 || link) {
+  if (error) throw new Error("inbound_dispatch_link_failed: " + error.message);
+  return (
+    (data as { initial_dispatch_request_id?: string | null } | null)
+      ?.initial_dispatch_request_id ?? null
+  );
+}
+
+async function dispatchLinkedRequest(
+  client: AdminSupabaseClient,
+  dispatcher: Dispatcher,
+  request: WorkflowDispatchRequest,
+  reused: boolean,
+): Promise<RequestWorkflowDispatchResult> {
+  if (request.status === "dispatched")
+    return { outcome: "already_dispatched", request, reused, error: null };
+  if (request.status === "dead_letter")
+    return {
+      outcome: "failed",
+      request,
+      reused,
+      error: request.lastErrorMessage,
+    };
+  const result = await dispatchWithWorkClaim(
+    { client, dispatcher },
+    request,
+    "inbound-email-resume",
+  );
+  return { ...result, reused };
+}
+
+export async function dispatchInboundMessage(
+  client: AdminSupabaseClient,
+  tenantId: string,
+  rowId: string,
+  emailId: string,
+  dispatcher?: Dispatcher,
+): Promise<InboundDispatchResult> {
+  if (!(await isInboundTenantActive(client, tenantId)))
+    return { outcome: "held" };
+  const subject = { type: "email_inbound_message", id: rowId };
+  const link = await readInboundLink(client, tenantId, rowId);
+  const linked = link
+    ? await readDispatchRequest(client, tenantId, link)
+    : null;
+  if (linked) return dispatchLinkedRequest(client, dispatcher, linked, true);
+  const earlier = await client
+    .from("workflow_dispatch_requests")
+    .select("id, idempotency_key, status, created_at")
+    .eq("tenant_id", tenantId)
+    .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
+    .eq("subject_type", subject.type)
+    .eq("subject_id", rowId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
+  if (earlier.error)
+    throw new Error(
+      "inbound_dispatch_history_failed: " + earlier.error.message,
+    );
+  const history = (earlier.data ?? []) as {
+    id: string;
+    idempotency_key: string;
+    status: string;
+  }[];
+  if (history.length === 0) {
     const providerKey = `inbound-email/${emailId}`;
     const key =
       Array.from(providerKey).length <= 256
@@ -137,27 +202,38 @@ export async function dispatchInboundMessage(
       },
     );
   }
-  const { request, reused } = await createOrReuseDispatchRequest(client, {
-    tenantId,
-    productArea: "email",
-    workflowName: EMAIL_INBOUND_PROCESS_EVENT,
-    subject,
-    idempotencyKey: `inbound-email-resume/${rowId}/${prior}`,
-  });
-  if (request.status === "dispatched")
-    return { outcome: "already_dispatched", request, reused, error: null };
-  const linked = await client
+  const open = history.find(
+    (entry) =>
+      isInboundResumeKey(rowId, entry.idempotency_key) &&
+      (entry.status === "pending" || entry.status === "failed"),
+  );
+  const reopened = open
+    ? await readDispatchRequest(client, tenantId, open.id)
+    : null;
+  const { request, reused } = reopened
+    ? { request: reopened, reused: true }
+    : await createOrReuseDispatchRequest(client, {
+        tenantId,
+        productArea: "email",
+        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+        subject,
+        idempotencyKey: `inbound-email-resume/${rowId}/${history.length}`,
+      });
+  const claimed = await client
     .from("email_inbound_messages")
     .update({ initial_dispatch_request_id: request.id })
     .eq("id", rowId)
     .eq("tenant_id", tenantId)
-    .is("initial_dispatch_request_id", null);
-  if (linked.error)
-    throw new Error("inbound_dispatch_link_failed: " + linked.error.message);
-  const result = await dispatchWithWorkClaim(
-    { client, dispatcher },
-    request,
-    "inbound-email-resume",
-  );
-  return { ...result, reused };
+    .is("initial_dispatch_request_id", null)
+    .select("id");
+  if (claimed.error)
+    throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
+  if ((claimed.data ?? []).length > 0)
+    return dispatchLinkedRequest(client, dispatcher, request, reused);
+  const winnerId = await readInboundLink(client, tenantId, rowId);
+  const winner = winnerId
+    ? await readDispatchRequest(client, tenantId, winnerId)
+    : null;
+  if (!winner) return { outcome: "pending", request, reused, error: null };
+  return dispatchLinkedRequest(client, dispatcher, winner, true);
 }

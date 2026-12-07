@@ -1376,6 +1376,7 @@ export async function routeInboundEmailToSupabaseSupportHub(input: {
     }
 
     const existing = await findThreadedConversation(input);
+    await assertInboundTenantActive(input.tenantId);
     const created = !existing;
     const conversation =
       existing ??
@@ -1421,6 +1422,17 @@ export async function routeInboundEmailToSupabaseSupportHub(input: {
       created,
     };
   });
+}
+
+async function assertInboundTenantActive(scopedTenantId: string) {
+  const { data, error } = await client()
+    .from("tenants")
+    .select("status")
+    .eq("id", scopedTenantId)
+    .maybeSingle();
+  assertDb(error, "tenants.inbound_status");
+  if ((data as SupabaseRow | null)?.status !== "active")
+    throw new Error("inbound_tenant_inactive");
 }
 
 async function runWithTenant<T>(scopedTenantId: string, fn: () => Promise<T>) {

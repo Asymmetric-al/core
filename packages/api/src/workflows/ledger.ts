@@ -325,13 +325,31 @@ export async function dispatchLedgerRequest(
   };
 }
 
-function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+function isInboundRequest(request: CreateDispatchRequestInput): boolean {
   return (
     request.productArea === "email" &&
     request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
-    request.subject.type === "email_inbound_message" &&
+    request.subject.type === "email_inbound_message"
+  );
+}
+
+function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+  return (
+    isInboundRequest(request) &&
     (request.idempotencyKey.startsWith("inbound-email/") ||
       request.idempotencyKey === `inbound-email-row/${request.subject.id}`)
+  );
+}
+
+export function isInboundResumeKey(rowId: string, key: string): boolean {
+  return key.startsWith(`inbound-email-resume/${rowId}/`);
+}
+
+function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
+  return (
+    isInitialInbound(request) ||
+    (isInboundRequest(request) &&
+      isInboundResumeKey(request.subject.id, request.idempotencyKey))
   );
 }
 
@@ -348,7 +366,7 @@ export async function dispatchWithWorkClaim(
   if (!claim.acquired || !claim.claimId)
     return { outcome: "pending", request, error: null };
   try {
-    if (isInitialInbound(request)) {
+    if (rereadsBeforeDispatch(request)) {
       const { data, error } = await deps.client
         .from(LEDGER_TABLE)
         .select("*")
