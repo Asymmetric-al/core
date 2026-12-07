@@ -76,6 +76,9 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(layout).toMatch(
       /<Suspense[^>]*>\s*<SiteFooterBrand \/>\s*<\/Suspense>/,
     );
+    expect(layout).toMatch(
+      /<Suspense[^>]*>\s*<SiteFooterCredit \/>\s*<\/Suspense>/,
+    );
     expect(layout).not.toMatch(/headers\(\)|readPublicSite/);
     expect(
       existsSync(

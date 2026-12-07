@@ -176,6 +176,9 @@ const ABOUT = {
 const SITE = {
   name: "Harbor Light Mission",
   menu: [{ label: "About us", href: "/about-us" }],
+  footerCredit: false,
+  siteId: S1,
+  generation: GEN,
 };
 
 async function liveHeaders(extra: Record<string, string> = {}) {
@@ -490,7 +493,16 @@ describe("the public page reads its release by host, path and release ID", () =>
   });
 
   it.each<[string, unknown]>([
-    ["a Site whose name cannot be shown", { name: null, menu: [] }],
+    [
+      "a Site whose name cannot be shown",
+      {
+        name: null,
+        menu: [],
+        footerCredit: false,
+        siteId: S1,
+        generation: GEN,
+      },
+    ],
     ["a Site that cannot be read", null],
   ])(
     "names the page alone for %s, and still gives its own address",
@@ -777,5 +789,60 @@ describe("the page draws no link a browser would read as another address than th
     const html = await markupLinking(NO_SLASHES);
     expect(html.match(/href="http:\/\/checkout\/"/g)).toHaveLength(3);
     expect(html).not.toContain('href="http:/checkout"');
+  });
+});
+
+describe("footer credit slot obeys default-off on organization hosts and always-on on Core", () => {
+  it("hides the credit by default on an organization host and when the Site cannot be read", async () => {
+    const { Footer } = await import("@asym/ui/components/public/footer");
+    const chrome =
+      (await import("../../../apps/donor/app/(public)/site-chrome")) as {
+        SiteFooterCredit?: () => Promise<ReactElement | null>;
+      };
+    expect(typeof chrome.SiteFooterCredit).toBe("function");
+
+    for (const site of [SITE, null]) {
+      state.site = site;
+      const credit = await chrome.SiteFooterCredit!();
+      const html = renderToStaticMarkup(
+        <Footer {...({ credit } as Record<string, unknown>)} />,
+      );
+      expect(html).not.toContain("https://asymmetric.al/");
+      expect(html).not.toContain("Asymmetric.al");
+    }
+  });
+
+  it("shows the credit on an organization host only when that Site turns footerCredit on", async () => {
+    const { Footer } = await import("@asym/ui/components/public/footer");
+    const chrome =
+      (await import("../../../apps/donor/app/(public)/site-chrome")) as {
+        SiteFooterCredit?: () => Promise<ReactElement | null>;
+      };
+    state.site = { ...SITE, footerCredit: true };
+    const credit = await chrome.SiteFooterCredit!();
+    const html = renderToStaticMarkup(
+      <Footer {...({ credit } as Record<string, unknown>)} />,
+    );
+    expect(html).toContain("https://asymmetric.al/");
+    expect(html).toContain("Asymmetric.al");
+  });
+
+  it("always shows the credit on Core's own host without calling readPublicSite", async () => {
+    const { Footer } = await import("@asym/ui/components/public/footer");
+    const chrome =
+      (await import("../../../apps/donor/app/(public)/site-chrome")) as {
+        SiteFooterCredit?: () => Promise<ReactElement | null>;
+      };
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/privacy",
+    });
+    const credit = await chrome.SiteFooterCredit!();
+    const html = renderToStaticMarkup(
+      <Footer {...({ credit } as Record<string, unknown>)} />,
+    );
+    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(html).toContain("https://asymmetric.al/");
+    expect(html).toContain("Asymmetric.al");
   });
 });
