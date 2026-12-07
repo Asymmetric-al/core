@@ -38,20 +38,26 @@ describe("resolvePublicCmsMediaUrl", () => {
     ).toBe("http://127.0.0.1:3030/web-studio/api/media/file/x.jpg");
   });
 
-  it("admits the old media route for this release, for a donor ahead of an admin that still serves it (plan 7.4)", () => {
+  it("rejects the old media route and admits only the route under /web-studio/api", () => {
     // Payload's media route moved under /web-studio/api (AL-2675). The old
-    // route covers a donor promoted ahead of its admin, as after an admin
-    // rollback; links that hold the old route reach a new admin through its
-    // temporary redirect (council r2 CR3). The next release removes both.
+    // route was admitted for the release that moved it, beside an admin that
+    // still served it (plan 7.4, council r2 CR3); now a link that holds the
+    // old route resolves to nothing, so no image is drawn from it.
     expect(
       resolvePublicCmsMediaUrl("/api/media/file/jane.jpg", CMS_BASE_URL),
-    ).toBe("http://127.0.0.1:3030/api/media/file/jane.jpg");
+    ).toBeNull();
     expect(
       resolvePublicCmsMediaUrl(
         "http://127.0.0.1:3030/api/media/file/jane.jpg",
         CMS_BASE_URL,
       ),
-    ).toBe("http://127.0.0.1:3030/api/media/file/jane.jpg");
+    ).toBeNull();
+    expect(
+      resolvePublicCmsMediaUrl(
+        "/web-studio/api/media/file/jane.jpg",
+        CMS_BASE_URL,
+      ),
+    ).toBe("http://127.0.0.1:3030/web-studio/api/media/file/jane.jpg");
     // Nothing else under /api or /web-studio/api is an image.
     expect(resolvePublicCmsMediaUrl("/api/pages", CMS_BASE_URL)).toBeNull();
     expect(

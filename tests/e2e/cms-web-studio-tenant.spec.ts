@@ -1705,24 +1705,22 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
   }
 });
 
-test("@cms nothing of Payload's answers under /api, old media links are sent to the new route for this release, and Mission Control's /api answers as before (D-18: WP6 part 2b signs in as principal-links, and a media file address finds nothing until part 2c)", async ({
+test("@cms nothing of Payload's answers under /api, old media links are no longer sent to the new route, and Mission Control's /api answers as before (D-18: WP6 part 2b signs in as principal-links, and a media file address finds nothing until part 2c)", async ({
   page,
   request,
 }) => {
   await signIn(page);
   await enter(page, DEMO);
 
-  // A media link that still holds the old address is sent on, temporarily,
-  // signed out, as the donor's image optimizer asks (council r2 CR3).
+  // A media link that still holds the old address is no longer sent on,
+  // signed out, as the donor's image optimizer asked for one release.
   // Playwright's own request context carries no cookie.
   const media = await request.fetch(
     `${base}/api/media/file/anything.png?width=640`,
     { maxRedirects: 0, headers: NO_IDLE_CONNECTION },
   );
-  expect(media.status()).toBe(307);
-  expect(media.headers()["location"]).toBe(
-    "/web-studio/api/media/file/anything.png?width=640",
-  );
+  expect(media.status()).toBeGreaterThanOrEqual(400);
+  expect(media.headers()["location"]).toBeUndefined();
   expect(
     (
       await page.request.get(
