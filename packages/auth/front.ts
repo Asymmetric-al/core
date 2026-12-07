@@ -17,14 +17,9 @@ import {
 } from "./front-stamp";
 import { admitApiMutation } from "./mutation-admission";
 import {
-  ADDRESS_PREFIX_HEADER,
-  NAME_GENERATION_HEADER,
-  NAME_TENANT_HEADER,
-  PAGE_SCOPE_HEADERS,
   PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
-  SITE_CHROME_STAMP_HEADER,
-  TENANT_REWRITE_HEADER,
+  stripTrustedProxyHeaders,
 } from "./request-headers";
 import { isStaffExpiryRedirect } from "./staff-session";
 
@@ -266,8 +261,7 @@ export async function routeToDashboard(
   const headers = new Headers(request.headers);
   stripFrontHeaders(headers);
   headers.delete("x-forwarded-host");
-  headers.delete(NAME_TENANT_HEADER);
-  headers.delete(NAME_GENERATION_HEADER);
+  stripTrustedProxyHeaders(headers, { keepApiScopeClaims: true });
   headers.delete(STAFF_DEADLINES_HEADER);
   for (const name of PROTECTION_BYPASS_HEADERS) {
     headers.delete(name);
@@ -432,19 +426,15 @@ export async function admitExemptRequest(
   const refusal = await admitApiMutation(cleaned, pathname, roleClass);
   if (refusal) return refusal;
   const headers = new Headers(cleaned.headers);
-  headers.delete(NAME_TENANT_HEADER);
-  headers.delete(NAME_GENERATION_HEADER);
+  const isApi = pathname.startsWith("/api/");
+  stripTrustedProxyHeaders(headers, { keepApiScopeClaims: isApi });
   headers.delete(STAFF_DEADLINES_HEADER);
-  if (pathname.startsWith("/api/")) {
+  if (isApi) {
     headers.set(PATHNAME_HEADER, pathname);
     if (roleClass) headers.set(ROLE_CLASS_HEADER, roleClass);
     else headers.delete(ROLE_CLASS_HEADER);
-    headers.delete(ADDRESS_PREFIX_HEADER);
-    headers.delete(SITE_CHROME_STAMP_HEADER);
-    headers.delete(TENANT_REWRITE_HEADER);
   } else {
     headers.delete(ROLE_CLASS_HEADER);
-    for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   }
   return NextResponse.next({ request: { headers } });
 }

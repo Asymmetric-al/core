@@ -124,6 +124,17 @@ export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
   SCOPE_GENERATION_HEADER,
 ];
 
+export function stripTrustedProxyHeaders(
+  headers: Headers,
+  options: { keepApiScopeClaims?: boolean } = {},
+): void {
+  const keepApi = options.keepApiScopeClaims === true;
+  for (const header of PAGE_SCOPE_HEADERS) {
+    if (keepApi && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
+    headers.delete(header);
+  }
+}
+
 export interface VerifiedNameFacts {
   nameTenantId?: string;
   nameGeneration?: number;

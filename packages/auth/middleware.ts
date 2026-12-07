@@ -44,13 +44,12 @@ import {
 import { providerDidNotAnswer } from "./provider-answer";
 import {
   ADDRESS_PREFIX_HEADER,
-  API_SCOPE_CLAIM_HEADERS,
   ASSIGNMENT_HEADER,
-  PAGE_SCOPE_HEADERS,
   PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   setCoreNameHeader,
   setVerifiedNameHeaders,
+  stripTrustedProxyHeaders,
   TENANT_HEADER,
   TENANT_REWRITE_HEADER,
   type VerifiedNameFacts,
@@ -154,10 +153,9 @@ function forwardedRequestHeaders(
   const requestHeaders = new Headers(request.headers);
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
-  for (const header of PAGE_SCOPE_HEADERS) {
-    if (isApiRequest && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
-    requestHeaders.delete(header);
-  }
+  stripTrustedProxyHeaders(requestHeaders, {
+    keepApiScopeClaims: isApiRequest,
+  });
   requestHeaders.set(PATHNAME_HEADER, pathname);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
