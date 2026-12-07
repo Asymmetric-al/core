@@ -132,3 +132,13 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
     expect(template(input()).html).not.toMatch(/Generated|20\d\d-\d\d-\d\dT/);
   });
 });
+
+it.each([
+  ["JPY", "¥6,000"],
+  ["KWD", "KWD 6.000"],
+])("prints the recorded %s minor units", (currency, expected) => {
+  const { html } = receiptFileTemplate(1)!(
+    input({ currency, total_amount_cents: 6000 }),
+  );
+  expect(html).toContain(expected);
+});

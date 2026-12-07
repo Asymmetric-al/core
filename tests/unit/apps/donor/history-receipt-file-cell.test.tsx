@@ -104,3 +104,10 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     }
   });
 });
+
+it("announces Being reissued and suppresses the legacy download", () => {
+  render(<ReceiptLink tx={gift({ receiptFile: { state: "reissuing" } })} />);
+  expect(screen.getByText("Being reissued")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(ownApiDownloadMock).not.toHaveBeenCalled();
+});
