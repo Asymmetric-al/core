@@ -1124,7 +1124,7 @@ CREATE FUNCTION private.record_receipt_non_delivery(p_tenant_id uuid,p_delivery_
 RETURNS boolean LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE delivery public.email_send_logs%ROWTYPE;
 BEGIN
-  IF p_actor IS DISTINCT FROM auth.uid() OR current_setting('app.current_tenant_id',true) IS DISTINCT FROM p_tenant_id::text THEN
+  IF p_actor IS DISTINCT FROM auth.uid() OR pg_catalog.current_setting('app.current_tenant_id',true) IS DISTINCT FROM p_tenant_id::text THEN
     RAISE EXCEPTION 'Receipt manager context changed.' USING ERRCODE='42501';
   END IF;
   PERFORM m.id FROM authz.memberships m WHERE (m.id,m.tenant_id,m.user_id)=(p_assignment,p_tenant_id,p_actor)
@@ -1171,7 +1171,7 @@ DECLARE ctx tenant_guard.command_context;
 BEGIN
   ctx:=tenant_guard.begin_human_command(p_tenant_id,'contributions.manage_receipts');
   IF ctx.role IS DISTINCT FROM 'staff' OR authz.request_tenant_id() IS DISTINCT FROM ctx.tenant_id
-     OR (NULLIF(current_setting('request.headers',true),'')::jsonb->>'x-asym-assignment') IS DISTINCT FROM ctx.assignment_id::text THEN
+     OR (NULLIF(pg_catalog.current_setting('request.headers',true),'')::jsonb->>'x-asym-assignment') IS DISTINCT FROM ctx.assignment_id::text THEN
     RAISE EXCEPTION 'An active receipt manager assignment is required.' USING ERRCODE='42501';
   END IF;
   RETURN private.record_receipt_non_delivery(ctx.tenant_id,p_delivery_id,p_identifier,p_kind,p_reference,ctx.actor_id,ctx.assignment_id);
