@@ -281,7 +281,7 @@
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef(to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)'));
---   before_text constant text := $old$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.worker_published_name(f.tenant_id,worker.id),'Project')
+--   before_text constant text := $old$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.receipt_worker_label(f.tenant_id,worker.id,l->>'label'),'Project')
 --                  ELSE private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label') END$old$;
 --   after_text constant text := $new$private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label')$new$;
 -- BEGIN
@@ -348,7 +348,22 @@
 -- DROP FUNCTION private.enqueue_worker_receipt_reissues();
 
 -- DROP FUNCTION private.receipt_facts_need_reissue(public.gift_receipt_facts);
+-- DROP FUNCTION public.receipt_file_frozen_projection(public.gift_receipt_files);
+-- DROP FUNCTION private.receipt_projection_digest(uuid,jsonb);
 -- DROP FUNCTION private.publication_safe_receipt_lines(uuid,jsonb);
+-- DO $edit$
+-- DECLARE source text := pg_get_functiondef('public.gift_receipt_file_claim(integer)'::regprocedure);
+--   old_text constant text := $old$THEN private.receipt_worker_label(c.tenant_id,(e.line ->> 'missionary_id')::uuid,e.line ->> 'label')$old$;
+-- BEGIN
+--   IF array_length(string_to_array(source,old_text),1)<>2 THEN
+--     RAISE EXCEPTION 'Unexpected worker label in public.gift_receipt_file_claim(integer)';
+--   END IF;
+--   EXECUTE replace(source,old_text,$new$THEN private.worker_published_name(
+--                                                  c.tenant_id,
+--                                                  NULLIF(e.line ->> 'missionary_id', '')::UUID
+--                                                )$new$);
+-- END $edit$;
+-- DROP FUNCTION private.receipt_worker_label(uuid,uuid,text);
 
 -- DROP TABLE private.receipt_reissue_rollout, private.receipt_reissues;
 -- DO $check$
@@ -626,11 +641,21 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+CREATE FUNCTION private.receipt_worker_label(p_tenant uuid,p_worker uuid,p_frozen text) RETURNS text
+LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+  RETURN (SELECT CASE WHEN NOT p.do_not_publish THEN private.safe_receipt_designation(
+          p_tenant,p_worker,COALESCE(p_frozen,private.worker_published_name(p_tenant,p_worker))) END
+    FROM public.missionaries m JOIN public.parties p ON (p.tenant_id,p.id)=(m.tenant_id,m.party_id)
+    WHERE (m.tenant_id,m.id)=(p_tenant,p_worker));
+END $$;
+REVOKE ALL ON FUNCTION private.receipt_worker_label(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
 DO $edit$
 DECLARE
   source text := pg_catalog.pg_get_functiondef(to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)'));
   before_text constant text := $old$private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label')$old$;
-  after_text constant text := $new$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.worker_published_name(f.tenant_id,worker.id),'Project')
+  after_text constant text := $new$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.receipt_worker_label(f.tenant_id,worker.id,l->>'label'),'Project')
                  ELSE private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label') END$new$;
 BEGIN
   IF source IS NULL THEN
@@ -1007,31 +1032,60 @@ ALTER TABLE private.receipt_reissues ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL 
 ALTER TABLE private.receipt_reissue_rollout ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON private.receipt_reissues,private.receipt_reissue_rollout FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 
+DO $edit$
+DECLARE source text := pg_get_functiondef('public.gift_receipt_file_claim(integer)'::regprocedure);
+  old_text constant text := $old$THEN private.worker_published_name(
+                                                 c.tenant_id,
+                                                 NULLIF(e.line ->> 'missionary_id', '')::UUID
+                                               )$old$;
+BEGIN
+  IF array_length(string_to_array(source,old_text),1)<>2 THEN
+    RAISE EXCEPTION 'Unexpected worker label in public.gift_receipt_file_claim(integer)';
+  END IF;
+  EXECUTE replace(source,old_text,$new$THEN private.receipt_worker_label(c.tenant_id,(e.line ->> 'missionary_id')::uuid,e.line ->> 'label')$new$);
+END $edit$;
+
 CREATE FUNCTION private.publication_safe_receipt_lines(p_tenant uuid,p_lines jsonb) RETURNS jsonb
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
   SELECT jsonb_agg(CASE WHEN worker.id IS NULL THEN l.line ELSE
-    jsonb_set(l.line,'{label}',to_jsonb(COALESCE(private.worker_published_name(p_tenant,worker.id),'Project'))) END ORDER BY l.n)
+    jsonb_set(l.line,'{label}',to_jsonb(COALESCE(private.receipt_worker_label(p_tenant,worker.id,
+      CASE WHEN l.line->>'missionary_id' IS NOT NULL THEN l.line->>'label' END),'Project'))) END ORDER BY l.n)
     FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS l(line,n)
     LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(p_tenant,NULLIF(l.line->>'fund_id','')::uuid)
     CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(l.line->>'missionary_id','')::uuid,f.missionary_id) AS id) worker
 $$;
+CREATE FUNCTION private.receipt_projection_digest(p_tenant uuid,projected jsonb) RETURNS text
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+  SELECT encode(sha256(convert_to('['||string_agg('[' || (l.line->>'line_number')::integer || ',' ||
+        to_json(l.line->>'label')::text || ']',',' ORDER BY (l.line->>'line_number')::integer)||']','UTF8')),'hex')
+    FROM jsonb_array_elements(projected) l(line)
+    LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(p_tenant,NULLIF(l.line->>'fund_id','')::uuid)
+    WHERE COALESCE(NULLIF(l.line->>'missionary_id','')::uuid,f.missionary_id) IS NOT NULL;
+$$;
+REVOKE ALL ON FUNCTION private.receipt_projection_digest(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
+CREATE FUNCTION public.receipt_file_frozen_projection(file public.gift_receipt_files) RETURNS text
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+  SELECT private.receipt_projection_digest(f.tenant_id,private.publication_safe_receipt_lines(f.tenant_id,f.lines_snapshot))
+    FROM public.gift_receipt_files r JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+    WHERE (r.tenant_id,r.id,r.storage_key)=(file.tenant_id,file.id,file.storage_key) AND r.status='ready'
+$$;
+REVOKE ALL ON FUNCTION public.receipt_file_frozen_projection(public.gift_receipt_files) FROM PUBLIC,anon,authenticated,tenant_guard;
+GRANT EXECUTE ON FUNCTION public.receipt_file_frozen_projection(public.gift_receipt_files) TO service_role;
+
 CREATE FUNCTION private.receipt_facts_need_reissue(fact public.gift_receipt_facts) RETURNS boolean
 LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 DECLARE projected jsonb := private.publication_safe_receipt_lines(fact.tenant_id,fact.lines_snapshot);
   labels text;
 BEGIN
   IF fact.fact_reason='void' THEN RETURN false; END IF;
-  SELECT string_agg('[' || (l.line->>'line_number')::integer || ',' ||
-        to_json(l.line->>'label')::text || ']',',' ORDER BY (l.line->>'line_number')::integer)
-    INTO labels FROM jsonb_array_elements(projected) l(line)
-    LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(fact.tenant_id,NULLIF(l.line->>'fund_id','')::uuid)
-    WHERE COALESCE(NULLIF(l.line->>'missionary_id','')::uuid,f.missionary_id) IS NOT NULL;
+  labels := private.receipt_projection_digest(fact.tenant_id,projected);
   IF labels IS NULL THEN RETURN false; END IF;
   RETURN projected IS DISTINCT FROM fact.lines_snapshot OR EXISTS (
     SELECT 1 FROM public.gift_receipt_files r LEFT JOIN storage.objects o ON o.bucket_id='gift-files' AND o.name=r.storage_key
     WHERE (r.tenant_id,r.facts_id)=(fact.tenant_id,fact.id) AND (r.status='ready' OR (r.status='rendering' AND o.id IS NOT NULL))
       AND COALESCE(to_jsonb(o)->'user_metadata'->>'receiptProjection', o.metadata->>'receiptProjection')
-          IS DISTINCT FROM encode(sha256(convert_to('['||labels||']','UTF8')),'hex'));
+          IS DISTINCT FROM labels);
 END $$;
 REVOKE ALL ON FUNCTION private.publication_safe_receipt_lines(uuid,jsonb),private.receipt_facts_need_reissue(public.gift_receipt_facts) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 

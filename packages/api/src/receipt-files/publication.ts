@@ -78,7 +78,19 @@ export async function receiptFilePublication(
   const expected = receiptProjectionDigest(
     workers.map((worker) => [worker.line, name(worker.id)]),
   );
-  return printed === expected ? "permitted" : "withheld";
+  if (printed === expected) return "permitted";
+  if (!workers.length || typeof printed !== "string") return "withheld";
+  const frozen = await client
+    .from("gift_receipt_files")
+    .select("receipt_file_frozen_projection")
+    .eq("tenant_id", tenantId)
+    .eq("storage_key", key)
+    .maybeSingle();
+  if (frozen.error)
+    throw new Error("Could not verify the frozen receipt projection.");
+  return frozen.data?.receipt_file_frozen_projection === printed
+    ? "permitted"
+    : "withheld";
 }
 
 export async function receiptFileMayBeReleased(

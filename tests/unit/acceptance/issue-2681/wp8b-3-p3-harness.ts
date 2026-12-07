@@ -220,8 +220,11 @@ export function serviceClient(url: string) {
                   part.trim() === "worker_public_name"
                     ? "public.worker_public_name(missionaries) AS worker_public_name"
                     : table === "gift_receipt_files" &&
-                        part.trim() === "receipt_file_reissue_pending"
-                      ? "public.receipt_file_reissue_pending(gift_receipt_files) AS receipt_file_reissue_pending"
+                        [
+                          "receipt_file_reissue_pending",
+                          "receipt_file_frozen_projection",
+                        ].includes(part.trim())
+                      ? `public.${ident(part.trim())}(gift_receipt_files) AS ${ident(part.trim())}`
                       : ident(part.trim()),
                 )
                 .join(", ");

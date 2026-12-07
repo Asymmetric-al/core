@@ -20,10 +20,13 @@
 | `private.reissued_receipt_still_due(uuid,uuid)`                           | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `public.authorize_receipt_resend(uuid,uuid,text,text,text)`               | INVOKER  | `postgres` (owner), `authenticated`                |
 | `public.receipt_donor_has_accepted(uuid,uuid,uuid)`                       | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `private.receipt_worker_label(uuid,uuid,text)`                            | INVOKER  | `postgres` (owner)                                 |
+| `private.receipt_projection_digest(uuid,jsonb)`                           | INVOKER  | `postgres` (owner)                                 |
+| `public.receipt_file_frozen_projection(public.gift_receipt_files)`        | DEFINER  | `postgres` (owner), `service_role`                 |
 | `public.receipt_file_reissue_pending(public.gift_receipt_files)`          | DEFINER  | `postgres` (owner), `service_role`                 |
 | `public.receipt_resend_authorized(uuid,uuid,uuid)`                        | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `tenant_guard.authorize_receipt_resend(uuid,uuid,text,text,text)`         | DEFINER  | `tenant_guard` (owner), `authenticated`            |
 
 Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants.
 
-Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check only when the financial-successor migration is installed, and only for the worker-restricted version.
+Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check for the worker-restricted version. It requires the WP8c Piece 7a financial claim definition.
