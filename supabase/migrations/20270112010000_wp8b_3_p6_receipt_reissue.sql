@@ -45,11 +45,11 @@
 --         WHERE (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id) AND f.facts_version>1
 --           AND (f.fact_reason<>'worker_restricted' OR NOT EXISTS (
 --             SELECT 1 FROM public.contribution_receipt_snapshots s
---             LEFT JOIN public.contribution_adjustments a
+--             JOIN public.contribution_adjustments a
 --               ON (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id)
 --             WHERE (s.tenant_id,s.donation_id,s.id)=(g.tenant_id,g.donation_id,p_snapshot_id)
 --               AND s.created_at>COALESCE(r.completed_at,f.created_at)
---               AND (s.adjustment_id IS NULL OR a.created_at>COALESCE(r.completed_at,f.created_at))
+--               AND a.id=p_adjustment_id AND a.created_at>COALESCE(r.completed_at,f.created_at)
 --           ))
 --       )$old$;
 --   after_text constant text := $new$state.revision>0$new$;
@@ -1876,11 +1876,11 @@ DECLARE
         WHERE (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id) AND f.facts_version>1
           AND (f.fact_reason<>'worker_restricted' OR NOT EXISTS (
             SELECT 1 FROM public.contribution_receipt_snapshots s
-            LEFT JOIN public.contribution_adjustments a
+            JOIN public.contribution_adjustments a
               ON (a.tenant_id,a.donation_id,a.id)=(s.tenant_id,s.donation_id,s.adjustment_id)
             WHERE (s.tenant_id,s.donation_id,s.id)=(g.tenant_id,g.donation_id,p_snapshot_id)
               AND s.created_at>COALESCE(r.completed_at,f.created_at)
-              AND (s.adjustment_id IS NULL OR a.created_at>COALESCE(r.completed_at,f.created_at))
+              AND a.id=p_adjustment_id AND a.created_at>COALESCE(r.completed_at,f.created_at)
           ))
       )$new$;
 BEGIN
