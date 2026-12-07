@@ -133,6 +133,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.post_comment_author_names(p_post_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
   "public.account_claim_status(p_tenant_id uuid)",
+  "public.caller_has_donor_history()",
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",

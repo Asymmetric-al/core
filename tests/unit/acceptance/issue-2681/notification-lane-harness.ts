@@ -265,9 +265,8 @@ export async function laneAdmin(
     [profile, email, org.tenant],
   );
   await db.query(
-    `UPDATE authz.memberships
-        SET role = 'staff', staff_role = 'development', is_tenant_admin = true, is_active = true
-      WHERE user_id = $1 AND tenant_id = $2`,
+    `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
+     VALUES ($1, $2, 'staff', 'development', true, true)`,
     [profile, org.tenant],
   );
   await db.query(

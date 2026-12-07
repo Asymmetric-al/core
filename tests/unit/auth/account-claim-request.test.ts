@@ -381,6 +381,46 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(h.end).not.toHaveBeenCalled();
   });
 
+  it("ends a certainly-unsent link if the issuer fails after receiving its selector", async () => {
+    h.issue.mockRejectedValueOnce(new Error("issue response lost"));
+    await ask();
+    await settle();
+    const issued = h.issue.mock.calls[0]![0];
+    expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "ends the issued link on a mail exception only before provider submission (attempted: %s)",
+    async (attempted) => {
+      h.deliver.mockImplementationOnce(
+        async (_request, _mail, _anchor, onProviderCall) => {
+          if (attempted) onProviderCall();
+          throw new Error("mail unavailable");
+        },
+      );
+      await ask();
+      await settle();
+      expect(h.end).toHaveBeenCalledTimes(attempted ? 0 : 1);
+      expect(h.release).toHaveBeenCalled();
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a link with an uncertain delivery record only if the provider was called (%s)",
+    async (calledProvider) => {
+      h.deliver.mockImplementationOnce(
+        async (_request, _mail, _anchor, beforeCall) => {
+          if (calledProvider) beforeCall();
+          return { status: "unknown", called: true };
+        },
+      );
+      await ask();
+      await settle();
+      expect(h.end).toHaveBeenCalledTimes(calledProvider ? 0 : 1);
+    },
+  );
+
   it("ends a link whose mail was not sent, and sends nothing when no link was issued", async () => {
     h.deliver.mockResolvedValueOnce({ status: "suppressed", called: false });
     await ask();

@@ -1558,7 +1558,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       ).toBe("");
       return;
     }
-    stub = await mailStub(`http://localhost:${MAIL_PORT}`);
+    stub = await mailStub(`http://127.0.0.1:${MAIL_PORT}`);
     savedHosts = (
       await db.query<{ rows: string }>(
         "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",
@@ -1707,10 +1707,8 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         page.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
 
-      const replay = await page.context().newPage();
-      expect(await pressCoreLink(replay, link, url.pathname)).toBe(409);
-      await replay.close();
       const linkedPage = await page.context().newPage();
+      expect(await pressCoreLink(linkedPage, link, url.pathname)).toBe(409);
       await linkedPage.goto(`${core()}/auth/claim`, { waitUntil: "commit" });
       await expect(
         linkedPage.getByRole("paragraph").filter({
@@ -1732,23 +1730,21 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         linkedPage.getByRole("navigation", { name: "Donor workspace" }),
       ).toBeVisible();
       expect(portalDocuments).toEqual([core() + "/donor-dashboard"]);
-      await linkedPage.close();
       await joinAsDonor(db, loginId, world.tenants.B);
       const dualOrgPage = await page.context().newPage();
       await dualOrgPage.goto(core() + "/donor-dashboard", {
         waitUntil: "commit",
       });
       await expect(dualOrgPage).toHaveURL(core() + "/no-access");
-      await dualOrgPage.close();
       const revoked = await db.query(
         "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
         [loginId],
       );
       expect(revoked.rowCount).toBe(2);
-      const revokedPage = await page.context().newPage();
-      await revokedPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
-      await expect(revokedPage).toHaveURL(core() + "/no-access");
-      await revokedPage.close();
+      await dualOrgPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
+      await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+      await dualOrgPage.close();
+      await linkedPage.close();
 
       const elsewhere = await browser.newContext();
       try {
