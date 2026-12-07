@@ -606,15 +606,17 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
         owner: sigB,
       }),
     );
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    const here = mod.opaqueReloadAddressKey(window.location.href);
+    const reloadedAt = Date.now() - 1_000;
     window.sessionStorage.setItem(
       "asym:document-reload-refused",
       JSON.stringify({
         "https://secret.example/org-a/private-donor-123": Date.now(),
+        [here]: reloadedAt,
       }),
     );
-
-    signInBrowserAs(PERSON_A);
-    const mod = await load();
     await renderCarePage(mod);
 
     signInBrowserAs(PERSON_B);
@@ -634,11 +636,12 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     expect(
       window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
     ).not.toBeNull();
-    const refusedRaw =
-      window.sessionStorage.getItem("asym:document-reload-refused") ?? "";
-    expect(refusedRaw).not.toContain("private-donor-123");
-    expect(refusedRaw).not.toContain("http://");
-    expect(refusedRaw).not.toContain("https://");
+    expect(
+      JSON.parse(
+        window.sessionStorage.getItem("asym:document-reload-refused") ?? "null",
+      ),
+    ).toEqual({ [here]: reloadedAt });
+    expect(reloadDocument).not.toHaveBeenCalled();
   });
 
   it("B5: hydrating SessionDocument after peer sign-out or session replacement produces zero hydration mismatch AND synchronously blocks child effects from sending outbound reads", async () => {

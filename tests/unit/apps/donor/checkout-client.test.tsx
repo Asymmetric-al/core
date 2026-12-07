@@ -3523,7 +3523,6 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       <CheckoutPageClient
         {...props({
           surface: "donor_account",
-          isHome: true,
           signedInEmail: "b@example.test",
         })}
       />,
@@ -3549,7 +3548,6 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       <CheckoutPageClient
         {...props({
           surface: "donor_account",
-          isHome: true,
           signedInEmail: "b@example.test",
         })}
       />,
