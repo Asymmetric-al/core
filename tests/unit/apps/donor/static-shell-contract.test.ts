@@ -31,6 +31,13 @@ const stripComments = (source: string) =>
 const read = (relativePath: string) => stripComments(readRaw(relativePath));
 
 describe("donor shell contract: public static shell + dashboard gate ordering", () => {
+  it("keeps Core identity metadata defaults out of the donor root layout", () => {
+    const source = read("apps/donor/app/layout.tsx");
+    expect(source).not.toMatch(
+      /\b(keywords|authors|creator|publisher|verification|ogImage|msvalidate\.01|openGraph|twitter)\b/,
+    );
+  });
+
   it("keeps the donor root layout free of a Suspense boundary", () => {
     const source = read("apps/donor/app/layout.tsx");
 

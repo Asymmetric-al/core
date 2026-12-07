@@ -374,6 +374,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       page.generateMetadata(propsFor(["about-us"])),
     ).resolves.toEqual({
       title: { absolute: title },
+      applicationName: SITE.name,
       description: ABOUT.description,
       alternates: { canonical: address },
       openGraph: {
@@ -511,6 +512,7 @@ describe("the public page reads its release by host, path and release ID", () =>
       const page = await loadPage();
       const metadata = await page.generateMetadata(propsFor(["about-us"]));
       expect(metadata.title).toEqual({ absolute: ABOUT.title });
+      expect(metadata).not.toHaveProperty("applicationName");
       expect(metadata.openGraph).not.toHaveProperty("siteName");
       expect(metadata.alternates).toEqual({
         canonical: `https://${HOST}/about-us`,
@@ -834,5 +836,68 @@ describe("footer credit slot obeys default-off on organization hosts and always-
     expect(readPublicSite).not.toHaveBeenCalled();
     expect(html).toContain("https://asymmetric.al/");
     expect(html).toContain("Asymmetric.al");
+  });
+});
+
+describe("public layout metadata separates Core's identity from organization hosts", () => {
+  it("omits Core defaults and sets applicationName to the Site name on an organization host", async () => {
+    const layout =
+      (await import("../../../apps/donor/app/(public)/layout")) as {
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    expect(typeof layout.generateMetadata).toBe("function");
+    const metadata = await layout.generateMetadata!();
+    expect(metadata.applicationName).toBe(SITE.name);
+    for (const forbidden of [
+      "keywords",
+      "authors",
+      "creator",
+      "publisher",
+      "twitter",
+      "verification",
+      "other",
+      "category",
+      "metadataBase",
+      "manifest",
+    ]) {
+      expect(metadata).not.toHaveProperty(forbidden);
+    }
+    expect(metadata.openGraph).toEqual({
+      type: "website",
+      siteName: SITE.name,
+    });
+    expect(metadata.openGraph).not.toHaveProperty("images");
+  });
+
+  it("keeps Core's full metadata defaults on Core's own host without calling readPublicSite", async () => {
+    const { siteConfig } = await import("@asym/config/site");
+    const layout =
+      (await import("../../../apps/donor/app/(public)/layout")) as {
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    expect(typeof layout.generateMetadata).toBe("function");
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/privacy",
+    });
+    const metadata = await layout.generateMetadata!();
+    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(metadata.applicationName).toBe(siteConfig.name);
+    expect(metadata.keywords).toEqual([...siteConfig.keywords]);
+    expect(metadata.authors).toEqual([
+      { name: siteConfig.name, url: siteConfig.url },
+    ]);
+    expect(metadata.creator).toBe(siteConfig.name);
+    expect(metadata.publisher).toBe(siteConfig.name);
+    expect(metadata.openGraph).toMatchObject({
+      siteName: siteConfig.name,
+      images: [expect.objectContaining({ url: siteConfig.ogImage })],
+    });
+    expect(metadata.twitter).toMatchObject({
+      creator: siteConfig.social.twitter,
+      images: [siteConfig.ogImage],
+    });
+    expect(metadata).toHaveProperty("verification");
+    expect(metadata).toHaveProperty("other");
   });
 });
