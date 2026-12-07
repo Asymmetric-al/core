@@ -3342,66 +3342,110 @@ describe("ended account payment reads", () => {
       detail: "acct_neverUseListDetail",
     },
   ];
+  const FUTURE_EXPIRES = "2099-01-01T00:00:00.000Z";
   it.each(["intent", "page"] as const)(
     "performs one %s read on the account returned for this binding",
     async (kind) => {
-      const replies: unknown[] = [];
-      const { rpc } = fakeRpc(due, {
-        ended_payment_comparison: (args: Record<string, unknown>) => {
-          expect(args.p_binding_id).toBe(OP2);
-          replies.push(args.p_reply);
-          return {
-            data: args.p_reply
-              ? { outcome: "recorded" }
-              : {
-                  outcome: "read",
-                  kind,
-                  ticket: OP3,
-                  account: "acct_frozen",
-                  payment_intent: "pi_old",
-                  cursor: "pi_last",
-                  created_gte: 1000,
-                },
-            error: null,
-          };
-        },
-      });
-      const intent = {
-        id: "pi_old",
-        object: "payment_intent" as const,
-        amount: 100,
-        amount_received: 100,
-        currency: "usd",
-        livemode: false,
-        status: "succeeded",
-        created: 30,
-      };
-      const retrieve = vi.fn(async () => intent),
-        list = vi.fn(async () => ({ payments: [intent], hasMore: false }));
-      const result = await runMoneySchedule(
-        deps({ paymentReader: () => ({ retrieve, list }) }, rpc),
-      );
-      if (kind === "intent") {
-        expect(retrieve).toHaveBeenCalledWith("acct_frozen", "pi_old");
-        expect(list).not.toHaveBeenCalled();
-      } else {
-        expect(list).toHaveBeenCalledWith("acct_frozen", {
-          createdGte: 1000,
-          startingAfter: "pi_last",
+      const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+      try {
+        const replies: unknown[] = [];
+        const { rpc } = fakeRpc(due, {
+          ended_payment_comparison: (args: Record<string, unknown>) => {
+            expect(args.p_binding_id).toBe(OP2);
+            replies.push(args.p_reply);
+            return {
+              data: args.p_reply
+                ? { outcome: "recorded" }
+                : {
+                    outcome: "read",
+                    kind,
+                    ticket: OP3,
+                    account: "acct_frozen",
+                    payment_intent: "pi_old",
+                    cursor: "pi_last",
+                    created_gte: 1000,
+                    expires_at: FUTURE_EXPIRES,
+                  },
+              error: null,
+            };
+          },
         });
-        expect(retrieve).not.toHaveBeenCalled();
+        const intent = {
+          id: "pi_old",
+          object: "payment_intent" as const,
+          amount: 100,
+          amount_received: 100,
+          currency: "usd",
+          livemode: false,
+          status: "succeeded",
+          created: kind === "intent" ? 30 : 1200,
+        };
+        const retrieve = vi.fn(async () => intent),
+          list = vi.fn(async () => ({ payments: [intent], hasMore: false }));
+        const result = await runMoneySchedule(
+          deps({ paymentReader: () => ({ retrieve, list }) }, rpc),
+        );
+        if (kind === "intent") {
+          expect(retrieve).toHaveBeenCalledWith("acct_frozen", "pi_old");
+          expect(list).not.toHaveBeenCalled();
+        } else {
+          expect(list).toHaveBeenCalledWith("acct_frozen", {
+            createdGte: 1000,
+            startingAfter: "pi_last",
+          });
+          expect(retrieve).not.toHaveBeenCalled();
+        }
+        expect(replies).toEqual([
+          null,
+          {
+            ticket: OP3,
+            account: "acct_frozen",
+            payments: [intent],
+            has_more: false,
+            listed_at: 1_800_000_000,
+          },
+        ]);
+        expect(result.parts.at(-1)).toMatchObject({ handled: 1, failures: 0 });
+      } finally {
+        nowSpy.mockRestore();
       }
-      expect(replies).toEqual([
-        null,
-        expect.objectContaining({
-          ticket: OP3,
-          account: "acct_frozen",
-          payments: [intent],
-        }),
-      ]);
-      expect(result.parts.at(-1)).toMatchObject({ handled: 1, failures: 0 });
     },
   );
+  it("skips provider I/O when the binding cutoff expires_at has already passed", async () => {
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
+    try {
+      const { rpc, calls } = fakeRpc(due, {
+        ended_payment_comparison: {
+          data: {
+            outcome: "read",
+            kind: "page",
+            ticket: OP3,
+            account: "acct_frozen",
+            created_gte: 1000,
+            cursor: null,
+            expires_at: new Date(1_800_000_000_000 - 1).toISOString(),
+          },
+          error: null,
+        },
+      });
+      const list = vi.fn();
+      const retrieve = vi.fn();
+      const result = await runMoneySchedule(
+        deps({ paymentReader: () => ({ list, retrieve }) }, rpc),
+      );
+      expect(list).not.toHaveBeenCalled();
+      expect(retrieve).not.toHaveBeenCalled();
+      expect(
+        calls.filter((c) => c.fn === "ended_payment_comparison"),
+      ).toHaveLength(1);
+      expect(result.parts.at(-1)).toMatchObject({
+        deferred: 1,
+        failures: 0,
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
   it("records permanent loss once and makes no read for an expired or already stopped binding", async () => {
     const { rpc, calls } = fakeRpc(due, {
       ended_payment_comparison: (args: Record<string, unknown>) => ({
@@ -3414,6 +3458,7 @@ describe("ended account payment reads", () => {
               account: "acct_frozen",
               created_gte: 10,
               cursor: null,
+              expires_at: FUTURE_EXPIRES,
             },
         error: null,
       }),
@@ -3508,6 +3553,7 @@ describe("ended account payment reads", () => {
                 ticket: OP3,
                 account: "acct_frozen",
                 payment_intent: "pi_old",
+                expires_at: FUTURE_EXPIRES,
               },
           error: null,
         }),

@@ -5,6 +5,9 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   attempt,
+  enqueue,
+  enterAs,
+  expireLease,
   giftIntake,
   giftOf,
   inTx,
@@ -12,10 +15,12 @@ import {
   pay,
   paymentIntent,
   recordReference,
+  replica,
   role,
   seedTwoTenants,
   storeEvent,
-  enterAs,
+  tryClaim,
+  work,
   type Side,
 } from "./wp8a-rest2a-harness";
 
@@ -75,7 +80,12 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     paid_at: created,
   });
   const plan = z
-    .object({ ticket: z.guid(), account: z.string(), created_gte: z.number() })
+    .object({
+      ticket: z.guid(),
+      account: z.string(),
+      created_gte: z.number(),
+      expires_at: z.string().refine((v) => Number.isFinite(Date.parse(v))),
+    })
     .passthrough();
   const readPlan = async (side: Side) => plan.parse(await tail(side));
   const reply = (
@@ -438,5 +448,234 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           )
         ).rowCount,
       ).toBe(0);
+    }));
+  it("T14: keeps active accounts in money_due_work when 25+ disconnected bindings have null cursors", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const activeAnchor = (
+        await db.query(
+          "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
+          [A.tenant],
+        )
+      ).rows[0].id as string;
+      for (let i = 0; i < 26; i++) {
+        const entity = (
+          await db.query(
+            "insert into public.legal_entities(tenant_id,name) values($1,$2) returning id",
+            [A.tenant, `Ended entity ${i}`],
+          )
+        ).rows[0].id as string;
+        const acct = `acct_ended_${i}_${Date.now()}`;
+        await db.query(
+          "insert into public.payment_provider_accounts(tenant_id,legal_entity_id,provider,provider_account_id,livemode,status) values($1,$2,'stripe',$3,false,'active')",
+          [A.tenant, entity, acct],
+        );
+        await db.query(
+          "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,disconnected_at) values($1,$2,1,'disconnected',$3,false,clock_timestamp()-interval '1 day')",
+          [A.tenant, entity, acct],
+        );
+      }
+      const dueActive = await rpc(
+        "select exists(select from public.money_due_work(25) where kind='account' and id=$1) r",
+        [activeAnchor],
+      );
+      expect(dueActive).toBe(true);
+    }));
+  it("T13: runs scheduled reads on a disconnected binding with a disconnected_binding task and still opens access_lost on provider loss", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      await end(A, "1 day");
+      const discTask = (
+        await db.query(
+          "insert into public.mission_control_tasks(tenant_id,title,description,status,urgency,source_module,issue_type,created_by_kind) values($1,'Account disconnected','Disconnected','open','high','payments','payment_account_disconnected','system') returning id",
+          [A.tenant],
+        )
+      ).rows[0].id as string;
+      await db.query(
+        "insert into public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship,metadata) values($1,$2,'payment_account_binding',$3,'disconnected_binding','{}'::jsonb)",
+        [A.tenant, discTask, A.binding],
+      );
+      const page = await readPlan(A);
+      expect(page).toMatchObject({ outcome: "read", kind: "page" });
+      expect(
+        await tail(A, {
+          ticket: page.ticket,
+          account: page.account,
+          access_lost: true,
+        }),
+      ).toMatchObject({ outcome: "access_lost" });
+      expect(
+        (
+          await db.query(
+            "select l.relationship from public.mission_control_task_links l join public.mission_control_tasks t on t.tenant_id=l.tenant_id and t.id=l.task_id where l.tenant_id=$1 and l.record_type='payment_account_binding' and l.record_id=$2 and l.relationship='ended_payment_access_lost' and t.status='open'",
+            [A.tenant, A.binding],
+          )
+        ).rowCount,
+      ).toBe(1);
+    }));
+  it("T12: supersedes an older disconnected binding while keeping scheduled reads on the latest disconnected binding", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      await db.query(
+        "update public.payment_account_bindings set created_at=clock_timestamp()-interval '10 days',status='disconnected',disconnected_at=clock_timestamp()-interval '5 days' where id=$1",
+        [A.binding],
+      );
+      const newer = (
+        await db.query(
+          "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,created_at,disconnected_at) values($1,$2,2,'disconnected',$3,false,clock_timestamp()-interval '2 days',clock_timestamp()-interval '1 day') returning id",
+          [A.tenant, A.entity, A.account],
+        )
+      ).rows[0].id as string;
+      expect(await tail(A)).toMatchObject({ outcome: "access_lost" });
+      const newerSide = { ...A, binding: newer };
+      const page = await readPlan(newerSide);
+      expect(page).toMatchObject({
+        outcome: "read",
+        kind: "page",
+        account: A.account,
+      });
+    }));
+  it("T11: honors a late access_lost reply after the expiry cutoff with zero unresolved payments", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      await end(A, "29 days 23 hours");
+      const page = await readPlan(A);
+      await end(A, "30 days 1 hour");
+      expect(
+        await tail(A, {
+          ticket: page.ticket,
+          account: page.account,
+          access_lost: true,
+        }),
+      ).toMatchObject({ outcome: "expired", reviewed: 0 });
+      expect(
+        (
+          await db.query(
+            "select access_lost,finished from private.ended_payment_cursors where tenant_id=$1 and binding_id=$2",
+            [A.tenant, A.binding],
+          )
+        ).rows,
+      ).toEqual([{ access_lost: true, finished: true }]);
+      expect(
+        (
+          await db.query(
+            "select l.id from public.mission_control_task_links l join public.mission_control_tasks t on t.tenant_id=l.tenant_id and t.id=l.task_id where l.tenant_id=$1 and l.record_type='payment_account_binding' and l.record_id=$2 and l.relationship='ended_payment_access_lost' and t.status='open'",
+            [A.tenant, A.binding],
+          )
+        ).rowCount,
+      ).toBe(1);
+    }));
+  it("T10: does not skip an unattached case during batched expiry handoff if it attaches to a donation between batches", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      for (let i = 1; i <= 25; i++) {
+        const intake = await giftIntake(db, A, { lines: [{ amount: 1200 }] });
+        const pi = `pi_batch${String(i).padStart(3, "0")}`;
+        await recordReference(db, intake.donationId, pi);
+      }
+      const earlyPi = "pi_000early";
+      const latePi = "pi_zzzlate";
+      for (const pi of [earlyPi, latePi]) {
+        const ev = await storeEvent(db, A, {
+          pi,
+          amount: 1200,
+          created: Math.floor(Date.now() / 1000) - 60 * 86400,
+        });
+        await enterAs(db, "tenant_guard", A.tenant);
+        await db.query(
+          "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id,donation_id,legal_entity_id) values($1,'unmatched_payment',$2,$3,null,null)",
+          [A.tenant, ev.id, pi],
+        );
+        await role(db, null);
+      }
+      await end(A, "31 days");
+      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 25 });
+      for (const pi of [earlyPi, latePi]) {
+        const bound = await giftIntake(db, A, { lines: [{ amount: 1200 }] });
+        await recordReference(db, bound.donationId, pi);
+      }
+      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 2 });
+      expect(await due(A)).toBe(false);
+      const handedOff = (
+        await db.query(
+          "select l.metadata->>'payment_intent' pi from public.mission_control_task_links l where l.tenant_id=$1 and l.relationship='ended_payment_unresolved' order by 1",
+          [A.tenant],
+        )
+      ).rows.map((r) => r.pi as string);
+      expect(handedOff).toHaveLength(27);
+      expect(new Set(handedOff).size).toBe(27);
+      expect(handedOff).toContain(earlyPi);
+      expect(handedOff).toContain(latePi);
+    }));
+  it("T9: targets and hands off a PI recorded only via signed case_evidence on a parked repair case", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const intake = await giftIntake(db, A, { lines: [{ amount: 1200 }] });
+      const enqueued = await enqueue(db, A, intake.donationId);
+      expect(enqueued.ok, enqueued.message).toBe(true);
+      const opId = enqueued.rows[0]!.id as string;
+      await replica(
+        db,
+        "update public.donation_saga_outbox set max_attempts=1 where id=$1 returning id",
+        [opId],
+      );
+      const claimed = await tryClaim(db, opId);
+      expect(claimed.ok, claimed.message).toBe(true);
+      await expireLease(db, opId);
+      const parked = await tryClaim(db, opId);
+      expect(parked.ok, parked.message).toBe(true);
+      expect(parked.rows[0]!.r).toMatchObject({ outcome: "parked" });
+      const caseId = (parked.rows[0]!.r as { case_id: string }).case_id;
+      const metadata = (
+        await db.query(
+          "select request_params->'metadata' m from public.donation_saga_outbox where id=$1",
+          [opId],
+        )
+      ).rows[0].m;
+      const pi = paymentIntent();
+      const event = await storeEvent(db, A, {
+        type: "payment_intent.payment_failed",
+        pi,
+        amount: 1200,
+        received: 0,
+        metadata,
+        created: Math.floor(Date.now() / 1000) - 60 * 86400,
+      });
+      expect(await work(db, event.id)).toMatchObject({
+        outcome: "case_evidence",
+        payment_object_id: pi,
+        donation_id: intake.donationId,
+        case_id: caseId,
+      });
+      expect(
+        (
+          await db.query(
+            "select d.stripe_payment_intent_id dpi,o.provider_object_id opi from public.donations d join public.donation_saga_outbox o on o.donation_id=d.id where o.id=$1",
+            [opId],
+          )
+        ).rows,
+      ).toEqual([{ dpi: null, opi: null }]);
+      await end(A, "1 day");
+      const first = await readPlan(A);
+      expect(first.kind).toBe("page");
+      expect(await tail(A, reply(first, []))).toMatchObject({
+        outcome: "recorded",
+      });
+      const target = await readPlan(A);
+      expect(target).toMatchObject({
+        kind: "intent",
+        account: A.account,
+        payment_intent: pi,
+      });
+      await end(A, "31 days");
+      expect(await tail(A)).toMatchObject({ outcome: "expired", reviewed: 1 });
+      expect(
+        (
+          await db.query(
+            "select l.record_type,l.record_id from public.mission_control_task_links l where l.tenant_id=$1 and l.relationship='ended_payment_unresolved' and l.metadata->>'payment_intent'=$2",
+            [A.tenant, pi],
+          )
+        ).rows,
+      ).toEqual([{ record_type: "donation", record_id: intake.donationId }]);
     }));
 });
