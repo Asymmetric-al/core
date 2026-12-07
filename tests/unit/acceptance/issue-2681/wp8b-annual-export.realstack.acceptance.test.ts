@@ -201,7 +201,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         await viewer(A, "missionary"),
         await viewer(A, "donor", false),
       ]) {
-        expect((await asCaller(db, who, sql, [2024])).rows).toEqual([]);
+        expect(await asCaller(db, who, sql, [2024])).toEqual({
+          ok: true,
+          rows: [],
+        });
       }
     }));
 
@@ -394,5 +397,178 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(await gift.names("fund_name", "Field partner")).not.toContain(
         "Field team placement",
       );
+    }));
+
+  it("omits an imported_void gift from rows and counts while keeping amount-corrected, fully refunded, fund-corrected, and legacy controls", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const owner = await viewer(A);
+      const finance = await staff(db, A, "finance");
+      const newFund = (
+        await db.query<{ id: string }>(
+          "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'Relief fund','direct_link_only') RETURNING id",
+          [A.tenant, A.entity],
+        )
+      ).rows[0]!.id;
+
+      await db.query("SET CONSTRAINTS ALL DEFERRED");
+
+      const voidedImport = randomUUID();
+      await db.query(
+        `INSERT INTO public.posted_gifts
+           (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+            recorded_outside_asym,import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+         VALUES ($1,$2,$1::uuid::text,'import',$3,$4,12000,'usd','2024-03-10',true,$5,'recorded_outside_asym','recorded_outside_asym','import')`,
+        [voidedImport, A.tenant, owner.donor, A.entity, randomUUID()],
+      );
+      await db.query(
+        "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,12000)",
+        [A.tenant, voidedImport, A.entity, A.fund],
+      );
+
+      const amountCorrected = randomUUID();
+      await db.query(
+        `INSERT INTO public.posted_gifts
+           (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+            receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+         VALUES ($1,$2,$1::uuid::text,'manual',$3,$4,5000,'usd','2024-04-10','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+        [amountCorrected, A.tenant, owner.donor, A.entity],
+      );
+      await db.query(
+        "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,5000)",
+        [A.tenant, amountCorrected, A.entity, A.fund],
+      );
+
+      const fullyRefunded = randomUUID();
+      await db.query(
+        `INSERT INTO public.posted_gifts
+           (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+            receipt_eligibility,posted_by_mode)
+         VALUES ($1,$2,$1::uuid::text,'manual',$3,$4,4000,'usd','2024-05-10','eligible','human')`,
+        [fullyRefunded, A.tenant, owner.donor, A.entity],
+      );
+      await db.query(
+        "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,4000)",
+        [A.tenant, fullyRefunded, A.entity, A.fund],
+      );
+      await db.query(
+        "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd','refund_reversal',-4000,'full-refund')",
+        [A.tenant, fullyRefunded, A.entity],
+      );
+      await db.query(
+        `INSERT INTO public.gift_receipt_facts
+           (tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version,fact_reason,donor_legal_name,
+            issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,total_amount_cents,tax_deductible_amount_cents,lines_snapshot)
+         VALUES
+           ($1,$2,$3,$4,1,1,'initial','Avery Donor','Issuer','US','tax-1','usd','2024-05-10',4000,4000,
+            jsonb_build_array(jsonb_build_object('line_number',1,'amount_cents',4000,'fund_id',$5::uuid,'is_fee_cover',false,'label','R1a fund'))),
+           ($1,$2,$3,$4,1,2,'void','Avery Donor','Issuer','US','tax-1','usd','2024-05-10',0,0,
+            jsonb_build_array(jsonb_build_object('line_number',1,'amount_cents',0,'fund_id',$5::uuid,'is_fee_cover',false,'label','R1a fund')))`,
+        [A.tenant, fullyRefunded, A.entity, owner.donor, A.fund],
+      );
+
+      const retargeted = randomUUID();
+      await db.query(
+        `INSERT INTO public.posted_gifts
+           (id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+            receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+         VALUES ($1,$2,$1::uuid::text,'manual',$3,$4,2500,'usd','2024-06-10','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
+        [retargeted, A.tenant, owner.donor, A.entity],
+      );
+      const retargetLine = (
+        await db.query<{ id: string }>(
+          "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,2500) RETURNING id",
+          [A.tenant, retargeted, A.entity, A.fund],
+        )
+      ).rows[0]!.id;
+
+      const legacyId = (
+        await db.query<{ id: string }>(
+          "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,1500,'usd','completed','2024-07-10') RETURNING id",
+          [A.tenant, owner.donor],
+        )
+      ).rows[0]!.id;
+
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
+        RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
+          SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+
+      const apply = async (
+        giftId: string,
+        revision: number,
+        action: string,
+        proposal: Record<string, unknown>,
+      ) => {
+        const res = await asCaller(
+          db,
+          finance,
+          "SELECT pg_temp.apply_successor($1,$2,$3,$4,$5,'Reviewed adjustment',true)",
+          [giftId, revision, randomUUID(), action, proposal],
+        );
+        expect(res.ok, res.message).toBe(true);
+      };
+
+      await apply(voidedImport, 0, "imported_void", {});
+      await apply(amountCorrected, 0, "amount_correction", {
+        amountCents: 3500,
+      });
+      await apply(retargeted, 0, "fund_correction", {
+        lineId: retargetLine,
+        fundId: newFund,
+      });
+      await apply(retargeted, 1, "designation_correction", {
+        lineId: retargetLine,
+        designation: "Emergency relief",
+      });
+
+      const refundState = (
+        await db.query<{ is_void: boolean }>(
+          "SELECT is_void FROM private.posted_gift_revision_state WHERE tenant_id=$1 AND posted_gift_id=$2",
+          [A.tenant, fullyRefunded],
+        )
+      ).rows[0];
+      expect(refundState?.is_void).toBe(true);
+
+      const annual = await asCaller(db, owner, sql, [2024]);
+      expect(annual.ok, annual.message).toBe(true);
+      expect(annual.rows).toHaveLength(1);
+      expect(Number(annual.rows[0]!.page_number)).toBe(1);
+      expect(Number(annual.rows[0]!.gift_count)).toBe(4);
+      const gifts = annual.rows[0]!.gifts as Array<{
+        id: string;
+        gross: number;
+        refunded: number;
+        designation: string;
+        source: string;
+      }>;
+      expect(gifts.map((g) => g.id)).toEqual([
+        amountCorrected,
+        fullyRefunded,
+        retargeted,
+        legacyId,
+      ]);
+      expect(gifts.find((g) => g.id === voidedImport)).toBeUndefined();
+      expect(gifts.find((g) => g.id === amountCorrected)).toMatchObject({
+        gross: 5000,
+        refunded: 0,
+        source: "posted",
+      });
+      expect(gifts.find((g) => g.id === fullyRefunded)).toMatchObject({
+        gross: 4000,
+        refunded: 4000,
+        source: "posted",
+      });
+      expect(gifts.find((g) => g.id === retargeted)).toMatchObject({
+        gross: 2500,
+        refunded: 0,
+        designation: "Emergency relief",
+        source: "posted",
+      });
+      expect(gifts.find((g) => g.id === legacyId)).toMatchObject({
+        gross: 1500,
+        refunded: 0,
+        source: "legacy",
+      });
     }));
 });

@@ -95,6 +95,29 @@ describe("annual giving activity download", () => {
     );
     expect(h.send).not.toHaveBeenCalled();
   });
+  it("downloads an empty year cleanly when zero gifts remain after imported voids", async () => {
+    h.order.mockResolvedValue({
+      data: [
+        {
+          page_number: 1,
+          gift_count: 0,
+          donor_name: "Avery Donor",
+          donor_email: "avery@example.test",
+          gifts: [],
+        },
+      ],
+      count: 1,
+      error: null,
+    });
+    const res = await download();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const body = await res.text();
+    expect(body).toContain("Not an official statement.");
+    expect(body).toContain("Donor: Avery Donor");
+    expect(body).toContain("Gift count: 0");
+    expect(h.send).not.toHaveBeenCalled();
+  });
   it.each([
     "failed",
     "missing page",
