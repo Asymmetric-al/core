@@ -193,9 +193,60 @@ function refuseServiceWorker(request: NextRequest): NextResponse | null {
   });
 }
 
+const SAFE_NEXT_PATH =
+  /^\/(?:(?:admin|missionary)\/)?_next\/(?:(?:(?:\.?(?:[^/.%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\.\.(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:\/|$))*$/;
+
+const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
+
+function extractRawPathname(url: string | undefined): string | null {
+  if (typeof url !== "string" || !url) return null;
+  const withoutFragment = url.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+  if (withoutQuery.startsWith("/")) return withoutQuery;
+  const schemeEnd = withoutQuery.indexOf("://");
+  if (schemeEnd === -1) return null;
+  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
+}
+
+function rawCandidatePathnames(request: NextRequest): string[] {
+  const candidates = [request.nextUrl.pathname];
+  const fromUrl = extractRawPathname(request.url);
+  if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
+  const meta = Reflect.get(request, REQUEST_META_SYMBOL) as
+    { initURL?: unknown } | undefined;
+  if (typeof meta?.initURL === "string") {
+    const fromInit = extractRawPathname(meta.initURL);
+    if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
+  }
+  return candidates;
+}
+
+function refuseNextTraversal(request: NextRequest): NextResponse | null {
+  for (const pathname of rawCandidatePathnames(request)) {
+    if (
+      (pathname.startsWith("/_next/") ||
+        pathname.startsWith("/admin/_next/") ||
+        pathname.startsWith("/missionary/_next/")) &&
+      !SAFE_NEXT_PATH.test(pathname)
+    ) {
+      return new NextResponse(null, {
+        status: 404,
+        headers: {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+  }
+  return null;
+}
+
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
   if (serviceWorkerRefusal) return serviceWorkerRefusal;
+  const nextTraversalRefusal = refuseNextTraversal(request);
+  if (nextTraversalRefusal) return nextTraversalRefusal;
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
   }
@@ -238,7 +289,7 @@ export const config = {
     //   tied to the files by a test).
     // There the headers are the client's: the catch-all refuses every such
     // path before it reads one (`isProxySkippedPath`, the same paths).
-    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    "/((?!_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|admin/_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|missionary/_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
     {
       source: "/:path*",
       has: [{ type: "header", key: "service-worker" }],
