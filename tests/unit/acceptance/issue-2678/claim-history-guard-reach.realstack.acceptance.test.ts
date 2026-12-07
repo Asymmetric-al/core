@@ -1,12 +1,16 @@
 import pg from "pg";
 import { expect, it } from "vitest";
 
-const database = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
+import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 
-it.skipIf(!database)(
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+it.skipIf(!ADMIN_URL)(
   "only authenticated callers and the owner can execute the donor history read",
   async () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
     try {
       const { rows } = await db.query(
