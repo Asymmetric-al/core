@@ -268,7 +268,8 @@ export async function retrieveInboundBody(
         body_retrieval_attempts: attempts,
         body_retrieval_error: received.error ?? "body retrieval failed",
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("tenant_id", row.tenant_id);
 
     throw new Error(
       `inbound_body_retrieval_failed: ${received.error ?? "provider error"}`,
@@ -285,7 +286,8 @@ export async function retrieveInboundBody(
         body_retrieval_attempts: attempts,
         body_retrieval_error: "provider returned empty body",
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("tenant_id", row.tenant_id);
 
     throw new Error(
       "inbound_body_retrieval_failed: provider returned empty body",
@@ -317,7 +319,8 @@ export async function retrieveInboundBody(
       body_retrieved_at: new Date().toISOString(),
       body_retrieval_error: null,
     })
-    .eq("id", row.id);
+    .eq("id", row.id)
+    .eq("tenant_id", row.tenant_id);
 
   if (updated.error) {
     throw new Error(`inbound_body_persist_failed: ${updated.error.message}`);
@@ -370,7 +373,8 @@ export async function listInboundAttachments(
         attachment_retrieval_attempts: attempts,
         attachment_retrieval_error: listed.error ?? "attachment listing failed",
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("tenant_id", row.tenant_id);
 
     return { status: "failed", count: row.attachment_count ?? 0 };
   }
@@ -386,7 +390,8 @@ export async function listInboundAttachments(
       attachments_retrieved_at: new Date().toISOString(),
       attachment_retrieval_error: null,
     })
-    .eq("id", row.id);
+    .eq("id", row.id)
+    .eq("tenant_id", row.tenant_id);
 
   return { status: count > 0 ? "available" : "none", count };
 }
@@ -467,7 +472,8 @@ export async function routeReadyInboundEmail(
         conversation_id: recoveredConversationId,
         support_message_id: recoveredMessageId,
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("tenant_id", row.tenant_id);
 
     if (recovered.error) {
       throw new Error(
@@ -567,7 +573,8 @@ export async function routeReadyInboundEmail(
         conversation_id: routing.conversationId,
         support_message_id: routing.messageId,
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .eq("tenant_id", row.tenant_id);
 
     if (bridge.error) {
       // Throwing makes the step retry; the recovery lookup above then finds
@@ -598,12 +605,13 @@ export async function routeReadyInboundEmail(
  */
 export async function markInboundBodyRetrievalFailed(
   client: InboundWorkflowClient,
-  input: { inboundEmailRowId: string },
+  input: { tenantId: string; inboundEmailRowId: string },
 ): Promise<void> {
   await client
     .from(INBOUND_TABLE)
     .update({ body_retrieval_status: "failed" })
     .eq("id", input.inboundEmailRowId)
+    .eq("tenant_id", input.tenantId)
     .in("body_retrieval_status", ["pending", "processing"]);
 }
 
@@ -616,6 +624,10 @@ export async function recordInboundProcessingFailure(
   },
   errorMessage: string | undefined,
 ): Promise<void> {
+  if (!input.tenantId) {
+    console.error("[workflows] inbound_processing_failure_missing_tenant");
+    return;
+  }
   if (
     [
       "inbound_tenant_status_failed",
@@ -623,7 +635,7 @@ export async function recordInboundProcessingFailure(
       "inbound_email_hold_failed",
     ].some((code) => errorMessage?.split(":")[0] === code)
   ) {
-    if (!input.tenantId || !input.dispatchRequestId) return;
+    if (!input.dispatchRequestId) return;
     const { error } = await client
       .from(INBOUND_TABLE)
       .update({ initial_dispatch_request_id: null })
@@ -634,7 +646,10 @@ export async function recordInboundProcessingFailure(
       throw new Error(`inbound_email_release_failed: ${error.message}`);
     return;
   }
-  await markInboundBodyRetrievalFailed(client, input);
+  await markInboundBodyRetrievalFailed(client, {
+    tenantId: input.tenantId,
+    inboundEmailRowId: input.inboundEmailRowId,
+  });
 }
 
 export type InboundRetryKind = "body" | "attachments";
@@ -728,7 +743,11 @@ export async function requestInboundEmailRetryDispatch(
             attachment_retrieval_error: null,
           };
 
-    await deps.client.from(INBOUND_TABLE).update(statusPatch).eq("id", row.id);
+    await deps.client
+      .from(INBOUND_TABLE)
+      .update(statusPatch)
+      .eq("id", row.id)
+      .eq("tenant_id", row.tenant_id);
 
     return { status: "retry_dispatched", dispatch: dispatch.outcome };
   } finally {
