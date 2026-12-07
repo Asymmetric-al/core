@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS private.ended_payment_policy (
 );
 INSERT INTO private.ended_payment_policy(singleton,tail_days) VALUES (true,30) ON CONFLICT DO NOTHING;
 
+-- One operator-owned value applies to every binding. Workers may read only that policy row.
+ALTER TABLE private.ended_payment_policy ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS read_ended_payment_policy ON private.ended_payment_policy;
+CREATE POLICY read_ended_payment_policy ON private.ended_payment_policy FOR SELECT TO tenant_guard,service_role USING (singleton);
+
 CREATE TABLE IF NOT EXISTS private.ended_payment_cursors (
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
   binding_id uuid PRIMARY KEY,
