@@ -1,4 +1,8 @@
-import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+import {
+  RETIRED_SCOPE_REASON,
+  ROUTE_REFUSAL_HEADER,
+  SCOPE_REFUSED_HEADER,
+} from "@asym/database/request-scope-headers";
 
 import type { z } from "zod";
 
@@ -61,6 +65,14 @@ interface RouteAnswerLike {
 
 function markedByRoute(answer: RouteAnswerLike) {
   return answer.headers?.get(ROUTE_REFUSAL_HEADER) === "1";
+}
+
+function markedWriteRefusal(answer: RouteAnswerLike) {
+  return (
+    markedByRoute(answer) ||
+    (answer.status === 401 &&
+      answer.headers?.get(SCOPE_REFUSED_HEADER) === RETIRED_SCOPE_REASON)
+  );
 }
 
 export function routeRefusal(
@@ -129,7 +141,10 @@ export async function writeRoute<Schema extends z.ZodType>(
       throw new UnknownOutcomeError(unknown);
     }
     const said = readRefusal(payload);
-    if (words.onlyRouteRefuses && (said === null || !markedByRoute(response))) {
+    if (
+      words.onlyRouteRefuses &&
+      (said === null || !markedWriteRefusal(response))
+    ) {
       throw new UnknownOutcomeError(unknown);
     }
     throw new RefusedWrite(
@@ -161,7 +176,10 @@ export async function writeRouteNoContent(
     throw new UnknownOutcomeError(unknown);
   }
   const said = readRefusal(payload);
-  if (words.onlyRouteRefuses && (said === null || !markedByRoute(response))) {
+  if (
+    words.onlyRouteRefuses &&
+    (said === null || !markedWriteRefusal(response))
+  ) {
     throw new UnknownOutcomeError(unknown);
   }
   throw new RefusedWrite(
