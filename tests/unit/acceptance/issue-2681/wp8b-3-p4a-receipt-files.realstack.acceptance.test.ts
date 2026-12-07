@@ -127,6 +127,38 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
+    it("lets the legacy and anchored mail roles resolve all three receipt checks while keeping the private schema closed", async () => {
+      const checks = [
+        "receipt_version_obsolete",
+        "reconciled_receipt_parent_accepted",
+        "reissued_receipt_still_due",
+      ];
+      const result = await db.query(
+        `SELECT p.proname,
+                has_schema_privilege('service_role', n.oid, 'USAGE') AND has_function_privilege('service_role', p.oid, 'EXECUTE') AS legacy,
+                has_schema_privilege('tenant_guard', n.oid, 'USAGE') AND has_function_privilege('tenant_guard', p.oid, 'EXECUTE') AS anchored,
+                has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE') AS client_execute
+           FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE p.proname = ANY($1::text[]) ORDER BY p.proname`,
+        [checks],
+      );
+      expect(result.rows).toEqual(
+        checks.map((proname) => ({
+          proname,
+          legacy: true,
+          anchored: true,
+          client_execute: false,
+        })),
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT has_schema_privilege('service_role','private','USAGE') AS allowed",
+          )
+        ).rows,
+      ).toEqual([{ allowed: false }]);
+    });
+
     async function world() {
       const fx = await seedTwoTenants(db);
       await role(db, null);
