@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { QueryProvider } from "@asym/database/providers";
 import * as localeFormat from "@asym/lib/hooks/use-locale-format";
 import {
@@ -1032,11 +1033,12 @@ describe("ContributionDetailSheet pending action focus", () => {
       });
       expect(confirm).toHaveProperty("disabled", true);
       expect(view.getByText(/one email will go to the donor/i)).toBeTruthy();
-      fireEvent.input(
+      fireEvent.change(
         view.getByLabelText("Provider message ID or submission key"),
         { target: { value: "exact-submission" } },
       );
-      fireEvent.input(view.getByLabelText("Evidence reference"), {
+      expect(confirm).toHaveProperty("disabled", true);
+      fireEvent.change(view.getByLabelText("Evidence reference"), {
         target: { value: "case-327" },
       });
       expect(calls).toEqual([]);
