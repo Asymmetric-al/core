@@ -898,6 +898,31 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls).toHaveLength(1);
       expect(p.calls[0]?.options.text).toContain("$17.00");
     });
+    it("a later payment-only adjustment cannot hide a committed replacement before its snapshot", async () => {
+      const gift = await side("MultipleAdjustments");
+      const mail = provider();
+      const first = await ended(gift, 40);
+      await age(first.id, "pending", null);
+      const session = await serviceSession();
+      try {
+        await correctIn(session, gift, 1700, "email");
+        await session.query(
+          `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
+          $1, $2, 'payment_state_correction', '{"paymentStatus":"completed"}'::jsonb,
+          'Payment completed', NULL, 'contribution_hub', 'rev')`,
+          [gift.tenant, gift.donation],
+        );
+        await session.query("COMMIT");
+      } finally {
+        await session.end();
+      }
+      await mailPart(mailDeps(replay.url, mail.send));
+      expect(callsFor(mail, gift)).toHaveLength(0);
+      expect(await firstReceipts(gift)).toMatchObject([
+        { status: "not_sent", error_code: "receipt_superseded" },
+      ]);
+    });
+
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");

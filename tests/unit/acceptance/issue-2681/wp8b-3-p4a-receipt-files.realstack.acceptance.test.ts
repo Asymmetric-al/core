@@ -623,6 +623,18 @@ describe.skipIf(!ADMIN_URL)(
           expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual(
             { outcome: "pending", reason: expected },
           );
+          if (expected === "awaiting_render") {
+            expect(await claim(25, fx.A.tenant)).toEqual([]);
+            await role(db, null);
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.gift_receipt_files SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE id=$1 AND next_attempt_at BETWEEN clock_timestamp() + interval '29 minutes' AND clock_timestamp() + interval '31 minutes' RETURNING id",
+                  [c!.id],
+                )
+              ).rows,
+            ).toEqual([{ id: c!.id }]);
+          }
         }
         expect(await claim(25, fx.A.tenant)).toEqual([]);
         const [file] = await filesOf(id);
