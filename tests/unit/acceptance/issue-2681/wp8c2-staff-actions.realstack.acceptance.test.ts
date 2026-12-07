@@ -208,6 +208,88 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
       expect((await correct(f.admin, f.gift, key, 1)).ok).toBe(true);
     }));
+  type PostedFixture = Awaited<ReturnType<typeof fixture>>;
+  async function revision(f: PostedFixture) {
+    return (
+      await db.query(
+        "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
+        [f.A.tenant, f.gift],
+      )
+    ).rows[0].revision as number;
+  }
+  async function requestChange(
+    f: PostedFixture,
+    action: string,
+    proposal: object,
+  ) {
+    const r = await asCaller(
+      db,
+      f.admin,
+      "select public.request_contribution_change($1,$2,$3,$4,true,$5,false) r",
+      [f.gift, action, proposal, "Review gift change", randomUUID()],
+    );
+    expect(r.ok, r.message).toBe(true);
+    expect(r.rows[0].r.status).toBe("pending");
+    return r.rows[0].r.id as string;
+  }
+  const decideChange = (f: PostedFixture, id: string, decision = "approve") =>
+    asCaller(
+      db,
+      f.other,
+      "select public.decide_contribution_change_request($1,$2,$3,true) r",
+      [id, decision, "Reviewed gift"],
+    );
+
+  it.each(["unchanged", "refund", "dispute"] as const)(
+    "binds a pending correction to the reviewed generation: %s",
+    (kind) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        await setPolicy(f.admin, "one_approver");
+        expect(
+          (await correct(f.admin, f.gift, randomUUID())).rows[0].r.status,
+        ).toBe("applied");
+        expect(await revision(f)).toBe(1);
+        const id = await requestChange(f, "amount_correction", {
+          amountCents: 9000,
+        });
+        if (kind === "unchanged") {
+          expect((await decideChange(f, id)).rows[0].r.status).toBe("approved");
+          expect(await revision(f)).toBe(2);
+          return;
+        }
+        const reference =
+          (kind === "refund" ? "re_" : "du_") +
+          randomUUID().replaceAll("-", "");
+        expect(
+          (
+            await signed(
+              f,
+              kind,
+              reference,
+              kind === "refund" ? "succeeded" : "lost",
+              2000,
+            )
+          ).outcome,
+        ).toBe("applied");
+        expect(await revision(f)).toBe(2);
+        expect(await decideChange(f, id)).toMatchObject({
+          ok: false,
+          code: "40001",
+        });
+        if (kind === "refund") {
+          expect(
+            (await signed(f, kind, reference, "failed", 2000)).outcome,
+          ).toBe("applied");
+          expect(await revision(f)).toBe(3);
+          expect(
+            (await correct(f.admin, f.gift, randomUUID(), 3)).rows[0].r.status,
+          ).toBe("applied");
+          expect(await revision(f)).toBe(4);
+        }
+      }),
+  );
+
   async function machine(sql: string, args: unknown[]) {
     await role(db, null);
     await db.query("select set_config('app.current_tenant_id','',true)");
