@@ -384,10 +384,15 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("savepoint inject_failure");
         await db.query(
-          "alter table public.workflow_dispatch_requests add constraint fixture_refuse_invitation check (workflow_name <> 'membership/invitation.requested') not valid",
+          "alter table public.audit_logs add constraint fixture_refuse_invitation check (action <> 'membership_invitation_issued') not valid",
         );
         const other = randomUUID();
-        expect((await prepare(i, other)).code).toBe("23514");
+        expect(await prepare(i, other)).toMatchObject({
+          code: "23514",
+          message: expect.stringContaining(
+            'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
+          ),
+        });
         expect(
           (
             await db.query(
@@ -396,6 +401,14 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(0);
+        expect(
+          (
+            await db.query(
+              "select id from public.workflow_dispatch_requests where tenant_id=$1 and workflow_name='membership/invitation.requested'",
+              [i.tenantA],
+            )
+          ).rows,
+        ).toEqual([{ id: first.dispatch_id }]);
         await db.query("rollback to savepoint inject_failure");
       }));
 

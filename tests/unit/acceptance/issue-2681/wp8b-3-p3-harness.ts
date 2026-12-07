@@ -465,6 +465,10 @@ export async function removeMailSides(db: pg.Client, sides: MailSide[]) {
         [tenants],
       );
     }
+    await db.query(
+      "DELETE FROM private.donor_email_provenance WHERE tenant_id = ANY($1::uuid[])",
+      [tenants],
+    );
     await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
       tenants,
     ]);

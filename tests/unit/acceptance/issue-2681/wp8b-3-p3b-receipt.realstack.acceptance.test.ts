@@ -18,6 +18,7 @@ import {
   removeMailSides,
   receiptClockClient,
   serviceClient,
+  setReceipt,
   type MailSide,
 } from "./wp8b-3-p3-harness";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
@@ -341,6 +342,12 @@ describe.skipIf(!ADMIN_URL)(
         const snapshotId = claimed.snapshot_id!;
         const setup = await correctedMail(s, { adjustment, snapshotId });
         expect(setup.calls).toHaveLength(1);
+        expect(setup.answer.status).toBe("sent");
+        await setReceipt(db, s.gift, "pending");
+        expect(await giftReceipt(db, s.gift)).toMatchObject({
+          receipt_status: "pending",
+          receipt_send_log_id: null,
+        });
         if (status === "bounced")
           expect(
             (
@@ -391,6 +398,10 @@ describe.skipIf(!ADMIN_URL)(
               },
             ],
           ]);
+          expect(await giftReceipt(db, s.gift)).toMatchObject({
+            receipt_status: "sent",
+            receipt_send_log_id: setup.answer.sendLogId,
+          });
           expect(send).not.toHaveBeenCalled();
           const other = await db.query(
             "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status) VALUES($1,$2,2000,'usd','completed') RETURNING id",
