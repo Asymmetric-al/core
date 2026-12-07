@@ -39,17 +39,46 @@ function renderDetailHook() {
 }
 
 describe("The contribution detail reads its route's answer through its schema", () => {
-  it("reads a whole detail", async () => {
+  it("reads a whole detail when the posted-change review flag is absent", async () => {
     const contribution = fullContributionDetail(DONATION_ID);
     fetchMock.mockResolvedValue(
       Response.json({ contribution, requestId: "req-1" }),
     );
     const { result } = renderDetailHook();
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual(contribution);
+    expect(result.current.data).toStrictEqual(contribution);
   });
 
+  it.each([true, false])(
+    "preserves canReviewPostedChanges=%s from the detail response",
+    async (canReviewPostedChanges) => {
+      const contribution = {
+        ...fullContributionDetail(DONATION_ID),
+        canReviewPostedChanges,
+      };
+      fetchMock.mockResolvedValue(
+        Response.json({ contribution, requestId: "req-1" }),
+      );
+      const { result } = renderDetailHook();
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(result.current.data).toHaveProperty(
+        "canReviewPostedChanges",
+        canReviewPostedChanges,
+      );
+    },
+  );
+
   it.each([
+    [
+      "with a non-boolean posted-change review flag",
+      {
+        contribution: {
+          ...fullContributionDetail(DONATION_ID),
+          canReviewPostedChanges: "false",
+        },
+        requestId: "req-1",
+      },
+    ],
     ["of the wrong shape", { contribution: { id: DONATION_ID } }],
     [
       "with a payment status the screen does not know",
