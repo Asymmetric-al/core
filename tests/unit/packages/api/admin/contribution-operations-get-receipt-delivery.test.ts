@@ -7,6 +7,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import {
   GET,
   GET_RECEIPT_SNAPSHOT_PDF,
+  actionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
@@ -321,6 +322,59 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(await response.text()).toBe("");
     },
   );
+
+  it("offers evidence on the server answer only for the receipt manager and current deliverable unknown receipt", async () => {
+    Object.assign(recordedDelivery, { status: "unknown" });
+    const answer = await contributionOf({ receiptStatus: "pending" });
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: answer,
+        requestId: "detail",
+      }).contribution.receiptAttempt,
+    ).toMatchObject({ reconciliation: { kind: "ordinary" } });
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      memberships: auth.memberships.map((m: object) => ({
+        ...m,
+        staffRole: "communications",
+      })),
+    });
+    expect(await contributionOf({ receiptStatus: "pending" })).toMatchObject({
+      receiptAttempt: null,
+    });
+  });
+  it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {
+    const id = "80000000-0000-4000-8000-000000000001";
+    const body = {
+      actionType: "resend_receipt",
+      contributionId: id,
+      stagedGiftId: id,
+      payload: { resendOf: id },
+      idempotencyKey: id,
+      receiptEvidence: {
+        kind: "provider_case",
+        identifier: "exact-key",
+        reference: "case-327",
+      },
+    };
+    expect(actionRequestSchema.parse(body)).toMatchObject(body);
+    for (const input of [
+      { ...body, idempotencyKey: null },
+      { ...body, payload: {} },
+      {
+        ...body,
+        receiptEvidence: {
+          kind: "donor_report",
+          identifier: "exact-key",
+          reference: "donor",
+        },
+      },
+      { ...body, receiptEvidence: { ...body.receiptEvidence, reference: "" } },
+      { ...body, receiptEvidence: { ...body.receiptEvidence, identifier: "" } },
+    ])
+      expect(actionRequestSchema.safeParse(input).success).toBe(false);
+  });
 
   it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {
     Object.assign(recordedDelivery, {

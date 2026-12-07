@@ -153,11 +153,27 @@ describe("receipt manager recovery", () => {
       });
     await expect(send()).rejects.toMatchObject({ status: 409 });
     expect(sendEmailMock).not.toHaveBeenCalled();
-    authorized = true;
-    await expect(send()).resolves.toMatchObject({
+    const requestKey = "ccbdaffd-7c18-4120-a324-ce9c300956f0";
+    const authorize = vi.fn(async () => {
+      authorized = true;
+    });
+    const onReplay = vi.fn();
+    const linked = () =>
+      deliverCurrentLegacyReceipt({
+        ...common,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments[0]!.id),
+        choice: "email",
+        resendOf: String(parent.id),
+        authorization: { requestKey, authorize, onReplay },
+      });
+    // Authorization committed, but the action lost its response before it opened a child.
+    await authorize();
+    await expect(linked()).resolves.toMatchObject({
       status: "emailed",
       snapshotId: state.snapshots[0]!.id,
     });
+    expect(authorize).toHaveBeenCalledTimes(2);
     expect(opens).toHaveLength(1);
     expect(opens[0]).toMatchObject({
       purpose: "updated_receipt",
@@ -169,6 +185,10 @@ describe("receipt manager recovery", () => {
     expect(state.snapshots[0]!.content).toEqual(saved);
     const child = state.emailSendLogs[1]!;
     expect(child.resend_of).toBe(parent.id);
+    sendEmailMock.mockClear();
+    await expect(linked()).resolves.toMatchObject({ status: "emailed" });
+    expect(onReplay).toHaveBeenCalledOnce();
+    expect(sendEmailMock).not.toHaveBeenCalled();
     child.status = "pending";
     sendEmailMock.mockClear();
     await expect(send()).resolves.toMatchObject({ status: "pending" });
