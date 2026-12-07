@@ -10,6 +10,7 @@ import {
   type GuestIntakeCommand,
   type GuestIntakeRpc,
 } from "./intake-handler";
+import { providerUnavailable } from "../../auth/sign-in-answers";
 import {
   paymentClientSecret,
   paymentStateFor,
@@ -39,8 +40,16 @@ export async function sessionGiver(): Promise<GuestActor | null> {
   const supabase = await createClient(null);
   const {
     data: { user },
+    error,
   } = await supabase.auth.getUser();
-  if (!user) return null;
+  if (
+    error &&
+    error.name !== "AuthSessionMissingError" &&
+    (error.name === "AuthUnknownError" || providerUnavailable(error))
+  ) {
+    throw new Error("Session unavailable");
+  }
+  if (error || !user) return null;
   return {
     user_id: user.id,
     email: user.email ?? null,

@@ -23,7 +23,11 @@ vi.mock(
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
-    useAssignSupportConversation: () => ({ mutate: vi.fn() }),
+    useAssignSupportConversation: () => ({
+      mutate: vi.fn(),
+      heldFor: () => false,
+      readAgain: vi.fn(),
+    }),
     useApplyRoundRobinAssignment: () => ({
       mutateAsync: mocks.run,
       isPending: false,

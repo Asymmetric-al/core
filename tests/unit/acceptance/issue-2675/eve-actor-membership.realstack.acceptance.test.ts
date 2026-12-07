@@ -61,8 +61,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
   type Person = keyof typeof people;
   /**
    * [profile role, profile tenant column, staff row: tenant, flagged, live].
-   * Every login also gets the donor row the sign-up trigger writes in its
-   * profile's tenant, except platformOwnerNoTenant, which holds no row.
+   * A non-null profile tenant also names the explicitly seeded donor membership.
    */
   const fixture: Record<
     Person,
@@ -103,10 +102,11 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "update public.profiles set role = $2, tenant_id = $3 where id = $1",
           [id, role, tenant],
         );
-        if (tenant === null)
-          await db.query("delete from authz.memberships where user_id = $1", [
-            id,
-          ]);
+        if (tenant !== null)
+          await db.query(
+            "insert into authz.memberships (user_id, tenant_id, role) values ($1, $2, 'donor')",
+            [id, tenant],
+          );
         if (staff) {
           const [staffTenant, flagged, live] = staff;
           await db.query(
@@ -640,7 +640,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
         }),
     );
 
-    /** Revokes every row of the `revoked` person, whose donor row the sign-up trigger left live. */
+    /** Revokes every row of the `revoked` person, whose fixture includes a live donor row. */
     const revokeAll = () =>
       db.query(
         "update authz.memberships set is_active = false where user_id = $1",

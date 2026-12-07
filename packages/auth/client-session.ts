@@ -44,6 +44,7 @@ export type SignOutClientSessionResult =
   | { ok: false; message: string; redirected: false };
 
 let queryCacheUserId: string | null | undefined;
+let queryCacheSignal: string | null | undefined;
 const sessionCleanup = new Set<() => () => boolean | void>();
 
 export function registerClientSessionCleanup(
@@ -104,11 +105,15 @@ function isolateQueryCacheForOutcome(
   outcome: SessionReadOutcome,
   logger: Pick<Console, "warn">,
   previousSignal: string | null | undefined,
+  readSignal: string | null | undefined,
 ) {
   if (outcome.kind === "unavailable") return;
   const nextUserId = outcome.state.user?.id ?? null;
   const previousUserId = queryCacheUserId;
+  const previousOwner =
+    queryCacheSignal === undefined ? previousSignal : queryCacheSignal;
   queryCacheUserId = nextUserId;
+  queryCacheSignal = readSignal ?? null;
 
   const signedOutFromKnownOrUnknownUser =
     nextUserId === null && previousUserId !== null;
@@ -122,7 +127,7 @@ function isolateQueryCacheForOutcome(
     clearClientQueryCache(logger);
     clearScopedBrowserStorage({
       reloadClaims: "crossing",
-      owner: previousSignal ?? null,
+      owner: previousOwner ?? null,
       liveOwner: readBrowserSessionSignal() ?? null,
       userId: previousUserId ?? null,
     });
@@ -196,10 +201,16 @@ export function subscribeToClientAuthState(
 
   function load(previousSignal = seenSignal) {
     const current = ++version;
+    const readSignal = seenSignal;
     void fetchClientAuthOutcome({ includeProfile })
       .then((outcome) => {
         if (!active || current !== version) return;
-        isolateQueryCacheForOutcome(outcome, logger, previousSignal);
+        isolateQueryCacheForOutcome(
+          outcome,
+          logger,
+          previousSignal,
+          readSignal,
+        );
         onState(outcome.state);
       })
       .catch((error) => {
@@ -313,6 +324,7 @@ export async function signOutClientSession(
     explicitSignOut: true,
   });
   queryCacheUserId = null;
+  queryCacheSignal = null;
   clearClientQueryCache(logger);
 
   const redirectTo = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
