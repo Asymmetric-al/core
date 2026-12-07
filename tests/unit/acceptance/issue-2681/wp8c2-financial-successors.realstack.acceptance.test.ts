@@ -611,40 +611,51 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       );
       expect(facts.rows).toEqual([{ label: "Training", admitted: true }]);
     }));
+  async function postWorkerGift() {
+    const { A } = await seedTwoTenants(db);
+    const actor = await staff(db, A, "finance");
+    const beneficiary = await worker(db, A, "standard");
+    expect(
+      (
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id='fixture' WHERE id=$1",
+          [A.entity],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const intake = await giftIntake(db, A, {
+      lines: [{ missionary: beneficiary, amount: 1000 }],
+    });
+    await pay(db, intake);
+    const stage = await giftOf(db, intake.donationId);
+    const revision = (
+      await db.query(
+        "select updated_at::text from public.staged_gifts where id=$1",
+        [stage!.id],
+      )
+    ).rows[0].updated_at;
+    const posted = await asCaller(
+      db,
+      actor,
+      "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) as posted",
+      [A.tenant, stage!.id, revision, randomUUID(), "Post eligible gift"],
+    );
+    expect(posted.ok, posted.message).toBe(true);
+    expect(posted.rows[0].posted).toMatchObject({
+      receipt_fact_id: expect.any(String),
+    });
+    return {
+      A,
+      actor,
+      beneficiary,
+      intake,
+      stage,
+      postedId: posted.rows[0].posted.posted_gift_id as string,
+    };
+  }
   it("withholds a legacy corrected receipt claim when its posted worker label becomes unsafe", () =>
     inTx(db, async () => {
-      const { A } = await seedTwoTenants(db);
-      const actor = await staff(db, A, "finance");
-      const beneficiary = await worker(db, A, "standard");
-      expect(
-        (
-          await db.query(
-            "UPDATE public.legal_entities SET tax_id='fixture' WHERE id=$1",
-            [A.entity],
-          )
-        ).rowCount,
-      ).toBe(1);
-      const intake = await giftIntake(db, A, {
-        lines: [{ missionary: beneficiary, amount: 1000 }],
-      });
-      await pay(db, intake);
-      const stage = await giftOf(db, intake.donationId);
-      const revision = (
-        await db.query(
-          "select updated_at::text from public.staged_gifts where id=$1",
-          [stage!.id],
-        )
-      ).rows[0].updated_at;
-      const posted = await asCaller(
-        db,
-        actor,
-        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) as posted",
-        [A.tenant, stage!.id, revision, randomUUID(), "Post eligible gift"],
-      );
-      expect(posted.ok, posted.message).toBe(true);
-      expect(posted.rows[0].posted).toMatchObject({
-        receipt_fact_id: expect.any(String),
-      });
+      const { A, beneficiary, intake, stage } = await postWorkerGift();
       const snapshot = (
         await db.query(
           "insert into public.contribution_receipt_snapshots(tenant_id,donation_id,kind) values($1,$2,'email') returning id",
@@ -701,6 +712,97 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows,
       ).toEqual([{ id: snapshot }]);
+    }));
+
+  it("admits a later correction after a label-only reissue and still withholds a financially superseded claim", () =>
+    inTx(db, async () => {
+      const { A, actor, beneficiary, intake, postedId } =
+        await postWorkerGift();
+      const ids = [A.tenant, intake.donationId];
+      const makeCorrection = async (age: string) =>
+        (
+          await db.query(
+            `insert into public.contribution_adjustments(tenant_id,donation_id,adjustment_type,status,effective_values,reason,source_surface,created_at)
+           values($1,$2,'amount_correction','applied','{"amountCents":1000}','Receipt correction','contribution_hub',clock_timestamp()-$3::interval)
+           returning id`,
+            [...ids, age],
+          )
+        ).rows[0].id;
+      const seal = async (adjustment: string) =>
+        (
+          await db.query(
+            "select outcome,snapshot_id from public.claim_correction_receipt_snapshot($1,$2,$3,'email','{}',true,0)",
+            [...ids, adjustment],
+          )
+        ).rows[0];
+      const current = async (adjustment: string, snapshot: string) =>
+        (
+          await db.query(
+            "select public.check_correction_receipt_claim_current($1,$2,$3,$4) as current",
+            [...ids, adjustment, snapshot],
+          )
+        ).rows[0].current;
+      const earlier = await makeCorrection("1 minute");
+      const originalSnapshot = await seal(earlier);
+      expect(originalSnapshot.outcome).toBe("proceed");
+      expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(true);
+
+      expect(
+        (
+          await db.query(
+            `update public.parties p set do_not_publish=true from public.missionaries m
+          where p.tenant_id=m.tenant_id and p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
+            [A.tenant, beneficiary],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await db.query("select public.gift_receipt_file_claim(25)");
+      expect(
+        (
+          await db.query(
+            `select f.facts_version,f.fact_reason,s.successor_id,private.posted_receipt_claim_current(f.tenant_id,f.id) as safe
+           from private.posted_gift_revision_state s join public.gift_receipt_facts f on f.id=s.current_facts_id
+          where s.tenant_id=$1 and s.posted_gift_id=$2`,
+            [A.tenant, postedId],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          facts_version: 2,
+          fact_reason: "worker_restricted",
+          successor_id: null,
+          safe: true,
+        },
+      ]);
+      expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
+      await seal(earlier);
+      expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
+
+      const later = await makeCorrection("0 seconds");
+      const updated = await seal(later);
+      expect(updated.outcome).toBe("proceed");
+      expect(await current(later, updated.snapshot_id)).toBe(true);
+
+      // Provider financial revisions can add receipt facts without a staff successor row.
+      await db.query("savepoint before_refund");
+      await db.query(
+        copyReceiptFacts(
+          "jsonb_set(lines_snapshot,'{0,amount_cents}',to_jsonb($3::bigint))",
+        ),
+        [postedId, "refund", 800],
+      );
+      expect(await current(later, updated.snapshot_id)).toBe(false);
+      await db.query("rollback to savepoint before_refund");
+      const financial = await write(
+        "amount_correction",
+        { amountCents: 750 },
+        1,
+        randomUUID(),
+        postedId,
+        actor,
+      );
+      expect(financial.ok, financial.message).toBe(true);
+      expect(await current(later, updated.snapshot_id)).toBe(false);
     }));
 
   it("keeps CRM totals on the effective view when a receipt records a void", () =>
