@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
 
+import { hasNonEmptyString } from "./preview";
 import { ApiHttpError } from "../../shared/http-errors";
 import { postedExecutionResult } from "../contribution-operations/types";
 
@@ -220,7 +221,7 @@ export async function executePostedBatchItem(
   ].join("-");
   const action =
     actionType === "designation_correction" &&
-    typeof payload.designation !== "string"
+    !hasNonEmptyString(payload.designation)
       ? "fund_correction"
       : actionType;
   const line = payload.lineId === undefined ? {} : { lineId: payload.lineId };

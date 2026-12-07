@@ -1763,6 +1763,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
         const ref = "re_" + randomUUID().replaceAll("-", "");
         if (kind === "pending evidence") {
+          const increased = await asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed increase',true) r",
+            [f.gift, randomUUID(), { amountCents: 20000 }],
+          );
+          expect(increased.rows[0]?.r.status).toBe("applied");
           await signed(f, "refund", ref, "pending", 2000);
         } else {
           expect(
@@ -1790,8 +1797,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           asCaller(
             db,
             f.admin,
-            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed balance',true) r",
-            [f.gift, randomUUID(), { amountCents: total }],
+            "select public.correct_posted_gift($1,$4,$2,'amount_correction',$3,'Reviewed balance',true) r",
+            [
+              f.gift,
+              randomUUID(),
+              { amountCents: total },
+              kind === "pending evidence" ? 1 : 0,
+            ],
           );
         expect((await correct(7999)).code).toBe("22023");
         expect((await correct(8000)).rows[0]?.r.status).toBe("applied");
@@ -1801,6 +1813,46 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).toBe("applied");
       }),
   );
+  it("includes deferred open-dispute evidence in the proposed posted balance when installed", async (ctx) => {
+    const installed = await db.query(
+      "select to_regprocedure('private.reviewed_open_dispute_events(uuid,uuid)') is not null as present",
+    );
+    if (!installed.rows[0].present)
+      return ctx.skip("Requires the reviewed-dispute migration");
+    await inTx(db, async () => {
+      const f = await fixture();
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+      expect(
+        (
+          await db.query(
+            "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state) values($1,$2,$3,3500,'claimed')",
+            [f.A.tenant, f.intake.donationId, randomUUID()],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await signed(
+            f,
+            "dispute",
+            "dp_" + randomUUID().replaceAll("-", ""),
+            "needs_response",
+            7000,
+          )
+        ).outcome,
+      ).toBe("needs_review");
+      expect(
+        (
+          await asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed correction',true) r",
+            [f.gift, randomUUID(), { amountCents: 9000 }],
+          )
+        ).code,
+      ).toBe("22023");
+    });
+  });
   it("releases the posted local-update-failed attempt after its signed failure", () =>
     inTx(db, async () => {
       const f = await fixture();

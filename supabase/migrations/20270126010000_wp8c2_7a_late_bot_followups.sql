@@ -1,8 +1,61 @@
 -- AL-2681: reviewed gift commands and identified refund evidence.
--- Down (disposable rehearsal): execute this transaction with both undo constants true.
+-- Down (disposable rehearsal): execute this transaction with all undo constants true.
 -- On a data-bearing release, repair forward. Historical commands and entries are retained.
 BEGIN;
 SET LOCAL lock_timeout='5s';
+
+-- Both callers use the installed reservation logic, including reviewed events
+-- on trains that have them. A correction needs the signed margin at its proposed
+-- total; refund admission uses the nonnegative room on the original collection.
+DO $capacity$
+DECLARE
+  undo constant boolean := false;
+  original_routine constant regprocedure := 'private.available_dispute_cents(uuid,uuid,text,text,uuid)'::regprocedure;
+  delegate constant text := $sql$
+ SELECT greatest(0::bigint,m.cents) FROM private.dispute_cash_margin(
+   p_tenant,p_donation,p_dispute,p_refund,p_attempt,NULL) AS m(cents) WHERE m.cents IS NOT NULL
+$sql$;
+  installed text;
+  body text;
+  change record;
+  before_text text;
+  after_text text;
+BEGIN
+  SELECT prosrc INTO STRICT installed FROM pg_proc WHERE oid=original_routine;
+  IF undo THEN
+    IF installed<>delegate THEN RAISE EXCEPTION 'Unexpected available_dispute_cents delegate'; END IF;
+    SELECT prosrc INTO STRICT body FROM pg_proc
+      WHERE oid='private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint)'::regprocedure;
+  ELSE
+    body:=installed;
+  END IF;
+  FOR change IN SELECT * FROM (VALUES
+    (1, ' ELSE greatest(0,least(', ' ELSE (coalesce(p_posted_total,least('),
+    (2, 'g.donation_id=p_donation),d.amount))', 'g.donation_id=p_donation),d.amount)))'),
+    (3, $old$AND f.refund_id=ra.provider_reference_id AND f.state IN ('pending','confirmed'))) a$old$,
+        $new$AND f.refund_id=ra.provider_reference_id AND (f.state IN ('pending','confirmed')
+          OR (f.state='failed' AND f.amount=ra.requested_amount AND f.currency=d.currency
+              AND f.account=d.provider_account_ref AND f.livemode=d.livemode)))) a$new$)
+  ) edits(step,original,replacement) ORDER BY CASE WHEN undo THEN -step ELSE step END LOOP
+    before_text:=CASE WHEN undo THEN change.replacement ELSE change.original END;
+    after_text:=CASE WHEN undo THEN change.original ELSE change.replacement END;
+    IF strpos(body,before_text)=0 OR strpos(substr(body,strpos(body,before_text)+length(before_text)),before_text)>0 THEN
+      RAISE EXCEPTION 'Unexpected cash margin definition at edit %',change.step;
+    END IF;
+    body:=replace(body,before_text,after_text);
+  END LOOP;
+  IF undo THEN
+    EXECUTE replace(pg_get_functiondef(original_routine),installed,body);
+    DROP FUNCTION private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint);
+  ELSE
+    EXECUTE format($ddl$CREATE FUNCTION private.dispute_cash_margin(p_tenant uuid,p_donation uuid,p_dispute text,
+      p_refund text,p_attempt uuid,p_posted_total bigint) RETURNS bigint LANGUAGE sql VOLATILE PARALLEL UNSAFE
+      SECURITY INVOKER SET search_path='' AS %L$ddl$, body);
+    REVOKE ALL ON FUNCTION private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint) FROM PUBLIC,anon,authenticated,service_role;
+    GRANT EXECUTE ON FUNCTION private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint) TO tenant_guard;
+    EXECUTE replace(pg_get_functiondef(original_routine),installed,delegate);
+  END IF;
+END $capacity$;
 
 DO $patch$
 DECLARE
@@ -16,9 +69,9 @@ BEGIN
     SELECT * FROM (VALUES
       (1, 'private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)'::regprocedure,
        $old$      delta := next_total-fee_remaining-designated;$old$,
-       $new$      IF next_total < (SELECT coalesce(sum(c.reserved_cents),0) FROM public.gift_disputes c
-           WHERE c.tenant_id=ctx.tenant_id AND c.donation_id=gift.donation_id AND c.status='open') THEN
-        RAISE EXCEPTION 'The corrected gift must cover its open dispute.' USING ERRCODE='22023';
+       $new$      IF gift.donation_id IS NOT NULL AND next_total<fee_remaining+designated
+         AND private.dispute_cash_margin(ctx.tenant_id,gift.donation_id,NULL,NULL,NULL,next_total)<0 THEN
+        RAISE EXCEPTION 'The corrected gift must cover its active reservations.' USING ERRCODE='22023';
       END IF;
       delta := next_total-fee_remaining-designated;$new$),
       (2, 'private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer)'::regprocedure,
@@ -46,7 +99,9 @@ BEGIN
         AND a.requested_amount=amount AND a.state='finalized'
         AND a.provider_outcome->>'status' IN ('succeeded','local_update_failed')
    ) THEN
-     total:=d.refund_amount-amount;
+     SELECT coalesce(sum(f.amount),0) INTO total
+       FROM private.gift_refunds f WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.state='confirmed';
+     total:=greatest(total,d.refund_amount-amount);
      UPDATE public.donations v SET refund_amount=total,refunded_at=CASE WHEN total>0 THEN now() END,
        status=CASE WHEN v.intake_format<>'line_based' AND v.status='refunded' THEN 'completed' ELSE v.status END
        WHERE v.tenant_id=p_tenant AND v.id=p_donation;

@@ -17,7 +17,7 @@ export function asPayload(value: unknown): JsonRecord {
   return isRecord(value) ? value : {};
 }
 
-function hasNonEmptyString(value: unknown): boolean {
+export function hasNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
