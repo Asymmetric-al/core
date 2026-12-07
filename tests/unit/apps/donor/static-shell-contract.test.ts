@@ -60,6 +60,11 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     }
   });
 
+  it("ships a neutral donor icon with no text element", () => {
+    const icon = readRaw("apps/donor/app/icon.svg");
+    expect(icon).not.toMatch(/<text\b/i);
+  });
+
   it("keeps Core identity metadata defaults out of the donor root layout", () => {
     const source = read("apps/donor/app/layout.tsx");
     expect(source).not.toMatch(
