@@ -95,6 +95,10 @@ export async function admitOnOrganizationName(
   const response = await anonymousPassThrough(request, pathname, "donor", {
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
+    ...(admission.siteId ? { siteId: admission.siteId } : {}),
+    ...(admission.generation !== null
+      ? { nameGeneration: admission.generation }
+      : {}),
     ...(siteChromeStamp ? { siteChromeStamp } : {}),
   });
   if (admission.listed === false) {

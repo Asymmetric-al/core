@@ -98,6 +98,8 @@ export const NAME_TENANT_HEADER = "x-asym-name-tenant";
 
 export const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
+export const SITE_ID_HEADER = "x-asym-site-id";
+
 export const RELEASE_ID_HEADER = "x-asym-release-id";
 
 export const SITE_CHROME_STAMP_HEADER = "x-asym-site-chrome";
@@ -109,6 +111,7 @@ export const PAGE_SCOPE_HEADERS = [
   TENANT_REWRITE_HEADER,
   NAME_TENANT_HEADER,
   NAME_GENERATION_HEADER,
+  SITE_ID_HEADER,
   SCOPE_GENERATION_HEADER,
   RELEASE_ID_HEADER,
   PATHNAME_HEADER,
@@ -124,6 +127,7 @@ export const API_SCOPE_CLAIM_HEADERS: readonly string[] = [
 export interface VerifiedNameFacts {
   nameTenantId?: string;
   nameGeneration?: number;
+  siteId?: string;
   releaseId?: string;
   siteChromeStamp?: string;
 }
@@ -140,17 +144,19 @@ export function setVerifiedNameHeaders(
   {
     nameTenantId,
     nameGeneration,
+    siteId,
     releaseId,
     siteChromeStamp,
   }: VerifiedNameFacts,
 ): void {
   if (releaseId) headers.set(RELEASE_ID_HEADER, releaseId);
-  if (siteChromeStamp) headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
-  if (!nameTenantId) return;
-  headers.set(NAME_TENANT_HEADER, nameTenantId);
+  if (siteId) headers.set(SITE_ID_HEADER, siteId);
   if (nameGeneration !== undefined) {
     headers.set(NAME_GENERATION_HEADER, String(nameGeneration));
   }
+  if (siteChromeStamp) headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
+  if (!nameTenantId) return;
+  headers.set(NAME_TENANT_HEADER, nameTenantId);
 }
 
 export type NameTenantState =
