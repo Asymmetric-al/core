@@ -30,12 +30,18 @@ import {
   mailDeps,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
+  const files = receiptFiles(db);
+  const mailClient = () => ({
+    ...serviceClient(ADMIN_URL),
+    storage: files.storage,
+  });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
   async function rpc(sql: string, args: unknown[]) {
@@ -301,6 +307,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "links one correction when a receipt has a %s outcome",
     async (variant) => {
       const f = await commit(() => fixture([10000], true));
+      await files.readyFile(f.A.tenant, String(f.stage));
       const release = Promise.withResolvers<void>(),
         called = Promise.withResolvers<void>();
       const fake = provider([
@@ -311,7 +318,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         },
       ]);
       const sending = sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: mailClient() as never,
         tenantId: f.A.tenant,
         stagedGiftId: f.stage as string,
         mail: mailDeps(ADMIN_URL, fake.send),
@@ -490,7 +497,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     "withholds an initial receipt (%s) without submitting it",
     async (variant) => {
       const f = await commit(() => fixture([10000], true));
-      const client = serviceClient(ADMIN_URL);
+      if (variant === "pending")
+        await files.readyFile(f.A.tenant, String(f.stage));
+      const client = mailClient();
       const fake = provider([accepted()]);
       const gate = Promise.withResolvers<void>(),
         opened = Promise.withResolvers<void>();
@@ -501,12 +510,22 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
               .event,
           ),
         );
-      if (variant !== "pending") await refund();
+      if (variant !== "pending") {
+        await refund();
+        const ready = await db.query(
+          "SELECT 1 FROM public.gift_receipt_files WHERE tenant_id=$1 AND status='ready'",
+          [f.A.tenant],
+        );
+        expect(ready.rowCount).toBe(0);
+      }
       const sending = sendStagedGiftReceipt({
         supabaseAdmin: {
           ...client,
           rpc: async (name: string, args: Record<string, unknown>) => {
-            if (name === "mail_delivery_claim" && variant === "pending") {
+            if (
+              name === "mail_delivery_claim_anchored" &&
+              variant === "pending"
+            ) {
               opened.resolve();
               await gate.promise;
             }
