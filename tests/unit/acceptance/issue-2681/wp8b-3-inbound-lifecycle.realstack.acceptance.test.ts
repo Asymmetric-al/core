@@ -214,8 +214,11 @@ describe.skipIf(!ADMIN_URL)(
       );
       return { status: response.status, body: await response.json() };
     };
-    const scan = (limit?: number, now?: Date) =>
-      runDispatchRecoveryScan({ client: client as never }, { limit, now });
+    const scan = (limit?: number, afterDueAt?: Date) =>
+      runDispatchRecoveryScan(
+        { client: client as never },
+        { limit, now: afterDueAt && new Date(afterDueAt.getTime() + 1) },
+      );
     const sent = () =>
       wire.dispatch.mock.calls.map(
         ([call]: [WorkflowDispatchInput]) => call.envelope,
