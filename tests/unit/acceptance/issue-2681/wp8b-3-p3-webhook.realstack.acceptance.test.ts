@@ -36,6 +36,7 @@ import {
   recordsOf,
   releaseMailPart,
   removeMailSides,
+  receiptClockClient,
   serviceClient,
   setReceipt,
   type MailSide,
@@ -213,10 +214,12 @@ describe.skipIf(!ADMIN_URL)(
       const ended = provider([noAnswer()]);
       const requestedAt = new Date(Date.now() - 5 * 60_000);
       await sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: receiptClockClient(ADMIN_URL, async () =>
+          requestedAt.toISOString(),
+        ) as never,
         tenantId: s.tenant,
         stagedGiftId: second.gift,
-        mail: mailDeps(ADMIN_URL, ended.send, { now: () => requestedAt }),
+        mail: mailDeps(ADMIN_URL, ended.send),
       });
       const opened = (await recordsOf(db, s.tenant)).find(
         (r) => r.source_id === second.gift,

@@ -3923,6 +3923,19 @@ describe.skipIf(!ADMIN_URL)(
     };
     const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
+    const receiptBody = (file: string, name: string) => {
+      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      const declaration = source.match(
+        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
+      );
+      if (!declaration || declaration.index === undefined)
+        throw new Error("Missing " + name + " in " + file);
+      const body = source
+        .slice(declaration.index)
+        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
+      if (!body) throw new Error("Missing body for " + name + " in " + file);
+      return body[1]!;
+    };
     const upBody = () => {
       const s = readFileSync(migrationPath(), "utf8");
       return s.slice(
@@ -4028,7 +4041,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly (${LATER_APPROVE_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4241,23 +4254,26 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
         const before = await snapshot();
-        const claimAt = addedFns.indexOf(
-          "public.claim_correction_receipt_snapshot(uuid,uuid,uuid,text,jsonb,boolean,integer)",
-        );
-        const claimBefore = before.added[claimAt];
-        const lookup =
-          "      FROM public.correction_receipt_latest_attempt(p_tenant_id, v_snap.id) AS l;";
-        expect(claimBefore?.definition).toContain(lookup);
         const expectedAfterUp = structuredClone(before);
-        expectedAfterUp.added[claimAt].definition =
-          claimBefore.definition.replace(
-            lookup,
-            `      FROM public.email_send_logs AS l
-     WHERE l.tenant_id = p_tenant_id
-       AND l.metadata->>'receiptSnapshotId' = v_snap.id::TEXT
-     ORDER BY l.requested_at DESC
-     LIMIT 1;`,
+        for (const name of [
+          "claim_correction_receipt_snapshot",
+          "apply_contribution_adjustment_locked",
+        ]) {
+          const position = addedFns.findIndex((signature) =>
+            signature.startsWith("public." + name + "("),
           );
+          expect(position).toBeGreaterThanOrEqual(0);
+          const latest = receiptBody(
+            "supabase/migrations/20261227010000_receipt_claim_decision.sql",
+            name,
+          );
+          const definition = before.added[position].definition;
+          expect(definition).toContain(latest);
+          expectedAfterUp.added[position].definition = definition.replace(
+            latest,
+            () => receiptBody(MIGRATION_FILE, name),
+          );
+        }
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(
           refundBody("tenant_guard.approve_and_post_staged_gift"),

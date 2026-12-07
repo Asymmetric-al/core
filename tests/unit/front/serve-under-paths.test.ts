@@ -58,7 +58,8 @@ const BOTH_UPSTREAMS = {
 };
 const BUILD_NEEDS =
   "CORE_SERVE_UNDER_PATHS=1 needs it when the donor app is built";
-const ASSET_SEGMENT = "[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+";
+const ASSET_SEGMENT =
+  "(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*";
 const EXPECTED_DONOR_REWRITES = {
   beforeFiles: [
     {
@@ -490,6 +491,12 @@ const REWRITTEN_ASSETS = [
   "/admin/_next/static/.../a.js",
   "/admin/_next/image",
   "/missionary/_next/static/css/a.css",
+  "/admin/_next/static/chunks/app/%28app%29/page.js",
+  "/admin/_next/static/chunks/app/%5Bid%5D/page.js",
+  "/admin/_next/static/chunks/%5Bturbopack%5D_browser_dev_hmr-client_hmr-client_ts_0e27i7-3y4qvy._.js",
+  "/admin/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
+  "/missionary/_next/static/chunks/app/%28app%29/page.js",
+  "/missionary/_next/static/chunks/app/%5bid%5d/page.js",
 ];
 
 const NOT_REWRITTEN = [
@@ -510,6 +517,25 @@ const NOT_REWRITTEN = [
   "/missionary/_next/.",
   "/missionary/_next/../../api/health",
   "/missionary/_next/static/../../../missionary/login",
+  "/admin/_next/static/%2e/chunks/a.js",
+  "/admin/_next/static/%2e%2e/api/health",
+  "/admin/_next/%2e%2e/donor-dashboard",
+  "/missionary/_next/static/%2E/chunks/a.js",
+  "/missionary/_next/static/%2e%2e/api/health",
+  "/admin/_next/static/%2f/chunks/a.js",
+  "/admin/_next/static/%2F/chunks/a.js",
+  "/admin/_next/static/%5c/chunks/a.js",
+  "/admin/_next/static/%5C/chunks/a.js",
+  "/admin/_next/static/a\\b.js",
+  "/admin/_next/static/%25/chunks/a.js",
+  "/admin/_next/static/%252e/chunks/a.js",
+  "/admin/_next/static/%00/chunks/a.js",
+  "/admin/_next/static/%1f/chunks/a.js",
+  "/admin/_next/static/%/chunks/a.js",
+  "/admin/_next/static/%ZZ/chunks/a.js",
+  "/admin/_next/static/chunks/app/%28app%29/%2e%2e/api/health",
+  "/missionary/_next/static/%5c/chunks/a.js",
+  "/missionary/_next/static/%00/chunks/a.js",
 ];
 
 function enabledRewrites() {
@@ -584,7 +610,7 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
-  it("keeps admin, missionary, and donor configs identical to today when off (except the donor's three year-long asset rules, which require a file extension and exclude /api and /auth: N3 rest PR 1, F2; the protected-action doorway's path on all three, AL-2671 N4 2a; and the one security header list every app now starts with, AL-2671 N6 3b)", async () => {
+  it("uses the app security headers, protected paths, donor asset rules, and only the /home donor redirect when serve-under-paths is off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
@@ -649,9 +675,6 @@ describe("the three next.config.ts files in off and on modes", () => {
     ]);
     expect((await donorCfg.redirects?.())?.map((r) => r.source)).toEqual([
       "/home",
-      "/missionaries",
-      "/donate",
-      "/give",
     ]);
     expect(donorCfg.images?.formats).toEqual(["image/avif", "image/webp"]);
     expect(donorCfg.rewrites).toBeUndefined();
