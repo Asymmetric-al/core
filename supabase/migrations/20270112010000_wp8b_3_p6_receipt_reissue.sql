@@ -626,6 +626,22 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef(to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)'));
+  before_text constant text := $old$private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label')$old$;
+  after_text constant text := $new$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.worker_published_name(f.tenant_id,worker.id),'Project')
+                 ELSE private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label') END$new$;
+BEGIN
+  IF source IS NULL THEN
+    RAISE EXCEPTION 'Missing WP8c Piece 7a prerequisite private.posted_receipt_claim_current(uuid,uuid)';
+  END IF;
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected WP8c Piece 7a definition of private.posted_receipt_claim_current(uuid,uuid)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
 ALTER TABLE public.gift_receipt_files ADD COLUMN next_attempt_at timestamptz;
 
 DO $edit$
@@ -1158,19 +1174,7 @@ REVOKE ALL ON FUNCTION private.queue_financial_receipt_reissue() FROM PUBLIC,ano
 CREATE TRIGGER receipt_financial_projection AFTER INSERT ON public.gift_receipt_facts FOR EACH ROW
  WHEN (NEW.fact_reason IN ('correction','refund','dispute')) EXECUTE FUNCTION private.queue_financial_receipt_reissue();
 
-DO $edit$
-DECLARE
-  source text := pg_catalog.pg_get_functiondef(to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)'));
-  before_text constant text := $old$private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label')$old$;
-  after_text constant text := $new$CASE WHEN f.fact_reason='worker_restricted' THEN COALESCE(private.worker_published_name(f.tenant_id,worker.id),'Project')
-                 ELSE private.safe_receipt_designation(f.tenant_id,worker.id,l->>'label') END$new$;
-BEGIN
-  IF source IS NULL THEN RETURN; END IF;
-  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
-    RAISE EXCEPTION 'Unexpected definition of private.posted_receipt_claim_current(uuid,uuid)';
-  END IF;
-  EXECUTE pg_catalog.replace(source, before_text, after_text);
-END $edit$;
+
 
 CREATE TABLE private.receipt_resend_authorizations (
   parent_id uuid PRIMARY KEY REFERENCES public.email_send_logs(id),
