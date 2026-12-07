@@ -137,6 +137,21 @@ export function ReceiptFileField({
     );
   }
 
+  if (
+    query.data.state === "pending" &&
+    query.data.reason === "awaiting_safe_reissue"
+  )
+    return (
+      <div role="status" className="grid gap-1">
+        <span className="inline-flex items-center gap-1">
+          <Clock aria-hidden className="size-4" />
+          Being reissued
+        </span>
+        <span className="text-muted-foreground">
+          Waiting for a replacement PDF with the current public names.
+        </span>
+      </div>
+    );
   return (
     <span
       role="status"

@@ -7,6 +7,7 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import {
   GET,
   GET_RECEIPT_SNAPSHOT_PDF,
+  POST,
   actionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
@@ -15,6 +16,27 @@ import type * as ProviderDashboard from "../../../../../packages/api/src/admin/c
 import type * as AuthContext from "@asym/auth/context";
 import type { NextRequest } from "next/server";
 
+const command = vi.hoisted(() => ({
+  session: vi.fn(),
+  authorize: vi.fn(),
+  send: vi.fn(),
+  mail: vi.fn(),
+}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<object>()),
+    createRequestSessionClient: command.session,
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/giving/receipts",
+  async (original) => ({
+    ...(await original<object>()),
+    sendStagedGiftReceipt: command.send,
+  }),
+);
 const recordedDelivery = vi.hoisted(() => ({
   status: "complained",
   error_code: null as string | null,
@@ -344,6 +366,124 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       receiptAttempt: null,
     });
   });
+  it.each([
+    ["40001", 409, "The delivery changed."],
+    ["42501", 403, "Your active assignment"],
+    ["P0002", 404, "No unknown receipt delivery"],
+    ["22023", 400, "The provider evidence"],
+  ])(
+    "returns a safe staff refusal for %s without calling mail",
+    async (code, status, message) => {
+      const auth = await getAuthContextMock();
+      getAuthContextMock.mockResolvedValue({
+        ...auth,
+        assignment: { tenantId: "tenant-1", assignmentId: "active" },
+      });
+      const giftId = "80000000-0000-4000-8000-000000000003",
+        parentId = "80000000-0000-4000-8000-000000000004";
+      const current = detail({ receiptStatus: "pending" });
+      loadContributionDetailMock.mockResolvedValue({
+        ...current,
+        stagedGift: { ...current.stagedGift, id: giftId },
+      });
+      command.session.mockResolvedValue({ rpc: command.authorize });
+      command.authorize.mockResolvedValue({
+        data: null,
+        error: { code, message: "case-private-123" },
+      });
+      command.send.mockImplementation(async (input) => {
+        await input.authorization.authorize(input.tenantId, input.resendOf);
+        command.mail();
+        return { status: "sent" };
+      });
+      const response = await POST(
+        new Request(
+          "http://localhost/api/admin/contribution-operations/actions",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType: "resend_receipt",
+              contributionId: CONTRIBUTION_ID,
+              stagedGiftId: giftId,
+              payload: { resendOf: parentId },
+              idempotencyKey: parentId,
+              receiptEvidence: {
+                kind: "provider_case",
+                reference: "case-private-123",
+                identifier: "exact",
+              },
+            }),
+          },
+        ) as NextRequest,
+      );
+      const body = await response.text();
+      expect(response.status, body).toBe(status);
+      expect(body).toContain(message);
+      expect(body).not.toContain("case-private-123");
+      expect(command.authorize).toHaveBeenCalledWith(
+        "authorize_receipt_resend",
+        {
+          p_tenant_id: "tenant-1",
+          p_delivery_id: parentId,
+          p_kind: "provider_case",
+          p_reference: "case-private-123",
+          p_identifier: "exact",
+        },
+      );
+      expect(command.mail).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["other_role", "other_organization"])(
+    "refuses %s before authorizing or sending",
+    async (which) => {
+      const auth = await getAuthContextMock();
+      const tenant = which === "other_role" ? "tenant-1" : "tenant-2";
+      getAuthContextMock.mockResolvedValue({
+        ...auth,
+        tenantId: tenant,
+        memberships: auth.memberships.map((m: object) => ({
+          ...m,
+          tenantId: tenant,
+          staffRole: which === "other_role" ? "communications" : "finance",
+        })),
+        assignment: { tenantId: tenant, assignmentId: "active" },
+      });
+      command.session.mockResolvedValue({ rpc: command.authorize });
+      loadContributionDetailMock.mockResolvedValue({
+        ...detail({ receiptStatus: "pending" }),
+        stagedGift: null,
+      });
+      const id = "80000000-0000-4000-8000-000000000004";
+      const response = await POST(
+        new Request(
+          "http://localhost/api/admin/contribution-operations/actions",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType: "resend_receipt",
+              contributionId: CONTRIBUTION_ID,
+              stagedGiftId: id,
+              payload: { resendOf: id },
+              idempotencyKey: id,
+              receiptEvidence: {
+                kind: "provider_case",
+                reference: "case-abc",
+                identifier: "exact",
+              },
+            }),
+          },
+        ) as NextRequest,
+      );
+      expect(response.status, await response.text()).toBe(
+        which === "other_role" ? 403 : 404,
+      );
+      expect(command.authorize).not.toHaveBeenCalled();
+      expect(command.send).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {
     const id = "80000000-0000-4000-8000-000000000001";
     const body = {

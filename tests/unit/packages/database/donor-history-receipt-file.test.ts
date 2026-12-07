@@ -40,13 +40,3 @@ describe("AL-2681 P4b donor history rows carry the stored receipt file", () => {
     expect(row.receiptUrl).toBe(null);
   });
 });
-
-it("removes the legacy URL from a row awaiting reissue", () => {
-  const row = toDonorHistoryTransaction({
-    ...gift,
-    receiptUrl: "/api/donor/receipts/gift-1",
-    receiptFile: { state: "reissuing" },
-  });
-  expect(row.receiptFile).toEqual({ state: "reissuing" });
-  expect(row.receiptUrl).toBeNull();
-});

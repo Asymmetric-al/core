@@ -962,6 +962,34 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(view.queryByRole("button", { name: /download/i })).toBeNull();
   });
 
+  it("shows Being reissued in the staff file field and no download for the held file", async () => {
+    const prior = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () =>
+      Response.json({
+        state: "pending",
+        reason: "awaiting_safe_reissue",
+        receiptNumber: 51,
+        factsVersion: 2,
+      }),
+    ) as typeof fetch;
+    try {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={{
+            ...boneyardContributionsFixture[0]!,
+            id: "receipt-held-51",
+          }}
+          onClose={vi.fn()}
+          receiptFileVisible
+        />,
+      );
+      expect(await view.findByText("Being reissued")).toBeTruthy();
+      expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+    } finally {
+      globalThis.fetch = prior;
+    }
+  });
+
   it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,

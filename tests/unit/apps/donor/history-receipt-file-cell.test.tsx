@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { toDonorHistoryTransaction } from "../../../../packages/database/collections/donor-history";
 import { ReceiptLink } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
@@ -106,7 +107,16 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
 });
 
 it("announces Being reissued and suppresses the legacy download", () => {
-  render(<ReceiptLink tx={gift({ receiptFile: { state: "reissuing" } })} />);
+  const original = gift({ receiptFile: { state: "reissuing" } });
+  const tx = toDonorHistoryTransaction({
+    ...original,
+    designation: { name: original.recipient, type: "fund", avatarUrl: null },
+    missionary: null,
+    fund: null,
+  });
+  expect(tx.receiptFile).toEqual({ state: "reissuing" });
+  expect(tx.receiptUrl).toBeNull();
+  render(<ReceiptLink tx={tx} />);
   expect(screen.getByText("Being reissued")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   expect(ownApiDownloadMock).not.toHaveBeenCalled();
