@@ -142,6 +142,43 @@ it("locks the draft and sends only once until the request settles", async () => 
   expect(await screen.findByText("Request recorded.")).toBeTruthy();
 });
 
+it.each(["Approve request", "Refuse request"])(
+  "sends only the first synchronous press on %s and unlocks after refusal",
+  async (label) => {
+    const gate = delayed();
+    const write = vi
+      .fn()
+      .mockImplementationOnce(gate.write)
+      .mockResolvedValueOnce(
+        Response.json({ id: requestId, status: "approved" }),
+      );
+    show(write);
+    await fillDecision();
+    const first = screen.getByRole("button", { name: label });
+    const other = screen.getByRole("button", {
+      name: label === "Approve request" ? "Refuse request" : "Approve request",
+    });
+    await act(async () => {
+      first.click();
+      other.click();
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      gate.finish(
+        Response.json({ error: "Decision refused." }, { status: 403 }),
+      ),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Decision refused.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
+    expect(
+      await screen.findByText("Request approved. Gift unchanged."),
+    ).toBeTruthy();
+    expect(write).toHaveBeenCalledTimes(2);
+  },
+);
+
 it.each(["submit", "approve", "refuse"])(
   "announces a pending %s and labels the pressed button",
   async (kind) => {
