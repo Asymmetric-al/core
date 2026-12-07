@@ -312,6 +312,93 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    it.each(["care-thread", "care-note"] as const)(
+      "binds %s to its parent and admits only its care readers",
+      async (purpose) => {
+        await tx(async () => {
+          const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+          const peer = { sub: "UCARE2", headers: scope("TA", extra.mCare2) };
+          const started = await asPersist(
+            "authenticated",
+            author,
+            `select public.start_care_media_upload('${purpose}',128,'image/png') as asset`,
+          );
+          expect(started.code, started.message).toBeNull();
+          const asset = started.rows[0]!.asset;
+          await db.query(
+            `update public.media_assets set status='ready', content_hash=repeat('a',64), master_key='test', mime_type='image/png',width=1,height=1,byte_size=128 where id=$1`,
+            [asset],
+          );
+          const read = `select public.resolve_signed_in_media_access('${asset}') as ok`;
+          expect((await as("authenticated", peer, read)).rows).toEqual([
+            { ok: false },
+          ]);
+          const content = JSON.stringify({
+            type: "doc",
+            content: [{ type: "image", attrs: { src: `/api/media/${asset}` } }],
+          });
+          const command =
+            purpose === "care-note"
+              ? "create_care_private_note"
+              : "create_care_thread_post";
+          const parent = await asPersist(
+            "authenticated",
+            author,
+            `select id from public.${command}('${extra.mA1}','${content}')`,
+          );
+          expect(parent.code, parent.message).toBeNull();
+          expect((await as("authenticated", author, read)).rows).toEqual([
+            { ok: true },
+          ]);
+          expect((await as("authenticated", peer, read)).rows).toEqual([
+            { ok: purpose === "care-thread" },
+          ]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                { sub: "UFC", headers: scope("TA", id.mFin!) },
+                read,
+              )
+            ).rows,
+          ).toEqual([{ ok: false }]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                { sub: "UFC", headers: scope("TB", id.mCare!) },
+                read,
+              )
+            ).rows,
+          ).toEqual([{ ok: false }]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                author,
+                `select * from public.resolve_staff_media_access('${asset}')`,
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(
+            (
+              await db.query(
+                "select private.media_asset_has_live_use($1,$2) as live",
+                [id.TA, asset],
+              )
+            ).rows,
+          ).toEqual([{ live: true }]);
+          await db.query(
+            "update authz.memberships set revoked_at=now(),is_active=false where id=$1",
+            [id.mCare],
+          );
+          expect((await as("authenticated", author, read)).rows).toEqual([
+            { ok: false },
+          ]);
+        });
+      },
+    );
+
     async function membershipOf(userId: string) {
       const r = await db.query(
         `select id, staff_role, is_tenant_admin from authz.memberships where user_id = $1 and tenant_id = $2 and is_active and revoked_at is null`,

@@ -7,10 +7,16 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import type * as AuthModule from "@asym/auth/context";
 
 const h = vi.hoisted(() => ({
+  issue: vi.fn(),
+  finalize: vi.fn(),
   auth: vi.fn(),
   client: vi.fn(),
   from: vi.fn(),
   upload: vi.fn(),
+}));
+vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
+  issueSignedUpload: h.issue,
+  finalizeMediaUpload: h.finalize,
 }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -131,31 +137,44 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
     expect(h.from).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["care-thread", "staff"],
-    ["care-note", "admin"],
-  ] as const)(
-    "stores %s from %s under the caller's folder",
-    async (purpose, role) => {
-      h.auth.mockResolvedValue(ctx(role));
+  it.each(["care-thread", "care-note"])(
+    "returns a private custody address for %s",
+    async (purpose) => {
+      const asset = "33333333-3333-4333-8333-333333333333";
+      const rpc = vi.fn().mockResolvedValue({ data: asset, error: null });
+      h.client.mockResolvedValue({ rpc, storage: { from: h.from } });
+      h.from.mockReturnValue({ uploadToSignedUrl: h.upload });
+      h.issue.mockResolvedValue({
+        assetId: asset,
+        stagingPath: "private-staging",
+        token: "fixture",
+      });
+      h.finalize.mockResolvedValue({ id: asset, status: "ready" });
       const res = await adminPOST(
-        req({ purpose, path: "evil", bucket: "profiles" }),
+        req({ purpose, path: "ignored", bucket: "profiles" }),
       );
       expect(res.status).toBe(201);
-      const body = (await res.json()) as { url: string; path: string };
-      expect(body.path).toMatch(
-        new RegExp(`^editor/${TENANT}/${USER}/[0-9a-f-]{36}\\.png$`),
-      );
-      expect(body.url).toBe(`https://cdn/${body.path}`);
+      expect(await res.json()).toMatchObject({ url: `/api/media/${asset}` });
       expect(h.client).toHaveBeenCalledWith(
         expect.any(Request),
-        requestScopeOf(ctx(role)),
+        requestScopeOf(ctx("staff")),
       );
-      expect(h.from.mock.calls).toEqual([["document-uploads"]]);
-      expect(h.upload).toHaveBeenCalledWith(body.path, expect.any(File), {
-        contentType: "image/png",
-        upsert: false,
+      expect(rpc).toHaveBeenCalledWith("start_care_media_upload", {
+        p_purpose: purpose,
+        p_byte_size: PNG.length,
+        p_mime_type: "image/png",
       });
+      expect(h.from.mock.calls).toEqual([["cms-media"]]);
+      expect(h.upload).toHaveBeenCalledWith(
+        "private-staging",
+        "fixture",
+        expect.any(File),
+        expect.objectContaining({ contentType: "image/png" }),
+      );
+      expect(h.finalize).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ assetId: asset, lane: "care" }),
+      );
     },
   );
 
