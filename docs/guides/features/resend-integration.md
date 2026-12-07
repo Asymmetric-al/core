@@ -366,7 +366,39 @@ The correction and its receipt decision commit together. Retrying the same corre
 
 A replacement by email or PDF withholds an unsubmitted original. Before submitting a corrected email, the gateway checks its version and refund eligibility under lock. A refund before the first receipt goes out ends a waiting replacement. A provider call already in flight may still arrive. Its answer stays with that attempt, and the gift keeps its newer delivery pointer.
 
-Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Only then restore the previous functions or drop the latest-attempt helper. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
+A worker-publication restriction queues a new receipt version when frozen designations or the permission recorded on a private file are stale. Staff and donor downloads remain held until the safe file is ready. The file schedule waits 30 minutes between render failures and parks the third failure. Rendering and download do not send mail.
+
+An ordinary public rename preserves the name approved for the receipt. The mail schedule may submit one safe reissue for a gift with no prior acceptance or uncertain attempt. If an applied correction has no verified PDF, the schedule records one “Not sent” delivery and gift detail explains that the corrected PDF is pending. A previously accepted receipt needs a reviewed linked resend. A receipt manager with an active staff assignment can authorize one resend of an unknown delivery after personally inspecting a provider case that confirms non-delivery at the exact message ID or submission key. The database checks stored provider events itself. It records the manager, timestamp and reference privately. Silence, elapsed time or a donor report alone leave the outcome unknown. The original delivery history remains intact; later acceptance before the new claim cancels the copy.
+
+The receipt-file schedule runs every 30 minutes. Each database call gives historical discovery 3.5 seconds, leaving time within the five-second budget for file work. With a renderer, the schedule makes up to ten one-file claims. Without one, it makes a single hold call that can prepare up to ten safe versions.
+
+A local PostgreSQL 17 benchmark started with 24,032 versions, including 24,000 ready worker PDFs, half newly restricted. The ten one-file claims examined all 24,032 versions and prepared ten successors in 18.953 seconds of database time. The longest claim took 3.728 seconds. Starting from the same backlog, one hold call examined 4,454 versions and prepared ten successors in 3.878 seconds. These measurements exclude PDF rendering and vary with the stored gifts and database load.
+
+Run this as the migration owner to see how much historical discovery and file preparation remain:
+
+```sql
+SELECT
+  (SELECT count(*) FROM public.gift_receipt_facts f
+   WHERE NOT r.finished AND f.id <= r.ceiling
+     AND (r.last_id IS NULL OR f.id > r.last_id)) AS unexamined_versions,
+  (SELECT count(*) FROM private.receipt_reissues WHERE completed_at IS NULL) AS pending_reissues,
+  (SELECT count(*) FROM public.gift_receipt_facts f
+   WHERE f.fact_reason = 'worker_restricted'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.gift_receipt_facts newer
+        WHERE (newer.tenant_id, newer.posted_gift_id) = (f.tenant_id, f.posted_gift_id)
+          AND newer.facts_version > f.facts_version
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM public.gift_receipt_files file
+        WHERE (file.tenant_id, file.facts_id) = (f.tenant_id, f.id)
+          AND file.status = 'ready'
+     )) AS pending_successor_files
+FROM private.receipt_reissue_rollout r
+WHERE r.singleton;
+```
+
+Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Keep `private.receipt_reissues`, `private.receipt_reissue_rollout`, and `private.receipt_resend_authorizations` whenever they hold queued reissues, issued receipt versions, or non-delivery resend-authorization or reconciliation evidence; draining writers does not replace this retention rule, and the migration's inline rollback aborts whenever retained work or evidence is present. Do not run any `DROP TABLE` statement from the migration's rollback block until an operator explicitly confirms all three tables are empty—or, if only a rollout cursor row remains in `private.receipt_reissue_rollout`, verifies zero open reissues in `private.receipt_reissues` and zero authorization evidence rows in `private.receipt_resend_authorizations` and records explicit approval from the owning finance or operations lead to discard the remaining rollout cursor. Restore the previous snapshot and latest-attempt function definitions together, including their original owners and EXECUTE grants. The previous snapshot reader still calls the helper. Deploy the reader that recognizes a withheld refund before enabling that database response on older application instances. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
 
 ### Audit trail
 
@@ -597,7 +629,7 @@ A new ordinary receipt email attaches the current ready PDF for the posted gift 
 
 A retry uses the delivery record's original provider key and payload. A receipt opened before PDF attachments were introduced can therefore finish as an attachment-free email. An accepted delivery stays accepted if staff repeat the send or the file store is unavailable. Delivery uncertainty continues to require review.
 
-Staff gift detail shows the latest receipt delivery, including bounces and spam complaints. An unknown outcome awaits provider confirmation. Staff cannot override it. Once the outcome is known, an authorized staff member can review that attempt and confirm a linked copy. The copy checks the current donor address, transactional consent, publication evidence and file. A marketing opt-out alone permits a receipt. A hard suppression or missing verified sender prevents the provider call.
+Staff gift detail shows the latest receipt delivery, including bounces and spam complaints. An unknown outcome awaits evidence of non-delivery. The caller-authenticated `authorize_receipt_resend` command takes the organization, delivery, exact provider identifier, evidence kind (`provider_event` or `provider_case`), and evidence reference. It records that evidence before authorizing one linked copy. Once the outcome is known, an authorized staff member can review that attempt and confirm a linked copy. The copy checks the current donor address, transactional consent, publication evidence and file. A marketing opt-out alone permits a receipt. A hard suppression or missing verified sender prevents the provider call.
 
 Legacy-header corrections retain their HTML/text workflow. Before sending, Core projects worker and fund labels using current publication permissions. Staff can reopen gift detail after a failed replacement, a PDF choice or payment re-completion to send or download the current correction. An unavailable sender leaves the financial correction applied. A posted-gift correction PDF waits for a stored version linked to the adjustment.
 
