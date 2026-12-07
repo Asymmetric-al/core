@@ -87,7 +87,14 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
       counts.sendFirst += 1;
       if (!sent.has(operationId))
         sent.set(operationId, `pi_http${sent.size + 1}`);
-      return { paymentIntentId: sent.get(operationId)! };
+      const paymentIntentId = sent.get(operationId)!;
+      await role(db, null);
+      await db.query(
+        `UPDATE public.donations SET stripe_payment_intent_id = $2
+          WHERE id = (SELECT o.donation_id FROM public.donation_saga_outbox AS o WHERE o.id = $1)`,
+        [operationId, paymentIntentId],
+      );
+      return { paymentIntentId };
     },
     clientSecret: async ({ paymentIntentId }) => {
       counts.clientSecret += 1;
@@ -154,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
     afterAll(() => db.end());
 
-    it("H2: a second giver who posts the first giver's key and terms gets a gift of their own; the first giver's retry gets the first gift again", () =>
+    it("H2: a second giver who posts the first giver's key and terms gets a gift and a payment of their own; the first giver's retry gets the first gift and payment again, and nothing is sent again", () =>
       inTx(db, async () => {
         const w = await world(db);
         const g = await giver(db, [w.A]);
@@ -182,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
             clientSecret: first.body.clientSecret,
           },
         });
-        expect(http.counts.sendFirst).toBe(3);
+        expect(http.counts.sendFirst).toBe(2);
         expect(http.sent.size).toBe(2);
       }));
 

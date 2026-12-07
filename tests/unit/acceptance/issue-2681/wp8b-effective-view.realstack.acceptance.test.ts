@@ -656,6 +656,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [loginId, email],
+        );
+        await db.query(
           `INSERT INTO public.donations
              (tenant_id, donor_id, fund_id, amount, currency, status, gift_date)
            VALUES ($1, $2, $3, 2500, 'usd', 'completed', '2026-10-01')`,
@@ -1372,6 +1376,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [loginId, email],
+        );
         await db.query(
           "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
           [fx.A.entity],
@@ -3927,7 +3935,7 @@ describe.skipIf(!ADMIN_URL)(
     const REFUND_FILE =
       "supabase/migrations/20261231030000_wp8c2_refund_events.sql";
     const STAFF_ACTIONS_FILE =
-      "supabase/migrations/20270109010000_wp8c2_staff_actions.sql";
+      "supabase/migrations/20270120010000_wp8c2_staff_actions.sql";
     const LATER_APPROVE_D18 =
       "D-18, AL-2681: verify the live refund and staff-action readers before restoring their historical bodies. Up restores the original approval, correction receipt claim and adjustment bodies, and the correction claim checker grants from before the mail worker existed.";
     const approveBody = (file: string) => {

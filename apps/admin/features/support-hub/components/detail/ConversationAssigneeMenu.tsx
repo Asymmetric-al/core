@@ -17,7 +17,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@asym/ui/components/shadcn/dropdown-menu";
-import { UserCheck, UserMinus, UserRound, Shuffle } from "lucide-react";
+import {
+  UserCheck,
+  UserMinus,
+  UserRound,
+  Shuffle,
+  RefreshCw,
+} from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
 import { toast } from "sonner";
 
@@ -63,6 +69,10 @@ export function ConversationAssigneeMenu({
   }, [assign.error]);
   const assignTo = (assigneeAgentId: string | null) =>
     assign.mutate({ conversationId: conversation.id, assigneeAgentId });
+  const held = assign.heldFor({
+    conversationId: conversation.id,
+    assigneeAgentId: null,
+  });
 
   const assignee = conversation.assignee;
 
@@ -102,6 +112,12 @@ export function ConversationAssigneeMenu({
           <DropdownMenuLabel>Assign conversation</DropdownMenuLabel>
 
           <DropdownMenuSeparator />
+          {held ? (
+            <DropdownMenuItem onClick={() => assign.readAgain()}>
+              <RefreshCw className="size-3.5 text-muted-foreground" />
+              Read again
+            </DropdownMenuItem>
+          ) : null}
           {currentAgentId ? (
             <DropdownMenuItem onClick={() => assignTo(currentAgentId)}>
               <UserCheck className="size-3.5 text-muted-foreground" />

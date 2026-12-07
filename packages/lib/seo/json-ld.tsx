@@ -1,118 +1,17 @@
-import { siteConfig } from "@asym/config/site";
-
-const SITE_URL = siteConfig.url;
-
-const websiteJsonLdJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  "@id": `${SITE_URL}/#website`,
-  name: siteConfig.name,
-  url: SITE_URL,
-  description: siteConfig.description,
-  publisher: {
-    "@id": `${SITE_URL}/#organization`,
-  },
-  inLanguage: siteConfig.language,
-};
-
-const donateActionJsonLdJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "DonateAction",
-  "@id": `${SITE_URL}/#donate`,
-  agent: {
-    "@type": "Organization",
-    "@id": `${SITE_URL}/#organization`,
-    name: siteConfig.name,
-    url: SITE_URL,
-  },
-  recipient: {
-    "@type": "Organization",
-    name: `${siteConfig.name} Field Workers`,
-  },
-  description:
-    "Choose a missionary from the directory to support their ministry.",
-  potentialAction: {
-    "@type": "DonateAction",
-    target: `${SITE_URL}/workers`,
-    name: "Donate to Support Missionaries",
-  },
-};
-
 function serializeJsonLd(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-export function OrganizationJsonLd() {
-  const org = siteConfig.organization;
-  const social = siteConfig.social;
-
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": org.type,
-    "@id": `${SITE_URL}/#organization`,
-    name: siteConfig.name,
-    alternateName: siteConfig.name.replace(/([a-z])([A-Z])/g, "$1 $2"),
-    url: SITE_URL,
-    logo: {
-      "@type": "ImageObject",
-      url: `${SITE_URL}${siteConfig.logo}`,
-      width: 512,
-      height: 512,
-    },
-    image: `${SITE_URL}${siteConfig.ogImage}`,
-    description: siteConfig.description,
-    foundingDate: org.foundingDate,
-    address: {
-      "@type": "PostalAddress",
-      addressCountry: org.address.country,
-      ...(org.address.region && { addressRegion: org.address.region }),
-      ...(org.address.city && { addressLocality: org.address.city }),
-      ...(org.address.street && { streetAddress: org.address.street }),
-      ...(org.address.postalCode && { postalCode: org.address.postalCode }),
-    },
-    contactPoint: {
-      "@type": "ContactPoint",
-      contactType: "donor relations",
-      email: org.email,
-      ...(org.phone && { telephone: org.phone }),
-    },
-    sameAs: [
-      social.twitterUrl,
-      social.facebook,
-      social.instagram,
-      social.linkedin,
-      social.youtube,
-    ].filter(Boolean),
-    nonprofitStatus: org.nonprofitStatus,
-  };
-
-  return <script type="application/ld+json">{serializeJsonLd(jsonLd)}</script>;
-}
-
-export function WebsiteJsonLd() {
-  return (
-    <script type="application/ld+json">
-      {serializeJsonLd(websiteJsonLdJsonLd)}
-    </script>
-  );
-}
-
-export function DonateActionJsonLd() {
-  return (
-    <script type="application/ld+json">
-      {serializeJsonLd(donateActionJsonLdJsonLd)}
-    </script>
-  );
-}
-
 interface BreadcrumbJsonLdProps {
+  origin: string;
   items: Array<{
     name: string;
     href: string;
   }>;
 }
 
-export function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
+export function BreadcrumbJsonLd({ origin, items }: BreadcrumbJsonLdProps) {
+  const baseOrigin = origin.replace(/\/+$/, "");
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -120,72 +19,7 @@ export function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
       "@type": "ListItem",
       position: index + 1,
       name: item.name,
-      item: `${SITE_URL}${item.href}`,
-    })),
-  };
-
-  return <script type="application/ld+json">{serializeJsonLd(jsonLd)}</script>;
-}
-
-export function WebPageJsonLd({
-  title,
-  description,
-  path,
-  datePublished,
-  dateModified,
-}: {
-  title: string;
-  description: string;
-  path: string;
-  datePublished?: string;
-  dateModified?: string;
-}) {
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "WebPage",
-    "@id": `${SITE_URL}${path}#webpage`,
-    url: `${SITE_URL}${path}`,
-    name: title,
-    description,
-    isPartOf: {
-      "@id": `${SITE_URL}/#website`,
-    },
-    about: {
-      "@id": `${SITE_URL}/#organization`,
-    },
-    ...(datePublished && { datePublished }),
-    ...(dateModified && { dateModified }),
-    inLanguage: siteConfig.language,
-  };
-
-  return <script type="application/ld+json">{serializeJsonLd(jsonLd)}</script>;
-}
-
-export function ItemListJsonLd({
-  name,
-  description,
-  items,
-}: {
-  name: string;
-  description: string;
-  items: Array<{
-    name: string;
-    url: string;
-    image?: string;
-  }>;
-}) {
-  const jsonLd = {
-    "@context": "https://schema.org",
-    "@type": "ItemList",
-    name,
-    description,
-    numberOfItems: items.length,
-    itemListElement: items.map((item, index) => ({
-      "@type": "ListItem",
-      position: index + 1,
-      name: item.name,
-      url: item.url,
-      ...(item.image && { image: item.image }),
+      item: `${baseOrigin}${item.href}`,
     })),
   };
 
