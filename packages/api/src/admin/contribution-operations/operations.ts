@@ -291,7 +291,7 @@ export async function loadDesignationSetData(input: {
   const allocationsResult = input.stagedGiftId
     ? await input.supabaseAdmin
         .from("staged_gift_allocations")
-        .select("id, amount, fund_id, missionary_id, memo")
+        .select("id, line_number, amount, fund_id, missionary_id, memo")
         .eq("tenant_id", input.tenantId)
         .eq("staged_gift_id", input.stagedGiftId)
         .order("created_at", { ascending: true })
@@ -302,6 +302,7 @@ export async function loadDesignationSetData(input: {
   const allocations = ((allocationsResult.data ?? []) as JsonRecord[]).map(
     (row) => ({
       id: asString(row.id) ?? "",
+      line_number: typeof row.line_number === "number" ? row.line_number : null,
       amount: asNumber(row.amount),
       fund_id: asString(row.fund_id),
       missionary_id: asString(row.missionary_id),
@@ -685,7 +686,7 @@ async function loadContributionOperationDetail(input: {
     loadDesignationSetData({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
-      stagedGiftId: isPostedLineBasedGift ? null : (stagedGift?.id ?? null),
+      stagedGiftId: stagedGift?.id ?? null,
       donationFundId: donation.fundId,
       extraFundIds: [
         ...effectiveReferences.fundIds,

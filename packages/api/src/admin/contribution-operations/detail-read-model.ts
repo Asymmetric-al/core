@@ -569,6 +569,7 @@ export function buildContributionDetail(
     original,
     adjustments,
     postedLines: input.postedLines,
+    originalAllocations: input.allocations,
   });
   const effective = effectiveResult.effective;
 

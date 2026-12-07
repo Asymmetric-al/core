@@ -7,6 +7,7 @@
  * every applied adjustment in chronological order.
  */
 
+import type { DesignationAllocationInput } from "./designation-set";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 
 export interface ContributionAdjustmentEffectiveValues {
@@ -87,6 +88,7 @@ export function deriveEffectiveContribution(input: {
   original: OriginalContributionValues;
   adjustments: ContributionAdjustmentRecord[];
   postedLines?: LineBasedGiftLine[];
+  originalAllocations?: DesignationAllocationInput[];
 }): EffectiveContributionResult {
   const applied = input.adjustments
     .filter((adjustment) => adjustment.status === "applied")
@@ -119,6 +121,8 @@ export function deriveEffectiveContribution(input: {
     }
   }
 
+  let designationsChanged = effectiveDesignationLines !== null;
+  const comparison = { ...input.original };
   if (input.postedLines) {
     const lines = input.postedLines;
     if (!lines.length)
@@ -131,19 +135,46 @@ export function deriveEffectiveContribution(input: {
     const single = designated.length === 1 ? designated[0] : undefined;
     effective.fundId = single?.fund_id ?? null;
     effective.missionaryId = single?.missionary_id ?? null;
-    effectiveDesignationLines = lines.map((line) => ({
-      id: line.donation_id + ":" + line.line_number,
-      amountCents: line.amount,
-      fundId: line.fund_id,
-      missionaryId: line.missionary_id,
-      memo: null,
-    }));
+    const staged = input.originalAllocations ?? [];
+    const originals = new Map(
+      staged.map((line, index) => [line.line_number ?? index + 1, line]),
+    );
+    if (originals.size) {
+      const originalTarget =
+        designated.length === 1 && single
+          ? originals.get(single.line_number)
+          : undefined;
+      comparison.fundId = originalTarget?.fund_id ?? null;
+      comparison.missionaryId = originalTarget?.missionary_id ?? null;
+    }
+    designationsChanged =
+      originals.size > 0 &&
+      (originals.size !== lines.length ||
+        lines.some((line) => {
+          const previous = originals.get(line.line_number);
+          return (
+            !previous ||
+            previous.amount !== line.amount ||
+            previous.fund_id !== line.fund_id ||
+            previous.missionary_id !== line.missionary_id
+          );
+        }));
+    effectiveDesignationLines = lines.map((line) => {
+      const previous = originals.get(line.line_number);
+      return {
+        id: previous?.id ?? line.donation_id + ":" + line.line_number,
+        amountCents: line.amount,
+        fundId: line.fund_id,
+        missionaryId: line.missionary_id,
+        memo: previous?.memo ?? null,
+      };
+    });
   }
 
   const changedFields: string[] = (
     Object.keys(input.original) as Array<keyof OriginalContributionValues>
-  ).filter((field) => effective[field] !== input.original[field]);
-  if (effectiveDesignationLines) {
+  ).filter((field) => effective[field] !== comparison[field]);
+  if (designationsChanged) {
     changedFields.push("designationLines");
   }
 

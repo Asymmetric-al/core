@@ -34,6 +34,7 @@ export interface DesignationFundInput {
 
 export interface DesignationAllocationInput {
   id: string;
+  line_number?: number | null;
   amount: number;
   fund_id: string | null;
   missionary_id: string | null;
