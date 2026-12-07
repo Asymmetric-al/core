@@ -3,6 +3,7 @@ import {
   UNSUPPORTED_MUTATION_TYPE,
 } from "@asym/auth/request-headers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import {
   WORKER_RECORD_CHANGED,
   WORKER_RECORD_CHANGED_MESSAGE,
@@ -220,6 +221,25 @@ function workspaceRefusal(error: unknown): ApiHttpError | null {
   return null;
 }
 
+export function errorResponseHeaders(status: number, headers?: HeadersInit) {
+  if (status !== 401 && status !== 403) return headers;
+  const result = new Headers(headers);
+  for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS)) {
+    const supplied = result.get(name);
+    if (
+      supplied === null ||
+      (name === "Cache-Control" &&
+        !supplied
+          .toLowerCase()
+          .split(/\s*,\s*/)
+          .includes("no-store"))
+    ) {
+      result.set(name, value);
+    }
+  }
+  return result;
+}
+
 export function toErrorResponse(
   error: unknown,
   fallbackMessage = "Internal error",
@@ -242,7 +262,7 @@ export function toErrorResponse(
     },
     {
       status: normalized.status,
-      ...(normalized.headers ? { headers: normalized.headers } : {}),
+      headers: errorResponseHeaders(normalized.status, normalized.headers),
     },
   );
 }
