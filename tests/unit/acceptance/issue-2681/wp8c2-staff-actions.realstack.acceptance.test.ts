@@ -32,7 +32,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
-  async function fixture() {
+  async function fixture(amounts = [6000, 4000]) {
     const { A, B } = await seedTwoTenants(db),
       admin = await staff(db, A, "admin"),
       other = await staff(db, A, "admin"),
@@ -42,7 +42,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       [A.entity],
     );
     const intake = await giftIntake(db, A, {
-      lines: [{ amount: 6000 }, { amount: 4000 }],
+      lines: amounts.map((amount) => ({ amount })),
     });
     const { pi } = await pay(db, intake),
       stage = (await giftOf(db, intake.donationId))!;
@@ -570,6 +570,180 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         { cents: 2000, receipt: 2000 },
       ]);
     }));
+  describe("refund after an amount correction", () => {
+    type Gift = Awaited<ReturnType<typeof fixture>>;
+
+    async function postedGift(lineCents: number) {
+      const f = await fixture([lineCents, lineCents]);
+      await enable(f.A.tenant);
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+      return f;
+    }
+
+    async function changeAmount(
+      f: Gift,
+      total: number,
+      revision: number,
+      deltasPerLine: number[],
+    ) {
+      const result = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Correct posted amount',true) r",
+        [f.gift, revision, randomUUID(), { amountCents: total }],
+      );
+      expect(result.ok, result.message).toBe(true);
+      const entries = await db.query(
+        `select e.posted_gift_line_id, array_agg(e.amount_delta_cents::int order by e.amount_delta_cents) as deltas
+           from public.posted_gift_entries e
+           left join public.posted_gift_lines l on l.tenant_id=e.tenant_id and l.id=e.posted_gift_line_id
+          where e.tenant_id=$1 and e.posted_gift_id=$2 and e.entry_kind='correction_delta'
+          group by e.posted_gift_line_id,l.line_number order by l.line_number`,
+        [f.A.tenant, f.gift],
+      );
+      expect(entries.rows).toEqual(
+        f.ids.map((id) => ({ posted_gift_line_id: id, deltas: deltasPerLine })),
+      );
+    }
+
+    async function expectBalances(
+      f: Gift,
+      cents: number[],
+      version: number,
+      reason: string,
+    ) {
+      const params = [f.A.tenant, f.gift];
+      const current = await db.query(
+        "select effective_amount_cents::int as cents from private.posted_gift_current_lines where tenant_id=$1 and posted_gift_id=$2 order by line_number",
+        params,
+      );
+      const effective = await db.query(
+        "select effective_amount_cents::int as cents from public.posted_gift_effective_lines where tenant_id=$1 and posted_gift_id=$2 order by effective_amount_cents",
+        params,
+      );
+      const refundable = await db.query(
+        "select cents::int from private.posted_refundable_balances($1,$2) order by line_number",
+        params,
+      );
+      const receipt = await db.query(
+        `select facts_version, fact_reason, total_amount_cents::int as total,
+                array(select (line->>'amount_cents')::int from jsonb_array_elements(lines_snapshot) line
+                      order by (line->>'line_number')::int) as cents
+           from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2
+           order by facts_version desc limit 1`,
+        params,
+      );
+      expect(current.rows.map((r) => r.cents)).toEqual(cents);
+      expect(effective.rows.map((r) => r.cents)).toEqual(
+        [...cents].sort((a, b) => a - b),
+      );
+      expect(refundable.rows.map((r) => r.cents)).toEqual(cents);
+      expect(receipt.rows).toEqual([
+        {
+          facts_version: version,
+          fact_reason: reason,
+          total: cents.reduce((sum, line) => sum + line, 0),
+          cents,
+        },
+      ]);
+    }
+
+    async function refundRoom(f: Gift) {
+      const result = await db.query(
+        "select private.available_dispute_cents($1,$2,null,null,null)::int as cents",
+        [f.A.tenant, f.intake.donationId],
+      );
+      return result.rows[0].cents;
+    }
+
+    async function expectRefused(f: Gift, amount: number) {
+      expect(await refund(f.admin, f.gift, amount)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
+    }
+
+    async function expectQueued(f: Gift, amount: number) {
+      const next = await refund(f.admin, f.gift, amount);
+      expect(next.ok, next.message).toBe(true);
+      expect(next.rows[0].r.status).toBe("queued");
+      const reservation = await db.query(
+        "select amount::int,state from private.posted_refund_reservations where tenant_id=$1 and posted_gift_id=$2 and operation_id=$3",
+        [f.A.tenant, f.gift, next.rows[0].r.id],
+      );
+      expect(reservation.rows).toEqual([{ amount, state: "held" }]);
+      return next.rows[0].r.id as string;
+    }
+
+    const refundId = () => "re_" + randomUUID().replaceAll("-", "");
+
+    it("keeps the posted increase after refunding the entire captured payment", () =>
+      inTx(db, async () => {
+        const f = await postedGift(100);
+        await changeAmount(f, 300, 0, [50]);
+        await expectBalances(f, [150, 150], 2, "correction");
+        expect(await refundRoom(f)).toBe(200);
+        const operation = await expectQueued(f, 200);
+        expect((await claim(db, operation, 900)).outcome).toBe("claimed");
+        expect(
+          (await signed(f, "refund", refundId(), "succeeded", 200, operation))
+            .outcome,
+        ).toBe("applied");
+        await expectBalances(f, [50, 50], 3, "refund");
+        expect(await refundRoom(f)).toBe(0);
+        await expectRefused(f, 101);
+        await expectRefused(f, 100);
+      }));
+
+    it("accepts the last 100 cents after an increase when they were collected", () =>
+      inTx(db, async () => {
+        const f = await postedGift(150);
+        await changeAmount(f, 200, 0, [-50]);
+        await expectBalances(f, [100, 100], 2, "correction");
+        await changeAmount(f, 300, 1, [-50, 50]);
+        await expectBalances(f, [150, 150], 3, "correction");
+        expect(
+          (await signed(f, "refund", refundId(), "succeeded", 200)).outcome,
+        ).toBe("applied");
+        await expectBalances(f, [50, 50], 4, "refund");
+        expect(await refundRoom(f)).toBe(100);
+        await expectRefused(f, 101);
+        await expectQueued(f, 100);
+      }));
+
+    it("limits the next refund to the corrected gift after a decrease", () =>
+      inTx(db, async () => {
+        const f = await postedGift(150);
+        await changeAmount(f, 200, 0, [-50]);
+        expect(
+          (await signed(f, "refund", refundId(), "succeeded", 100)).outcome,
+        ).toBe("applied");
+        await expectBalances(f, [50, 50], 3, "refund");
+        expect(await refundRoom(f)).toBe(100);
+        await expectRefused(f, 101);
+        await expectQueued(f, 100);
+      }));
+
+    it("reinstates the failed refund on the two increased allocations", () =>
+      inTx(db, async () => {
+        const f = await postedGift(100);
+        await changeAmount(f, 300, 0, [50]);
+        const ref = refundId();
+        expect((await signed(f, "refund", ref, "succeeded", 200)).outcome).toBe(
+          "applied",
+        );
+        await expectBalances(f, [50, 50], 3, "refund");
+        expect((await signed(f, "refund", ref, "failed", 200)).outcome).toBe(
+          "applied",
+        );
+        await expectBalances(f, [150, 150], 4, "refund");
+        expect(await refundRoom(f)).toBe(200);
+        await expectRefused(f, 201);
+        await expectQueued(f, 200);
+      }));
+  });
+
   it("attributes the positive residual to the corrected lines after a full original dispute loss", () =>
     inTx(db, async () => {
       const f = await fixture();
