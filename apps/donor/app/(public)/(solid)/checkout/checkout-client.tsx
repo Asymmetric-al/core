@@ -1170,7 +1170,7 @@ function GiveForm(props: {
     } catch {
       setOutcome(LOST);
     } finally {
-      if (claimedKey && (ownerNow.current !== owner || sessionEnded()))
+      if (claimedKey && gone() && !signal?.aborted)
         pageGifts.release(claimedKey);
       giving.current = false;
       setBusy(false);
