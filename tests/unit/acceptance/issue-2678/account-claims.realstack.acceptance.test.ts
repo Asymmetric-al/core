@@ -1136,6 +1136,38 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("while the donor-party writer is held, start returns received without opening a claim", () =>
+      withMatchedDonor(async ({ admin, tenant, user }) => {
+        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        await holder.connect();
+        let pending: Promise<unknown> | undefined;
+        try {
+          await holder.query("begin");
+          await holder.query(
+            "select pg_advisory_xact_lock(hashtext('donor_party_writer'), hashtext($1::text || ':' || $2::text))",
+            [tenant, user],
+          );
+          const starter = await startCaller(user, tenant);
+          pending = starter.call();
+          expect(
+            await settlesWithoutWaiting(
+              admin,
+              pending,
+              starter.pid,
+              await backendPid(holder),
+            ),
+          ).toEqual({ status: "received" });
+          expect(await openClaims(admin, tenant)).toBe(0);
+          expect(await outcomes(admin, tenant, user)).toEqual([
+            "claim_already_open",
+          ]);
+        } finally {
+          await holder.query("rollback").catch(() => undefined);
+          await holder.end();
+          await pending?.catch(() => undefined);
+        }
+      }));
+
     it("(Note 4) while the token step holds the login's open claim, a new start answers received at once, records claim_already_open and leaves that claim open (at the base the start waited on the claim's row)", () =>
       withMatchedDonor(async ({ admin, tenant, user }) => {
         expect(await (await startCaller(user, tenant)).call()).toEqual({

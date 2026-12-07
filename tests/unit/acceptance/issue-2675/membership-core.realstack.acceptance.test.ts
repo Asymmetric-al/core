@@ -1013,12 +1013,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         );
         expect(
           await rows(
-            "select user_id, tenant_id from public.profiles where user_id = any($1::uuid[]) order by user_id = $2 desc",
+            "select user_id, tenant_id, role from public.profiles where user_id = any($1::uuid[]) order by user_id = $2 desc",
             [[plain, invited], plain],
           ),
         ).toEqual([
-          { user_id: plain, tenant_id: DEMO_TENANT },
-          { user_id: invited, tenant_id: id.TB },
+          { user_id: plain, tenant_id: DEMO_TENANT, role: "donor" },
+          { user_id: invited, tenant_id: id.TB, role: "donor" },
         ]);
         expect(
           await rows(
