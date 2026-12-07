@@ -425,4 +425,78 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         ]);
       }),
   );
+  it.each([
+    "complete",
+    "missing ID",
+    "truncated",
+    "duplicate ID",
+    "later snapshot",
+  ] as const)(
+    "settles only an older charge snapshot whose listed refund history accounts for the total: %s",
+    (mode) =>
+      inTx(db, async () => {
+        const f = await gift(),
+          id = "re_" + randomUUID().replaceAll("-", "");
+        const base = {
+          object: "refund",
+          id,
+          status: "succeeded",
+          amount: 1000,
+          currency: "usd",
+          payment_intent: f.pi,
+        };
+        // Provider creation times and delivery order are independent.
+        await deliver(f, "refund.updated", base, 1700000000);
+        await deliver(
+          f,
+          "refund.failed",
+          { ...base, status: "failed" },
+          1700000100,
+        );
+        const data =
+          mode === "missing ID"
+            ? []
+            : mode === "duplicate ID"
+              ? [base, base]
+              : [base];
+        const old = await deliver(
+          f,
+          "charge.refunded",
+          {
+            object: "charge",
+            id: "ch_" + randomUUID().replaceAll("-", ""),
+            amount_refunded: mode === "duplicate ID" ? 2000 : 1000,
+            refunds: { has_more: mode === "truncated", data },
+          },
+          mode === "later snapshot" ? 1700000200 : 1700000050,
+        );
+        expect(old.outcome).toBe(
+          mode === "complete" ? "applied" : "waiting_for_evidence",
+        );
+        expect(
+          (
+            await db.query(
+              "select processing_status from public.stripe_connect_events where tenant_id=$1 and id=$2",
+              [f.A.tenant, old.eventId],
+            )
+          ).rows[0].processing_status,
+        ).toBe(mode === "complete" ? "processed" : "deferred");
+        expect(
+          (
+            await db.query(
+              "select count(*)::int n from public.payment_observations where tenant_id=$1 and event_id=$2",
+              [f.A.tenant, old.eventId],
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+        expect(
+          (
+            await db.query(
+              "select refund_amount::int cents from public.donations where tenant_id=$1 and id=$2",
+              [f.A.tenant, f.id],
+            )
+          ).rows,
+        ).toEqual([{ cents: 0 }]);
+      }),
+  );
 });
