@@ -39,6 +39,8 @@ const TB = "00000000-0000-0000-0000-000000000002";
 const FORGED_ROW = "00000000-0000-4000-8000-0000000000ff";
 const PATHNAME_HEADER = "x-asym-pathname";
 const RELEASE_ID_HEADER = "x-asym-release-id";
+const SITE_ID_HEADER = "x-asym-site-id";
+const NAME_GENERATION_HEADER = "x-asym-name-generation";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -261,6 +263,8 @@ const FORGED: Record<string, string> = {
   [ROLE_CLASS_HEADER]: "donor",
   [PATHNAME_HEADER]: "/forged",
   [RELEASE_ID_HEADER]: FORGED_ROW,
+  [SITE_ID_HEADER]: FORGED_ROW,
+  [NAME_GENERATION_HEADER]: "999",
 };
 
 describe.each([
@@ -320,6 +324,8 @@ describe.each([
           [ROLE_CLASS_HEADER]: role,
           [PATHNAME_HEADER]: address,
           [RELEASE_ID_HEADER]: null,
+          [SITE_ID_HEADER]: null,
+          [NAME_GENERATION_HEADER]: null,
         };
         expect(forwarded).toBe(decided[header]);
       },

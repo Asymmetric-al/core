@@ -25,6 +25,8 @@ vi.hoisted(() => {
 });
 
 const RELEASE_ID = "x-asym-release-id";
+const SITE_ID = "x-asym-site-id";
+const NAME_GEN = "x-asym-name-generation";
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const SITE_ID_A = "00000000-0000-4000-8000-0000000000b1";
 const GEN_A = 1;
@@ -620,6 +622,37 @@ describe.each([
       ]);
       expect(forwarded(res, NAME)).toBe(nameTenant);
     });
+
+    it("strips client-sent x-asym-site-id and x-asym-name-generation and forwards the admitted values beside x-asym-release-id", async () => {
+      state.admit = () => admitted(R1, true, { generation: 7 });
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/about-us", {
+          headers: {
+            [RELEASE_ID]: FORGED,
+            [SITE_ID]: FORGED,
+            [NAME_GEN]: "999",
+          },
+        }),
+      );
+      expect(res.headers.get("x-middleware-next")).toBe("1");
+      expect(forwarded(res, RELEASE_ID)).toBe(R1);
+      expect(forwarded(res, SITE_ID)).toBe(SITE_ID_A);
+      expect(forwarded(res, NAME_GEN)).toBe("7");
+    });
+
+    it("strips client-sent x-asym-site-id and x-asym-name-generation on the Site not-found rewrite", async () => {
+      state.admit = refusedPageOfAdmittedName;
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/missing", {
+          headers: {
+            [SITE_ID]: FORGED,
+            [NAME_GEN]: "999",
+          },
+        }),
+      );
+      expect(forwarded(res, SITE_ID)).toBeNull();
+      expect(forwarded(res, NAME_GEN)).toBeNull();
+    });
   },
 );
 
@@ -696,6 +729,20 @@ describe("release admission on, on Core's names", () => {
       expect(admissionReads(), path).toEqual([]);
     },
   );
+
+  it("strips client-sent x-asym-site-id and x-asym-name-generation on Core's host", async () => {
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+    const res = await donorModule.proxy(
+      donorRequest(CORE, "/privacy", {
+        headers: {
+          [SITE_ID]: FORGED,
+          [NAME_GEN]: "99",
+        },
+      }),
+    );
+    expect(forwarded(res, SITE_ID)).toBeNull();
+    expect(forwarded(res, NAME_GEN)).toBeNull();
+  });
 
   it.each(["/help/site-not-found", "/help/site-not-found/"])(
     "%s, the Site's not-found route asked for on Core's name, is answered as a mistyped address is and strips spoofed x-asym-pathname",
