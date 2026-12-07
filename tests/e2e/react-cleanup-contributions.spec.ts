@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 import AxeBuilder from "@axe-core/playwright";
+import { fullContributionDetail } from "../unit/apps/admin/app/contribution-detail-fixture";
 import { makeDetailPayload } from "./fixtures/react-cleanup-detail-data";
 
 const root = process.cwd();
@@ -89,9 +90,11 @@ for (const surface of ["Hub", "CRM"])
         idempotencyKey: string;
       }> = [];
       let actionSent = false;
+      const rereadAfterFailure = Promise.withResolvers<void>();
       page.on("pageerror", (error) => errors.push(error.message));
-      const detail = {
-        ...makeDetailPayload(id, "Synthetic Donor").contribution,
+      const detailAnswer = makeDetailPayload(id, "Synthetic Donor");
+      const detail: typeof detailAnswer.contribution = {
+        ...detailAnswer.contribution,
         stagedGift: {
           id: "staged-1",
           status: "posted",
@@ -117,10 +120,6 @@ for (const surface of ["Hub", "CRM"])
           },
         ],
       };
-      detail.shared.amountCents = 20000;
-      detail.original.amountCents = 25000;
-      detail.shared.refundedAmountCents = 5000;
-      detail.shared.refundState = "partially_refunded";
       await page.route("**/*", async (route) => {
         const request = route.request(),
           url = new URL(request.url());
@@ -134,8 +133,11 @@ for (const surface of ["Hub", "CRM"])
           actionSent = true;
           if (mode.scenario === "failure")
             return route.fulfill({
-              status: 500,
-              json: { error: "Synthetic provider failure" },
+              status: posts.length === 1 ? 500 : 422,
+              json: {
+                error: "Synthetic provider failure",
+                requestId: "req-action-fixture",
+              },
             });
           if (mode.scenario === "stale") {
             detail.revision = "2026-05-26T00:00:00.000Z#1";
@@ -146,6 +148,7 @@ for (const surface of ["Hub", "CRM"])
           }
           return route.fulfill({
             json: {
+              requestId: "req-action-fixture",
               result: {
                 auditEventId: "audit-fixture",
                 adjustmentId: "adjustment-fixture",
@@ -155,19 +158,23 @@ for (const surface of ["Hub", "CRM"])
                 providerOutcome: {
                   status: "succeeded",
                   provider: "stripe",
-                  providerReference: "re-fixture",
+                  referenceId: "re-fixture",
                 },
               },
             },
           });
         }
         if (url.pathname.startsWith("/api/admin/contribution-operations/")) {
+          if (actionSent && mode.scenario === "failure")
+            await rereadAfterFailure.promise;
           if (actionSent && mode.scenario === "refresh-failure")
             return route.fulfill({
               status: 503,
               json: { error: "Synthetic refresh failure" },
             });
-          return route.fulfill({ json: { contribution: detail } });
+          return route.fulfill({
+            json: { ...detailAnswer, contribution: detail },
+          });
         }
         if (url.pathname === "/react-cleanup-fixture")
           return route.fulfill({
@@ -232,6 +239,19 @@ for (const surface of ["Hub", "CRM"])
         expect(posts[0].payload.amount).toBe(5000);
         expect(typeof posts[0].idempotencyKey).toBe("string");
         if (mode.scenario === "failure") {
+          const retry = dialog.getByRole("button", {
+            name: "Retry",
+            exact: true,
+          });
+          await expect(
+            dialog.getByText("Refund may have been sent", { exact: true }),
+          ).toBeVisible();
+          await expect(retry).toBeDisabled();
+          rereadAfterFailure.resolve();
+          await expect(retry).toBeEnabled();
+          await retry.click();
+          await expect.poll(() => posts.length).toBe(2);
+          expect(posts[1]).toEqual(posts[0]);
           await expect(
             dialog.getByText("Synthetic provider failure", { exact: true }),
           ).toBeVisible();
@@ -292,6 +312,7 @@ for (const surface of ["Hub", "CRM"])
           expect(transform).toBe("none");
         }
       } finally {
+        rereadAfterFailure.resolve();
         await testInfo.attach("synthetic-operation-evidence", {
           body: JSON.stringify({ tag, posts, errors, blocked }, null, 2),
           contentType: "application/json",
@@ -325,6 +346,9 @@ test("posted approval shows the stored decision even when another approver won",
       return route.fulfill({
         json: {
           giftId: id,
+          currency: "USD",
+          imported: false,
+          funds: [],
           canRequest: false,
           canRefund: false,
           requests: [
@@ -334,6 +358,7 @@ test("posted approval shows the stored decision even when another approver won",
               action: "amount_correction",
               proposal: { amountCents: 1200 },
               reason: "Review amount",
+              decisionReason: null,
               canDecide: status === "pending",
             },
           ],
@@ -343,8 +368,10 @@ test("posted approval shows the stored decision even when another approver won",
     if (pathname.startsWith("/api/admin/contribution-operations/"))
       return route.fulfill({
         json: {
+          requestId: "req-posted-detail",
           contribution: {
-            ...makeDetailPayload(id, "Fixture donor").contribution,
+            ...fullContributionDetail(id),
+            isPostedLineBasedGift: true,
             canReviewPostedChanges: true,
           },
         },

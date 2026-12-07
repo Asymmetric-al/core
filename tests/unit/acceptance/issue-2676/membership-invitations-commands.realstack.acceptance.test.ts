@@ -42,7 +42,7 @@ async function runAs(
     );
     const claims: Record<string, unknown> = {
       session_id: sessionId,
-      role,
+      role: role === "tenant_guard" ? "authenticated" : role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
@@ -231,7 +231,15 @@ async function cleanupCommittedFixture(
     i.nonOperatorUser,
   ];
   await client.query(
+    "delete from public.tenant_email_settings where tenant_id=any($1::uuid[])",
+    [tenants],
+  );
+  await client.query(
     "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
+    [tenants],
+  );
+  await client.query(
+    "delete from public.workflow_dispatch_requests where tenant_id=any($1::uuid[])",
     [tenants],
   );
   await client.query(
@@ -293,6 +301,453 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    const queueSql =
+      "select tenant_guard.prepare_member_invitation($1,$2,'staff','finance',false,'Join finance',$3,$4) r";
+    const mintSql = "select public.mint_member_invitation($1,$2) r";
+    type World = ReturnType<typeof makeIds>;
+    const address = (i: World) =>
+      "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
+
+    async function sender(i: World, name: string | null = "Finance") {
+      await db.query(
+        "insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email,default_from_name) values($1,true,true,'fixture','staff@example.org',$2)",
+        [i.tenantA, name],
+      );
+    }
+    const prepare = (
+      i: World,
+      key: string,
+      mode = "email",
+      user = i.adminA,
+      assignment = i.mAdminA,
+      target = i.tenantA,
+    ) =>
+      runAs(db, "tenant_guard", user, queueSql, {
+        tenant: i.tenantA,
+        headers: { "x-asym-assignment": assignment },
+        params: [target, address(i), key, mode],
+      });
+    async function opened(i: World, key: string, mode = "email") {
+      const result = await prepare(i, key, mode);
+      expect(result.code, result.message ?? "").toBeNull();
+      return result.rows[0]!.r as Record<string, string>;
+    }
+    const worker = (sql: string, params: unknown[]) =>
+      runAs(db, "service_role", null, sql, { params });
+
+    it("keeps the producer dormant and atomically creates one unredeemable invitation and dispatch for a proved administrator", () =>
+      tx(async (i) => {
+        const key = randomUUID();
+        expect(
+          (
+            await runAs(db, "authenticated", i.adminA, queueSql, {
+              tenant: i.tenantA,
+              params: [i.tenantA, address(i), key, "email"],
+            })
+          ).code,
+        ).toBe("42501");
+        await sender(i);
+        expect((await prepare(i, key, "email", i.staffA, i.mStaffA)).code).toBe(
+          "42501",
+        );
+        expect(
+          (await prepare(i, key, "email", i.adminA, i.mAdminA, i.tenantB)).code,
+        ).toBe("42501");
+        const first = await opened(i, key);
+        expect(first).toMatchObject({
+          outcome: "queued",
+          tenant_id: i.tenantA,
+        });
+        expect(Object.hasOwn(first, "verifier")).toBe(false);
+        const duplicate = await opened(i, key);
+        expect(Object.keys(duplicate).sort()).toEqual([
+          "dispatch_id",
+          "invitation_id",
+          "outcome",
+          "tenant_id",
+        ]);
+        expect(duplicate.dispatch_id).toBe(first.dispatch_id);
+        expect(duplicate.invitation_id).toBe(first.invitation_id);
+        const result = await db.query(
+          "select i.verifier_digest is null as pending,i.verifier_digest_version as version,r.context,r.subject_id,r.tenant_id,i.id::text as id from public.membership_invitations i join public.workflow_dispatch_requests r on r.id=i.dispatch_id where i.issuance_key=$1",
+          [key],
+        );
+        expect(result.rows).toEqual([
+          {
+            pending: true,
+            version: 0,
+            context: {},
+            subject_id: first.invitation_id,
+            tenant_id: i.tenantA,
+            id: first.invitation_id,
+          },
+        ]);
+        await db.query("savepoint inject_failure");
+        await db.query(
+          "alter table public.audit_logs add constraint fixture_refuse_invitation check (action <> 'membership_invitation_issued') not valid",
+        );
+        const other = randomUUID();
+        expect(await prepare(i, other)).toMatchObject({
+          code: "23514",
+          message: expect.stringContaining(
+            'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
+          ),
+        });
+        expect(
+          (
+            await db.query(
+              "select 1 from public.membership_invitations where issuance_key=$1",
+              [other],
+            )
+          ).rowCount,
+        ).toBe(0);
+        expect(
+          (
+            await db.query(
+              "select id from public.workflow_dispatch_requests where tenant_id=$1 and workflow_name='membership/invitation.requested'",
+              [i.tenantA],
+            )
+          ).rows,
+        ).toEqual([{ id: first.dispatch_id }]);
+        await db.query("rollback to savepoint inject_failure");
+      }));
+
+    it("fences the mint to its live attempt and original recipient, freezes the Core host, and never remints on replay", () =>
+      tx(async (i) => {
+        await sender(i);
+        const invite = await opened(i, randomUUID());
+        const args = [invite.dispatch_id, 1];
+        expect((await worker(mintSql, args)).code).toBe("55000");
+        const claim = await worker(
+          "select public.claim_workflow_dispatch_request($1,300) r",
+          [invite.dispatch_id],
+        );
+        expect(claim.rows[0]?.r).toMatchObject({ claimed: true, attempt: 1 });
+        expect((await worker(mintSql, [invite.dispatch_id, 2])).code).toBe(
+          "55000",
+        );
+        for (const mutation of [
+          "update public.membership_invitations set email='another@example.org' where id=$1",
+          "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1",
+          "update public.membership_invitations set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where id=$1",
+          "update private.core_surface_hosts set host='changed.example' where surface='staff' and $1::uuid is not null",
+          "update public.tenants set status='suspended' where id=(select tenant_id from public.membership_invitations where id=$1)",
+        ]) {
+          await db.query("savepoint changed");
+          expect(
+            (await db.query(mutation, [invite.invitation_id])).rowCount,
+          ).toBe(1);
+          expect((await worker(mintSql, args)).code).toBe("42501");
+          await db.query("rollback to savepoint changed");
+        }
+        const minted = await worker(mintSql, args);
+        expect(minted.code, minted.message ?? "").toBeNull();
+        const answer = minted.rows[0]!.r as Record<string, string>;
+        expect(answer.outcome).toBe("minted");
+        expect(answer.submission_id).toBe(invite.dispatch_id);
+        expect(answer.email).toBe(address(i));
+        expect(
+          (
+            await db.query(
+              "select verifier_digest=sha256(convert_to('asym-membership-invitation:v1:'||selector||':'||$2,'UTF8')) ok from public.membership_invitations where id=$1",
+              [invite.invitation_id, answer.verifier],
+            )
+          ).rows,
+        ).toEqual([{ ok: true }]);
+        const replay = await worker(mintSql, args);
+        expect(replay.rows[0]?.r).toMatchObject({
+          outcome: "already_minted",
+          submission_id: invite.dispatch_id,
+        });
+        expect(replay.rows[0]?.r).not.toHaveProperty("verifier");
+        const leaked = await db.query(
+          "select position($2 in concat((select jsonb_agg(to_jsonb(r)) from public.workflow_dispatch_requests r where tenant_id=$1),(select jsonb_agg(to_jsonb(a)) from public.audit_logs a where tenant_id=$1),(select jsonb_agg(to_jsonb(m)) from public.email_send_logs m where tenant_id=$1),(select jsonb_agg(to_jsonb(i)) from public.membership_invitations i where tenant_id=$1))) > 0 as leaked",
+          [i.tenantA, answer.verifier],
+        );
+        expect(leaked.rows).toEqual([{ leaked: false }]);
+      }));
+
+    it.each([null, " "])(
+      "queues email and refuses handoff for a ready sender with display name %j",
+      (name) =>
+        tx(async (i) => {
+          await sender(i, name);
+          await db.query("savepoint email_check");
+          expect((await opened(i, randomUUID())).outcome).toBe("queued");
+          await db.query("rollback to savepoint email_check");
+          expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+            "55000",
+          );
+        }),
+    );
+
+    it.each([
+      ["revoked", "pending", false],
+      ["expired", "pending", false],
+      ["revoked", "failed", true],
+      ["expired", "not_sent", true],
+    ] as const)(
+      "checks handoff for a %s email invitation with a %s send log",
+      (state, logStatus, allowed) =>
+        tx(async (i) => {
+          await sender(i);
+          const prior = await opened(i, randomUUID());
+          expect(
+            (
+              await db.query(
+                "update public.tenant_email_settings set is_connected=false where tenant_id=$1",
+                [i.tenantA],
+              )
+            ).rowCount,
+          ).toBe(1);
+          const change =
+            state === "revoked"
+              ? "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1"
+              : "update public.membership_invitations set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where id=$1";
+          expect((await db.query(change, [prior.invitation_id])).rowCount).toBe(
+            1,
+          );
+          expect(
+            (
+              await db.query(
+                "insert into public.email_send_logs(tenant_id,idempotency_key,correlation_id,status,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest) values ($1,$2,$2,$3,'auth_invitation','auth_request',$4,'typed',$5,'{}',repeat('a',64))",
+                [
+                  i.tenantA,
+                  randomUUID(),
+                  logStatus,
+                  prior.invitation_id,
+                  i.adminA,
+                ],
+              )
+            ).rowCount,
+          ).toBe(1);
+          const decision = await db.query(
+            "select private.member_invitation_handoff_allowed($1,$2) as allowed",
+            [i.tenantA, address(i)],
+          );
+          expect(decision.rows).toEqual([{ allowed }]);
+          const result = await prepare(i, randomUUID(), "member_handoff");
+          if (allowed) {
+            expect(result.code).toBeNull();
+            expect(result.rows[0]?.r).toMatchObject({ outcome: "handoff" });
+          } else {
+            expect(result.code).toBe("55000");
+          }
+        }),
+    );
+
+    it.each(["email", "member_handoff"] as const)(
+      "requires one addressable bare mailbox before preparing %s",
+      (mode) =>
+        tx(async (i) => {
+          if (mode === "email") await sender(i);
+          const prepareAddress = (email: string) =>
+            runAs(db, "tenant_guard", i.adminA, queueSql, {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": i.mAdminA },
+              params: [i.tenantA, email, randomUUID(), mode],
+            });
+          for (const email of [
+            "person@bad_domain.example",
+            "Finance <person@example.org>",
+          ]) {
+            expect((await prepareAddress(email)).code).toBe("22023");
+          }
+          const valid = await prepareAddress("person@example.org");
+          expect(valid.code).toBeNull();
+          expect(valid.rows[0]?.r).toMatchObject({
+            outcome: mode === "email" ? "queued" : "handoff",
+          });
+        }),
+    );
+
+    it("hands over once only on a known unready sender; an issued email or a hard suppression never becomes a handoff", () =>
+      tx(async (i) => {
+        const key = randomUUID();
+        const hand = await opened(i, key, "member_handoff");
+        expect(hand.outcome).toBe("handoff");
+        expect(typeof hand.verifier).toBe("string");
+        expect(
+          Object.hasOwn(await opened(i, key, "member_handoff"), "verifier"),
+        ).toBe(false);
+        expect(
+          (
+            await db.query(
+              "select count(*)::int as n from public.workflow_dispatch_requests where tenant_id=$1",
+              [i.tenantA],
+            )
+          ).rows,
+        ).toEqual([{ n: 0 }]);
+        await sender(i);
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+        for (const change of [
+          "is_connected=false",
+          "domain_authenticated=false",
+          "resend_api_key_encrypted=null",
+          "default_from_email=null",
+        ]) {
+          await db.query("savepoint sender_change");
+          expect(
+            (
+              await db.query(
+                "update public.tenant_email_settings set " +
+                  change +
+                  " where tenant_id=$1",
+                [i.tenantA],
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(
+            (await opened(i, randomUUID(), "member_handoff")).outcome,
+          ).toBe("handoff");
+          await db.query("rollback to savepoint sender_change");
+        }
+        await db.query("savepoint settings_outage");
+        await db.query(
+          "revoke execute on function private.member_invitation_sender_ready(uuid) from tenant_guard",
+        );
+        const outageKey = randomUUID();
+        expect((await prepare(i, outageKey, "member_handoff")).code).toBe(
+          "42501",
+        );
+        expect(
+          (
+            await db.query(
+              "select id from public.membership_invitations where issuance_key=$1",
+              [outageKey],
+            )
+          ).rowCount,
+        ).toBe(0);
+        await db.query("rollback to savepoint settings_outage");
+        const priorMail = await opened(i, randomUUID());
+        await db.query(
+          "update public.tenant_email_settings set is_connected=false where tenant_id=$1",
+          [i.tenantA],
+        );
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+        await db.query("savepoint prior_submission");
+        await db.query(
+          "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1",
+          [priorMail.invitation_id],
+        );
+        await db.query(
+          "insert into public.email_send_logs(tenant_id,idempotency_key,correlation_id,status,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest) values ($1,$2,$2,'unknown','auth_invitation','auth_request',$3,'typed',$4,'{}',repeat('a',64))",
+          [i.tenantA, randomUUID(), priorMail.invitation_id, i.adminA],
+        );
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+        await db.query("rollback to savepoint prior_submission");
+        await db.query(
+          "insert into public.email_suppressions(tenant_id,email,suppression_type) values ($1,$2,'bounce')",
+          [i.tenantA, address(i)],
+        );
+        await db.query(
+          "delete from public.membership_invitations where tenant_id=$1 and delivery_mode='email'",
+          [i.tenantA],
+        );
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+      }));
+    it("serializes simultaneous consumers without crossing organizations that share a Core host", async () => {
+      const i = makeIds();
+      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      await s2.connect();
+      try {
+        await db.query("begin");
+        await db.query(seedFixtureSql(i));
+        await sender(i);
+        const first = await opened(i, randomUUID());
+        const other = { ...i, tenantA: i.tenantB, mAdminA: randomUUID() };
+        await db.query(
+          "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values ($1,$2,$3,'staff','finance',true,true)",
+          [other.mAdminA, other.adminA, other.tenantA],
+        );
+        await sender(other);
+        await db.query("select set_config('app.current_tenant_id','',true)");
+        const second = await opened(other, randomUUID());
+        const hosts = await db.query(
+          "select count(*)::int as invitations, count(distinct issuance_host)::int as hosts from public.membership_invitations where id=any($1::uuid[])",
+          [[first.invitation_id, second.invitation_id]],
+        );
+        expect(hosts.rows).toEqual([{ invitations: 2, hosts: 1 }]);
+        const foreign = await worker(
+          "select tenant_guard.mint_member_invitation($1,$2,1) r",
+          [i.tenantB, first.dispatch_id],
+        );
+        expect(foreign.code).toBe("42501");
+        await db.query("select set_config('app.current_tenant_id','',true)");
+        const claim = await worker(
+          "select public.claim_workflow_dispatch_request($1,300) r",
+          [first.dispatch_id],
+        );
+        expect(claim.rows[0]?.r).toMatchObject({ claimed: true });
+        await db.query("commit");
+        const mint = (client: pg.Client) =>
+          runCommittedAs(client, "service_role", null, mintSql, {
+            params: [first.dispatch_id, 1],
+          });
+        const results = await Promise.all([mint(db), mint(s2)]);
+        expect(results.map((r) => r.code)).toEqual([null, null]);
+        const values = results.map(
+          (r) => r.rows[0]!.r as Record<string, string>,
+        );
+        expect(values.map((r) => r.outcome).sort()).toEqual([
+          "already_minted",
+          "minted",
+        ]);
+        expect(
+          values.filter((r) => typeof r.verifier === "string"),
+        ).toHaveLength(1);
+        expect(values.every((r) => r.submission_id === first.dispatch_id)).toBe(
+          true,
+        );
+        expect(
+          (
+            await db.query(
+              "select 1 from public.membership_invitations where tenant_id=$1 and minted_at is not null",
+              [i.tenantB],
+            )
+          ).rowCount,
+        ).toBe(0);
+      } finally {
+        await db.query("rollback");
+        await s2.end();
+        await cleanupCommittedFixture(db, i);
+      }
+    });
+    it("a handoff admits only its verified invitee and remains bound to the mapped Core surface until acceptance", () =>
+      tx(async (i) => {
+        const hand = await opened(i, randomUUID(), "member_handoff");
+        const accept = (user: string) =>
+          runAs(
+            db,
+            "authenticated",
+            user,
+            "select public.accept_membership_invitation($1,$2) r",
+            { params: [hand.selector, hand.verifier] },
+          );
+        expect((await accept(i.otherUser)).code).toBe("42501");
+        await db.query("savepoint original_host");
+        expect(
+          (
+            await db.query(
+              "update private.core_surface_hosts set host='moved.example' where surface='staff'",
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await accept(i.inviteeStaff)).code).toBe("42501");
+        await db.query("rollback to savepoint original_host");
+        expect((await accept(i.inviteeStaff)).rows[0]?.r).toMatchObject({
+          tenant_id: i.tenantA,
+          user_id: i.inviteeStaff,
+        });
+      }));
     it("item 2: invite_member issues staff and missionary invitations, audits without secrets, writes no mail dispatch, and refuses unauthorized or invalid calls", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
