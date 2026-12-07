@@ -16,6 +16,7 @@ import {
   outcomeOf,
   pay,
   role,
+  replica,
   seedTwoTenants,
   staff,
   storeEvent,
@@ -103,6 +104,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     created?: number,
   ) {
     const eventId = await queueEvent(f, type, object, created);
+    return reduceQueued(eventId, type);
+  }
+
+  async function reduceQueued(eventId: string, type: string) {
     const lane = type.startsWith("charge.dispute.") ? "dispute" : "refund";
     const job = await machine(`select public.claim_deferred_${lane}($1) r`, [
       eventId,
@@ -315,6 +320,59 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rows,
         ).toEqual([{ entries: 1, delta: -7500 }]);
+      }),
+  );
+  it.each(["eligible", "disabled", "held", "fully refunded"] as const)(
+    "rechecks persisted partial refunds when the last evidence finishes: %s",
+    (mode) =>
+      inTx(db, async () => {
+        const f = await gift(mode !== "disabled");
+        if (mode === "held") {
+          expect(
+            (
+              await replica(
+                db,
+                "insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details) values($1,$2,$3,$4,'large_gift','{}') returning id",
+                [f.A.tenant, f.stage, f.id, f.A.entity],
+              )
+            ).length,
+          ).toBe(1);
+        }
+        const total = mode === "fully refunded" ? 10000 : 3000;
+        const refunds = [1000, total - 1000].map((amount) => ({
+          id: "re_" + randomUUID().replaceAll("-", ""),
+          object: "refund",
+          status: "succeeded",
+          payment_intent: f.pi,
+          currency: "usd",
+          amount,
+        }));
+        const last = await queueEvent(f, "charge.refunded", {
+          id: "ch_" + randomUUID().replaceAll("-", ""),
+          object: "charge",
+          amount_refunded: total,
+          refunds: { data: refunds, has_more: false },
+        });
+        for (const refund of refunds)
+          await deliver(f, "refund.updated", refund);
+        expect((await giftOf(db, f.id))?.status).not.toBe("posted");
+        expect((await reduceQueued(last, "charge.refunded")).outcome).toBe(
+          "applied",
+        );
+        const booked = async () =>
+          (
+            await db.query(
+              "select count(distinct g.id)::int gifts,count(e.id)::int entries,coalesce(sum(e.amount_delta_cents),0)::int delta from public.posted_gifts g left join public.posted_gift_entries e on e.tenant_id=g.tenant_id and e.posted_gift_id=g.id and e.entry_kind='refund_reversal' where g.tenant_id=$1 and g.donation_id=$2",
+              [f.A.tenant, f.id],
+            )
+          ).rows[0];
+        if (mode !== "eligible") {
+          expect(await booked()).toEqual({ gifts: 0, entries: 0, delta: 0 });
+          return;
+        }
+        expect(await booked()).toEqual({ gifts: 1, entries: 2, delta: -total });
+        await machine("select public.auto_post_staged_gift($1) r", [f.stage]);
+        expect(await booked()).toEqual({ gifts: 1, entries: 2, delta: -total });
       }),
   );
 });
