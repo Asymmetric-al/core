@@ -358,13 +358,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const successor = [
           { donation_id: f.donation, facts_version: 2, cents: 6000 },
         ];
-        const beforeRefund = await correctionLinks();
         const a = await commit(async () => {
           const e = await event(f.A, f.pi, 4000);
           await drain(e.event);
           return e;
         });
-        if (variant === "sent") expect(beforeRefund).toEqual(successor);
+        if (variant === "sent")
+          expect(await correctionLinks()).toEqual(successor);
         release.resolve();
         await sending.catch(() => undefined);
         await commit(async () => {
