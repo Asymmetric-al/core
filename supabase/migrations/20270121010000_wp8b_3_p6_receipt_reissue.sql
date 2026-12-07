@@ -5,7 +5,7 @@
 -- A restriction locks open staged gifts in UUID order, then worker Parties in UUID order.
 -- It queues the immutable predecessor without locking the posted gift. The file worker
 -- takes the posted-gift version lock separately and does not take Party row locks.
--- The WP8c Piece 7a financial claim (20270109010000) must already be installed.
+-- The WP8c Piece 7a financial claim (20270120010000) must already be installed.
 -- Building the partial designation GIN index takes SHARE on gift_receipt_facts.
 -- Each file claim or hold budgets 3.5 seconds for historical discovery, independently of its render limit.
 -- Existing table locks: ACCESS EXCLUSIVE on gift_receipt_files (cooldown) and on

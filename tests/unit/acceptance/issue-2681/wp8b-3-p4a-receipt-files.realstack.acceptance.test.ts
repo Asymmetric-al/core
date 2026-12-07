@@ -90,7 +90,7 @@ function reissueDown() {
   const text = readFileSync(
     join(
       process.cwd(),
-      "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
+      "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
     ),
     "utf8",
   );
@@ -1196,7 +1196,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["missing", "changed"])(
       "stops the reissue migration atomically when the financial claim prerequisite is %s",
       async (variant) => {
-        const file = "20270112010000_wp8b_3_p6_receipt_reissue.sql";
+        const file = "20270121010000_wp8b_3_p6_receipt_reissue.sql";
         const replay = await openMailReplay(ADMIN_URL!, file);
         const catalog = new pg.Client({ connectionString: replay.url });
         try {

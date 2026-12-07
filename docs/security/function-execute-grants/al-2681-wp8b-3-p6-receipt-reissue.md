@@ -30,7 +30,7 @@
 | `private.serialize_receipt_fact_version()`                                | DEFINER  | `postgres` (owner)                                 |
 | `public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)`      | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 
-Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants. Both mail claim roles already have schema USAGE on `authz`, where the three receipt-eligibility checks execute as `postgres`. The Data API does not expose that schema.
+Migration `20270121010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants. Both mail claim roles already have schema USAGE on `authz`, where the three receipt-eligibility checks execute as `postgres`. The Data API does not expose that schema.
 
 Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check for the worker-restricted version. It requires the WP8c Piece 7a financial claim definition.
 

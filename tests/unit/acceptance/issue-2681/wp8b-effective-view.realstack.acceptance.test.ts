@@ -4255,7 +4255,7 @@ describe.skipIf(!ADMIN_URL)(
         const reissueDown = readFileSync(
           resolve(
             process.cwd(),
-            "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
+            "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
           ),
           "utf8",
         )
