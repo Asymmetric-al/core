@@ -1161,6 +1161,48 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ rls: true, forced: true, policies: 0 }]);
       }));
 
+    it.each(["missing", "changed"])(
+      "stops the reissue migration atomically when the financial claim prerequisite is %s",
+      async (variant) => {
+        const file = "20270112010000_wp8b_3_p6_receipt_reissue.sql";
+        const replay = await openMailReplay(ADMIN_URL!, file);
+        const catalog = new pg.Client({ connectionString: replay.url });
+        try {
+          await catalog.connect();
+          const signature = "private.posted_receipt_claim_current(uuid,uuid)";
+          if (
+            (
+              await catalog.query("SELECT to_regprocedure($1) AS oid", [
+                signature,
+              ])
+            ).rows[0].oid
+          )
+            await catalog.query(
+              "ALTER FUNCTION " +
+                signature +
+                " RENAME TO test_previous_financial_claim",
+            );
+          if (variant === "changed")
+            await catalog.query(
+              "CREATE FUNCTION private.posted_receipt_claim_current(uuid,uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
+            );
+          expect(() => replay.apply(file)).toThrow(
+            /WP8c Piece 7a.*posted_receipt_claim_current/,
+          );
+          expect(
+            (
+              await catalog.query(
+                "SELECT to_regclass('private.receipt_reissues') AS queue",
+              )
+            ).rows,
+          ).toEqual([{ queue: null }]);
+        } finally {
+          await catalog.end();
+          await replay.close();
+        }
+      },
+    );
+
     it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
