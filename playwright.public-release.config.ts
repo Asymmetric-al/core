@@ -56,7 +56,7 @@ export default defineConfig({
   },
   projects: [{ name: "public-release", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `bun run --cwd apps/donor build && bun run --cwd apps/donor start -- --port ${PUBLIC_RELEASE_PORT}`,
+    command: `bun run --cwd apps/donor build && node tests/e2e/helpers/stage-optimizer-image.mjs && bun run --cwd apps/donor start -- --port ${PUBLIC_RELEASE_PORT}`,
     url: `http://127.0.0.1:${PUBLIC_RELEASE_PORT}/api/playwright-ready`,
     env: releaseEnv as Record<string, string>,
     reuseExistingServer: shouldReuseExistingServer(process.env),

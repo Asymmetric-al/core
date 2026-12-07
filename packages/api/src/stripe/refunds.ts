@@ -1,3 +1,8 @@
+import {
+  chargeRefundEvidence,
+  getStripeObjectId,
+  type ChargeRefundReader,
+} from "./charge-refund-evidence";
 import { resolveTenantStripe } from "./tenant-client";
 import {
   advanceContributionRefundAttempt,
@@ -13,6 +18,8 @@ import { markStagedGiftRefunded } from "../giving/staged-gifts";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
+
+export { getStripeObjectId };
 
 export const REFUND_LOCAL_MATCH_FAILED =
   "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
@@ -41,20 +48,8 @@ interface LegacyDonationRow {
   stripe_payment_intent_id: string | null;
   stripe_charge_id: string | null;
   stripe_refund_ids: string[] | null;
-}
-
-export function getStripeObjectId(
-  value: string | { id?: string | null } | null | undefined,
-) {
-  if (typeof value === "string") {
-    return value.length > 0 ? value : null;
-  }
-
-  if (value && typeof value.id === "string" && value.id.length > 0) {
-    return value.id;
-  }
-
-  return null;
+  refund_amount: number | null;
+  refunded_at: string | null;
 }
 
 async function findDonationByPaymentIntentId(
@@ -65,7 +60,7 @@ async function findDonationByPaymentIntentId(
   const { data, error } = await supabaseAdmin
     .from("donations")
     .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, stripe_payment_intent_id, stripe_charge_id, stripe_refund_ids",
+      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, stripe_payment_intent_id, stripe_charge_id, stripe_refund_ids, refund_amount, refunded_at",
     )
     .eq("tenant_id", tenantId)
     .eq("intake_format", "legacy_header")
@@ -97,44 +92,28 @@ async function updateDonation(
 }
 
 /**
- * Merges the Stripe refund ids already stored on the donation with the ids
- * the provider reported for this convergence pass (the charge's embedded
- * refund list plus any refund ids the caller knows directly, e.g. the refund
- * the admin action just created).
- *
- * This is a UNION, not a replace: Stripe's embedded `charge.refunds` list is
- * not guaranteed to be complete — newer API versions omit it unless expanded,
- * and the expanded list is truncated when a charge has many refunds
- * (`has_more`). Replacing would silently drop known ids in those cases, so
- * the honest convergent set is "everything we have ever observed". Refund
- * ids are provider proof pointers only; `refund_amount` remains the absolute
- * financial truth.
+ * Refund IDs are provider proof pointers. If pagination cannot establish coverage,
+ * retain the stored IDs, the original charge's embedded IDs and the caller's
+ * known refund. The charge supplies the absolute refunded amount in either case.
  */
 export function mergeStripeRefundIds(input: {
   existingIds: readonly string[] | null | undefined;
   charge: Stripe.Charge;
   knownRefundIds?: readonly string[];
+  verifiedIds?: readonly string[] | null;
 }): string[] {
-  const chargeRefundIds = (input.charge.refunds?.data ?? [])
-    .map((refund) => getStripeObjectId(refund))
-    .filter((id): id is string => id !== null);
-
-  const merged: string[] = [];
-  const seen = new Set<string>();
-  const candidateIds = [
-    ...(input.existingIds ?? []),
-    ...chargeRefundIds,
-    ...(input.knownRefundIds ?? []),
+  const reported =
+    input.verifiedIds ??
+    (input.charge.refunds?.data ?? []).map(getStripeObjectId);
+  return [
+    ...new Set(
+      [
+        ...(input.existingIds ?? []),
+        ...reported,
+        ...(input.knownRefundIds ?? []),
+      ].filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
   ];
-  for (const id of candidateIds) {
-    if (typeof id !== "string" || id.length === 0 || seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    merged.push(id);
-  }
-
-  return merged;
 }
 
 export async function applyRefundedChargeToDonation(
@@ -143,6 +122,7 @@ export async function applyRefundedChargeToDonation(
   options: {
     tenantId: string;
     knownRefundIds?: readonly string[];
+    stripe?: ChargeRefundReader;
   },
 ): Promise<StripeRefundOutcome> {
   const paymentIntentId = getStripeObjectId(charge.payment_intent);
@@ -169,35 +149,64 @@ export async function applyRefundedChargeToDonation(
     } satisfies StripeRefundOutcome;
   }
 
-  const timestamp = new Date().toISOString();
-  const refundAmount = charge.amount_refunded ?? 0;
+  const evidence = await chargeRefundEvidence(
+    charge,
+    options.knownRefundIds ?? [],
+    async () =>
+      options.stripe ??
+      createTenantStripeRefundClient({
+        supabaseAdmin,
+        tenantId: options.tenantId,
+      }),
+  );
+  const refundAmount = evidence.amount;
   const isFullRefund = refundAmount >= donation.amount;
-
-  await updateDonation(supabaseAdmin, options.tenantId, donation.id, {
-    refund_amount: refundAmount,
-    refunded_at: refundAmount > 0 ? timestamp : null,
-    status: isFullRefund ? "refunded" : donation.status,
-    stripe_charge_id: charge.id,
-    stripe_refund_ids: mergeStripeRefundIds({
-      existingIds: donation.stripe_refund_ids,
-      charge,
-      knownRefundIds: options.knownRefundIds,
-    }),
-    updated_at: timestamp,
+  const status = isFullRefund ? "refunded" : donation.status;
+  const previousIds = donation.stripe_refund_ids ?? [];
+  const ids = mergeStripeRefundIds({
+    existingIds: previousIds,
+    charge,
+    knownRefundIds: options.knownRefundIds,
+    verifiedIds: evidence.ids,
   });
+  const changed =
+    donation.refund_amount !== refundAmount ||
+    donation.status !== status ||
+    donation.stripe_charge_id !== charge.id ||
+    (refundAmount > 0 ? !donation.refunded_at : !!donation.refunded_at) ||
+    ids.length !== previousIds.length ||
+    ids.some((id, index) => id !== previousIds[index]);
+  if (changed) {
+    const timestamp = new Date().toISOString();
+    await updateDonation(supabaseAdmin, options.tenantId, donation.id, {
+      refund_amount: refundAmount,
+      refunded_at:
+        refundAmount > 0
+          ? donation.refund_amount === refundAmount
+            ? (donation.refunded_at ?? timestamp)
+            : timestamp
+          : null,
+      status,
+      stripe_charge_id: charge.id,
+      stripe_refund_ids: ids,
+      updated_at: timestamp,
+    });
+  }
   const stagedGift = await markStagedGiftRefunded({
     supabaseAdmin,
     donationId: donation.id,
     tenantId: options.tenantId,
     stripeChargeId: charge.id,
     fullRefund: isFullRefund,
+    refundAmount,
+    refundIds: ids,
   });
 
   return {
     action: isFullRefund ? "charge_refunded" : "charge_partially_refunded",
     donationId: donation.id,
     handled: true,
-    mutated: true,
+    mutated: changed,
     paymentIntentId,
     stagedGiftId: stagedGift?.id ?? null,
     tenantId: options.tenantId,
@@ -327,6 +336,7 @@ export async function reconcileStripeRefundLifecycle(params: {
   let localOutcome: StripeRefundOutcome | undefined;
   let localFailure: string | undefined;
   try {
+    let stripe = params.stripe;
     let charge = typeof refund.charge === "object" ? refund.charge : null;
     if (!charge) {
       const chargeId = getStripeObjectId(refund.charge);
@@ -334,14 +344,16 @@ export async function reconcileStripeRefundLifecycle(params: {
         throw new Error(
           "Stripe refund did not identify a charge to reconcile.",
         );
-      const stripe =
-        params.stripe ??
-        (await createTenantStripeRefundClient({ supabaseAdmin, tenantId }));
+      stripe ??= await createTenantStripeRefundClient({
+        supabaseAdmin,
+        tenantId,
+      });
       charge = await stripe.charges.retrieve(chargeId);
     }
     localOutcome = await applyRefundedChargeToDonation(supabaseAdmin, charge, {
       tenantId,
       knownRefundIds: [refund.id],
+      stripe,
     });
     if (
       localOutcome.action === "charge_refund_missing_payment_intent" ||
@@ -497,8 +509,9 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     };
   };
   let matchedRefund: Stripe.Refund | null;
+  let stripe: StripeRefundReconciliationApi;
   try {
-    const stripe =
+    stripe =
       params.stripe ??
       (await createTenantStripeRefundClient({
         supabaseAdmin,
@@ -635,7 +648,11 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         const localOutcome = await applyRefundedChargeToDonation(
           supabaseAdmin,
           charge,
-          { tenantId: attempt.tenantId, knownRefundIds: [matchedRefund.id] },
+          {
+            tenantId: attempt.tenantId,
+            knownRefundIds: [matchedRefund.id],
+            stripe,
+          },
         );
         if (
           localOutcome.action === "charge_refund_missing_payment_intent" ||
@@ -717,6 +734,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
  */
 export interface StripeRefundsApi {
   refunds: {
+    list?: ChargeRefundReader["refunds"]["list"];
     create(
       params: Stripe.RefundCreateParams,
       options: Stripe.RequestOptions,
