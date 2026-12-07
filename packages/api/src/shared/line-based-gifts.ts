@@ -123,6 +123,7 @@ export type PostedEffectiveLineForTenant = PostedEffectiveLineForStaff & {
   donation_id: string | null;
   is_anonymous: boolean;
   fee_cover_amount_cents?: number;
+  reversed_amount_cents?: number;
   posted_at: string;
 };
 
@@ -208,12 +209,18 @@ export async function loadPostedEffectiveLinesForStaff(
 
 export async function loadPostedEffectiveLinesForTenant(
   client: unknown,
-  input: PostedEffectiveLinesFilter & { tenantId: string },
+  input:
+    | (PostedEffectiveLinesFilter & {
+        tenantId: string;
+        donorReversals?: never;
+      })
+    | { tenantId: string; donorId: string; donorReversals: true },
 ): Promise<PostedEffectiveLineForTenant[]> {
   const rows: PostedEffectiveLineForTenant[] = [];
   const args: Record<string, unknown> = {
     p_tenant_id: input.tenantId,
     ...postedFilterArgs(input),
+    ...(input.donorReversals ? { p_donor_reversals: true } : {}),
   };
   for (let from = 0; ;) {
     const { data, error } = await (client as PostedLinesRpcClient)
@@ -231,6 +238,9 @@ export async function loadPostedEffectiveLinesForTenant(
         donation_id:
           typeof row.donation_id === "string" ? row.donation_id : null,
         is_anonymous: row.is_anonymous !== false,
+        ...(input.donorReversals
+          ? { reversed_amount_cents: Number(row.reversed_amount_cents ?? 0) }
+          : {}),
         fee_cover_amount_cents: Number(row.fee_cover_amount_cents ?? 0),
         posted_at: typeof row.posted_at === "string" ? row.posted_at : "",
       });
