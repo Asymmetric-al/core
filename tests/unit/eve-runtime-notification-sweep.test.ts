@@ -9,6 +9,7 @@ import type {
 } from "@asym/api/eve/notifications";
 
 const mocks = vi.hoisted(() => ({
+  Unrecorded: class extends Error {},
   claimDueRecords: vi.fn(),
   claimSessionOwnership: vi.fn(),
   completeAttempt: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@asym/api/eve/governance", () => ({
 }));
 
 vi.mock("@asym/api/eve/notifications", () => ({
+  EveNotificationDeliveredUnrecorded: mocks.Unrecorded,
   claimDueEveNotificationRecords: mocks.claimDueRecords,
   completeEveNotificationAttempt: mocks.completeAttempt,
   deliverEveNotificationRecord: mocks.deliverRecord,
@@ -294,6 +296,29 @@ describe("Eve notification runtime sweep", () => {
       "permission denied for function claim_eve_notification_record",
     );
     expect(mocks.deliverRecord).toHaveBeenCalledTimes(1);
+  });
+
+  it("AL-2681 late finding 6: a send the provider accepted but the store could not record is never marked for a retry, so it is not sent again; it counts as a failure of the sweep", async () => {
+    const record = notificationRecord("22222222-2222-4222-8222-222222222222");
+    mocks.claimDueRecords.mockResolvedValueOnce({
+      records: [record],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.deliverRecord.mockRejectedValueOnce(new mocks.Unrecorded());
+    mocks.resolveAttemptState.mockReturnValueOnce({
+      retryDelaySeconds: 60,
+      retryable: true,
+      status: "retryable_failed",
+    });
+    mocks.completeAttempt.mockClear();
+
+    await expect(runEveNotificationSweep()).resolves.toEqual({
+      claimed: 1,
+      completed: 0,
+      failed: 1,
+    });
+    expect(mocks.completeAttempt).not.toHaveBeenCalled();
   });
 
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {

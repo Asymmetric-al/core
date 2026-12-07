@@ -1,7 +1,7 @@
 import { useGifts } from "@asym/database/hooks";
 import type { Gift } from "@asym/database/types";
 
-export { createClient } from "@asym/database/supabase";
+export { ownApiFetch } from "@asym/database/own-api";
 
 export type DonorGift = Gift;
 

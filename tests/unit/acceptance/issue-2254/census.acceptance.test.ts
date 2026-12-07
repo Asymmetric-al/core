@@ -72,6 +72,9 @@ afterAll(() =>
 );
 const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 
+const isWorkerId = (r: Row) =>
+  r.record_type === "missionaries" && r.field_key === "id";
+
 /** Oracle DB: live columns + v1 column + In 4 rows + #2256 v3 rows, with the spec's column shapes. */
 function oracle(): Catalog {
   const census = json(path.join(ROOT, FP, "census-v1.json"));
@@ -93,7 +96,15 @@ function oracle(): Catalog {
       })),
     ),
     ...[...NEW_ROWS, ...V3_ROWS].map((r) => ({ ...r })),
-  ];
+  ].map((r: Row) =>
+    isWorkerId(r)
+      ? {
+          ...r,
+          visible: r.visible === true || r.surface === "public",
+          sensitivity_category: "public",
+        }
+      : r,
+  );
   const column = (
     record_type: string,
     field_key: string,
@@ -198,10 +209,27 @@ function runGate(mutate: Mutate = () => {}) {
 }
 
 describe("#2254 criterion 9: field-policy gate", () => {
-  it("passes on the In 4 oracle: 176 columns and 880 rows (D-18, AL-2678: the oracle's profiles.user_id is NOT NULL, as W5-R3 made it, beside missionaries.tenant_id; D-18, AL-2681: and donations.tenant_id, as W8-R16 made it)", () => {
+  it("passes on the In 4 oracle: 176 columns and 880 rows (D-18, AL-2678: the oracle's profiles.user_id is NOT NULL, as W5-R3 made it, beside missionaries.tenant_id; D-18, AL-2681: and donations.tenant_id, as W8-R16 made it; D-18, AL-2680: and missionaries.id is category public and visible on the public surface, as the WP7 4e go made it for a public page's Give link, its other flags as the census recorded them)", () => {
     const db = oracle();
     expect(db.columns).toHaveLength(176);
     expect(db.rows).toHaveLength(880);
+    expect(
+      db.rows
+        .filter(isWorkerId)
+        .map((r) => [
+          r.surface,
+          r.visible,
+          r.editable,
+          r.exportable,
+          r.sensitivity_category,
+        ]),
+    ).toEqual([
+      ["mission_control", true, true, false, "public"],
+      ["donor", false, false, false, "public"],
+      ["missionary", false, false, false, "public"],
+      ["public", true, false, false, "public"],
+      ["export", false, false, false, "public"],
+    ]);
     expect(runGate()).toEqual([]);
   });
 

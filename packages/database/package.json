@@ -4,10 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./supabase": {
-      "types": "./supabase/index.ts",
-      "default": "./supabase/index.ts"
-    },
     "./supabase/server": {
       "types": "./supabase/server.ts",
       "default": "./supabase/server.ts"
@@ -31,10 +27,6 @@
     "./collections": {
       "types": "./collections/index.ts",
       "default": "./collections/index.ts"
-    },
-    "./collections/supabase-collection": {
-      "types": "./collections/supabase-collection.ts",
-      "default": "./collections/supabase-collection.ts"
     },
     "./collections/query-once": {
       "types": "./collections/query-once.ts",

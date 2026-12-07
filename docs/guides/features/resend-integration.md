@@ -120,11 +120,12 @@ Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_invitation`,
-`auth_address_change_current` and `auth_address_change_new` come from one
-auth request (source kind `auth_request`), and `auth_address_changed`, the
-notice to the old address, from the change itself (source kind
-`address_change`). Recovery, registration, the current address of a change
-and the notice name the login. An invitation names the inviting staff member,
+`auth_address_change_current`, `auth_address_change_new` and
+`auth_account_claim` (the link that adds an organization's giving history to
+the account) come from one auth request (source kind `auth_request`), and
+`auth_address_changed`, the notice to the old address, from the change itself
+(source kind `address_change`). Recovery, registration, the account claim,
+the current address of a change and the notice name the login. An invitation names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
 holds it. The mail schedule never takes up an auth record.
@@ -346,6 +347,14 @@ COMMIT;
 error). Callers must not send when consent is unverifiable; a thrown error keeps
 the send retryable rather than permanently marking a recipient suppressed. An
 unrecognized message type is treated as marketing (stricter).
+
+### Corrections and receipts
+
+The correction and its receipt decision commit together. Retrying the same correction key uses that decision, even if the ordinary receipt has since gone out. For older corrections, an existing snapshot or dated delivery record may establish the outcome. An unresolved decision requires staff review before any new mail.
+
+A replacement by email or PDF withholds an unsubmitted original. Before submitting a corrected email, the gateway checks its version and refund eligibility under lock. A refund before the first receipt goes out ends a waiting replacement. A provider call already in flight may still arrive. Its answer stays with that attempt, and the gift keeps its newer delivery pointer.
+
+Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Only then restore the previous functions or drop the latest-attempt helper. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
 
 ### Audit trail
 
@@ -601,7 +610,7 @@ to the record only when the call returns. Each send carries one constant tag,
   purpose that starts with `auth_`) the bounce type and tokens are emptied too.
   `email_events.campaign_id` therefore stays empty; nothing writes it.
 - Resend identifies `email.failed` by `data.email_id` and supplies the reason
-  in `data.failed.reason`. The delivery and its current gift receipt become
+  in `data.failed.reason`. A non-sign-in failure retains only its validated reason token, so a later report can select the correct reason by provider time. For an older event with no retained token, an exact replay preserves an already recorded reason. The delivery and its current gift receipt become
   `failed`. The error code is `email.failed`. Core keeps a reason only if it
   matches `^[a-z][a-z0-9_]{0,63}$`. [Resend's failure event](https://resend.com/docs/webhooks/emails/failed).
 - A delivery, open or click at the same provider time as a failure wins the tie. That proof or a later one restores the failed delivery and its current receipt
@@ -612,8 +621,8 @@ to the record only when the call returns. Each send carries one constant tag,
   changing the delivery or gift.
 - A bounce, complaint or suppression ends the delivery record. The gift keeps the receipt state established before the first terminal event, in provider time order. Evidence for an earlier receipt attempt updates that attempt only.
 - A bounce, a complaint or Resend's own suppression suppresses the address
-  only when the record has one recipient, the event names exactly one and its
-  address has a key. The row trigger stores the key returned by
+  only when the record has one recipient and every recipient entry in the event
+  resolves to the same readable suppression key. The row trigger stores the key returned by
   `public.mail_suppression_key` for every writer. Otherwise nothing is suppressed, and the reason is logged
   without the address. The record's error text and the suppression's reason
   keep the tokens only.

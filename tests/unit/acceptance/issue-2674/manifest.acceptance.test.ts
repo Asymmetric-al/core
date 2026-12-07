@@ -56,6 +56,7 @@ type Gate = {
   catalogProblems(m: Manifest, c: Catalog): string[];
   catalogSql(m: Manifest): string;
   isLocalDatabaseUrl(url: string): boolean;
+  HOST_PROJECTION_FLOORS: Record<string, { category: string; floor: string }>;
 };
 
 let gate: Gate;
@@ -171,6 +172,10 @@ function droppable(m: Manifest) {
   return column;
 }
 
+const RULED_DEPARTURES: Record<string, Record<string, string>> = {
+  "missionaries.id": { category: "public", public: "v--" },
+};
+
 describe("AL-2674 manifest: the committed file", () => {
   it("passes every manifest check and matches a catalog built from itself", () => {
     const m = manifest();
@@ -207,7 +212,7 @@ describe("AL-2674 manifest: the committed file", () => {
     expect(m.surfaces).toEqual(gate.SURFACES);
   });
 
-  it("keeps every AL-491 census and supplement classification exactly (fidelity of the conversion) (D-18, AL-2678: profiles.user_id became NOT NULL under W5-R3, as missionaries.tenant_id did before; D-18, AL-2681: and donations.tenant_id under W8-R16, behind its migration's count gate)", () => {
+  it("keeps every AL-491 census and supplement classification exactly (fidelity of the conversion) (D-18, AL-2678: profiles.user_id became NOT NULL under W5-R3, as missionaries.tenant_id did before; D-18, AL-2681: and donations.tenant_id under W8-R16, behind its migration's count gate; D-18, AL-2680: missionaries.id became public and visible on the public surface under the host-projection override the census holds (category public, floor internal), because a worker's Give link carries it to checkout, and its semantic class stays internal)", () => {
     const census = JSON.parse(H.read(`${H.FP}/census-v1.json`));
     const supplements = census.repository_supplements.map(
       (ref: { artifact: string }) =>
@@ -239,6 +244,11 @@ describe("AL-2674 manifest: the committed file", () => {
     expect(prior).toHaveLength(176);
     const now = manifest().record_types;
     const mismatches: string[] = [];
+    const departed: string[] = [];
+    expect(gate.HOST_PROJECTION_FLOORS["missionaries.id"]).toEqual({
+      category: "public",
+      floor: "internal",
+    });
     for (const c of prior) {
       const entry = now[c.recordType]?.[c.name];
       // Dropped later, with its rows: the gate then holds it absent from the
@@ -265,7 +275,10 @@ describe("AL-2674 manifest: the committed file", () => {
         semantic_category: c.semantic_category,
         processor_identifier: c.processor_identifier,
         ...flags,
+        ...RULED_DEPARTURES[`${c.recordType}.${c.name}`],
       };
+      if (RULED_DEPARTURES[`${c.recordType}.${c.name}`])
+        departed.push(`${c.recordType}.${c.name}`);
       const got = {
         type: entry.type,
         nullable: entry.nullable,
@@ -280,6 +293,7 @@ describe("AL-2674 manifest: the committed file", () => {
         mismatches.push(`${c.recordType}.${c.name}`);
     }
     expect(mismatches).toEqual([]);
+    expect(departed).toEqual(Object.keys(RULED_DEPARTURES));
   });
 });
 

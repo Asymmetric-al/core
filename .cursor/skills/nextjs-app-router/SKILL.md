@@ -11,7 +11,7 @@ Core's apps (`apps/admin`, `apps/donor`, `apps/missionary`, `apps/factory-consol
 
 - **Server-first:** Default to Server Components; add `'use client'` only for interactivity or browser APIs, as a small leaf.
 - **Every server `await` is a decision:** Stream it behind `<Suspense>`, cache it with `'use cache'`, or block deliberately with `export const instant = false` plus a reason comment. A bare top-level `await` in a page or layout blocks the App Shell. Details: `docs/ai/skills/cache-components/SKILL.md` and the Instant Navigation section of `docs/ai/rules/frontend.md`.
-- **Data ownership:** Business queries and privileged mutations live in `packages/api`; pages and route handlers call it and stay thin. Browser-visible table data uses `@asym/database` collections and hooks. See `docs/guides/architecture/data-access-boundary.md`.
+- **Data ownership:** Business queries and privileged mutations live in `packages/api`; pages and route handlers call it and stay thin. Page code reaches data only through its own app's API (`@asym/database` hooks and route-backed collections over `ownApiFetch`); there is no browser database client, and the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued. See `docs/guides/architecture/data-access-boundary.md`.
 - **Mutations:** Use Server Actions or `packages/api` commands for privileged writes, and invalidate the affected cache tags (`updateTag` in Server Actions).
 - **No removed segment config:** `dynamic`, `revalidate`, `fetchCache`, and `dynamicParams` exports are unavailable with Cache Components.
 - **Errors:** Use `error.tsx` and `not-found.tsx` for route-level handling.
