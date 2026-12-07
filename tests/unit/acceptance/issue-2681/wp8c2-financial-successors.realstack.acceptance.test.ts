@@ -147,7 +147,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     proposal: object,
     rev = 0,
     key: string = randomUUID(),
-    giftId = original.id,
+    giftId: string = original.id,
     who = finance,
     reason = "Reviewed correction",
   ) => asCaller(db, who, call, [giftId, rev, key, action, proposal, reason]);
@@ -637,21 +637,17 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     const posted = await asCaller(
       db,
       actor,
-      "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) as posted",
+      "select posted, posted->>'posted_gift_id' as id from public.approve_and_post_staged_gift($1,$2,$3,$4,$5) as posted",
       [A.tenant, stage!.id, revision, randomUUID(), "Post eligible gift"],
     );
     expect(posted.ok, posted.message).toBe(true);
-    expect(posted.rows[0].posted).toMatchObject({
+    expect(posted.rows[0]?.posted).toMatchObject({
       receipt_fact_id: expect.any(String),
     });
-    return {
-      A,
-      actor,
-      beneficiary,
-      intake,
-      stage,
-      postedId: posted.rows[0].posted.posted_gift_id as string,
-    };
+    const postedId = posted.rows[0]?.id;
+    if (typeof postedId !== "string")
+      throw new Error("Posting returned no gift ID");
+    return { A, actor, beneficiary, intake, stage, postedId };
   }
   it("withholds a legacy corrected receipt claim when its posted worker label becomes unsafe", () =>
     inTx(db, async () => {
