@@ -1454,5 +1454,116 @@ describe.skipIf(!ADMIN_URL)(
         finisher.release();
       }
     });
+
+    it("notes: a failed generation still gets a claim while never-tried generations fill every batch, and a clean pass clears its failure", async () => {
+      const failedHash = "e".repeat(64);
+      const failedKey = `${tenantB}/${failedHash}`;
+      await pool.query(
+        `INSERT INTO public.media_storage_generations
+        (tenant_id,content_hash,master_key,created_at,last_failed_at,last_failure_code)
+        VALUES ($1,$2,$3,clock_timestamp()-interval '30 days',clock_timestamp()-interval '1 day','storage_purge_failed')`,
+        [tenantB, failedHash, failedKey],
+      );
+      const inflow = await pool.query<{ master_key: string }>(
+        `INSERT INTO public.media_storage_generations
+        (tenant_id,content_hash,master_key,created_at)
+        SELECT $1::uuid,s.h,$1::text || '/' || s.h,clock_timestamp()-interval '3 days'
+          FROM (SELECT repeat(md5('notes-inflow-' || i),2) AS h FROM generate_series(1,50) i) s
+        RETURNING master_key`,
+        [tenantB],
+      );
+      const inflowKeys = new Set(inflow.rows.map((row) => row.master_key));
+      expect(inflowKeys.size).toBe(50);
+
+      const run = await openRun();
+      const { claims } = await claimGenerations(run.fencing_token, 50);
+      expect(claims).toHaveLength(50);
+      const failedClaim = claims.find((c) =>
+        c.storage_keys.includes(failedKey),
+      );
+      expect(failedClaim).toBeDefined();
+      expect(
+        claims.filter((c) => inflowKeys.has(c.storage_keys[0]!)).length,
+      ).toBeGreaterThanOrEqual(40);
+
+      await complete(run.fencing_token, failedClaim!);
+      expect(
+        (
+          await pool.query(
+            `SELECT state,last_failure_code,last_failed_at,claimed_at IS NOT NULL AS fenced
+               FROM public.media_storage_generations WHERE master_key=$1`,
+            [failedKey],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          state: "active",
+          last_failure_code: null,
+          last_failed_at: null,
+          fenced: true,
+        },
+      ]);
+    });
+
+    it("notes: an earlier build's legacy declaration is not refused between the passes of a generation that lost its last holder", async () => {
+      const hash = "7".repeat(64);
+      const lost = await insertAsset({
+        tenantId: tenantB,
+        status: "uploading",
+        contentHash: hash,
+        generation: null,
+      });
+      const key = lost.masterKey!;
+      expect(key).toBe(`${tenantB}/${hash}`);
+      await pool.query(
+        "UPDATE public.media_storage_generations SET created_at=clock_timestamp()-interval '1 day' WHERE master_key=$1",
+        [key],
+      );
+      const declare = (assetId: string, masterKey: string) =>
+        rpc<{ outcome: string }>(
+          "SELECT public.declare_media_finalize($1,$2,$3,$4,'{}'::jsonb,'image/jpeg',1000,320,240,now()) AS res",
+          [tenantB, assetId, hash, masterKey],
+        );
+      expect((await declare(lost.id, `${key}/${randomUUID()}`)).outcome).toBe(
+        "declared",
+      );
+
+      const first = await openRun();
+      const firstClaim = (
+        await claimGenerations(first.fencing_token, 50)
+      ).claims.find((c) => c.storage_keys.includes(key));
+      expect(firstClaim).toBeDefined();
+      await complete(first.fencing_token, firstClaim!);
+
+      const earlier = await insertAsset({
+        tenantId: tenantB,
+        status: "uploading",
+        contentHash: null,
+      });
+      expect((await declare(earlier.id, key)).outcome).toBe("declared");
+      expect(
+        (
+          await pool.query(
+            "SELECT state,claimed_at FROM public.media_storage_generations WHERE master_key=$1",
+            [key],
+          )
+        ).rows,
+      ).toEqual([{ state: "active", claimed_at: null }]);
+      expect(
+        (
+          await rpc<{ outcome: string }>(
+            "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
+            [tenantB, earlier.id, hash],
+          )
+        ).outcome,
+      ).toBe("published");
+
+      const second = await openRun();
+      expect(
+        (await claimGenerations(second.fencing_token, 50)).claims.some((c) =>
+          c.storage_keys.includes(key),
+        ),
+      ).toBe(false);
+    });
   },
 );

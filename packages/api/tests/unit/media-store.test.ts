@@ -2546,6 +2546,60 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     ]);
   });
 
+  it("AL-2679 notes: a run taken over ends as superseded with one finish call, and any other finish error still fails the job", async () => {
+    const runId = randomUUID();
+    let finishCalls = 0;
+    let finishError: { code: string; message: string } = {
+      code: "40001",
+      message: "media_purge_run_token_stale",
+    };
+    fakeState.customRpcHandler = async (fnName) => {
+      if (fnName === "open_media_purge_run") {
+        return {
+          data: {
+            run_id: runId,
+            fencing_token: randomUUID(),
+            expires_at: new Date(Date.now() + 600_000).toISOString(),
+          },
+          error: null,
+        };
+      }
+      if (fnName === "fail_abandoned_media_uploads") {
+        return { data: { abandoned_count: 0 }, error: null };
+      }
+      if (fnName === "claim_media_generation_purges") {
+        return {
+          data: {
+            scanned: 0,
+            skipped_live_use: 0,
+            skipped_shared: 0,
+            claims: [],
+          },
+          error: null,
+        };
+      }
+      if (fnName === "claim_media_staging_sweeps") {
+        return { data: { claims: [] }, error: null };
+      }
+      if (fnName === "finish_media_purge_run") {
+        finishCalls += 1;
+        return { data: null, error: finishError };
+      }
+      return null;
+    };
+
+    const summary = await runMediaPurgeAndSweep();
+    expect(summary).toMatchObject({ runId, superseded: true, purged: 0 });
+    expect(finishCalls).toBe(1);
+
+    finishCalls = 0;
+    finishError = { code: "XX000", message: "finish failed" };
+    await expect(runMediaPurgeAndSweep()).rejects.toMatchObject({
+      status: 500,
+    });
+    expect(finishCalls).toBe(2);
+  });
+
   it("Fix round Note 1: finalizeMediaUpload passes p_expected_master_key to publish_media_finalize and refuses with 409 when overtaken by another attempt", async () => {
     const img = await createDirtyJpeg(420, 320);
     const assetId = randomUUID();
