@@ -68,7 +68,7 @@ export type ReceiptFileJobClient = ReceiptFileStoreClient & {
 export function receiptFileJobClient(
   client: ReturnType<typeof requireWorkflowAdminClient>,
 ): ReceiptFileJobClient {
-  return client as unknown as ReceiptFileJobClient;
+  return client;
 }
 
 export type ReceiptFileJobResult =
