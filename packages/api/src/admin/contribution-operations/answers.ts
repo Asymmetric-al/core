@@ -338,7 +338,18 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
         canPreparePdf: z.boolean(),
       })
       .nullish(),
-    receiptAttempt: z.object({ id: z.guid(), status: z.string() }).nullish(),
+    receiptAttempt: z
+      .object({
+        id: z.guid(),
+        status: z.string(),
+        refusal: z
+          .enum([
+            "corrected_receipt_file_unavailable",
+            "receipt_delivery_requires_review",
+          ])
+          .optional(),
+      })
+      .nullish(),
   }) satisfies z.ZodType<ViewerProjectedContributionDetail>;
 
 export const contributionDetailAnswerSchema = z.object({

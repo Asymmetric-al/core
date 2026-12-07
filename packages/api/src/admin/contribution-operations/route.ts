@@ -210,6 +210,13 @@ export const GET = withPlatformOperation(
               detail.stagedGift.id,
             )
           : null;
+      const refusal =
+        attempt?.status === "not_sent" &&
+        attempt.recipient_id === detail.donor?.id &&
+        (attempt.error_code === "corrected_receipt_file_unavailable" ||
+          attempt.error_code === "receipt_delivery_requires_review")
+          ? attempt.error_code
+          : undefined;
       const legacy = currentLegacyReceiptAdjustment(detail);
       const pdfVisible = holdsReceiptSnapshotPdfCapability({
         policy: receiptContext.policy,
@@ -267,7 +274,7 @@ export const GET = withPlatformOperation(
               }
             : null,
         receiptAttempt: attempt
-          ? { id: attempt.id, status: attempt.status }
+          ? { id: attempt.id, status: attempt.status, refusal }
           : null,
         receiptFileVisible: pdfVisible,
       };

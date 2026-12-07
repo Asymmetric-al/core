@@ -308,7 +308,12 @@ interface ContributionDetailSheetProps {
     contributionId: string,
     adjustmentId: string,
   ) => void;
-  receiptAttempt?: { id: string; status: string } | null;
+  receiptAttempt?: {
+    id: string;
+    status: string;
+    refusal?:
+      "corrected_receipt_file_unavailable" | "receipt_delivery_requires_review";
+  } | null;
   /**
    * Opens the shared refund operation shell for this gift (issue #265).
    * The affordance only renders when server availability includes a refund
@@ -998,6 +1003,14 @@ function ContributionDetailsGrid({
           <DetailField label="Email delivery">
             {RECEIPT_ATTEMPT_LABELS[receiptAttempt.status] ??
               "Review this delivery before sending again."}
+            {receiptAttempt.refusal && (
+              <span role="status" className="flex items-center gap-1">
+                <Info aria-hidden className="size-4" />
+                {receiptAttempt.refusal === "corrected_receipt_file_unavailable"
+                  ? "The corrected receipt has no verified PDF. No email was sent."
+                  : "A receipt manager must review the previous delivery before another copy can be sent."}
+              </span>
+            )}
           </DetailField>
         )}
 

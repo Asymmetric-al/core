@@ -56,7 +56,7 @@ export async function readGiftReceiptAttempt(
     let query = client
       .from("email_send_logs")
       .select(
-        "id,status,purpose,recipient_id,idempotency_key,resend_of,source_id",
+        "id,status,purpose,recipient_id,idempotency_key,resend_of,source_id,error_code",
       )
       .eq("tenant_id", tenantId)
       .eq("staged_gift_id", stagedGiftId)
