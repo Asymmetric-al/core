@@ -80,7 +80,7 @@ async function currentReceiptPayload(
       .select("id")
       .eq("tenant_id", gift.tenantId)
       .eq("posted_gift_id", posted.data.id)
-      .in("fact_reason", ["refund", "void"])
+      .in("fact_reason", ["refund", "dispute", "void"])
       .limit(1)
       .maybeSingle();
     if (successor.error)
