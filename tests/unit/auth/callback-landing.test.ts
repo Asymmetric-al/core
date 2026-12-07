@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const held = vi.hoisted(() => ({
   roles: [] as string[],
   operator: false,
+  history: false,
   link: vi.fn(),
 }));
 
@@ -12,7 +13,10 @@ vi.mock("../../../packages/api/src/auth/donor-portal-admission", () => ({
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
-    rpc: async () => ({ data: held.operator, error: null }),
+    rpc: async (name: string) => ({
+      data: name === "caller_has_donor_history" ? held.history : held.operator,
+      error: null,
+    }),
     auth: {
       exchangeCodeForSession: async () => ({ error: null }),
       getUser: async () => ({
@@ -47,6 +51,7 @@ beforeEach(() => {
   held.link.mockReset().mockResolvedValue(null);
   held.roles = [];
   held.operator = false;
+  held.history = false;
 });
 
 describe("the donor app's sign-in callback landing", () => {
@@ -54,6 +59,12 @@ describe("the donor app's sign-in callback landing", () => {
     const response = await GET(callback("/auth/callback?code=abc"));
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe("/auth/claim");
+  });
+
+  it("refuses the claim landing for a giver whose only donor membership was revoked", async () => {
+    held.history = true;
+    const response = await GET(callback("/auth/callback?code=abc"));
+    expect(response.headers.get("location")).toBe("/no-access");
   });
 
   it("keeps an unassigned operator outside the claim redirect", async () => {

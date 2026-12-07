@@ -11,4 +11,4 @@
 | `tenant_guard.ended_payment_comparison(uuid,uuid,jsonb)`                                 | DEFINER  | `service_role`, `tenant_guard` (owner) |
 | `tenant_guard.reconcile_payment_account(uuid,uuid,jsonb)`                                | DEFINER  | `service_role`, `tenant_guard` (owner) |
 
-Migration `20270110010000_wp8c2_ended_accounts.sql` lets the payment worker compare one frozen binding and record a finance handoff. Down revokes its ended-account calls and preserves the cursor and evidence.
+Migration `20270125010000_wp8c2_ended_accounts.sql` lets the payment worker compare one frozen binding and record a finance handoff. Down revokes its ended-account calls and preserves the cursor and evidence.

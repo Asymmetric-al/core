@@ -11,7 +11,9 @@
 | `private.apply_signed_refund(uuid,uuid,jsonb,uuid,text)`                                          | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.auto_post_refund_or_deferred(uuid,uuid,uuid)`                                            | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.available_dispute_cents(uuid,uuid,text,text,uuid)`                                       | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.check_dispute_refund_claim()`                                                            | DEFINER  | `postgres` (owner)                                 |
 | `private.donation_saga_outbox_provider_rules()`                                                   | INVOKER  | `postgres` (owner)                                 |
+| `private.finish_preposted_refunds()`                                                              | INVOKER  | `postgres` (owner)                                 |
 | `private.historic_designated_balances(uuid,uuid)`                                                 | INVOKER  | `postgres` (owner)                                 |
 | `private.parked_work_page(uuid,timestamp with time zone,uuid,integer)`                            | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.posted_action_needs_approval(uuid,text)`                                                 | INVOKER  | `postgres` (owner), `tenant_guard`                 |
@@ -23,7 +25,9 @@
 | `private.refund_allocations(uuid,uuid,bigint,jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.refundable_gift_lines(uuid)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.release_unsent_posted_refund()`                                                          | INVOKER  | `postgres` (owner)                                 |
-| `private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text)`         | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer)` | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.retry_identified_refunds()`                                                              | DEFINER  | `postgres` (owner)                                 |
+| `private.unposted_refund_cash(uuid,uuid,text,uuid)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.unreserved_refund_lines(uuid)`                                                           | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.valid_refund_lines(uuid,uuid,bigint,jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)` | DEFINER  | `postgres` (owner), `tenant_guard`                 |
@@ -37,9 +41,12 @@
 | `tenant_guard.read_contribution_change_approvals(uuid,uuid,boolean)`                              | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.record_provider_operation_result(uuid,uuid,integer,jsonb)`                          | DEFINER  | `service_role`, `tenant_guard` (owner)             |
 | `tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)`                                         | DEFINER  | `service_role`, `tenant_guard` (owner)             |
+| `tenant_guard.reduce_deferred_refund(uuid,uuid,integer)`                                          | DEFINER  | `service_role`, `tenant_guard` (owner)             |
 | `tenant_guard.request_contribution_change(uuid,uuid,text,jsonb,text,boolean,uuid,boolean)`        | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.request_gift_refund(uuid,uuid,bigint,jsonb,uuid,text,boolean)`                      | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)`  | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.run_local_giving_reconciliation(uuid,uuid)`                                         | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 
-Migration `20270109010000_wp8c2_staff_actions.sql` authorizes each command against the selected staff assignment. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
+Migration `20270120010000_wp8c2_staff_actions.sql` authorizes each command against the selected staff assignment. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
+
+The unposted cash reader groups signed and staff evidence by refund ID. An incomplete snapshot holds further claims until its refund IDs and amounts reconcile. The owner-only trigger retries the affected snapshot review when refund membership changes on the same donation.
