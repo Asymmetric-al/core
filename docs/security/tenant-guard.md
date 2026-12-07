@@ -2,6 +2,8 @@
 
 `withTenant(tenantId, fn)` (`packages/api/src/identity/tenant-guard.ts`) is how no-JWT server code (webhooks, sagas, Inngest jobs, staff tools on the service-role client) runs tenant-scoped database work. Under the guard, RLS keeps each read and write inside the explicit tenant, not application filters. Introduced by #2250 (slice 1 of #505).
 
+For public websites the admitted host identifies the Site and tenant. For signed-in operations on Core, the selected membership and request scope determine access. A hostname or a public return address cannot authorize a tenant command. [Domain decision](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) · [Request and policy contract](../adr/0227-one-policy-pattern-and-the-carried-tenant.md)
+
 ## Route: one function call
 
 The guard uses the **function-call** route. It needs no login role, no `pg` connection, no new env var and no new credential.

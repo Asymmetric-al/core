@@ -4,7 +4,7 @@
 
 This document is the canonical reference for how environments are defined and operated across the Asymmetric.al platform. Production is where real donor data and live Stripe transactions will live, so strict environment discipline is required for every release and operational action. Today neither hosted Supabase project holds real donor data: the [database census](../audits/core-crm-cms-database-census.md) of 17 November 2026 found demo data, test personas and a few team members' logins in both, and the owner has classed all of it as fixtures (decision D-15 in the [implementation record](../audits/core-crm-cms-database-implementation-record.md)). For companion procedures that are out of scope here, see [production release controls](./production-release.md) and the [deploy checklist](./deploy-checklist.md). Each deployment needs its own reviewed rollback/forward-fix plan; this repository does not supply a universal database rollback procedure.
 
-> **Tenant-owned domains (2026-11-24).** Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`), the `asymmetric.al` hosts below serve only Asym's operations checks and Asym's own demonstration organization, never a tenant. Every tenant is served on names it owns, and release checks will also run through a test tenant domain (package N8).
+> **Domain ownership (2 December 2026).** Core domains serve sign-in, callbacks, host-only sessions, dashboards and signed-in checkout. An active organization domain serves its public website and can hand visitors to Core. Guest giving has a separate opening decision. See the [domain decision](../../openspec/changes/adopt-tenant-owned-domains/design.md).
 
 ## 2. Four-Environment Matrix
 
@@ -529,8 +529,7 @@ exists and whether `bun run verify:sentry-release` passed.
 
 ### 5.8 Dashboards under paths (`CORE_SERVE_UNDER_PATHS`)
 
-The build switch and front-routing runtime variables remain **unset everywhere**
-(Local, Preview, `core-development`, and Production) until the coordinator dispatches the switch-on release. Never expose any of these with a `NEXT_PUBLIC_` prefix.
+Keep the build switch and front-routing runtime variables unset across Local, Preview, `core-development` and Production. The table describes the dormant build and its isolated test configuration. Keep these settings server-only.
 
 | Variable                     | Scope             | Admin                     | Donor | Missionary                | Notes                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ----------------- | ------------------------- | ----- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -542,11 +541,7 @@ The build switch and front-routing runtime variables remain **unset everywhere**
 | `FRONT_ADMIN_ORIGIN`         | Build and runtime | No                        | Unset | No                        | Server-only canonical upstream origin of the staff dashboard (`https://...` or loopback `http://localhost:...`, `http://127.x.x.x:...`, `http://[::1]:...`). With `CORE_SERVE_UNDER_PATHS=1` the donor build needs it too; a change needs a donor rebuild.                                                       |
 | `FRONT_MISSIONARY_ORIGIN`    | Build and runtime | No                        | Unset | No                        | Server-only canonical upstream origin of the missionary dashboard (`https://...` or loopback `http://...`). With `CORE_SERVE_UNDER_PATHS=1` the donor build needs it too; a change needs a donor rebuild.                                                                                                        |
 
-The donor front checks the signed origin’s host in the verified-name lookup once.
-Staff require a ready or active home admitted for staff. Missionaries require
-an active home admitted for missionaries. A refusal returns 404 with no store,
-and a lookup failure returns 503 with no store. Production accepts the build
-switch. Only deployments staged and checked together by Release may be promoted.
+The isolated under-paths build exercises signed forwarding and dashboard admission. Under the December decision, staff and missionaries use Core origins. An organization’s verified home name grants access only to its public website.
 
 `FRONT_ADMIN_ORIGIN` and `FRONT_MISSIONARY_ORIGIN` are checked whenever they
 hold a non-empty value, whether or not `CORE_SERVE_UNDER_PATHS` is on. When the
@@ -609,17 +604,11 @@ on the migration handler's own answer and follows no redirect
 (`vercel-release.mjs:353,409`). The protected migration-health detail reports the built
 switch state even on the donor project, whose health URL never changes.
 
-#### Switch-on checklist
+#### Release configuration
 
-1. Confirm WP3b admission and N3 PR 2 (operator sign-in on the operations address) have merged. Verify the operator enrollment step in the operator runbook.
-2. Confirm the demonstration organization's verified home row. Keep each dashboard project's own address for provider traffic and release checks. Prove both on a preview before moving any Asym name.
-3. Verify both front signing keys and both upstream origins on donor, and the matching verification key on each dashboard. Run production readiness, using `--skip-health` until the projects serve the new paths. Check protected migration health on each staged build.
-4. On the shared origin verify that a sign-in or sign-out in each app clears the prior person's Web Studio clipboard when admin opens.
-5. No operator is on the list without a verified factor when the switch goes on: list the operators (`scripts/platform/operators.mjs list`) and check each one's verified TOTP factor in the project's Auth users ([platform operators](platform-operators.md#owner-steps-for-a-hosted-project), steps 2 and 3).
-6. Record hosted observations 0–13, including upload, provider paths and the rollback floor, as passed or unobserved. The N3 implementation has no hosted observations from this window.
-7. Core's sign-in limits count by the visitor's address. With the switch on, the front signs the platform's address of the visitor into the stamp of every request it rewrites to the two dashboards, and a dashboard counts by that stamped address only ([ADR 0019](../../packages/auth/docs/adr/0019-sign-in-through-core.md), N4 1b). A dashboard answers `403` to a stamp of a version it does not verify, so the switch goes on only when donor and both dashboards run a build that verifies the version donor signs (`v2` from N4 1b).
-8. Recovery, registration and invitations issue their links with the provider's secret key (`SUPABASE_SECRET_KEY`, sensitive), with the switch on or off, so it is set on all three projects before any deploy: `vercel-production-readiness.mjs` fails by name without it in both modes. The forwarded-address Auth setting (`security_sb_forwarded_for_enabled`) is on, so the provider counts by the visitor's address. Each organization's sender is connected and domain-authenticated before its people are asked to reset a password: otherwise recovery answers that the organization can't send email. Locally, a `*.localhost` name links on the port in `CORE_LOCAL_NAME_PORT`.
-9. The switch-on release, and any later switch-off, is dispatched by hand by the coordinator and watched to its end: after a stop or a cancelled run, dispatch again until `plan` logs every app in the release's state and the run passes. Follow [Release job](release-job.md#if-a-promotion-fails-part-way).
+Keep `CORE_SERVE_UNDER_PATHS` off. On each environment, compare the approved donor-account, staff and missionary Core hosts to the three surface mappings. Check the server-only `SUPABASE_SECRET_KEY` is present on all three Vercel projects by name only. Recovery, registration and invitations need it with the switch off. The readiness check is `vercel-production-readiness.mjs`. Keep the provider's “Password changed” notification off and verify the protected doorway headers on hosting.
+
+Use the [Release 11 domain preflight and read-back](release-job.md#release-11-domain-preflight-and-read-back) for the project domain inventory, provisioning order and release evidence. Use the [operator runbook](platform-operators.md#recovery) for incident recovery.
 
 ### 5.9 The operator area's operations address (`OPERATIONS_NAMES`)
 
