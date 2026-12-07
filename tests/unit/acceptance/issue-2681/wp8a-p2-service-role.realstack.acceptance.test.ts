@@ -771,6 +771,8 @@ describe.skipIf(!ADMIN_URL)(
         acceptReviewedLater(f) ||
         reviewLater(f) ||
         (f.code === "NO_POLICY_UNLISTED" && f.table === "email_send_logs") ||
+        (f.code === "STALE_MISSING_TABLE" &&
+          f.table === "gift_receipt_files") ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)" ||

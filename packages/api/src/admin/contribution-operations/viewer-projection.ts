@@ -98,6 +98,7 @@ export type ViewerProjectedContributionDetail = Omit<
    * (sent, pending or failed); `null`/absent otherwise.
    */
   receiptDelivery?: ContributionReceiptDeliveryView | null;
+  receiptFileVisible?: boolean;
 };
 
 export interface ContributionViewerProjectionOptions {

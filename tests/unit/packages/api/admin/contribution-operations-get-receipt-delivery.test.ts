@@ -168,6 +168,7 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
   const body = (await response.json()) as {
     contribution: {
       receiptDelivery: Record<string, unknown> | null;
+      receiptFileVisible?: boolean;
       correctionRequests: Array<{ id: string; viewerCanDecide: boolean }>;
     };
   };
@@ -355,5 +356,41 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       ["request-own", false],
       ["request-other", true],
     ]);
+  });
+
+  it("(note 9) GET answers receiptFileVisible true for staff who hold the organization's PDF capability, with or without a delivery block", async () => {
+    expect(
+      (await contributionOf({ receiptStatus: "sent" })).receiptFileVisible,
+    ).toBe(true);
+    expect(
+      (await contributionOf({ receiptStatus: "not_required" }))
+        .receiptFileVisible,
+    ).toBe(true);
+  });
+
+  it("(note 9) GET answers receiptFileVisible false for staff without the organization's PDF capability", async () => {
+    getAuthContextMock.mockResolvedValue({
+      userId: "user-2",
+      email: "care@example.test",
+      tenantId: "tenant-1",
+      role: "staff",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          staffRole: "development",
+          isActive: true,
+        },
+      ],
+      profileId: "profile-2",
+      isAuthenticated: true,
+    });
+    expect(
+      (await contributionOf({ receiptStatus: "sent" })).receiptFileVisible,
+    ).toBe(false);
+    expect(
+      (await contributionOf({ receiptStatus: "not_required" }))
+        .receiptFileVisible,
+    ).toBe(false);
   });
 });
