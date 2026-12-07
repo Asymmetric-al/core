@@ -12,7 +12,8 @@ import {
 } from "@asym/api/admin/support-hub/answers";
 import {
   ROUTE_REFUSAL_HEADER,
-  retiredScopeResponse,
+  RETIRED_SCOPE_REASON,
+  SCOPE_REFUSED_HEADER,
 } from "@asym/database/request-scope-headers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
@@ -497,7 +498,7 @@ describe("Support Hub writes", () => {
   });
 
   it.each(["JSON", "no content"])(
-    "recognizes a retired document before a %s write is sent",
+    "keeps a network 401 unknown for a %s write, even with the retired-scope header",
     async (kind) => {
       const send =
         kind === "JSON"
@@ -509,9 +510,17 @@ describe("Support Hub writes", () => {
               );
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => retiredScopeResponse({ error: "Unauthorized" })),
+        vi.fn(async () =>
+          Response.json(
+            { error: "Unauthorized" },
+            {
+              status: 401,
+              headers: { [SCOPE_REFUSED_HEADER]: RETIRED_SCOPE_REASON },
+            },
+          ),
+        ),
       );
-      await expect(send()).rejects.toBeInstanceOf(RefusedWrite);
+      await expect(send()).rejects.toBeInstanceOf(UnknownOutcomeError);
       answerWith(401, { error: "Unauthorized" }, { byRoute: false });
       await expect(send()).rejects.toBeInstanceOf(UnknownOutcomeError);
     },
