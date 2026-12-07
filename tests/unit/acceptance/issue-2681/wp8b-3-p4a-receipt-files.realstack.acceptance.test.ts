@@ -1058,6 +1058,57 @@ describe.skipIf(!ADMIN_URL)(
         expect(await claim(25, fx.A.tenant)).toHaveLength(1);
       }));
 
+    it("hold excludes superseded and queued predecessor files while holding current successor files", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general, own, w } = await world();
+        const restrictedGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, restrictedGift);
+        await withhold(await partyOf(w), ALIAS, true);
+
+        const correctedGift = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 3000 }],
+        });
+        await approved(financeA, correctedGift);
+        await role(db, null);
+        const [corrV1] = await factsOf(correctedGift);
+        await db.query(
+          `INSERT INTO public.gift_receipt_facts
+           SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
+             to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','correction'))).*
+           FROM public.gift_receipt_facts f WHERE id=$1`,
+          [corrV1!.id],
+        );
+
+        const held = await asService(
+          "SELECT public.gift_receipt_file_hold() AS r",
+        );
+        expect(held.ok, held.message).toBe(true);
+
+        const restrictedFiles = await filesOf(restrictedGift);
+        expect(restrictedFiles).toHaveLength(2);
+        expect(restrictedFiles[0]).toMatchObject({
+          status: "pending",
+          pending_reason: "awaiting_render",
+        });
+        expect(restrictedFiles[1]).toMatchObject({
+          status: "pending",
+          pending_reason: "renderer_not_configured",
+        });
+
+        const correctedFiles = await filesOf(correctedGift);
+        expect(correctedFiles).toHaveLength(2);
+        expect(correctedFiles[0]).toMatchObject({
+          status: "pending",
+          pending_reason: "awaiting_render",
+        });
+        expect(correctedFiles[1]).toMatchObject({
+          status: "pending",
+          pending_reason: "renderer_not_configured",
+        });
+      }));
+
     it("(c) no function takes a storage key or an organization: the four are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows", () =>
       inTx(db, async () => {
         await role(db, null);
