@@ -57,7 +57,9 @@ private immutable bytes, synchronous sanitizing and a Core route.
    with a reason. Deletion is refused while a live use exists; once allowed it
    tombstones the custody record, and a purge through the storage module follows
    after a delay longer than the database recovery window, keeping the object
-   while another undeleted asset of the tenant shares its content hash.
+   while another undeleted asset of the tenant shares its content hash and
+   storage generation (W6-R15, #2769: once a generation is claimed for purge it
+   is never reused, so a later upload writes a new generation key).
 7. **One storage module holds the service key** for the media, receipt and import
    buckets, as a named platform-lane entry; none of those buckets has a Storage
    policy for signed-in or anonymous users.

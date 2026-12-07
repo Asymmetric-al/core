@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule } from "./functions/mail-schedule";
+import { mediaPurge } from "./functions/media-purge";
 import { moneySchedule } from "./functions/money-schedule";
 import { receiptFileSchedule } from "./functions/receipt-file-schedule";
 import { workflowSmoke } from "./functions/workflow-smoke";
@@ -27,6 +28,7 @@ const functions = [
   moneySchedule,
   mailSchedule,
   receiptFileSchedule,
+  mediaPurge,
 ];
 
 const servePath = jobServePath();
