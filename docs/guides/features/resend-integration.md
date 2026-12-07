@@ -381,12 +381,24 @@ SELECT
   (SELECT count(*) FROM public.gift_receipt_facts f
    WHERE NOT r.finished AND f.id <= r.ceiling
      AND (r.last_id IS NULL OR f.id > r.last_id)) AS unexamined_versions,
-  (SELECT count(*) FROM private.receipt_reissues WHERE completed_at IS NULL) AS pending_reissues
+  (SELECT count(*) FROM private.receipt_reissues WHERE completed_at IS NULL) AS pending_reissues,
+  (SELECT count(*) FROM public.gift_receipt_facts f
+   WHERE f.fact_reason = 'worker_restricted'
+     AND NOT EXISTS (
+       SELECT 1 FROM public.gift_receipt_facts newer
+        WHERE (newer.tenant_id, newer.posted_gift_id) = (f.tenant_id, f.posted_gift_id)
+          AND newer.facts_version > f.facts_version
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM public.gift_receipt_files file
+        WHERE (file.tenant_id, file.facts_id) = (f.tenant_id, f.id)
+          AND file.status = 'ready'
+     )) AS pending_successor_files
 FROM private.receipt_reissue_rollout r
 WHERE r.singleton;
 ```
 
-Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Restore the previous snapshot and latest-attempt function definitions together, including their original owners and EXECUTE grants. The previous snapshot reader still calls the helper. Deploy the reader that recognizes a withheld refund before enabling that database response on older application instances. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
+Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Keep `private.receipt_reissues`, `private.receipt_reissue_rollout`, and `private.receipt_resend_authorizations` whenever they hold queued reissues, issued receipt versions, or non-delivery resend-authorization or reconciliation evidence; draining writers does not replace this retention rule, and the migration's inline rollback aborts whenever retained work or evidence is present. Do not run any `DROP TABLE` statement from the migration's rollback block until an operator explicitly confirms all three tables are empty—or, if only a rollout cursor row remains in `private.receipt_reissue_rollout`, verifies zero open reissues in `private.receipt_reissues` and zero authorization evidence rows in `private.receipt_resend_authorizations` and records explicit approval from the owning finance or operations lead to discard the remaining rollout cursor. Restore the previous snapshot and latest-attempt function definitions together, including their original owners and EXECUTE grants. The previous snapshot reader still calls the helper. Deploy the reader that recognizes a withheld refund before enabling that database response on older application instances. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
 
 ### Audit trail
 
