@@ -791,7 +791,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("only reuses the old millisecond cutoff when it reconstructs the stored request digest", async () => {
       const gift = await side("OldClock");
-      const second = new Date(Date.now() - 90000).toISOString().split(".")[0];
+      const second = new Date(Date.now() - 180_000).toISOString().split(".")[0];
       const stamp = (tail: string) => second + "." + tail + "Z";
       const id = await correct(gift, 1700);
       expect(
@@ -821,7 +821,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(first.calls[0]?.options.subject).toContain("$17.00");
       await age(row.recordId!, "pending", null);
       const retry = provider();
-      await mailPart(mailDeps(replay.url, retry.send));
+      expect(
+        (await mailPart(mailDeps(replay.url, retry.send))).listed,
+      ).toBeGreaterThan(0);
       expect(callsFor(retry, gift).map((c) => c.options)).toEqual(
         first.calls.map((c) => c.options),
       );
