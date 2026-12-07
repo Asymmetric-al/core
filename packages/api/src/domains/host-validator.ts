@@ -6,13 +6,10 @@ import {
 } from "@asym/auth/verified-name";
 import { parseOperationsNames } from "@asym/env/operations-names";
 
-export const EXPECTED_PROJECT_IDS = Object.freeze({
-  admin: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
-  donor: "prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL",
-  missionary: "prj_6tXSJKsdv2JpK70GKkg9HIg5hiYN",
-} as const);
-
-export type ExpectedProjectKey = keyof typeof EXPECTED_PROJECT_IDS;
+export {
+  EXPECTED_PROJECT_IDS,
+  type ExpectedProjectKey,
+} from "./expected-project-ids";
 
 export const RESERVED_DOMAIN_SUFFIXES: readonly string[] = Object.freeze([
   "asymmetric.al",

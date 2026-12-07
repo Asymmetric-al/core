@@ -1,6 +1,8 @@
 import { CORE_SUFFIXES, isCoreDevelopmentHost } from "@asym/auth/core-names";
 import { canonicalUpstreamOrigin } from "@asym/env/front-origin";
 
+import { EXPECTED_PROJECT_IDS } from "../domains/expected-project-ids";
+
 type Surface = "admin" | "donor";
 export type CoreSurfaceEnvironment = Readonly<
   Record<string, string | null | undefined>
@@ -10,12 +12,10 @@ const surfaces = {
   admin: {
     labels: ["admin", "app", "development-admin"],
     ports: ["3030"],
-    projectId: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
   },
   donor: {
     labels: ["donor", "give", "development-donor"],
     ports: ["3000", "3005"],
-    projectId: "prj_dZG3XkklLVZyqm85FW5Vvv7ph3kL",
   },
 };
 
@@ -35,6 +35,7 @@ export function coreSurfaceOrigin(
     return url.hostname !== "0.0.0.0" &&
       env.NODE_ENV !== "production" &&
       !env.VERCEL_ENV &&
+      !env.VERCEL_TARGET_ENV &&
       env.VERCEL !== "1" &&
       admission.ports.includes(url.port)
       ? origin
@@ -54,7 +55,7 @@ export function coreSurfaceOrigin(
     env.VERCEL_PROJECT_PRODUCTION_URL,
   ];
   return env.VERCEL === "1" &&
-    env.VERCEL_PROJECT_ID === admission.projectId &&
+    env.VERCEL_PROJECT_ID === EXPECTED_PROJECT_IDS[surface] &&
     url.hostname.endsWith(".vercel.app") &&
     deploymentHosts.includes(url.hostname)
     ? origin

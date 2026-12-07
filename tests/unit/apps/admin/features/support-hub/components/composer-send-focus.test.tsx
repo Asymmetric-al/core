@@ -701,6 +701,10 @@ function holdByRequest() {
       ).length,
     answerLatest: (key: string, status: number, body: unknown) =>
       act(async () => waiting.get(key)?.pop()?.(answer(status, body))),
+    signalOf: (key: string) =>
+      fetchMock.mock.calls
+        .filter(([path, init]) => `${init?.method ?? "GET"} ${path}` === key)
+        .at(-1)?.[1]?.signal,
   };
 }
 
@@ -762,6 +766,50 @@ function ConversationViews() {
   );
 }
 
+function OpenConversation() {
+  useOpenConversation(conversation.id);
+  return null;
+}
+
+function ListWithClosableConversation({ open }: { open: boolean }) {
+  useSupportConversations();
+  const assign = useAssignSupportConversation();
+  return (
+    <>
+      {open ? <OpenConversation /> : null}
+      <button
+        type="button"
+        onClick={() =>
+          assign.mutate({
+            conversationId: conversation.id,
+            assigneeAgentId: null,
+            reason: "round_robin",
+          })
+        }
+      >
+        Assign by round robin
+      </button>
+    </>
+  );
+}
+
+function renderClosable(open: boolean) {
+  const view = render(
+    <QueryProvider>
+      <ListWithClosableConversation open={open} />
+    </QueryProvider>,
+  );
+  return {
+    view,
+    setOpen: (next: boolean) =>
+      view.rerender(
+        <QueryProvider>
+          <ListWithClosableConversation open={next} />
+        </QueryProvider>,
+      ),
+  };
+}
+
 const settle = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
@@ -801,6 +849,102 @@ describe("Support Hub holds over more than one view", () => {
       conversation: storedConversation,
     });
     await settle();
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+  });
+
+  it("lets the list's read release a lost write when the conversation was closed after it was read, and reads that conversation afresh when it opens again (red: the closed conversation's old answer kept the write held until it was read too)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    setOpen(false);
+    await settle();
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(LIST)).toBe(2));
+    await settle();
+    expect(requests.count(DETAIL)).toBe(1);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+
+    setOpen(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+  });
+
+  it("aborts a conversation's first read when it closes, and keeps a lost write held while a conversation opened during the reread shows no answer read after the write (red: the first read went on after closing, and the list alone released the write)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    setOpen(false);
+    await settle();
+    expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(LIST)).toBe(2));
+    setOpen(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+    fireEvent.click(assign);
+    await settle();
+    expect(requests.count(ASSIGN)).toBe(1);
+
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    await settle();
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+  });
+
+  it("releases a lost write on the list's answer read after it when the open conversation closes before its own reread answers (red: the closed conversation's cancelled read kept the write held until the list was read again)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    expect(requests.count(LIST)).toBe(2);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+    setOpen(false);
+    await settle();
+    await settle();
+    expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+
     fireEvent.click(assign);
     await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
   });
