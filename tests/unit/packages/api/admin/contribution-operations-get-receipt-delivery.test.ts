@@ -4,7 +4,10 @@ import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import {
+  GET,
+  GET_RECEIPT_SNAPSHOT_PDF,
+} from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type * as ProviderDashboard from "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard";
@@ -33,6 +36,26 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
+        if (table === "posted_gifts")
+          return strictTableClient({
+            posted_gifts: [
+              {
+                id: "posted-1",
+                tenant_id: "tenant-1",
+                donation_id: CONTRIBUTION_ID,
+              },
+            ],
+          }).from(table);
+        if (table === "gift_receipt_facts")
+          return strictTableClient({
+            gift_receipt_facts: [
+              {
+                id: "facts-1",
+                tenant_id: "tenant-1",
+                posted_gift_id: "posted-1",
+              },
+            ],
+          }).from(table);
         if (table === "contribution_receipt_snapshots") {
           const pdf = {
             id: "a0000000-0000-4000-8000-000000000001",
@@ -274,6 +297,24 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       resolveCorrectionApprovalPolicy(null),
     );
     resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
+  });
+
+  it("resolves a posted gift's legacy staff PDF bookmark through its current stored file", async () => {
+    const response = await GET_RECEIPT_SNAPSHOT_PDF(
+      new Request(
+        "http://localhost/api/admin/contributions/receipt-snapshots/a0000000-0000-4000-8000-000000000001/pdf",
+      ) as NextRequest,
+      {
+        params: Promise.resolve({
+          snapshotId: "a0000000-0000-4000-8000-000000000001",
+        }),
+      },
+    );
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      `/api/admin/contributions/${CONTRIBUTION_ID}/receipt-file/pdf`,
+    );
+    expect(await response.text()).toBe("");
   });
 
   it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {
