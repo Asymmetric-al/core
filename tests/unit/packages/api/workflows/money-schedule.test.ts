@@ -3581,4 +3581,100 @@ describe("ended account payment reads", () => {
       }
     }
   });
+  it("T1: makes progress on an ended binding across repeated ticks when two active accounts consume 28s of a 45s budget", async () => {
+    const account1: Due = {
+      kind: "account",
+      id: ACCOUNT_ROW,
+      tenant_id: TENANT,
+      detail: "acct_alpha1",
+    };
+    const account2: Due = {
+      kind: "account",
+      id: OP,
+      tenant_id: TENANT,
+      detail: "acct_alpha2",
+    };
+    const ended1: Due = {
+      kind: "ended_account",
+      id: OP2,
+      tenant_id: TENANT,
+      detail: null,
+    };
+
+    const runTick = async (tickDue: Due[]) => {
+      let now = 0;
+      const { rpc, calls } = fakeRpc(tickDue, {
+        reconcile_payment_account: {
+          data: {
+            outcome: "in_line",
+            payments_cursor: null,
+            compare_payments: true,
+            binding_id: OP3,
+          },
+          error: null,
+        },
+        compare_provider_payments: comparedPage,
+        ended_payment_comparison: (args: Record<string, unknown>) => ({
+          data: args.p_reply
+            ? { outcome: "recorded" }
+            : {
+                outcome: "read",
+                kind: "page",
+                ticket: OP3,
+                account: "acct_frozen",
+                created_gte: 1000,
+                cursor: null,
+                expires_at: FUTURE_EXPIRES,
+              },
+          error: null,
+        }),
+      });
+      const retrieve = vi.fn(async (id: string) => {
+        now += 5_000;
+        return { id, livemode: false };
+      });
+      const list = vi.fn(async (accountId: string) => {
+        now += accountId === "acct_frozen" ? 5_000 : 9_000;
+        return { payments: [], hasMore: false };
+      });
+      const result = await runMoneySchedule(
+        deps(
+          {
+            clock: () => now,
+            budgetMs: 45_000,
+            accountReader: () => ({ retrieve }),
+            paymentReader: () => ({ list }),
+          },
+          rpc,
+        ),
+      );
+      return { result, calls, list };
+    };
+
+    const tick1 = await runTick([account1, account2, ended1]);
+    expect(tick1.result.parts.at(-1)).toMatchObject({
+      part: "reconciliation",
+      handled: 2,
+      deferred: 1,
+      failures: 0,
+    });
+    expect(
+      tick1.calls.filter((c) => c.fn === "ended_payment_comparison"),
+    ).toHaveLength(0);
+
+    const tick2 = await runTick([ended1, account1, account2]);
+    expect(
+      tick2.calls.filter((c) => c.fn === "ended_payment_comparison"),
+    ).toHaveLength(2);
+    expect(tick2.list.mock.calls.map((c) => c[0])).toEqual([
+      "acct_frozen",
+      "acct_alpha1",
+    ]);
+    expect(tick2.result.parts.at(-1)).toMatchObject({
+      part: "reconciliation",
+      handled: 2,
+      deferred: 1,
+      failures: 0,
+    });
+  });
 });

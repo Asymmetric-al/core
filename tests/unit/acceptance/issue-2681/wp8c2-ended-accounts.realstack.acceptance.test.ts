@@ -458,6 +458,14 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
           [A.tenant],
         )
       ).rows[0].id as string;
+      await db.query(
+        "update public.payment_provider_accounts set reconciled_at=clock_timestamp()+interval '1 day' where id<>$1",
+        [activeAnchor],
+      );
+      await db.query(
+        "insert into private.ended_payment_cursors(tenant_id,binding_id,checked_at,finished) select b.tenant_id,b.id,clock_timestamp()+interval '1 day',true from public.payment_account_bindings b where b.status='disconnected' and b.tenant_id<>$1 on conflict (binding_id) do update set finished=true,checked_at=clock_timestamp()+interval '1 day'",
+        [A.tenant],
+      );
       for (let i = 0; i < 26; i++) {
         await db.query(
           "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,disconnected_at) values($1,$2,$3,'disconnected',$4,false,clock_timestamp()-interval '1 day')",
@@ -468,7 +476,127 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         "select exists(select from public.money_due_work(25) where kind='account' and id=$1) r",
         [activeAnchor],
       );
+      const dueEnded = await rpc(
+        "select count(*)::int r from public.money_due_work(25) where kind='ended_account' and tenant_id=$1",
+        [A.tenant],
+      );
       expect(dueActive).toBe(true);
+      expect(dueEnded).toBe(25);
+    }));
+  it("T1: orders account and ended_account work by shared last-check time so active accounts cannot starve ended bindings", () =>
+    inTx(db, async () => {
+      const { A, B } = await seedTwoTenants(db);
+      const { A: ended } = await seedTwoTenants(db);
+      await end(ended, "1 day");
+      const activeA = (
+        await db.query(
+          "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
+          [A.tenant],
+        )
+      ).rows[0].id as string;
+      const activeB = (
+        await db.query(
+          "update public.payment_provider_accounts set reconciled_at=clock_timestamp() where tenant_id=$1 returning id",
+          [B.tenant],
+        )
+      ).rows[0].id as string;
+      await db.query(
+        "update public.payment_provider_accounts set reconciled_at=clock_timestamp()+interval '1 day' where id<>all($1::uuid[])",
+        [[activeA, activeB]],
+      );
+      await db.query(
+        "insert into private.ended_payment_cursors(tenant_id,binding_id,checked_at,finished) select b.tenant_id,b.id,clock_timestamp()+interval '1 day',true from public.payment_account_bindings b where b.status='disconnected' and b.id<>$1 on conflict (binding_id) do update set finished=true,checked_at=clock_timestamp()+interval '1 day'",
+        [ended.binding],
+      );
+      const orderOf = () =>
+        rpc(
+          "select jsonb_agg(jsonb_build_object('kind',w.kind,'id',w.id) order by w.ord) r from public.money_due_work(25) with ordinality as w(kind,id,tenant_id,detail,ord) where w.id=any($1::uuid[])",
+          [[activeA, activeB, ended.binding]],
+        ) as Promise<Array<{ kind: string; id: string }>>;
+
+      const withNullCursor = await orderOf();
+      expect(withNullCursor).toHaveLength(3);
+      expect(withNullCursor[0]).toEqual({
+        kind: "ended_account",
+        id: ended.binding,
+      });
+      expect(withNullCursor.slice(1).map((row) => row.kind)).toEqual([
+        "account",
+        "account",
+      ]);
+
+      await db.query(
+        "insert into private.ended_payment_cursors(tenant_id,binding_id,checked_at) values($1,$2,clock_timestamp()-interval '1 hour')",
+        [ended.tenant, ended.binding],
+      );
+      const withOlderCursor = await orderOf();
+      expect(withOlderCursor).toHaveLength(3);
+      expect(withOlderCursor[0]).toEqual({
+        kind: "ended_account",
+        id: ended.binding,
+      });
+      expect(withOlderCursor.slice(1).map((row) => row.kind)).toEqual([
+        "account",
+        "account",
+      ]);
+
+      await db.query(
+        "update private.ended_payment_cursors set checked_at=clock_timestamp()+interval '1 minute' where binding_id=$1",
+        [ended.binding],
+      );
+      const withNewerCursor = await orderOf();
+      expect(withNewerCursor).toHaveLength(3);
+      expect(withNewerCursor.slice(0, 2).map((row) => row.kind)).toEqual([
+        "account",
+        "account",
+      ]);
+      expect(withNewerCursor[2]).toEqual({
+        kind: "ended_account",
+        id: ended.binding,
+      });
+
+      await db.query(
+        "update public.payment_provider_accounts set reconciled_at=clock_timestamp()-interval '2 minutes' where id=any($1::uuid[])",
+        [[activeA, activeB]],
+      );
+      await db.query(
+        "update private.ended_payment_cursors set checked_at=clock_timestamp()-interval '1 minute' where binding_id=$1",
+        [ended.binding],
+      );
+      const tick1 = await orderOf();
+      expect(tick1.slice(0, 2).map((row) => row.kind)).toEqual([
+        "account",
+        "account",
+      ]);
+      expect(tick1[2]).toEqual({
+        kind: "ended_account",
+        id: ended.binding,
+      });
+
+      for (const [anchor, acct] of [
+        [activeA, A.account],
+        [activeB, B.account],
+      ] as const) {
+        expect(
+          await rpc("select public.reconcile_payment_account($1,$2) r", [
+            anchor,
+            JSON.stringify({
+              id: acct,
+              livemode: false,
+              card_payments_status: "active",
+            }),
+          ]),
+        ).toMatchObject({ outcome: "in_line" });
+      }
+      const tick2 = await orderOf();
+      expect(tick2[0]).toEqual({
+        kind: "ended_account",
+        id: ended.binding,
+      });
+      expect(tick2.slice(1).map((row) => row.kind)).toEqual([
+        "account",
+        "account",
+      ]);
     }));
   it("T13: runs scheduled reads on a disconnected binding with a disconnected_binding task and still opens access_lost on provider loss", () =>
     inTx(db, async () => {
