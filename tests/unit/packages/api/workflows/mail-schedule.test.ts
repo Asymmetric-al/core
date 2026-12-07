@@ -943,4 +943,97 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(client.from).not.toHaveBeenCalled();
     expect(d.sendEmail).not.toHaveBeenCalled();
   });
+
+  it("does not open or consume a restriction reissue when the sender is disconnected, while still recording consent denials", async () => {
+    const factsId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const allowedClient = recordingClient([], {
+      file: "ready",
+      tables: {
+        tenant_email_settings: null,
+        email_send_logs: null,
+      },
+      answers: {
+        mail_delivery_sweep: {
+          expired: 0,
+          rows: [],
+          reissues: [
+            { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
+          ],
+        },
+      },
+    });
+    const allowedResult = await runMailPart({
+      supabaseAdmin: allowedClient,
+      deps: {
+        sendEmail: vi.fn(),
+        readSender: vi.fn(async () => null),
+        evaluateConsent: vi.fn(async () => ({
+          allowed: true,
+          reason: "transactional_allowed",
+          ruleVersion: 1,
+          checkedAt: "2026-12-03T10:00:00.000Z",
+          messageType: "transactional",
+          suppressions: [],
+        })),
+      } as never,
+    });
+    expect(allowedResult).toMatchObject({
+      listed: 1,
+      called: 0,
+      sent: 0,
+      failures: 0,
+    });
+    expect(allowedClient.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+    ]);
+
+    const deniedClient = recordingClient([], {
+      file: "ready",
+      tables: {
+        tenant_email_settings: null,
+        email_send_logs: null,
+      },
+      answers: {
+        mail_delivery_sweep: {
+          expired: 0,
+          rows: [],
+          reissues: [
+            { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
+          ],
+        },
+        mail_delivery_open_anchored: {
+          id: RECORD,
+          status: "suppressed",
+          created: true,
+          requested_at: "2026-12-03T10:00:00.000Z",
+        },
+      },
+    });
+    const deniedResult = await runMailPart({
+      supabaseAdmin: deniedClient,
+      deps: {
+        sendEmail: vi.fn(),
+        readSender: vi.fn(async () => null),
+        evaluateConsent: vi.fn(async () => ({
+          allowed: false,
+          reason: "do_not_contact",
+          ruleVersion: 1,
+          checkedAt: "2026-12-03T10:00:00.000Z",
+          messageType: "transactional",
+          suppressions: [],
+        })),
+        writeAudit: vi.fn(async () => undefined),
+      } as never,
+    });
+    expect(deniedResult).toMatchObject({
+      listed: 1,
+      called: 0,
+      sent: 0,
+      failures: 0,
+    });
+    expect(deniedClient.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_delivery_open_anchored",
+    ]);
+  });
 });
