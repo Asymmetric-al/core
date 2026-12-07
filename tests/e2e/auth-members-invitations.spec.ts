@@ -990,7 +990,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     await page.reload();
     for (const [email, description] of [
       [noContact, "asked not to be contacted"],
-      [bounced, "bounced or was blocked"],
+      [bounced, "This address bounced."],
+      [spam, "reported mail as spam"],
       [uncertain, "Delivery could not be confirmed"],
     ] as const) {
       const row = page
@@ -1024,6 +1025,48 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         [tenantId, party],
       ),
     );
+    const noSender = uniqueTestEmail("missing-sender-name");
+    const unnamed = await createInviteFromMembersScreen(page, {
+      email: noSender,
+      role: "staff",
+      reason: "Sender changes after queueing",
+    });
+    try {
+      await withOwner(stack, async (db) =>
+        expect(
+          (
+            await db.query(
+              "update public.tenant_email_settings set default_from_name=null where tenant_id=$1",
+              [tenantId],
+            )
+          ).rowCount,
+        ).toBe(1),
+      );
+      expect(await deliverQueued(unnamed)).toBe("reissue_required");
+      await withOwner(stack, async (db) =>
+        expect(
+          (
+            await db.query(
+              "select minted_at is null as unminted from public.membership_invitations where tenant_id=$1 and id=$2",
+              [tenantId, unnamed],
+            )
+          ).rows,
+        ).toEqual([{ unminted: true }]),
+      );
+      await page.reload();
+      await expect(
+        page
+          .getByRole("listitem")
+          .filter({ has: page.getByText(noSender, { exact: true }) }),
+      ).toContainText("Add a sender name");
+    } finally {
+      await withOwner(stack, (db) =>
+        db.query(
+          "update public.tenant_email_settings set default_from_name=$2 where tenant_id=$1",
+          [tenantId, "Auth Mail Organization"],
+        ),
+      );
+    }
     recorder!.transport.available = false;
     const reissued = await createInviteFromMembersScreen(page, {
       email: noContact,
@@ -1078,6 +1121,13 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     }
     expect(recorder!.accepted.filter((id) => id === reissued)).toHaveLength(1);
     expect(await deliverQueued(reissued)).toBe("sent");
+    await page.reload();
+    await expect(
+      page
+        .getByRole("listitem")
+        .filter({ has: page.getByText(noContact, { exact: true }) })
+        .filter({ hasText: "Email sent." }),
+    ).toHaveCount(1);
     expect((await dispatchedLink(mail, noContact)).subject).toMatch(/invit/i);
 
     await withOwner(stack, (db) =>

@@ -143,6 +143,23 @@ function isStaffSubrole(
   return STAFF_SUBROLE_OPTIONS.some((option) => option.value === value);
 }
 
+const mailDeliveryText: Record<
+  NonNullable<PendingInvitation["mail_delivery"]>,
+  string
+> = {
+  waiting: "Waiting to send.",
+  sent: "Email sent.",
+  bounced: "This address bounced. Check the email address before reissuing.",
+  spam: "This address reported mail as spam. Check with the recipient before reissuing.",
+  sender_name_missing: "Email not sent. Add a sender name in email settings.",
+  sender_unready: "Email not sent. Check the organization’s email settings.",
+  suppressed: "Email not sent. This address bounced or was blocked.",
+  do_not_contact:
+    "Email not sent. This person asked not to be contacted. Wait for their permission before reissuing.",
+  uncertain: "Delivery could not be confirmed.",
+  not_sent: "Email not sent.",
+};
+
 function isPendingInvitationLive(invitation: PendingInvitation): boolean {
   if (invitation.status !== "issued") return false;
   const expiresMs = Date.parse(invitation.expires_at);
@@ -211,6 +228,13 @@ function MembersDirectory({
     queryKey: INVITATIONS_QUERY_KEY,
     enabled: canManage,
     queryFn: ({ signal }) => loadPendingInvitations(signal),
+    refetchInterval: (query) =>
+      query.state.data?.some(
+        (item) =>
+          isPendingInvitationLive(item) && item.mail_delivery === "waiting",
+      )
+        ? 10_000
+        : false,
     staleTime: 30_000,
     retry: false,
   });
@@ -657,6 +681,14 @@ function MembersDirectory({
                               : staffSubroleLabel(invitation.staff_role)}
                           {` · Expires ${formatExpiry(invitation.expires_at)}`}
                         </ItemDescription>
+                        {invitation.mail_delivery && (
+                          <ItemDescription>
+                            {mailDeliveryText[invitation.mail_delivery]}
+                            {invitation.mail_delivery !== "waiting" &&
+                              invitation.mail_delivery !== "sent" &&
+                              " Revoke this invitation and invite again if a new invitation is needed."}
+                          </ItemDescription>
+                        )}
                       </ItemContent>
                       <ItemActions>
                         <Button

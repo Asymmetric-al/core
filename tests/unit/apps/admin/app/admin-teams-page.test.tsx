@@ -651,6 +651,8 @@ describe("Members screen", () => {
     ["sent", "Email sent"],
     ["sender_name_missing", "sender name"],
     ["suppressed", "bounced or was blocked"],
+    ["bounced", "This address bounced."],
+    ["spam", "reported mail as spam"],
     ["do_not_contact", "asked not to be contacted"],
     ["uncertain", "Delivery could not be confirmed"],
   ])(

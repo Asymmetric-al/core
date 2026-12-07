@@ -18,6 +18,20 @@ export const membershipInvitationSummarySchema = z.object({
   status: z.enum(["issued", "accepted", "expired", "revoked"]),
   expires_at: z.string(),
   created_at: z.string(),
+  mail_delivery: z
+    .enum([
+      "waiting",
+      "sent",
+      "bounced",
+      "spam",
+      "do_not_contact",
+      "suppressed",
+      "uncertain",
+      "sender_unready",
+      "sender_name_missing",
+      "not_sent",
+    ])
+    .nullish(),
 });
 
 export type MembershipInvitationSummary = z.infer<

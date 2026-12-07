@@ -34,14 +34,12 @@ export async function invitationRecorder() {
       const batch: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       if (!Array.isArray(batch)) throw new Error();
       if (!transport.available) {
-        res
-          .writeHead(400)
-          .end(
-            JSON.stringify({
-              status: 400,
-              error: "local event handoff unavailable",
-            }),
-          );
+        res.writeHead(400).end(
+          JSON.stringify({
+            status: 400,
+            error: "local event handoff unavailable",
+          }),
+        );
         return;
       }
       const ids: string[] = [];

@@ -246,14 +246,19 @@ export async function handOffMemberInvitation(ref: InvitationDispatchRef) {
   try {
     const client = adminClient();
     const { data, error } = await invitationDispatchRow(client, ref);
-    if (error || !data) return;
-    await dispatchWithWorkClaim(
+    if (error) throw new AuthMailStoreUnavailableError();
+    if (!data || (data.status !== "pending" && data.status !== "failed"))
+      return;
+    const handoff = await dispatchWithWorkClaim(
       { client },
       mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow),
       "members",
     );
+    if (handoff.outcome === "failed") throw new AuthMailStoreUnavailableError();
   } catch {
-    console.warn("[members] invitation_dispatch_deferred");
+    console.warn("[members] invitation_dispatch_deferred", {
+      requestId: ref.id,
+    });
   }
 }
 
@@ -279,18 +284,65 @@ const mintResult = z.discriminatedUnion("outcome", [
   }),
 ]);
 
-export async function mintDispatchedInvitation(ref: InvitationDispatchRef) {
-  const client = adminClient();
-  const { data, error } = await invitationDispatchRow(client, ref);
+export async function readInvitationDispatch(ref: InvitationDispatchRef) {
+  const { data, error } = await invitationDispatchRow(adminClient(), ref);
   if (error) throw new AuthMailStoreUnavailableError();
   if (!data) return null;
-  const row = mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow);
-  if (row.status === "pending" || row.status === "failed")
+  if (data.status === "pending" || data.status === "failed")
     throw new AuthMailStoreUnavailableError();
-  if (row.status !== "dispatched") return null;
+  if (data.status !== "dispatched") return null;
+  return {
+    attempt: data.dispatch_attempts as number,
+    stopped:
+      typeof data.last_error_code === "string" &&
+      data.last_error_code.startsWith("invitation_"),
+  };
+}
+
+export async function readInvitationIssuer(ref: InvitationDispatchRef) {
+  const { data, error } = await adminClient()
+    .from("audit_logs")
+    .select("user_id")
+    .eq("tenant_id", ref.tenantId)
+    .eq("resource_type", "membership_invitation")
+    .eq("resource_id", ref.invitationId)
+    .eq("action", "membership_invitation_issued")
+    .maybeSingle();
+  if (error || !data?.user_id) throw new AuthMailStoreUnavailableError();
+  return data.user_id as string;
+}
+
+type InvitationFailure =
+  | "invitation_sender_name_missing"
+  | "invitation_sender_unready"
+  | "invitation_reissue_required";
+
+export async function recordInvitationFailure(
+  ref: InvitationDispatchRef,
+  code: InvitationFailure,
+) {
+  const { error } = await adminClient()
+    .from("workflow_dispatch_requests")
+    .update({ last_error_code: code })
+    .eq("id", ref.id)
+    .eq("tenant_id", ref.tenantId)
+    .eq("subject_id", ref.invitationId)
+    .eq("subject_type", "membership_invitation")
+    .eq("product_area", "identity")
+    .eq("workflow_name", MEMBER_INVITATION_EVENT)
+    .eq("status", "dispatched")
+    .is("last_error_code", null);
+  if (error) throw new AuthMailStoreUnavailableError();
+}
+
+export async function mintDispatchedInvitation(
+  ref: InvitationDispatchRef,
+  attempt: number,
+) {
+  const client = adminClient();
   const minted = await mailClient(client).rpc("mint_member_invitation", {
     p_dispatch_id: ref.id,
-    p_attempt: row.dispatchAttempts,
+    p_attempt: attempt,
   });
   if (minted.error?.code === "42501") return null;
   if (minted.error) throw new AuthMailStoreUnavailableError();
@@ -341,7 +393,9 @@ export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
     case "unknown":
     case "submitting":
       return "uncertain";
-    default:
+    case "pending":
       return "reissue_required";
+    default:
+      return data ? "uncertain" : null;
   }
 }

@@ -65,7 +65,9 @@ export function createWorkflowDispatcher(
       return { dispatched: true, eventIds: sent.ids, error: null };
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "workflow_dispatch_failed";
+        input.name !== MEMBER_INVITATION_EVENT && error instanceof Error
+          ? error.message
+          : "workflow_dispatch_failed";
 
       return { dispatched: false, eventIds: [], error: message };
     }

@@ -1,5 +1,5 @@
 -- Stop new issuance before reverting Members. Keep the existing worker and its queued deliveries until drained.
--- Restore the three PR 1 routines and remove the two activation routines. Existing credentials, dispatches and delivery records survive.
+-- Restore the previous Members list and the three PR 1 routines, then close the activation entry points. Existing credentials, dispatches and delivery records survive.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -41,5 +41,63 @@ DROP FUNCTION public.create_member_invitation(uuid,text,text,text,boolean,text,u
 SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.create_member_invitation(uuid,text,text,text,boolean,text,uuid);
 RESET ROLE;
+DROP FUNCTION public.tenant_membership_invitations(uuid);
+CREATE FUNCTION public.tenant_membership_invitations(p_tenant_id UUID)
+RETURNS TABLE (
+  id UUID,
+  tenant_id UUID,
+  email TEXT,
+  role TEXT,
+  staff_role TEXT,
+  is_tenant_admin BOOLEAN,
+  purpose TEXT,
+  delivery_mode TEXT,
+  status TEXT,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ
+)
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_assignment UUID;
+BEGIN
+  v_assignment := authz.caller_assignment(p_tenant_id, 'staff');
+  IF v_assignment IS NULL
+     OR NOT ('people.manage_members' = ANY (authz.assignment_capabilities(v_assignment))) THEN
+    RAISE EXCEPTION 'Forbidden: listing invitations requires people.manage_members in this tenant.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT
+      i.id,
+      i.tenant_id,
+      i.email,
+      i.role::TEXT,
+      i.staff_role::TEXT,
+      i.is_tenant_admin,
+      i.purpose,
+      i.delivery_mode,
+      i.status,
+      i.expires_at,
+      i.created_at
+    FROM public.membership_invitations AS i
+    WHERE i.tenant_id = p_tenant_id
+    ORDER BY i.created_at DESC, i.id;
+END;
+$$;
+
+COMMENT ON FUNCTION public.tenant_membership_invitations(UUID) IS
+  'Non-secret listing of membership invitations for a tenant, callable only by '
+  'a live staff assignment holding people.manage_members in an active tenant '
+  '(AL-2676 WP3c, R6). Never exposes selector or verifier_digest.';
+
+ALTER FUNCTION public.tenant_membership_invitations(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.tenant_membership_invitations(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.tenant_membership_invitations(UUID) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;

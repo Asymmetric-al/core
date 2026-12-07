@@ -92,5 +92,88 @@ $$;
 REVOKE ALL ON FUNCTION public.create_member_invitation(uuid,text,text,text,boolean,text,uuid)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.create_member_invitation(uuid,text,text,text,boolean,text,uuid) TO authenticated;
+DROP FUNCTION public.tenant_membership_invitations(uuid);
+CREATE FUNCTION public.tenant_membership_invitations(p_tenant_id UUID)
+RETURNS TABLE (
+  id UUID,
+  tenant_id UUID,
+  email TEXT,
+  role TEXT,
+  staff_role TEXT,
+  is_tenant_admin BOOLEAN,
+  purpose TEXT,
+  delivery_mode TEXT,
+  status TEXT,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ,
+  mail_delivery TEXT
+)
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_assignment UUID;
+BEGIN
+  v_assignment := authz.caller_assignment(p_tenant_id, 'staff');
+  IF v_assignment IS NULL
+     OR NOT ('people.manage_members' = ANY (authz.assignment_capabilities(v_assignment))) THEN
+    RAISE EXCEPTION 'Forbidden: listing invitations requires people.manage_members in this tenant.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN QUERY
+    SELECT
+      i.id,
+      i.tenant_id,
+      i.email,
+      i.role::TEXT,
+      i.staff_role::TEXT,
+      i.is_tenant_admin,
+      i.purpose,
+      i.delivery_mode,
+      i.status,
+      i.expires_at,
+      i.created_at,
+      CASE
+        WHEN r.id IS NULL THEN NULL
+        WHEN l.status IN ('sent','delivered') THEN 'sent'
+        WHEN l.status = 'bounced' OR (l.status = 'suppressed' AND l.consent->>'suppression_type' = 'bounce') THEN 'bounced'
+        WHEN l.status = 'complained' OR (l.status = 'suppressed' AND l.consent->>'suppression_type' = 'spam') THEN 'spam'
+        WHEN l.status = 'suppressed' AND l.error_code = 'do_not_contact' THEN 'do_not_contact'
+        WHEN l.status = 'suppressed' THEN 'suppressed'
+        WHEN l.status IN ('unknown','submitting') THEN 'uncertain'
+        WHEN l.status = 'not_sent' AND l.error_code = 'sender_missing' THEN 'sender_unready'
+        WHEN l.status IN ('failed','not_sent') THEN 'not_sent'
+        WHEN r.last_error_code = 'invitation_sender_name_missing' THEN 'sender_name_missing'
+        WHEN r.last_error_code = 'invitation_sender_unready' THEN 'sender_unready'
+        WHEN r.last_error_code = 'invitation_reissue_required' OR r.status = 'dead_letter' THEN 'not_sent'
+        ELSE 'waiting'
+      END
+    FROM public.membership_invitations AS i
+    LEFT JOIN public.workflow_dispatch_requests AS r
+      ON r.id = i.dispatch_id AND r.tenant_id = i.tenant_id AND r.subject_id = i.id::text
+      AND r.product_area = 'identity' AND r.subject_type = 'membership_invitation'
+      AND r.workflow_name = 'membership/invitation.requested'
+      AND i.status = 'issued' AND i.purpose = 'member_invite' AND i.delivery_mode = 'email'
+    LEFT JOIN public.email_send_logs AS l
+      ON l.tenant_id = r.tenant_id AND l.source_kind = 'auth_request' AND l.source_id = i.id
+      AND l.purpose = 'auth_invitation'
+      AND l.idempotency_key = 'auth/' || r.tenant_id::text || '/' || r.id::text || '/auth_invitation'
+    WHERE i.tenant_id = p_tenant_id
+    ORDER BY i.created_at DESC, i.id;
+END;
+$$;
+
+COMMENT ON FUNCTION public.tenant_membership_invitations(UUID) IS
+  'Non-secret listing of membership invitations for a tenant, callable only by '
+  'a live staff assignment holding people.manage_members in an active tenant '
+  '(AL-2676 WP3c, R6). Never exposes selector or verifier_digest.';
+
+ALTER FUNCTION public.tenant_membership_invitations(UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.tenant_membership_invitations(UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.tenant_membership_invitations(UUID) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;

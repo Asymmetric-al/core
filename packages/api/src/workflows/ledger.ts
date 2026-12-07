@@ -7,6 +7,7 @@ import {
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
+  MEMBER_INVITATION_EVENT,
   workflowEventEnvelopeSchema,
   type WorkflowEventEnvelope,
 } from "./events";
@@ -348,7 +349,10 @@ export async function dispatchWithWorkClaim(
   if (!claim.acquired || !claim.claimId)
     return { outcome: "pending", request, error: null };
   try {
-    if (isInitialInbound(request)) {
+    if (
+      isInitialInbound(request) ||
+      request.workflowName === MEMBER_INVITATION_EVENT
+    ) {
       const { data, error } = await deps.client
         .from(LEDGER_TABLE)
         .select("*")
