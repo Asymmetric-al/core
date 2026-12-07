@@ -1086,15 +1086,30 @@ export async function finalizeMediaUpload(
   }, input.signal);
 }
 
+interface ReadVariantInput {
+  assetId: string;
+  variant?: string | null;
+  ifNoneMatch?: string | null;
+}
+
 export async function readMediaVariant(
   auth: AuthenticatedContext,
-  input: {
-    assetId: string;
-    variant?: string | null;
-    ifNoneMatch?: string | null;
-  },
+  input: ReadVariantInput,
 ): Promise<ReadMediaVariantResult> {
-  const tenantId = requireAdmittedTenantId(auth);
+  return readVariantBytes(requireAdmittedTenantId(auth), input);
+}
+
+export async function readPublicMediaVariant(
+  tenantId: string,
+  input: ReadVariantInput,
+): Promise<ReadMediaVariantResult> {
+  return readVariantBytes(requireValidUuid(tenantId), input);
+}
+
+async function readVariantBytes(
+  tenantId: string,
+  input: ReadVariantInput,
+): Promise<ReadMediaVariantResult> {
   const assetId = requireValidUuid(input.assetId);
 
   let requestedVariant: MediaVariantName | null = null;

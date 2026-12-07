@@ -323,8 +323,10 @@ alias, else the approved profile's display name, which only a standard or
 sensitive worker has), else `Project`. The fund's staff-written name is never
 returned, so a person's name a staff member wrote into it never reaches a
 page. The other fields are physical columns already classified:
-`missionaries.id`, `funds.id`, `ministry_profile_revisions.tagline` and
-`.story`, and `funds.public_note`, which the project frame returns for an
+`missionaries.id`, `funds.id`, `ministry_profile_revisions.tagline`,
+`.story` and `.photo_asset_id` (the worker frame's last column since WP7 piece
+4f part 1; the image itself is served only when `public.admit_public_media`
+admits it), and `funds.public_note`, which the project frame returns for an
 organization fund only.
 
 ## Derived CRM report groups

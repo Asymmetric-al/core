@@ -147,9 +147,9 @@ describe.each(["off", "on"] as const)(
         cookie: "sb-example-auth-token=member; consent=yes",
       });
       expect(credentialed).toEqual(none);
-      expect(none.status).toBe(401);
-      expect(state.handlerAuthorization).toEqual([null, null]);
-      expect(state.handlerTokens).toEqual([null, null]);
+      expect(none.status).toBe(404);
+      expect(state.handlerAuthorization).toEqual([]);
+      expect(state.handlerTokens).toEqual([]);
       expect(state.sessionReads).toBe(0);
     });
   },
