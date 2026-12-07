@@ -80,6 +80,7 @@ export type ViewerProjectedContributionDetail = Omit<
   ContributionDetail,
   "correctionRequests"
 > & {
+  canReviewPostedChanges?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
   /**
