@@ -100,7 +100,13 @@ const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
 const digest = (input: string | Uint8Array) =>
   createHash("sha256").update(input).digest("hex");
 type FileCase =
-  "ready" | "missing" | "private" | "foreign key" | "missing delivery";
+  | "ready"
+  | "bigint"
+  | "renamed"
+  | "missing"
+  | "private"
+  | "foreign key"
+  | "missing delivery";
 function recordingClient(
   rows: unknown[],
   overrides: {
@@ -157,11 +163,18 @@ function recordingClient(
       donor_id: DONOR,
       receipt_number: 1,
       facts_version: 1,
-      lines_snapshot: [{ line_number: 1, fund_id: FUND }],
+      lines_snapshot:
+        overrides.file === "renamed"
+          ? [{ line_number: 1, missionary_id: WORKER, label: "Public name" }]
+          : [{ line_number: 1, fund_id: FUND }],
     },
     gift_receipt_files: {
       id: FILE_ID,
       status: "ready",
+      receipt_file_frozen_projection:
+        overrides.file === "renamed"
+          ? digest(JSON.stringify([[1, "Public name"]]))
+          : null,
       sha256: digest(PDF),
       byte_size: overrides.file === "bigint" ? String(PDF.length) : PDF.length,
       storage_key:
@@ -171,7 +184,12 @@ function recordingClient(
     },
     funds: [{ id: FUND, missionary_id: WORKER }],
     missionaries: [
-      { id: WORKER, party_id: PARTY, worker_public_name: "Public name" },
+      {
+        id: WORKER,
+        party_id: PARTY,
+        worker_public_name:
+          overrides.file === "renamed" ? "Changed public name" : "Public name",
+      },
     ],
     parties: [{ id: PARTY, do_not_publish: overrides.file === "private" }],
     ...overrides.tables,
@@ -665,29 +683,37 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(writesOf(client)).toEqual([]);
   });
 
+  it("takes up a renamed worker's PDF only after checking the stored file in the swept tenant", async () => {
+    const { client, result } = await allowedRun("renamed");
+    expect(result).toMatchObject({ called: 1, sent: 1 });
+    const frozen = client.reads.filter((read) =>
+      read.calls.some(
+        ([op, args]) =>
+          op === "select" && args[0] === "receipt_file_frozen_projection",
+      ),
+    );
+    expect(frozen).toEqual([
+      {
+        table: "gift_receipt_files",
+        calls: [
+          ["select", ["receipt_file_frozen_projection"]],
+          ["eq", ["tenant_id", TENANT]],
+          ["eq", ["storage_key", FILE_KEY]],
+          ["maybeSingle", []],
+        ],
+      },
+    ]);
+  });
+
   it.each(["missing", "private", "foreign key", "missing delivery"] as const)(
     "makes no provider call for a PDF attempt with %s evidence",
     async (problem) => {
       const { client, result } = await allowedRun(problem);
-      if (problem === "private") {
-        const frozen = client.reads.filter((read) =>
-          read.calls.some(
-            ([op, args]) =>
-              op === "select" && args[0] === "receipt_file_frozen_projection",
-          ),
-        );
-        expect(frozen).toEqual([
-          {
-            table: "gift_receipt_files",
-            calls: [
-              ["select", ["receipt_file_frozen_projection"]],
-              ["eq", ["tenant_id", TENANT]],
-              ["eq", ["storage_key", FILE_KEY]],
-              ["maybeSingle", []],
-            ],
-          },
+      if (problem === "private")
+        expect(client.reads.flatMap((read) => read.calls)).not.toContainEqual([
+          "select",
+          ["receipt_file_frozen_projection"],
         ]);
-      }
       expect(sendEmailMock).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(
