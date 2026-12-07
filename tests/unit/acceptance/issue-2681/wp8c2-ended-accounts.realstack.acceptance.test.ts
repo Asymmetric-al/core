@@ -459,20 +459,9 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
         )
       ).rows[0].id as string;
       for (let i = 0; i < 26; i++) {
-        const entity = (
-          await db.query(
-            "insert into public.legal_entities(tenant_id,name) values($1,$2) returning id",
-            [A.tenant, `Ended entity ${i}`],
-          )
-        ).rows[0].id as string;
-        const acct = `acct_ended_${i}_${Date.now()}`;
         await db.query(
-          "insert into public.payment_provider_accounts(tenant_id,legal_entity_id,provider,provider_account_id,livemode,status) values($1,$2,'stripe',$3,false,'active')",
-          [A.tenant, entity, acct],
-        );
-        await db.query(
-          "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,disconnected_at) values($1,$2,1,'disconnected',$3,false,clock_timestamp()-interval '1 day')",
-          [A.tenant, entity, acct],
+          "insert into public.payment_account_bindings(tenant_id,legal_entity_id,version,status,provider_account_ref,livemode,disconnected_at) values($1,$2,$3,'disconnected',$4,false,clock_timestamp()-interval '1 day')",
+          [A.tenant, A.entity, i + 2, A.account],
         );
       }
       const dueActive = await rpc(

@@ -138,6 +138,7 @@ const paymentsCursor = z.string().regex(PAYMENT_INTENT_ID).nullable();
 const endedReadIdentity = {
   ticket: z.guid(),
   account: z.string().regex(/^acct_[A-Za-z0-9]+$/),
+  expires_at: z.string().refine((value) => Number.isFinite(Date.parse(value))),
 };
 const endedReadPlan = z.union([
   z.object({
@@ -439,10 +440,14 @@ export async function runMoneySchedule(
     if (prepared.error) return false;
     const plan = endedReadPlan.parse(prepared.data);
     if (plan.outcome !== "read") return true;
+    const expiresAt = Date.parse(plan.expires_at);
+    if (Date.now() >= expiresAt) return "deferred";
     if (!paymentReader || !withinBudget(pageReserve)) return "deferred";
 
     const reader = paymentReader();
-    const listedAt = Date.now() / 1000;
+    const nowMs = Date.now();
+    if (nowMs >= expiresAt) return "deferred";
+    const listedAt = nowMs / 1000;
     const authorized = { account: plan.account, ticket: plan.ticket };
     let reply: Record<string, unknown>;
     try {
