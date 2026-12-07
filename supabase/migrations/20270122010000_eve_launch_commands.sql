@@ -1374,6 +1374,10 @@ BEGIN
     RAISE EXCEPTION 'eve_budget_override_permission_required' USING ERRCODE = '42501';
   END IF;
 
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('eve_budget_emergency_override:' || p_override_id::TEXT, 0)
+  );
+
   IF private.eve_budget_override_identity_used(p_override_id) THEN
     SELECT * INTO first_grant FROM public.eve_budget_emergency_overrides AS o
      WHERE o.id = p_override_id;
@@ -2031,7 +2035,7 @@ BEGIN
     RAISE EXCEPTION 'stale_eve_launch_manifest' USING ERRCODE = '40001';
   END IF;
   IF p_status = 'completed' AND (
-    launch.canary_deadline <= pg_catalog.now() OR EXISTS (
+    launch.canary_deadline <= pg_catalog.clock_timestamp() OR EXISTS (
       SELECT 1 FROM pg_catalog.jsonb_each(p_results) AS item WHERE item.value <> 'true'::JSONB
     )
   ) THEN
