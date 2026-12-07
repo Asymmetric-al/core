@@ -4,7 +4,7 @@
 -- takes the posted-gift version lock separately and does not take Party row locks.
 -- The WP8c Piece 7a financial claim (20270109010000) must already be installed.
 -- Building the partial designation GIN index takes SHARE on gift_receipt_facts.
--- The file schedule budgets 3.5 seconds per tick for historical discovery, independently of its render limit.
+-- Each file claim or hold budgets 3.5 seconds for historical discovery, independently of its render limit.
 -- Existing table locks: ACCESS EXCLUSIVE on gift_receipt_files (cooldown) and on
 -- gift_receipt_facts when extending its legacy reason CHECK, SHARE UPDATE EXCLUSIVE for
 -- CHECK validation. Trigger installation takes SHARE ROW EXCLUSIVE on public.parties,
@@ -1102,8 +1102,8 @@ LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS
 DECLARE receipt public.gift_receipt_facts%ROWTYPE; worker_ids uuid[];
 BEGIN
   IF (OLD.do_not_publish OR OLD.security_level IN ('restricted','high_risk'))
-     AND (CASE WHEN NOT OLD.do_not_publish THEN private.normalize_safety_text(OLD.public_alias) END)
-         IS NOT DISTINCT FROM (CASE WHEN NOT NEW.do_not_publish THEN private.normalize_safety_text(NEW.public_alias) END) THEN
+     AND COALESCE(CASE WHEN NOT OLD.do_not_publish THEN private.normalize_safety_text(OLD.public_alias) END,'Project')
+         IS NOT DISTINCT FROM COALESCE(CASE WHEN NOT NEW.do_not_publish THEN private.normalize_safety_text(NEW.public_alias) END,'Project') THEN
     RETURN NEW;
   END IF;
   SELECT array_agg(m.id) INTO worker_ids FROM public.missionaries m
