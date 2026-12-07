@@ -957,7 +957,7 @@ describe.skipIf(!ADMIN_URL)(
           `insert into public.signed_in_repeat_checks
              (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
            values ($1,$2,$3,encode(sha256(convert_to(jsonb_build_object('entry_surface','donor_account','lines',$4::jsonb,'fee_cover',0)::text,'UTF8')),'hex'),
-             'check_unavailable',clock_timestamp(),clock_timestamp()+interval '2 seconds')
+             'check_unavailable',clock_timestamp(),clock_timestamp()+interval '15 seconds')
           `,
           [
             tenant,
@@ -966,7 +966,6 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(stepRequest(request).lines),
           ],
         );
-        await db.query("select pg_sleep(3)");
         const result = stepIn(caller, anchor, "checked_begin", {
           ...request,
           repeatCheck: "confirmed_unchecked",

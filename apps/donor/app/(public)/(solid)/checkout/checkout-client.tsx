@@ -365,7 +365,7 @@ function FinalView(props: {
 }) {
   const { surface, siteId, accountOrigin } = props.client;
   const claimHref =
-    surface === "donor_account"
+    surface === "donor_account" && siteId
       ? "/auth/claim"
       : siteId && accountOrigin
         ? `${accountOrigin}/auth/hand-off?${new URLSearchParams({ site: siteId, to: "claim" })}`
@@ -385,22 +385,18 @@ function FinalView(props: {
           <AlertDescription>{props.outcome.notice.text}</AlertDescription>
         </Alert>
       </div>
-      {props.outcome.known ? (
+      {props.outcome.known && claimHref ? (
         <Alert role="note">
           <AlertDescription>
-            {claimHref ? (
-              <a
-                href={claimHref}
-                className={buttonVariants({
-                  variant: "link",
-                  className: "h-auto whitespace-normal p-0",
-                })}
-              >
-                {CHECKOUT_WORDS.claimOffer}
-              </a>
-            ) : (
-              CHECKOUT_WORDS.claimOffer
-            )}
+            <a
+              href={claimHref}
+              className={buttonVariants({
+                variant: "link",
+                className: "h-auto whitespace-normal p-0",
+              })}
+            >
+              {CHECKOUT_WORDS.claimOffer}
+            </a>
           </AlertDescription>
         </Alert>
       ) : null}

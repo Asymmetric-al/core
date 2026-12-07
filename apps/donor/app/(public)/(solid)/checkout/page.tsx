@@ -1,6 +1,7 @@
 import {
   coreDonorOrigin,
   publicReturnUrl,
+  readEntrySite,
   readWebsiteSiteId,
 } from "@asym/api/auth/website-hand-off";
 import { isCoreName } from "@asym/auth/core-names";
@@ -63,11 +64,16 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const coreName = isCoreName(host);
   const siteId = coreName ? null : await readWebsiteSiteId(host);
   const email = coreName ? await signedInEmail() : null;
+  const entry = email
+    ? await readEntrySite(
+        new Request("http://localhost/checkout", { headers: requestHeaders }),
+      )
+    : null;
   const checkout = (
     <CheckoutPageClient
       link={link}
       surface={checkoutSurface({ coreName })}
-      siteId={siteId}
+      siteId={entry?.siteId ?? siteId}
       accountOrigin={siteId ? coreDonorOrigin() : null}
       websiteHost={coreName ? null : host}
       accountLinks={coreName}
