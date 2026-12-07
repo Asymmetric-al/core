@@ -551,6 +551,42 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
         viewerCapabilities: resolveContributionCapabilities(auth),
       });
 
+      const snapshot = await supabaseAdmin
+        .from("contribution_receipt_snapshots")
+        .select("donation_id")
+        .eq("tenant_id", auth.tenantId)
+        .eq("id", snapshotId)
+        .maybeSingle();
+      if (snapshot.error)
+        throw new Error("Could not check the receipt snapshot.");
+      if (!snapshot.data?.donation_id)
+        throw new ApiHttpError(404, "Receipt snapshot not found.");
+      const posted = await supabaseAdmin
+        .from("posted_gifts")
+        .select("id")
+        .eq("tenant_id", auth.tenantId)
+        .eq("donation_id", snapshot.data.donation_id)
+        .maybeSingle();
+      if (posted.error) throw new Error("Could not check the posted gift.");
+      if (posted.data) {
+        const facts = await supabaseAdmin
+          .from("gift_receipt_facts")
+          .select("id")
+          .eq("tenant_id", auth.tenantId)
+          .eq("posted_gift_id", posted.data.id)
+          .limit(1)
+          .maybeSingle();
+        if (facts.error) throw new Error("Could not check the posted receipt.");
+        if (facts.data)
+          return new NextResponse(null, {
+            status: 307,
+            headers: {
+              location: `/api/admin/contributions/${encodeURIComponent(snapshot.data.donation_id)}/receipt-file/pdf`,
+              "cache-control": "private, no-store",
+            },
+          });
+      }
+
       const rendered = await renderContributionReceiptSnapshotPdf({
         supabaseAdmin,
         tenantId: auth.tenantId,
