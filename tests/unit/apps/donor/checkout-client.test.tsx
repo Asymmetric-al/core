@@ -4657,6 +4657,26 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
   });
 
+  it("releases the mounted form's gift claim when only the browser session signal changes", async () => {
+    const response = gate();
+    donateGate = response.shut;
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    const policy = browserSessionCookiePolicy()!;
+    render(<CheckoutPageClient {...core()} />);
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(donates()).toHaveLength(1));
+    expect(pageLocks.held.size).toBe(1);
+    document.cookie = `${policy.signalName}=next-session; Path=/`;
+    response.open();
+    await waitFor(() => expect(pageLocks.held.size).toBe(0));
+    expect(stripe.confirms).toEqual([]);
+  });
+
   it("PR 3 rule 9, T-7ARWed: a session that ends while the press's claim settles lets the gift's lock go and sends nothing", async () => {
     render(<CheckoutPageClient {...core()} />);
     await screen.findByTestId("payment-element");
