@@ -507,7 +507,7 @@ describe("Eve admin route auth enforces front stamp when routing is on and strip
       "00000000-0000-4000-8000-000000000002",
     );
     expect(forwarded.headers.get("x-asym-scope-generation")).toBe("3");
-    expect(forwarded.headers.get("x-asym-background")).toBe("1");
+    expect(forwarded.headers.has("x-asym-background")).toBe(false);
     expect(request.bodyUsed).toBe(false);
     expect(await request.text()).toBe(WRITE_BODY);
   });

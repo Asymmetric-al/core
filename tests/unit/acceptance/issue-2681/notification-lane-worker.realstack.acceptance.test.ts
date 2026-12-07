@@ -4,8 +4,15 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  asHumanInTx,
+  endSessions,
+  humanContext,
+  laneAdminCaller,
+} from "./eve-human-commands-harness";
+import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  asRole,
   laneAdmin,
   laneAttempts,
   laneOrg,
@@ -74,14 +81,16 @@ describe.skipIf(!ADMIN_URL)(
       const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
       return mine.filter((id) => ids.includes(id));
     };
-    const listedOnly = (ids: string[]) => {
+    const listedOnly = (
+      ids: string[],
+      list = "due_eve_notification_records",
+    ) => {
       const inner = serviceClient(ADMIN_URL);
       return {
         ...inner,
         rpc: async (name: string, params: Record<string, unknown> = {}) => {
           const answer = await inner.rpc(name, params);
-          return name === "due_eve_notification_records" &&
-            Array.isArray(answer.data)
+          return name === list && Array.isArray(answer.data)
             ? {
                 ...answer,
                 data: (answer.data as Array<{ id: string }>).filter((anchor) =>
@@ -301,6 +310,160 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("late item 5: a due record whose row another transaction holds does not delay the others in the same sweep: its claim answers busy at once, the others are claimed, and a later claim takes it", async () => {
+      const w = await org("Held claim");
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      try {
+        const held = await laneRecord(db, w.tenant, { nextIn: -60 });
+        const free = await laneRecord(db, w.tenant, { nextIn: -30 });
+        await holder.query("BEGIN");
+        await holder.query(
+          "SELECT 1 FROM public.eve_notification_records WHERE id = $1 FOR UPDATE",
+          [held],
+        );
+
+        const result = await Promise.race([
+          claimDueEveNotificationRecords({
+            limit: 50,
+            supabaseAdmin: listedOnly([held, free]),
+          }),
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), 4_000),
+          ),
+        ]);
+        expect(result).not.toBe("waited");
+        const run = result as Exclude<typeof result, "waited">;
+        expect(run.records.map((record) => record.id)).toEqual([free]);
+        expect(run.failed).toEqual([]);
+        expect(run.skipped).toBe(1);
+
+        await holder.query("ROLLBACK");
+        const [later] = await claimDue([held]);
+        expect(later?.id).toBe(held);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("late item 8: a direct expiry of a record that is absent or of another organization is refused with 42501 even when the mutex wait runs out, and a record of the entered organization still answers busy", async () => {
+      const w = await org("Mutex held");
+      const other = await org("Mutex other");
+      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      await mutex.connect();
+      try {
+        const own = await laneRecord(db, w.tenant, ENDED);
+        const foreign = await laneRecord(db, other.tenant, ENDED);
+        await mutex.query("BEGIN");
+        await mutex.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('eve_retention:record_hold_expiry', 0))",
+        );
+        const expire = (id: string) =>
+          asRole(
+            db,
+            "service_role",
+            "SELECT tenant_guard.expire_eve_notification_record($1, $2) AS res",
+            [w.tenant, id],
+          );
+        for (const id of [randomUUID(), foreign]) {
+          const answer = await expire(id);
+          expect({ id, code: answer.error?.code }).toEqual({
+            id,
+            code: "42501",
+          });
+        }
+        expect((await expire(own)).rows[0]?.res).toMatchObject({
+          tenant_id: w.tenant,
+          expired: false,
+          busy: true,
+        });
+        expect(await laneRow(db, own)).toBeDefined();
+        expect(await laneRow(db, foreign)).toBeDefined();
+      } finally {
+        await mutex.query("ROLLBACK").catch(() => undefined);
+        await mutex.end();
+        await pauseLaneOrgs(db, [w, other]);
+      }
+    });
+
+    it("late item 9: a completion reported as retryable_failed leaves the next attempt later than the database's clock even when the caller sends no delay", async () => {
+      const w = await org("Retry floor");
+      try {
+        const id = await laneRecord(db, w.tenant, { nextIn: -600 });
+        const [claimed] = await claimDue([id]);
+        await completeEveNotificationAttempt({
+          providerResponseClass: "transient_provider_error",
+          record: claimed!,
+          status: "retryable_failed",
+          supabaseAdmin: supabaseAdmin(),
+        });
+        const lag = Number(
+          (
+            await db.query(
+              "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+              [id],
+            )
+          ).rows[0].s,
+        );
+        expect(lag).toBeGreaterThan(0);
+        expect(await laneRow(db, id)).toMatchObject({
+          status: "retryable_failed",
+          attempt_count: 1,
+        });
+      } finally {
+        await pauseLaneOrgs(db, [w]);
+      }
+    });
+
+    it("late item 7: a completion or deferral refused because the record names another organization leaves the record and its attempts unchanged, and the true record still reports", async () => {
+      const w = await org("Report owner");
+      const other = await org("Report other");
+      try {
+        const id = await laneRecord(db, w.tenant);
+        const [claimed] = await claimDue([id]);
+        const before = await laneRow(db, id);
+        const named = { ...claimed!, tenantId: other.tenant };
+
+        await expect(
+          completeEveNotificationAttempt({
+            providerResponseClass: "accepted",
+            record: named,
+            status: "delivered",
+            supabaseAdmin: supabaseAdmin(),
+          }),
+        ).rejects.toThrow("organization");
+        await expect(
+          deferEveNotificationAttempt({
+            delaySeconds: 600,
+            providerResponseClass: "rate_limited",
+            record: named,
+            supabaseAdmin: supabaseAdmin(),
+          }),
+        ).rejects.toThrow("organization");
+        expect(await laneRow(db, id)).toEqual(before);
+        expect(before).toMatchObject({
+          status: "sending",
+          attempt_count: 0,
+          lease_token: claimed!.leaseToken,
+        });
+        expect(await laneAttempts(db, id)).toEqual([]);
+
+        await completeEveNotificationAttempt({
+          providerResponseClass: "accepted",
+          record: claimed!,
+          status: "delivered",
+          supabaseAdmin: supabaseAdmin(),
+        });
+        expect(await laneAttempts(db, id)).toEqual([
+          { tenant_id: w.tenant, attempt_number: 1, status: "delivered" },
+        ]);
+      } finally {
+        await pauseLaneOrgs(db, [w, other]);
+      }
+    });
+
     it("an expired record is not claimed", async () => {
       const w = await org("Expired");
       try {
@@ -343,7 +506,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row", async () => {
+    it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row (late item 12: the second run must attempt that record while the first transaction is open)", async () => {
       const w = await org("Two expiries");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
@@ -362,19 +525,27 @@ describe.skipIf(!ADMIN_URL)(
         let settled = false;
         const second = expireEveNotificationRecords({
           limit: 1_000,
-          supabaseAdmin: supabaseAdmin(),
+          supabaseAdmin: listedOnly([id], "expired_eve_notification_records"),
         }).finally(() => {
           settled = true;
         });
-        await untilLockWait(
-          db,
-          "expire_eve_notification_record",
-          () => settled,
-        );
+        expect(
+          await untilLockWait(
+            db,
+            "expire_eve_notification_record",
+            () => settled,
+          ),
+        ).toBe(true);
+        expect(settled).toBe(false);
         await holder.query("COMMIT");
 
         const run = await second;
-        expect(run.failed).toBe(0);
+        expect(run).toMatchObject({
+          listed: 1,
+          expired: 0,
+          failed: 0,
+          skipped: 1,
+        });
         expect(await laneRow(db, id)).toBeUndefined();
         expect(
           (
@@ -391,7 +562,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("item 2: an expiry between a worker's list and its claim: the claim of the record gone by then ends without an error, and the record claimed before it is returned leased", async () => {
+    it("item 2: an expiry between a worker's list and its claim: the claim of the record being expired answers busy at once without an error, the record claimed before it is returned leased, and the expired record is gone after the expiry commits", async () => {
       const w = await org("Expired between");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
@@ -408,28 +579,25 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.expire_eve_notification_record($1) AS res",
           [gone],
         );
-        let settled = false;
-        const claiming = claimDueEveNotificationRecords({
-          limit: 50,
-          supabaseAdmin: listedOnly([kept, gone]),
-        }).finally(() => {
-          settled = true;
-        });
-        expect(
-          await untilLockWait(
-            db,
-            "claim_eve_notification_record",
-            () => settled,
+        const result = await Promise.race([
+          claimDueEveNotificationRecords({
+            limit: 50,
+            supabaseAdmin: listedOnly([kept, gone]),
+          }),
+          new Promise<"waited">((resolve) =>
+            setTimeout(() => resolve("waited"), 4_000),
           ),
-        ).toBe(true);
+        ]);
+        expect(result).not.toBe("waited");
         await holder.query("COMMIT");
 
-        const result = await claiming;
-        expect(result.records.map((record) => record.id)).toEqual([kept]);
-        expect(result.failed).toEqual([]);
+        const run = result as Exclude<typeof result, "waited">;
+        expect(run.records.map((record) => record.id)).toEqual([kept]);
+        expect(run.failed).toEqual([]);
+        expect(run.skipped).toBe(1);
         expect(await laneRow(db, kept)).toMatchObject({
           status: "sending",
-          lease_token: result.records[0]!.leaseToken,
+          lease_token: run.records[0]!.leaseToken,
         });
         expect(await laneRow(db, gone)).toBeUndefined();
       } finally {
@@ -509,15 +677,18 @@ describe.skipIf(!ADMIN_URL)(
     it("item 8: expiry and a new hold cannot cross: a category hold that commits while an expiry waits on the hold's lock protects the record", async () => {
       const w = await org("Hold while expiring");
       const admin = await laneAdmin(db, w, "Hold");
+      const who = await laneAdminCaller(db, w.tenant, admin.profile);
+      const ctx = await humanContext(db, who);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
       try {
         const id = await laneRecord(db, w.tenant, ENDED);
         await holder.query("BEGIN");
-        await holder.query(
-          `SELECT public.set_eve_retention_hold($1::uuid, $2::uuid, 'admin',
-             'legal', 'category', 'notification_record', 'Kept while expiring')`,
-          [w.tenant, admin.profile],
+        await asHumanInTx(
+          holder,
+          ctx,
+          `SELECT public.set_eve_retention_hold('legal', 'category',
+             'notification_record', 'Kept while expiring')`,
         );
         let settled = false;
         const expiring = Promise.resolve(
@@ -555,6 +726,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
+        await endSessions(db, who);
         await pauseLaneOrgs(db, [w]);
       }
     });

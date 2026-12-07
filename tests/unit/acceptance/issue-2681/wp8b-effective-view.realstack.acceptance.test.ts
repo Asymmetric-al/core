@@ -12,6 +12,7 @@ import {
 } from "../../packages/api/admin/contribution-receipt-stub";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   checkMigrationOrder,
   listSourceMigrations,
@@ -3906,7 +3907,20 @@ describe.skipIf(!ADMIN_URL)(
     const LATER_APPROVE_FILE =
       "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and leaves the rest of it, and every other function, exactly as before";
+      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores those three original bodies and preserves all other definitions, owners and grants.";
+    const receiptBody = (file: string, name: string) => {
+      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      const declaration = source.match(
+        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
+      );
+      if (!declaration || declaration.index === undefined)
+        throw new Error("Missing " + name + " in " + file);
+      const body = source
+        .slice(declaration.index)
+        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
+      if (!body) throw new Error("Missing body for " + name + " in " + file);
+      return body[1]!;
+    };
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -3999,10 +4013,11 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await holder.query("BEGIN");
           await holder.query(`LOCK TABLE ${lock}`);
+          const { connection, env } = psqlConnection(ADMIN_URL);
           const run = spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
-            [ADMIN_URL, "-X", "-f", downPath()],
-            { encoding: "utf8", timeout: 120_000 },
+            [connection, "-X", "-f", downPath()],
+            { encoding: "utf8", env, timeout: 120_000 },
           );
           expect(run.error).toBeUndefined();
           expect(run.status).not.toBe(0);
@@ -4168,6 +4183,26 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const before = await snapshot();
+        const expectedAfterUp = structuredClone(before);
+        for (const name of [
+          "claim_correction_receipt_snapshot",
+          "apply_contribution_adjustment_locked",
+        ]) {
+          const position = addedFns.findIndex((signature) =>
+            signature.startsWith("public." + name + "("),
+          );
+          expect(position).toBeGreaterThanOrEqual(0);
+          const latest = receiptBody(
+            "supabase/migrations/20261227010000_receipt_claim_decision.sql",
+            name,
+          );
+          const definition = before.added[position].definition;
+          expect(definition).toContain(latest);
+          expectedAfterUp.added[position].definition = definition.replace(
+            latest,
+            () => receiptBody(MIGRATION_FILE, name),
+          );
+        }
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(approveBody(LATER_APPROVE_FILE));
 
@@ -4261,7 +4296,7 @@ describe.skipIf(!ADMIN_URL)(
         const approveAfter = await liveApproveBody();
         expect(approveAfter).toBe(approveBody(MIGRATION_FILE));
         expect(withoutApproveBody(after, approveAfter)).toEqual(
-          withoutApproveBody(before, approveBefore),
+          withoutApproveBody(expectedAfterUp, approveBefore),
         );
       }));
   },

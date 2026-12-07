@@ -41,6 +41,8 @@
     "./components/brand-logo": "./components/brand-logo.tsx",
     "./components/page-header": "./components/page-header.tsx",
     "./components/scope-reload-notices": "./components/scope-reload-notices.tsx",
+    "./components/staff-idle-limit": "./components/staff-idle-limit.tsx",
+    "./components/staff-idle-limit-from-request": "./components/staff-idle-limit-from-request.tsx",
     "./components/app-shell/*": "./components/app-shell/*.tsx",
     "./components/public/navbar": "./components/public/navbar.tsx",
     "./components/public/footer": "./components/public/footer.tsx",

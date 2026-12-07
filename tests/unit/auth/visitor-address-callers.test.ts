@@ -324,10 +324,10 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     const res1 = await handler(
-      new Request("https://give.asymmetric.al/api/donate", {
+      new Request("https://give.example.org/api/donate", {
         method: "POST",
         headers: {
-          host: "give.asymmetric.al",
+          host: "give.example.org",
           "content-type": "application/json",
           "x-forwarded-for": "spoofed-host, 198.51.100.4",
         },
@@ -338,10 +338,10 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     expect(challengeIps).toHaveLength(0);
 
     const res2 = await handler(
-      new Request("https://give.asymmetric.al/api/donate", {
+      new Request("https://give.example.org/api/donate", {
         method: "POST",
         headers: {
-          host: "give.asymmetric.al",
+          host: "give.example.org",
           "content-type": "application/json",
           "x-forwarded-for": "198.51.100.4:54321, 10.0.0.1",
         },
@@ -354,10 +354,10 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     const res3 = await handler(
-      new Request("https://give.asymmetric.al/api/donate", {
+      new Request("https://give.example.org/api/donate", {
         method: "POST",
         headers: {
-          host: "give.asymmetric.al",
+          host: "give.example.org",
           "content-type": "application/json",
           "x-forwarded-for": "198.51.100.99, 10.0.0.1",
           "x-asym-front-visitor": "203.0.113.88",

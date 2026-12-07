@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { getDefaultPostLoginPathForApp, safeNextParam } from "./demo-login";
 import { passwordRecoverySecondsLeft } from "./password-recovery";
 import { keySetWatch } from "./password-recovery-session";
+import { providerDidNotAnswer } from "./provider-answer";
 import { redirectInTenant } from "./tenant-server";
 
 import type { AppId } from "./demo-login";
@@ -39,20 +40,6 @@ export interface PasswordRecovery {
 
 export type PasswordRecoveryRead = PasswordRecovery | null | "unavailable";
 
-function providerRefusedTheSession(error: unknown): boolean {
-  const { name, status } = (error ?? {}) as {
-    name?: unknown;
-    status?: unknown;
-  };
-  return (
-    name !== "AuthRetryableFetchError" &&
-    typeof status === "number" &&
-    status >= 400 &&
-    status < 500 &&
-    status !== 429
-  );
-}
-
 export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   await connection();
   const keySet = keySetWatch();
@@ -65,9 +52,7 @@ export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   }
   const { data, error } = read;
   if (error) {
-    return keySet.failed || !providerRefusedTheSession(error)
-      ? "unavailable"
-      : null;
+    return keySet.failed || providerDidNotAnswer(error) ? "unavailable" : null;
   }
   if (!data?.claims) {
     return null;

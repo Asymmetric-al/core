@@ -30,7 +30,10 @@ import {
 import { isServeUnderPathsEnabled } from "@asym/database/document-reload";
 import { NextResponse } from "next/server";
 
-import { publicRequestHost } from "./lib/public-release-request";
+import {
+  publicRequestHost,
+  resolvePublicSitePath,
+} from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
   isPublicReleaseAdmissionOn,
@@ -112,7 +115,7 @@ async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
-  const resolved = resolveDonorPath(request.nextUrl.pathname);
+  const resolved = resolvePublicSitePath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
   const onPaths = isServeUnderPathsEnabled();
@@ -191,7 +194,7 @@ function refuseServiceWorker(request: NextRequest): NextResponse | null {
 }
 
 const SAFE_NEXT_PATH =
-  /^\/(?:(?:admin|missionary)\/)?_next\/(?:(?:[^/.%][^/%]*|\.[^/.%][^/%]*|\.\.[^/%]+)(?:\/|$))*$/;
+  /^\/(?:(?:admin|missionary)\/)?_next\/(?:(?:(?:\.?(?:[^/.%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\.\.(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:\/|$))*$/;
 
 const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
 
@@ -286,7 +289,7 @@ export const config = {
     //   tied to the files by a test).
     // There the headers are the client's: the catch-all refuses every such
     // path before it reads one (`isProxySkippedPath`, the same paths).
-    "/((?!_next/(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$|admin/_next/(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.%][^/%]*|\\.[^/.%][^/%]*|\\.\\.[^/%]+)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    "/((?!_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|admin/_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|missionary/_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
     {
       source: "/:path*",
       has: [{ type: "header", key: "service-worker" }],

@@ -4,6 +4,7 @@ import { getProtectedAppRedirectPath } from "@asym/auth/redirects";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { readPortalDocumentScope } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site-client";
+import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { RouteMainViewTransitionBoundary } from "@asym/ui/components/view-transitions";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -123,5 +124,10 @@ async function DonorPortalDocument({
     redirect("/no-access");
   }
 
-  return <PortalDocument scope={scope}>{children}</PortalDocument>;
+  return (
+    <PortalDocument scope={scope}>
+      <StaffIdleLimitFromRequest appName={siteConfig.name} />
+      {children}
+    </PortalDocument>
+  );
 }

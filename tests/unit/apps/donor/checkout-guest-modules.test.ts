@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
+  canRestoreHeldPayment,
   createGiftBook,
   digestGiftInputs,
   forgetGiftKey,
@@ -19,9 +20,10 @@ import { USD_GIFT_BOUNDS_CENTS } from "../../../../packages/api/src/donate/fee-p
 import {
   checkoutPath,
   checkoutSurface,
-  handOffHref,
+  giftHandOffHref,
   parseTypedAmount,
   readCheckoutLink,
+  wayBackHref,
 } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
 import {
   amountBounds,
@@ -711,6 +713,21 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     target: { kind: "fund" as const, id: FUND },
   });
 
+  it("restores a legacy guest payment only when its checkout owner also identifies a guest", async () => {
+    const held = await payment("previous");
+    expect(
+      canRestoreHeldPayment(
+        { ...held, owner: "login:previous@example.test" },
+        "guest",
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      canRestoreHeldPayment({ ...held, owner: "guest" }, "guest", null),
+    ).toBe(true);
+    expect(canRestoreHeldPayment(held, "guest", null)).toBe(true);
+  });
+
   it("item 63: a corrupt gift record never reads as absent: the designation's check and an unclaimed key's check are cautious", async () => {
     const shared = memory();
     const tab = book(lockManager());
@@ -1088,6 +1105,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       monthly: true,
       coverFees: true,
       sourceSiteId: SITE,
+      returnUrl: null,
     });
     expect(readCheckoutLink({ fund_id: FUND, amount: "10.50" }).target).toEqual(
       { kind: "fund", id: FUND },
@@ -1110,26 +1128,32 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       monthly: false,
       coverFees: false,
       sourceSiteId: null,
+      returnUrl: null,
     });
   });
 
-  it("the hand-off to the home carries plain parameters only: the target, the amount, the fee choice and the source Site", () => {
-    const href = handOffHref({
-      homeHost: "home.give.example.test",
-      target: { kind: "fund", id: FUND },
-      amountCents: 2500,
-      coverFees: true,
-      sourceSiteId: SITE,
-    });
-    const url = new URL(href);
-    expect(url.host).toBe("home.give.example.test");
-    expect(url.pathname).toBe("/checkout");
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      fund_id: FUND,
-      amount: "25.00",
-      coverFees: "1",
-      sourceSiteId: SITE,
-    });
+  it("the public return is read only through the check it is given (AL-2671 N5 part 2 PR 2, invariant 1): with none it is dropped, and a refused one is dropped", () => {
+    const back = "https://www.hope-mission.org/about-us";
+    const allow = (raw: string | null) => (raw === back ? raw : null);
+    expect(
+      readCheckoutLink({ fund_id: FUND, return: back }, allow).returnUrl,
+    ).toBe(back);
+    expect(readCheckoutLink({ fund_id: FUND, return: back }).returnUrl).toBe(
+      null,
+    );
+    expect(
+      readCheckoutLink(
+        { fund_id: FUND, return: "https://elsewhere.example/" },
+        allow,
+      ).returnUrl,
+    ).toBe(null);
+    expect(
+      readCheckoutLink({ fund_id: FUND, return: [back, back] }, allow)
+        .returnUrl,
+    ).toBe(back);
+  });
+
+  it("the path carries the target, the amount, monthly, the fee choice, the source Site and the public return, in that order, and leaves out what is not there", () => {
     expect(
       checkoutPath({
         target: { kind: "missionary", id: WORKER },
@@ -1138,37 +1162,79 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
         sourceSiteId: null,
       }),
     ).toBe(`/checkout?missionary_id=${WORKER}&amount=7.50&coverFees=0`);
+    const back = "https://www.hope-mission.org/about-us";
+    expect(
+      checkoutPath({
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        monthly: true,
+        coverFees: true,
+        sourceSiteId: SITE,
+        returnUrl: back,
+      }),
+    ).toBe(
+      `/checkout?fund_id=${FUND}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE}&return=${encodeURIComponent(back)}`,
+    );
   });
 
-  it("an address carrying a source Site that arrives at a home is the account surface, whatever else the name serves (fix round X6.1)", () => {
-    expect(
-      checkoutSurface({
-        hostSurface: "website",
-        isHome: true,
-        sourceSiteId: SITE,
+  it("the hand-off to Core (AL-2671 N5 part 2 PR 2, invariant 1) goes to Core's hand-off with the Site, the checkout as destination, and every term of the gift and the public return; the home hand-off is gone", () => {
+    const back = "https://www.hope-mission.org/checkout?fund_id=x";
+    const url = new URL(
+      giftHandOffHref({
+        accountOrigin: "https://give.asymmetric.al",
+        siteId: SITE,
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        monthly: true,
+        coverFees: true,
+        returnUrl: back,
       }),
-    ).toBe("donor_account");
-    expect(
-      checkoutSurface({
-        hostSurface: "website",
-        isHome: true,
-        sourceSiteId: null,
+    );
+    expect(url.origin).toBe("https://give.asymmetric.al");
+    expect(url.pathname).toBe("/auth/hand-off");
+    expect([...url.searchParams]).toEqual([
+      ["site", SITE],
+      ["to", "checkout"],
+      ["fund_id", FUND],
+      ["amount", "25.00"],
+      ["frequency", "monthly"],
+      ["coverFees", "1"],
+      ["return", back],
+    ]);
+    const worker = new URL(
+      giftHandOffHref({
+        accountOrigin: "https://give.asymmetric.al",
+        siteId: SITE,
+        target: { kind: "missionary", id: WORKER },
+        amountCents: null,
+        monthly: false,
+        coverFees: false,
+        returnUrl: null,
       }),
-    ).toBe("website");
+    );
+    expect([...worker.searchParams]).toEqual([
+      ["site", SITE],
+      ["to", "checkout"],
+      ["missionary_id", WORKER],
+      ["coverFees", "0"],
+    ]);
+  });
+
+  it("Core's name is the account surface and an organization's name is the website's, whatever the name serves (AL-2671 N5 part 2 PR 2: no organization's name is the home of signed-in pages)", () => {
+    expect(checkoutSurface({ coreName: true })).toBe("donor_account");
+    expect(checkoutSurface({ coreName: false })).toBe("website");
+  });
+
+  it("the way back is the public return when it is on the organization's website, else the website's front page", () => {
+    const back = "https://www.hope-mission.org/about-us";
+    expect(wayBackHref("www.hope-mission.org", back)).toBe(back);
+    expect(wayBackHref("www.hope-mission.org", null)).toBe(
+      "https://www.hope-mission.org",
+    );
     expect(
-      checkoutSurface({
-        hostSurface: "website",
-        isHome: false,
-        sourceSiteId: SITE,
-      }),
-    ).toBe("website");
-    expect(
-      checkoutSurface({
-        hostSurface: "donor_account",
-        isHome: true,
-        sourceSiteId: null,
-      }),
-    ).toBe("donor_account");
+      wayBackHref("www.hope-mission.org", "https://other.example/page"),
+    ).toBe("https://www.hope-mission.org");
+    expect(wayBackHref(null, back)).toBe(null);
   });
 });
 

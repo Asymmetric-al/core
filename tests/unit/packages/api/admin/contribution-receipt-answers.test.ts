@@ -535,6 +535,7 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
       id: "adj-1",
       tenant_id: TENANT_ID,
       donation_id: DONATION_ID,
+      receipt_decision: "follow_up",
       idempotency_key: "key-45-donor",
       status: "applied",
       adjustment_type: "amount_correction",
@@ -752,7 +753,15 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
     await failedFirstSend(state, "key-z1-fail");
     const retry = await correctWith(state, { key: "key-z1-fail" });
     expect(retry.receiptOutcome).toMatchObject({ status: "emailed" });
-    Object.assign(state.emailSendLogs[1]!, {
+    const first = state.emailSendLogs.find((log) => log.status === "failed")!;
+    const successor = state.emailSendLogs.find(
+      (log) => log.resend_of === first.id,
+    )!;
+    expect(successor.status).toBe("sent");
+    first.requested_at = successor.requested_at = new Date(
+      Date.now() - 1000,
+    ).toISOString();
+    Object.assign(successor, {
       status: "bounced",
       error_code: "email.bounced",
     });
@@ -763,14 +772,14 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
       reason: BOUNCED,
     });
     expect(state.emailSendLogs).toHaveLength(2);
-    expect(state.emailSendLogs[1]).toMatchObject({
+    expect(successor).toMatchObject({
       status: "bounced",
       resend_message_id: "msg-updated",
       error_code: "email.bounced",
     });
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",
-      receipt_send_log_id: state.emailSendLogs[1]!.id,
+      receipt_send_log_id: successor.id,
     });
     const again = await correctWith(state, { key: "key-z1-fail" });
     expect(again.receiptOutcome).toMatchObject({ status: "bounced" });

@@ -1,19 +1,16 @@
 /** @vitest-environment jsdom */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  host: "give.example.test" as string | null,
   funds: [] as unknown[],
   hosts: [] as string[],
 }));
 const loadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock("next/headers", () => ({
-  headers: async () =>
-    new Headers(state.host === null ? {} : { host: state.host }),
-}));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
@@ -54,8 +51,8 @@ vi.mock(
   },
 );
 
-vi.mock("@asym/api/donate/public-organization-funds", () => ({
-  listPublicOrganizationFundsForHost: async (host: string) => {
+vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
+  givableOrganizationFunds: async (host: string) => {
     state.hosts.push(host);
     return state.funds;
   },
@@ -66,13 +63,13 @@ const { POLICY_PAGE_PATHS } =
 const { DocumentPolicyBoundary } =
   await import("../../../../packages/auth/tenant-navigation");
 const { SupportOurMinistry } =
-  await import("../../../../apps/donor/app/(public)/(hero)/support-our-ministry");
+  await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
+const HOST = "give.example.test";
 const GENERAL = "aaaaaaaa-0000-4000-8000-000000000001";
 const BUILDING = "aaaaaaaa-0000-4000-8000-000000000002";
 
 beforeEach(() => {
-  state.host = "give.example.test";
   state.funds = [];
   state.hosts = [];
   loadDocument.mockReset();
@@ -87,8 +84,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function renderSection() {
-  const node = (await SupportOurMinistry()) as ReactNode;
+async function renderSection(host = HOST) {
+  const node = (await SupportOurMinistry({ host })) as ReactNode;
   if (node === null) return null;
   return render(
     <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.donor}>
@@ -97,7 +94,7 @@ async function renderSection() {
   );
 }
 
-describe("AL-2681 PR 2: Support our ministry lists the organization's own listed funds", () => {
+describe("AL-2681 PR 2: Support our ministry lists the organization's own listed funds (D-18, AL-2680 WP7 4e: on the home page, given the admitted name, each offered only where checkout takes the gift; D-18, AL-2680 fix round: through givableOrganizationFunds, which reads no list with giving closed, asks about twelve funds at most and bounds every read by the public read deadline, as tests/unit/packages/api/donate/giving-accepted.test.ts holds; the anchor is the page's)", () => {
   it("shows each fund the host's reader returns, in its order, with its name, its public note and a link to give to it by id", async () => {
     state.funds = [
       {
@@ -111,10 +108,11 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     const view = await renderSection();
 
     expect(view).not.toBeNull();
-    expect(state.hosts).toEqual(["give.example.test"]);
+    expect(state.hosts).toEqual([HOST]);
     const section = screen.getByRole("region", {
       name: "Support our ministry",
     });
+    expect(section.id).toBe("");
     const list = within(section).getByRole("list");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
@@ -139,6 +137,17 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     ).toBe(`/checkout?fund_id=${BUILDING}`);
     expect(within(section).getAllByRole("link")).toHaveLength(2);
     expect(within(section).queryAllByRole("button")).toEqual([]);
+    expect(view!.container.querySelectorAll("h1")).toHaveLength(0);
+  });
+
+  it("asks once, for the admitted name, which funds checkout takes a gift to now, and draws exactly those", async () => {
+    state.funds = [{ id: BUILDING, name: "Building Fund", publicNote: null }];
+    await renderSection();
+    expect(state.hosts).toEqual([HOST]);
+    expect(screen.queryByText("General Fund")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Give to Building Fund" }),
+    ).toBeTruthy();
   });
 
   it("links each fund into checkout through the real TenantLink and loads checkout as its own document (AL-2671 N6 part 3d)", async () => {
@@ -173,18 +182,60 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     expect(text).not.toContain("purpose_restricted");
   });
 
-  it("is left out when the reader returns no fund: every fund hidden or closed, a host of no organization, or a failed read", async () => {
+  it("is left out when no fund can be given to now: guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read", async () => {
     state.funds = [];
 
-    expect(await SupportOurMinistry()).toBeNull();
-    expect(state.hosts).toEqual(["give.example.test"]);
+    expect(await SupportOurMinistry({ host: HOST })).toBeNull();
+    expect(state.hosts).toEqual([HOST]);
   });
 
-  it("is left out without asking for funds when the request carries no host", async () => {
-    state.host = null;
+  it("is left out without asking for funds when there is no host", async () => {
     state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
 
-    expect(await SupportOurMinistry()).toBeNull();
+    expect(await SupportOurMinistry({ host: "  " })).toBeNull();
     expect(state.hosts).toEqual([]);
+  });
+});
+
+const PUBLIC_SOURCES = [
+  "apps/donor/app/(public)",
+  "packages/ui/components/public",
+];
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    if (statSync(full).isDirectory()) return sourceFiles(full);
+    return /\.(ts|tsx)$/.test(name) ? [full] : [];
+  });
+}
+
+describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the home page's list carry the calls to give)", () => {
+  it("every call to give the website's pages draw, outside checkout's own route, addresses checkout by an ID a read returned", () => {
+    const files = PUBLIC_SOURCES.flatMap(sourceFiles).filter(
+      (file) => !file.split(path.sep).includes("checkout"),
+    );
+    const calls = files.flatMap((file) =>
+      [...readFileSync(file, "utf8").matchAll(/\/checkout\?[^`"'\s]*/g)].map(
+        (match) => `${path.relative(".", file)}: ${match[0]}`,
+      ),
+    );
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls)
+      expect(call).toMatch(
+        /: \/checkout\?(fund_id|missionary_id)=\$\{encodeURIComponent\([\w.]+\.(id|fundId|workerId)\)\}$/,
+      );
+  });
+
+  it("no public call to give names a fund in its address", () => {
+    const files = PUBLIC_SOURCES.flatMap(sourceFiles);
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toMatch(
+        /[?&](fund|fund_id|missionary_id)=(?!\$\{encodeURIComponent\()/,
+      );
+      expect(source, file).not.toMatch(/fund=general/i);
+    }
   });
 });

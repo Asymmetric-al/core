@@ -183,6 +183,13 @@ export const CAPABILITY_REGISTRY = deepFreeze({
     domain: "imports",
     source: "code",
   },
+  "eve.manage": {
+    label: "Manage Eve retention",
+    description:
+      "Store and abandon Eve replay artifacts, and set or clear Eve retention holds, in this organization.",
+    domain: "eve",
+    source: "code",
+  },
   "partners.add": {
     label: "Add partners",
     description:

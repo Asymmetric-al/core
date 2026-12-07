@@ -15,6 +15,7 @@ const PROXY_TRANSACTION = /^middleware [A-Z]+$/;
 const TUNNEL_PATHNAME = /^(?:\/(?:admin|missionary))?\/api\/monitoring$/;
 const SIGN_IN_SCREEN =
   /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
+const OPERATOR_AREA = /^\/operator(?:\/.*)?$/;
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
 const INVITE_URL_FRAGMENT_PATTERN =
   /(\/(?:invite|auth\/link)\/[^/?#\s"'<>]+\/?(?:\?[^#\s"'<>]*)?)#[^\s"'<>]*/g;
@@ -47,10 +48,18 @@ function decodedPathname(pathname: string): string {
   }
 }
 
-export function isSignInScreen(pathname: string): boolean {
+function matchesAsServedOrDecoded(pattern: RegExp, pathname: string): boolean {
   return [pathname, decodedPathname(pathname)].some((form) =>
-    SIGN_IN_SCREEN.test(normalizedAppPathname(form)),
+    pattern.test(normalizedAppPathname(form)),
   );
+}
+
+export function isSignInScreen(pathname: string): boolean {
+  return matchesAsServedOrDecoded(SIGN_IN_SCREEN, pathname);
+}
+
+function isOperatorArea(pathname: string): boolean {
+  return matchesAsServedOrDecoded(OPERATOR_AREA, pathname);
 }
 
 export function scrubInviteFragmentFromUrl(value: string): string {
@@ -170,6 +179,7 @@ export function consumeInviteFragment(pathname: string): string | null {
 const SIGN_IN_DOM_BLOCK_SELECTORS = [
   "[data-slot='auth-shell']",
   "[data-slot='sign-in-backdrop']",
+  "[data-slot='operator-area']",
 ] as const;
 
 export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
@@ -229,6 +239,12 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   let halting = false;
   let stopping: Promise<void> | null = null;
   let checkQueued = false;
+  let operatorAreaShown = false;
+
+  const replayOff = (pathname: string): boolean => {
+    if (isOperatorArea(pathname)) operatorAreaShown = true;
+    return operatorAreaShown || isSignInScreen(pathname);
+  };
 
   const getContainer = (): ReplayContainerLike | undefined =>
     (replay as { _replay?: ReplayContainerLike })._replay;
@@ -278,7 +294,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   };
 
   const resume = (): void => {
-    if (isSignInScreen(win.location.pathname)) return halt();
+    if (replayOff(win.location.pathname)) return halt();
     if (stopping) {
       void stopping.then(resume);
       return;
@@ -297,7 +313,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   };
 
   const committed = () => {
-    if (isSignInScreen(win.location.pathname)) return halt();
+    if (replayOff(win.location.pathname)) return halt();
     if (checkQueued) return;
     checkQueued = true;
     win.setTimeout(() => {
@@ -317,9 +333,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     };
   }
 
-  const leadsToSignIn = (href: string): boolean => {
+  const leadsToReplayOff = (href: string): boolean => {
     try {
-      return isSignInScreen(new URL(href, win.location.href).pathname);
+      return replayOff(new URL(href, win.location.href).pathname);
     } catch {
       return true;
     }
@@ -327,7 +343,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
   resume();
   return (href) => {
-    if (leadsToSignIn(href)) halt();
+    if (leadsToReplayOff(href)) halt();
   };
 }
 

@@ -14,8 +14,11 @@ const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const unique = (label: string) =>
   `${label}-${randomUUID().slice(0, 8)}@example.test`;
-const uniqueAddress = () =>
-  `198.51.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
+let addressesMade = 0;
+const uniqueAddress = () => {
+  addressesMade += 1;
+  return `198.51.${200 + Math.floor(addressesMade / 254)}.${1 + (addressesMade % 254)}`;
+};
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 PR 1: Core's sign-in limits reserve each attempt, per account and per address (real stack)",
@@ -37,6 +40,23 @@ describe.skipIf(!ADMIN_URL)(
         await work();
       } finally {
         await db.query("ROLLBACK");
+      }
+    }
+
+    async function deletingItsKeys(
+      work: (keep: (key: string) => string) => Promise<void>,
+    ) {
+      const made: string[] = [];
+      try {
+        await work((key) => {
+          made.push(key);
+          return key;
+        });
+      } finally {
+        await db.query(
+          "DELETE FROM private.sign_in_windows WHERE key_digest = ANY ($1)",
+          [made.map(digest)],
+        );
       }
     }
 
@@ -185,52 +205,58 @@ describe.skipIf(!ADMIN_URL)(
         expect(await take(account, "198.51.100.3")).toBe(true);
       }));
 
-    it("two sessions at once at one reservation from the limit: exactly one passes", async () => {
-      const account = unique("two-at-once");
-      for (let i = 0; i < 9; i += 1)
-        expect(await concurrentTakes(1, account, () => uniqueAddress())).toBe(
-          1,
-        );
-      expect(await concurrentTakes(2, account, () => uniqueAddress())).toBe(1);
-    });
+    it("two sessions at once at one reservation from the limit: exactly one passes", () =>
+      deletingItsKeys(async (keep) => {
+        const account = keep(unique("two-at-once"));
+        for (let i = 0; i < 9; i += 1)
+          expect(
+            await concurrentTakes(1, account, () => keep(uniqueAddress())),
+          ).toBe(1);
+        expect(
+          await concurrentTakes(2, account, () => keep(uniqueAddress())),
+        ).toBe(1);
+      }));
 
-    it("twenty sessions at once never pass more than the account's limit, nor the address's", async () => {
-      expect(
-        await concurrentTakes(20, unique("burst"), () => uniqueAddress()),
-      ).toBe(10);
-      const address = uniqueAddress();
-      expect(
-        await concurrentTakes(20, unique("burst-a"), () => address),
-      ).toBeLessThanOrEqual(10);
-      const shared = uniqueAddress();
-      const accounts = Array.from({ length: 40 }, (_, i) =>
-        unique(`burst-${i}`),
-      );
-      const clients = await Promise.all(
-        accounts.map(async () => {
-          const client = new pg.Client({ connectionString: ADMIN_URL });
-          await client.connect();
-          await client.query("SET ROLE service_role");
-          return client;
-        }),
-      );
-      try {
-        const answers = await Promise.all(
-          clients.map(
-            async (client, i) =>
-              (
-                await client.query(
-                  "SELECT public.take_sign_in_attempt($1, $2) AS ok",
-                  [accounts[i], shared],
-                )
-              ).rows[0].ok as boolean,
+    it("twenty sessions at once never pass more than the account's limit, nor the address's", () =>
+      deletingItsKeys(async (keep) => {
+        expect(
+          await concurrentTakes(20, keep(unique("burst")), () =>
+            keep(uniqueAddress()),
           ),
+        ).toBe(10);
+        const address = keep(uniqueAddress());
+        expect(
+          await concurrentTakes(20, keep(unique("burst-a")), () => address),
+        ).toBeLessThanOrEqual(10);
+        const shared = keep(uniqueAddress());
+        const accounts = Array.from({ length: 40 }, (_, i) =>
+          keep(unique(`burst-${i}`)),
         );
-        expect(answers.filter(Boolean)).toHaveLength(30);
-      } finally {
-        await Promise.all(clients.map((client) => client.end()));
-      }
-    });
+        const clients = await Promise.all(
+          accounts.map(async () => {
+            const client = new pg.Client({ connectionString: ADMIN_URL });
+            await client.connect();
+            await client.query("SET ROLE service_role");
+            return client;
+          }),
+        );
+        try {
+          const answers = await Promise.all(
+            clients.map(
+              async (client, i) =>
+                (
+                  await client.query(
+                    "SELECT public.take_sign_in_attempt($1, $2) AS ok",
+                    [accounts[i], shared],
+                  )
+                ).rows[0].ok as boolean,
+            ),
+          );
+          expect(answers.filter(Boolean)).toHaveLength(30);
+        } finally {
+          await Promise.all(clients.map((client) => client.end()));
+        }
+      }));
 
     async function hitsInWindow(
       kind: string,

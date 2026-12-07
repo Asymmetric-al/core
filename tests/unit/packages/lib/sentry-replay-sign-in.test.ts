@@ -349,18 +349,36 @@ describe.each(["admin", "missionary"] as const)(
         expectNothingFromSignIn();
       });
 
-      it.each(["/login", "/operator", "/%6fperator/sessions"])(
-        "stops on a soft navigation into %s, records nothing there, an error included, and starts fresh after it",
-        async (protectedPath) => {
+      it("stops on a soft navigation into /login, records nothing there, an error included, and starts fresh after it", async () => {
+        sampleAs(mode);
+        const client = await open(app, "/donors", PAGE);
+        await navigate(client, "/login", SIGN_IN);
+        await useTheSignInScreen();
+        expectNothingFromSignIn();
+
+        await navigate(client, "/donors/later", LATER);
+        await expectRecords(mode, LATER);
+        expectNothingFromSignIn();
+      });
+
+      it.each(["/operator", "/%6fperator/sessions"])(
+        "stops on a soft navigation into %s, records nothing there, an error included, and starts nothing again in that document",
+        async (operatorPath) => {
           sampleAs(mode);
           const client = await open(app, "/donors", PAGE);
-          await navigate(client, protectedPath, SIGN_IN);
+          const replay = sdk.replays.at(-1)!;
+          await navigate(client, operatorPath, SIGN_IN);
           await useTheSignInScreen();
           expectNothingFromSignIn();
+          const afterOperator = sdk.sent.length;
 
           await navigate(client, "/donors/later", LATER);
-          await expectRecords(mode, LATER);
-          expectNothingFromSignIn();
+          document.getElementById(LATER)?.append(document.createElement("p"));
+          await errorOn(LATER);
+          expect(replay.getRecordingMode()).toBeUndefined();
+          expect(items("replay_recording", afterOperator)).toEqual([]);
+          expect(recorded()).not.toContain(LATER);
+          expect(errorTags().at(-1)?.replayId).toBeUndefined();
         },
       );
 
@@ -490,6 +508,120 @@ describe.each(["admin", "missionary"] as const)(
         await expectRecords("buffer", LATER);
         expectNothingFromSignIn();
       });
+    });
+  },
+);
+
+const OPERATOR = "replay-proof-operator-area";
+const OPERATOR_CONTROL = "replay-proof-operator-control";
+
+function operatorArea() {
+  const main = document.createElement("main");
+  main.setAttribute("data-slot", "operator-area");
+  main.id = OPERATOR;
+  main.innerHTML = `<h1>${OPERATOR}</h1><form><input name="domain" value="${OPERATOR_CONTROL}"><button type="button">${OPERATOR_CONTROL}-attach</button></form>`;
+  return main;
+}
+
+function retainedHidden(...nodes: Node[]) {
+  const activity = document.createElement("div");
+  activity.style.display = "none";
+  activity.append(...nodes);
+  return activity;
+}
+
+function mutateRetainedOperatorArea() {
+  const area = document.getElementById(OPERATOR);
+  area
+    ?.querySelector("input")
+    ?.setAttribute("data-mutated", "operator-mutation");
+  const extra = document.createElement("p");
+  extra.textContent = "operator-mutation-text";
+  area?.append(extra);
+}
+
+function expectNoOperatorDom(since = 0) {
+  const text = recorded(since);
+  expect(text).not.toContain(OPERATOR);
+  expect(text).not.toContain(OPERATOR_CONTROL);
+  expect(text).not.toContain("operator-mutation");
+}
+
+function expectNoReplayAtAll() {
+  expect(items("replay_recording")).toEqual([]);
+  expect(items("replay_event")).toEqual([]);
+  expect(errorTags().length).toBeGreaterThan(0);
+  for (const tags of errorTags()) expect(tags?.replayId).toBeUndefined();
+}
+
+describe.each(["session", "buffer"] as const)(
+  "admin Replay and the operator area, sampled for %s, with the real SDK (AL-2671 N6 part 3c)",
+  (mode) => {
+    it("never serializes a hidden operator area retained in the document while Replay records another page", async () => {
+      sampleAs(mode);
+      window.history.replaceState({}, "", "/donors");
+      document.body.innerHTML = "";
+      document.body.append(retainedHidden(operatorArea()), showChooser(PAGE));
+      vi.resetModules();
+      await APPS.admin();
+      await settle();
+      mutateRetainedOperatorArea();
+      await expectRecords(mode, PAGE);
+      expectNoOperatorDom();
+    });
+
+    it("starts nothing in a document opened on the operator area, on any page after it", async () => {
+      sampleAs(mode);
+      window.history.replaceState({}, "", "/operator");
+      document.body.innerHTML = "";
+      document.body.append(operatorArea());
+      vi.resetModules();
+      const client = (await APPS.admin()) as Client;
+      await settle();
+      await errorOn(OPERATOR);
+
+      await navigate(client, "/donors/later", LATER);
+      document.getElementById(LATER)?.append(document.createElement("p"));
+      await errorOn(LATER);
+      expectNoReplayAtAll();
+    });
+
+    it("after sign-in into the operator area, back or forward to the organization chooser in the same document starts nothing and sends no operator or chooser markup", async () => {
+      sampleAs(mode);
+      window.history.replaceState({}, "", "/login");
+      showSignInShell();
+      vi.resetModules();
+      const client = (await APPS.admin()) as Client;
+      await settle();
+
+      client.onRouterTransitionStart("/operator", "replace");
+      await settle();
+      window.history.replaceState({ __NA: true }, "", "/operator");
+      document.body.innerHTML = "";
+      document.body.append(operatorArea());
+      await settle();
+
+      for (const [pathname, screen] of [
+        ["/forgot-password", SIGN_IN],
+        ["/choose-organization", CHOOSER],
+      ] as const) {
+        History.prototype.replaceState.call(window.history, {}, "", pathname);
+        client.onRouterTransitionStart(pathname, "traverse");
+        await settle();
+        window.history.replaceState({ __NA: true }, "", pathname);
+        const retained = [...document.body.childNodes];
+        document.body.append(retainedHidden(...retained), showChooser(screen));
+        await settle();
+      }
+      mutateRetainedOperatorArea();
+      document.getElementById(CHOOSER)?.append(document.createElement("p"));
+      await errorOn(CHOOSER);
+
+      await navigate(client, "/donors/later", LATER);
+      await errorOn(LATER);
+      expectNoReplayAtAll();
+      expectNoOperatorDom();
+      expect(recorded()).not.toContain(CHOOSER);
     });
   },
 );

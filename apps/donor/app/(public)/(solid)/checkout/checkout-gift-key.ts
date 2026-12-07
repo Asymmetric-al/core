@@ -66,6 +66,7 @@ export type StoredPayment = {
   clientSecret: string;
   account: string;
   publishableKey: string;
+  checkoutOwner?: string;
   target: { kind: "fund" | "missionary"; id: string } | null;
   mode?: "guest" | "signed_in";
   owner?: string;
@@ -668,9 +669,10 @@ export function createGiftBook(
     if (!target) return false;
     const listed = listKeys(shared);
     if (listed === null || listed.unreadable) return true;
+    const ownerless = target.slice(target.lastIndexOf("|") + 1);
     return listed.entries.some(
       ([, entry]) =>
-        entry.target === target &&
+        (entry.target === target || entry.target === ownerless) &&
         entry.key !== except &&
         entry.handedOut &&
         !entry.known,
@@ -817,7 +819,11 @@ export function canRestoreHeldPayment(
     );
   }
   if (stored.mode === undefined) {
-    return currentMode === "guest" && liveOwner === null;
+    return (
+      currentMode === "guest" &&
+      liveOwner === null &&
+      (stored.owner === undefined || stored.owner === "guest")
+    );
   }
   return currentMode === "guest";
 }

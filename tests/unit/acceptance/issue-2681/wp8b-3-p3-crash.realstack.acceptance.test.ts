@@ -5,6 +5,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   MAIL_PART_WAIT_MS,
+  SENDER,
   accepted,
   giftReceipt,
   holdMailPart,
@@ -16,9 +17,11 @@ import {
   refused,
   releaseMailPart,
   removeMailSides,
+  receiptClockClient,
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import { sendEmail } from "../../../../packages/email/resend";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -41,7 +44,9 @@ describe.skipIf(!ADMIN_URL)(
       deps: ReturnType<typeof mailDeps>,
     ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: (deps.now
+          ? receiptClockClient(ADMIN_URL, async () => deps.now!().toISOString())
+          : serviceClient(ADMIN_URL)) as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
@@ -117,6 +122,66 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each([
+      ["older", "Org  <receipts@example.test>"],
+      ["unversioned current", "Org <receipts@example.test>"],
+      ["current", "Org <receipts@example.test>"],
+    ])(
+      "recovers the %s formatter's accepted bytes under the original provider key",
+      async (build, acceptedFrom) => {
+        const s = await side("Format");
+        const sender = { ...SENDER, fromName: "Org " };
+        const lost = provider([noAnswer()]);
+        await send(s, mailDeps(ADMIN_URL, lost.send, { sender }));
+        const [record] = await recordsOf(db, s.tenant);
+        expect(record).toMatchObject({ status: "submitting" });
+        if (build !== "current") {
+          await db.query(
+            "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
+            [record!.id],
+          );
+        } else {
+          expect(record!.metadata).toMatchObject({ address_format: 2 });
+        }
+        await age(record!.id, "submitting", 30);
+        const keys: string[] = [];
+        const from: string[] = [];
+        const fetcher = vi
+          .spyOn(globalThis, "fetch")
+          .mockImplementation(async (_url, init) => {
+            const payload = JSON.parse(String(init?.body));
+            keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
+            from.push(payload.from);
+            return payload.from === acceptedFrom
+              ? Response.json({ id: "format-" + s.tenant })
+              : Response.json(
+                  {
+                    name: "invalid_idempotent_request",
+                    statusCode: 409,
+                    message: "Different payload for this key",
+                  },
+                  { status: 409 },
+                );
+          });
+        try {
+          const result = await send(
+            s,
+            mailDeps(ADMIN_URL, sendEmail, { sender }),
+          );
+          expect(result.status).toBe("sent");
+          expect(from.at(-1)).toBe(acceptedFrom);
+          if (build === "current") expect(from).toEqual([acceptedFrom]);
+          expect(new Set(keys)).toEqual(new Set([record!.idempotency_key]));
+          expect(await giftReceipt(db, s.gift)).toMatchObject({
+            receipt_status: "sent",
+            receipt_send_log_id: record!.id,
+          });
+          expect(await recordsOf(db, s.tenant)).toHaveLength(1);
+        } finally {
+          fetcher.mockRestore();
+        }
+      },
+    );
     it("point B, ended before open: a gift whose receipt reads pending and has no record is not sent by the mail part; the staff send opens its record and sends it", async () => {
       const s = await side("BeforeOpen");
       expect(await recordsOf(db, s.tenant)).toHaveLength(0);
@@ -234,7 +299,7 @@ describe.skipIf(!ADMIN_URL)(
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
     });
 
-    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and the staff send keeps its rule", async () => {
+    it("F2: a receipt opened, then its gift refunded in full, is not called at take-up; a pending record leaves the sweep as not_sent and a submitting one as unknown, both gift_refunded; the gift keeps its own status, and a new staff attempt also withholds the refunded receipt", async () => {
       const s = await side("RefundedPending");
       const record = await ended(s, 5);
       await age(record.id, "pending", null);
@@ -289,11 +354,19 @@ describe.skipIf(!ADMIN_URL)(
       expect(staffAfterUnknown.calls).toHaveLength(0);
       const staff = provider([accepted()]);
       const answer = await send(s, mailDeps(ADMIN_URL, staff.send));
-      expect(answer.status).toBe("sent");
-      expect(staff.calls).toHaveLength(1);
-      expect(staff.calls[0]!.options.idempotencyKey).toBe(
-        `${record.idempotency_key}/after/${record.id}`,
-      );
+      expect(answer.status).toBe("not_sent");
+      expect(staff.calls).toHaveLength(0);
+      expect(await recordsOf(db, s.tenant)).toMatchObject([
+        { id: record.id, status: "not_sent", error_code: "gift_refunded" },
+        {
+          id: answer.sendLogId,
+          status: "not_sent",
+          error_code: "gift_refunded",
+          resend_of: record.id,
+          idempotency_key: `${record.idempotency_key}/after/${record.id}`,
+        },
+      ]);
+      expect(await giftReceipt(db, s.gift)).toEqual(receipts[0]);
     });
 
     it("F3: a refusal on a repeat never reads failed: a record taken back after a call that had no answer gets 401, reads unknown (refused_after_unanswered) under its own key, the gift stays pending, and a staff send answers unknown with no call", async () => {

@@ -33,8 +33,8 @@ message for the webhook: the first organization to store a message keeps it,
 a replay that maps elsewhere is held, and a stored message deletes its own
 holds. `private.mail_reason_tokens` keeps only the provider's bounce types and
 sub-types and SMTP codes of a text; `private.mail_bare_address` reads one bare
-mailbox from a header-style address as the TypeScript `extractEmailAddress`
-does. Three row triggers use them: `email_events_keep_no_address` (definer,
+mailbox from a header-style address, preserves its case, accepts non-NFKC
+input and checks the domain after lower-casing. Three row triggers use them: `email_events_keep_no_address` (definer,
 before every insert and update of `public.email_events`) drops an insert no
 record carries and empties the address, link, user agent, network address,
 campaign and payload, keeping a known bounce type and the bounce's tokens;

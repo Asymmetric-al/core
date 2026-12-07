@@ -67,13 +67,13 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     global.fetch = fetchSpy;
 
     for (const badOrigin of [
-      "https://app.example.com/some/path",
-      "https://app.example.com/",
+      "https://app.asymmetric.al/some/path",
+      "https://app.asymmetric.al/",
       "http://localhost/path",
       "http://localhost/",
     ]) {
       const url = badOrigin.startsWith("https://")
-        ? "https://app.example.com/api/auth/signout"
+        ? "https://app.asymmetric.al/api/auth/signout"
         : "http://localhost/api/auth/signout";
       const res = await POST(
         new Request(url, {
@@ -89,9 +89,9 @@ describe("api/auth/signout (D-18, fix round 1, R6: the cookie module's one cache
     expect(fetchSpy).not.toHaveBeenCalled();
 
     const refererRes = await POST(
-      new Request("https://app.example.com/api/auth/signout", {
+      new Request("https://app.asymmetric.al/api/auth/signout", {
         method: "POST",
-        headers: { referer: "https://app.example.com/some/path" },
+        headers: { referer: "https://app.asymmetric.al/some/path" },
       }),
     );
     expect(refererRes.status).toBe(200);
