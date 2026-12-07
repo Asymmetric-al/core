@@ -1094,7 +1094,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(await governance()).toEqual(governed);
           expect((await launchState(w.A)).records).toEqual([]);
 
-          expect(answer(await activate(w.opA, manifest, target))).toEqual({
+          const fresh = await attest(w.opA, manifest.id, launchTarget(target));
+          expect(
+            answer(
+              await activate(w.opA, manifest, target, { attestation: fresh }),
+            ),
+          ).toEqual({
             launchId: expect.any(String),
             stateVersion: governed.version + 1,
           });
@@ -1103,8 +1108,16 @@ describe.skipIf(!ADMIN_URL)(
           )!;
           expect(JSON.parse(audit.evidence_summary as string)).toMatchObject({
             deploymentId: "dpl-eve-c",
-            attestationId: expect.any(String),
+            attestationId: fresh,
           });
+          expect(
+            (
+              await db.query(
+                "SELECT consumed_at IS NOT NULL AS consumed FROM private.eve_launch_runtime_attestations WHERE id=$1",
+                [fresh],
+              )
+            ).rows,
+          ).toEqual([{ consumed: true }]);
         }));
 
       it("writes one current instant for a fresh activation and starts its full canary window there", () =>

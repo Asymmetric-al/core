@@ -14,6 +14,8 @@ import {
 } from "@asym/api/eve/launch-readiness";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
+
 import type {
   EveLaunchEvidence,
   EveLaunchManifestDocument,
@@ -379,12 +381,19 @@ describe("Eve final launch readiness", () => {
 
     const view = await loadEveLaunchAdminView({
       profileId: "43700000-0000-4000-8000-000000000002",
-      supabaseAdmin: launchAdminSupabase({
-        manifestRows: [
+      supabaseAdmin: strictTableClient({
+        eve_launch_manifests: [
+          {
+            ...row("43700000-0000-4000-8000-000000000008", valid),
+            tenant_id: "43700000-0000-4000-8000-000000000099",
+          },
           row("43700000-0000-4000-8000-000000000006", legacy),
           row("43700000-0000-4000-8000-000000000007", valid),
         ],
-      }),
+        eve_launch_permission_grants: [],
+        eve_launch_records: [],
+        eve_launch_reviews: [],
+      }) as unknown as AdminSupabaseClient,
       tenantId: "43700000-0000-4000-8000-000000000001",
     });
 

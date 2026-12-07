@@ -41,7 +41,12 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 async function removeCommitted(
   db: pg.Client,
-  rows: { tenants: string[]; users: string[]; policies?: string[] },
+  rows: {
+    tenants: string[];
+    users: string[];
+    policies?: string[];
+    restorePolicies?: string[];
+  },
 ) {
   await db.query("begin");
   try {
@@ -60,6 +65,10 @@ async function removeCommitted(
     await db.query(
       "delete from public.eve_model_policies where id = any($1::uuid[])",
       [rows.policies ?? []],
+    );
+    await db.query(
+      "update public.eve_model_policies set status='active' where id=any($1::uuid[])",
+      [rows.restorePolicies ?? []],
     );
     for (const sql of [
       "delete from private.staff_session_proofs where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
@@ -502,6 +511,7 @@ describe.skipIf(!ADMIN_URL)(
         const policy = randomUUID();
         const id = randomUUID();
         const sessions: pg.Client[] = [];
+        let restorePolicies: string[] = [];
         try {
           await db.query(
             "insert into public.tenants (id, name, slug) values ($1::uuid, 'allowance at once', 'allowance-' || $1::text)",
@@ -511,12 +521,23 @@ describe.skipIf(!ADMIN_URL)(
             "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
             [actor, `allowance-${actor}@example.invalid`, tenant],
           );
-          await db.query(
-            `insert into public.eve_model_policies (id, version, status, policy, policy_hash, eval_status, created_by_profile_id, activated_at)
+          await db.query("BEGIN");
+          try {
+            const retired = await db.query<{ id: string }>(
+              "update public.eve_model_policies set status='retired' where scope_type='platform' and tenant_id is null and status='active' returning id",
+            );
+            await db.query(
+              `insert into public.eve_model_policies (id, version, status, policy, policy_hash, eval_status, created_by_profile_id, activated_at)
              values ($1, (select coalesce(max(version), 0) + 1 from public.eve_model_policies), 'active',
                      '{"roles": {"agent": {}}, "subagentOverrides": {}}'::jsonb, repeat('a', 64), 'passed', $2, now())`,
-            [policy, actor],
-          );
+              [policy, actor],
+            );
+            await db.query("COMMIT");
+            restorePolicies = retired.rows.map((row) => row.id);
+          } catch (error) {
+            await db.query("ROLLBACK");
+            throw error;
+          }
           for (const _ of [0, 1]) {
             const session = new pg.Client({ connectionString: ADMIN_URL });
             await session.connect();
@@ -556,6 +577,7 @@ describe.skipIf(!ADMIN_URL)(
             tenants: [tenant],
             users: [actor],
             policies: [policy],
+            restorePolicies,
           });
         }
         expect(await grants([id])).toBe(0);

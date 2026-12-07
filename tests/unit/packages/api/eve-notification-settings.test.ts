@@ -158,7 +158,7 @@ function serviceKey() {
           updated_at: "2026-12-01T00:00:00.000Z",
         },
       ],
-      eve_notification_channel_configs: [otherTenantEmail, storedEmail],
+      eve_notification_channel_configs: [storedEmail, otherTenantEmail],
       eve_notification_recipient_configs: [],
       eve_notification_records: [],
       profiles: [
