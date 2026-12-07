@@ -3,12 +3,12 @@ import {
   type WorkflowDispatchInput,
   type WorkflowDispatchResult,
 } from "./dispatch";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "./ledger";
-import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
   dispatchInboundMessage,
   findInboundMessagesWithoutDispatch,
