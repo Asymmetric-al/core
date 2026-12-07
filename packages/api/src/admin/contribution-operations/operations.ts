@@ -1769,7 +1769,7 @@ export async function deliverCurrentLegacyReceipt(input: {
         latest,
         expectedSource: {
           purpose: "updated_receipt",
-          id: currentSnapshot?.id ?? null,
+          id: currentSnapshot?.content ? currentSnapshot.id : null,
         },
         resendOf: input.resendOf,
         donorId: await receiptRecipientDonorId(input),
