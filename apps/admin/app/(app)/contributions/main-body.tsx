@@ -478,9 +478,26 @@ function describeBulkReceiptOutcome(
     : `Sent ${formatReceiptCount(succeeded)}.`;
 }
 
+interface EarlierBatchSelection {
+  selected: number;
+  outside: number;
+}
+
+function describeEarlierBatch(
+  earlierCount: number,
+  { selected, outside }: EarlierBatchSelection,
+): string {
+  const intro = `An earlier receipt batch for ${formatGiftCount(earlierCount)} may not have finished. Resume it first.`;
+  if (outside === 0) return intro;
+  const verb = outside === 1 ? "isn’t" : "aren’t";
+  return outside === selected
+    ? `${intro} The ${formatGiftCount(outside)} selected now ${verb} part of it and won’t be sent.`
+    : `${intro} Of the ${formatGiftCount(selected)} selected now, ${outside} ${verb} part of it and won’t be sent.`;
+}
+
 function BulkReceiptConfirmDialog({
   batchMayBeSaved,
-  earlierBatchFor,
+  earlierBatch,
   excludedCount,
   heldMessage,
   includeResends,
@@ -494,7 +511,7 @@ function BulkReceiptConfirmDialog({
   submitting,
 }: {
   batchMayBeSaved: boolean;
-  earlierBatchFor: number | null;
+  earlierBatch: EarlierBatchSelection | null;
   /** Selected gifts the current filters hide; never sent. */
   excludedCount: number;
   heldMessage: string | null;
@@ -521,7 +538,8 @@ function BulkReceiptConfirmDialog({
   const selectedCount = rows.length;
   const plan = useMemo(() => planBulkReceipt(rows), [rows]);
   const alreadySentCount = plan.alreadySent.length;
-  const eligibleCount = bulkReceiptRowsToSend(plan, includeResends).length;
+  const sendRows = bulkReceiptRowsToSend(plan, includeResends);
+  const eligibleCount = sendRows.length;
   const hasEligibleReceipts = eligibleCount > 0;
   const overLimit = eligibleCount > MAX_CONTRIBUTION_BATCH_RECORDS;
   const canSend = hasEligibleReceipts && !overLimit;
@@ -531,7 +549,7 @@ function BulkReceiptConfirmDialog({
     ? processedCount === null
       ? "Starting batch..."
       : `Processing batch... ${Math.min(processedCount, eligibleCount)} of ${eligibleCount}`
-    : earlierBatchFor !== null && hasEligibleReceipts
+    : earlierBatch !== null && hasEligibleReceipts
       ? "Resume earlier batch"
       : hasEligibleReceipts
         ? onlyResends
@@ -556,15 +574,15 @@ function BulkReceiptConfirmDialog({
               gifts that already have a receipt, so the dialog asks about a
               resend instead of promising first receipts. */}
           <AlertDialogTitle>
-            {earlierBatchFor !== null
+            {earlierBatch !== null
               ? "Resume the earlier receipt batch?"
               : onlyResends
                 ? "Resend receipts?"
                 : "Send receipts?"}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {earlierBatchFor !== null
-              ? `An earlier receipt batch for ${formatGiftCount(selectedCount)} may not have finished. Resume it first. The ${formatGiftCount(earlierBatchFor)} selected now ${earlierBatchFor === 1 ? "isn’t" : "aren’t"} part of it and won’t be sent.`
+            {earlierBatch !== null
+              ? describeEarlierBatch(eligibleCount, earlierBatch)
               : onlyResends
                 ? describeResendOnly({
                     alreadySentCount,
@@ -577,7 +595,7 @@ function BulkReceiptConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {earlierBatchFor !== null ? (
+        {earlierBatch !== null ? (
           <div className="flex flex-col gap-1 text-sm">
             <p id={earlierListId} className="font-medium text-foreground">
               Gifts in the earlier batch
@@ -586,13 +604,13 @@ function BulkReceiptConfirmDialog({
               aria-labelledby={earlierListId}
               className="flex flex-col gap-1 text-muted-foreground"
             >
-              {rows.slice(0, EARLIER_BATCH_GIFTS_SHOWN).map((row) => (
+              {sendRows.slice(0, EARLIER_BATCH_GIFTS_SHOWN).map((row) => (
                 <li key={row.id}>
                   {`${contributionDonorLabel(row)} · ${formatSharedContributionAmount(row.shared.amountCents, row.shared.currencyCode)}`}
                 </li>
               ))}
-              {rows.length > EARLIER_BATCH_GIFTS_SHOWN ? (
-                <li>{`and ${formatGiftCount(rows.length - EARLIER_BATCH_GIFTS_SHOWN)} more`}</li>
+              {sendRows.length > EARLIER_BATCH_GIFTS_SHOWN ? (
+                <li>{`and ${formatGiftCount(sendRows.length - EARLIER_BATCH_GIFTS_SHOWN)} more`}</li>
               ) : null}
             </ul>
           </div>
@@ -860,6 +878,7 @@ function ContributionSummarySection({
 interface HeldBulkReceipt {
   token: string;
   rows: Contribution[];
+  selectedIds: readonly string[];
   excludedCount: number;
   includeResends: boolean;
   continuation: ContributionBatchResponse | null;
@@ -1033,14 +1052,17 @@ export function ContributionsMainBody({
   const [bulkReceiptHeldMessage, setBulkReceiptHeldMessage] = useState<
     string | null
   >(null);
-  const [bulkReceiptEarlierBatchFor, setBulkReceiptEarlierBatchFor] = useState<
-    number | null
-  >(null);
+  const [bulkReceiptEarlierBatch, setBulkReceiptEarlierBatch] =
+    useState<EarlierBatchSelection | null>(null);
   const isBulkReceiptSubmittingRef = useRef(false);
   const bulkReceiptOpenedForRef = useRef<HeldBulkReceipt | null>(null);
   const bulkReceiptDialogOpenRef = useRef(false);
 
   const summary = useMemo(() => summarizeContributions(data), [data]);
+  const selectedIds = useMemo(
+    () => data.filter((row) => rowSelection[row.id]).map((row) => row.id),
+    [data, rowSelection],
+  );
 
   const closeBulkReceiptDialog = useCallback(() => {
     bulkReceiptDialogOpenRef.current = false;
@@ -1048,7 +1070,7 @@ export function ContributionsMainBody({
     setIncludeBulkReceiptResends(false);
     setBulkReceiptBatchLock(null);
     setBulkReceiptHeldMessage(null);
-    setBulkReceiptEarlierBatchFor(null);
+    setBulkReceiptEarlierBatch(null);
     setPendingBulkReceiptRows([]);
   }, []);
 
@@ -1077,12 +1099,13 @@ export function ContributionsMainBody({
           setBulkReceiptHeldMessage(held.message);
         };
         void held.running?.then(settled, settled);
-        const heldIds = new Set(held.rows.map((row) => row.id));
-        setBulkReceiptEarlierBatchFor(
-          rows.length === held.rows.length &&
-            rows.every((row) => heldIds.has(row.id))
+        const heldIds = new Set(held.selectedIds);
+        const selectedNow = new Set(selectedIds);
+        const outside = selectedIds.filter((id) => !heldIds.has(id)).length;
+        setBulkReceiptEarlierBatch(
+          outside === 0 && held.selectedIds.every((id) => selectedNow.has(id))
             ? null
-            : rows.length,
+            : { selected: selectedIds.length, outside },
         );
         setIncludeBulkReceiptResends(held.includeResends);
         setBulkReceiptBatchLock(held.continuation ? "saved" : "held");
@@ -1094,11 +1117,11 @@ export function ContributionsMainBody({
       setIncludeBulkReceiptResends(false);
       setBulkReceiptBatchLock(null);
       setBulkReceiptHeldMessage(null);
-      setBulkReceiptEarlierBatchFor(null);
+      setBulkReceiptEarlierBatch(null);
       setPendingExcludedCount(excludedCount);
       setPendingBulkReceiptRows(rows);
     },
-    [closeBulkReceiptDialog],
+    [closeBulkReceiptDialog, selectedIds],
   );
 
   /**
@@ -1183,6 +1206,7 @@ export function ContributionsMainBody({
     const batch = (heldBulkReceipt = held ?? {
       token: crypto.randomUUID(),
       rows: selectedRows,
+      selectedIds,
       excludedCount: pendingExcludedCount,
       includeResends,
       continuation: null,
@@ -1197,7 +1221,12 @@ export function ContributionsMainBody({
     try {
       await sendHeldBulkReceipt(batch);
       closeBulkReceiptDialog();
-      if (bulkReceiptEarlierBatchFor === null) setRowSelection({});
+      const sent = new Set(batch.selectedIds);
+      setRowSelection((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(([id]) => !sent.has(id)),
+        ),
+      );
       onBulkReceiptSuccess?.();
     } catch {
       // AlertDialog may request closure after its action event. Reopen it on
@@ -1216,12 +1245,12 @@ export function ContributionsMainBody({
       setIsBulkReceiptSubmitting(false);
     }
   }, [
-    bulkReceiptEarlierBatchFor,
     closeBulkReceiptDialog,
     pendingBulkReceiptRows,
     pendingExcludedCount,
     includeBulkReceiptResends,
     onBulkReceiptSuccess,
+    selectedIds,
   ]);
 
   return (
@@ -1254,7 +1283,7 @@ export function ContributionsMainBody({
       ) : null}
       <BulkReceiptConfirmDialog
         batchMayBeSaved={bulkReceiptBatchLock === "held"}
-        earlierBatchFor={bulkReceiptEarlierBatchFor}
+        earlierBatch={bulkReceiptEarlierBatch}
         excludedCount={pendingExcludedCount}
         heldMessage={bulkReceiptHeldMessage}
         includeResends={includeBulkReceiptResends}

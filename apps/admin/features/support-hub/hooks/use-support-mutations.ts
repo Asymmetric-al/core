@@ -190,9 +190,40 @@ function watchShownReads(
   const cache = queryClient.getQueryCache();
   const started = new Map<string, number>();
   const shown = new Map<string, number>();
+  const readSince = (held: HeldRead) => {
+    const views = shownViews(cache, held.read);
+    return (
+      views.length > 0 &&
+      views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
+    );
+  };
+  const releaseRead = (concerns: (held: HeldRead) => boolean) => {
+    const answered = Array.from(heldReads).filter(
+      ([, held]) => concerns(held) && readSince(held),
+    );
+    if (answered.length === 0) return;
+    notifyManager.schedule(() => {
+      for (const [thing, held] of answered) {
+        if (heldReads.get(thing) !== held || !readSince(held)) continue;
+        dropClosedViews(cache, held.read);
+        heldReads.delete(thing);
+        reads.releaseByChoice(thing);
+      }
+    });
+  };
   cache.subscribe((event) => {
-    if (event.type !== "updated" || heldReads.size === 0) return;
-    const { action, query } = event;
+    if (heldReads.size === 0) return;
+    const { query } = event;
+    if (event.type === "observerRemoved") {
+      releaseRead((held) =>
+        held.read.shownBy.some(
+          (queryKey) => cache.find({ queryKey, exact: true }) === query,
+        ),
+      );
+      return;
+    }
+    if (event.type !== "updated") return;
+    const { action } = event;
     if (action.type === "fetch") {
       started.set(query.queryHash, reads.readStarted());
       return;
@@ -206,23 +237,7 @@ function watchShownReads(
     started.delete(query.queryHash);
     if (ticket === undefined) return;
     shown.set(query.queryHash, ticket);
-    const readSince = (held: HeldRead) =>
-      shownViews(cache, held.read).every(
-        (view) => (shown.get(view.queryHash) ?? 0) > held.since,
-      );
-    const answered = Array.from(heldReads).filter(
-      ([, held]) =>
-        shownViews(cache, held.read).includes(query) && readSince(held),
-    );
-    if (answered.length === 0) return;
-    notifyManager.schedule(() => {
-      for (const [thing, held] of answered) {
-        if (heldReads.get(thing) !== held || !readSince(held)) continue;
-        dropClosedViews(cache, held.read);
-        heldReads.delete(thing);
-        reads.releaseByChoice(thing);
-      }
-    });
+    releaseRead((held) => shownViews(cache, held.read).includes(query));
   });
 }
 
@@ -328,7 +343,7 @@ async function readHeld(
         refetches.set(query.queryHash, refetch);
         return refetch;
       }),
-    ).then((results) => results.every(Boolean));
+    ).then((results) => results.some(Boolean));
   };
   const reads = Array.from(
     heldReads,
@@ -369,7 +384,7 @@ function useSupportWrite<Input, Output>(
   );
   const watchReads = useEffectEvent(() => watchShownReads(queryClient, holds));
   useEffect(() => watchReads(), [queryClient]);
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (input: Input) =>
       heldReads.has(target(input).thing)
         ? Promise.reject(new SupportWriteHeld(SUPPORT_WRITE_HELD))
@@ -388,6 +403,11 @@ function useSupportWrite<Input, Output>(
       );
     },
   });
+  return {
+    ...mutation,
+    heldFor: (input: Input) => holds.held(target(input).thing),
+    readAgain: holds.readAgain,
+  };
 }
 
 async function writeConversation(
