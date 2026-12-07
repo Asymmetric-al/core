@@ -167,6 +167,12 @@ describe("receipt manager recovery", () => {
         resendOf: String(parent.id),
         authorization: { requestKey, authorize, onReplay },
       });
+    state.snapshots[0]!.content = {};
+    await expect(linked()).rejects.toMatchObject({ status: 409 });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(opens).toHaveLength(0);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    state.snapshots[0]!.content = saved;
     await authorize();
     await expect(linked()).resolves.toMatchObject({
       status: "emailed",
