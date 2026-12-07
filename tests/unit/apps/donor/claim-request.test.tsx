@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- Test the donor claim form at its public UI boundary.
+// eslint-disable-next-line no-restricted-imports -- AL-2678: Test the donor claim form at its public UI boundary.
 import { ClaimRequest } from "../../../../apps/donor/app/auth/claim/claim-request";
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
