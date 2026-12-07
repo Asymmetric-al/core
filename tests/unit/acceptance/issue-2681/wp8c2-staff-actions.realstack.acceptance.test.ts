@@ -771,6 +771,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     "currency",
     "staff event first",
     "failed first",
+    "failure before staff finalization",
   ] as const)("reconciles signed evidence for an unposted gift: %s", (mode) =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
@@ -798,6 +799,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(1);
+      let deferredFailure: string | undefined;
+      if (mode === "failure before staff finalization") {
+        const event = await signed(identity, "refund", first, "failed", 6000);
+        expect(event.outcome).toBe("waiting_for_evidence");
+        deferredFailure = event.eventId;
+      }
       expect(
         await machine(
           "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
@@ -811,6 +818,22 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             [A.tenant, gift.id],
           )
         ).rows[0];
+      if (deferredFailure) {
+        await replica(
+          db,
+          "update public.stripe_connect_events set next_attempt_at=clock_timestamp() where id=$1",
+          [deferredFailure],
+        );
+        const job = await machine("select public.claim_deferred_refund($1) r", [
+          deferredFailure,
+        ]);
+        await machine("select public.reduce_deferred_refund($1,$2) r", [
+          deferredFailure,
+          job.attempt,
+        ]);
+        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        return;
+      }
       if (mode === "failed first") {
         await signed(identity, "refund", first, "failed", 6000);
         expect(await balance()).toEqual({ refunded: 0, available: 10000 });
