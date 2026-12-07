@@ -2,10 +2,12 @@ import { ForgotPasswordScreen } from "@asym/ui/components/auth/ForgotPasswordScr
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
+import { coreLeafMetadata } from "@/lib/core-metadata";
+
+export const metadata: Metadata = coreLeafMetadata({
   title: "Reset your password",
   description: "Reset your donor portal password by email.",
-};
+});
 
 export default function ForgotPasswordPage() {
   return (
