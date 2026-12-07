@@ -2,6 +2,53 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+-- Distinguish a stale queue item from an evidence refusal.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$ ELSIF p_generation<>0 OR EXISTS(SELECT 1 FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id AND c.resolved_at IS NOT NULL) THEN
+   RAISE EXCEPTION 'Case changed' USING ERRCODE='55000', HINT='PARKED_GENERATION_CHANGED';
+ ELSIF p_action<>'adopt' THEN$before$;
+ after_text constant text := $after$ ELSIF p_generation<>0 OR p_action<>'adopt' OR EXISTS(SELECT 1 FROM public.payment_event_cases c WHERE c.tenant_id=p_tenant_id AND c.id=p_id AND c.resolved_at IS NOT NULL) THEN$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+-- Distinguish a stale queue item from an evidence refusal.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$RAISE EXCEPTION 'Event is unavailable for retry' USING ERRCODE='55000', HINT='PARKED_GENERATION_CHANGED';$before$;
+ after_text constant text := $after$RAISE EXCEPTION 'Event is unavailable for retry' USING ERRCODE='55000';$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+-- Distinguish a stale queue item from an evidence refusal.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$THEN RAISE EXCEPTION 'Item changed' USING ERRCODE='55000', HINT='PARKED_GENERATION_CHANGED'; END IF;$before$;
+ after_text constant text := $after$THEN RAISE EXCEPTION 'Item changed' USING ERRCODE='55000'; END IF;$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 DROP FUNCTION public.parked_allocation_destinations(text,uuid,integer,uuid,text,uuid[]);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;

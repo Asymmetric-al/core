@@ -66,6 +66,13 @@ function response(
         403,
         "Provider actions require a permitted staff assignment.",
       );
+    if (error.code === "55000" && error.hint === "PARKED_GENERATION_CHANGED")
+      throw new ApiHttpError(
+        409,
+        "This payment changed. Review its latest details.",
+        undefined,
+        "PARKED_GENERATION_CHANGED",
+      );
     if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE")
       throw new ApiHttpError(
         409,
