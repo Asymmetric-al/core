@@ -3,17 +3,21 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Component, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as DocumentReload from "../../../packages/database/document-reload";
 import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
+import type { useRouter } from "next/navigation";
 
 const nav = vi.hoisted(() => ({
   pathname: "/",
-  push: vi.fn(),
+  push: vi.fn<ReturnType<typeof useRouter>["push"]>(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
 }));
 const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
+const loadDocument = vi.hoisted(() =>
+  vi.fn<typeof DocumentReload.loadDocument>(),
+);
 
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
@@ -74,12 +78,53 @@ async function load() {
   return import("../../../packages/auth/tenant-navigation");
 }
 
+function navigationEntry(name: string): PerformanceNavigationTiming {
+  return {
+    name,
+    entryType: "navigation",
+    startTime: 0,
+    duration: 0,
+    initiatorType: "navigation",
+    nextHopProtocol: "h2",
+    contentType: "text/html",
+    deliveryType: "",
+    firstInterimResponseStart: 0,
+    finalResponseHeadersStart: 0,
+    workerStart: 0,
+    redirectStart: 0,
+    redirectEnd: 0,
+    fetchStart: 0,
+    domainLookupStart: 0,
+    domainLookupEnd: 0,
+    connectStart: 0,
+    connectEnd: 0,
+    secureConnectionStart: 0,
+    requestStart: 0,
+    responseStart: 0,
+    responseEnd: 0,
+    responseStatus: 200,
+    transferSize: 0,
+    encodedBodySize: 0,
+    decodedBodySize: 0,
+    serverTiming: [],
+    unloadEventStart: 0,
+    unloadEventEnd: 0,
+    domInteractive: 0,
+    domContentLoadedEventStart: 0,
+    domContentLoadedEventEnd: 0,
+    domComplete: 0,
+    loadEventStart: 0,
+    loadEventEnd: 0,
+    type: "navigate",
+    redirectCount: 0,
+    toJSON: () => ({ name }),
+  };
+}
+
 function loadDocumentAt(pathname: string) {
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation"
-      ? ([
-          { name: `https://one.asymmetric.al/admin${pathname}` },
-        ] as PerformanceEntryList)
+      ? [navigationEntry(`https://one.asymmetric.al/admin${pathname}`)]
       : [],
   );
 }
@@ -212,11 +257,11 @@ function inMode(paths: boolean, pathname: string) {
   nav.pathname = pathname;
   vi.spyOn(performance, "getEntriesByType").mockImplementation((type) =>
     type === "navigation"
-      ? ([
-          {
-            name: `https://one.asymmetric.al${paths ? "/admin" : ""}${pathname}`,
-          },
-        ] as PerformanceEntryList)
+      ? [
+          navigationEntry(
+            `https://one.asymmetric.al${paths ? "/admin" : ""}${pathname}`,
+          ),
+        ]
       : [],
   );
 }
@@ -277,10 +322,8 @@ describe("each branch of the document's address prefix, a link's segment and a c
       </mod.TenantSegmentBoundary>,
     );
     fireEvent.click(screen.getByRole("button", { name: "go" }));
-    const loads = loadDocument.mock.calls as Array<
-      [string, { replace?: boolean }?]
-    >;
-    const soft = nav.push.mock.calls as Array<[string, ...unknown[]]>;
+    const loads = loadDocument.mock.calls;
+    const soft = nav.push.mock.calls;
     if (loads.length === 1 && soft.length === 0) {
       const [address, options] = loads[0]!;
       return `load ${address}${options?.replace ? " replacing" : ""}`;
