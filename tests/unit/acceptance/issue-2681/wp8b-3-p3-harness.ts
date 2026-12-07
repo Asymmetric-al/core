@@ -314,6 +314,20 @@ export function serviceClient(url: string) {
   return { from, rpc };
 }
 
+export function receiptClockClient(
+  url: string,
+  readClock: () => Promise<string>,
+) {
+  const client = serviceClient(url);
+  return {
+    ...client,
+    rpc: async (name: string, args: Record<string, unknown> = {}) =>
+      name === "mail_receipt_clock"
+        ? { data: await readClock(), error: null }
+        : client.rpc(name, args),
+  };
+}
+
 export type MailSide = {
   tenant: string;
   donor: string;

@@ -199,21 +199,7 @@ const nextConfig: NextConfig & {
         source: "/home",
         destination: "/",
         permanent: true,
-      },
-      {
-        source: "/missionaries",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/donate",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/give",
-        destination: "/workers",
-        permanent: true,
+        missing: [{ type: "header" as const, key: "service-worker" }],
       },
     ];
   },

@@ -271,9 +271,10 @@ describe("Eve session writes through the front's /admin stamp", () => {
       expect(
         sessionOwnership.authorizeEveAdminRouteRequest,
       ).toHaveBeenCalledTimes(1);
-      expect(
-        sessionOwnership.authorizeEveAdminRouteRequest.mock.calls[0]![0],
-      ).toBe(request);
+      const passed = sessionOwnership.authorizeEveAdminRouteRequest.mock
+        .calls[0]![0] as Request;
+      expect(passed.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
+      expect(passed.headers.has(FRONT_STAMP_HEADER)).toBe(false);
       expect(request.bodyUsed).toBe(false);
       expect(await request.text()).toBe(WRITE_BODY);
     },
@@ -290,9 +291,10 @@ describe("Eve session writes through the front's /admin stamp", () => {
     const request = await frontWrite({ key: previous });
 
     await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
-    expect(sessionOwnership.authorizeEveAdminRouteRequest).toHaveBeenCalledWith(
-      request,
-    );
+    const passed = sessionOwnership.authorizeEveAdminRouteRequest.mock
+      .calls[0]![0] as Request;
+    expect(passed.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
+    expect(passed.headers.has(FRONT_STAMP_HEADER)).toBe(false);
   });
 
   it.each<[string, (key: string) => Promise<Request>]>([
@@ -410,8 +412,103 @@ describe("Eve session writes through the front's /admin stamp", () => {
     });
 
     await adminEveRouteAuth(request);
-    expect(sessionOwnership.authorizeEveAdminRouteRequest).toHaveBeenCalledWith(
-      request,
+    const passed = sessionOwnership.authorizeEveAdminRouteRequest.mock
+      .calls[0]![0] as Request;
+    expect(passed.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
+    expect(passed.headers.has(FRONT_STAMP_HEADER)).toBe(false);
+  });
+});
+
+describe("Eve admin route auth enforces front stamp when routing is on and strips untrusted x-asym-* headers (AL-2671 N6 part 3e)", () => {
+  it.each(["GET", "POST"] as const)(
+    "with CORE_SERVE_UNDER_PATHS=1, refuses an unstamped %s request before session ownership",
+    async (method) => {
+      const key = stampKey();
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("FRONT_STAMP_KEY", key);
+      const request = new Request(STAFF_SESSION_URL, {
+        method,
+        headers: {
+          host: "staff.example.test",
+          cookie: "session=fixture",
+          origin: "https://staff.example.test",
+          ...(method === "POST" ? { "content-type": "application/json" } : {}),
+        },
+        ...(method === "POST" ? { body: WRITE_BODY } : {}),
+      });
+
+      await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
+        name: "ForbiddenError",
+      });
+      expect(
+        sessionOwnership.authorizeEveAdminRouteRequest,
+      ).not.toHaveBeenCalled();
+    },
+  );
+
+  it("with CORE_SERVE_UNDER_PATHS=1, refuses a validly signed stamp for a non-Core front origin", async () => {
+    const key = stampKey();
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("FRONT_STAMP_KEY", key);
+    const request = await frontWrite({
+      key,
+      stampOrigin: "https://charity.org",
+      origin: "https://charity.org",
+    });
+
+    await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
+      name: "ForbiddenError",
+    });
+    expect(
+      sessionOwnership.authorizeEveAdminRouteRequest,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("with CORE_SERVE_UNDER_PATHS=1, admits a valid Core front stamp, strips untrusted x-asym-* headers, and preserves panel scope claim headers (D-209)", async () => {
+    const key = stampKey();
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+    vi.stubEnv("FRONT_STAMP_KEY", key);
+    const snapshot = { kind: "core-snapshot" };
+    sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
+    sessionOwnership.toEveSessionAuthSnapshot.mockReturnValue(snapshot);
+
+    const request = await frontWrite({
+      key,
+      stampOrigin: "https://app.asymmetric.al",
+      origin: "https://app.asymmetric.al",
+      headers: {
+        "x-asym-role-class": "staff",
+        "x-asym-name-tenant": "00000000-0000-4000-8000-000000000099",
+        "x-asym-name-generation": "9",
+        "x-asym-pathname": "/admin/eve/v1/session",
+        "x-asym-tenant": "00000000-0000-4000-8000-000000000001",
+        "x-asym-assignment": "00000000-0000-4000-8000-000000000002",
+        "x-asym-scope-generation": "3",
+        "x-asym-background": "1",
+      },
+    });
+
+    await expect(adminEveRouteAuth(request)).resolves.toBe(snapshot);
+    expect(
+      sessionOwnership.authorizeEveAdminRouteRequest,
+    ).toHaveBeenCalledTimes(1);
+    const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
+      .calls[0]![0] as Request;
+    expect(forwarded.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
+    expect(forwarded.headers.has(FRONT_STAMP_HEADER)).toBe(false);
+    expect(forwarded.headers.has("x-asym-role-class")).toBe(false);
+    expect(forwarded.headers.has("x-asym-name-tenant")).toBe(false);
+    expect(forwarded.headers.has("x-asym-name-generation")).toBe(false);
+    expect(forwarded.headers.has("x-asym-pathname")).toBe(false);
+    expect(forwarded.headers.get("x-asym-tenant")).toBe(
+      "00000000-0000-4000-8000-000000000001",
     );
+    expect(forwarded.headers.get("x-asym-assignment")).toBe(
+      "00000000-0000-4000-8000-000000000002",
+    );
+    expect(forwarded.headers.get("x-asym-scope-generation")).toBe("3");
+    expect(forwarded.headers.has("x-asym-background")).toBe(false);
+    expect(request.bodyUsed).toBe(false);
+    expect(await request.text()).toBe(WRITE_BODY);
   });
 });

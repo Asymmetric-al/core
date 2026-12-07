@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  supportBusinessHoursListAnswer,
+  supportInboxSettingsListAnswer,
+  supportInboxesAnswer,
+  supportSlaPoliciesAnswer,
+} from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -13,22 +19,6 @@ import type {
   SupportSlaPolicy,
 } from "@asym/database/hooks";
 
-interface InboxesResponse {
-  inboxes: SupportInbox[];
-}
-
-interface InboxSettingsListResponse {
-  settings: SupportInboxSettings[];
-}
-
-interface BusinessHoursResponse {
-  businessHours: SupportBusinessHours[];
-}
-
-interface SlaPoliciesResponse {
-  slaPolicies: SupportSlaPolicy[];
-}
-
 export function useSupportInboxes(): {
   data: SupportInbox[];
   isLoading: boolean;
@@ -40,7 +30,7 @@ export function useSupportInboxes(): {
   const query = useQuery({
     queryKey: supportHubQueryKeys.inboxes,
     queryFn: async () =>
-      (await supportApiGet<InboxesResponse>("/api/admin/support/inboxes"))
+      (await supportApiGet("/api/admin/support/inboxes", supportInboxesAnswer))
         .inboxes,
     ...supportApiQueryDefaults,
   });
@@ -70,8 +60,9 @@ export function useSupportInboxSettings(
     queryKey: supportHubQueryKeys.inboxSettings,
     queryFn: async () =>
       (
-        await supportApiGet<InboxSettingsListResponse>(
+        await supportApiGet(
           "/api/admin/support/inbox-settings?list=true",
+          supportInboxSettingsListAnswer,
         )
       ).settings,
     ...supportApiQueryDefaults,
@@ -109,8 +100,9 @@ export function useSupportBusinessHours(): {
     queryKey: supportHubQueryKeys.businessHours,
     queryFn: async () =>
       (
-        await supportApiGet<BusinessHoursResponse>(
+        await supportApiGet(
           "/api/admin/support/business-hours",
+          supportBusinessHoursListAnswer,
         )
       ).businessHours,
     ...supportApiQueryDefaults,
@@ -136,8 +128,9 @@ export function useSupportSlaPolicies(): {
     queryKey: supportHubQueryKeys.slaPolicies,
     queryFn: async () =>
       (
-        await supportApiGet<SlaPoliciesResponse>(
+        await supportApiGet(
           "/api/admin/support/sla-policies",
+          supportSlaPoliciesAnswer,
         )
       ).slaPolicies,
     ...supportApiQueryDefaults,

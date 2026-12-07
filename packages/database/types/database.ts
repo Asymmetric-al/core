@@ -189,6 +189,10 @@ export interface SiteFunctions {
     Args: { p_host: string; p_path: string; p_release_id: string };
     Returns: { fund_id: string; name: string; public_note: string | null }[];
   };
+  read_public_site: {
+    Args: { p_host: string };
+    Returns: { name: string; navigation: unknown }[];
+  };
   tenant_site_settings: {
     Args: { p_tenant_id: string };
     Returns: {

@@ -1,4 +1,5 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
+import { visitorAddress } from "@asym/auth/visitor-address";
 import { z } from "zod";
 
 import { quoteGiftProcessingFee } from "../fee-policy";
@@ -140,8 +141,7 @@ const invalid = () => json(400, { error: "invalid_request" });
 const challengeFailed = () => json(400, { error: "challenge_failed" });
 
 function clientAddress(request: Request): string | null {
-  const first = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return first ? first : null;
+  return visitorAddress(request);
 }
 
 function refusal(error: GuestRpcError): Response {
