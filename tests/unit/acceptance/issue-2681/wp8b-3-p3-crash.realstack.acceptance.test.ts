@@ -17,6 +17,7 @@ import {
   refused,
   releaseMailPart,
   removeMailSides,
+  receiptClockClient,
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
@@ -43,7 +44,9 @@ describe.skipIf(!ADMIN_URL)(
       deps: ReturnType<typeof mailDeps>,
     ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: (deps.now
+          ? receiptClockClient(ADMIN_URL, async () => deps.now!().toISOString())
+          : serviceClient(ADMIN_URL)) as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
