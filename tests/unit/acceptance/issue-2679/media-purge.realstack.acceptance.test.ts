@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import pg from "pg";
@@ -1220,6 +1222,230 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       expect(badVariant.code).toBe("22023");
+    });
+
+    async function rpc<T>(
+      statement: string,
+      params: unknown[] = [],
+    ): Promise<T> {
+      const result = await queryAs(pool, "service_role", statement, params);
+      expect(result.code, result.message).toBeNull();
+      return result.rows[0]!.res as T;
+    }
+
+    const openRun = () =>
+      rpc<{ run_id: string; fencing_token: string }>(
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+    type Claim = { claim_id: string; storage_keys: string[] };
+    const claimGenerations = (token: string, limit: number) =>
+      rpc<{ claims: Claim[] }>(
+        "SELECT public.claim_media_generation_purges($1, $2, $3) AS res",
+        [token, limit, tenantB],
+      );
+    const complete = (token: string, claim: Claim, failed = false) =>
+      rpc("SELECT public.complete_media_purge_claim($1, $2, $3, $4) AS res", [
+        token,
+        claim.claim_id,
+        failed ? "failed" : "purged",
+        failed ? "invalid_storage_key_prefix" : null,
+      ]);
+
+    it("round 2: four-argument publication belongs only to the legacy master", async () => {
+      const legacy = await insertAsset({
+        status: "uploading",
+        generation: null,
+      });
+      const current = await insertAsset({ status: "uploading" });
+      const publishLegacy = (id: string) =>
+        rpc<{ outcome: string }>(
+          "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
+          [tenantA, id, legacy.hash],
+        );
+      expect((await publishLegacy(legacy.id)).outcome).toBe("published");
+      expect((await publishLegacy(legacy.id)).outcome).toBe("ready");
+      expect((await publishLegacy(current.id)).outcome).toBe("mismatch");
+      expect(
+        (
+          await pool.query(
+            "SELECT status FROM public.media_assets WHERE id=$1",
+            [current.id],
+          )
+        ).rows,
+      ).toEqual([{ status: "uploading" }]);
+    });
+
+    it("round 2: the ready answer requires the verified winning key", async () => {
+      const asset = await insertAsset({ status: "uploading" });
+      const publish = (key: string) =>
+        rpc<{ outcome: string }>(
+          "SELECT public.publish_media_finalize($1,$2,$3,now(),$4) AS res",
+          [tenantA, asset.id, asset.hash, key],
+        );
+      expect((await publish(asset.masterKey!)).outcome).toBe("published");
+      expect((await publish(asset.masterKey!)).outcome).toBe("ready");
+      const overtaken = await publish(
+        `${tenantA}/${asset.hash}/${randomUUID()}`,
+      );
+      expect(overtaken).toEqual({ outcome: "mismatch", status: "ready" });
+    });
+
+    it("round 2: a later sweep removes a late write to an old generation that lost its last holder", async () => {
+      const asset = await insertAsset({
+        tenantId: tenantB,
+        status: "uploading",
+        generation: null,
+      });
+      const key = asset.masterKey!;
+      await pool.query(
+        "UPDATE public.media_storage_generations SET created_at=clock_timestamp()-interval '1 day' WHERE master_key=$1",
+        [key],
+      );
+      const nextKey = `${key}/${randomUUID()}`;
+      expect(
+        (
+          await rpc<{ outcome: string }>(
+            "SELECT public.declare_media_finalize($1,$2,$3,$4,'{}'::jsonb,'image/jpeg',1000,320,240,now()) AS res",
+            [tenantB, asset.id, asset.hash, nextKey],
+          )
+        ).outcome,
+      ).toBe("declared");
+
+      const directory = await mkdtemp(path.join(tmpdir(), "media-purge-"));
+      const object = path.join(directory, "master");
+      const sweep = async () => {
+        const run = await openRun();
+        const { claims } = await claimGenerations(run.fencing_token, 50);
+        const claim = claims.find((c) => c.storage_keys.includes(key));
+        if (claim) {
+          await rm(object, { force: true });
+          await expect(readFile(object)).rejects.toMatchObject({
+            code: "ENOENT",
+          });
+          await complete(run.fencing_token, claim);
+        }
+        return Boolean(claim);
+      };
+      try {
+        await sweep();
+        await writeFile(object, "bytes from the overtaken upload");
+        expect(await readFile(object, "utf8")).toBe(
+          "bytes from the overtaken upload",
+        );
+        const fence = await pool.query(
+          "UPDATE public.media_storage_generations SET claimed_at=clock_timestamp()-interval '2 hours' WHERE master_key=$1 RETURNING id",
+          [key],
+        );
+        expect(fence.rowCount).toBe(1);
+        expect(await sweep()).toBe(true);
+        await expect(readFile(object)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+        expect(
+          (
+            await pool.query(
+              "SELECT state FROM public.media_storage_generations WHERE master_key=$1",
+              [key],
+            )
+          ).rows,
+        ).toEqual([{ state: "purged" }]);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+
+    it("round 2: fifty failed keys cannot consume the next batch ahead of a never-tried key", async () => {
+      await pool.query(
+        `INSERT INTO public.media_storage_generations
+        (tenant_id,content_hash,master_key,created_at)
+        SELECT $1,repeat(md5(i::text),2),'invalid/' || i,clock_timestamp()-interval '3 days'
+        FROM generate_series(1,50) i`,
+        [tenantB],
+      );
+      const first = await openRun();
+      const batch = await claimGenerations(first.fencing_token, 50);
+      expect(batch.claims).toHaveLength(50);
+      for (const claim of batch.claims)
+        await complete(first.fencing_token, claim, true);
+      await rpc(
+        "SELECT public.finish_media_purge_run($1,'completed',$2::jsonb,null) AS res",
+        [first.fencing_token, JSON.stringify({ failedStorageCalls: 50 })],
+      );
+      expect(
+        (
+          await pool.query(
+            "SELECT failed_storage_calls FROM public.media_purge_runs WHERE id=$1",
+            [first.run_id],
+          )
+        ).rows,
+      ).toEqual([{ failed_storage_calls: 50 }]);
+      const freshKey = `${tenantB}/${"f".repeat(64)}`;
+      await pool.query(
+        `INSERT INTO public.media_storage_generations
+        (tenant_id,content_hash,master_key,created_at) VALUES ($1,$2,$3,clock_timestamp()-interval '2 days')`,
+        [tenantB, "f".repeat(64), freshKey],
+      );
+      await pool.query(
+        "UPDATE public.media_storage_generations SET claimed_at=clock_timestamp()-interval '1 day' WHERE tenant_id=$1 AND last_failed_at IS NOT NULL",
+        [tenantB],
+      );
+      const next = await openRun();
+      const fresh = await claimGenerations(next.fencing_token, 1);
+      expect(fresh.claims).toHaveLength(1);
+      expect(fresh.claims[0]!.storage_keys).toContain(freshKey);
+    });
+
+    it("round 2: a finisher blocked behind takeover cannot overwrite the superseded history", async () => {
+      const run = await openRun();
+      const opener = await pool.connect();
+      const finisher = await pool.connect();
+      try {
+        await opener.query("BEGIN");
+        await opener.query("SET LOCAL ROLE service_role");
+        await opener.query("SELECT public.open_media_purge_run(300)");
+        await finisher.query("BEGIN");
+        await finisher.query("SET LOCAL ROLE service_role");
+        await finisher.query("SET LOCAL statement_timeout='10s'");
+        const pid = (await finisher.query("SELECT pg_backend_pid() AS pid"))
+          .rows[0].pid;
+        const finishing = finisher
+          .query(
+            "SELECT public.finish_media_purge_run($1,'completed','{}',null)",
+            [run.fencing_token],
+          )
+          .then(
+            () => "completed",
+            (error: { code: string }) => error.code,
+          );
+        await expect
+          .poll(
+            async () =>
+              (
+                await pool.query(
+                  "SELECT cardinality(pg_blocking_pids($1)) AS blockers",
+                  [pid],
+                )
+              ).rows[0].blockers,
+          )
+          .toBeGreaterThan(0);
+        await opener.query("COMMIT");
+        expect(await finishing).toBe("40001");
+        expect(
+          (
+            await pool.query(
+              "SELECT status,failure_code FROM public.media_purge_runs WHERE id=$1",
+              [run.run_id],
+            )
+          ).rows,
+        ).toEqual([
+          { status: "failed", failure_code: "superseded_while_running" },
+        ]);
+      } finally {
+        await opener.query("ROLLBACK");
+        await finisher.query("ROLLBACK");
+        opener.release();
+        finisher.release();
+      }
     });
   },
 );
