@@ -76,6 +76,9 @@ const serverEnv: Record<string, string | undefined> = {
     ? { PAYLOAD_DATABASE_URI: process.env.E2E_AUTH_MAIL_DB_URL }
     : {}),
   OPERATIONS_NAMES: undefined,
+  INNGEST_BASE_URL: `http://localhost:${process.env.AUTH_MAIL_MAIL_PORT || 3199}`,
+  INNGEST_EVENT_KEY: "local-invitation-events",
+  INNGEST_DEV: "0",
   RESEND_BASE_URL: `http://localhost:${process.env.AUTH_MAIL_MAIL_PORT || 3199}`,
   RESEND_ENCRYPTION_KEY: process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY,
 };

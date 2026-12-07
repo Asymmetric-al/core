@@ -164,7 +164,8 @@ type CreatedInviteBanner = {
   role: "staff" | "missionary";
   staffRole: string | null;
   isTenantAdmin: boolean;
-  delivery: "mailed" | "not-mailed";
+  delivery: "mailed" | "not-mailed" | "handoff" | "queued" | "already_issued";
+  handoffUrl?: string;
   reason?: InvitationAnswerReason;
   expiresAt: string;
 };
@@ -180,6 +181,7 @@ export default function TeamsPage() {
 
   return (
     <MembersDirectory
+      key={JSON.stringify([currentUserId, currentMembershipId])}
       canManage={canManage}
       currentMembershipId={currentMembershipId}
       currentUserId={currentUserId}
@@ -752,9 +754,14 @@ function InviteMemberDialog({
   const pathname = useRoutePathname();
   const initialPathnameRef = useRef(pathname);
   const requestIdRef = useRef(0);
+  const issuance = useRef<{ draft: string; key: string } | null>(null);
+  const handoffInput = useRef<HTMLInputElement>(null);
+  const [copyStatus, setCopyStatus] = useState("");
 
   const resetForm = useCallback(() => {
     requestIdRef.current += 1;
+    issuance.current = null;
+    setCopyStatus("");
     setEmail("");
     setRole("staff");
     setStaffRole("development");
@@ -797,6 +804,20 @@ function InviteMemberDialog({
     setError(null);
     setSubmitting(true);
     try {
+      const proposal = {
+        email: email.trim(),
+        role,
+        staffRole: role === "staff" ? staffRole : null,
+        isTenantAdmin: role === "staff" && isTenantAdmin,
+        reason: reason.trim(),
+      };
+      const draft = JSON.stringify(proposal);
+      if (issuance.current?.draft !== draft)
+        issuance.current = { draft, key: crypto.randomUUID() };
+      const body = JSON.stringify({
+        ...proposal,
+        issuanceKey: issuance.current.key,
+      });
       const answer = await writeRoute(
         () =>
           ownApiFetch("/api/admin/members/invitations", {
@@ -806,13 +827,7 @@ function InviteMemberDialog({
               "Content-Type": "application/json",
               Accept: "application/json",
             },
-            body: JSON.stringify({
-              email,
-              role,
-              staffRole: role === "staff" ? staffRole : null,
-              isTenantAdmin: role === "staff" ? isTenantAdmin : false,
-              reason,
-            }),
+            body,
           }),
         readableCreatedMembershipInvitationSchema,
         { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
@@ -825,7 +840,9 @@ function InviteMemberDialog({
         staffRole: answer.invitation.staff_role,
         isTenantAdmin: answer.invitation.is_tenant_admin,
         delivery: answer.delivery,
-        reason: answer.reason,
+        reason: "reason" in answer ? answer.reason : undefined,
+        handoffUrl:
+          answer.delivery === "handoff" ? answer.handoffUrl : undefined,
         expiresAt: answer.invitation.expires_at,
       });
       onInvited();
@@ -840,43 +857,91 @@ function InviteMemberDialog({
     }
   };
 
+  const title =
+    created?.delivery === "queued"
+      ? "Invitation queued"
+      : created?.delivery === "handoff"
+        ? "Share this invitation"
+        : created?.delivery === "already_issued"
+          ? "Invitation already issued"
+          : created?.delivery === "mailed"
+            ? "Invitation sent"
+            : created?.delivery === "not-mailed"
+              ? notMailedTitle(created.reason)
+              : "Invite member";
+  const description =
+    created?.delivery === "queued"
+      ? "The invitation is queued for email delivery."
+      : created?.delivery === "handoff"
+        ? "Email is not connected. Share this one-time link privately with the invited person. It is shown only here."
+        : created?.delivery === "already_issued"
+          ? "Check pending invitations. To get another link, revoke the original invitation and invite again."
+          : created?.delivery === "mailed"
+            ? "The invited person accepts from the email, on the organization’s own address."
+            : created?.delivery === "not-mailed"
+              ? notMailedLine(created.reason)
+              : "Invite a staff member or missionary to your organization.";
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            {created?.delivery === "mailed"
-              ? "Invitation sent"
-              : created?.delivery === "not-mailed"
-                ? notMailedTitle(created.reason)
-                : "Invite member"}
-          </DialogTitle>
-          <DialogDescription>
-            {created?.delivery === "mailed"
-              ? "The invited person accepts from the email, on the organization’s own address."
-              : created?.delivery === "not-mailed"
-                ? notMailedLine(created.reason)
-                : "Invite a staff member or missionary. We’ll email them a link to accept."}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         <p
           role="status"
-          className={created?.delivery === "mailed" ? "text-sm" : "sr-only"}
+          className={
+            created?.delivery === "mailed" || created?.delivery === "queued"
+              ? "text-sm"
+              : "sr-only"
+          }
         >
           {created?.delivery === "mailed"
             ? `We’ve emailed ${created.email} a link to accept the invitation. It works once, until the invitation expires.`
-            : ""}
+            : created?.delivery === "queued"
+              ? `Invitation email queued for ${created.email}.`
+              : copyStatus}
         </p>
         {created ? (
           <div className="flex flex-col gap-4">
-            {created.delivery === "mailed" ? null : (
+            {created.delivery === "handoff" && created.handoffUrl ? (
+              <div
+                className="flex flex-col gap-2"
+                data-sentry-block
+                data-sentry-mask
+              >
+                <Label htmlFor={emailId}>Private invitation link</Label>
+                <Input
+                  ref={handoffInput}
+                  id={emailId}
+                  readOnly
+                  value={created.handoffUrl}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(created.handoffUrl!);
+                      setCopyStatus("Invitation link copied.");
+                    } catch {
+                      handoffInput.current?.select();
+                      setCopyStatus("Select and copy the invitation link.");
+                    }
+                  }}
+                >
+                  Copy invitation link
+                </Button>
+              </div>
+            ) : null}
+            {created.delivery === "not-mailed" ? (
               <Alert variant="destructive" role="alert">
                 <AlertDescription>
                   {notMailedSentence(created.reason)}
                 </AlertDescription>
               </Alert>
-            )}
+            ) : null}
             <DialogFooter>
               <Button type="button" onClick={() => handleOpenChange(false)}>
                 Done

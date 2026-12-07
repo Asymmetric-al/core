@@ -54,6 +54,18 @@ const nextConfig: NextConfig & {
       { source: "/auth/link/:path*", headers: protectedActionHeaders },
     ];
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/invite/:selector([A-Za-z0-9_-]{43})",
+          destination: "/auth/link/:selector",
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async redirects() {
     return underPaths.basePath
       ? []

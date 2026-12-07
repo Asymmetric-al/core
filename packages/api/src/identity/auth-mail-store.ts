@@ -1,5 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { sendEmail } from "@asym/email";
+import { z } from "zod";
 
 import { readAuthSender, type AuthMail } from "../auth/auth-mail";
 import { isBareMailbox } from "../email/address";
@@ -17,6 +18,13 @@ import {
   type MailRefusal,
   type MailSender,
 } from "../email/gateway";
+import { findProfileByUserId } from "../shared/queries";
+import { MEMBER_INVITATION_EVENT } from "../workflows/events";
+import {
+  dispatchWithWorkClaim,
+  mapWorkflowDispatchRequestRow,
+  type WorkflowDispatchRequestRow,
+} from "../workflows/ledger";
 
 export type AuthMailPurpose =
   | "auth_recovery"
@@ -31,6 +39,7 @@ export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;
   tenantId: string;
   requestId: string;
+  requireNamedSender?: true;
   recipient: { kind: "login" | "typed"; id: string; email: string };
 };
 
@@ -84,10 +93,14 @@ function consentFor(
 function dependencies(
   client: AdminClient,
   purpose: AuthMailPurpose,
+  requireNamedSender = false,
 ): MailDependencies {
   return {
     sendEmail,
-    readSender: authSenderOf,
+    readSender: async (tenantId) => {
+      const sender = await authSenderOf(tenantId);
+      return requireNamedSender && !sender?.fromName?.trim() ? null : sender;
+    },
     evaluateConsent: (input) =>
       consentFor(client, purpose, input.tenantId, input.email),
   };
@@ -171,7 +184,7 @@ export async function refuseAuthMail(
   return refuseMail(
     mailClient(client),
     await refusalOf(client, request, anchor),
-    dependencies(client, request.purpose),
+    dependencies(client, request.purpose, request.requireNamedSender),
     consent,
   );
 }
@@ -203,6 +216,132 @@ export async function deliverAuthMail(
         text: mail.text,
       }),
     },
-    dependencies(client, request.purpose),
+    dependencies(client, request.purpose, request.requireNamedSender),
   );
+}
+
+type InvitationDispatchRef = {
+  id: string;
+  tenantId: string;
+  invitationId: string;
+};
+
+function invitationDispatchRow(
+  client: AdminClient,
+  ref: InvitationDispatchRef,
+) {
+  return client
+    .from("workflow_dispatch_requests")
+    .select("*")
+    .eq("id", ref.id)
+    .eq("tenant_id", ref.tenantId)
+    .eq("subject_id", ref.invitationId)
+    .eq("subject_type", "membership_invitation")
+    .eq("product_area", "identity")
+    .eq("workflow_name", MEMBER_INVITATION_EVENT)
+    .maybeSingle();
+}
+
+export async function handOffMemberInvitation(ref: InvitationDispatchRef) {
+  try {
+    const client = adminClient();
+    const { data, error } = await invitationDispatchRow(client, ref);
+    if (error || !data) return;
+    await dispatchWithWorkClaim(
+      { client },
+      mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow),
+      "members",
+    );
+  } catch {
+    console.warn("[members] invitation_dispatch_deferred");
+  }
+}
+
+const mintResult = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("already_minted"),
+    tenant_id: z.guid(),
+    invitation_id: z.guid(),
+    submission_id: z.guid(),
+  }),
+  z.object({
+    outcome: z.literal("minted"),
+    tenant_id: z.guid(),
+    invitation_id: z.guid(),
+    submission_id: z.guid(),
+    surface: z.enum(["staff", "missionary"]),
+    host: z.string().min(1),
+    email: z.email(),
+    inviter_user_id: z.guid(),
+    selector: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
+    verifier: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    expires_at: z.iso.datetime({ offset: true }),
+  }),
+]);
+
+export async function mintDispatchedInvitation(ref: InvitationDispatchRef) {
+  const client = adminClient();
+  const { data, error } = await invitationDispatchRow(client, ref);
+  if (error) throw new AuthMailStoreUnavailableError();
+  if (!data) return null;
+  const row = mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow);
+  if (row.status === "pending" || row.status === "failed")
+    throw new AuthMailStoreUnavailableError();
+  if (row.status !== "dispatched") return null;
+  const minted = await mailClient(client).rpc("mint_member_invitation", {
+    p_dispatch_id: ref.id,
+    p_attempt: row.dispatchAttempts,
+  });
+  if (minted.error?.code === "42501") return null;
+  if (minted.error) throw new AuthMailStoreUnavailableError();
+  const parsed = mintResult.safeParse(minted.data);
+  if (
+    !parsed.success ||
+    parsed.data.tenant_id !== ref.tenantId ||
+    parsed.data.invitation_id !== ref.invitationId ||
+    parsed.data.submission_id !== ref.id
+  )
+    throw new AuthMailStoreUnavailableError();
+  return parsed.data;
+}
+
+export async function invitationInviterProfile(userId: string) {
+  const { data, error } = await findProfileByUserId(adminClient(), userId);
+  if (error || !data?.id) throw new AuthMailStoreUnavailableError();
+  return data.id as string;
+}
+
+export async function invitationSubmissionStatus(ref: InvitationDispatchRef) {
+  const { data, error } = await adminClient()
+    .from("email_send_logs")
+    .select("status")
+    .eq("tenant_id", ref.tenantId)
+    .eq("source_kind", "auth_request")
+    .eq("source_id", ref.invitationId)
+    .eq("purpose", "auth_invitation")
+    .eq("idempotency_key", `auth/${ref.tenantId}/${ref.id}/auth_invitation`)
+    .maybeSingle();
+  if (error) throw new AuthMailStoreUnavailableError();
+  switch (data?.status) {
+    case "sent":
+    case "delivered":
+    case "bounced":
+    case "complained":
+    case "suppressed":
+    case "failed":
+    case "not_sent":
+      return data.status as
+        | "sent"
+        | "delivered"
+        | "bounced"
+        | "complained"
+        | "suppressed"
+        | "failed"
+        | "not_sent";
+    case "unknown":
+    case "submitting":
+      return "uncertain";
+    default:
+      return "reissue_required";
+  }
 }

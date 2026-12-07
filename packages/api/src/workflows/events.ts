@@ -7,6 +7,8 @@ import { z } from "zod";
  */
 export const WORKFLOW_SMOKE_EVENT = "workflows/smoke.requested";
 
+export const MEMBER_INVITATION_EVENT = "membership/invitation.requested";
+
 export const EMAIL_INBOUND_PROCESS_EVENT =
   "email/inbound-email.process.requested";
 
@@ -76,6 +78,19 @@ export const workflowEventEnvelopeSchema = z
       .strict(),
     dispatchRequestId: z.string().uuid().optional(),
     context: safeContextSchema.optional(),
+  })
+  .strict();
+
+export const memberInvitationEvent = z
+  .object({
+    tenantId: z.guid(),
+    workflowName: z.literal(MEMBER_INVITATION_EVENT),
+    schemaVersion: z.literal(1),
+    subject: z
+      .object({ type: z.literal("membership_invitation"), id: z.guid() })
+      .strict(),
+    dispatchRequestId: z.guid(),
+    context: z.object({}).strict().optional(),
   })
   .strict();
 

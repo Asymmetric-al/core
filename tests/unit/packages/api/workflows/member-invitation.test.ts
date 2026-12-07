@@ -26,6 +26,7 @@ const event = {
   workflowName: "membership/invitation.requested",
   schemaVersion: 1,
 };
+const eventId = event.workflowName + ":" + event.dispatchRequestId;
 const issuer = randomUUID(),
   profile = randomUUID();
 describe("member invitation dispatch", () => {
@@ -46,7 +47,7 @@ describe("member invitation dispatch", () => {
     h.mail.mockResolvedValue("sent");
   });
   it("resolves the issuer's profile and submits under the original dispatch and mapped host", async () => {
-    expect(await processMemberInvitation(event, "attempt")).toBe("sent");
+    expect(await processMemberInvitation(event, eventId)).toBe("sent");
     expect(h.profile).toHaveBeenCalledWith(issuer);
     expect(h.mail).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -60,7 +61,7 @@ describe("member invitation dispatch", () => {
     async (status) => {
       h.mint.mockResolvedValue({ outcome: "already_minted" });
       h.status.mockResolvedValue(status);
-      expect(await processMemberInvitation(event, "retry")).toBe(status);
+      expect(await processMemberInvitation(event, eventId)).toBe(status);
       expect(h.status).toHaveBeenCalledWith({
         tenantId: event.tenantId,
         id: event.dispatchRequestId,
@@ -77,12 +78,12 @@ describe("member invitation dispatch", () => {
   });
   it("ignores a stale or unrelated anchor", async () => {
     h.mint.mockResolvedValue(null);
-    expect(await processMemberInvitation(event, "stale")).toBe("inactive");
+    expect(await processMemberInvitation(event, eventId)).toBe("inactive");
     expect(h.sender).not.toHaveBeenCalled();
   });
   it("requires the configured tenant sender name at delivery", async () => {
     h.sender.mockResolvedValue({ fromName: " " });
-    expect(await processMemberInvitation(event, "attempt")).toBe(
+    expect(await processMemberInvitation(event, eventId)).toBe(
       "reissue_required",
     );
     expect(h.mail).not.toHaveBeenCalled();
