@@ -231,6 +231,10 @@ async function cleanupCommittedFixture(
     i.nonOperatorUser,
   ];
   await client.query(
+    "delete from public.tenant_email_settings where tenant_id=any($1::uuid[])",
+    [tenants],
+  );
+  await client.query(
     "delete from public.membership_invitations where tenant_id = any($1::uuid[])",
     [tenants],
   );
@@ -542,6 +546,36 @@ describe.skipIf(!ADMIN_URL)(
         await cleanupCommittedFixture(db, i);
       }
     });
+    it("a handoff admits only its verified invitee and remains bound to the mapped Core surface until acceptance", () =>
+      tx(async (i) => {
+        await db.query(
+          "grant execute on function " + activation + " to authenticated",
+        );
+        const hand = await opened(i, randomUUID(), "member_handoff");
+        const accept = (user: string) =>
+          runAs(
+            db,
+            "authenticated",
+            user,
+            "select public.accept_membership_invitation($1,$2) r",
+            { params: [hand.selector, hand.verifier] },
+          );
+        expect((await accept(i.otherUser)).code).toBe("42501");
+        await db.query("savepoint original_host");
+        expect(
+          (
+            await db.query(
+              "update private.core_surface_hosts set host='moved.example' where surface='staff'",
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await accept(i.inviteeStaff)).code).toBe("42501");
+        await db.query("rollback to savepoint original_host");
+        expect((await accept(i.inviteeStaff)).rows[0]?.r).toMatchObject({
+          tenant_id: i.tenantA,
+          user_id: i.inviteeStaff,
+        });
+      }));
     it("item 2: invite_member issues staff and missionary invitations, audits without secrets, writes no mail dispatch, and refuses unauthorized or invalid calls", () =>
       tx(async (i) => {
         const staffEmail = `invitee-staff-${i.tenantA.slice(0, 8)}@example.org`;
