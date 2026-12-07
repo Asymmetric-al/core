@@ -490,7 +490,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("F27: payment_repair_cases has forced row security, nothing for PUBLIC, anon, authenticated or service_role, SELECT and, since R1b's rule on inserted cases (D-18), INSERT of (tenant_id, kind, operation_id, donation_id) only for tenant_guard behind its isolation policy; the catalog gate passes", () =>
+    it("F27: only the guard reads repair cases, opens an anchored case, and writes its staff resolution under tenant isolation", () =>
       inTx(db, async () => {
         const row = (
           await db.query(
@@ -498,7 +498,9 @@ describe.skipIf(!ADMIN_URL)(
                     (SELECT string_agg(a.grantee::regrole::text || ':' || a.privilege_type, ',' ORDER BY a.grantee::regrole::text, a.privilege_type)
                        FROM aclexplode(c.relacl) AS a WHERE a.grantee <> c.relowner) AS grants,
                     (SELECT string_agg(polname || ' ' || polcmd::text || ' ' || polroles::regrole[]::text, ',') FROM pg_policy WHERE polrelid = c.oid) AS policies,
-                    (SELECT count(*)::int FROM pg_attribute AS t WHERE t.attrelid = c.oid AND t.attacl IS NOT NULL) AS column_grants
+                    (SELECT array_agg(a.grantee::regrole::text || ':' || a.privilege_type || ':' || t.attname ORDER BY a.privilege_type,t.attname)
+                       FROM pg_attribute AS t CROSS JOIN LATERAL aclexplode(t.attacl) a
+                      WHERE t.attrelid = c.oid AND a.grantee<>c.relowner) AS column_grants
                FROM pg_class AS c WHERE c.oid = 'public.payment_repair_cases'::regclass`,
           )
         ).rows[0];
@@ -508,7 +510,18 @@ describe.skipIf(!ADMIN_URL)(
           owner: "postgres",
           grants: "tenant_guard:SELECT",
           policies: "tenant_guard_isolation * {tenant_guard}",
-          column_grants: 4,
+          column_grants: [
+            "tenant_guard:INSERT:donation_id",
+            "tenant_guard:INSERT:kind",
+            "tenant_guard:INSERT:operation_id",
+            "tenant_guard:INSERT:tenant_id",
+            "tenant_guard:UPDATE:resolution",
+            "tenant_guard:UPDATE:resolution_details",
+            "tenant_guard:UPDATE:resolution_reason",
+            "tenant_guard:UPDATE:resolved_assignment_id",
+            "tenant_guard:UPDATE:resolved_at",
+            "tenant_guard:UPDATE:resolved_by",
+          ],
         });
         const denied = (
           await db.query(

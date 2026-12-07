@@ -1,4 +1,4 @@
-import { BreadcrumbJsonLd, pageMetadata } from "@asym/lib/seo";
+import { pageMetadata } from "@asym/lib/seo";
 
 import type { Metadata } from "next";
 
@@ -10,18 +10,13 @@ export const metadata: Metadata = pageMetadata.privacy;
 
 export default function PrivacyPolicyPage() {
   return (
-    <>
-      <BreadcrumbJsonLd
-        items={[{ name: "Privacy Policy", href: "/privacy" }]}
-      />
-      <LegalPageShell
-        currentRoute="privacy"
-        effectiveDate={openPolicyConfig.privacy?.effectiveDate}
-        intro="This privacy policy covers how we collect, use, and protect your personal information when you use the donor application."
-        title="Privacy Policy"
-      >
-        <PrivacyPolicyDocument />
-      </LegalPageShell>
-    </>
+    <LegalPageShell
+      currentRoute="privacy"
+      effectiveDate={openPolicyConfig.privacy?.effectiveDate}
+      intro="This privacy policy covers how we collect, use, and protect your personal information when you use the donor application."
+      title="Privacy Policy"
+    >
+      <PrivacyPolicyDocument />
+    </LegalPageShell>
   );
 }

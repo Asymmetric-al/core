@@ -11,7 +11,7 @@ import {
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Empty,
@@ -35,6 +35,21 @@ import { useRef, useState } from "react";
 
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
+const CANONICAL_HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function organizationGivingHref(
+  host: string | null | undefined,
+): string | null {
+  const normalized = host?.trim().toLowerCase() ?? "";
+  if (
+    !normalized ||
+    normalized.length > 253 ||
+    !CANONICAL_HOST.test(normalized)
+  )
+    return null;
+  return `https://${normalized}/#support-our-ministry`;
+}
 
 const FREQUENCY_WORDS: Record<string, string> = {
   weekly: "a week",
@@ -314,6 +329,17 @@ export default function WalletPage() {
                 ) : null}
                 View payment methods in Stripe
               </Button>
+            </EmptyContent>
+          ) : organizationGivingHref(snapshot.data?.organizationWebsiteHost) ? (
+            <EmptyContent>
+              <a
+                href={organizationGivingHref(
+                  snapshot.data?.organizationWebsiteHost,
+                )!}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Support our ministry
+              </a>
             </EmptyContent>
           ) : null}
         </Empty>

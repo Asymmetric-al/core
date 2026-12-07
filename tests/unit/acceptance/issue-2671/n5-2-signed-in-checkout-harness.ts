@@ -86,6 +86,27 @@ export async function website(
   return { siteId, host };
 }
 
+export async function siteName(
+  db: pg.Client,
+  side: Side,
+  siteId: string,
+  active: boolean,
+): Promise<string> {
+  await role(db, null);
+  const host = `alias-${randomUUID().slice(0, 8)}.give.example.test`;
+  const proofs = active ? PROOFS : PROOFS.replace(", activation_proved_at", "");
+  const times = proofs
+    .split(",")
+    .map(() => "now()")
+    .join(", ");
+  await db.query(
+    `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${proofs})
+     VALUES ($1, $2, $3, ARRAY['website'], 'donor', ${times})`,
+    [host, side.tenant, siteId],
+  );
+  return host;
+}
+
 export async function world(db: pg.Client): Promise<World> {
   const fx = await seedTwoTenants(db);
   const siteA = await website(db, fx.A, true);
@@ -193,6 +214,7 @@ export type StepRequest = {
   provider?: Record<string, unknown>;
   address?: string;
   contactEmail?: string;
+  returnHost?: string | null;
 };
 
 export function stepRequest(r: StepRequest) {
@@ -224,6 +246,7 @@ export function stepRequest(r: StepRequest) {
     provider: r.provider ?? {},
     repeat_check: r.repeatCheck ?? "clear",
     address: r.address ?? "203.0.113.7",
+    ...(r.returnHost === undefined ? {} : { return_host: r.returnHost }),
   };
 }
 

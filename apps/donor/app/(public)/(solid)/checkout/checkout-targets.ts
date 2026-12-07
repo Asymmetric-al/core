@@ -114,7 +114,9 @@ export function wayBackHref(
 ): string | null {
   if (!wayBackHost) return null;
   const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
-  return back && back.host === wayBackHost
+  return back &&
+    back.host === wayBackHost &&
+    !/^\/checkout(?:\/|$)/i.test(back.pathname)
     ? back.href
     : `https://${wayBackHost}`;
 }

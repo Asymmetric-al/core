@@ -129,7 +129,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
            values
              ($1, $2, $3, 'staff', 'development', true),
              ($4, $5, $3, 'staff', 'hr', false),
-             ($6, $7, $3, 'missionary', null, false)`,
+             ($6, $7, $3, 'missionary', null, false),
+             (gen_random_uuid(), $8, $3, 'donor', null, false)`,
           [
             adminMembershipId,
             admin.id,
@@ -138,6 +139,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             staff.id,
             missionaryMembershipId,
             missionary.id,
+            donorInvitee.id,
           ],
         );
         await proveOnlyProviderSession(db, admin.id, tenantId);
