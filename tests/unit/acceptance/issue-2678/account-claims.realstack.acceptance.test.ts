@@ -237,6 +237,32 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint s");
       }
     }
+    it("returns only the caller's donor history across organizations without a selected tenant", () =>
+      inSavepoint(async () => {
+        const history = async (sub: Key) => {
+          const answer = await queryAs(
+            "authenticated",
+            { sub },
+            "select public.caller_has_donor_history() as seen",
+          );
+          expect(answer.code).toBeNull();
+          return answer.rows;
+        };
+        expect(await history("UCL")).toEqual([{ seen: false }]);
+        await db.query(
+          "insert into authz.memberships (user_id,tenant_id,role,is_active,revoked_at) values ($1,$2,'donor',false,now())",
+          [id.UOT, id.TB],
+        );
+        expect(await history("UOT")).toEqual([{ seen: true }]);
+        expect(await history("UCL")).toEqual([{ seen: false }]);
+        await db.query(
+          "insert into public.account_links (tenant_id,user_id,party_id,linked_via) select tenant_id,$2,party_id,'account_claim' from public.donors where id=$1",
+          [id.dCL, id.UCL],
+        );
+        expect(await history("UCL")).toEqual([{ seen: true }]);
+        expect(await history("UUN")).toEqual([{ seen: false }]);
+      }));
+
     it("starting a claim answers the same for a match, no match, an unconfirmed email and an already linked donor; only the match opens a claim, and none links or grants anything", async () => {
       const answers = [];
       for (const who of [claimant, other, inTenant("UUN"), inTenant("ULK")]) {
