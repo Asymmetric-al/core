@@ -23,7 +23,7 @@
 | `private.refund_allocations(uuid,uuid,bigint,jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.refundable_gift_lines(uuid)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.release_unsent_posted_refund()`                                                          | INVOKER  | `postgres` (owner)                                 |
-| `private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text)`         | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer)` | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.unreserved_refund_lines(uuid)`                                                           | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.valid_refund_lines(uuid,uuid,bigint,jsonb)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.write_posted_correction(tenant_guard.command_context,uuid,integer,uuid,text,jsonb,text)` | DEFINER  | `postgres` (owner), `tenant_guard`                 |

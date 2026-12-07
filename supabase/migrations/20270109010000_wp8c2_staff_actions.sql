@@ -9,6 +9,7 @@
 -- on contribution_correction_requests to pin pending revisions and unambiguous lines.
 -- Replacing the repair-case resolution checks takes ACCESS EXCLUSIVE on payment_repair_cases.
 -- Staff changes lock the policy, worker Parties, binding, intake, gift and operation as applicable.
+-- Reviewed refund revisions are checked after the intake and gift locks, including approvals.
 -- Down closes direct execution and enqueue while preserving the worker, reservations, ledger and receipts.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -395,7 +396,7 @@ BEGIN
       PERFORM tenant_guard.lock_live_assignment(v_asker,'contributions.request_corrections');
       IF v_req.action_type='refund' THEN
         PERFORM tenant_guard.lock_live_assignment(v_asker,'contributions.run_refunds');
-        PERFORM private.reserve_posted_refund(v_ctx,v_req.posted_gift_id,(v_req.payload->>'amountCents')::bigint,v_req.payload->'lines',v_req.id,v_req.reason);
+        PERFORM private.reserve_posted_refund(v_ctx,v_req.posted_gift_id,(v_req.payload->>'amountCents')::bigint,v_req.payload->'lines',v_req.id,v_req.reason,COALESCE(v_req.expected_revision::integer,-1));
       ELSE
         PERFORM private.write_posted_correction(v_ctx,v_req.posted_gift_id,v_req.expected_revision::integer,v_req.id,v_req.action_type,v_req.payload,v_req.reason);
       END IF;
@@ -1068,7 +1069,7 @@ EXCEPTION WHEN invalid_parameter_value THEN RETURN false;
 END $$;
 REVOKE ALL ON FUNCTION private.valid_refund_lines(uuid,uuid,bigint,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.valid_refund_lines(uuid,uuid,bigint,jsonb) TO tenant_guard;
-CREATE OR REPLACE FUNCTION private.reserve_posted_refund(ctx tenant_guard.command_context,p_gift uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text)
+CREATE OR REPLACE FUNCTION private.reserve_posted_refund(ctx tenant_guard.command_context,p_gift uuid,p_amount bigint,p_lines jsonb,p_command uuid,p_reason text,p_revision integer)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 DECLARE intake record; binding text; prior record; allocations jsonb; digest bytea; params jsonb; op uuid:=pg_catalog.gen_random_uuid();
 BEGIN
@@ -1087,6 +1088,9 @@ BEGIN
  IF FOUND THEN
    IF prior.command_digest<>digest THEN RAISE EXCEPTION 'Refund command already used' USING ERRCODE='23505'; END IF;
    RETURN jsonb_build_object('id',prior.operation_id,'status','queued');
+ END IF;
+ IF p_revision IS NOT NULL AND p_revision IS DISTINCT FROM private.posted_action_revision(ctx.tenant_id,p_gift) THEN
+   RAISE EXCEPTION 'Gift revision changed.' USING ERRCODE='40001';
  END IF;
  IF NOT EXISTS(SELECT 1 FROM private.staff_refund_activation a WHERE a.tenant_id=ctx.tenant_id)
  OR binding NOT IN ('active','restricted') OR intake.status<>'completed' OR intake.stripe_payment_intent_id IS NULL THEN
@@ -1111,8 +1115,8 @@ BEGIN
  VALUES(ctx.tenant_id,ctx.actor_id,'posted_refund_requested','posted_gift',p_gift::text,jsonb_build_object('operation_id',op,'assignment_id',ctx.assignment_id,'reason',p_reason,'amount',p_amount));
  RETURN jsonb_build_object('id',op,'status','queued');
 END $$;
-REVOKE ALL ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.posted_action_needs_approval(p_tenant uuid,p_action text)
 RETURNS boolean LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
@@ -1142,7 +1146,7 @@ BEGIN
  reason:=private.confirm_contribution_change(p_reason,p_confirmed);
  IF NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=p_tenant_id AND g.id=p_gift_id) THEN RAISE EXCEPTION 'Gift not found' USING ERRCODE='P0002'; END IF;
  IF private.posted_action_needs_approval(p_tenant_id,'refund') THEN RETURN jsonb_build_object('status','approval_required'); END IF;
- RETURN private.reserve_posted_refund(ctx,p_gift_id,p_amount,p_lines,p_command,reason);
+ RETURN private.reserve_posted_refund(ctx,p_gift_id,p_amount,p_lines,p_command,reason,NULL);
 END $$;
 CREATE OR REPLACE FUNCTION tenant_guard.correct_posted_gift(p_tenant_id uuid,p_gift_id uuid,p_revision integer,p_command uuid,p_action text,p_proposal jsonb,p_reason text,p_confirmed boolean)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
@@ -3635,7 +3639,7 @@ BEGIN
  ELSIF p_action='refund' THEN
    IF p_proposal-ARRAY['amountCents','lines']<>'{}'::jsonb OR jsonb_typeof(p_proposal->'amountCents') IS DISTINCT FROM 'number'
      OR (p_proposal->>'amountCents') !~ '^[1-9][0-9]{0,14}$' THEN RAISE EXCEPTION 'Invalid refund amount' USING ERRCODE='22023'; END IF;
-   result:=tenant_guard.request_gift_refund(p_tenant_id,p_gift_id,(p_proposal->>'amountCents')::bigint,p_proposal->'lines',p_command,reason,true);
+   result:=private.reserve_posted_refund(ctx,p_gift_id,(p_proposal->>'amountCents')::bigint,p_proposal->'lines',p_command,reason,p_revision);
  ELSE
    result:=tenant_guard.correct_posted_gift(p_tenant_id,p_gift_id,coalesce(p_revision,private.posted_action_revision(p_tenant_id,p_gift_id)),p_command,p_action,p_proposal,reason,true);
  END IF;
