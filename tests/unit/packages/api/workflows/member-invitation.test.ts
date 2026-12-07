@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  mint: vi.fn(),
+  status: vi.fn(),
+  profile: vi.fn(),
+  sender: vi.fn(),
+  mail: vi.fn(),
+}));
+vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
+  mintDispatchedInvitation: h.mint,
+  invitationSubmissionStatus: h.status,
+  invitationInviterProfile: h.profile,
+}));
+vi.mock("../../../../../packages/api/src/auth/invitation-link", () => ({
+  readInvitationSender: h.sender,
+  mailInvitationLink: h.mail,
+}));
+import { processMemberInvitation } from "../../../../../packages/api/src/workflows/functions/member-invitation";
+
+const event = {
+  tenantId: randomUUID(),
+  dispatchRequestId: randomUUID(),
+  subject: { type: "membership_invitation", id: randomUUID() },
+  workflowName: "membership/invitation.requested",
+  schemaVersion: 1,
+};
+const issuer = randomUUID(),
+  profile = randomUUID();
+describe("member invitation dispatch", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    h.mint.mockResolvedValue({
+      outcome: "minted",
+      inviter_user_id: issuer,
+      email: "invited@example.test",
+      surface: "staff",
+      host: "staff.asymmetric.al",
+      selector: "s".repeat(32),
+      verifier: "v".repeat(43),
+      expires_at: "2030-01-01T00:00:00Z",
+    });
+    h.profile.mockResolvedValue(profile);
+    h.sender.mockResolvedValue({ fromName: "Tenant sender" });
+    h.mail.mockResolvedValue("sent");
+  });
+  it("resolves the issuer's profile and submits under the original dispatch and mapped host", async () => {
+    expect(await processMemberInvitation(event, "attempt")).toBe("sent");
+    expect(h.profile).toHaveBeenCalledWith(issuer);
+    expect(h.mail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inviterId: profile,
+        dispatch: { id: event.dispatchRequestId, host: "staff.asymmetric.al" },
+      }),
+    );
+  });
+  it.each(["uncertain", "reissue_required", "sent"])(
+    "reads only the original submission after mint: %s",
+    async (status) => {
+      h.mint.mockResolvedValue({ outcome: "already_minted" });
+      h.status.mockResolvedValue(status);
+      expect(await processMemberInvitation(event, "retry")).toBe(status);
+      expect(h.status).toHaveBeenCalledWith({
+        tenantId: event.tenantId,
+        id: event.dispatchRequestId,
+        invitationId: event.subject.id,
+      });
+      expect(h.mail).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses an event with additional content before any database read", async () => {
+    await expect(
+      processMemberInvitation({ ...event, context: { extra: "value" } }, "bad"),
+    ).rejects.toThrow("Invalid member invitation");
+    expect(h.mint).not.toHaveBeenCalled();
+  });
+  it("ignores a stale or unrelated anchor", async () => {
+    h.mint.mockResolvedValue(null);
+    expect(await processMemberInvitation(event, "stale")).toBe("inactive");
+    expect(h.sender).not.toHaveBeenCalled();
+  });
+  it("requires the configured tenant sender name at delivery", async () => {
+    h.sender.mockResolvedValue({ fromName: " " });
+    expect(await processMemberInvitation(event, "attempt")).toBe(
+      "reissue_required",
+    );
+    expect(h.mail).not.toHaveBeenCalled();
+  });
+});

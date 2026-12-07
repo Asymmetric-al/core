@@ -339,6 +339,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (i) => {
         await sender(i);
         await db.query("set local role tenant_guard");
+        await db.query("savepoint other_scope");
         await db.query("select tenant_guard.enter($1)", [i.tenantB]);
         const decisions = () =>
           db.query(
@@ -348,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await decisions()).rows).toEqual([
           { ready: false, allowed: false },
         ]);
+        await db.query("rollback to savepoint other_scope");
         await db.query("select tenant_guard.enter($1)", [i.tenantA]);
         expect((await decisions()).rows).toEqual([
           { ready: true, allowed: true },
@@ -370,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
           [i.tenantA, party],
         );
         const refused = await prepare(i, randomUUID(), "member_handoff");
-        expect(refused.code).toBe("42501");
+        expect(refused.code).toBe("55000");
       }));
 
     it("activates only the caller lane, selects delivery from stored readiness and gives the issuer one private handoff", () =>

@@ -42,6 +42,7 @@ function sentBody(raw: string): SentMail["body"] | null {
 }
 
 export async function mailStub(address: string) {
+  const invitationEvents: Array<{ id: string; data: unknown }> = [];
   const sent: SentMail[] = [];
   const refused: string[] = [];
   const refuseTo = new Set<string>();
@@ -49,6 +50,36 @@ export async function mailStub(address: string) {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
+      if (
+        request.method === "POST" &&
+        request.url === "/e/local-invitation-events"
+      ) {
+        let batch: unknown;
+        try {
+          batch = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          /* rejected below */
+        }
+        if (
+          !Array.isArray(batch) ||
+          !batch.every(
+            (item) =>
+              item.name === "membership/invitation.requested" &&
+              typeof item.id === "string",
+          )
+        ) {
+          response.writeHead(400).end();
+          return;
+        }
+        for (const item of batch)
+          invitationEvents.push({ id: item.id, data: item.data });
+        response
+          .writeHead(200, { "content-type": "application/json" })
+          .end(
+            JSON.stringify({ status: 200, ids: batch.map((item) => item.id) }),
+          );
+        return;
+      }
       if (request.method !== "POST" || request.url !== "/emails") {
         response.writeHead(404).end();
         return;
@@ -91,6 +122,7 @@ export async function mailStub(address: string) {
     sent,
     refused,
     refuseTo,
+    invitationEvents,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }

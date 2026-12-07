@@ -589,7 +589,7 @@ describe("Members screen", () => {
     ["on", "1"],
     ["off", ""],
   ])(
-    "with the switch %s, the invite dialog never says the person must already have a Core account and says the link is emailed (fix round F9; AL-2671)",
+    "with the switch %s, the invite dialog never says the person must already have a Core account and offers the invitation (fix round F9; AL-2671)",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -599,7 +599,7 @@ describe("Members screen", () => {
       const dialog = await view.findByRole("dialog");
       expect(dialog.textContent).not.toContain("already has a Core account");
       expect(dialog.textContent).toContain(
-        "We’ll email them a link to accept.",
+        "Invite a staff member or missionary",
       );
     },
   );
