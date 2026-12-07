@@ -415,11 +415,40 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       );
     }
   });
+  it("admits a preview URL only for the exact deployment of the admin project", () => {
+    const address = "https://admin-preview-asymmetric-al.vercel.app";
+    const env = {
+      NEXT_PUBLIC_APP_URL: address,
+      VERCEL: "1",
+      VERCEL_PROJECT_ID: "prj_SB9DucsrJOT0wF1v43SWMFsSNdn8",
+      VERCEL_URL: new URL(address).host,
+    };
+    expect(resolveAdminConfiguredOrigin(env)).toBe(address);
+    for (const changes of [
+      { VERCEL_PROJECT_ID: "wrong-project" },
+      { VERCEL_URL: "another.vercel.app" },
+      { VERCEL_URL: undefined },
+    ]) {
+      expect(() =>
+        resolveAdminConfiguredOrigin({ ...env, ...changes }),
+      ).toThrow();
+    }
+    expect(() =>
+      resolveAdminConfiguredOrigin({
+        NEXT_PUBLIC_APP_URL: "http://localhost:3030",
+        NODE_ENV: "production",
+      }),
+    ).toThrow();
+  });
+
   it("builds Accounts v2 account links from the configured origin only", () => {
     expect(resolveAdminConfiguredOrigin({ NEXT_PUBLIC_APP_URL: ORIGIN })).toBe(
       ORIGIN,
     );
     expect(() => resolveAdminConfiguredOrigin({})).toThrow(/not configured/);
+    expect(buildConnectOnboardingUrls(ORIGIN + "/")).toEqual(
+      buildConnectOnboardingUrls(ORIGIN),
+    );
     expect(buildConnectOnboardingUrls(ORIGIN)).toEqual({
       returnUrl: `${ORIGIN}/settings/payments?onboarding=return`,
       refreshUrl: `${ORIGIN}/settings/payments?onboarding=refresh`,

@@ -118,6 +118,27 @@ describe("sendContributionCorrectionNotification", () => {
     },
   );
 
+  it("records a blocked notification and follow-up without mail if the donor origin is missing", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", undefined);
+    vi.stubEnv("DONOR_APP_URL", undefined);
+    const sendEmail = vi.fn();
+    const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
+    const gateway = mailGateway();
+    const result = await sendContributionCorrectionNotification({
+      ...baseInput,
+      template: activeRefundTemplate,
+      settings: connectedSettings,
+      dependencies: { sendEmail, createFollowUpTask, mail: gateway.mail },
+    });
+    expect(result).toMatchObject({
+      decision: "blocked",
+      taskIds: ["task_1"],
+      error: { code: "invalid_donor_history_link" },
+    });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(gateway.world.logs).toHaveLength(0);
+  });
+
   it("sends active correction templates through Resend and logs the decision", async () => {
     const sendEmail = vi.fn().mockResolvedValue({
       success: true,
