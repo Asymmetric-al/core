@@ -50,7 +50,7 @@
 | `public.apply_eve_budget_emergency_override(uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)`   | DEFINER  | none (dropped)                          |
 | `public.create_eve_budget_emergency_override(text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)`        | DEFINER  | none (dropped)                          |
 
-Migration `20270101010000_eve_launch_commands.sql` moves Eve's launch family
+Migration `20270122010000_eve_launch_commands.sql` moves Eve's launch family
 and the budget emergency grant off the service key. A launch manifest,
 emergency off and the budget emergency grant are human commands under
 `eve.manage`: each guard command opens with `tenant_guard.begin_human_command`

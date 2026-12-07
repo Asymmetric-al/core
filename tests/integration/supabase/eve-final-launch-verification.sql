@@ -1,5 +1,5 @@
 -- Destructive-state-safe local proof for #437, on the launch commands of
--- AL-2681 (20270101010000_eve_launch_commands). Every mutation is rolled back.
+-- AL-2681 (20270122010000_eve_launch_commands). Every mutation is rolled back.
 -- The full launch, step by step, runs in
 -- tests/unit/acceptance/issue-2681/eve-human-commands-c.realstack.acceptance.test.ts.
 \set ON_ERROR_STOP on
@@ -16,7 +16,7 @@ DECLARE
     'target', jsonb_build_object(
       'environment', 'production', 'revision', repeat('b', 40),
       'deploymentId', 'dpl-proof',
-      'migrationVersion', '20270101010000_eve_launch_commands',
+      'migrationVersion', '20270122010000_eve_launch_commands',
       'governanceStateVersion', 1, 'policyVersion', 1,
       'modelPolicyRevision', repeat('d', 64),
       'evalConfigRevision', repeat('c', 64)

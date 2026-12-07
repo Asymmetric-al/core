@@ -44,7 +44,7 @@ type ActivateOptions = Options & {
 const POLICY_HASH = "d".repeat(64);
 const EVAL_REVISION = "c".repeat(64);
 const REVISION = "b".repeat(40);
-const MIGRATION = "20270101010000_eve_launch_commands";
+const MIGRATION = "20270122010000_eve_launch_commands";
 const CANARY = {
   state_visible: true,
   trigger_gate_current: true,

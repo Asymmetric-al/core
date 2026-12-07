@@ -24,5 +24,5 @@ While emergency off is on, a new grant identity writes no grant:
 answers `NULL`. The identity is available for a first grant after emergency
 off clears. An identical retry of an already accepted grant returns its
 identity and writes nothing, including during emergency off.
-`20270101010000_eve_launch_commands.sql` (AL-2681) takes the identity lock
+`20270122010000_eve_launch_commands.sql` (AL-2681) takes the identity lock
 before that lookup.
