@@ -851,10 +851,12 @@ function parseFinalizeRpcResult(data: unknown): FinalizeRpcResult {
   };
 }
 
-export type MediaFinalizeLane = "cms" | "ministry";
+export type MediaFinalizeLane = "cms" | "ministry" | "donor_avatar";
 
 type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
-  { lane?: "cms" } | { lane: "ministry"; sessionClient: CommandClient }
+  | { lane?: "cms" }
+  | { lane: "ministry"; sessionClient: CommandClient }
+  | { lane: "donor_avatar"; sessionClient: CommandClient }
 );
 
 async function requireFinalizeLane(
@@ -864,21 +866,74 @@ async function requireFinalizeLane(
   assetId: string,
   input: FinalizeInput,
 ): Promise<void> {
-  const { data, error } = await admin
-    .from("ministry_media_uploads")
-    .select("created_by")
-    .eq("tenant_id", tenantId)
-    .eq("asset_id", assetId)
-    .maybeSingle();
-  if (error) {
+  const [ministryLookup, donorAvatarLookup] = await Promise.all([
+    admin
+      .from("ministry_media_uploads")
+      .select("created_by")
+      .eq("tenant_id", tenantId)
+      .eq("asset_id", assetId)
+      .maybeSingle(),
+    admin
+      .from("donor_avatar_uploads")
+      .select("user_id")
+      .eq("tenant_id", tenantId)
+      .eq("asset_id", assetId)
+      .maybeSingle(),
+  ]);
+  if (ministryLookup.error || donorAvatarLookup.error) {
     throw new ApiHttpError(500, "Failed to read media asset custody record");
   }
+  const ministryData = ministryLookup.data;
+  const donorAvatarData = donorAvatarLookup.data;
   const uploadedBy =
-    data && typeof data === "object" && "created_by" in data
-      ? data.created_by
+    ministryData &&
+    typeof ministryData === "object" &&
+    "created_by" in ministryData
+      ? ministryData.created_by
       : null;
+  const donorAvatarOwner =
+    donorAvatarData &&
+    typeof donorAvatarData === "object" &&
+    "user_id" in donorAvatarData
+      ? donorAvatarData.user_id
+      : null;
+
+  if (input.lane === "donor_avatar") {
+    const assignment = auth.assignment;
+    if (
+      donorAvatarOwner !== auth.userId ||
+      assignment?.membershipRole !== "donor" ||
+      assignment.tenantId !== tenantId ||
+      assignment.userId !== auth.userId
+    ) {
+      throw new ApiHttpError(404, "Media asset not found");
+    }
+    const { data: live, error: readError } = await input.sessionClient.rpc(
+      "current_user_assignments",
+      {},
+    );
+    if (readError) {
+      throw new ApiHttpError(500, "Failed to read the active donor assignment");
+    }
+    if (
+      !Array.isArray(live) ||
+      !live.some(
+        (row) =>
+          row?.id === assignment.assignmentId &&
+          row.user_id === auth.userId &&
+          row.tenant_id === tenantId &&
+          row.role === "donor",
+      )
+    ) {
+      throw new ApiHttpError(404, "Media asset not found");
+    }
+    return;
+  }
+
   if (input.lane !== "ministry") {
-    if (data != null) throw new ApiHttpError(404, "Media asset not found");
+    if (ministryData != null || donorAvatarData != null) {
+      throw new ApiHttpError(404, "Media asset not found");
+    }
     return;
   }
   const assignment = auth.assignment;
@@ -1740,4 +1795,373 @@ export async function runDisposableMediaPurgeAndSweep(options: {
     ttlSeconds: options.ttlSeconds,
     disposableTenantId: requireValidUuid(options.tenantId),
   });
+}
+
+const LEGACY_PROFILES_AVATAR_PREFIX = "/storage/v1/object/public/profiles/";
+const CUSTODY_MEDIA_PREFIX_RE =
+  /^\/api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isSafeLegacyPathSegment(segment: string): boolean {
+  if (!segment || /%(2f|5c)/i.test(segment)) return false;
+  try {
+    const decoded = decodeURIComponent(segment);
+    return decoded !== "." && decoded !== "..";
+  } catch {
+    return false;
+  }
+}
+
+export function parseLegacyDonorAvatarObjectKey(
+  url: string | null | undefined,
+  expected: { origin: string; tenantId: string; userId: string },
+): string | null {
+  if (!url || /[?#\\]/.test(url)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.href !== url ||
+    parsed.origin !== expected.origin ||
+    parsed.username ||
+    parsed.password ||
+    !parsed.pathname.startsWith(LEGACY_PROFILES_AVATAR_PREFIX)
+  ) {
+    return null;
+  }
+  const objectKey = parsed.pathname.slice(LEGACY_PROFILES_AVATAR_PREFIX.length);
+  const [purpose, tenantSegment, userSegment, ...rest] = objectKey.split("/");
+  if (
+    !expected.tenantId ||
+    !expected.userId ||
+    purpose !== "avatars" ||
+    tenantSegment !== expected.tenantId ||
+    userSegment !== expected.userId ||
+    rest.length === 0 ||
+    !rest.every(isSafeLegacyPathSegment)
+  ) {
+    return null;
+  }
+  return objectKey;
+}
+
+export interface LegacyDonorAvatarBackfillSummary {
+  scanned: number;
+  migrated: number;
+  skippedAlreadyCustody: number;
+  skippedUnownedOrInvalid: number;
+  skippedChanged: number;
+  failed: number;
+}
+
+export async function backfillLegacyDonorAvatars(options?: {
+  tenantId?: string;
+  origin?: string;
+  limit?: number;
+  dryRun?: boolean;
+}): Promise<LegacyDonorAvatarBackfillSummary> {
+  const originRaw = options?.origin ?? process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let origin: string | null = null;
+  if (originRaw) {
+    try {
+      const u = new URL(originRaw);
+      if (u.protocol === "https:" || u.protocol === "http:") origin = u.origin;
+    } catch {
+      origin = null;
+    }
+  }
+  if (!origin) {
+    throw new ApiHttpError(
+      503,
+      "Storage origin is not configured for backfill",
+    );
+  }
+  const admin = requireMediaAdminClient();
+  const limit = Math.max(1, Math.min(options?.limit ?? 100, 500));
+  const summary: LegacyDonorAvatarBackfillSummary = {
+    scanned: 0,
+    migrated: 0,
+    skippedAlreadyCustody: 0,
+    skippedUnownedOrInvalid: 0,
+    skippedChanged: 0,
+    failed: 0,
+  };
+
+  let donorQuery = admin
+    .from("donors")
+    .select("id, tenant_id, party_id, profile_id, avatar_url")
+    .not("party_id", "is", null)
+    .limit(limit);
+  if (options?.tenantId) {
+    donorQuery = donorQuery.eq("tenant_id", requireValidUuid(options.tenantId));
+  }
+  const { data: donors, error: donorError } = await donorQuery;
+  if (donorError) {
+    throw new ApiHttpError(500, "Failed to list donors for avatar backfill");
+  }
+
+  for (const donor of (donors ?? []) as Array<{
+    id: string;
+    tenant_id: string;
+    party_id: string | null;
+    profile_id: string | null;
+    avatar_url: string | null;
+  }>) {
+    summary.scanned += 1;
+    if (!donor.party_id) {
+      summary.skippedUnownedOrInvalid += 1;
+      continue;
+    }
+    const { data: links, error: linkError } = await admin
+      .from("account_links")
+      .select("user_id")
+      .eq("tenant_id", donor.tenant_id)
+      .eq("party_id", donor.party_id)
+      .limit(2);
+    if (linkError || !Array.isArray(links) || links.length !== 1) {
+      summary.skippedUnownedOrInvalid += 1;
+      continue;
+    }
+    const userId = String((links[0] as { user_id: string }).user_id);
+
+    const { data: profileRow, error: profileError } = await admin
+      .from("profiles")
+      .select("id, avatar_url")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (profileError) {
+      summary.failed += 1;
+      continue;
+    }
+    const profileAvatar =
+      (profileRow as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+    const candidateUrl = profileAvatar || donor.avatar_url;
+    if (!candidateUrl) {
+      summary.skippedUnownedOrInvalid += 1;
+      continue;
+    }
+    if (CUSTODY_MEDIA_PREFIX_RE.test(candidateUrl)) {
+      summary.skippedAlreadyCustody += 1;
+      continue;
+    }
+
+    const objectKey = parseLegacyDonorAvatarObjectKey(candidateUrl, {
+      origin,
+      tenantId: donor.tenant_id,
+      userId,
+    });
+    if (!objectKey) {
+      summary.skippedUnownedOrInvalid += 1;
+      continue;
+    }
+
+    const { data: legacyBlob, error: downloadError } = await admin.storage
+      .from("profiles")
+      .download(objectKey);
+    if (downloadError || !legacyBlob) {
+      summary.failed += 1;
+      continue;
+    }
+
+    let rawBytes: Buffer;
+    let sanitizedMaster: Awaited<ReturnType<typeof sanitizeMasterImage>>;
+    const encodedVariants: Array<{
+      name: MediaVariantName;
+      bytes: Buffer;
+      sha256: string;
+      width: number;
+      height: number;
+      mimeType: MediaMimeType;
+    }> = [];
+    try {
+      rawBytes = Buffer.from(await legacyBlob.arrayBuffer());
+      sanitizedMaster = await sanitizeMasterImage(rawBytes);
+      const variantNames = selectBoundedVariantWidths(sanitizedMaster.width);
+      for (const name of variantNames) {
+        const encoded = await encodeBoundedVariant(
+          sanitizedMaster.bytes,
+          sanitizedMaster.mimeType,
+          MEDIA_VARIANT_WIDTHS[name],
+        );
+        encodedVariants.push({
+          name,
+          bytes: encoded.bytes,
+          sha256: createHash("sha256").update(encoded.bytes).digest("hex"),
+          width: encoded.width,
+          height: encoded.height,
+          mimeType: encoded.mimeType,
+        });
+      }
+    } catch {
+      summary.skippedUnownedOrInvalid += 1;
+      continue;
+    }
+
+    if (options?.dryRun) {
+      summary.migrated += 1;
+      continue;
+    }
+
+    const { data: started, error: startError } = await admin.rpc(
+      "start_backfill_donor_avatar",
+      {
+        p_tenant_id: donor.tenant_id,
+        p_donor_id: donor.id,
+        p_user_id: userId,
+        p_byte_size: sanitizedMaster.bytes.byteLength,
+        p_mime_type: sanitizedMaster.mimeType,
+      },
+    );
+    const assetId =
+      started && typeof started === "object" && "asset_id" in started
+        ? String((started as Record<string, unknown>).asset_id)
+        : null;
+    if (startError || !assetId || !UUID_RE.test(assetId)) {
+      summary.failed += 1;
+      continue;
+    }
+
+    try {
+      const generation = crypto.randomUUID();
+      const masterKey = buildMediaMasterKey(
+        donor.tenant_id,
+        sanitizedMaster.contentHash,
+        generation,
+      );
+      const variantsJson: Record<string, StoredVariantDigestJson> = {};
+      for (const variant of encodedVariants) {
+        variantsJson[variant.name] = {
+          key: buildMediaVariantKey(
+            donor.tenant_id,
+            sanitizedMaster.contentHash,
+            variant.name,
+            generation,
+          ),
+          width: variant.width,
+          height: variant.height,
+          byte_size: variant.bytes.byteLength,
+          mime_type: variant.mimeType,
+          sha256: variant.sha256,
+        };
+      }
+
+      const { data: declareData, error: declareError } = await admin.rpc(
+        "declare_media_finalize",
+        {
+          p_tenant_id: donor.tenant_id,
+          p_asset_id: assetId,
+          p_content_hash: sanitizedMaster.contentHash,
+          p_master_key: masterKey,
+          p_variants: variantsJson,
+          p_mime_type: sanitizedMaster.mimeType,
+          p_byte_size: sanitizedMaster.bytes.byteLength,
+          p_width: sanitizedMaster.width,
+          p_height: sanitizedMaster.height,
+          p_now: new Date().toISOString(),
+        },
+      );
+      if (
+        declareError ||
+        parseFinalizeRpcResult(declareData).outcome !== "declared"
+      ) {
+        await markFailedIfUploading(admin, donor.tenant_id, assetId);
+        summary.failed += 1;
+        continue;
+      }
+
+      await uploadObjectIfAbsent(
+        admin,
+        masterKey,
+        sanitizedMaster.bytes,
+        sanitizedMaster.mimeType,
+      );
+      for (const variant of encodedVariants) {
+        await uploadObjectIfAbsent(
+          admin,
+          buildMediaVariantKey(
+            donor.tenant_id,
+            sanitizedMaster.contentHash,
+            variant.name,
+            generation,
+          ),
+          variant.bytes,
+          variant.mimeType,
+        );
+      }
+      await verifyStoredObjectMetadata(admin, masterKey, {
+        byteSize: sanitizedMaster.bytes.byteLength,
+        mimeType: sanitizedMaster.mimeType,
+        sha256: sanitizedMaster.contentHash,
+      });
+      for (const variant of encodedVariants) {
+        await verifyStoredObjectMetadata(
+          admin,
+          buildMediaVariantKey(
+            donor.tenant_id,
+            sanitizedMaster.contentHash,
+            variant.name,
+            generation,
+          ),
+          {
+            byteSize: variant.bytes.byteLength,
+            mimeType: variant.mimeType,
+            sha256: variant.sha256,
+          },
+        );
+      }
+
+      const { data: pubData, error: pubError } = await admin.rpc(
+        "publish_media_finalize",
+        {
+          p_tenant_id: donor.tenant_id,
+          p_asset_id: assetId,
+          p_content_hash: sanitizedMaster.contentHash,
+          p_now: new Date().toISOString(),
+          p_expected_master_key: masterKey,
+        },
+      );
+      const parsedPub = pubError ? null : parseFinalizeRpcResult(pubData);
+      if (
+        !parsedPub ||
+        (parsedPub.outcome !== "published" && parsedPub.outcome !== "ready")
+      ) {
+        await markFailedIfUploading(admin, donor.tenant_id, assetId);
+        summary.failed += 1;
+        continue;
+      }
+
+      const { data: attachData, error: attachError } = await admin.rpc(
+        "attach_backfilled_donor_avatar",
+        {
+          p_tenant_id: donor.tenant_id,
+          p_donor_id: donor.id,
+          p_user_id: userId,
+          p_asset_id: assetId,
+          p_expected_legacy_url: candidateUrl,
+        },
+      );
+      if (attachError) {
+        summary.failed += 1;
+        continue;
+      }
+      const outcome =
+        attachData && typeof attachData === "object" && "outcome" in attachData
+          ? String((attachData as Record<string, unknown>).outcome)
+          : "";
+      if (outcome === "migrated") {
+        summary.migrated += 1;
+      } else {
+        summary.skippedChanged += 1;
+      }
+    } catch {
+      await markFailedIfUploading(admin, donor.tenant_id, assetId).catch(
+        () => undefined,
+      );
+      summary.failed += 1;
+    }
+  }
+
+  return summary;
 }

@@ -1,6 +1,7 @@
 import {
   getAuthContext,
   hasContextRoleClass,
+  requestScopeOf,
   requireAuth,
   type AuthenticatedContext,
 } from "@asym/auth/context";
@@ -18,6 +19,7 @@ import {
   submitProfileChanges,
   type ProfileRevision,
 } from "./revisions";
+import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -26,6 +28,7 @@ import {
 } from "../shared/http-errors";
 import { missionaryScope, workspaceArgs } from "../shared/missionary-authority";
 import { findWorkspaceRecord } from "../shared/queries";
+import { createRequestSessionClient } from "../shared/request-session-client";
 
 const profilePatchSchema = z
   .object({
@@ -212,6 +215,13 @@ export async function PATCH(request: NextRequest) {
     ) {
       throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
     }
+    const isDonor = !scope && hasContextRoleClass(ctx, "donor");
+    if (isDonor && patch.coverUrl != null) {
+      throw new ApiHttpError(
+        400,
+        "Cover photos are not supported for donor accounts.",
+      );
+    }
     const storedAvatar =
       !scope && typeof patch.avatarUrl === "string"
         ? await supabaseAdmin
@@ -222,12 +232,27 @@ export async function PATCH(request: NextRequest) {
         : null;
     if (storedAvatar?.error)
       throw toApiHttpError(storedAvatar.error, storedAvatar.error.message);
-    // #2406: validated before any write; unchanged stored values are skipped.
-    // The avatar lookup is the caller's profile id. A tenant filter misses a
-    // tenantless super_admin, whose auth tenant is the demo fallback.
+
+    let donorAvatarAssetToSet: string | null | undefined;
+    if (isDonor && patch.avatarUrl !== undefined) {
+      if (patch.avatarUrl === null) {
+        donorAvatarAssetToSet = null;
+      } else if (patch.avatarUrl !== storedAvatar?.data?.avatar_url) {
+        const canonical = custodyImagePath(patch.avatarUrl);
+        if (!canonical || patch.avatarUrl.includes("?")) {
+          throw new ApiHttpError(
+            400,
+            "Choose a profile photo from your uploads.",
+          );
+        }
+        donorAvatarAssetToSet = canonical.slice("/api/media/".length);
+      }
+    }
+
     const owner = { tenantId: ctx.tenantId, userId: ctx.userId };
     const writeAvatar =
       !scope &&
+      !isDonor &&
       checkProfileImageUrl(patch.avatarUrl, {
         ...owner,
         purpose: "avatars",
@@ -235,11 +260,35 @@ export async function PATCH(request: NextRequest) {
       });
     const writeCover =
       !scope &&
+      !isDonor &&
       checkProfileImageUrl(patch.coverUrl, {
         ...owner,
         purpose: "covers",
         stored: [missionaryRow?.cover_url],
       });
+
+    if (donorAvatarAssetToSet !== undefined) {
+      const sessionClient = await createRequestSessionClient(
+        request,
+        requestScopeOf(ctx),
+      );
+      const { error: avatarError } = await commandClient(sessionClient).rpc(
+        "set_donor_avatar",
+        {
+          p_tenant_id: ctx.tenantId,
+          p_asset_id: donorAvatarAssetToSet,
+        },
+      );
+      if (avatarError) {
+        if (avatarError.code === "42501" || avatarError.code === "22023") {
+          throw new ApiHttpError(
+            400,
+            "Choose a profile photo from your uploads.",
+          );
+        }
+        throw toApiHttpError(avatarError, avatarError.message);
+      }
+    }
     const now = new Date().toISOString();
     const profileUpdate: Record<string, unknown> = {};
     const missionaryUpdate: Record<string, unknown> = {};

@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 import type { CrmGridRow } from "@asym/database/types";
 
 export type { CrmGridRow };
@@ -64,7 +66,10 @@ export function buildCrmGridRow(
     tags: donor.tags ?? [],
     assignedMissionaryName: missionaryDisplayName,
     ownerAssignmentId,
-    avatarUrl: donor.avatar_url,
+    avatarUrl:
+      donor.avatar_url && !custodyImagePath(donor.avatar_url)
+        ? donor.avatar_url
+        : null,
     email: donor.email,
     phone: donor.phone,
     notesPreview: previewNotes(donor.notes),

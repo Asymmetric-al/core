@@ -1463,8 +1463,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
         "authz.approved_profile_photo_uses",
         "authz.media_asset_candidates",
+        "public.admit_donor_avatar_finalize",
         "public.resolve_signed_in_media_tenant",
         "public.resolve_staff_media_access",
+        "public.set_donor_avatar",
+        "public.start_donor_avatar_upload",
         "tenant_guard.admit_own_media_finalize",
         "tenant_guard.contain_media_asset",
         "tenant_guard.delete_media_asset",

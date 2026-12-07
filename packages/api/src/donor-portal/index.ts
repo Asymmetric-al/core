@@ -1,9 +1,11 @@
 import {
   getAuthContext,
+  requestScopeOf,
   requireRoleClass,
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
+import { custodyImagePath } from "@asym/database/media-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextResponse } from "next/server";
 
@@ -11,8 +13,13 @@ import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
 import { getDonorPortalSnapshot, resolveDonorPortalContext } from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
 import { readOrganizationGivingHost } from "../cms/public/site";
-import { checkProfileImageUrl } from "../profile/image-url";
-import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
+import { commandClient } from "../posts/command-client";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  toErrorResponse,
+} from "../shared/http-errors";
+import { createRequestSessionClient } from "../shared/request-session-client";
 import { withPlatformOperation } from "../shared/with-operation";
 
 import type { NextRequest } from "next/server";
@@ -85,14 +92,26 @@ export const PATCH = withPlatformOperation(
       ctx.profileId,
       ctx.tenantId,
     );
-    // #2406: validated before any write. Each column takes the accepted value
-    // unless it already holds it (OQ2), so a resent value still backfills.
-    checkProfileImageUrl(patch.avatarUrl, {
-      purpose: "avatars",
-      tenantId: ctx.tenantId,
-      userId: ctx.userId,
-      stored: [profile.avatar_url, donor.avatar_url],
-    });
+    let avatarAssetToSet: string | null | undefined;
+    if (patch.avatarUrl !== undefined) {
+      if (patch.avatarUrl === null) {
+        avatarAssetToSet = null;
+      } else {
+        const unchanged =
+          patch.avatarUrl === profile.avatar_url ||
+          patch.avatarUrl === donor.avatar_url;
+        if (!unchanged) {
+          const canonical = custodyImagePath(patch.avatarUrl);
+          if (!canonical || patch.avatarUrl.includes("?")) {
+            throw new ApiHttpError(
+              400,
+              "Choose a profile photo from your uploads.",
+            );
+          }
+          avatarAssetToSet = canonical.slice("/api/media/".length);
+        }
+      }
+    }
 
     const now = new Date().toISOString();
     const profileUpdate: Record<string, unknown> = {};
@@ -112,13 +131,30 @@ export const PATCH = withPlatformOperation(
       profileUpdate.phone = patch.phone || null;
       donorUpdate.phone = patch.phone || null;
     }
-    if (patch.avatarUrl !== undefined) {
-      const avatarUrl = patch.avatarUrl || null;
-      if (profile.avatar_url !== avatarUrl) {
-        profileUpdate.avatar_url = avatarUrl;
-      }
-      if (donor.avatar_url !== avatarUrl) {
-        donorUpdate.avatar_url = avatarUrl;
+    if (avatarAssetToSet !== undefined) {
+      const sessionClient = await createRequestSessionClient(
+        request,
+        requestScopeOf(ctx),
+      );
+      const { error: avatarError } = await commandClient(sessionClient).rpc(
+        "set_donor_avatar",
+        {
+          p_tenant_id: ctx.tenantId,
+          p_asset_id: avatarAssetToSet,
+        },
+      );
+      if (avatarError) {
+        if (avatarError.code === "42501" || avatarError.code === "22023") {
+          throw new ApiHttpError(
+            400,
+            "Choose a profile photo from your uploads.",
+          );
+        }
+        console.error("[donor-portal] Avatar update failed", avatarError);
+        return NextResponse.json(
+          { error: DONOR_PORTAL_UPDATE_ERROR },
+          { status: 500 },
+        );
       }
     }
     if (patch.preferredContact !== undefined) {

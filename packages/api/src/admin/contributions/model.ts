@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
@@ -326,7 +328,10 @@ export function buildContributionGridRow({
     donorId: shared.donorId,
     donorName: shared.donorName,
     donorEmail,
-    donorAvatar: profile?.avatar_url ?? null,
+    donorAvatar:
+      profile?.avatar_url && !custodyImagePath(profile.avatar_url)
+        ? profile.avatar_url
+        : null,
     donorType: donor?.type ?? null,
     donorPhone: donor?.phone ?? null,
     donorLocation: donor?.location ?? null,

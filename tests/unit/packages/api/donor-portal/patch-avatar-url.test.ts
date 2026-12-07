@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   ctx: {} as Row,
   stored: { profile: null as string | null, donor: null as string | null },
   writes: [] as { table: string; values: Row }[],
+  sessionRpc: vi.fn(),
 }));
 
 /** Only updates reach the admin client; reads go through the mocked service. */
@@ -28,6 +29,10 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,
+  requestScopeOf: (ctx: Row) => ({
+    tenantId: ctx.tenantId,
+    userId: ctx.userId,
+  }),
   requireAuth: () => undefined,
   requireRole: () => undefined,
   // AL-2675: the gates that replaced requireRole, stubbed alike.
@@ -35,6 +40,12 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: () => undefined,
   requireRoleClass: () => undefined,
 }));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({
+    createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
+  }),
+);
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({ log: async () => undefined }),
 }));
@@ -64,6 +75,8 @@ import type * as ImageUrl from "../../../../../packages/api/src/profile/image-ur
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "dddddddd-0000-4000-8000-00000000000d";
+const ASSET = "11111111-1111-4111-8111-111111111111";
+const CUSTODY = `/api/media/${ASSET}`;
 const P = `${ORIGIN}/storage/v1/object/public/profiles`;
 const OWN = `${P}/avatars/${T}/${U}/x.webp`;
 
@@ -86,59 +99,69 @@ const avatarWrites = () =>
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
   vi.mocked(checkProfileImageUrl).mockClear();
+  m.sessionRpc.mockReset();
+  m.sessionRpc.mockResolvedValue({
+    data: { avatar_url: CUSTODY },
+    error: null,
+  });
   m.writes = [];
   m.stored = { profile: `${P}/avatars/${U}-123.webp`, donor: null };
 });
 
 describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
-  it("validates with ctx.tenantId, ctx.userId and both stored avatars, then writes both tables", async () => {
-    const r = await patch({ avatarUrl: OWN });
+  it("attaches a canonical custody avatar through set_donor_avatar without direct table avatar writes", async () => {
+    const r = await patch({ avatarUrl: CUSTODY });
     expect(r.status).toBe(200);
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(OWN, {
-      purpose: "avatars",
-      tenantId: T,
-      userId: U,
-      stored: [m.stored.profile, null],
+    expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+      p_tenant_id: T,
+      p_asset_id: ASSET,
     });
-    expect(avatarWrites()).toEqual(["profiles", "donors"]);
+    expect(checkProfileImageUrl).not.toHaveBeenCalled();
+    expect(avatarWrites()).toEqual([]);
   });
 
   it.each([
+    ["a legacy public profiles URL", OWN],
     ["an external URL", "https://images.unsplash.com/photo-2?w=400"],
     ["another user's folder", `${P}/avatars/${T}/someone-else/x.webp`],
     ["the covers purpose", `${P}/covers/${T}/${U}/x.webp`],
+    ["a variant-qualified custody URL", `${CUSTODY}?variant=w320`],
   ])("rejects %s with 400 before any write", async (_label, avatarUrl) => {
     const r = await patch({ firstName: "Changed", phone: "1", avatarUrl });
     expect(r.status).toBe(400);
     expect(typeof r.body.error).toBe("string");
     expect(m.writes).toEqual([]);
+    expect(m.sessionRpc).not.toHaveBeenCalled();
   });
 
   const X = "https://images.unsplash.com/photo-1?w=400";
   it.each([
-    ["donors X, profiles NULL", { profile: null, donor: X }, { profiles: X }],
-    ["profiles X, donors NULL", { profile: X, donor: null }, { donors: X }],
-    ["both X", { profile: X, donor: X }, {}],
+    ["donors X, profiles NULL", { profile: null, donor: X }],
+    ["profiles X, donors NULL", { profile: X, donor: null }],
+    ["both X", { profile: X, donor: X }],
   ] as const)(
-    "%s, resend X: only a column that differs gets X (OQ2, criterion 8)",
-    async (_label, stored, expected) => {
+    "%s, resend X: preserves unchanged legacy URL without calling set_donor_avatar or rewriting avatar_url",
+    async (_label, stored) => {
       m.stored = { ...stored };
       const r = await patch({ phone: "555-0100", avatarUrl: X });
       expect(r.status).toBe(200);
       expect(m.writes.length).toBeGreaterThan(0);
-      const avatars = m.writes
-        .filter((w) => "avatar_url" in w.values)
-        .map((w) => [w.table, w.values.avatar_url]);
-      expect(Object.fromEntries(avatars)).toEqual(expected);
+      expect(avatarWrites()).toEqual([]);
+      expect(m.sessionRpc).not.toHaveBeenCalled();
     },
   );
 
-  it("returns 503 with no write for a new URL when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears", async () => {
+  it("rejects legacy public URL even when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears via set_donor_avatar", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     const r = await patch({ firstName: "Changed", avatarUrl: OWN });
-    expect(r.status).toBe(503);
+    expect(r.status).toBe(400);
     expect(m.writes).toEqual([]);
+    expect(m.sessionRpc).not.toHaveBeenCalled();
     expect((await patch({ avatarUrl: null })).status).toBe(200);
-    expect(avatarWrites()).toEqual(["profiles"]);
+    expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+      p_tenant_id: T,
+      p_asset_id: null,
+    });
+    expect(avatarWrites()).toEqual([]);
   });
 });

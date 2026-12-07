@@ -343,7 +343,10 @@ export function mapMissionaryTask(
             id: row.donor.id,
             name: row.donor.name || "Donor",
             email: row.donor.email,
-            avatar_url: row.donor.avatar_url,
+            avatar_url:
+              row.donor.avatar_url && !custodyImagePath(row.donor.avatar_url)
+                ? row.donor.avatar_url
+                : null,
           },
           isAnonymousToRecipient({
             givingPreferences: row.donor.giving_preferences,
@@ -460,7 +463,10 @@ export function buildMissionaryPortalSnapshot(input: {
         email: donor.email,
         phone: donor.phone || donor.mobile,
         preferredContact: donor.preferred_contact || null,
-        avatarUrl: donor.avatar_url,
+        avatarUrl:
+          donor.avatar_url && !custodyImagePath(donor.avatar_url)
+            ? donor.avatar_url
+            : null,
         location: donor.location,
         status: donor.status || "active",
         totalGivenCents: null,

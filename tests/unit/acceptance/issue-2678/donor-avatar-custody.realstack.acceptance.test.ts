@@ -389,7 +389,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await db.query(
-          `update public.media_assets set purge_after = now() - interval '1 hour' where id = $1::uuid`,
+          `update public.media_assets
+              set deleted_at = now() - interval '2 hours',
+                  purge_after = now() - interval '1 hour'
+            where id = $1::uuid`,
           [asset1],
         );
         await db.query(`set local role service_role`);

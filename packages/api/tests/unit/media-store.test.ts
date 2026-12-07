@@ -133,6 +133,23 @@ function ministryUploadsTable() {
   return builder;
 }
 
+function donorAvatarUploadsTable() {
+  const filters: Array<{ col: string; val: unknown }> = [];
+  const builder = {
+    select() {
+      return builder;
+    },
+    eq(col: string, val: unknown) {
+      filters.push({ col, val });
+      return builder;
+    },
+    maybeSingle() {
+      return Promise.resolve({ data: null, error: null });
+    },
+  };
+  return builder;
+}
+
 function matchesFilters(
   row: AssetRow,
   filters: Array<
@@ -324,6 +341,7 @@ function createFakeAdminClient() {
     },
     from(table: string) {
       if (table === "ministry_media_uploads") return ministryUploadsTable();
+      if (table === "donor_avatar_uploads") return donorAvatarUploadsTable();
       if (table !== "media_assets") {
         throw new Error(`Unexpected table: ${table}`);
       }

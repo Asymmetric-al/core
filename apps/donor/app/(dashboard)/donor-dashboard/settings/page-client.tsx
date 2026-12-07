@@ -8,6 +8,8 @@ import {
   useDonorPortalSnapshot,
   useUpdateDonorPortal,
 } from "@asym/database/hooks";
+import { custodyImageSource } from "@asym/database/media-address";
+import { ownApiFetch } from "@asym/database/own-api";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { ChangeEmailForm } from "@asym/ui/components/auth/change-email-form";
@@ -159,6 +161,26 @@ function TabError({
   );
 }
 
+async function uploadDonorAvatar(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append("file", file, file.name || "photo.webp");
+  formData.append("bucket", "profiles");
+  formData.append("path", "avatars");
+  const response = await ownApiFetch("/api/upload/image", {
+    method: "POST",
+    body: formData,
+  });
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({}))) as {
+      error?: string;
+    };
+    throw new Error(error.error || "Upload failed");
+  }
+  const data = (await response.json()) as { url?: string };
+  if (!data.url) throw new Error("Upload failed");
+  return data.url;
+}
+
 function PhotoCard({
   avatarUrl,
   disabled,
@@ -171,14 +193,15 @@ function PhotoCard({
   onAvatarUrlChange: (url: string) => void;
 }) {
   const uploadRef = useRef<HTMLButtonElement>(null);
+  const avatarSrc = custodyImageSource(avatarUrl) ?? (avatarUrl || undefined);
   return (
     <SettingsCard
       title="Photo"
-      description="Shown to the missionaries you support, unless you give anonymously."
+      description="Shown on your donor account profile."
     >
       <div className="flex items-center gap-4">
         <Avatar className="size-16">
-          <AvatarImage src={avatarUrl || undefined} alt="" />
+          <AvatarImage src={avatarSrc} alt="" />
           <AvatarFallback>{initials}</AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col gap-2">
@@ -189,6 +212,7 @@ function PhotoCard({
             <ImageUpload
               value={avatarUrl}
               onChange={onAvatarUrlChange}
+              uploadFile={uploadDonorAvatar}
               path="avatars"
               aspect={1}
               disabled={disabled}

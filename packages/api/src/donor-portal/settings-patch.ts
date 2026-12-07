@@ -1,4 +1,16 @@
+import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
+
+const donorAvatarUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine(
+    (value) =>
+      Boolean(custodyImagePath(value) && !value.includes("?")) ||
+      z.string().url().safeParse(value).success,
+    "Invalid avatar URL",
+  );
 
 export const donorPortalPatchSchema = z
   .object({
@@ -6,7 +18,7 @@ export const donorPortalPatchSchema = z
     lastName: z.string().trim().max(120).optional(),
     displayName: z.string().trim().max(240).optional(),
     phone: z.string().trim().max(80).nullable().optional(),
-    avatarUrl: z.string().url().nullable().optional(),
+    avatarUrl: donorAvatarUrlSchema.nullable().optional(),
     preferredContact: z.string().trim().max(40).optional(),
     receiptEmailFrequency: z.string().trim().max(40).optional(),
     defaultUpdateFrequency: z.string().trim().max(40).nullable().optional(),
