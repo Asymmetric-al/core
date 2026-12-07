@@ -1767,4 +1767,49 @@ describe("Eve retention controls", () => {
       perfSpy.mockRestore();
     }
   });
+
+  it("AL-2681 carry 11 Fix R1: rejects an intermediate busy release reply with mismatched tenant or artifact IDs before retrying", async () => {
+    const remove = vi.fn(async () => ({ data: null, error: STORAGE_REFUSED }));
+
+    for (const mismatched of [
+      { tenant_id: "other-tenant", artifact_id: "a" },
+      { tenant_id: T, artifact_id: "other-artifact" },
+    ]) {
+      let releaseCalls = 0;
+      const rpc = runRpc({
+        ...quiet,
+        expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+        claim_eve_replay_artifact_expiry: claimedArtifact,
+        release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => {
+          releaseCalls += 1;
+          if (releaseCalls === 1) {
+            return {
+              ...mismatched,
+              released: false,
+              busy: true,
+            };
+          }
+          return { tenant_id: T, artifact_id: id, released: true };
+        },
+      });
+      const result = await runWith(rpc, remove);
+      expect(releaseCalls).toBe(1);
+      expect(result.releasedArtifacts).toBe(0);
+      expect(result.failedSteps).toEqual(["artifacts"]);
+      expect(result.stepErrors.artifacts).toBe(
+        "Retention artifact report answered for another organization.",
+      );
+      expect(result.artifacts?.failures).toEqual([
+        {
+          artifactId: "a",
+          reason: "Storage did not remove the artifact's object.",
+        },
+        {
+          artifactId: "a",
+          reason:
+            "Retention artifact report answered for another organization.",
+        },
+      ]);
+    }
+  });
 });

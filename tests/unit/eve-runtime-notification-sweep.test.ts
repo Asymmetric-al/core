@@ -10,6 +10,7 @@ import type {
 
 const mocks = vi.hoisted(() => ({
   DeferralUnrecorded: class extends Error {},
+  ReportRefusal: class extends Error {},
   Unrecorded: class extends Error {},
   claimDueRecords: vi.fn(),
   claimSessionOwnership: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@asym/api/eve/governance", () => ({
 vi.mock("@asym/api/eve/notifications", () => ({
   EveNotificationDeferralUnrecorded: mocks.DeferralUnrecorded,
   EveNotificationDeliveredUnrecorded: mocks.Unrecorded,
+  EveNotificationReportRefusal: mocks.ReportRefusal,
   claimDueEveNotificationRecords: mocks.claimDueRecords,
   completeEveNotificationAttempt: mocks.completeAttempt,
   deliverEveNotificationRecord: mocks.deliverRecord,
@@ -406,6 +408,31 @@ describe("Eve notification runtime sweep", () => {
       skipped: 0,
     });
     mocks.deliverRecord.mockRejectedValueOnce(new mocks.DeferralUnrecorded());
+    mocks.resolveAttemptState.mockReturnValueOnce({
+      retryDelaySeconds: 60,
+      retryable: true,
+      status: "retryable_failed",
+    });
+    mocks.completeAttempt.mockClear();
+
+    await expect(runEveNotificationSweep()).resolves.toEqual({
+      claimed: 1,
+      completed: 0,
+      failed: 1,
+    });
+    expect(mocks.completeAttempt).not.toHaveBeenCalled();
+  });
+
+  it("AL-2681 carry 10 Fix R1: a typed deferral refusal does not trigger a redundant runtime_error completion call", async () => {
+    const record = notificationRecord("33333333-3333-4333-8333-333333333333");
+    mocks.claimDueRecords.mockResolvedValueOnce({
+      records: [record],
+      failed: [],
+      skipped: 0,
+    });
+    mocks.deliverRecord.mockRejectedValueOnce(
+      new mocks.ReportRefusal("stale_eve_notification_lease"),
+    );
     mocks.resolveAttemptState.mockReturnValueOnce({
       retryDelaySeconds: 60,
       retryable: true,
