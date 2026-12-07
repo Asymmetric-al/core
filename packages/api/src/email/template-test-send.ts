@@ -10,7 +10,10 @@ import {
   validateResendApiKey,
 } from "@asym/email";
 import { renderTemplateForRecipient } from "@asym/email/merge-tag-render";
-import { getMergeTagSamples } from "@asym/email/merge-tags";
+import {
+  getMergeTagSamples,
+  organizationWebsiteMergeTagSamples,
+} from "@asym/email/merge-tags";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -25,6 +28,7 @@ import {
   requireEmailTemplate,
 } from "./template-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
+import { readOrganizationWebsiteHost } from "../cms/public/site";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -112,6 +116,7 @@ async function resolveTenantResendSettings(input: {
 }
 
 async function sendTemplateTestEmail(input: {
+  request: Request;
   ctx: AuthenticatedContext;
   templateId?: string | null;
   templateVersionId?: string | null;
@@ -166,9 +171,14 @@ async function sendTemplateTestEmail(input: {
     );
   }
 
+  const organizationWebsiteHost = await readOrganizationWebsiteHost(
+    input.request,
+    input.ctx,
+  );
   const sampleValues = {
     ...getMergeTagSamples(),
     ...input.sampleMergeTags,
+    ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
   };
   const rendered = renderTemplateForRecipient(
     {
@@ -221,6 +231,7 @@ export async function POST(request: NextRequest) {
     }
 
     return await sendTemplateTestEmail({
+      request,
       ctx,
       templateId: null,
       templateVersionId: null,
@@ -267,6 +278,7 @@ export async function POST_STORED_TEMPLATE(
     }
 
     return await sendTemplateTestEmail({
+      request,
       ctx,
       templateId: template.id,
       templateVersionId: currentVersion?.id ?? null,
