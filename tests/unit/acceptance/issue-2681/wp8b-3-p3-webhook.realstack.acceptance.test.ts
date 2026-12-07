@@ -1,3 +1,5 @@
+import { receiptFiles } from "./wp8b-3-mail-file-fixture";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -27,15 +29,11 @@ import {
   MAIL_PART_WAIT_MS,
   accepted,
   giftReceipt,
-  holdMailPart,
   mailDeps,
-  mailGift,
-  mailSide,
   noAnswer,
   provider,
   recordsOf,
-  releaseMailPart,
-  removeMailSides,
+  receiptClockClient,
   serviceClient,
   setReceipt,
   type MailSide,
@@ -56,22 +54,23 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3: a signed provider event changes its record and the gift in one step, in the record's organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sides: MailSide[] = [];
-    const side = async (label: string) => {
-      const made = await mailSide(db, label);
-      sides.push(made);
-      return made;
-    };
+    let replay: Awaited<ReturnType<typeof openMailReplay>>;
+    let db: pg.Client;
+    let files: ReturnType<typeof receiptFiles>;
+    const side = (label: string) => files.side(label);
+    const fileClient = () => ({
+      ...serviceClient(replay.url),
+      storage: files.storage,
+    });
     const noAddress = (value: unknown) =>
       expect(JSON.stringify(value)).not.toMatch(/@/);
 
     const receipt = (s: MailSide, send: ReturnType<typeof provider>["send"]) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: fileClient() as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
-        mail: mailDeps(ADMIN_URL, send),
+        mail: mailDeps(replay.url, send),
       });
 
     const sent = async (label: string) => {
@@ -149,22 +148,17 @@ describe.skipIf(!ADMIN_URL)(
       vi.stubGlobal("fetch", () => {
         throw new Error("Unexpected external fetch in realstack test");
       });
+      replay = await openMailReplay(ADMIN_URL);
+      db = new pg.Client({ connectionString: replay.url });
       await db.connect();
-      await holdMailPart(db);
-      admin.client = serviceClient(ADMIN_URL);
+      files = receiptFiles(db);
+      admin.client = serviceClient(replay.url);
     }, MAIL_PART_WAIT_MS);
 
     afterAll(async () => {
       vi.unstubAllGlobals();
-      try {
-        if (sides.length > 0) await removeMailSides(db, sides);
-      } finally {
-        try {
-          await releaseMailPart(db);
-        } finally {
-          await db.end();
-        }
-      }
+      await db?.end();
+      await replay?.close();
     });
 
     it("p3-webhook: a delivery and then a bounce for a record's message attach to that record in its organization; the bounce suppresses the event's one recipient and the gift stays sent (Q5); the send carried only the mark", async () => {
@@ -209,14 +203,19 @@ describe.skipIf(!ADMIN_URL)(
 
     it("W8-R42 (item 1): a suppression written by a bounce after a second gift's record was opened is decided afresh at the take-up: no call, that record becomes suppressed, its gift reads suppressed, and the bounced gift stays sent", async () => {
       const s = await sent("BounceThenTakeUp");
-      const second = await mailGift(db, s);
+      const second = await files.nextGift(s);
       const ended = provider([noAnswer()]);
       const requestedAt = new Date(Date.now() - 5 * 60_000);
       await sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: {
+          ...receiptClockClient(replay.url, async () =>
+            requestedAt.toISOString(),
+          ),
+          storage: files.storage,
+        } as never,
         tenantId: s.tenant,
         stagedGiftId: second.gift,
-        mail: mailDeps(ADMIN_URL, ended.send, { now: () => requestedAt }),
+        mail: mailDeps(replay.url, ended.send),
       });
       const opened = (await recordsOf(db, s.tenant)).find(
         (r) => r.source_id === second.gift,
@@ -241,8 +240,8 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       const p = provider();
       await runMailPart({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
-        deps: mailDeps(ADMIN_URL, p.send),
+        supabaseAdmin: fileClient() as never,
+        deps: mailDeps(replay.url, p.send),
         limit: 200,
       });
       expect(

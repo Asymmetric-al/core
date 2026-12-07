@@ -915,6 +915,36 @@ autonomy setting.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-dccb38afaa8d5a92ed9e"></a>
+
+## Supabase TanStack DB Collections Own Browser-Visible Table State
+
+<!-- BEGIN CONTRACT {"id":"dccb38afaa8d5a92ed9e","name":"Supabase TanStack DB Collections Own Browser-Visible Table State"} -->
+
+Browser-visible table state MUST reach the browser only through the app's own
+API: app-facing hooks owned by `packages/database/hooks` and route-backed
+TanStack DB collections owned by `packages/database/collections`, which call
+the app's `/api` routes through `ownApiFetch` in `@asym/database/own-api`.
+
+No product module MAY make a browser database client. Page code MUST NOT read
+or write a table through the Data API, call the provider's Auth API, or
+subscribe to Realtime. Storage is the one named exception: a page MAY load a
+public object, and send an upload to a signed address its own route issued,
+on the project's own host by path.
+
+Supabase Postgres remains the source of truth. The app's own route decides
+what the caller may see and do: it reads on the caller's token under row
+security, or with the admin client inside the caller's tenant and assignment,
+as the data-access boundary sets out. Shared ownership of the browser's data
+layer stays in `packages/database`, not in app-local reads or feature-local
+arrays.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-ddf83c01d624f6dd3733"></a>
 
 ## D1 Is The Sole Favorable Public Activation And Read Boundary

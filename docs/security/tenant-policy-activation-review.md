@@ -286,7 +286,7 @@ command functions continue to govern writes.
 
 ## 7. Reads that carry no tenant header, and what this release depends on
 
-This release depends on the first release of WP2b: its session clients (`createClient` in `packages/database/supabase/server.ts`, `createRequestSessionClient` in `packages/api/src/shared/request-session-client.ts`), its browser client and its field-policy reader send both headers. Before the first release they send none; with it they do, and so does the field-policy reader. An application that sends no headers gets no row of a tenant table through a tenant-bound branch: every such branch fails closed. The reviewed exceptions and the retained super-admin branch still answer.
+This release depends on the first release of WP2b: its session clients (`createClient` in `packages/database/supabase/server.ts`, `createRequestSessionClient` in `packages/api/src/shared/request-session-client.ts`) and its field-policy reader send both headers, as its browser client did until AL-2671 N6 part 3a removed it. Before the first release they send none; with it they do, and so does the field-policy reader. An application that sends no headers gets no row of a tenant table through a tenant-bound branch: every such branch fails closed. The reviewed exceptions and the retained super-admin branch still answer.
 
 The first release's list of reads that carry no header, each checked against the policies above:
 

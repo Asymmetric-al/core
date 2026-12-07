@@ -13,13 +13,13 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 type Row = Record<string, unknown>;
 type Filter = {
-  op: "eq" | "neq" | "ilike" | "is" | "in" | "notnull";
+  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
 type Write =
   | { kind: "insert"; row: Row }
-  | { kind: "upsert"; row: Row; onConflict: string }
+  | { kind: "upsert"; row: Row; onConflict: string; ignoreDuplicates?: boolean }
   | { kind: "update"; row: Row };
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
@@ -35,14 +35,27 @@ function param(value: unknown) {
     : value;
 }
 
-function whereOf(filters: Filter[], values: unknown[]) {
+function column(name: string, base?: string) {
+  const [owner, col] = name.includes(".") ? name.split(".") : [base, name];
+  return owner ? `${ident(owner)}.${ident(col!)}` : ident(col!);
+}
+
+function whereOf(filters: Filter[], values: unknown[], base?: string) {
   const where = filters.map((f) => {
-    if (f.op === "is") return `${ident(f.col)} IS NULL`;
-    if (f.op === "notnull") return `${ident(f.col)} IS NOT NULL`;
+    const col = column(f.col, base);
+    if (f.op === "is") return `${col} IS NULL`;
+    if (f.op === "notnull") return `${col} IS NOT NULL`;
     values.push(f.val);
-    if (f.op === "in") return `${ident(f.col)} = ANY($${values.length})`;
-    const op = f.op === "eq" ? "=" : f.op === "neq" ? "<>" : "ILIKE";
-    return `${ident(f.col)} ${op} $${values.length}`;
+    if (f.op === "in") return `${col} = ANY($${values.length})`;
+    const op =
+      f.op === "eq"
+        ? "="
+        : f.op === "neq"
+          ? "<>"
+          : f.op === "lte"
+            ? "<="
+            : "ILIKE";
+    return `${col} ${op} $${values.length}`;
   });
   return where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
 }
@@ -63,7 +76,11 @@ const TIMESTAMPTZ = 1184;
 const restTypes = {
   getTypeParser: ((oid: number, format?: "text" | "binary") =>
     oid === TIMESTAMPTZ
-      ? (value: string) => new Date(value).toISOString()
+      ? (value: string) => {
+          const iso = new Date(value).toISOString();
+          const microseconds = value.match(/\.[0-9]{3}([0-9]{1,3})/)?.[1];
+          return microseconds ? iso.slice(0, -1) + microseconds + "Z" : iso;
+        }
       : oid === INT8 || oid === NUMERIC
         ? (value: string) => Number(value)
         : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
@@ -90,23 +107,39 @@ export function serviceClient(url: string) {
   const from = (table: string) => {
     const filters: Filter[] = [];
     let cols = "*";
+    let joins: { name: string; cols: string[] }[] = [];
+    let counted = false;
     let limit: number | null = null;
     let offset = 0;
-    let order: { col: string; ascending: boolean } | null = null;
+    const orders: { col: string; ascending: boolean }[] = [];
     let write: Write | null = null;
-    const execWrite = async (w: Write) => {
+    type ReadMode = "many" | "single" | "maybeSingle";
+    const selectResult = (rows: Row[], mode: ReadMode) => {
+      if (mode === "many") return { data: rows, error: null };
+      if (rows.length === 1) return { data: rows[0], error: null };
+      if (rows.length === 0 && mode === "maybeSingle")
+        return { data: null, error: null };
+      return {
+        data: null,
+        error: {
+          code: "PGRST116",
+          message: "JSON object requested, multiple (or no) rows returned",
+        },
+      };
+    };
+    const execWrite = async (w: Write, mode?: ReadMode) => {
+      const projection = mode ? " RETURNING " + cols : "";
       try {
-        await run(async (c) => {
+        const result = await run(async (c) => {
           const keys = Object.keys(w.row).map(ident);
           const values = keys.map((k) => param(w.row[k]));
           if (w.kind === "update") {
             const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
             const where = whereOf(filters, values);
-            await c.query(
-              `UPDATE public.${ident(table)} SET ${sets} ${where}`,
+            return c.query(
+              `UPDATE public.${ident(table)} SET ${sets} ${where}${projection}`,
               values,
             );
-            return;
           }
           const slots = keys.map((_, i) => `$${i + 1}`).join(", ");
           const conflict =
@@ -114,46 +147,77 @@ export function serviceClient(url: string) {
               ? ` ON CONFLICT (${w.onConflict
                   .split(",")
                   .map((col) => ident(col.trim()))
-                  .join(", ")}) DO UPDATE SET ${keys
-                  .map((k) => `${k} = EXCLUDED.${k}`)
-                  .join(", ")}`
+                  .join(", ")}) ${
+                  w.ignoreDuplicates
+                    ? "DO NOTHING"
+                    : `DO UPDATE SET ${keys
+                        .map((k) => `${k} = EXCLUDED.${k}`)
+                        .join(", ")}`
+                }`
               : "";
-          await c.query(
-            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}`,
+          return c.query(
+            `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}${projection}`,
             values,
           );
         });
-        return { data: null, error: null };
+        return mode
+          ? selectResult(result.rows, mode)
+          : { data: null, error: null };
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
     };
-    const exec = async (mode: "many" | "single" | "maybeSingle") => {
+    const exec = async (mode: ReadMode) => {
       try {
-        const rows = await run(async (c) => {
+        const { rows, count } = await run(async (c) => {
           const values: unknown[] = [];
+          const base = joins.length > 0 ? table : undefined;
+          const where = whereOf(filters, values, base);
+          const source = [
+            `public.${ident(table)}`,
+            ...joins.map(
+              (j) =>
+                `JOIN public.${ident(j.name)} ON ${ident(j.name)}.id = ${ident(table)}.${ident(j.name.replace(/s$/, ""))}_id`,
+            ),
+          ].join(" ");
+          const projection =
+            joins.length === 0
+              ? cols
+              : [
+                  cols === "*" ? `${ident(table)}.*` : cols,
+                  ...joins.map(
+                    (j) =>
+                      `json_build_object(${j.cols
+                        .map((c) => `'${ident(c)}', ${column(c, j.name)}`)
+                        .join(", ")}) AS ${ident(j.name)}`,
+                  ),
+                ].join(", ");
           const sql = [
-            `SELECT ${cols} FROM public.${ident(table)}`,
-            whereOf(filters, values),
-            order
-              ? `ORDER BY ${ident(order.col)} ${order.ascending ? "ASC" : "DESC"}`
+            `SELECT ${projection} FROM ${source}`,
+            where,
+            orders.length
+              ? "ORDER BY " +
+                orders
+                  .map(
+                    (o) =>
+                      column(o.col, base) + (o.ascending ? " ASC" : " DESC"),
+                  )
+                  .join(", ")
               : "",
             limit !== null ? `LIMIT ${limit}` : "",
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
-          return (await c.query(sql, values)).rows as Row[];
+          const found = (await c.query(sql, values)).rows as Row[];
+          if (!counted) return { rows: found, count: undefined };
+          const total = await c.query(
+            `SELECT count(*) AS n FROM ${source} ${where}`,
+            values,
+          );
+          return { rows: found, count: Number(total.rows[0].n) };
         });
-        if (mode === "many") return { data: rows, error: null };
-        if (rows.length === 1) return { data: rows[0], error: null };
-        if (rows.length === 0 && mode === "maybeSingle")
-          return { data: null, error: null };
-        return {
-          data: null,
-          error: {
-            code: "PGRST116",
-            message: "JSON object requested, multiple (or no) rows returned",
-          },
-        };
+        if (mode === "many" && count !== undefined)
+          return { data: rows, count, error: null };
+        return selectResult(rows, mode);
       } catch (error) {
         return { data: null, error: errorOf(error) };
       }
@@ -163,26 +227,50 @@ export function serviceClient(url: string) {
         write = { kind: "insert", row };
         return chain;
       },
-      upsert(row: Row, options: { onConflict: string }) {
-        write = { kind: "upsert", row, onConflict: options.onConflict };
+      upsert(
+        row: Row,
+        options: { onConflict: string; ignoreDuplicates?: boolean },
+      ) {
+        write = { kind: "upsert", row, ...options };
         return chain;
       },
       update(row: Row) {
         write = { kind: "update", row };
         return chain;
       },
-      select(expr: string) {
+      select(expr = "*", options?: { count?: "exact" }) {
+        counted = options?.count === "exact";
+        const parts = expr.split(/,(?![^(]*\))/).map((part) => part.trim());
+        joins = parts.flatMap((part) => {
+          const embed = /^([a-z_]+)!inner\(([a-z_, ]+)\)$/.exec(part);
+          return embed
+            ? [
+                {
+                  name: embed[1]!,
+                  cols: embed[2]!.split(",").map((c) => c.trim()),
+                },
+              ]
+            : [];
+        });
+        const plain = parts.filter((part) => !part.includes("!inner("));
         cols =
-          expr.trim() === "*"
+          plain.length === 1 && plain[0] === "*"
             ? "*"
-            : expr
-                .split(",")
-                .map((part) => ident(part.trim()))
+            : plain
+                .map((part) =>
+                  table === "missionaries" && part === "worker_public_name"
+                    ? "public.worker_public_name(missionaries) AS worker_public_name"
+                    : column(part, joins.length > 0 ? table : undefined),
+                )
                 .join(", ");
         return chain;
       },
       eq(col: string, val: unknown) {
         filters.push({ op: "eq", col, val });
+        return chain;
+      },
+      lte(col: string, val: unknown) {
+        filters.push({ op: "lte", col, val });
         return chain;
       },
       neq(col: string, val: unknown) {
@@ -213,15 +301,16 @@ export function serviceClient(url: string) {
         return chain;
       },
       order(col: string, options?: { ascending?: boolean }) {
-        order = { col, ascending: options?.ascending ?? true };
+        orders.push({ col, ascending: options?.ascending ?? true });
         return chain;
       },
       limit(n: number) {
         limit = n;
         return chain;
       },
-      single: () => exec("single"),
-      maybeSingle: () => exec("maybeSingle"),
+      single: () => (write ? execWrite(write, "single") : exec("single")),
+      maybeSingle: () =>
+        write ? execWrite(write, "maybeSingle") : exec("maybeSingle"),
       then<A, B>(
         resolve: (value: { data: unknown; error: unknown }) => A,
         reject?: (reason: unknown) => B,
@@ -237,20 +326,29 @@ export function serviceClient(url: string) {
     const args = entries
       .map(([key], index) => `${ident(key)} => $${index + 1}`)
       .join(", ");
-    const values = entries.map(([, value]) =>
-      value !== null && typeof value === "object"
-        ? JSON.stringify(value)
-        : value,
-    );
     try {
       const data = await run(async (c) => {
-        const setReturning = (
-          await c.query(
-            "SELECT bool_or(p.proretset) AS set FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = $1",
-            [name],
-          )
-        ).rows[0]?.set as boolean | null;
-        if (setReturning)
+        const { rows: signatures } = await c.query<{
+          returns_set: boolean;
+          array_args: string[];
+        }>(
+          `SELECT p.proretset AS returns_set, ARRAY(
+              SELECT p.proargnames[arg.position] FROM unnest(p.proargtypes) WITH ORDINALITY AS arg(type_id,position)
+              JOIN pg_type t ON t.oid=arg.type_id WHERE t.typcategory='A'
+            ) AS array_args
+            FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+            WHERE n.nspname='public' AND p.proname=$1
+              AND $2::text[] <@ coalesce(p.proargnames,'{}'::text[])`,
+          [name, Object.keys(params)],
+        );
+        const values = entries.map(([key, value]) =>
+          value !== null &&
+          typeof value === "object" &&
+          !signatures.some((sig) => sig.array_args.includes(key))
+            ? JSON.stringify(value)
+            : value,
+        );
+        if (signatures.some((sig) => sig.returns_set))
           return (
             await c.query(
               `SELECT * FROM public.${ident(name)}(${args})`,
@@ -273,6 +371,47 @@ export function serviceClient(url: string) {
   };
 
   return { from, rpc };
+}
+
+export function receiptClockClient(
+  url: string,
+  readClock: () => Promise<string>,
+) {
+  const client = serviceClient(url);
+  return {
+    ...client,
+    rpc: async (name: string, args: Record<string, unknown> = {}) =>
+      name === "mail_receipt_clock"
+        ? { data: await readClock(), error: null }
+        : client.rpc(name, args),
+  };
+}
+
+export function historicalReceiptClient(url: string, db: pg.Client) {
+  const client = receiptClockClient(
+    url,
+    async () =>
+      (await db.query("SELECT clock_timestamp()::text AS at")).rows[0].at,
+  );
+  const commands = new Map([
+    ["mail_delivery_open_anchored", "mail_delivery_open"],
+    ["mail_delivery_claim_anchored", "mail_delivery_claim"],
+    ["mail_delivery_settle_anchored", "mail_delivery_settle"],
+  ]);
+  return {
+    ...client,
+    rpc(name: string, args: Record<string, unknown> = {}) {
+      const historical = commands.get(name);
+      if (!historical) return client.rpc(name, args);
+      const { p_expected_tenant_id, p_source_id, ...delivery } = args;
+      if (typeof p_source_id !== "string")
+        throw new Error("Missing receipt source");
+      return client.rpc(historical, {
+        p_tenant_id: p_expected_tenant_id,
+        ...delivery,
+      });
+    },
+  };
 }
 
 export type MailSide = {

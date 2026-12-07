@@ -13,6 +13,22 @@ const OPERATION = "44444444-4444-4444-8444-444444444444";
 
 type Call = { fn: string; args: Record<string, unknown> };
 
+const CORE = "give.asymmetric.al";
+
+const STEP_AS: Record<string, string> = {
+  limit: "take_intake_attempt",
+  check: "check_signed_in_repeat_gift",
+  begin: "begin_line_gift",
+  checked_begin: "begin_checked_line_gift",
+  guest_way: "guest_way",
+};
+
+function logical(fn: string, args: Record<string, unknown>): string {
+  return fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
+    ? (STEP_AS[args.p_step] ?? fn)
+    : fn;
+}
+
 const CREATED = {
   outcome: "created",
   donation_id: INTAKE,
@@ -47,10 +63,10 @@ function body(overrides: Record<string, unknown> = {}) {
 }
 
 function request(payload: unknown, headers: Record<string, string> = {}) {
-  return new Request("https://give.asymmetric.al/api/donate", {
+  return new Request("https://give.example.org/api/donate", {
     method: "POST",
     headers: {
-      host: "give.asymmetric.al",
+      host: "give.example.org",
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
       ...headers,
@@ -66,7 +82,8 @@ function setup(
   } = {},
 ) {
   const calls: Call[] = [];
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+    const fn = logical(asked, args);
     calls.push({ fn, args });
     if (fn === "check_signed_in_repeat_gift")
       return { data: { state: "clear" }, error: null };
@@ -105,7 +122,6 @@ function setup(
     rpc: () => rpc as never,
     sendFirst,
     clientSecret,
-    isHomeHost: async () => true,
     resolveActor: async () => null,
     ...over,
   };
@@ -208,7 +224,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       paymentMethod: "card",
     });
     expect(begin.args).toEqual({
-      p_host: "give.asymmetric.al",
+      p_host: "give.example.org",
       p_entry_surface: "website",
       p_client_key: "browser-key-0001",
       p_lines: [
@@ -409,8 +425,6 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_actor;
   const commandCalled = (s: ReturnType<typeof setup>) =>
     s.calls.some((c) => c.fn === "begin_line_gift");
-  const tokenTaken = (s: ReturnType<typeof setup>) =>
-    s.calls.some((c) => c.fn === "take_intake_attempt");
 
   it("F3: the request names its path and the server never changes it; with no path named, the donor is a guest", async () => {
     const resolveActor = vi.fn(async () => sessionActor);
@@ -421,15 +435,16 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     expect(actorSent(s)).toBeNull();
   });
 
-  it("F3: on a shared website and home name, the signed-in path with no session answers 401 sign_in_required before the rate token and the command; the same request on the guest path is a guest gift", async () => {
-    const signedIn = setup({ resolveActor: async () => null });
+  it("F3: on an organization's name the signed-in path is refused 400 without reading a session, the limit or the command; the same request on the guest path is a guest gift", async () => {
+    const resolveActor = vi.fn(async () => sessionActor);
+    const signedIn = setup({ resolveActor });
     const res = await signedIn.handler(request(body({ mode: "signed_in" })));
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "sign_in_required" });
-    expect(tokenTaken(signedIn)).toBe(false);
-    expect(commandCalled(signedIn)).toBe(false);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_request" });
+    expect(resolveActor).not.toHaveBeenCalled();
+    expect(signedIn.calls).toEqual([]);
 
-    const guest = setup({ resolveActor: async () => null });
+    const guest = setup({ resolveActor });
     const res2 = await guest.handler(request(body({ mode: "guest" })));
     expect(res2.status).toBe(200);
     expect(actorSent(guest)).toBeNull();
@@ -437,14 +452,12 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
 
   it("F3: a live session on the guest path gives a guest gift and is never read (section 5: the choice only removes the actor)", async () => {
     const resolveActor = vi.fn(async () => sessionActor);
-    const isHomeHost = vi.fn(async () => true);
-    const s = setup({ resolveActor, isHomeHost });
+    const s = setup({ resolveActor });
     const res = await s.handler(
       request(body({ mode: "guest", actor: forgedActor })),
     );
     expect(res.status).toBe(200);
     expect(resolveActor).not.toHaveBeenCalled();
-    expect(isHomeHost).not.toHaveBeenCalled();
     expect(actorSent(s)).toBeNull();
     expect(
       s.calls.find((c) => c.fn === "begin_line_gift")!.args.p_entry_surface,
@@ -463,17 +476,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     }
   });
 
-  it("F3 (row 1): on the organization's home the signed-in path gives in place on the website surface with the session's actor, never the body's", async () => {
-    const isHomeHost = vi.fn(async () => true);
-    const s = setup({ isHomeHost, resolveActor: async () => sessionActor });
-    await s.handler(request(body({ mode: "signed_in", actor: forgedActor })));
-    expect(isHomeHost).toHaveBeenCalledWith("give.asymmetric.al");
-    const begin = s.calls.find((c) => c.fn === "begin_checked_line_gift")!;
-    expect(begin.args.p_entry_surface).toBe("website");
-    expect(begin.args.p_actor).toEqual(sessionActor);
-  });
-
-  it("F3: the account area on the home takes the session's actor; with no session it answers 401 before the token and the command", async () => {
+  it("F3: on Core's name the signed-in path takes the session's actor, never the body's, through the designation's wrapper; with no session it answers 401 before any call", async () => {
     const signed = setup({ resolveActor: async () => sessionActor });
     await signed.handler(
       request(
@@ -482,60 +485,25 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
           surface: "donor_account",
           actor: forgedActor,
         }),
+        { host: CORE },
       ),
     );
     const begin = signed.calls.find((c) => c.fn === "begin_checked_line_gift")!;
-    expect(begin.args.p_entry_surface).toBe("donor_account");
-    expect(begin.args.p_actor).toEqual(sessionActor);
+    expect(begin.args.p_fund_id).toBe(FUND);
+    expect(begin.args.p_request).toMatchObject({
+      host: CORE,
+      actor: sessionActor,
+    });
 
     const none = setup({ resolveActor: async () => null });
     const res = await none.handler(
-      request(body({ mode: "signed_in", surface: "donor_account" })),
+      request(body({ mode: "signed_in", surface: "donor_account" }), {
+        host: CORE,
+      }),
     );
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "sign_in_required" });
     expect(none.calls).toEqual([]);
-  });
-
-  it("F3 (row 6): off the organization's home the session is never read: the signed-in path answers 401 on the website surface and 503 giving_unavailable in the account area; the guest path is a guest gift", async () => {
-    const resolveActor = vi.fn(async () => sessionActor);
-    const website = setup({ isHomeHost: async () => false, resolveActor });
-    const res = await website.handler(request(body({ mode: "signed_in" })));
-    expect(res.status).toBe(401);
-    expect(await res.json()).toEqual({ error: "sign_in_required" });
-    expect(website.calls).toEqual([]);
-
-    const account = setup({ isHomeHost: async () => false, resolveActor });
-    const res2 = await account.handler(
-      request(body({ mode: "signed_in", surface: "donor_account" })),
-    );
-    expect(res2.status).toBe(503);
-    expect(await res2.json()).toEqual({ error: "giving_unavailable" });
-    expect(account.calls).toEqual([]);
-
-    const guest = setup({ isHomeHost: async () => false, resolveActor });
-    const res3 = await guest.handler(request(body({ actor: forgedActor })));
-    expect(res3.status).toBe(200);
-    expect(actorSent(guest)).toBeNull();
-    expect(resolveActor).not.toHaveBeenCalled();
-  });
-
-  it("a failed home lookup on the signed-in path reads no session, writes nothing and asks for a retry", async () => {
-    const resolveActor = vi.fn(async () => sessionActor);
-    const s = setup({
-      isHomeHost: async () => {
-        throw new Error("database down");
-      },
-      resolveActor,
-    });
-    const res = await s.handler(request(body({ mode: "signed_in" })));
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({
-      error: "payment_not_started",
-      retry: true,
-    });
-    expect(resolveActor).not.toHaveBeenCalled();
-    expect(s.calls).toEqual([]);
   });
 
   it("F6 (a): a rejected first send or client-secret read is a structured 503 payment_not_started with retry; the stored gift stays for the same key", async () => {
@@ -652,7 +620,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
       ),
     );
     const begin = s.calls.find((c) => c.fn === "begin_line_gift")!;
-    expect(begin.args.p_host).toBe("give.asymmetric.al");
+    expect(begin.args.p_host).toBe("give.example.org");
     expect(Object.keys(begin.args).sort()).toEqual(
       [
         "p_actor",
@@ -676,7 +644,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
     const headers = new Headers(req.headers);
     headers.delete("host");
     const res = await s.handler(
-      new Request("https://give.asymmetric.al/api/donate", {
+      new Request("https://give.example.org/api/donate", {
         method: "POST",
         headers,
         body: JSON.stringify(body()),
@@ -727,22 +695,18 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
 
 describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST checks the normalized Host against the challenge before identity, the limiter or the intake", () => {
   it("a Host that is no host answers 400 challenge_failed before the challenge, the session, the limiter and the intake", async () => {
-    for (const host of [
-      "give example.test",
-      "give.asymmetric.al:port",
-      ":443",
-    ]) {
+    for (const host of ["give example.test", "give.example.org:port", ":443"]) {
       const resolveActor = vi.fn(async () => null);
-      const isHomeHost = vi.fn(async () => true);
-      const s = setup({ resolveActor, isHomeHost });
+      const s = setup({ resolveActor });
       const res = await s.handler(
-        request(body({ mode: "signed_in" }), { host }),
+        request(body({ mode: "signed_in", surface: "donor_account" }), {
+          host,
+        }),
       );
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "challenge_failed" });
       expect(s.verifyChallenge).not.toHaveBeenCalled();
       expect(resolveActor).not.toHaveBeenCalled();
-      expect(isHomeHost).not.toHaveBeenCalled();
       expect(s.rpc).not.toHaveBeenCalled();
     }
   });
@@ -770,7 +734,11 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
         reason: "invalid" as const,
       })),
     });
-    const res = await mismatch.handler(request(body({ mode: "signed_in" })));
+    const res = await mismatch.handler(
+      request(body({ mode: "signed_in", surface: "donor_account" }), {
+        host: CORE,
+      }),
+    );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "challenge_failed" });
     expect(resolveActor).not.toHaveBeenCalled();
@@ -790,7 +758,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: every POST che
       );
     for (const [hostname, status] of [
       ["evil.example", 400],
-      ["give.asymmetric.al", 200],
+      ["give.example.org", 200],
     ] as const) {
       const fetchImpl = verdictFor(hostname);
       const s = setup({
@@ -843,7 +811,7 @@ describe("AL-2681 WP8c fix round R1: the handler grants the testing secret's exe
 });
 
 describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before it meets the verdict's hostname", () => {
-  it("give.asymmetric.al.. with a verdict naming give.asymmetric.al answers 400 challenge_failed before identity, the limiter and the intake", async () => {
+  it("give.example.org.. with a verdict naming give.example.org answers 400 challenge_failed before identity, the limiter and the intake", async () => {
     const { verifyGuestChallenge } =
       await import("../../../../../packages/api/src/donate/guest/challenge");
     const fetchImpl = vi.fn(
@@ -852,25 +820,22 @@ describe("AL-2681 WP8c addendum A7: the request's Host is normalized once before
           JSON.stringify({
             success: true,
             "error-codes": [],
-            hostname: "give.asymmetric.al",
+            hostname: "give.example.org",
           }),
           { status: 200 },
         ),
     );
     const resolveActor = vi.fn(async () => null);
-    const isHomeHost = vi.fn(async () => true);
     const s = setup({
       resolveActor,
-      isHomeHost,
       verifyChallenge: (input) => verifyGuestChallenge({ ...input, fetchImpl }),
     });
     const res = await s.handler(
-      request(body(), { host: "give.asymmetric.al.." }),
+      request(body(), { host: "give.example.org.." }),
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "challenge_failed" });
     expect(resolveActor).not.toHaveBeenCalled();
-    expect(isHomeHost).not.toHaveBeenCalled();
     expect(s.rpc).not.toHaveBeenCalled();
   });
 
@@ -910,7 +875,8 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       Object.entries(answers).map(([fn, list]) => [fn, [...list]]),
     );
     const calls: Call[] = [];
-    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+      const fn = logical(asked, args);
       calls.push({ fn, args });
       if (fn === "take_intake_attempt")
         return {
@@ -940,7 +906,16 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
   }
 
   const signedIn = (extra: Record<string, unknown> = {}) =>
-    request(body({ mode: "signed_in", coverFees: false, ...extra }));
+    request(
+      body({
+        mode: "signed_in",
+        surface: "donor_account",
+        coverFees: false,
+        ...extra,
+      }),
+      { host: CORE },
+    );
+  const sent = (call: Call) => call.args.p_request as Record<string, unknown>;
   const fns = (calls: Call[]) =>
     calls.map((c) => c.fn).filter((fn) => fn !== "take_intake_attempt");
 
@@ -986,15 +961,16 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       "begin_checked_line_gift",
     ]);
     const check = s.calls.find((c) => c.fn === "check_signed_in_repeat_gift")!;
-    expect(check.args).toMatchObject({
-      p_host: "give.asymmetric.al",
-      p_client_key: "browser-key-0001",
-      p_user_id: ACTOR.user_id,
-      p_provider: {},
+    expect(check.args.p_fund_id).toBe(FUND);
+    expect(sent(check)).toMatchObject({
+      host: CORE,
+      key: "browser-key-0001",
+      actor: ACTOR,
+      provider: {},
     });
     expect(
-      s.calls.find((c) => c.fn === "begin_checked_line_gift")!.args,
-    ).toMatchObject({ p_repeat_check: "clear", p_actor: ACTOR });
+      sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+    ).toMatchObject({ repeat_check: "clear", actor: ACTOR });
   });
 
   it("a key that already began a gift is replayed by the plain intake command, never checked again", async () => {
@@ -1097,7 +1073,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       (c) => c.fn === "check_signed_in_repeat_gift",
     );
     expect(checks).toHaveLength(2);
-    expect(checks[1]!.args.p_provider).toEqual({
+    expect(sent(checks[1]!).provider).toEqual({
       [PI_OPEN]: {
         id: PI_OPEN,
         status: "requires_payment_method",
@@ -1116,8 +1092,8 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       expect(res.status).toBe(200);
       expect(fns(s.calls)).toEqual(["begin_checked_line_gift"]);
       expect(
-        s.calls.find((c) => c.fn === "begin_checked_line_gift")!.args,
-      ).toMatchObject({ p_repeat_check: decision });
+        sent(s.calls.find((c) => c.fn === "begin_checked_line_gift")!),
+      ).toMatchObject({ repeat_check: decision });
     }
   });
 

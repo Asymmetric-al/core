@@ -106,6 +106,9 @@ afterEach(() => {
 describe.each([
   ["unset", undefined],
   ["false", "false"],
+  ["empty, read as off", ""],
+  ["True, read as off", "True"],
+  ["yes, read as off", "yes"],
 ] as const)("release admission %s", (_switchLabel, releases) => {
   describe.each([
     ["paths unset", undefined],

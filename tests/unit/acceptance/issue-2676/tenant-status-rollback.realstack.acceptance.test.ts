@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
@@ -33,11 +34,12 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     file.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
     file.lastIndexOf("\nCOMMIT;"),
   );
-  const psql = (path: string) =>
-    spawnSync(
+  const psql = (path: string) => {
+    const { connection, env } = psqlConnection(url);
+    return spawnSync(
       process.env.PSQL_BIN?.trim() || "psql",
       [
-        url,
+        connection,
         "-X",
         "-q",
         "-v",
@@ -48,8 +50,9 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
         "-f",
         path,
       ],
-      { encoding: "utf8", timeout: 120_000 },
+      { encoding: "utf8", env, timeout: 120_000 },
     ).status;
+  };
   const refusal = async (setup: string) => {
     await db.query("begin");
     try {

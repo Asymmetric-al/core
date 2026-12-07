@@ -20,12 +20,11 @@ import {
   APP_BASE_PATHS,
   isServeUnderPathsEnabled,
 } from "@asym/database/document-reload";
+import { type NextRequest, NextResponse } from "next/server";
 
 import { MISSIONARY_ALLOWED_ROLES } from "./app/access";
 import { legacyRedirects } from "./lib/legacy-redirects";
 import { MISSIONARY_PUBLIC_ROUTES } from "./lib/route-policy";
-
-import type { NextRequest } from "next/server";
 
 const authProxy = createAuthMiddleware({
   // `/` is deliberately absent: it is the dashboard. `publicRoutes` is checked
@@ -49,7 +48,70 @@ const authProxy = createAuthMiddleware({
   tenantAddress: true,
 });
 
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+const SAFE_NEXT_PATH =
+  /^\/(?:missionary\/)?_next\/(?:(?:(?:\.?(?:[^/.%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\.\.(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:\/|$))*$/;
+
+const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
+
+function extractRawPathname(url: string | undefined): string | null {
+  if (typeof url !== "string" || !url) return null;
+  const withoutFragment = url.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+  if (withoutQuery.startsWith("/")) return withoutQuery;
+  const schemeEnd = withoutQuery.indexOf("://");
+  if (schemeEnd === -1) return null;
+  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
+}
+
+function rawCandidatePathnames(request: NextRequest): string[] {
+  const candidates = [request.nextUrl.pathname];
+  const fromUrl = extractRawPathname(request.url);
+  if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
+  const meta = Reflect.get(request, REQUEST_META_SYMBOL) as
+    { initURL?: unknown } | undefined;
+  if (typeof meta?.initURL === "string") {
+    const fromInit = extractRawPathname(meta.initURL);
+    if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
+  }
+  return candidates;
+}
+
+function refuseNextTraversal(request: NextRequest): NextResponse | null {
+  for (const pathname of rawCandidatePathnames(request)) {
+    if (
+      (pathname.startsWith("/_next/") ||
+        pathname.startsWith("/missionary/_next/")) &&
+      !SAFE_NEXT_PATH.test(pathname)
+    ) {
+      return new NextResponse(null, {
+        status: 404,
+        headers: {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+  }
+  return null;
+}
+
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
+  const nextTraversalRefusal = refuseNextTraversal(request);
+  if (nextTraversalRefusal) return nextTraversalRefusal;
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
@@ -99,13 +161,17 @@ export const config = {
     // the proxy would keep the scope headers the client sent (plan 5.1, 5.2;
     // council round 1: WP2a F5 and WP2b A3). Exactly these paths answer
     // without it (council round 2, AR7):
-    // - `/_next/*`: Next.js's own assets;
+    // - `/_next/*`: Next.js's own assets; `/api/monitoring`: the error tunnel;
     // - one file name at the root with a static extension: the app icon
     //   (`/icon.svg`), the manifest (`/manifest.webmanifest`), and the
     //   global not-found page for any other (`/favicon.ico`, `/x.json`): no
     //   page route has a dynamic segment at the root.
     // The workspace has no public folder. None of them renders a layout or
     // reads a header the proxy sets.
-    "/((?!_next/|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    "/((?!_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|api/monitoring$|[^/]+\\.(?:ico|svg|png|jpg|jpeg|gif|webp|webmanifest|json|txt|xml)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };

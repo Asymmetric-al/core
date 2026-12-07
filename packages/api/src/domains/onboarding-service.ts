@@ -366,14 +366,15 @@ export async function verifyAndRecordLiveProofs(
     };
   }
 
+  const ends = Date.now() + CHECK_DEADLINE_MS;
   let open = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new AbortController();
   const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
     timer = setTimeout(() => {
       open = false;
-      deadline.abort();
       resolve(DEADLINE_PASSED);
+      deadline.abort();
     }, CHECK_DEADLINE_MS);
   });
   try {
@@ -382,7 +383,7 @@ export async function verifyAndRecordLiveProofs(
       recordName,
       challengeSha,
       within: (work) =>
-        open
+        open && Date.now() < ends
           ? Promise.race([work(deadline.signal), expired])
           : Promise.resolve(DEADLINE_PASSED),
     });
@@ -516,6 +517,19 @@ async function checkBeforeDeadline(
           : "";
       if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
         return { ok: false, outcome: recordUnconfirmed(failedStep) };
+      }
+      if (code === "55P03") {
+        return {
+          ok: false,
+          outcome: {
+            ok: false,
+            status: 503,
+            code: "CHECK_RECORD_UNAVAILABLE",
+            missingProof: failedStep,
+            message:
+              "The check finished, but the domain was busy, so nothing was recorded. Please check again.",
+          },
+        };
       }
       return {
         ok: false,

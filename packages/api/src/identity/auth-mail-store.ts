@@ -2,6 +2,7 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import { sendEmail } from "@asym/email";
 
 import { readAuthSender, type AuthMail } from "../auth/auth-mail";
+import { isBareMailbox } from "../email/address";
 import {
   evaluateEmailConsentRecord,
   type EmailConsentRecord,
@@ -10,6 +11,7 @@ import {
   deliverMail,
   mailClient,
   refuseMail,
+  unaddressableMail,
   type MailDependencies,
   type MailOutcome,
   type MailRefusal,
@@ -22,14 +24,17 @@ export type AuthMailPurpose =
   | "auth_invitation"
   | "auth_address_change_current"
   | "auth_address_change_new"
-  | "auth_address_changed";
+  | "auth_address_changed"
+  | "auth_account_claim";
 
-export interface AuthMailRequest {
+export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
+  purpose: P;
   tenantId: string;
-  purpose: AuthMailPurpose;
   requestId: string;
   recipient: { kind: "login" | "typed"; id: string; email: string };
-}
+};
+
+export type AuthMailAnchor = { selector: string } | { membershipId: string };
 
 export class AuthMailStoreUnavailableError extends Error {
   constructor() {
@@ -88,7 +93,37 @@ function dependencies(
   };
 }
 
-function refusalOf(request: AuthMailRequest): MailRefusal {
+async function refusalOf(
+  client: AdminClient,
+  request: AuthMailRequest,
+  anchor?: AuthMailAnchor,
+): Promise<MailRefusal> {
+  let sourceId: string;
+  const metadata: MailRefusal["metadata"] = { source: "auth_mail" };
+  if (request.purpose === "auth_address_changed") {
+    sourceId = request.requestId;
+  } else if (!anchor) {
+    throw new AuthMailStoreUnavailableError();
+  } else if ("membershipId" in anchor) {
+    sourceId = anchor.membershipId;
+    metadata.anchor_kind = "membership";
+  } else {
+    const { data, error } = await mailClient(client).rpc(
+      "mail_link_source_id",
+      {
+        p_kind: request.purpose.slice("auth_".length),
+        p_selector: anchor.selector,
+      },
+    );
+    if (error) throw new AuthMailStoreUnavailableError();
+    if (data === null)
+      throw Object.assign(new Error("mail_anchor_not_found"), {
+        code: "42501",
+      });
+    if (typeof data !== "string" || !data)
+      throw new AuthMailStoreUnavailableError();
+    sourceId = data;
+  }
   return {
     tenantId: request.tenantId,
     purpose: request.purpose,
@@ -97,7 +132,7 @@ function refusalOf(request: AuthMailRequest): MailRefusal {
         request.purpose === "auth_address_changed"
           ? "address_change"
           : "auth_request",
-      id: request.requestId,
+      id: sourceId,
     },
     stagedGiftId: null,
     recipient: {
@@ -108,7 +143,7 @@ function refusalOf(request: AuthMailRequest): MailRefusal {
       donorId: null,
     },
     submissionKey: `auth/${request.tenantId}/${request.requestId}/${request.purpose}`,
-    metadata: { source: "auth_mail" },
+    metadata,
   };
 }
 
@@ -122,24 +157,47 @@ export async function authMailConsent(input: {
 
 export async function refuseAuthMail(
   request: AuthMailRequest,
+  anchor: AuthMailAnchor,
 ): Promise<MailOutcome | null> {
+  if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
   const client = adminClient();
+  const consent = await consentFor(
+    client,
+    request.purpose,
+    request.tenantId,
+    request.recipient.email,
+  );
+  if (consent.allowed) return null;
   return refuseMail(
     mailClient(client),
-    refusalOf(request),
+    await refusalOf(client, request, anchor),
     dependencies(client, request.purpose),
+    consent,
   );
 }
 
+export function deliverAuthMail(
+  request: AuthMailRequest<"auth_address_changed">,
+  mail: AuthMail,
+): Promise<MailOutcome>;
+export function deliverAuthMail(
+  request: AuthMailRequest,
+  mail: AuthMail,
+  anchor: AuthMailAnchor,
+  onProviderCall?: () => void,
+): Promise<MailOutcome>;
 export async function deliverAuthMail(
   request: AuthMailRequest,
   mail: AuthMail,
+  anchor?: AuthMailAnchor,
+  onProviderCall?: () => void,
 ): Promise<MailOutcome> {
+  if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
   const client = adminClient();
   return deliverMail(
     mailClient(client),
     {
-      ...refusalOf(request),
+      ...(await refusalOf(client, request, anchor)),
       followUp: request.purpose === "auth_address_changed",
       content: () => ({
         subject: mail.subject,
@@ -147,6 +205,11 @@ export async function deliverAuthMail(
         text: mail.text,
       }),
     },
-    dependencies(client, request.purpose),
+    {
+      ...dependencies(client, request.purpose),
+      sendEmail: onProviderCall
+        ? (key, options) => sendEmail(key, options, onProviderCall)
+        : sendEmail,
+    },
   );
 }

@@ -1,15 +1,33 @@
+import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import pg from "pg";
+import { storedMailLink } from "./wp8b-3-auth-mail-sources";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-const { verifyMock, dispatchMock, wiring } = vi.hoisted(() => ({
+const {
+  authContextMock,
+  verifyMock,
+  dispatchMock,
+  wiring,
+  validateMock,
+  listReceivedMock,
+} = vi.hoisted(() => ({
+  authContextMock: vi.fn(),
+  validateMock: vi.fn(),
+  listReceivedMock: vi.fn(),
   verifyMock: vi.fn(),
   dispatchMock: vi.fn(),
   wiring: {
     client: null as unknown,
     send: null as unknown as (...args: unknown[]) => Promise<unknown>,
   },
+}));
+
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
+  getAuthContext: authContextMock,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -19,6 +37,8 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("@asym/email", async (importActual) => ({
   ...(await importActual<typeof import("@asym/email")>()),
   sendEmail: (...args: unknown[]) => wiring.send(...args),
+  validateResendApiKey: validateMock,
+  listReceivedEmails: listReceivedMock,
   verifyResendWebhookSignature: verifyMock,
 }));
 
@@ -63,12 +83,21 @@ import {
   type MailSide,
 } from "./wp8b-3-p3-harness";
 import { recoveryMail } from "../../../../packages/api/src/auth/auth-mail";
-import { isBareMailbox } from "../../../../packages/api/src/email/address";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { inboundMailboxSpellings } from "../../../fixtures/email-mailboxes";
+import {
+  extractEmailAddress,
+  isBareMailbox,
+} from "../../../../packages/api/src/email/address";
 import {
   evaluateEmailConsentRecord,
   suppressionKey,
 } from "../../../../packages/api/src/email/consent";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import {
+  GET as readConnection,
+  POST as connectProvider,
+} from "../../../../packages/api/src/email/connect";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
@@ -93,6 +122,459 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const owner = randomUUID(),
+    other = randomUUID();
+  const domain = `${owner}.example.test`,
+    otherDomain = `${other}.example.test`;
+  beforeAll(async () => {
+    await db.connect();
+    await db.query(
+      "INSERT INTO public.tenants(id,name,slug) SELECT t,'Mail settings',t::text FROM unnest($1::uuid[]) t",
+      [[owner, other]],
+    );
+    await db.query(
+      "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,$2,NULL),($3,true,$4,$5)",
+      [owner, "help@" + domain, other, "help@" + otherDomain, otherDomain],
+    );
+    wiring.client = serviceClient(ADMIN_URL);
+  });
+  afterAll(async () => {
+    try {
+      await db.query("BEGIN");
+      for (const table of [
+        "workflow_work_claims",
+        "workflow_dispatch_requests",
+        "email_inbound_messages",
+        "tenant_email_settings",
+      ]) {
+        await db.query(
+          `DELETE FROM public.${table} WHERE tenant_id=ANY($1::uuid[])`,
+          [[owner, other]],
+        );
+      }
+      await db.query("DELETE FROM public.tenants WHERE id=ANY($1::uuid[])", [
+        [owner, other],
+      ]);
+      await db.query("COMMIT");
+    } finally {
+      await db.end();
+    }
+  });
+
+  it("documents a true committed-state check and reloads the inbound schema after commit", async () => {
+    const source = readFileSync(
+      "supabase/migrations/20261221020000_inbound_mail_organization.sql",
+      "utf8",
+    );
+    expect(source.trimEnd()).toMatch(
+      /\nCOMMIT;\s*SELECT (?:pg_catalog\.)?pg_notify\('pgrst', 'reload schema'\);$/,
+    );
+    const probe = source.match(
+      /^-- Recovery:[^\n]*\n((?:-- (?:SELECT|  )[^\n]*\n)+)/m,
+    )?.[1];
+    expect(probe).toBeTruthy();
+    expect((await db.query(probe!.replace(/^-- /gm, ""))).rows).toEqual([
+      { installed: true },
+    ]);
+  });
+  it("AL-2681 E2: an administrator reads only the inbound proof for their own connection", async () => {
+    const read = async () => {
+      authContextMock.mockResolvedValueOnce({
+        isAuthenticated: true,
+        userId: randomUUID(),
+        tenantId: owner,
+        role: "admin",
+        memberships: [
+          {
+            tenantId: owner,
+            isActive: true,
+            role: "staff",
+            isTenantAdmin: true,
+          },
+        ],
+      });
+      const response = await readConnection(
+        new Request(
+          "https://example.test/api/email/connect?tenantId=" + other,
+        ) as never,
+      );
+      expect(response.status).toBe(200);
+      const answer = await response.json();
+      expect(answer.connected).toBe(true);
+      expect(JSON.stringify(answer)).not.toContain(otherDomain);
+      expect(answer).not.toHaveProperty("resend_api_key_encrypted");
+      expect(answer).not.toHaveProperty("apiKey");
+      return answer.inboundProof;
+    };
+    expect(await read()).toEqual({ status: "unproved", domain });
+    const when = "2026-10-20T09:00:00.000Z";
+    await db.query(
+      "UPDATE public.tenant_email_settings SET inbound_domain_proven=$2, inbound_domain_proven_at=$3 WHERE tenant_id=$1",
+      [owner, domain, when],
+    );
+    expect(await read()).toEqual({ status: "proved", domain, provedAt: when });
+    await db.query(
+      "UPDATE public.tenant_email_settings SET default_from_email=$2 WHERE tenant_id=$1",
+      [owner, "team@replacement.example.test"],
+    );
+    expect(await read()).toEqual({
+      status: "unproved",
+      domain: "replacement.example.test",
+    });
+  });
+  it("AL-2681 E3: proof recovers recent replies only for this tenant and its provider account, once", async () => {
+    const mine = randomUUID(),
+      theirs = randomUUID(),
+      separate = randomUUID(),
+      old = randomUUID();
+    const recent = new Date().toISOString();
+    const row = (id: string, recipient: string, created_at = recent) => ({
+      id,
+      created_at,
+      to: [],
+      cc: [`Team <help@${recipient}>`],
+      bcc: [],
+      from: "reply@example.invalid",
+      subject: "Reply",
+    });
+    const shared = [
+      { ...row(mine, domain), to: null },
+      row(theirs, otherDomain),
+      row(old, domain, new Date(Date.now() - 31 * 86400000).toISOString()),
+    ];
+    const separateAccount = [row(separate, domain)];
+    const rpc = vi.spyOn(
+      wiring.client as ReturnType<typeof serviceClient>,
+      "rpc",
+    );
+    listReceivedMock.mockImplementation(async (key: string) => {
+      if (key === "fixture-shared") return shared;
+      if (key === "fixture-other") return separateAccount;
+      throw new Error("Unknown fixture account");
+    });
+    const sender = vi.fn(async () => ({
+      dispatched: true,
+      eventIds: ["fixture-dispatch"],
+    }));
+    const ledger = await vi.importActual<
+      typeof import("../../../../packages/api/src/workflows/ledger")
+    >("../../../../packages/api/src/workflows/ledger");
+    dispatchMock.mockImplementation((deps, input) =>
+      ledger.requestWorkflowDispatch({ ...deps, dispatcher: sender }, input),
+    );
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("base64url"));
+    const connect = async (
+      tenant: string,
+      senderDomain: string,
+      apiKey: string,
+    ) => {
+      authContextMock.mockResolvedValueOnce({
+        isAuthenticated: true,
+        userId: randomUUID(),
+        tenantId: tenant,
+        role: "admin",
+        memberships: [
+          {
+            tenantId: tenant,
+            isActive: true,
+            role: "staff",
+            isTenantAdmin: true,
+          },
+        ],
+      });
+      validateMock.mockResolvedValueOnce({
+        valid: true,
+        domainAuthentication: [
+          { id: 1, domain: senderDomain, valid: true, records: [] },
+        ],
+        warnings: [],
+      });
+      const response = await connectProvider(
+        new Request("https://example.test/api/email/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            apiKey,
+            defaultFromEmail: "help@" + senderDomain,
+            defaultFromName: "Team",
+          }),
+        }) as never,
+      );
+      const answer = await response.json();
+      expect(response.status).toBe(200);
+      expect(answer.inboundProof).toMatchObject({
+        status: "proved",
+        domain: senderDomain,
+      });
+      return answer;
+    };
+    const rows = async () =>
+      (
+        await db.query(
+          "SELECT resend_email_id, tenant_id FROM public.email_inbound_messages WHERE resend_email_id = ANY($1) ORDER BY tenant_id",
+          [[mine, theirs, old, separate]],
+        )
+      ).rows;
+    try {
+      await db.query(
+        "UPDATE public.tenant_email_settings SET default_from_email=$2, inbound_domain_proven=NULL WHERE tenant_id=$1",
+        [owner, "help@" + domain],
+      );
+      const held = await db.query(
+        "SELECT public.mail_inbound_store($1::jsonb) AS result",
+        [
+          {
+            resend_email_id: mine,
+            event_id: randomUUID(),
+            cc_recipients: shared[0]!.cc,
+          },
+        ],
+      );
+      expect(held.rows[0].result).toMatchObject({
+        held: true,
+        cause: "inbound_domain_unproved",
+      });
+      await connect(owner, domain, "fixture-shared");
+      expect(rpc).toHaveBeenCalledWith("mail_inbound_store", {
+        p_message: expect.objectContaining({
+          resend_email_id: mine,
+          to_recipients: [],
+          cc_recipients: shared[0]!.cc,
+        }),
+      });
+      expect(listReceivedMock).toHaveBeenCalledWith(
+        "fixture-shared",
+        expect.any(Number),
+      );
+      expect(await rows()).toEqual([
+        { resend_email_id: mine, tenant_id: owner },
+      ]);
+      expect(
+        (
+          await db.query(
+            "SELECT cause FROM private.mail_event_holds WHERE message_id=$1",
+            [mine],
+          )
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await db.query(
+            "SELECT received_via_connection FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [mine],
+          )
+        ).rows,
+      ).toEqual([{ received_via_connection: true }]);
+      const staleId = randomUUID();
+      const stale = await db.query(
+        "SELECT public.mail_inbound_store($1::jsonb) AS result",
+        [
+          {
+            event_id: randomUUID(),
+            resend_email_id: staleId,
+            cc_recipients: shared[0]!.cc,
+            recovery_tenant_id: owner,
+            recovery_verified_at: "2001-01-01T00:00:00Z",
+          },
+        ],
+      );
+      expect(stale.rows[0].result).toEqual({ skipped: true });
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [staleId],
+          )
+        ).rowCount,
+      ).toBe(0);
+      await connect(other, otherDomain, "fixture-other");
+      expect(await rows()).toHaveLength(1);
+      await connect(other, otherDomain, "fixture-shared");
+      await connect(owner, domain, "fixture-shared");
+      expect(await rows()).toEqual(
+        expect.arrayContaining([
+          { resend_email_id: mine, tenant_id: owner },
+          { resend_email_id: theirs, tenant_id: other },
+        ]),
+      );
+      expect(await rows()).toHaveLength(2);
+      expect(sender).toHaveBeenCalledTimes(2);
+      expect(
+        (
+          await db.query(
+            "SELECT status, dispatch_attempts FROM public.workflow_dispatch_requests WHERE tenant_id=ANY($1) ORDER BY tenant_id",
+            [[owner, other]],
+          )
+        ).rows,
+      ).toEqual(Array(2).fill({ status: "dispatched", dispatch_attempts: 1 }));
+      listReceivedMock.mockRejectedValueOnce(
+        new Error("provider temporarily unavailable"),
+      );
+      const incomplete = await connect(owner, domain, "fixture-shared");
+      expect(incomplete.warnings).toContainEqual(
+        expect.objectContaining({ code: "INBOUND_RECOVERY_INCOMPLETE" }),
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ last_error: "inbound_recovery_incomplete" }]);
+      const afterLimit = randomUUID();
+      const unrelated = row(randomUUID(), otherDomain);
+      listReceivedMock.mockImplementationOnce(
+        async (_key: string, limit: number) => [
+          ...Array(limit).fill(unrelated),
+          row(afterLimit, domain),
+        ],
+      );
+      await connect(owner, domain, "fixture-shared");
+      expect(
+        (
+          await db.query(
+            "SELECT id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+            [afterLimit],
+          )
+        ).rowCount,
+      ).toBe(0);
+      expect(
+        (
+          await db.query(
+            "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id=$1",
+            [owner],
+          )
+        ).rows,
+      ).toEqual([{ last_error: null }]);
+    } finally {
+      rpc.mockRestore();
+      vi.unstubAllEnvs();
+      await db.query(
+        "DELETE FROM private.mail_event_holds WHERE message_id=ANY($1)",
+        [[mine, theirs, old, separate]],
+      );
+    }
+  });
+});
+
+it.runIf(ADMIN_URL)(
+  "AL-2681 E1: a recipient without a connected organization is held by the store itself",
+  async () => {
+    const email = randomUUID();
+    const client = new pg.Client({ connectionString: ADMIN_URL });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query(
+        "SELECT public.mail_inbound_store($1::jsonb) AS answer",
+        [
+          {
+            event_id: randomUUID(),
+            resend_email_id: email,
+            to_recipients: [`reply@${randomUUID()}.invalid`],
+          },
+        ],
+      );
+      expect(rows[0].answer).toMatchObject({
+        held: true,
+        cause: "inbound_no_organization",
+      });
+      expect(
+        (
+          await client.query(
+            "SELECT cause FROM private.mail_event_holds WHERE message_id=$1",
+            [email],
+          )
+        ).rows,
+      ).toEqual([{ cause: "inbound_no_organization" }]);
+    } finally {
+      await client.query("ROLLBACK");
+      await client.end();
+    }
+  },
+);
+
+it.runIf(ADMIN_URL)(
+  "resolves the complete mailbox corpus despite a contradictory received_for",
+  async () => {
+    const migration = "20261221020000_inbound_mail_organization.sql";
+    const replay = await openMailReplay(ADMIN_URL, migration);
+    const db = new pg.Client({ connectionString: replay.url });
+    try {
+      replay.apply(migration);
+      await db.connect();
+      const owner = randomUUID(),
+        other = randomUUID(),
+        otherDomain = "contradiction.example";
+      await db.query(
+        "INSERT INTO public.tenants(id,name,slug) SELECT id,'Envelope',id::text FROM unnest($1::uuid[]) id",
+        [[owner, other]],
+      );
+      await db.query(
+        "INSERT INTO public.tenant_email_settings(tenant_id,is_connected,default_from_email,inbound_domain_proven) VALUES($1,true,'team@example.org','example.org'),($2,true,$3,$4)",
+        [owner, other, "team@" + otherDomain, otherDomain],
+      );
+      const client = serviceClient(replay.url);
+      const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
+      const cases: { raw: unknown; domain: string; matched: boolean }[] =
+        inboundMailboxSpellings.map((raw) => {
+          const domain = extractEmailAddress(raw)?.split("@")[1];
+          return {
+            raw,
+            domain: domain ?? "example.org",
+            matched: Boolean(domain),
+          };
+        });
+      cases.push(
+        { raw: "reply@sub.example.org", domain: "example.org", matched: false },
+        { raw: "reply@example.org.", domain: "example.org", matched: false },
+      );
+      for (const [i, { raw, domain, matched }] of cases.entries()) {
+        await db.query(
+          "UPDATE public.tenant_email_settings SET default_from_email=$2,inbound_domain_proven=$3 WHERE tenant_id=$1",
+          [owner, "team@" + domain, domain],
+        );
+        const id = randomUUID();
+        const result = await client.rpc("mail_inbound_store", {
+          p_message: {
+            event_id: randomUUID(),
+            resend_email_id: id,
+            [fields[i % 3]!]: [raw],
+            payload: { received_for: "reply@" + otherDomain },
+          },
+        });
+        const label = JSON.stringify(raw);
+        if (typeof raw === "string" && raw.includes("\0")) {
+          expect(result.error?.code, label).toBe("22P05");
+        } else {
+          expect(result.error, label).toBeNull();
+          expect(result.data, label).toMatchObject(
+            matched
+              ? { stored: true, tenant_id: owner }
+              : { held: true, cause: "inbound_no_organization" },
+          );
+        }
+        const stored = await db.query(
+          "SELECT tenant_id FROM public.email_inbound_messages WHERE resend_email_id=$1",
+          [id],
+        );
+        expect(stored.rows, label).toEqual(
+          matched ? [{ tenant_id: owner }] : [],
+        );
+      }
+    } finally {
+      try {
+        await db.end();
+      } finally {
+        await replay.close();
+      }
+    }
+  },
+  240_000,
+);
 it.runIf(ADMIN_URL)(
   "a suppression rewrite preserves the base reader's mailbox comparison",
   async () => {
@@ -119,7 +601,7 @@ it.runIf(ADMIN_URL)(
       ["combining mark", "J\u030C", "J\u030C", true],
       ["surrounding space", " gift", "gift", false],
       ["display name", "Accounts <gift@example.invalid>", "gift", false],
-      ["unreadable", "two mailboxes", "gift", false],
+      ["unreadable", "two mailboxes", "gift", false, true, true],
     ] as const;
     await db.connect();
     try {
@@ -176,6 +658,8 @@ it.runIf(ADMIN_URL)(
         const before = await compare(original, address, label);
         expect(before.matched, label).toBe(matched);
         if (!sendable || unreadable) expect(before.rewritten, label).toBeNull();
+        else
+          expect(before.rewritten, label).toEqual(expect.stringMatching(/\S/));
         if (!matched && sendable) {
           const key = await suppressionKey(reader as never, address);
           const canonicalAlias =
@@ -275,7 +759,13 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
         [user, s.email],
       );
-      const selector = `sel${randomUUID().replace(/-/g, "")}`;
+      const { selector } = await storedMailLink(
+        db,
+        s.tenant,
+        user,
+        s.email,
+        "recovery",
+      );
       const verifier = `ver${randomUUID().replace(/-/g, "")}`;
       const link = `https://staff.example.test/auth/link/${selector}#v1.${verifier}`;
       const p = provider([accepted()]);
@@ -288,6 +778,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient: { kind: "login", id: user, email: s.email },
         },
         recoveryMail("Org", link),
+        { selector },
       );
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const [record] = await recordsOf(db, s.tenant);
@@ -298,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const receipt = async (s: MailSide) => {
       const p = provider([accepted()]);
-      await sendStagedGiftReceipt({
+      await sendPriorBuildReceipt({
         supabaseAdmin: serviceClient(ADMIN_URL) as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
@@ -536,6 +1027,10 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
             [sides.map((s) => s.tenant)],
           );
+          await db.query(
+            "DELETE FROM public.protected_action_links WHERE tenant_id=ANY($1::uuid[])",
+            [sides.map((s) => s.tenant)],
+          );
           await removeMailSides(db, sides);
         }
         if (users.length > 0) {
@@ -718,6 +1213,7 @@ describe.skipIf(!ADMIN_URL)(
           resend_message_id: r.messageId,
           event_type: "email.clicked",
           bounce_type: null,
+          failure_reason: null,
           bounce_reason: null,
           ...CLEAN,
         });
@@ -1398,6 +1894,236 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ code: "22023" });
     });
 
+    it("treats omitted and null recipient lists as empty when deciding ownership", async () => {
+      const owner = await side("NullRecipients"),
+        domain = domainOf();
+      await settle(owner, domain, domain);
+      const fields = ["to_recipients", "cc_recipients", "bcc_recipients"];
+      for (const [i, field] of fields.entries()) {
+        const id = message(),
+          address = "reply@" + domain;
+        const result = await serviceClient(ADMIN_URL).rpc(
+          "mail_inbound_store",
+          {
+            p_message: {
+              event_id: eventId(),
+              resend_email_id: id,
+              [field]: [address],
+              [fields[(i + 1) % 3]!]: null,
+            },
+          },
+        );
+        expect(result.error).toBeNull();
+        expect(result.data).toMatchObject({
+          stored: true,
+          tenant_id: owner.tenant,
+        });
+        const stored = await db.query(
+          "SELECT to_recipients,cc_recipients,bcc_recipients FROM public.email_inbound_messages WHERE resend_email_id=$1",
+          [id],
+        );
+        expect(stored.rows).toEqual([
+          {
+            to_recipients: [],
+            cc_recipients: [],
+            bcc_recipients: [],
+            [field]: [address],
+          },
+        ]);
+      }
+    });
+    it("holds all three null recipient lists without assigning an organization", async () => {
+      const id = message(),
+        signed = eventId();
+      const result = await serviceClient(ADMIN_URL).rpc("mail_inbound_store", {
+        p_message: {
+          event_id: signed,
+          resend_email_id: id,
+          to_recipients: null,
+          cc_recipients: null,
+          bcc_recipients: null,
+        },
+      });
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({
+        stored: false,
+        held: true,
+        cause: "inbound_no_organization",
+      });
+      expect(result.data).not.toHaveProperty("tenant_id");
+      expect(await inboundRows(id)).toEqual([]);
+      expect(await holdsOf("provider_event_id", signed)).toEqual([
+        expect.objectContaining({
+          message_id: id,
+          cause: "inbound_no_organization",
+        }),
+      ]);
+    });
+    it("AL-2681 E1: the store resolves the envelope in one database decision", async () => {
+      const owner = await side("DomainOwner");
+      const domain = domainOf();
+      await settle(owner, domain, domain.toUpperCase());
+      for (const [field, recipient, valid] of [
+        ["to_recipients", ` Reply <reply@${domain.toUpperCase()}> `, true],
+        ["cc_recipients", `A <first@elsewhere.org> <copy@${domain}>`, true],
+        ["bcc_recipients", `hidden@${domain}`, true],
+        ["to_recipients", `bad address@${domain}`, false],
+        ["to_recipients", `Help <help@${domain}> trailing`, false],
+        ["cc_recipients", `Ａ@${domain}`, false],
+        ["bcc_recipients", "not-an-email", false],
+      ] as const) {
+        const email = message();
+        const result = await serviceClient(ADMIN_URL).rpc(
+          "mail_inbound_store",
+          {
+            p_message: {
+              event_id: eventId(),
+              resend_email_id: email,
+              [field]: [recipient],
+            },
+          },
+        );
+        expect(result.error).toBeNull();
+        expect(result.data).toMatchObject(
+          valid
+            ? { stored: true, tenant_id: owner.tenant }
+            : { held: true, cause: "inbound_no_organization" },
+        );
+        expect(await inboundRows(email)).toHaveLength(valid ? 1 : 0);
+      }
+    });
+
+    it("holds a new message when the earlier caller's organization conflicts with domain proof", async () => {
+      const owner = await side("EnvelopeOwner"),
+        other = await side("Caller");
+      const domain = domainOf(),
+        id = message(),
+        signed = eventId();
+      await settle(owner, domain, domain);
+      const result = await serviceClient(ADMIN_URL).rpc("mail_inbound_store", {
+        p_message: {
+          event_id: signed,
+          resend_email_id: id,
+          to_recipients: ["help@" + domain],
+          tenant_id: other.tenant,
+        },
+      });
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({
+        held: true,
+        cause: "inbound_other_organization",
+        duplicate: false,
+      });
+      expect(await inboundRows(id)).toEqual([]);
+      expect(await holdsOf("provider_event_id", signed)).toEqual([
+        expect.objectContaining({
+          message_id: id,
+          cause: "inbound_other_organization",
+        }),
+      ]);
+    });
+    it("AL-2681 E1: a disconnected owner receives its stored message after the ledger recovers", async () => {
+      const owner = await side("LedgerRetry");
+      const domain = domainOf();
+      await settle(owner, domain, domain);
+      const mail = inbound(domain);
+      const event = eventId();
+      dispatchMock
+        .mockClear()
+        .mockRejectedValueOnce(new Error("Ledger unavailable"));
+      const first = await deliver(mail.event, event);
+      expect(first.status).toBe(503);
+      expect(first.body.code).toBe("workflow_dispatch_unrecorded");
+      const [stored] = await inboundRows(mail.emailId);
+      expect(stored).toMatchObject({ tenant_id: owner.tenant });
+      await db.query(
+        "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
+        [owner.tenant],
+      );
+      const retry = await deliver(mail.event, event);
+      expect(retry.status).toBe(200);
+      expect(retry.body).toMatchObject({
+        tenantId: owner.tenant,
+        inboundEmailRowId: stored!.id,
+        dispatch: "dispatched",
+      });
+      expect(await inboundRows(mail.emailId)).toEqual([stored]);
+      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
+      expect(dispatched()).toEqual([owner.tenant, owner.tenant]);
+      expect(
+        dispatchMock.mock.calls.map(([, request]) => request.idempotencyKey),
+      ).toEqual(Array(2).fill(`inbound-email/${mail.emailId}`));
+    });
+
+    it("AL-2681 E1: a store racing an atomic domain handover sees one connected owner", async () => {
+      const first = await side("HandoverFirst");
+      const next = await side("HandoverNext");
+      const a = domainOf();
+      const b = domainOf();
+      await settle(first, a, a);
+      await settle(next, b, b);
+      await db.query(
+        "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
+        [next.tenant],
+      );
+      const store = async () => {
+        const email = message();
+        const { data, error } = await serviceClient(ADMIN_URL).rpc(
+          "mail_inbound_store",
+          {
+            p_message: {
+              event_id: eventId(),
+              resend_email_id: email,
+              to_recipients: [`help@${a}`],
+              cc_recipients: [`help@${b}`],
+            },
+          },
+        );
+        expect(error).toBeNull();
+        if (data.held === true) {
+          expect(data.cause).toBe("inbound_no_organization");
+          expect(await inboundRows(email)).toEqual([]);
+          expect(await holdsOf("message_id", email)).toEqual([
+            expect.objectContaining({ cause: "inbound_no_organization" }),
+          ]);
+          return null;
+        }
+        expect(data).toMatchObject({ stored: true });
+        expect(await inboundRows(email)).toEqual([
+          expect.objectContaining({ tenant_id: data.tenant_id }),
+        ]);
+        return data.tenant_id;
+      };
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "UPDATE public.tenant_email_settings SET is_connected = tenant_id=$2 WHERE tenant_id IN ($1,$2)",
+          [first.tenant, next.tenant],
+        );
+        expect(await store()).toBe(first.tenant);
+        const [racing] = await Promise.all([store(), db.query("COMMIT")]);
+        expect([first.tenant, next.tenant]).toContain(racing);
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+      expect(await store()).toBe(next.tenant);
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "UPDATE public.tenant_email_settings SET is_connected=false WHERE tenant_id=$1",
+          [next.tenant],
+        );
+        expect(await store()).toBe(next.tenant);
+        const [racing] = await Promise.all([store(), db.query("COMMIT")]);
+        expect([next.tenant, null]).toContain(racing);
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+      expect(await store()).toBeNull();
+    });
+
     it("AL-2681 P3b-2b fix 4: inbound mail to a domain whose only setting has no proof is held with a cause of its own, stored nowhere and dispatched nowhere", async () => {
       const domain = domainOf();
       const unproved = await side("Unproved");
@@ -1484,7 +2210,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("AL-2681 P3b-2b fix 5: an inbound message stored for one organization stays that organization's when a replay maps elsewhere: nothing changes, nothing is dispatched, it is held once with a cause of its own and warned once", async () => {
+    it("AL-2681 E1: a webhook replay dispatches to the stored owner after a domain changes hands", async () => {
       const domain = domainOf();
       const first = await side("FirstOwner");
       const later = await side("LaterOwner");
@@ -1500,35 +2226,15 @@ describe.skipIf(!ADMIN_URL)(
       await settle(first, domainOf(), null);
       await settle(later, domain, domain);
       dispatchMock.mockClear();
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const replay = await deliver(mail.event, svix);
-        const again = await deliver(mail.event, svix);
-        expect(replay.status).toBe(200);
-        expect(replay.body).toEqual({
-          accepted: true,
-          held: true,
-          duplicate: false,
-          eventType: "email.received",
-          emailId: mail.emailId,
-        });
-        expect(again.status).toBe(200);
-        expect(again.body).toMatchObject({ held: true, duplicate: true });
-        expect(await inboundRows(mail.emailId)).toEqual([row]);
-        expect(dispatched()).toEqual([]);
-        expect(await holdsOf("message_id", mail.emailId)).toEqual([
-          {
-            provider_event_id: svix,
-            message_id: mail.emailId,
-            event_type: "email.received",
-            cause: "inbound_other_organization",
-          },
-        ]);
-        expect(warn).toHaveBeenCalledTimes(1);
-        expect(JSON.stringify(warn.mock.calls)).not.toContain("@");
-      } finally {
-        warn.mockRestore();
-      }
+      const replay = await deliver(mail.event, svix);
+      expect(replay.status).toBe(200);
+      expect(replay.body).toMatchObject({
+        tenantId: first.tenant,
+        inboundEmailRowId: row!.id,
+      });
+      expect(dispatched()).toEqual([first.tenant]);
+      expect(await inboundRows(mail.emailId)).toEqual([row]);
+      expect(await holdsOf("message_id", mail.emailId)).toEqual([]);
     });
 
     it("AL-2681 P3b-2b fix 5: a held inbound message replayed after its mapping is repaired is stored and its hold is gone", async () => {
@@ -1587,6 +2293,28 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("reserves inbound message creation and deletion to the owner while the service can store and process mail", async () => {
+      const { rows } = await db.query(`SELECT role,
+        has_table_privilege(role,'public.email_inbound_messages','INSERT') OR
+          has_any_column_privilege(role,'public.email_inbound_messages','INSERT') AS direct_insert,
+        has_table_privilege(role,'public.email_inbound_messages','DELETE') AS direct_delete,
+        has_table_privilege(role,'public.email_inbound_messages','TRUNCATE') AS truncate,
+        has_table_privilege(role,'public.email_inbound_messages','SELECT') AS read,
+        has_column_privilege(role,'public.email_inbound_messages','body_retrieval_status','UPDATE') AS process,
+        has_function_privilege(role,'public.mail_inbound_store(jsonb)','EXECUTE') AS store
+        FROM unnest(ARRAY['service_role','anon','authenticated']) AS role`);
+      expect(rows).toEqual(
+        ["service_role", "anon", "authenticated"].map((role) => ({
+          role,
+          direct_insert: false,
+          direct_delete: false,
+          truncate: false,
+          read: role === "service_role",
+          process: role === "service_role",
+          store: role === "service_role",
+        })),
+      );
+    });
     it("AL-2681 P3b-2b fix 5: the database refuses to move a stored inbound message to another organization for every role but the owner", async () => {
       const domain = domainOf();
       const owner = await side("InboundOwner");

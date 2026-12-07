@@ -64,9 +64,14 @@ vi.mock("@asym/auth/verified-name", () => ({
   }),
 }));
 
+const session = vi.hoisted(() => ({
+  error: null as { name: string; status: number } | null,
+}));
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
+    auth: {
+      getUser: async () => ({ data: { user: null }, error: session.error }),
+    },
   }),
 }));
 
@@ -75,7 +80,7 @@ vi.mock(
   () => provider,
 );
 
-const { POST } =
+const { POST, sessionGiver } =
   await import("../../../../../packages/api/src/donate/guest/intake-route");
 
 function giftRequest() {
@@ -109,6 +114,7 @@ beforeEach(() => {
   vi.stubEnv("TURNSTILE_SECRET_KEY", "1x0000000000000000000000000000000AA");
   vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
   vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_test_51abc");
+  session.error = null;
   admin.made = 0;
   admin.calls = [];
   provider.sendFirstPayment.mockClear();
@@ -135,6 +141,13 @@ afterEach(() => {
 });
 
 describe("AL-2681 PR 2b: the intake route on the donor app (ruling W8-R17's service-key site)", () => {
+  it("a temporary Auth failure keeps the held reference, while a missing session is signed out", async () => {
+    session.error = { name: "AuthApiError", status: 429 };
+    await expect(sessionGiver()).rejects.toThrow("Session unavailable");
+    session.error = { name: "AuthSessionMissingError", status: 400 };
+    expect(await sessionGiver()).toBeNull();
+  });
+
   it("with the switch off it answers 503 giving_unavailable before any client is made", async () => {
     const res = await POST(giftRequest());
     expect(res.status).toBe(503);

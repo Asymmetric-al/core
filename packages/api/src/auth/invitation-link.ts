@@ -8,7 +8,10 @@ import {
 
 import { generateProviderToken } from "./auth-links";
 import { invitationMail, readAuthSender, type AuthSender } from "./auth-mail";
-import { type InvitationMailReason } from "./invitation-delivery";
+import {
+  type InvitationMailReason,
+  type InvitationRefusalCode,
+} from "./invitation-delivery";
 import { linkOrigin } from "./link-request";
 import {
   CORE_LINK_GENERATION,
@@ -61,15 +64,20 @@ export const INVITATION_SENDER_REFUSALS = {
       "Invitations are sent from Core, not from an organization’s website.",
     code: "INVITATION_NOT_HERE",
   },
-} as const;
+} as const satisfies Record<
+  string,
+  { error: string; code: InvitationRefusalCode }
+>;
+
+type InvitationRefusalBody = { error: string; code: InvitationRefusalCode };
 
 type InvitationRefusal = {
-  refusal: { status: number; body: { error: string; code: string } };
+  refusal: { status: number; body: InvitationRefusalBody };
 };
 
 const refuseInvitation = (
   status: number,
-  body: { error: string; code: string },
+  body: InvitationRefusalBody,
 ): InvitationRefusal => ({ refusal: { status, body: { ...body } } });
 
 export async function readyToInvite(
@@ -130,6 +138,7 @@ export async function mailInvitationLink(
   if (lifetimeSeconds < 60) return "unavailable";
   const mailbox = typedMailbox(delivery.email);
   if (!mailbox) return "unavailable";
+  const anchor = { selector: delivery.invitation.selector };
   const request: AuthMailRequest = {
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
@@ -137,7 +146,7 @@ export async function mailInvitationLink(
     recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {
-    const refused = await refuseAuthMail(request);
+    const refused = await refuseAuthMail(request, anchor);
     if (refused) return refusedFor(refused);
     if (
       !(await admitLinkRecipient(
@@ -207,6 +216,7 @@ export async function mailInvitationLink(
         const mailed = await deliverAuthMail(
           request,
           invitationMail(delivery.sender.fromName, url, delivery.role),
+          anchor,
         );
         if (mailed.status === "sent") return "sent";
         if (mailNotSent(mailed)) await endUnsentLink(link, "invitation");

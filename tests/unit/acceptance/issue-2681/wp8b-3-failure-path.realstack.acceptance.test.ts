@@ -218,11 +218,15 @@ describe.skipIf(!ADMIN_URL)(
         first = await wait();
         expect(first).toBeTruthy();
       });
-      await db.query("SELECT pg_cancel_backend($1)", [pid]);
+      expect(
+        (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
+          .rows[0].cancelled,
+      ).toBe(true);
       let recoveredAt = 0;
       await vi.waitFor(async () => {
         recoveredAt = await wait();
-        expect(recoveredAt).toBeGreaterThan(first!);
+        if (!(recoveredAt > first!))
+          throw new Error("No recovery lock wait observed after cancellation");
       });
       return { run, pid, observedAt: performance.now() };
     }
@@ -243,7 +247,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
           [donation],
         );
-        await expect(cancelBlockedPost(w, id)).rejects.toThrow();
+        await expect(cancelBlockedPost(w, id)).rejects.toThrow(
+          "No recovery lock wait observed after cancellation",
+        );
       }));
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
       const observer = new pg.Client({ connectionString: ADMIN_URL });
@@ -630,10 +636,11 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           const { run, pid, observedAt } = await cancelBlockedPost(w, id);
-          const end = run.then((answer) => ({
-            answer,
-            finishedAt: performance.now(),
-          }));
+          let finished:
+            { answer: Awaited<typeof run>; finishedAt: number } | undefined;
+          void run.then((answer) => {
+            finished = { answer, finishedAt: performance.now() };
+          });
           const perLockDelayMs = Math.floor(budget * 0.65);
           await s.query("SELECT pg_sleep($1)", [perLockDelayMs / 1000]);
           await s.query("COMMIT");
@@ -651,7 +658,11 @@ describe.skipIf(!ADMIN_URL)(
               },
               { interval: 10 },
             );
-            const { answer, finishedAt } = await end;
+            await vi.waitFor(() => expect(finished).toBeDefined(), {
+              timeout: budget + 600,
+              interval: 10,
+            });
+            const { answer, finishedAt } = finished!;
             expect(answer.ok).toBe(false);
             expect(await finish(w, run)).toEqual(
               expect.stringMatching(/^55P03 /),
@@ -679,59 +690,62 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("(F3) a hold a person has already resolved is not written again: a run whose post failed before an auto_post_failed hold was recorded and resolved ends held with nothing recorded", () =>
-      scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
-        await prepare(w, id, "40001", false);
-        expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
-          outcome: "failed",
-          failed_runs: 1,
-        });
+    it.each(["auto_post_failed", "large_gift"])(
+      "(F3) a resolved %s hold prevents counting the interrupted post",
+      (reason) =>
+        scenario(4500, async ({ fx, financeA, id, donation, w, s }) => {
+          await prepare(w, id, "40001", false);
+          expect(await finish(w, launch(w, AUTO_POST, [id]))).toMatchObject({
+            outcome: "failed",
+            failed_runs: 1,
+          });
 
-        const { worker, run } = await pausedRun(w, id);
-        const other = await pidOf(s);
-        await s.query("BEGIN");
-        const tenantLock = launch(
-          s,
-          "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
-          [fx.A.tenant],
-        );
-        expect(await blockedBy(db, other)).toBe(true);
-        await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
-        expect(said(await tenantLock)).toBe("committed");
-        expect(await blockedBy(db, worker)).toBe(true);
-
-        const hold = (
-          await replica(
+          const { worker, run } = await pausedRun(w, id);
+          const other = await pidOf(s);
+          await s.query("BEGIN");
+          const tenantLock = launch(
             s,
-            `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
-             VALUES ($1, $2, $3, $4, 'auto_post_failed', '{"sqlstate": "P0001", "failed_runs": 1}'::jsonb)
+            "SELECT 1 FROM public.tenants WHERE id = $1 FOR NO KEY UPDATE",
+            [fx.A.tenant],
+          );
+          expect(await blockedBy(db, other)).toBe(true);
+          await db.query("SELECT pg_advisory_unlock($1)", [PAUSE_KEY]);
+          expect(said(await tenantLock)).toBe("committed");
+          expect(await blockedBy(db, worker)).toBe(true);
+
+          const hold = (
+            await replica(
+              s,
+              `INSERT INTO public.staged_gift_holds (tenant_id, staged_gift_id, donation_id, legal_entity_id, reason, details)
+             VALUES ($1, $2, $3, $4, $5, '{"sqlstate": "P0001", "failed_runs": 1}'::jsonb)
              RETURNING id`,
-            [fx.A.tenant, id, donation, fx.A.entity],
-          )
-        )[0]!.id as string;
-        outcomeOf(
-          await asCaller(
-            s,
-            financeA,
-            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
-            [fx.A.tenant, hold, "Checked by a person"],
-          ),
-        );
-        await s.query("COMMIT");
+              [fx.A.tenant, id, donation, fx.A.entity, reason],
+            )
+          )[0]!.id as string;
+          outcomeOf(
+            await asCaller(
+              s,
+              financeA,
+              "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+              [fx.A.tenant, hold, "Checked by a person"],
+            ),
+          );
+          await s.query("COMMIT");
 
-        expect(await finish(w, run)).toMatchObject({
-          outcome: "held",
-          recorded: [],
-          failed_sqlstate: "P0001",
-          failed_runs: 2,
-        });
-        expect(await holdsOf(db, id)).toEqual([
-          expect.objectContaining({
-            id: hold,
-            reason: "auto_post_failed",
-            resolution_reason: "Checked by a person",
-          }),
-        ]);
-      }));
+          expect(await finish(w, run)).toMatchObject({
+            outcome: "held",
+            recorded: [],
+            failed_sqlstate: "P0001",
+            failed_runs: 1,
+          });
+          expect(await holdsOf(db, id)).toEqual([
+            expect.objectContaining({
+              id: hold,
+              reason,
+              resolution_reason: "Checked by a person",
+            }),
+          ]);
+        }),
+    );
   },
 );

@@ -63,15 +63,16 @@ export type RecordOptions = {
   leaseIn?: number;
   channel?: "discord" | "email";
   recipientProfileId?: string;
+  severity?: "low" | "medium" | "high" | "critical";
 };
 
-export function laneEnvelope(id: string) {
+export function laneEnvelope(id: string, severity = "high") {
   const at = new Date().toISOString();
   return {
     version: "eve-notification-v1",
     eventId: id,
     eventType: "ci_failure",
-    severity: "high",
+    severity,
     sourceKind: "engineering_monitor",
     sourceId: "monitor:ci_failure",
     targetId: "workflow:42",
@@ -112,7 +113,7 @@ export async function laneRecord(
     [
       id,
       tenant,
-      JSON.stringify(laneEnvelope(id)),
+      JSON.stringify(laneEnvelope(id, options.severity)),
       createHash("sha256").update(id).digest("hex"),
       `eve-notification/${id}`,
       options.status ?? "pending",
@@ -264,9 +265,8 @@ export async function laneAdmin(
     [profile, email, org.tenant],
   );
   await db.query(
-    `UPDATE authz.memberships
-        SET role = 'staff', staff_role = 'development', is_tenant_admin = true, is_active = true
-      WHERE user_id = $1 AND tenant_id = $2`,
+    `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
+     VALUES ($1, $2, 'staff', 'development', true, true)`,
     [profile, org.tenant],
   );
   await db.query(
@@ -297,6 +297,8 @@ export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
       "eve_retention_holds",
       "eve_retention_lifecycle_events",
       "eve_session_ownership",
+      "eve_policy_decisions",
+      "eve_budget_usage_windows",
       "eve_audit_events",
       "email_send_logs",
       "audit_logs",

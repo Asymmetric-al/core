@@ -11,15 +11,8 @@ import {
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const auth = vi.hoisted(() => ({
-  resetPasswordForEmail: vi.fn(),
-  updateUser: vi.fn(),
-}));
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth }),
-}));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { ForgotPasswordScreen } from "../../../../packages/ui/components/auth/ForgotPasswordScreen";
@@ -30,12 +23,6 @@ const passwordRoute = vi.fn<(body: unknown) => Promise<Response>>();
 const recoveryRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
-  auth.resetPasswordForEmail.mockRejectedValue(
-    new Error("The browser called the provider."),
-  );
-  auth.updateUser.mockRejectedValue(
-    new Error("The browser called the provider."),
-  );
   passwordRoute.mockResolvedValue(Response.json({ ok: true }));
   vi.stubGlobal(
     "fetch",
@@ -107,7 +94,6 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     await waitFor(() =>
       expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
   });
 
   it("answers the same way whether or not the address has an account, and says the link works in whichever browser opens it", async () => {
@@ -232,7 +218,6 @@ describe("asking for a reset link on the organization's name, with the switch on
     await waitFor(() =>
       expect(recoveryRoute).toHaveBeenCalledWith({ email: "ada@example.com" }),
     );
-    expect(auth.resetPasswordForEmail).not.toHaveBeenCalled();
     expect(
       await screen.findByText(/If an account uses ada@example.com/),
     ).toBeTruthy();
@@ -375,7 +360,6 @@ describe("choosing a new password", () => {
     expect(passwordRoute).toHaveBeenCalledWith({
       newPassword: "long enough phrase",
     });
-    expect(auth.updateUser).not.toHaveBeenCalled();
     expect(router.refresh).toHaveBeenCalled();
   });
 

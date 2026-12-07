@@ -9,7 +9,7 @@ import {
   psqlConnection,
 } from "../../../../scripts/lib/psql.mjs";
 
-export async function openMailReplay(adminUrl: string, stopBefore: string) {
+export async function openMailReplay(adminUrl: string, stopBefore?: string) {
   if (!isLoopbackDatabaseUrl(adminUrl))
     throw new Error("A local database is required for mail migration replay");
   const directory = path.resolve("supabase/migrations");
@@ -17,7 +17,8 @@ export async function openMailReplay(adminUrl: string, stopBefore: string) {
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
     .sort();
   const foundation = files.indexOf("20260214090000_foundation_1_schema.sql");
-  const stop = files.indexOf(stopBefore);
+  const stop =
+    stopBefore === undefined ? files.length : files.indexOf(stopBefore);
   if (foundation < 0 || stop <= foundation)
     throw new Error("Missing mail migration replay boundary");
   const url = new URL(adminUrl);

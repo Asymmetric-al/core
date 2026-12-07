@@ -13,6 +13,10 @@ import {
   validateContributionCorrectionTemplate,
 } from "./contribution-correction-template-validation";
 import {
+  type EmailTemplateSavedAnswer,
+  type EmailTemplatesAnswer,
+} from "./template-answers";
+import {
   createEmailTemplate,
   deleteEmailTemplate,
   duplicateEmailTemplate,
@@ -165,7 +169,10 @@ export async function GET(request: NextRequest) {
   try {
     const ctx = await requireAdminContext(request);
     const templates = await listEmailTemplates(ctx.tenantId);
-    return NextResponse.json({ success: true, templates }, { status: 200 });
+    return NextResponse.json(
+      { success: true, templates } satisfies EmailTemplatesAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -184,7 +191,10 @@ export async function POST(request: NextRequest) {
       template: body,
     });
 
-    return NextResponse.json({ success: true, ...result }, { status: 201 });
+    return NextResponse.json(
+      { success: true, ...result } satisfies EmailTemplateSavedAnswer,
+      { status: 201 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -244,7 +254,10 @@ export async function PATCH_TEMPLATE(
       patch: body,
     });
 
-    return NextResponse.json({ success: true, ...result }, { status: 200 });
+    return NextResponse.json(
+      { success: true, ...result } satisfies EmailTemplateSavedAnswer,
+      { status: 200 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }

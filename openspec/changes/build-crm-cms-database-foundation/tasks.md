@@ -92,32 +92,36 @@ current-behaviour documents its code changes, and states its rollback.
 
 ## 4. WP2 — Membership as the only authority (#2675)
 
-- [ ] 4.1 WP2a membership and resolver: `granted_by`, `revoked_at` and the
+- [x] 4.1 WP2a membership and resolver: `granted_by`, `revoked_at` and the
       tenant-administrator flag; the one-assignment rule with the surface's role
       class as input; capability bundles per sub-role; the assignment chooser.
-- [ ] 4.2 WP2b first release: the tenant on every request (page segment, removed again by `adopt-tenant-owned-domains` N2, the
+- [x] 4.2 WP2b first release: the tenant on every request (tenant segment on Core staff and missionary routes, the
       shared fetch wrapper with its lint rule, both headers from session clients
       and browser collections, the scoped browser data layer) while the database
       still ignores it; Payload's REST routes under `/web-studio/api` with the
       path-scoped cookie.
-- [ ] 4.3 WP2b second release: the activation review; `authz.current_tenant_id()`
+- [x] 4.3 WP2b second release: the activation review; `authz.current_tenant_id()`
       repointed to the request header with the live-membership condition; the
       tenant condition on every signed-in policy; own-row branches bound to their
       class; write grants revoked on governed tables; Realtime publication
       emptied; the member directory function; restricted-note policies on the
       tenant-administrator flag.
-- [ ] 4.4 WP2c operators: the operator list with forced RLS and its one script;
+- [x] 4.4 WP2c operators: the operator list with forced RLS and its one script;
       TOTP enrolment and challenge; the shared operator and MFA check; the
       staff-read helper for read policies; every `is_super_admin()` branch
       removed.
-- [ ] 4.5 Acceptance per plan WP2, including the two-tenant fixture and the
+- [x] 4.5 Acceptance per plan WP2, including the two-tenant fixture and the
       decision table reviewed before cutover. Exit: the profile-role fallback
       test inverted; no policy reads the token claim or calls
       `is_super_admin()`. Rollback: revert down to WP2b's first release.
 
+WP2a–c shipped in #2720, #2734, #2737, #2741, #2840, #2855 and #2861. The 2 December domain decision retains signed-in tenant selection on Core and the donor portal’s ambiguous-membership refusal.
+
 ## 5. WP3 — Tenants, Sites and legal entities (#2676)
 
-- [ ] 5.1 Provisioning, tenant-status and Site commands; verified Site domains and the host resolver, with names claimed through the six proofs of `adopt-tenant-owned-domains` and no platform subdomain; legal entities with their reserved fee-cover fund;
+Provisioning and Site resolution shipped in #2789 and #2803. Website-only onboarding and readiness (#2932, #2997) have merged on develop. Tenant status changes and hosted opening conditions remain outstanding.
+
+- [ ] 5.1 Provisioning, tenant-status and Site commands; verified Site domains and the host resolver, with public names claimed through the website-only proofs of `adopt-tenant-owned-domains` and no platform subdomain; legal entities with their reserved fee-cover fund;
       the approval-policy row written explicitly; the members screen.
 - [ ] 5.2 Foreign keys to `tenants` become `RESTRICT`; demo-tenant constants
       removed from non-test code. Acceptance per plan WP3.
@@ -241,13 +245,15 @@ current-behaviour documents its code changes, and states its rollback.
 
 ## 17. Documentation track — this change (#2688)
 
-- [ ] 17.1 This change's proposal, design, tasks and spec deltas, validated with
+The initial documentation and contract amendments landed in #2714. Package-specific updates continue. The archive and Phase 16 reconciliation remain pending.
+
+- [x] 17.1 This change's proposal, design, tasks and spec deltas, validated with
       `bun run openspec -- validate build-crm-cms-database-foundation --strict`
       and `bun run verify:openspec-deltas`.
-- [ ] 17.2 ADR-0224 to ADR-0239 and the registry entry.
-- [ ] 17.3 Dated amendments to ADR-0011, 0027, 0028, 0030, 0119, 0124, 0126,
+- [x] 17.2 ADR-0224 to ADR-0239 and the registry entry.
+- [x] 17.3 Dated amendments to ADR-0011, 0027, 0028, 0030, 0119, 0124, 0126,
       0145, 0171, 0174, 0178, 0179, 0206, 0207, 0209, 0210 and 0213.
-- [ ] 17.4 The Phase 10 PRD, the Phase 23 decision log, the roadmap and the
+- [x] 17.4 The Phase 10 PRD, the Phase 23 decision log, the roadmap and the
       `sitestacker-parity` sensitive-fields contract amendments.
 - [ ] 17.5 Each package adds to this change, when it lands, any delta its
       acceptance list implies beyond those here, and amends the current-behaviour

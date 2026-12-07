@@ -8,8 +8,8 @@ import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
 
 /**
  * The task dialog's server commands (plan 5.2, "The browser data layer is
- * scoped…": the modules that called the browser client's tables directly
- * move onto the scoped layer or behind server commands; WP2b, AL-2675).
+ * scoped…"; WP2b, AL-2675): the modules that once read tables in the browser
+ * moved behind server commands, and no page makes a database client now.
  *
  * Tasks are created and changed through the missionary workspace's task
  * routes, which take the missionary and the tenant from the request's

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { type EveLaunchReadinessAnswer } from "./answer";
 import {
   activateEveLaunchManifest,
   closeEveLaunchCanary,
@@ -112,7 +113,7 @@ export const GET = withPlatformOperation(
           tenantId: auth.tenantId,
         })),
         requestId,
-      });
+      } satisfies EveLaunchReadinessAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -216,7 +217,7 @@ export const POST = withPlatformOperation(
           tenantId: auth.tenantId,
         })),
         requestId,
-      });
+      } satisfies EveLaunchReadinessAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

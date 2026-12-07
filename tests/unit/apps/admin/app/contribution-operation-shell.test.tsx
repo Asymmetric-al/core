@@ -12,6 +12,15 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  actionResult as wholeActionResult,
+  receiptOutcome,
+} from "./contribution-action-answer-fixture";
+import { fullContributionDetail } from "./contribution-detail-fixture";
+import {
+  contributionsListPage,
+  makeMobileContribution,
+} from "./contribution-mobile-fixture";
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
@@ -69,6 +78,7 @@ const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
 function makeDetail(overrides: Partial<Record<string, unknown>> = {}) {
   return {
+    ...fullContributionDetail(DONATION_ID),
     id: DONATION_ID,
     shared: {
       donationId: DONATION_ID,
@@ -160,7 +170,7 @@ function makeRefundableDetail(
       ...detail.shared,
       donationId,
       amountCents: overrides.effectiveAmountCents ?? detail.shared.amountCents,
-      refundState: "partially_refunded",
+      refundState: "partial_refund",
       refundedAmountCents: 5_000,
     },
     corrections: overrides.corrections ?? [],
@@ -220,6 +230,7 @@ function makeStalePostingDetail(input: {
       },
     ],
     crm: {
+      ...detail.crm,
       parent: {
         status: input.failedScopes.some((scope) => scope.scope === "parent")
           ? "failed"
@@ -303,6 +314,13 @@ function makeReceiptDeliveryDetail(donationId: string) {
   };
 }
 
+function wholeActionAnswer(actionResult: Record<string, unknown>) {
+  return {
+    result: { ...wholeActionResult(), ...actionResult },
+    requestId: "req-shell",
+  };
+}
+
 function fetchMockForShell(
   actionResult: Record<string, unknown>,
   detail = makeDetail(),
@@ -311,13 +329,13 @@ function fetchMockForShell(
     if (typeof url === "string" && url.includes("/actions")) {
       return {
         ok: true,
-        json: async () => ({ result: actionResult }),
+        json: async () => wholeActionAnswer(actionResult),
         init,
       };
     }
     return {
       ok: true,
-      json: async () => ({ contribution: detail }),
+      json: async () => ({ contribution: detail, requestId: "req-shell" }),
     };
   });
 }
@@ -326,7 +344,7 @@ let fetchDescriptor: PropertyDescriptor | undefined;
 
 function HubAmountProbe() {
   const contributionsQuery = useAdminContributions();
-  const amountCents = contributionsQuery.data?.[0]?.amountCents;
+  const amountCents = contributionsQuery.data?.[0]?.shared.amountCents;
 
   return <p>Hub amount: {amountCents ?? "loading"}</p>;
 }
@@ -642,13 +660,13 @@ describe("ContributionOperationShell", () => {
           const result = actionResults[actionIndex++]!;
           return {
             ok: true,
-            json: async () => ({ result }),
+            json: async () => wholeActionAnswer(result),
             init,
           };
         }
         return {
           ok: true,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({ contribution: detail, requestId: "req-shell" }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {
@@ -864,7 +882,7 @@ describe("ContributionOperationShell", () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-1",
       approvalStatus: "applied",
-      receiptOutcome: { status: "emailed" },
+      receiptOutcome: receiptOutcome("emailed"),
       taskIds: [],
       canonicalContribution: {},
     });
@@ -1020,7 +1038,7 @@ describe("ContributionOperationShell", () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-2",
       approvalStatus: "applied",
-      receiptOutcome: { status: "not_required" },
+      receiptOutcome: receiptOutcome("not_required"),
       taskIds: [],
       canonicalContribution: {},
     });
@@ -1214,7 +1232,13 @@ describe("ContributionOperationShell", () => {
           json: async () => ({ error: "The operation failed upstream." }),
         };
       }
-      return { ok: true, json: async () => ({ contribution: makeDetail() }) };
+      return {
+        ok: true,
+        json: async () => ({
+          contribution: makeDetail(),
+          requestId: "req-shell",
+        }),
+      };
     });
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
@@ -1294,6 +1318,7 @@ describe("ContributionOperationShell", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-shell",
             }),
           };
         }
@@ -1303,6 +1328,7 @@ describe("ContributionOperationShell", () => {
           json: async () => ({
             contribution:
               detailFetchCount === 1 ? initialDetail : refreshedDetail,
+            requestId: "req-shell",
           }),
         };
       });
@@ -1415,7 +1441,7 @@ describe("ContributionOperationShell", () => {
         }
         return {
           ok: true,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({ contribution: detail, requestId: "req-shell" }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {
@@ -1484,16 +1510,14 @@ describe("ContributionOperationShell", () => {
           "/api/admin/contributions"
         ) {
           hubFetchCount += 1;
+          const amountCents = hubFetchCount === 1 ? 25_000 : 20_000;
+          const row = makeMobileContribution({ id: donationId });
           return {
             ok: true,
-            json: async () => ({
-              rows: [
-                {
-                  id: donationId,
-                  amountCents: hubFetchCount === 1 ? 25_000 : 20_000,
-                },
-              ],
-            }),
+            json: async () =>
+              contributionsListPage([
+                { ...row, shared: { ...row.shared, amountCents } },
+              ]),
           };
         }
         if (url.includes("/actions")) {
@@ -1507,12 +1531,13 @@ describe("ContributionOperationShell", () => {
                 taskIds: [],
                 canonicalContribution: {},
               },
+              requestId: "req-shell",
             }),
           };
         }
         return {
           ok: true,
-          json: async () => ({ contribution: detail }),
+          json: async () => ({ contribution: detail, requestId: "req-shell" }),
         };
       });
     Object.defineProperty(globalThis, "fetch", {
@@ -2084,7 +2109,10 @@ describe("ContributionOperationShell", () => {
       if (url.includes("/actions")) {
         return new Promise(() => {});
       }
-      return { ok: true, json: async () => ({ contribution: detail }) };
+      return {
+        ok: true,
+        json: async () => ({ contribution: detail, requestId: "req-shell" }),
+      };
     });
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
@@ -2717,6 +2745,30 @@ describe("ContributionOperationShell", () => {
     ).toBeTruthy();
   });
 
+  it("does not call a refund complete when Stripe answers with a status the screen does not know", async () => {
+    const { view } = renderRefundShell("00000000-0000-4000-8000-0000000000e6", {
+      auditEventId: "audit-refund-6",
+      approvalStatus: "applied",
+      taskIds: [],
+      canonicalContribution: {},
+      providerOutcome: {
+        provider: "stripe",
+        status: "processing_hold",
+        referenceId: "re_unknown_1",
+      },
+    });
+
+    await submitRefund(view);
+
+    expect(
+      await view.findByText(/Stripe answered “processing_hold”/),
+    ).toBeTruthy();
+    expect(view.queryByText(/operation completed/i)).toBeNull();
+    expect(
+      view.queryByText("The provider refund did not complete."),
+    ).toBeNull();
+  });
+
   it("submits partial refund amounts as integer cents through the shared contract", async () => {
     const donationId = "00000000-0000-4000-8000-0000000000d3";
     const { fetchMock, view } = renderRefundShell(donationId, {
@@ -2892,6 +2944,16 @@ describe("ContributionOperationShell", () => {
   describe("destination fund picker", () => {
     const TENANT_ID = "00000000-0000-4000-8000-0000000000e1";
 
+    function directoryFund(id: string, name: string, tenantId = TENANT_ID) {
+      return {
+        id,
+        name,
+        description: null,
+        missionary_id: null,
+        tenant_id: tenantId,
+      };
+    }
+
     function fundCorrectionDetail(donationId: string) {
       const baseDetail = makeDetail({
         actionAvailability: [
@@ -2941,11 +3003,18 @@ describe("ContributionOperationShell", () => {
                   taskIds: [],
                   canonicalContribution: {},
                 },
+                requestId: "req-shell",
               }),
               init,
             };
           }
-          return { ok: true, json: async () => ({ contribution: detail }) };
+          return {
+            ok: true,
+            json: async () => ({
+              contribution: detail,
+              requestId: "req-shell",
+            }),
+          };
         });
     }
 
@@ -2982,13 +3051,7 @@ describe("ContributionOperationShell", () => {
         const baseFetch = fundFetchMock(detail, () => ({
           ok: true,
           body: {
-            funds: [
-              {
-                id: "fund-2",
-                name: "Martinez Family Support",
-                tenant_id: TENANT_ID,
-              },
-            ],
+            funds: [directoryFund("fund-2", "Martinez Family Support")],
           },
         }));
         let releaseDetail!: () => void;
@@ -3055,21 +3118,13 @@ describe("ContributionOperationShell", () => {
         ok: true,
         body: {
           funds: [
-            {
-              id: "fund-1",
-              name: "Clean Water Initiative",
-              tenant_id: TENANT_ID,
-            },
-            {
-              id: "fund-2",
-              name: "Martinez Family Support",
-              tenant_id: TENANT_ID,
-            },
-            {
-              id: "fund-9",
-              name: "Another Organization Fund",
-              tenant_id: "00000000-0000-4000-8000-0000000000e2",
-            },
+            directoryFund("fund-1", "Clean Water Initiative"),
+            directoryFund("fund-2", "Martinez Family Support"),
+            directoryFund(
+              "fund-9",
+              "Another Organization Fund",
+              "00000000-0000-4000-8000-0000000000e2",
+            ),
           ],
         },
       }));
@@ -3140,18 +3195,10 @@ describe("ContributionOperationShell", () => {
         const limit = Number(url.searchParams.get("limit"));
         const funds =
           offset === 0
-            ? Array.from({ length: limit }, (_, index) => ({
-                id: `fund-page-${index}`,
-                name: `Aardvark fund ${index}`,
-                tenant_id: TENANT_ID,
-              }))
-            : [
-                {
-                  id: "fund-late",
-                  name: "Zebra Relief",
-                  tenant_id: TENANT_ID,
-                },
-              ];
+            ? Array.from({ length: limit }, (_, index) =>
+                directoryFund(`fund-page-${index}`, `Aardvark fund ${index}`),
+              )
+            : [directoryFund("fund-late", "Zebra Relief")];
         return { ok: true, body: { funds } };
       });
       Object.defineProperty(globalThis, "fetch", {
@@ -3195,13 +3242,7 @@ describe("ContributionOperationShell", () => {
           : {
               ok: true,
               body: {
-                funds: [
-                  {
-                    id: "fund-2",
-                    name: "Martinez Family Support",
-                    tenant_id: TENANT_ID,
-                  },
-                ],
+                funds: [directoryFund("fund-2", "Martinez Family Support")],
               },
             },
       );
@@ -3227,5 +3268,49 @@ describe("ContributionOperationShell", () => {
         expect(picker.textContent).toContain("Choose a fund"),
       );
     });
+
+    it.each([
+      [
+        "an answer of another shape",
+        { rows: [directoryFund("fund-2", "Martinez Family Support")] },
+      ],
+      [
+        "a fund id the screen does not know",
+        {
+          funds: [
+            {
+              ...directoryFund("fund-2", "Martinez Family Support"),
+              id: 42,
+            },
+          ],
+        },
+      ],
+    ])(
+      "says funds could not load, never offering a list, when the directory gives %s",
+      async (_case, body) => {
+        const donationId = "00000000-0000-4000-8000-0000000000f4";
+        const detail = fundCorrectionDetail(donationId);
+        const fetchMock = fundFetchMock(detail, () => ({ ok: true, body }));
+        Object.defineProperty(globalThis, "fetch", {
+          configurable: true,
+          value: fetchMock,
+        });
+
+        const view = renderFundShell(donationId);
+        expect(
+          await view.findByText(
+            "Couldn’t load funds.",
+            {},
+            { timeout: 10_000 },
+          ),
+        ).toBeTruthy();
+        const picker = view.getByRole("combobox", {
+          name: "Destination fund",
+        });
+        expect(picker.hasAttribute("data-disabled")).toBe(true);
+        expect(view.queryByRole("option")).toBeNull();
+      },
+      15_000,
+    );
   });
 });

@@ -49,7 +49,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("the database's one writer of donations is the intake command, nothing else (D-18, AL-2681 WP8b: the two legacy functions it named beside it at the base are dropped)", () =>
+    it("only the checkout intake command and the held-collection helper insert donations", () =>
       inTx(db, async () => {
         await role(db, null);
         const writers = (
@@ -62,6 +62,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((r) => r.f as string);
         expect(writers).toEqual([
+          "private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb)",
           "tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)",
         ]);
       }));

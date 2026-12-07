@@ -720,6 +720,20 @@ describe("querySupabaseCollectionOnce", () => {
     expect(typeof exportedModule.querySupabaseCollectionOnce).toBe("function");
   });
 
+  it("stays a server module: no client directive, and its client type comes from the server client module", () => {
+    const source = readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../packages/database/collections/query-once.ts",
+      ),
+      "utf8",
+    );
+
+    expect(source).not.toContain('"use client"');
+    expect(source).toContain("../supabase/server");
+    expect(source).toContain("querySupabaseCollectionOnce");
+  });
+
   it("parses real @tanstack/db query builders on the fast path (IR contract guard)", async () => {
     // Import @tanstack/db through its resolved real path so the test shares
     // the exact module instance the helper uses (Bun isolated-linker layout).

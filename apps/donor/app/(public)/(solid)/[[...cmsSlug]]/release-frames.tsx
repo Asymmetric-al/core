@@ -3,11 +3,11 @@ import {
   readPublicWorkerFrame,
 } from "@asym/api/cms/public";
 import { acceptedGivingTargets } from "@asym/api/donate/guest/giving-accepted";
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import { renderReleaseImage } from "@asym/lib/cms/public-page-renderer";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
-import Link from "next/link";
 
 import type { PublicWorkerUpdate } from "@asym/api/cms/public";
 import type { ReactNode } from "react";
@@ -28,13 +28,13 @@ const UPDATE_DATE = new Intl.DateTimeFormat("en", {
 
 function GiveLink({ href, to }: { href: string; to: string }) {
   return (
-    <Link
+    <TenantLink
       href={href}
       aria-label={`Give to ${to}`}
       className={cn(buttonVariants({ variant: "default" }), "self-start")}
     >
       Give
-    </Link>
+    </TenantLink>
   );
 }
 

@@ -400,7 +400,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/reads/**",
       "packages/api/src/shared/queries.ts",
       "packages/graphql/**",
-      "packages/lib/hooks/use-donor-record.ts",
     ])
       expect(workflow).toContain(`      - ${file}\n`);
   });

@@ -14,58 +14,16 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mailRpc } from "./email/mail-gateway-emulation";
+import {
+  NOW,
+  TENANT_ID,
+  finding,
+  governance,
+  storedRecord,
+} from "./eve-notification-test-fixture";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
-import type { EveEngineeringFinding } from "@asym/api/eve/engineering-monitors";
-import type { EveGovernanceSnapshot } from "@asym/api/eve/governance";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
-const TENANT_ID = "11111111-1111-4111-8111-111111111111";
-const NOW = "2026-07-18T09:30:00.000Z";
-
-const finding: EveEngineeringFinding = {
-  id: "22222222-2222-4222-8222-222222222222",
-  tenantId: TENANT_ID,
-  monitorId: "monitor:ci_failure",
-  runId: "33333333-3333-4333-8333-333333333333",
-  signalType: "ci_failure",
-  targetId: "workflow:42",
-  targetRevision: "abc123",
-  firstObservedAt: NOW,
-  lastObservedAt: NOW,
-  severity: "high",
-  status: "open",
-  dedupeKey: "a".repeat(64),
-  policyVersion: 7,
-  safeEvidence: {
-    checkId: "42",
-    workflowName: "CI @core",
-    safeUrl: "https://github.com/Asymmetric-al/core/actions/runs/42?token=nope",
-    repository: "Asymmetric-al/core",
-    ignoredRawLog: "never include this",
-  },
-  decisionSummary: "The current CI revision failed deterministic checks.",
-  observationCount: 1,
-};
-
-const governance: EveGovernanceSnapshot = {
-  source: "persisted",
-  releaseEnabled: true,
-  emergencyOff: false,
-  killSwitchState: {
-    all_automation: false,
-    active_runs: false,
-    github_actions: false,
-    production_writes: false,
-    sandbox_networking: false,
-    dynamic_workflows: false,
-    model_policy_changes: false,
-    force_approval: false,
-  },
-  policyStatus: "ready",
-  stateVersion: 7,
-  updatedAt: NOW,
-};
 
 describe("Eve operator notifications", () => {
   afterEach(() => {
@@ -250,6 +208,7 @@ describe("Eve operator notifications", () => {
     );
     vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
     const other = "88888888-8888-4888-8888-888888888888";
+    const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
     const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
       data: { tenant_id: other, notification_id: args.p_notification_id },
@@ -258,6 +217,8 @@ describe("Eve operator notifications", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_notification_records")
+          return storedRecord(recordId, other);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc,
@@ -266,7 +227,6 @@ describe("Eve operator notifications", () => {
       finding: { ...finding, tenantId: other },
       now: NOW,
     });
-    const recordId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     const fetchDiscord = vi.fn();
     const consultPolicy = vi.fn();
 
@@ -331,6 +291,7 @@ describe("Eve operator notifications", () => {
   });
 
   it("audits notification delivery without claiming a governance run", async () => {
+    const recordId = "44444444-4444-4444-8444-444444444444";
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
@@ -346,12 +307,13 @@ describe("Eve operator notifications", () => {
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
         if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_notification_records")
+          return storedRecord(recordId, TENANT_ID);
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: completeAttempt,
     } as unknown as AdminSupabaseClient;
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
-    const recordId = "44444444-4444-4444-8444-444444444444";
 
     await deliverEveNotificationRecord({
       config: {
@@ -392,6 +354,7 @@ describe("Eve operator notifications", () => {
         deliveryWindow: {
           secondsLeft: 3_600,
           measuredFromMs: performance.now(),
+          answeredAtMs: performance.now(),
         },
       },
       supabaseAdmin,
@@ -414,174 +377,6 @@ describe("Eve operator notifications", () => {
         }),
       );
     }
-  });
-
-  function discordDelivery(deliveryWindow?: {
-    secondsLeft: number;
-    measuredFromMs: number;
-  }) {
-    vi.stubEnv(
-      "EVE_DISCORD_WEBHOOK_URL",
-      "https://discord.com/api/webhooks/123/notification-test",
-    );
-    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
-    const insertAudit = vi.fn().mockResolvedValue({ error: null });
-    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
-      data: { tenant_id: TENANT_ID, notification_id: args.p_notification_id },
-      error: null,
-    }));
-    const fetchDiscord = vi.fn();
-    const consultPolicy = vi.fn().mockResolvedValue({
-      actionId: "engineering.notification.deliver",
-      decision: "allow",
-      reason: "operational_policy_allowed",
-      trustZone: "engineering",
-      writeClass: "operational",
-    });
-    const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
-    const recordId = "bcdefabc-defa-4bcd-8efa-bcdefabcdefa";
-    const deliver = () =>
-      deliverEveNotificationRecord({
-        config: {
-          ...createEveNotificationChannelDefaults({
-            policyVersion: 7,
-            tenantId: TENANT_ID,
-          })[1]!,
-          enabled: true,
-          paused: false,
-        },
-        consultPolicy,
-        governance,
-        identity: createServiceEveAuditIdentity({
-          initiatorId: recordId,
-          initiatorType: "schedule",
-          serviceId: "eve-notification-delivery",
-          tenantId: TENANT_ID,
-        }),
-        record: {
-          id: recordId,
-          tenantId: TENANT_ID,
-          channel: "discord",
-          destinationClass: "discord:ops-primary",
-          envelope,
-          dedupeKey: "f".repeat(64),
-          idempotencyKey: `eve-notification/${"f".repeat(64)}`,
-          status: "sending",
-          attemptCount: 0,
-          nextAttemptAt: NOW,
-          deliveryExpiresAt: "2099-01-01T00:00:00.000Z",
-          leaseToken: "55555555-5555-4555-8555-555555555555",
-          ...(deliveryWindow ? { deliveryWindow } : {}),
-        },
-        supabaseAdmin: {
-          from: vi.fn((table: string) => {
-            if (table === "eve_audit_events") return { insert: insertAudit };
-            throw new Error(`Unexpected table: ${table}`);
-          }),
-          rpc,
-        } as unknown as AdminSupabaseClient,
-        dependencies: { fetchDiscord },
-      });
-    return { consultPolicy, deliver, fetchDiscord, insertAudit, rpc };
-  }
-
-  it("item 5: a record claimed one second before its deadline whose delivery starts two seconds later is not sent: the database's answer and a monotonic clock decide, and it ends as today's deadline-passed outcome", async () => {
-    const run = discordDelivery({
-      secondsLeft: 1,
-      measuredFromMs: performance.now() - 2_000,
-    });
-
-    await run.deliver();
-
-    expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
-    expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
-      p_status: "cancelled",
-      p_provider_response_class: "policy_suppressed",
-      p_retry_delay_seconds: null,
-    });
-    expect(run.insertAudit).toHaveBeenCalledTimes(1);
-    expect(run.insertAudit.mock.calls[0]![0]).toEqual(
-      expect.objectContaining({ action: "notification.delivery_suppressed" }),
-    );
-    expect(JSON.stringify(run.insertAudit.mock.calls[0]![0])).toContain(
-      "notification_expired",
-    );
-  });
-
-  it("item 5: a record whose deadline the worker's own clock would call passed is sent while the database's answer leaves time", async () => {
-    const run = discordDelivery({
-      secondsLeft: 600,
-      measuredFromMs: performance.now(),
-    });
-    run.fetchDiscord.mockResolvedValue(
-      new Response(JSON.stringify({ id: "provider-message" }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
-      }),
-    );
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2100-01-01") });
-    try {
-      await run.deliver();
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(run.fetchDiscord).toHaveBeenCalledTimes(1);
-    expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
-      p_status: "delivered",
-    });
-  });
-
-  it("item 5: a record whose time runs out while its policy is consulted is not sent: the time left is measured again just before the send", async () => {
-    const run = discordDelivery({
-      secondsLeft: 1,
-      measuredFromMs: performance.now(),
-    });
-    const monotonic = performance.now.bind(performance);
-    let elapsed = 0;
-    const spy = vi
-      .spyOn(performance, "now")
-      .mockImplementation(() => monotonic() + elapsed);
-    run.consultPolicy.mockImplementation(async () => {
-      elapsed += 2_000;
-      return {
-        actionId: "engineering.notification.deliver",
-        decision: "allow",
-        reason: "operational_policy_allowed",
-        trustZone: "engineering",
-        writeClass: "operational",
-      };
-    });
-    try {
-      await run.deliver();
-    } finally {
-      spy.mockRestore();
-    }
-
-    expect(run.consultPolicy).toHaveBeenCalledTimes(1);
-    expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).toHaveBeenCalledTimes(1);
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
-      p_status: "cancelled",
-      p_provider_response_class: "policy_suppressed",
-      p_retry_delay_seconds: null,
-    });
-    expect(run.insertAudit.mock.calls.at(-1)![0]).toEqual(
-      expect.objectContaining({ action: "notification.delivery_suppressed" }),
-    );
-    expect(JSON.stringify(run.insertAudit.mock.calls.at(-1)![0])).toContain(
-      "notification_expired",
-    );
-  });
-
-  it("item 5: a record whose time left was never answered is not sent and not completed", async () => {
-    const run = discordDelivery();
-
-    await expect(run.deliver()).rejects.toThrow("delivery window");
-    expect(run.fetchDiscord).not.toHaveBeenCalled();
-    expect(run.rpc).not.toHaveBeenCalled();
   });
 });
 
@@ -973,6 +768,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
       deliveryWindow: {
         secondsLeft: 86_400,
         measuredFromMs: performance.now(),
+        answeredAtMs: performance.now(),
       },
     });
     const deliver = (

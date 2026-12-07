@@ -20,6 +20,8 @@
     "./organization-name": "./organization-name.ts",
     "./staff-session": "./staff-session.ts",
     "./mutation-admission": "./mutation-admission.ts",
+    "./policy-report": "./policy-report.ts",
+    "./policy-pages": "./policy-pages.mjs",
     "./middleware": "./middleware.ts",
     "./resolve-user-role": "./resolve-user-role.ts",
     "./e2e-auth": "./e2e-auth.ts",
@@ -49,7 +51,8 @@
     "./operator-area": "./operator-area.ts",
     "./operator-area-server": "./operator-area-server.ts",
     "./operator-mfa": "./operator-mfa.ts",
-    "./operator-mfa-client": "./operator-mfa-client.ts"
+    "./operator-mfa-client": "./operator-mfa-client.ts",
+    "./visitor-address": "./visitor-address.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

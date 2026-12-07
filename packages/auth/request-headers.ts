@@ -34,10 +34,7 @@ export const STUDIO_ORIGIN_REFUSAL =
 
 export const UNSUPPORTED_MUTATION_TYPE = "Unsupported mutation content type.";
 
-export function trustedMutationSource(
-  request: Request,
-  signed = false,
-): boolean {
+function originEvidence(request: Request): boolean | null {
   const { headers } = request;
   const expected = requestOrigin(request);
   if (!expected) return false;
@@ -53,10 +50,30 @@ export function trustedMutationSource(
       return false;
     }
   }
+  return site === "same-origin" ? true : null;
+}
+
+export function trustedMutationSource(
+  request: Request,
+  signed = false,
+): boolean {
+  const evidence = originEvidence(request);
+  if (evidence !== null) return evidence;
   return (
-    site === "same-origin" ||
-    (!headers.has("cookie") && (signed || getBearerToken(request) !== null))
+    !request.headers.has("cookie") &&
+    (signed || getBearerToken(request) !== null)
   );
+}
+
+export function sameOriginReport(request: Request): boolean {
+  const { headers } = request;
+  if (headers.get("origin") === "null") {
+    return (
+      headers.get("sec-fetch-site") === "same-origin" &&
+      requestOrigin(request) !== null
+    );
+  }
+  return originEvidence(request) === true;
 }
 
 export function mutationMediaType(request: Request): string | undefined {

@@ -90,6 +90,7 @@ export interface EveBudgetRecord {
   maxOutputTokens: number;
   maxRequests: number;
   maxUsdMicros: number;
+  overrideIds: string[];
   scopeId: string;
   scopeType: EveBudgetScopeType;
   usedInputTokens: number;
@@ -135,6 +136,7 @@ export interface EvePolicyConsultResult {
   artifactId?: string;
   decision: Exclude<EvePolicyDecision, "override">;
   reason: EvePolicyDecisionReason;
+  retryAfterSeconds?: number;
   trustZone: EveTrustZone;
   writeClass: EveWriteClass;
 }

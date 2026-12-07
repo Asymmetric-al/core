@@ -5,10 +5,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import {
-  checkMigrationOrder,
-  listSourceMigrations,
-} from "../../../../scripts/release/migration-heads.mjs";
+import { Replay } from "../issue-2674/privileges-harness";
 import { inTx, role } from "./wp8a-p2r1a-harness";
 import { person } from "./wp8a-rest1-harness";
 import {
@@ -16,14 +13,19 @@ import {
   IN_MIGRATE_JOB,
   begin,
   begun,
-  blockedBy,
   guestContact,
   launch,
   pidOf,
   rest2aWorld,
   twoSessions,
 } from "./wp8a-rest2a-harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import {
+  checkMigrationOrder,
+  listSourceMigrations,
+} from "../../../../scripts/release/migration-heads.mjs";
 
+const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
 const source = () => readFileSync(FILE, "utf8");
 const body = () => {
@@ -984,10 +986,11 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query(
           "LOCK TABLE public.donation_saga_outbox IN ACCESS SHARE MODE",
         );
+        const { connection, env } = psqlConnection(ADMIN_URL);
         const run = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
-          [ADMIN_URL, "-X", "-f", DOWN_FILE],
-          { encoding: "utf8", timeout: 120_000 },
+          [connection, "-X", "-f", DOWN_FILE],
+          { encoding: "utf8", env, timeout: 120_000 },
         );
         expect(run.error).toBeUndefined();
         expect(run.status).not.toBe(0);
@@ -1007,7 +1010,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(1);
     }, 180_000);
 
-    it("fix round R4: the Down, run as written, restores every dropped and replaced function with the body, owner and privileges recorded before the Up (each access list compared as a set of grantee, privilege, grant option and grantor, addendum C7), the two donor keys and the grants on donations and on the raw events, and removes what the Up added; the Up then applies again and leaves what it left", () =>
+    const checkContractRollback = (db: pg.Client, schema: "live" | "cutoff") =>
       inTx(db, async () => {
         await role(db, null);
         const fnState = async (name: string) =>
@@ -1130,47 +1133,30 @@ describe.skipIf(!ADMIN_URL)(
             row.name,
           ).toEqual([]);
 
-        const downRefusal = async () => {
-          await db.query("SAVEPOINT wp8b_down");
-          try {
-            await db.query(downBody());
-            return "ran";
-          } catch (e) {
-            const err = e as { code?: string; message?: string };
-            return `${err.code} ${err.message}`;
-          } finally {
-            await db.query("ROLLBACK TO SAVEPOINT wp8b_down");
-          }
-        };
-        const ledger = (
+        if (schema === "live") {
+          await db.query("CREATE SCHEMA IF NOT EXISTS supabase_migrations");
           await db.query(
-            "SELECT pg_catalog.to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS present",
-          )
-        ).rows[0].present as boolean;
-        const later = ledger
-          ? ((
-              await db.query(
-                "SELECT max(version) AS v FROM supabase_migrations.schema_migrations WHERE version > '20261201030000'",
-              )
-            ).rows[0].v as string | null)
-          : null;
-        if (ledger && !later) {
-          await db.query("SAVEPOINT wp8b_ledger");
-          await db.query(
-            "INSERT INTO supabase_migrations.schema_migrations (version) VALUES ('20991231000000')",
+            "CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY)",
           );
-          expect(await downRefusal()).toBe("55000 wp8b_contract_down_refused");
-          await db.query("ROLLBACK TO SAVEPOINT wp8b_ledger");
-        }
-        if (later) {
-          expect(await downRefusal()).toBe("55000 wp8b_contract_down_refused");
+          await db.query(
+            "INSERT INTO supabase_migrations.schema_migrations (version) SELECT '20991231000000' WHERE NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version > $1)",
+            [CONTRACT_VERSION],
+          );
+          await expect(db.query(downBody())).rejects.toMatchObject({
+            code: "55000",
+            message: "wp8b_contract_down_refused",
+          });
           return;
         }
 
-        if (ledger)
-          await db.query(
-            "INSERT INTO supabase_migrations.schema_migrations (version) SELECT '20261201030000' WHERE NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '20261201030000')",
-          );
+        const sourceAtCutoff = listSourceMigrations({
+          root: process.cwd(),
+        }).supabase.filter((version) => version <= CONTRACT_VERSION);
+        expect(sourceAtCutoff.at(-1)).toBe(CONTRACT_VERSION);
+        await db.query(
+          "INSERT INTO supabase_migrations.schema_migrations (version) SELECT unnest($1::text[]) ON CONFLICT (version) DO NOTHING",
+          [sourceAtCutoff],
+        );
         await db.query(downBody());
 
         for (const row of [...of("function"), ...of("replaced")]) {
@@ -1207,24 +1193,35 @@ describe.skipIf(!ADMIN_URL)(
           legacy_triggers: 0,
           legacy_freeze: false,
         });
-        if (ledger) {
-          const applied = (
-            await db.query(
-              "SELECT version FROM supabase_migrations.schema_migrations",
-            )
-          ).rows.map((r) => r.version as string);
-          expect(applied).not.toContain("20261201030000");
-          const order = checkMigrationOrder({
-            ledger: "supabase",
-            source: listSourceMigrations({ root: process.cwd() }).supabase,
-            applied,
-          });
-          expect(order.ok, order.reason).toBe(true);
-          expect(order.pending).toContain("20261201030000");
-        }
+        const applied = (
+          await db.query(
+            "SELECT version FROM supabase_migrations.schema_migrations",
+          )
+        ).rows.map((r) => r.version as string);
+        expect(applied).not.toContain(CONTRACT_VERSION);
+        const order = checkMigrationOrder({
+          ledger: "supabase",
+          source: sourceAtCutoff,
+          applied,
+        });
+        expect(order.ok, order.reason).toBe(true);
+        expect(order.pending).toEqual([CONTRACT_VERSION]);
 
         await db.query(body());
         expect(await postState()).toEqual(before);
-      }));
+      });
+
+    it("refuses the Down on the live schema when a later migration is recorded", () =>
+      checkContractRollback(db, "live"));
+
+    it("fix round R4: the Down, run as written, restores every dropped and replaced function with the body, owner and privileges recorded before the Up (each access list compared as a set of grantee, privilege, grant option and grantor, addendum C7), the two donor keys and the grants on donations and on the raw events, and removes what the Up added; the Up then applies again and leaves what it left", async () => {
+      const replay = new Replay(ADMIN_URL, false);
+      try {
+        await replay.build((file) => file.slice(0, 14) > CONTRACT_VERSION);
+        await checkContractRollback(await replay.db(), "cutoff");
+      } finally {
+        await replay.close();
+      }
+    }, 300_000);
   },
 );

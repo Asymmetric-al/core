@@ -75,6 +75,11 @@ await build({
           workspaceFile?.endsWith("/admin/src/cms-ui/web-studio/routing.ts")
         )
           return fixturePath("admin-shell-runtime-stub.tsx");
+        if (
+          source === "next/navigation" &&
+          workspaceFile?.endsWith("/packages/auth/tenant-navigation.tsx")
+        )
+          return fixturePath("tenant-navigation-router-stub.ts");
         // The fixture consumes the same public adapter as the UI workspace.
         // Resolve from that owner without adding unused root dependencies.
         if (
@@ -119,11 +124,6 @@ await build({
           workspaceFile?.endsWith("/missionary/components/task-dialog.tsx");
         if (source === "@asym/lib/hooks" && usesTaskToolbarHooks)
           return fixturePath("task-toolbar-hooks-stub.ts");
-        if (
-          source === "@asym/database/supabase" &&
-          workspaceFile?.endsWith("/missionary/components/task-dialog.tsx")
-        )
-          return fixturePath("task-toolbar-supabase-stub.ts");
         const usesMissionaryLayout = workspaceFile?.endsWith(
           "/missionary/app/_providers/missionary-layout-shell.tsx",
         );
@@ -170,17 +170,6 @@ await build({
             workspaceFile?.endsWith("/config/site-client.ts"))
         ) {
           return fixturePath("view-transition-env-stub.ts");
-        }
-        // Next Image's framework module is outside this standalone Vite
-        // fixture. Only the legacy search block's static demo imagery uses
-        // native img here; its actual Dialog and trigger remain unchanged.
-        if (
-          source === "next/image" &&
-          importer
-            ?.replaceAll("\\", "/")
-            .endsWith("/shadcn-studio/blocks/dialog-search.tsx")
-        ) {
-          return fixturePath("search-demo-image-stub.tsx");
         }
         if (
           source === "@asym/lib/view-transitions" &&

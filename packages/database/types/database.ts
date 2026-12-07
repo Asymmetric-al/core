@@ -404,6 +404,49 @@ export interface Donation {
   updated_at: string;
 }
 
+export interface ParkedProviderResolution {
+  tenant_id: string;
+  item_kind: "operation" | "event_case" | "event";
+  item_id: string;
+  attempt_generation: number;
+  outcome: "retried" | "abandoned" | "adopted";
+  reason: string;
+  actor_user_id: string;
+  assignment_id: string;
+  resolved_at: string;
+  source_donation_id: string | null;
+  donation_id: string | null;
+  evidence_event_id: string | null;
+  provider_account_ref: string;
+  livemode: boolean;
+  payment_object_id: string | null;
+}
+
+export interface ParkedProviderWorkItem {
+  id: string;
+  kind: ParkedProviderResolution["item_kind"];
+  state: string;
+  generation: number;
+  attempt?: number;
+  createdAt: string;
+  requestKind?: "create_payment" | "cancel_payment";
+  donationId?: string;
+  evidenceEventId?: string;
+  evidenceStatus?: "succeeded" | "canceled";
+  requiresLines?: boolean;
+  amount?: MoneyCents;
+  currency?: string;
+  collectedAmount?: MoneyCents;
+  collectedCurrency?: string;
+  account?: string;
+  paymentObject?: string;
+}
+
+export interface ParkedProviderWorkPage {
+  items: ParkedProviderWorkItem[];
+  next: { createdAt: string; id: string } | null;
+}
+
 export type ContributionOperationSourceSurface =
   | "contribution_hub"
   | "donor_crm_record"
@@ -528,13 +571,23 @@ export interface ContributionApprovalPolicy {
 export interface ContributionCorrectionRequest {
   id: string;
   tenant_id: string;
-  donation_id: string;
+  donation_id: string | null;
+  posted_gift_id: string | null;
+  requester_assignment_id: string | null;
+  request_command_id: string | null;
   action_type: string;
   payload: Record<string, unknown>;
   reason: string;
   requested_by_profile_id: string | null;
   source_surface: ContributionOperationSourceSurface;
-  status: "pending" | "approved" | "rejected" | "superseded";
+  status:
+    | "pending"
+    | "approved"
+    | "rejected"
+    | "superseded"
+    | "decision_pending"
+    | "decision_approved"
+    | "decision_refused";
   expected_revision: string | null;
   idempotency_key: string | null;
   receipt_delivery_proposal: Record<string, unknown>;
