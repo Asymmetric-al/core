@@ -40,6 +40,8 @@ const DIRECTION = /\p{Bidi_Control}/gu;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/gu;
 const MAX_PARAGRAPHS = 40;
 const MAX_PARAGRAPH = 4000;
+const MAX_UPDATE_IMAGES = 10;
+const MAX_IMAGE_ALT = 500;
 
 const text = z.string().nullable();
 
@@ -70,17 +72,19 @@ function shownText(value: string | null, maxLength: number): string | null {
   return value;
 }
 
+function cleanAuthoredText(value: string): string {
+  return value
+    .replace(DIRECTION, "")
+    .replace(CONTROL, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function paragraphsOf(value: string): string[] {
   return value
     .replace(/\r\n?/g, "\n")
     .split(/\n[^\S\n]*\n/)
-    .map((paragraph) =>
-      paragraph
-        .replace(DIRECTION, "")
-        .replace(CONTROL, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
+    .map(cleanAuthoredText)
     .filter((paragraph) => paragraph !== "")
     .slice(0, MAX_PARAGRAPHS)
     .map((paragraph) => [...paragraph].slice(0, MAX_PARAGRAPH).join(""));
@@ -110,6 +114,7 @@ const BLOCKS = new Set([
 function documentText(node: unknown, images: ReleaseImage[]): string {
   if (!isNode(node)) return "";
   if (node.type === "image") {
+    if (images.length >= MAX_UPDATE_IMAGES) return "";
     const attrs = node.attrs;
     if (
       attrs &&
@@ -125,7 +130,12 @@ function documentText(node: unknown, images: ReleaseImage[]): string {
         match?.[1],
         "alt" in attrs ? attrs.alt : null,
       );
-      if (image) images.push(image);
+      if (image) {
+        const alt = [...cleanAuthoredText(image.alt)]
+          .slice(0, MAX_IMAGE_ALT)
+          .join("");
+        images.push({ assetId: image.assetId, alt });
+      }
     }
     return "";
   }
