@@ -1,0 +1,605 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { claimSql } from "../issue-2676/site-fixture";
+import { insertRelease } from "../issue-2680/public-admission-fixture";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL",
+  () => expect(ADMIN_URL).toBeTruthy(),
+);
+
+type Caller = {
+  userId: string;
+  tenantId: string;
+  membershipId: string;
+  roleClass: "staff" | "donor" | "missionary";
+};
+
+describe.skipIf(!ADMIN_URL)(
+  "N2 part 3 PR A: public Site identity, default-off footer credit, and expand-safe admission (AL-2671)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const tag = randomUUID().slice(0, 8);
+    const id = {
+      TA: randomUUID(),
+      TB: randomUUID(),
+      siteA1: randomUUID(),
+      siteA2: randomUUID(),
+      siteB1: randomUUID(),
+      userAdminA: randomUUID(),
+      userStaffNoCapA: randomUUID(),
+      userDonorA: randomUUID(),
+      userMissionaryA: randomUUID(),
+      userAdminB: randomUUID(),
+      memAdminA: randomUUID(),
+      memStaffNoCapA: randomUUID(),
+      memDonorA: randomUUID(),
+      memMissionaryA: randomUUID(),
+      memAdminB: randomUUID(),
+      relHomeA1: randomUUID(),
+      relHomeA2: randomUUID(),
+      relHomeB1: randomUUID(),
+      relNavA1: randomUUID(),
+      relWorkerA1: randomUUID(),
+      relFundA1: randomUUID(),
+      partyA: randomUUID(),
+      missionaryA: randomUUID(),
+      fundA: randomUUID(),
+    };
+    const hosts = {
+      a1: `n23-a1-${tag}.example`,
+      a2: `n23-a2-${tag}.example`,
+      b1: `n23-b1-${tag}.example`,
+    };
+    const adminA: Caller = {
+      userId: id.userAdminA,
+      tenantId: id.TA,
+      membershipId: id.memAdminA,
+      roleClass: "staff",
+    };
+    const staffNoCapA: Caller = {
+      userId: id.userStaffNoCapA,
+      tenantId: id.TA,
+      membershipId: id.memStaffNoCapA,
+      roleClass: "staff",
+    };
+    const donorA: Caller = {
+      userId: id.userDonorA,
+      tenantId: id.TA,
+      membershipId: id.memDonorA,
+      roleClass: "donor",
+    };
+    const missionaryA: Caller = {
+      userId: id.userMissionaryA,
+      tenantId: id.TA,
+      membershipId: id.memMissionaryA,
+      roleClass: "missionary",
+    };
+    const adminB: Caller = {
+      userId: id.userAdminB,
+      tenantId: id.TB,
+      membershipId: id.memAdminB,
+      roleClass: "staff",
+    };
+
+    async function asRole<T extends pg.QueryResultRow = pg.QueryResultRow>(
+      role: "anon" | "authenticated",
+      caller: Caller | null,
+      sql: string,
+      params: unknown[] = [],
+      opts: { keepWrite?: boolean } = {},
+    ): Promise<{ rows: T[]; code: string | null; message: string }> {
+      await db.query("savepoint sp_n23");
+      try {
+        await db.query(`set local role ${role}`);
+        if (caller) {
+          await db.query("select set_config('request.jwt.claims', $1, true)", [
+            JSON.stringify({ sub: caller.userId, role }),
+          ]);
+          await db.query("select set_config('request.headers', $1, true)", [
+            JSON.stringify({
+              "x-asym-tenant": caller.tenantId,
+              "x-asym-assignment": caller.membershipId,
+              "x-asym-role-class": caller.roleClass,
+            }),
+          ]);
+        }
+        const res = await db.query<T>(sql, params);
+        await db.query("reset role");
+        if (opts.keepWrite) {
+          await db.query("release savepoint sp_n23");
+        } else {
+          await db.query("rollback to savepoint sp_n23");
+        }
+        return { rows: res.rows, code: null, message: "" };
+      } catch (err) {
+        const pgErr = err as { code?: string; message?: string };
+        await db.query("reset role").catch(() => undefined);
+        await db.query("rollback to savepoint sp_n23");
+        return {
+          rows: [],
+          code: pgErr.code ?? "UNKNOWN",
+          message: pgErr.message ?? String(err),
+        };
+      }
+    }
+
+    beforeAll(async () => {
+      await db.connect();
+      await db.query("begin");
+      await db.query(
+        `insert into public.tenants (id, name, slug, status)
+         values ($1, 'Org Alpha', $2, 'active'),
+                ($3, 'Org Beta', $4, 'active')`,
+        [id.TA, `n23-a-${tag}`, id.TB, `n23-b-${tag}`],
+      );
+      for (const uid of [
+        id.userAdminA,
+        id.userStaffNoCapA,
+        id.userDonorA,
+        id.userMissionaryA,
+        id.userAdminB,
+      ]) {
+        await db.query(
+          `insert into auth.users (id, email) values ($1, $2)`,
+          [uid, `n23-${uid.slice(0, 8)}@example.org`],
+        );
+      }
+      await db.query(
+        `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
+         values ($1, $2, $3, 'staff', 'development', true, true),
+                ($4, $5, $3, 'staff', 'member_care', false, true),
+                ($6, $7, $3, 'donor', null, false, true),
+                ($8, $9, $3, 'missionary', null, false, true),
+                ($10, $11, $12, 'staff', 'development', true, true)`,
+        [
+          id.memAdminA,
+          id.userAdminA,
+          id.TA,
+          id.memStaffNoCapA,
+          id.userStaffNoCapA,
+          id.memDonorA,
+          id.userDonorA,
+          id.memMissionaryA,
+          id.userMissionaryA,
+          id.memAdminB,
+          id.userAdminB,
+          id.TB,
+        ],
+      );
+      await db.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status)
+         values ($1, $2, 'Alpha Primary', true, 'active'),
+                ($3, $2, 'Alpha Campaigns', false, 'active'),
+                ($4, $5, 'Beta Private', true, 'active')`,
+        [id.siteA1, id.TA, id.siteA2, id.siteB1, id.TB],
+      );
+      for (const claim of [
+        claimSql({ host: hosts.a1, tenant: id.TA, site: id.siteA1 }),
+        claimSql({ host: hosts.a2, tenant: id.TA, site: id.siteA2 }),
+        claimSql({ host: hosts.b1, tenant: id.TB, site: id.siteB1 }),
+      ]) {
+        await db.query(claim);
+      }
+      await db.query(
+        `update public.sites set primary_domain = $1 where id = $2`,
+        [hosts.a1, id.siteA1],
+      );
+      await db.query(
+        `update public.sites set primary_domain = $1 where id = $2`,
+        [hosts.a2, id.siteA2],
+      );
+      await db.query(
+        `update public.sites set primary_domain = $1 where id = $2`,
+        [hosts.b1, id.siteB1],
+      );
+
+      await db.query(
+        `insert into public.parties (id, tenant_id, display_name)
+         values ($1, $2, 'Worker Alpha')`,
+        [id.partyA, id.TA],
+      );
+      await db.query(
+        `insert into public.missionaries (id, tenant_id, party_id, security_level, publication_alias)
+         values ($1, $2, $3, 'standard', 'Alpha Worker')`,
+        [id.missionaryA, id.TA, id.partyA],
+      );
+      await db.query(
+        `insert into public.funds (id, tenant_id, name, code, fund_type, is_active, public_note)
+         values ($1, $2, 'General Alpha Fund', $3, 'general', true, 'Supports field work')`,
+        [id.fundA, id.TA, `N23-${tag}`],
+      );
+
+      await insertRelease(db, {
+        id: id.relHomeA1,
+        tenantId: id.TA,
+        siteId: id.siteA1,
+        path: "/",
+        body: { kind: "home", title: "Alpha Home" },
+      });
+      await insertRelease(db, {
+        id: id.relNavA1,
+        tenantId: id.TA,
+        siteId: id.siteA1,
+        docKind: "navigation",
+        path: null,
+        body: { items: [{ label: "Home", href: "/" }] },
+      });
+      await insertRelease(db, {
+        id: id.relWorkerA1,
+        tenantId: id.TA,
+        siteId: id.siteA1,
+        path: "/workers/alpha",
+        ministryAssignmentId: id.missionaryA,
+        body: { kind: "worker" },
+      });
+      await insertRelease(db, {
+        id: id.relFundA1,
+        tenantId: id.TA,
+        siteId: id.siteA1,
+        path: "/funds/general",
+        fundId: id.fundA,
+        body: { kind: "fund" },
+      });
+      await insertRelease(db, {
+        id: id.relHomeA2,
+        tenantId: id.TA,
+        siteId: id.siteA2,
+        path: "/",
+        body: { kind: "home", title: "Alpha Campaigns Home" },
+      });
+      await insertRelease(db, {
+        id: id.relHomeB1,
+        tenantId: id.TB,
+        siteId: id.siteB1,
+        path: "/",
+        body: { kind: "home", title: "Beta Home" },
+      });
+    });
+
+    afterAll(async () => {
+      await db.query("rollback").catch(() => undefined);
+      await db.end();
+    });
+
+    it("defaults footer_credit to false on existing and newly created Sites and classifies sites.name and sites.footer_credit as public", async () => {
+      const existing = await db.query<{ id: string; footer_credit: boolean }>(
+        `select id::text, footer_credit from public.sites where id in ($1, $2, $3) order by id`,
+        [id.siteA1, id.siteA2, id.siteB1],
+      );
+      expect(existing.rows.every((r) => r.footer_credit === false)).toBe(true);
+
+      const created = await asRole<{ result: Record<string, unknown> }>(
+        "authenticated",
+        adminA,
+        "select public.create_site($1, $2) as result",
+        [id.TA, "Fresh Default Off Site"],
+      );
+      expect(created.code, created.message).toBeNull();
+      expect(created.rows[0]!.result.footer_credit).toBe(false);
+
+      const policies = await db.query<{
+        field_key: string;
+        surface: string;
+        category: string;
+        visible: boolean;
+        editable: boolean;
+        exportable: boolean;
+      }>(
+        `select field_key, surface, sensitivity_category::text as category, visible, editable, exportable
+           from public.field_policies
+          where tenant_id is null
+            and record_type = 'sites'
+            and field_key in ('name', 'footer_credit')`,
+      );
+      const map = Object.fromEntries(
+        policies.rows.map((r) => [
+          `${r.field_key} ${r.surface}`,
+          `${r.category} ${r.visible ? "v" : "-"}${r.editable ? "e" : "-"}${r.exportable ? "x" : "-"}`,
+        ]),
+      );
+      expect(map).toEqual({
+        "name mission_control": "public ve-",
+        "name donor": "public ---",
+        "name missionary": "public ---",
+        "name public": "public v--",
+        "name export": "public ---",
+        "footer_credit mission_control": "public ve-",
+        "footer_credit donor": "public ---",
+        "footer_credit missionary": "public ---",
+        "footer_credit public": "public v--",
+        "footer_credit export": "public ---",
+      });
+    });
+
+    it("isolates organizations, enforces sites.manage and role boundaries, and updates Site identity + audit log", async () => {
+      const foreignWrite = await asRole(
+        "authenticated",
+        adminA,
+        "select public.set_site_identity($1, $2, $3, $4) as result",
+        [id.TA, id.siteB1, "Hijacked Beta", true],
+      );
+      expect(foreignWrite.code).toBe("P0002");
+
+      const wrongTenantArg = await asRole(
+        "authenticated",
+        adminA,
+        "select public.set_site_identity($1, $2, $3, $4) as result",
+        [id.TB, id.siteB1, "Hijacked Beta", true],
+      );
+      expect(wrongTenantArg.code).toBe("42501");
+
+      for (const denied of [donorA, missionaryA, staffNoCapA]) {
+        const res = await asRole(
+          "authenticated",
+          denied,
+          "select public.set_site_identity($1, $2, $3, $4) as result",
+          [id.TA, id.siteA1, "Unauthorized Rename", true],
+        );
+        expect(res.code).toBe("42501");
+      }
+
+      const anonWrite = await asRole(
+        "anon",
+        null,
+        "select public.set_site_identity($1, $2, $3, $4) as result",
+        [id.TA, id.siteA1, "Anon Rename", true],
+      );
+      expect(anonWrite.code).toBe("42501");
+
+      const badName = await asRole(
+        "authenticated",
+        adminA,
+        "select public.set_site_identity($1, $2, $3, $4) as result",
+        [id.TA, id.siteA1, "  Leading Space", true],
+      );
+      expect(badName.code).toBe("23514");
+
+      const updated = await asRole<{ result: Record<string, unknown> }>(
+        "authenticated",
+        adminA,
+        "select public.set_site_identity($1, $2, $3, $4) as result",
+        [id.TA, id.siteA1, "Alpha Missions", true],
+        { keepWrite: true },
+      );
+      expect(updated.code, updated.message).toBeNull();
+      expect(updated.rows[0]!.result).toMatchObject({
+        id: id.siteA1,
+        tenant_id: id.TA,
+        name: "Alpha Missions",
+        footer_credit: true,
+      });
+
+      const settingsA = await asRole<{
+        result: { sites: Array<Record<string, unknown>> };
+      }>(
+        "authenticated",
+        adminA,
+        "select public.tenant_site_settings($1) as result",
+        [id.TA],
+      );
+      expect(settingsA.code, settingsA.message).toBeNull();
+      expect(settingsA.rows[0]!.result.sites).toHaveLength(2);
+      expect(
+        settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA1),
+      ).toMatchObject({ name: "Alpha Missions", footer_credit: true });
+      expect(
+        settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA2),
+      ).toMatchObject({ name: "Alpha Campaigns", footer_credit: false });
+
+      const betaRow = await db.query<{ name: string; footer_credit: boolean }>(
+        "select name, footer_credit from public.sites where id = $1",
+        [id.siteB1],
+      );
+      expect(betaRow.rows[0]).toEqual({
+        name: "Beta Private",
+        footer_credit: false,
+      });
+
+      const settingsB = await asRole<{
+        result: { sites: Array<Record<string, unknown>> };
+      }>(
+        "authenticated",
+        adminB,
+        "select public.tenant_site_settings($1) as result",
+        [id.TB],
+      );
+      expect(settingsB.code, settingsB.message).toBeNull();
+      expect(settingsB.rows[0]!.result.sites).toHaveLength(1);
+      expect(settingsB.rows[0]!.result.sites[0]!.id).toBe(id.siteB1);
+    });
+
+    it("returns public Site name, navigation, credit, site_id, and generation to anon, refuses suspended org and inactive Site, and satisfies Q4 expand-safe callers", async () => {
+      const genA1 = (
+        await db.query<{ generation: string }>(
+          "select generation::text from public.site_domains where host = $1",
+          [hosts.a1],
+        )
+      ).rows[0]!.generation;
+
+      const fullSite = await asRole(
+        "anon",
+        null,
+        "select * from public.read_public_site($1)",
+        [hosts.a1],
+      );
+      expect(fullSite.code, fullSite.message).toBeNull();
+      expect(fullSite.rows).toEqual([
+        {
+          name: "Alpha Missions",
+          navigation: { items: [{ label: "Home", href: "/" }] },
+          footer_credit: true,
+          site_id: id.siteA1,
+          generation: genA1,
+        },
+      ]);
+
+      const fullSiteA2 = await asRole(
+        "anon",
+        null,
+        "select name, footer_credit, site_id from public.read_public_site($1)",
+        [hosts.a2],
+      );
+      expect(fullSiteA2.code, fullSiteA2.message).toBeNull();
+      expect(fullSiteA2.rows).toEqual([
+        { name: "Alpha Campaigns", footer_credit: false, site_id: id.siteA2 },
+      ]);
+
+      const legacySiteSelect = await asRole(
+        "anon",
+        null,
+        "select name, navigation from public.read_public_site($1)",
+        [hosts.a1],
+      );
+      expect(legacySiteSelect.code, legacySiteSelect.message).toBeNull();
+      expect(legacySiteSelect.rows).toEqual([
+        {
+          name: "Alpha Missions",
+          navigation: { items: [{ label: "Home", href: "/" }] },
+        },
+      ]);
+
+      const legacyAdmitNull = await asRole(
+        "anon",
+        null,
+        "select tenant_id, release_id, listed from public.admit_public_request($1, null)",
+        [hosts.a1],
+      );
+      expect(legacyAdmitNull.code, legacyAdmitNull.message).toBeNull();
+      expect(legacyAdmitNull.rows).toEqual([
+        { tenant_id: id.TA, release_id: null, listed: null },
+      ]);
+
+      const legacyAdmitHome = await asRole(
+        "anon",
+        null,
+        "select tenant_id, release_id, listed from public.admit_public_request($1, '/')",
+        [hosts.a1],
+      );
+      expect(legacyAdmitHome.code, legacyAdmitHome.message).toBeNull();
+      expect(legacyAdmitHome.rows).toEqual([
+        { tenant_id: id.TA, release_id: id.relHomeA1, listed: true },
+      ]);
+
+      const fullAdmit = await asRole(
+        "anon",
+        null,
+        "select tenant_id, release_id, listed, site_id, generation::text as generation from public.admit_public_request($1, '/')",
+        [hosts.a1],
+      );
+      expect(fullAdmit.code, fullAdmit.message).toBeNull();
+      expect(fullAdmit.rows).toEqual([
+        {
+          tenant_id: id.TA,
+          release_id: id.relHomeA1,
+          listed: true,
+          site_id: id.siteA1,
+          generation: genA1,
+        },
+      ]);
+
+      const releaseRead = await asRole(
+        "anon",
+        null,
+        "select body from public.read_public_release($1, '/', $2)",
+        [hosts.a1, id.relHomeA1],
+      );
+      expect(releaseRead.code, releaseRead.message).toBeNull();
+      expect(releaseRead.rows).toEqual([
+        { body: { kind: "home", title: "Alpha Home" } },
+      ]);
+
+      const workerFrame = await asRole(
+        "anon",
+        null,
+        "select worker_id, name from public.read_public_worker_frame($1, '/workers/alpha', $2)",
+        [hosts.a1, id.relWorkerA1],
+      );
+      expect(workerFrame.code, workerFrame.message).toBeNull();
+      expect(workerFrame.rows).toEqual([
+        { worker_id: id.missionaryA, name: "Alpha Worker" },
+      ]);
+
+      const projectFrame = await asRole(
+        "anon",
+        null,
+        "select fund_id, name from public.read_public_project_frame($1, '/funds/general', $2)",
+        [hosts.a1, id.relFundA1],
+      );
+      expect(projectFrame.code, projectFrame.message).toBeNull();
+      expect(projectFrame.rows).toEqual([
+        { fund_id: id.fundA, name: "General Alpha Fund" },
+      ]);
+
+      const liveHost = await asRole(
+        "authenticated",
+        adminA,
+        "select host from public.web_studio_site_live_host($1, $2)",
+        [id.TA, id.siteA1],
+      );
+      expect(liveHost.code, liveHost.message).toBeNull();
+      expect(liveHost.rows).toEqual([{ host: hosts.a1 }]);
+
+      const orgHost = await asRole(
+        "authenticated",
+        donorA,
+        "select host from public.organization_website_host()",
+      );
+      expect(orgHost.code, orgHost.message).toBeNull();
+      expect(orgHost.rows).toEqual([{ host: hosts.a1 }]);
+
+      await db.query("savepoint sp_inactive");
+      await db.query("update public.sites set status = 'inactive' where id = $1", [
+        id.siteA2,
+      ]);
+      expect(
+        (
+          await asRole("anon", null, "select * from public.read_public_site($1)", [
+            hosts.a2,
+          ])
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await asRole(
+            "anon",
+            null,
+            "select * from public.admit_public_request($1, '/')",
+            [hosts.a2],
+          )
+        ).rows,
+      ).toEqual([]);
+      await db.query("rollback to savepoint sp_inactive");
+
+      await db.query("savepoint sp_suspended");
+      await db.query(
+        "update public.tenants set status = 'suspended' where id = $1",
+        [id.TB],
+      );
+      expect(
+        (
+          await asRole("anon", null, "select * from public.read_public_site($1)", [
+            hosts.b1,
+          ])
+        ).rows,
+      ).toEqual([]);
+      expect(
+        (
+          await asRole(
+            "anon",
+            null,
+            "select * from public.admit_public_request($1, '/')",
+            [hosts.b1],
+          )
+        ).rows,
+      ).toEqual([]);
+      await db.query("rollback to savepoint sp_suspended");
+    });
+  },
+);
