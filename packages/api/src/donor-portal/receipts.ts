@@ -54,6 +54,15 @@ export async function GET(
       donorId: donor.id,
       tenantId: auth.tenantId,
     });
+    if (row.postedReceiptGiftId) {
+      return new NextResponse(null, {
+        status: 307,
+        headers: {
+          location: `/api/donor/receipt-files/${encodeURIComponent(row.postedReceiptGiftId)}`,
+          "cache-control": "private, no-store",
+        },
+      });
+    }
     const portal = buildDonorPortalSnapshot({
       profile,
       donor,

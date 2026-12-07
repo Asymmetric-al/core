@@ -230,6 +230,7 @@ it("a bookmarked text receipt directs a posted gift to the current authenticated
         expect(columns).toContain("posted_gifts");
         return query;
       },
+      limit: () => query,
       eq: () => query,
       single: async () => ({
         data: {

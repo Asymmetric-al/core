@@ -1377,6 +1377,7 @@ describe("applyContributionCorrection", () => {
     });
 
     it("answers 409 and leaves the approval unapplied when the original is accepted after preview", async () => {
+      connected();
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -1407,8 +1408,7 @@ describe("applyContributionCorrection", () => {
           payload: {
             amount: 20000,
             receiptDelivery: {
-              choice: "defer",
-              deferReason: "Review after approval",
+              choice: "email",
             },
           },
           actorCapabilities: ["contributions.manage_receipts"],
