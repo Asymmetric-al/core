@@ -3,7 +3,6 @@ import {
   admitPublicRequest,
   isPublicReleaseAdmissionOn,
   withinPublicReadDeadline,
-  type PublicAdmission,
 } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
@@ -117,7 +116,13 @@ export async function readOrganizationGivingHost(
   deps: {
     readHost?: typeof readOrganizationWebsiteHost;
     isPublicReleasesOn?: () => boolean;
-    admitHome?: (host: string) => Promise<PublicAdmission>;
+    admitHome?: (
+      host: string,
+    ) => Promise<
+      | { readonly kind: "admitted"; readonly releaseId: string | null }
+      | { readonly kind: "refused" }
+      | { readonly kind: "unavailable" }
+    >;
     readFunds?: (host: string) => Promise<readonly PublicOrganizationFund[]>;
   } = {},
 ): Promise<string | null> {
