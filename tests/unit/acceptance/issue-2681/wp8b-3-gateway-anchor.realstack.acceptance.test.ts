@@ -1557,6 +1557,84 @@ describe.skipIf(!ADMIN_URL)(
         expected.map((r) => r.idempotency_key),
       );
     });
+    it("sends account-claim mail only for the login's protected link in the requested organization", async () => {
+      const link = async (tenant: string) => {
+        const {
+          rows: [row],
+        } = await db.query<{ id: string; selector: string }>(
+          `INSERT INTO public.protected_action_links
+             (tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,
+              recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status)
+           VALUES ($1,'account_claim','donor_account','example.test',0,$2,$3,0,
+                   substr(replace(gen_random_uuid()::text || gen_random_uuid()::text,'-',''),1,43),
+                   1,decode(repeat('00',32),'hex'),now()+interval '1 hour','issued')
+           RETURNING id, selector`,
+          [tenant, sharedLogin, a.email],
+        );
+        return row!;
+      };
+      const own = await link(a.tenant);
+      const foreign = await link(b.tenant);
+      const recorder = provider();
+      const send = async (source: string, recipient = sharedLogin) => {
+        const key = `auth/${a.tenant}/${randomUUID()}/auth_account_claim`;
+        const record = await call("mail_delivery_open_anchored", [
+          source,
+          {
+            ...request(a),
+            purpose: "auth_account_claim",
+            source_kind: "auth_request",
+            source_id: source,
+            staged_gift_id: null,
+            recipient_kind: "login",
+            recipient_id: recipient,
+            submission_key: key,
+          },
+        ]);
+        const lease = await claim(record.id, source);
+        expect(lease).toMatchObject({ claimed: true, submission_key: key });
+        const sent = await recorder.send("fixture", {
+          from: { email: "sender@example.test" },
+          to: { email: a.email },
+          subject: "Account claim",
+          html: "Account claim",
+          text: "Account claim",
+          idempotencyKey: key,
+        });
+        expect(sent.success).toBe(true);
+        await call("mail_delivery_settle_anchored", [
+          record.id,
+          source,
+          "sent",
+          sent.messageId,
+          null,
+          null,
+          lease.claimed_at,
+        ]);
+        return record.id;
+      };
+      expect(
+        await call("mail_link_source_id", ["account_claim", own.selector]),
+      ).toBe(own.id);
+      expect(
+        await call("mail_link_source_id", ["account_claim", randomUUID()]),
+      ).toBeNull();
+      await expect(send(foreign.id)).rejects.toMatchObject(denied);
+      await expect(send(randomUUID())).rejects.toMatchObject(denied);
+      await expect(send(own.id, randomUUID())).rejects.toMatchObject(denied);
+      expect(await ledger()).toEqual([]);
+      expect(recorder.calls).toHaveLength(0);
+      const id = await send(own.id);
+      expect(await ledger()).toEqual([
+        {
+          id,
+          tenant_id: a.tenant,
+          status: "sent",
+          resend_message_id: expect.any(String),
+        },
+      ]);
+      expect(recorder.calls).toHaveLength(1);
+    });
     it("opens only for the stored gift, its donation and donor", async () => {
       for (const patch of [
         { recipient_id: b.donor },

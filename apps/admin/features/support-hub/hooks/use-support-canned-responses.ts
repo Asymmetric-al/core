@@ -1,15 +1,12 @@
 "use client";
 
+import { supportCannedResponsesAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportCannedResponse } from "@asym/database/hooks";
-
-interface CannedResponsesResponse {
-  cannedResponses: SupportCannedResponse[];
-}
 
 export function useSupportCannedResponses(): {
   data: SupportCannedResponse[];
@@ -23,8 +20,9 @@ export function useSupportCannedResponses(): {
     queryKey: supportHubQueryKeys.cannedResponses,
     queryFn: async () =>
       (
-        await supportApiGet<CannedResponsesResponse>(
+        await supportApiGet(
           "/api/admin/support/canned-responses",
+          supportCannedResponsesAnswer,
         )
       ).cannedResponses,
     ...supportApiQueryDefaults,
