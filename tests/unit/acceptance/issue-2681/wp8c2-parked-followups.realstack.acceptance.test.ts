@@ -415,4 +415,23 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         code: "22023",
       });
     }));
+  it("identifies stale generations separately from unproved decisions", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await db.query(`create function pg_temp.parked_refusal(uuid,integer,text) returns text language plpgsql as $$
+      declare why text; begin perform public.resolve_parked_provider_work('operation',$1,$2,$3,'Checked evidence',true,null,null);
+      return 'accepted'; exception when sqlstate '55000' then get stacked diagnostics why=pg_exception_hint; return why; end $$`);
+      const hint = async (generation: number, action: string) => {
+        const r = await asCaller(
+          db,
+          f.admin,
+          "select pg_temp.parked_refusal($1,$2,$3) as reason",
+          [f.id, generation, action],
+        );
+        expect(r.ok, r.message).toBe(true);
+        return r.rows[0].reason;
+      };
+      expect(await hint(0, "retry")).toBe("PARKED_GENERATION_CHANGED");
+      expect(await hint(1, "abandon")).not.toBe("PARKED_GENERATION_CHANGED");
+    }));
 });

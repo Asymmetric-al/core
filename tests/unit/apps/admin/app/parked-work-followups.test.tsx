@@ -108,3 +108,60 @@ it("shows only eligible directory options for this parked collection", async () 
   await ui.findByRole("option", { name: "Field education" });
   expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
 });
+
+it.each([true, false])(
+  "requires fresh review only for a stale-generation refusal (stale: %s)",
+  async (stale) => {
+    let generation = 1,
+      reads = 0;
+    vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
+      if (opts?.method === "POST") {
+        if (stale) generation = 2;
+        return Response.json(
+          stale
+            ? {
+                code: "PARKED_GENERATION_CHANGED",
+                error: "Review the latest item.",
+              }
+            : { error: "The evidence does not support this decision." },
+          { status: 409 },
+        );
+      }
+      reads++;
+      return Response.json({
+        items: [{ ...operation, generation }],
+        next: null,
+      });
+    });
+    const ui = show();
+    fireEvent.click(
+      await ui.findByRole("button", { name: "Adopt collection" }),
+    );
+    fireEvent.change(ui.getByLabelText("Decision reason"), {
+      target: { value: "Reviewed evidence" },
+    });
+    fireEvent.click(
+      ui.getByRole("checkbox", { name: "Confirm this decision" }),
+    );
+    fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+    if (stale) {
+      await waitFor(() => expect(reads).toBe(2));
+      await ui.findByText(/Attempt 2/);
+      expect(ui.queryByLabelText("Decision reason")).toBeNull();
+      fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));
+      expect(
+        ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value,
+      ).toBe("");
+      expect(
+        ui.getByRole<HTMLButtonElement>("button", { name: "Save decision" })
+          .disabled,
+      ).toBe(true);
+    } else {
+      await ui.findByRole("alert");
+      expect(
+        ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value,
+      ).toBe("Reviewed evidence");
+      expect(reads).toBe(1);
+    }
+  },
+);
