@@ -16,7 +16,7 @@ import {
   readNameTenantState,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
-import { isNonOperator } from "@asym/auth/resolve-user-role";
+import { canClaimWithoutAssignment } from "@asym/auth/resolve-user-role";
 import { ROLE_HOME, routeForRole } from "@asym/auth/roles";
 import {
   crossAppHref,
@@ -96,7 +96,7 @@ async function callbackLanding(
       rows.length === 0 &&
       nameTenantId === null
     )
-      return (await isNonOperator(supabase)) ? "claim" : "refused";
+      return (await canClaimWithoutAssignment(supabase)) ? "claim" : "refused";
     if (surface === "donor" && enteringPortal && held.has(surface)) {
       const donors = rows.filter(
         (row) =>

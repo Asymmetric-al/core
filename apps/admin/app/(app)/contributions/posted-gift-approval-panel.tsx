@@ -260,7 +260,14 @@ function RequestForm({
     onSettled: refreshRequests,
   });
   const submit = () => {
-    if (sending.current || !valid || !confirmed || !validReason(reason)) return;
+    if (
+      sending.current ||
+      make.isPending ||
+      !valid ||
+      !confirmed ||
+      !validReason(reason)
+    )
+      return;
     sending.current = true;
     key.current ??= crypto.randomUUID();
     make.mutate(key.current, {
@@ -277,7 +284,7 @@ function RequestForm({
     });
   };
   const edit = (update: () => void) => {
-    if (sending.current) return;
+    if (sending.current || make.isPending) return;
     update();
     key.current = null;
     setConfirmed(false);
@@ -291,100 +298,106 @@ function RequestForm({
         submit();
       }}
     >
-      <Field>
-        <FieldLabel htmlFor={id}>Proposed change</FieldLabel>
-        <Select
-          disabled={make.isPending}
-          value={action}
-          items={Object.fromEntries(choices)}
-          onValueChange={(next) => {
-            if (next)
-              edit(() => {
-                setAction(next);
-                setValue("");
-              });
-          }}
-        >
-          <SelectTrigger id={id}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {choices.map(([k, label]) => (
-              <SelectItem key={k} value={k}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      {action !== "imported_void" && (
-        <Field>
-          <FieldLabel htmlFor={id + "-value"}>
-            {numeric
-              ? "Amount in cents"
-              : action === "designation_correction"
-                ? "Proposed designation"
-                : action === "anonymity_correction"
-                  ? "Donor visibility"
-                  : "Destination fund"}
-          </FieldLabel>
-          {action === "fund_correction" || action === "anonymity_correction" ? (
-            <Select
-              disabled={make.isPending}
-              value={value || null}
-              items={Object.fromEntries(
-                action === "fund_correction"
-                  ? gift.funds.map((f) => [f.id, f.name])
-                  : [
-                      ["anonymous", "Anonymous"],
-                      ["named", "Named"],
-                    ],
-              )}
-              onValueChange={(v) => edit(() => setValue(v ?? ""))}
-            >
-              <SelectTrigger id={id + "-value"}>
-                <SelectValue placeholder="Choose an option" />
-              </SelectTrigger>
-              <SelectContent>
-                {(action === "fund_correction"
-                  ? gift.funds
-                  : [
-                      { id: "anonymous", name: "Anonymous" },
-                      { id: "named", name: "Named" },
-                    ]
-                ).map((o) => (
-                  <SelectItem key={o.id} value={o.id}>
-                    {o.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Input
-              id={id + "-value"}
-              disabled={make.isPending}
-              inputMode={numeric ? "numeric" : "text"}
-              value={value}
-              onChange={(e) => edit(() => setValue(e.target.value))}
-            />
-          )}
-        </Field>
-      )}
-      <ReasonFields
-        reason={reason}
+      <fieldset
         disabled={make.isPending}
-        setReason={(v) => edit(() => setReason(v))}
-        confirmed={confirmed}
-        setConfirmed={setConfirmed}
-      />
-      <Button
-        type="submit"
-        disabled={
-          !valid || !confirmed || !validReason(reason) || make.isPending
-        }
+        className="flex min-w-0 flex-col gap-3"
       >
-        {make.isPending ? "Submitting request…" : "Submit for approval"}
-      </Button>
+        <Field>
+          <FieldLabel htmlFor={id}>Proposed change</FieldLabel>
+          <Select
+            disabled={make.isPending}
+            value={action}
+            items={Object.fromEntries(choices)}
+            onValueChange={(next) => {
+              if (next)
+                edit(() => {
+                  setAction(next);
+                  setValue("");
+                });
+            }}
+          >
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {choices.map(([k, label]) => (
+                <SelectItem key={k} value={k}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+        {action !== "imported_void" && (
+          <Field>
+            <FieldLabel htmlFor={id + "-value"}>
+              {numeric
+                ? "Amount in cents"
+                : action === "designation_correction"
+                  ? "Proposed designation"
+                  : action === "anonymity_correction"
+                    ? "Donor visibility"
+                    : "Destination fund"}
+            </FieldLabel>
+            {action === "fund_correction" ||
+            action === "anonymity_correction" ? (
+              <Select
+                disabled={make.isPending}
+                value={value || null}
+                items={Object.fromEntries(
+                  action === "fund_correction"
+                    ? gift.funds.map((f) => [f.id, f.name])
+                    : [
+                        ["anonymous", "Anonymous"],
+                        ["named", "Named"],
+                      ],
+                )}
+                onValueChange={(v) => edit(() => setValue(v ?? ""))}
+              >
+                <SelectTrigger id={id + "-value"}>
+                  <SelectValue placeholder="Choose an option" />
+                </SelectTrigger>
+                <SelectContent>
+                  {(action === "fund_correction"
+                    ? gift.funds
+                    : [
+                        { id: "anonymous", name: "Anonymous" },
+                        { id: "named", name: "Named" },
+                      ]
+                  ).map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      {o.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input
+                id={id + "-value"}
+                disabled={make.isPending}
+                inputMode={numeric ? "numeric" : "text"}
+                value={value}
+                onChange={(e) => edit(() => setValue(e.target.value))}
+              />
+            )}
+          </Field>
+        )}
+        <ReasonFields
+          reason={reason}
+          disabled={make.isPending}
+          setReason={(v) => edit(() => setReason(v))}
+          confirmed={confirmed}
+          setConfirmed={setConfirmed}
+        />
+        <Button
+          type="submit"
+          disabled={
+            !valid || !confirmed || !validReason(reason) || make.isPending
+          }
+        >
+          {make.isPending ? "Submitting request…" : "Submit for approval"}
+        </Button>
+      </fieldset>
       <p role="status">
         {make.isPending
           ? "Submitting request…"

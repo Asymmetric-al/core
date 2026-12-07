@@ -18,8 +18,9 @@ import {
   RotateCw,
   TriangleAlert,
 } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 
+import { ParkedWorkQueue } from "./parked-work-queue";
 import {
   attentionUrgency,
   FOLLOW_UP_NOT_LINKED,
@@ -319,5 +320,27 @@ export function ContributionNeedsAttentionPanel({
         ) : null}
       </CardContent>
     </Card>
+  );
+}
+
+export function ParkedProviderWorkPanel() {
+  const [open, setOpen] = useState(false);
+  const section = useId();
+  return (
+    <section className="flex flex-col items-start gap-3">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-expanded={open}
+        aria-controls={section}
+        onClick={() => setOpen(!open)}
+      >
+        Review parked payments
+      </Button>
+      <div id={section} className="w-full" hidden={!open}>
+        {open && <ParkedWorkQueue />}
+      </div>
+    </section>
   );
 }

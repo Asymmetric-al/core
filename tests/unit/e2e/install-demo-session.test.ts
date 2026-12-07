@@ -4,14 +4,16 @@ import { installDemoSessionInBrowser } from "../../e2e/helpers/install-demo-sess
 
 import type { Page } from "@playwright/test";
 
-function browserPage() {
+function browserPage(
+  answer: Record<string, unknown> = { ok: true, role: "donor", bypass: true },
+) {
   const addCookies = vi.fn().mockResolvedValue(undefined);
   const route = vi.fn().mockResolvedValue(undefined);
   const post = vi.fn().mockResolvedValue({
     ok: () => true,
     status: () => 200,
     url: () => "http://127.0.0.1:3005/api/auth/demo-account",
-    json: async () => ({ ok: true, role: "donor", bypass: true }),
+    json: async () => answer,
   });
   const page = {
     request: { post },
@@ -41,6 +43,19 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       );
     },
   );
+  it.each([
+    { answer: { ok: true, role: "donor", bypass: true }, synthetic: true },
+    { answer: { ok: true }, synthetic: false },
+    { answer: { ok: true, role: "donor", bypass: false }, synthetic: false },
+  ])(
+    "calls the session synthetic only when the demo route answers with its bypass: $answer",
+    async ({ answer, synthetic }) => {
+      const fixture = browserPage(answer);
+      await expect(
+        installDemoSessionInBrowser(fixture.page, "donor"),
+      ).resolves.toEqual({ ok: true, status: 200, synthetic });
+    },
+  );
   it("installs no cookie a page script could read as a session, and one route: Core's session read on the app's own origin, by path (D-18, AL-2671 N6 PR 1: no page script reads a session or the profiles table)", async () => {
     vi.stubEnv("ASYM_E2E_REQUIRE_HERMETIC_SUPABASE", "1");
     vi.stubEnv("E2E_AUTH_BYPASS", "true");
@@ -49,7 +64,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
 
     await expect(
       installDemoSessionInBrowser(fixture.page, "donor"),
-    ).resolves.toEqual({ ok: true, status: 200 });
+    ).resolves.toEqual({ ok: true, status: 200, synthetic: true });
 
     expect(fixture.addCookies).not.toHaveBeenCalled();
     expect(fixture.route).toHaveBeenCalledTimes(1);
