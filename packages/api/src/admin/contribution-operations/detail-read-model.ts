@@ -606,6 +606,14 @@ export function buildContributionDetail(
     missionaries: designationMissionaries,
   });
 
+  for (const [index, posted] of (input.postedLines ?? []).entries()) {
+    const line = designations.lines[index];
+    if (line) {
+      line.fundName = posted.fund_name ?? line.fundName;
+      line.missionaryName = posted.worker_public_name;
+    }
+  }
+
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
     refundBasis: { originalAmountCents: donation.amount },
