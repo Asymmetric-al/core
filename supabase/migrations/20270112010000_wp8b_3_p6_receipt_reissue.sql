@@ -346,6 +346,7 @@
 
 -- DROP TRIGGER receipt_publication_change ON public.parties;
 -- DROP FUNCTION private.enqueue_worker_receipt_reissues();
+-- DROP INDEX public.receipt_worker_designations;
 
 -- DROP FUNCTION private.receipt_facts_need_reissue(public.gift_receipt_facts);
 -- DROP FUNCTION public.receipt_file_frozen_projection(public.gift_receipt_files);
@@ -1089,18 +1090,38 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION private.publication_safe_receipt_lines(uuid,jsonb),private.receipt_facts_need_reissue(public.gift_receipt_facts) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
 
+CREATE INDEX receipt_worker_designations ON public.gift_receipt_facts USING gin(lines_snapshot jsonb_path_ops)
+  WHERE fact_reason<>'void';
+
 CREATE FUNCTION private.enqueue_worker_receipt_reissues() RETURNS trigger
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
-DECLARE receipt public.gift_receipt_facts%ROWTYPE;
+DECLARE receipt public.gift_receipt_facts%ROWTYPE; worker_ids uuid[];
 BEGIN
+  IF (OLD.do_not_publish OR OLD.security_level IN ('restricted','high_risk'))
+     AND (CASE WHEN NOT OLD.do_not_publish THEN private.normalize_safety_text(OLD.public_alias) END)
+         IS NOT DISTINCT FROM (CASE WHEN NOT NEW.do_not_publish THEN private.normalize_safety_text(NEW.public_alias) END) THEN
+    RETURN NEW;
+  END IF;
+  SELECT array_agg(m.id) INTO worker_ids FROM public.missionaries m
+    WHERE (m.tenant_id,m.party_id)=(NEW.tenant_id,NEW.id);
+  IF worker_ids IS NULL THEN RETURN NEW; END IF;
   FOR receipt IN
-    SELECT f.* FROM public.gift_receipt_facts f
-    WHERE f.tenant_id=NEW.tenant_id AND f.fact_reason<>'void'
-      AND NOT EXISTS (SELECT 1 FROM public.gift_receipt_facts n WHERE (n.tenant_id,n.posted_gift_id)=(f.tenant_id,f.posted_gift_id) AND n.facts_version>f.facts_version)
-      AND EXISTS (SELECT 1 FROM jsonb_array_elements(f.lines_snapshot) e(line)
-        LEFT JOIN public.funds fund ON (fund.tenant_id,fund.id)=(f.tenant_id,NULLIF(e.line->>'fund_id','')::uuid)
-        JOIN public.missionaries m ON (m.tenant_id,m.id)=(f.tenant_id,COALESCE(NULLIF(e.line->>'missionary_id','')::uuid,fund.missionary_id))
-        WHERE m.party_id=NEW.id)
+    WITH selectors AS (
+      SELECT jsonb_build_object('missionary_id',id) AS match,NULL::uuid AS fund_id FROM unnest(worker_ids) AS w(id)
+      UNION ALL
+      SELECT jsonb_build_object('fund_id',fund.id),fund.id FROM public.funds fund
+       WHERE fund.tenant_id=NEW.tenant_id AND fund.missionary_id=ANY(worker_ids)
+    ), candidates AS MATERIALIZED (
+      SELECT DISTINCT candidate.id FROM selectors s CROSS JOIN LATERAL (
+        SELECT x.id,x.tenant_id,x.lines_snapshot FROM public.gift_receipt_facts x
+         WHERE x.fact_reason<>'void' AND x.lines_snapshot @> jsonb_build_array(s.match)
+         OFFSET 0
+      ) candidate WHERE candidate.tenant_id=NEW.tenant_id AND (s.fund_id IS NULL OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(candidate.lines_snapshot) l
+         WHERE l->>'fund_id'=s.fund_id::text AND NULLIF(l->>'missionary_id','') IS NULL))
+    )
+    SELECT f.* FROM candidates c JOIN public.gift_receipt_facts f ON f.id=c.id AND f.tenant_id=NEW.tenant_id
+    WHERE NOT EXISTS (SELECT 1 FROM public.gift_receipt_facts n WHERE (n.tenant_id,n.posted_gift_id)=(f.tenant_id,f.posted_gift_id) AND n.facts_version>f.facts_version)
     ORDER BY f.id
   LOOP
     PERFORM r.id FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(receipt.tenant_id,receipt.id)
@@ -1115,9 +1136,10 @@ BEGIN
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION private.enqueue_worker_receipt_reissues() FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
-CREATE TRIGGER receipt_publication_change AFTER UPDATE OF security_level,do_not_publish,public_alias,display_name ON public.parties
- FOR EACH ROW WHEN ((OLD.security_level,OLD.do_not_publish,OLD.public_alias,OLD.display_name) IS DISTINCT FROM
-                    (NEW.security_level,NEW.do_not_publish,NEW.public_alias,NEW.display_name))
+CREATE TRIGGER receipt_publication_change AFTER UPDATE OF security_level,do_not_publish,public_alias ON public.parties
+ FOR EACH ROW WHEN ((NEW.do_not_publish OR NEW.security_level IN ('restricted','high_risk'))
+   AND (OLD.security_level,OLD.do_not_publish,OLD.public_alias) IS DISTINCT FROM
+       (NEW.security_level,NEW.do_not_publish,NEW.public_alias))
  EXECUTE FUNCTION private.enqueue_worker_receipt_reissues();
 
 CREATE FUNCTION private.process_receipt_reissues(p_limit integer) RETURNS void
