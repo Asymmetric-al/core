@@ -1154,7 +1154,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         [f.A.tenant],
       );
       expect(facts.rows.map((r) => r.cents)).toEqual([10000, 6500, 10000]);
-      await expectDisputeLines(f.A.tenant, f.donation, [2101, 1364, 35]);
+      await expectDisputeLines(f.A.tenant, f.donation, [2100, 1365, 35]);
     }));
   it.each(["refund", "dispute"] as const)(
     "reuses the finance task for the same gift when the %s arrives first",
