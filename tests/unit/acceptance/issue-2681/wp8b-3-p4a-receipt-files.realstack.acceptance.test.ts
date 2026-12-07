@@ -25,6 +25,7 @@ import {
   type Side,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   receiptFileInputSchema,
   receiptFileTemplate,
@@ -299,9 +300,9 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function store(key: string, size: number) {
-      await role(db, null);
-      await db.query(
+    async function store(key: string, size: number, connection = db) {
+      await role(connection, null);
+      await connection.query(
         `INSERT INTO storage.objects (bucket_id, name, metadata)
          VALUES ('gift-files', $1, jsonb_build_object('size', $2::int, 'mimetype', 'application/pdf'))`,
         [key, size],
@@ -1402,50 +1403,63 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("after removing the later computed field, the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
-      inTx(db, async () => {
-        const { text, body } = headerDown();
-        await role(db, null);
-        await db.query(
-          "DROP FUNCTION public.receipt_file_reissue_pending(public.gift_receipt_files)",
+    describe("rollback on a disposable database at the receipt-file migration", () => {
+      let replay: Awaited<ReturnType<typeof openMailReplay>>;
+      let rollbackDb: pg.Client;
+      beforeAll(async () => {
+        replay = await openMailReplay(
+          ADMIN_URL,
+          "20261229010000_mail_gateway_anchors.sql",
         );
-        await db.query(STORAGE_DELETE_GUARD);
-        expect(
-          await attempt(
-            db,
-            "DELETE FROM storage.buckets WHERE id = 'gift-files'",
-          ),
-        ).toMatchObject({ ok: false, code: "42501" });
+        rollbackDb = new pg.Client({ connectionString: replay.url });
+        await rollbackDb.connect();
+      }, 120000);
+      afterAll(async () => {
+        await rollbackDb?.end();
+        await replay?.close();
+      });
+      it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
+        inTx(rollbackDb, async () => {
+          const { text, body } = headerDown();
+          await role(rollbackDb, null);
+          await rollbackDb.query(STORAGE_DELETE_GUARD);
+          expect(
+            await attempt(
+              rollbackDb,
+              "DELETE FROM storage.buckets WHERE id = 'gift-files'",
+            ),
+          ).toMatchObject({ ok: false, code: "42501" });
 
-        await db.query("SAVEPOINT p4a_stored");
-        await store(`${randomUUID()}/${randomUUID()}.pdf`, 800);
-        await role(db, null);
-        expect(await attempt(db, body)).toMatchObject({
-          ok: false,
-          code: "55000",
-        });
-        await db.query("ROLLBACK TO SAVEPOINT p4a_stored");
+          await rollbackDb.query("SAVEPOINT p4a_stored");
+          await store(`${randomUUID()}/${randomUUID()}.pdf`, 800, rollbackDb);
+          await role(rollbackDb, null);
+          expect(await attempt(rollbackDb, body)).toMatchObject({
+            ok: false,
+            code: "55000",
+          });
+          await rollbackDb.query("ROLLBACK TO SAVEPOINT p4a_stored");
 
-        const down = await attempt(db, body);
-        expect(down.ok, down.message).toBe(true);
-        expect(
-          (
-            await db.query(
-              `SELECT to_regclass('public.gift_receipt_files')::text AS files,
+          const down = await attempt(rollbackDb, body);
+          expect(down.ok, down.message).toBe(true);
+          expect(
+            (
+              await rollbackDb.query(
+                `SELECT to_regclass('public.gift_receipt_files')::text AS files,
                       to_regprocedure('public.gift_receipt_file_claim(integer)')::text AS claim,
                       to_regprocedure('private.gift_receipt_files_seed()')::text AS seed,
                       (SELECT count(*)::int FROM pg_catalog.pg_trigger
                         WHERE tgname = 'gift_receipt_files_seed') AS triggers,
                       (SELECT count(*)::int FROM storage.buckets
                         WHERE id = 'gift-files') AS buckets`,
-            )
-          ).rows,
-        ).toEqual([
-          { files: null, claim: null, seed: null, triggers: 0, buckets: 1 },
-        ]);
-        expect(body).not.toMatch(/DELETE\s+FROM\s+storage\./i);
-        expect(text).toMatch(/-- Step 2[^\n]*Storage API/);
-        expect(text).toContain("DELETE /storage/v1/bucket/gift-files");
-      }));
+              )
+            ).rows,
+          ).toEqual([
+            { files: null, claim: null, seed: null, triggers: 0, buckets: 1 },
+          ]);
+          expect(body).not.toMatch(/DELETE\s+FROM\s+storage\./i);
+          expect(text).toMatch(/-- Step 2[^\n]*Storage API/);
+          expect(text).toContain("DELETE /storage/v1/bucket/gift-files");
+        }));
+    });
   },
 );
