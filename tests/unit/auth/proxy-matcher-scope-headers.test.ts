@@ -362,3 +362,101 @@ describe("the donor proxy's matcher on a root file name no file holds", () => {
     },
   );
 });
+
+describe("Y2: special forwards strip client-supplied x-asym-site-id and x-asym-name-generation", () => {
+  it("strips both headers on no-session Web Studio API forwards while keeping API scope claims", async () => {
+    state.userId = null;
+    state.rows = [];
+    const { proxy } = await PROXIES.admin();
+    const response = await proxy(
+      new NextRequest(
+        new URL("/web-studio/api/collections/pages", "http://localhost:3330"),
+        {
+          headers: {
+            [SITE_ID_HEADER]: FORGED_ROW,
+            [NAME_GENERATION_HEADER]: "999",
+            [RELEASE_ID_HEADER]: FORGED_ROW,
+            [TENANT_HEADER]: TA,
+          },
+        },
+      ),
+    );
+    expect(
+      response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+    ).toBeNull();
+    expect(response.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+      TA,
+    );
+  });
+
+  it("strips both headers on admitExemptRequest for /api/ routes while keeping API scope claims", async () => {
+    const { admitExemptRequest } = await import("../../../packages/auth/front");
+    const response = await admitExemptRequest(
+      new NextRequest("http://admin.localhost/api/health/migrations", {
+        headers: {
+          host: "admin.localhost",
+          [SITE_ID_HEADER]: FORGED_ROW,
+          [NAME_GENERATION_HEADER]: "999",
+          [RELEASE_ID_HEADER]: FORGED_ROW,
+          [TENANT_HEADER]: TA,
+        },
+      }),
+      "/api/health/migrations",
+      "staff",
+    );
+    expect(
+      response.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+    ).toBeNull();
+    expect(
+      response.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+    ).toBeNull();
+    expect(response.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+      TA,
+    );
+  });
+
+  it("strips both headers on routeToDashboard forwards while keeping API scope claims", async () => {
+    const { routeToDashboard } = await import("../../../packages/auth/front");
+    const env = {
+      CORE_SERVE_UNDER_PATHS: "1",
+      FRONT_ADMIN_ORIGIN: "http://localhost:25161",
+      FRONT_MISSIONARY_ORIGIN: "http://localhost:25162",
+      FRONT_STAMP_KEY_ADMIN: "12345678901234567890123456789012",
+      FRONT_STAMP_KEY_MISSIONARY: "abcdefghijklmnopqrstuvwxyz123456",
+    };
+    const response = await routeToDashboard(
+      new NextRequest("http://localhost:25160/admin/api/health", {
+        headers: {
+          host: "localhost:25160",
+          [SITE_ID_HEADER]: FORGED_ROW,
+          [NAME_GENERATION_HEADER]: "999",
+          [RELEASE_ID_HEADER]: FORGED_ROW,
+          [TENANT_HEADER]: TA,
+        },
+      }),
+      env,
+    );
+    expect(response).not.toBeNull();
+    expect(
+      response!.headers.get(`x-middleware-request-${SITE_ID_HEADER}`),
+    ).toBeNull();
+    expect(
+      response!.headers.get(`x-middleware-request-${NAME_GENERATION_HEADER}`),
+    ).toBeNull();
+    expect(
+      response!.headers.get(`x-middleware-request-${RELEASE_ID_HEADER}`),
+    ).toBeNull();
+    expect(response!.headers.get(`x-middleware-request-${TENANT_HEADER}`)).toBe(
+      TA,
+    );
+  });
+});
