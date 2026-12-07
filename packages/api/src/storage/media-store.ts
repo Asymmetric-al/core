@@ -1703,12 +1703,15 @@ async function executeMediaPurgeAndSweep(options: {
     };
   } catch (error) {
     try {
-      await admin.rpc("finish_media_purge_run", {
+      const { error: finishError } = await admin.rpc("finish_media_purge_run", {
         p_fencing_token: fencingToken,
         p_status: "failed",
         p_counts: counts,
         p_failure_code: "media_purge_run_failed",
       });
+      if (finishError?.code === "40001") {
+        return { runId, ...counts, superseded: true };
+      }
     } catch {
       void 0;
     }
