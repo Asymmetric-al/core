@@ -452,12 +452,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     return result.rows[0].r;
   }
   async function signed(
-    f: Pick<Awaited<ReturnType<typeof fixture>>, "A" | "pi" | "intake">,
+    f: Pick<Awaited<ReturnType<typeof fixture>>, "A" | "pi"> & {
+      intake: { donationId: string };
+    },
     kind: "refund" | "dispute",
     id: string,
     status: string,
     amount: number,
     operation?: string,
+    currency = "usd",
   ) {
     const type =
       kind === "dispute" ? "charge.dispute.updated" : "refund.updated";
@@ -471,7 +474,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             id,
             status,
             amount,
-            currency: "usd",
+            currency,
             livemode: false,
             payment_intent: f.pi,
             ...(operation
@@ -693,6 +696,228 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       }),
   );
 
+  it.each([
+    "incomplete snapshot",
+    "larger event",
+    "smaller event",
+    "currency",
+    "staff event first",
+  ] as const)("reconciles signed evidence for an unposted gift: %s", (mode) =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const intake = await giftIntake(db, A, { lines: [{ amount: 10000 }] });
+      const { pi } = await pay(db, intake);
+      const gift = { id: intake.donationId };
+      const first = "re_" + randomUUID().replaceAll("-", ""),
+        second = "re_" + randomUUID().replaceAll("-", "");
+      const key = randomUUID(),
+        next = randomUUID(),
+        identity = { A, pi, intake: { donationId: gift.id } };
+      const claimSql =
+        "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,$3,$4) a";
+      await machine(claimSql, [A.tenant, gift.id, 6000, key]);
+      expect(
+        (
+          await db.query(
+            "update public.donations set refund_amount=$3,refunded_at=now(),stripe_refund_ids=array[$4::text] where tenant_id=$1 and id=$2 returning id",
+            [
+              A.tenant,
+              gift.id,
+              mode === "incomplete snapshot" ? 7000 : 6000,
+              first,
+            ],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        await machine(
+          "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+          [key, { status: "succeeded", referenceId: first }, first],
+        ),
+      ).toMatchObject({ applied: true });
+      const balance = async () =>
+        (
+          await db.query(
+            "select refund_amount::int as refunded,private.available_dispute_cents(tenant_id,id,null,null,null)::int as available from public.donations where tenant_id=$1 and id=$2",
+            [A.tenant, gift.id],
+          )
+        ).rows[0];
+      if (mode === "staff event first") {
+        expect(
+          (await signed(identity, "refund", first, "succeeded", 6000)).outcome,
+        ).toBe("awaiting_staff_posting");
+        expect(
+          (await signed(identity, "refund", second, "succeeded", 1000)).outcome,
+        ).toBe("awaiting_staff_posting");
+        expect(await balance()).toEqual({ refunded: 7000, available: 3000 });
+        await role(db, "service_role");
+        expect(
+          await attempt(db, claimSql, [A.tenant, gift.id, 3001, next]),
+        ).toMatchObject({ ok: false, code: "23514" });
+        return;
+      }
+      const amount =
+        mode === "incomplete snapshot"
+          ? 1000
+          : mode === "larger event"
+            ? 7000
+            : mode === "smaller event"
+              ? 5000
+              : 6000;
+      const evidence = await signed(
+        identity,
+        "refund",
+        mode === "incomplete snapshot" ? second : first,
+        "succeeded",
+        amount,
+        undefined,
+        mode === "currency" ? "eur" : "usd",
+      );
+      expect(evidence.outcome).toBe("needs_review");
+      expect((await balance()).available).toBe(
+        mode === "incomplete snapshot"
+          ? 2000
+          : mode === "larger event"
+            ? 3000
+            : 4000,
+      );
+      await role(db, "service_role");
+      expect(
+        await attempt(db, claimSql, [A.tenant, gift.id, 500, next]),
+      ).toMatchObject({ ok: false, message: "gift_refund_needs_review" });
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int as count from public.contribution_refund_attempts where tenant_id=$1 and donation_id=$2 and idempotency_key=$3",
+            [A.tenant, gift.id, next],
+          )
+        ).rows,
+      ).toEqual([{ count: 0 }]);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int as count from public.donation_saga_outbox where tenant_id=$1 and donation_id=$2 and request_kind='refund'",
+            [A.tenant, gift.id],
+          )
+        ).rows,
+      ).toEqual([{ count: 0 }]);
+      if (mode === "incomplete snapshot") {
+        expect(
+          (
+            await db.query(
+              "update public.donations set stripe_refund_ids=array[$3::text,$4::text] where tenant_id=$1 and id=$2 returning id",
+              [A.tenant, gift.id, first, second],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await replica(
+          db,
+          "update public.stripe_connect_events set next_attempt_at=clock_timestamp()-interval '1 second' where id=$1",
+          [evidence.eventId],
+        );
+        const job = await machine("select public.claim_deferred_refund($1) r", [
+          evidence.eventId,
+        ]);
+        expect(
+          (
+            await machine("select public.reduce_deferred_refund($1,$2) r", [
+              evidence.eventId,
+              job.attempt,
+            ])
+          ).outcome,
+        ).toBe("awaiting_staff_posting");
+        expect(await balance()).toEqual({ refunded: 7000, available: 3000 });
+        expect(
+          await machine(claimSql, [A.tenant, gift.id, 500, next]),
+        ).toMatchObject({ state: "claimed", reused: false });
+      }
+    }),
+  );
+
+  it("holds a legacy snapshot until the refunded amount is accounted for by its refund IDs", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const donor = await existingDonor(db, A, {
+        name: "Legacy refund review",
+      });
+      const [first, second] = Array.from(
+        { length: 2 },
+        () => "re_" + randomUUID().replaceAll("-", ""),
+      );
+      const {
+        rows: [d],
+      } = await db.query(
+        "insert into public.donations(tenant_id,donor_id,amount,status,currency,refund_amount,stripe_refund_ids) values ($1,$2,10000,'completed','usd',7000,array[$3::text]) returning id",
+        [A.tenant, donor, first],
+      );
+      const accountFor = async (ref: string, amount: number) =>
+        expect(
+          (
+            await db.query(
+              "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_reference_id,provider_outcome,finalized_at) values ($1,$2,$3,$4,'finalized',$5,$6,now()) returning id",
+              [
+                A.tenant,
+                d.id,
+                randomUUID(),
+                amount,
+                ref,
+                { status: "succeeded", referenceId: ref },
+              ],
+            )
+          ).rowCount,
+        ).toBe(1);
+      await accountFor(first!, 6000);
+      await accountFor(second!, 1000);
+      const available = async () =>
+        Number(
+          (
+            await db.query(
+              "select private.available_dispute_cents($1,$2,null,null,null) n",
+              [A.tenant, d.id],
+            )
+          ).rows[0].n,
+        );
+      expect(await available()).toBe(2000);
+      const key = randomUUID(),
+        claimSql =
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,500,$3) a";
+      await role(db, "service_role");
+      expect(await attempt(db, claimSql, [A.tenant, d.id, key])).toMatchObject({
+        ok: false,
+        message: "gift_refund_needs_review",
+      });
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.contribution_refund_attempts where donation_id=$1 and idempotency_key=$2",
+            [d.id, key],
+          )
+        ).rows,
+      ).toEqual([{ n: 0 }]);
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.donation_saga_outbox where donation_id=$1",
+            [d.id],
+          )
+        ).rows,
+      ).toEqual([{ n: 0 }]);
+      expect(
+        (
+          await db.query(
+            "update public.donations set stripe_refund_ids=array[$2::text,$3::text] where id=$1 returning id",
+            [d.id, first, second],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(await available()).toBe(3000);
+      expect(await machine(claimSql, [A.tenant, d.id, key])).toMatchObject({
+        state: "claimed",
+        reused: false,
+      });
+    }));
   it("schedules an unposted gift only once signed refund evidence matches a finalized local-update failure", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
