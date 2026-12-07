@@ -155,7 +155,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
 | admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
 | admin      | `/api/admin/contributions/offline`                             | Node.js (no `runtime` segment export) | Offline gift entry, admin client                                        |
-| admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Giving reconciliation, admin client                                     |
+| admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
 | admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
 | admin      | `/api/admin/contributions/replay`                              | Node.js (no `runtime` segment export) | Giving replay tooling                                                   |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
@@ -354,6 +354,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/feed-preferences`                                  | Node.js (no `runtime` segment export) | `next/headers` cookies(), server client                                 |
 | donor      | `/api/donor/payment-methods`                                   | Node.js (no `runtime` segment export) | Saved Stripe cards, admin client                                        |
 | donor      | `/api/donor/portal`                                            | Node.js (no `runtime` segment export) | Donor self-service BFF, admin client                                    |
+| donor      | `/api/donor/receipt-files/[postedGiftId]`                      | Node.js (no `runtime` segment export) | Owned donor stored receipt file, admin client                           |
 | donor      | `/api/donor/receipts/[donationId]`                             | Node.js (no `runtime` segment export) | Owned donor receipt download, admin client                              |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
 | donor      | `/api/graphql`                                                 | Node.js (no `runtime` segment export) | graphql-yoga, `next/headers` cookies()                                  |
@@ -418,7 +419,11 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/[contributionId]`                         | Node.js (no `runtime` segment export) | Contribution operation detail             |
 | admin | `/api/admin/contribution-operations/actions`                                  | Node.js (no `runtime` segment export) | Contribution operation action executor    |
 | admin | `/api/admin/contribution-operations/correction-requests/[requestId]/decision` | Node.js (no `runtime` segment export) | Contribution correction approval decision |
+| admin | `/api/admin/contribution-operations/policy`                                   | Node.js (no `runtime` segment export) | Set posted gift approval policy           |
+| admin | `/api/admin/contribution-operations/posted-changes`                           | Node.js (no `runtime` segment export) | Read, request or decide posted changes    |
 | admin | `/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf`       | Node.js (no `runtime` segment export) | Updated receipt snapshot PDF download     |
+| admin | `/api/admin/contributions/[contributionId]/receipt-file`                      | Node.js (no `runtime` segment export) | Staff receipt file state                  |
+| admin | `/api/admin/contributions/[contributionId]/receipt-file/pdf`                  | Node.js (no `runtime` segment export) | Staff receipt file PDF download           |
 
 ## Private operator service: factory Console (VM 100)
 

@@ -26,7 +26,7 @@ import {
   isPolicyReportAddress,
 } from "./mutation-admission";
 import { anonymousRequest } from "./organization-name";
-import { PAGE_SCOPE_HEADERS } from "./request-headers";
+import { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } from "./request-headers";
 import {
   parseSubRoleAddress,
   parseTenantAddress,
@@ -152,7 +152,11 @@ export function isOperationsSignIn(
   env: Record<string, string | undefined>,
 ): boolean {
   if (!isServeUnderPathsEnabled()) return false;
-  if (PAGE_SCOPE_HEADERS.some((name) => headers.get(name) !== null)) {
+  if (
+    PAGE_SCOPE_HEADERS.some(
+      (name) => name !== PATHNAME_HEADER && headers.get(name) !== null,
+    )
+  ) {
     return false;
   }
   return isOperationsAddress(headers, operationsNamesFromEnv(env));

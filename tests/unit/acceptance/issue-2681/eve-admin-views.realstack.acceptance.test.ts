@@ -127,10 +127,10 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       expect(viewA.lifecycle.map((row) => row.id)).toEqual([expiredA, heldA]);
-      expect(viewA.expiredRecords).toEqual({
-        count: 2,
-        newestAt: await createdAt(newestRecordsA),
-      });
+      expect(viewA.expiredRecords.count).toBe(2);
+      expect(new Date(viewA.expiredRecords.newestAt!).toISOString()).toBe(
+        await createdAt(newestRecordsA),
+      );
       expect(viewB.lifecycle.map((row) => row.id)).toEqual([heldB]);
       expect(viewB.expiredRecords.count).toBe(1);
     });

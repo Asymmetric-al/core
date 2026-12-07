@@ -18,6 +18,7 @@ import {
   assertStripeTestModeKey,
   ensureConnectedAccountForIntent,
   issueConnectedAccountLink,
+  requireConnectOrigin,
   resolveAdminConfiguredOrigin,
   verifyConnectedAccountForIntent,
   type StripeConnectClient,
@@ -150,8 +151,6 @@ export function createPaymentAccountsHandlers(
   deps: PaymentAccountsHandlerDeps = {},
 ) {
   const getSecretKey = deps.getSecretKey ?? (() => serverEnv.STRIPE_SECRET_KEY);
-  const getConfiguredOrigin =
-    deps.getConfiguredOrigin ?? (() => resolveAdminConfiguredOrigin());
   const createStripe =
     deps.createStripe ??
     ((key: string) =>
@@ -270,7 +269,9 @@ export function createPaymentAccountsHandlers(
 
         let origin: string;
         try {
-          origin = getConfiguredOrigin();
+          origin = deps.getConfiguredOrigin
+            ? requireConnectOrigin(deps.getConfiguredOrigin())
+            : resolveAdminConfiguredOrigin();
         } catch (originError) {
           return NextResponse.json(
             {

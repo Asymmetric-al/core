@@ -92,11 +92,26 @@ type Props = Record<string, unknown> & {
   children?: unknown;
 };
 
-function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
-  if (!isValidElement(node)) throw new Error("no element");
+function findSuspense(
+  node: unknown,
+): ReactElement<{ children: unknown }> | undefined {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findSuspense(child);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isValidElement(node)) return undefined;
   const element = node as ReactElement<{ children: unknown }>;
   if (element.type === Suspense) return element;
-  return suspenseIn(element.props.children);
+  return findSuspense(element.props.children);
+}
+
+function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
+  const found = findSuspense(node);
+  if (!found) throw new Error("no Suspense element");
+  return found;
 }
 
 async function page(host: string, params: Record<string, string>) {

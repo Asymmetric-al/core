@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -53,7 +53,9 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source.match(/useRoutePathname\(/g)).toHaveLength(1);
     expect(source).toMatch(/isHydrated \? <CurrentPathname /);
     expect(source).not.toMatch(/HERO_PAGES/);
-    expect(source).toMatch(/variant === "hero"/);
+    expect(source).not.toMatch(
+      /NavbarVariant|isHeroPage|variant === "hero"|scrollY|"scroll"/,
+    );
   });
 
   it("keeps the route view-transition template free of URL reads", () => {
@@ -66,10 +68,25 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source).not.toMatch(/key=\{pathname\}/);
   });
 
-  it("pins the navbar variant of the public route group", () => {
-    expect(read("apps/donor/app/(public)/(solid)/layout.tsx")).toMatch(
-      /variant="solid"/,
+  it("streams the served Site's header and footer name in the one public layout, each behind a fallback in the static shell", () => {
+    const layout = read("apps/donor/app/(public)/layout.tsx");
+    expect(layout).toMatch(
+      /<Suspense fallback=\{<SiteNavbar site=\{null\} \/>\}>\s*<SiteHeader \/>\s*<\/Suspense>/,
     );
+    expect(layout).toMatch(
+      /<Suspense[^>]*>\s*<SiteFooterBrand \/>\s*<\/Suspense>/,
+    );
+    expect(layout).not.toMatch(/headers\(\)|readPublicSite/);
+    expect(
+      existsSync(
+        fileURLToPath(
+          new URL(
+            "../../../../apps/donor/app/(public)/(solid)/layout.tsx",
+            import.meta.url,
+          ),
+        ),
+      ),
+    ).toBe(false);
   });
 
   it("keeps every public page inside a navbar route group", () => {
@@ -140,7 +157,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
   });
 
   it("gives every live Navbar consumer a real main skip target", () => {
-    const solid = read("apps/donor/app/(public)/(solid)/layout.tsx");
+    const solid = read("apps/donor/app/(public)/layout.tsx");
     const dashboard = read(
       "apps/donor/app/(dashboard)/donor-dashboard/layout.tsx",
     );
