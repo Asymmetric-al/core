@@ -372,10 +372,15 @@ describe("Composer initiating action through the real mutation hooks", () => {
       expect((body as HTMLInputElement).value).toBe(bodyJson);
       await act(async () =>
         finish?.(
-          new Response(JSON.stringify({ message: { id: "message-1" } }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
+          new Response(
+            JSON.stringify({
+              message: { id: "message-1", conversationId: "conversation-1" },
+            }),
+            {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            },
+          ),
         ),
       );
       await waitFor(() => expect((body as HTMLInputElement).value).toBe(""));
