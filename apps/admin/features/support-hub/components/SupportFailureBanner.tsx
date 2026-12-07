@@ -58,7 +58,10 @@ export function SupportFailureBanner({
   return (
     <Alert ref={bannerRef} variant="warning" role="status" aria-live="polite">
       <AlertTriangle aria-hidden="true" />
-      <AlertTitle>{labelForKind(failure.kind)} failed</AlertTitle>
+      <AlertTitle>
+        {labelForKind(failure.kind)}{" "}
+        {failure.unknown ? "not confirmed" : "failed"}
+      </AlertTitle>
       <AlertDescription>
         <p>{failure.message}</p>
         <div className="flex items-center gap-1">
