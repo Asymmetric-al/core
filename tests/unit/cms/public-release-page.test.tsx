@@ -1005,3 +1005,95 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
     expect(footerHtml).toContain("https://asymmetric.al/");
   });
 });
+
+describe("Y4: legal and checkout leaves carry no Core social image on organization hosts", () => {
+  async function resolveRouteMetadata(mod: {
+    metadata?: Record<string, unknown>;
+    generateMetadata?: () => Promise<Record<string, unknown>>;
+  }) {
+    if (typeof mod.generateMetadata === "function") {
+      return mod.generateMetadata();
+    }
+    return mod.metadata ?? {};
+  }
+
+  async function composeWithPublicLayout(leafMod: {
+    metadata?: Record<string, unknown>;
+    generateMetadata?: () => Promise<Record<string, unknown>>;
+  }) {
+    const layout = await import("../../../apps/donor/app/(public)/layout");
+    const layoutMeta = await layout.generateMetadata();
+    const leafMeta = await resolveRouteMetadata(leafMod);
+    return { ...layoutMeta, ...leafMeta };
+  }
+
+  it("strips Core social card images and identity from privacy and checkout on an organization host", async () => {
+    const privacy =
+      (await import("../../../apps/donor/app/(public)/(solid)/privacy/page")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    const checkout =
+      (await import("../../../apps/donor/app/(public)/(solid)/checkout/page")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+
+    const privacyMeta = await composeWithPublicLayout(privacy);
+    expect(privacyMeta.title).toEqual({ absolute: "Privacy Policy" });
+    expect(privacyMeta.applicationName).toBe(SITE.name);
+    expect(privacyMeta.openGraph).not.toHaveProperty("images");
+    expect(privacyMeta.twitter).not.toHaveProperty("images");
+    expect(privacyMeta.twitter).not.toHaveProperty("creator");
+    expect(JSON.stringify(privacyMeta)).not.toMatch(/og-image.png|give ?hope/i);
+
+    const checkoutMeta = await composeWithPublicLayout(checkout);
+    expect(checkoutMeta.title).toEqual({ absolute: "Complete Your Donation" });
+    expect(checkoutMeta.applicationName).toBe(SITE.name);
+    expect(checkoutMeta.referrer).toBe("no-referrer");
+    expect(checkoutMeta.robots).toEqual({ index: false, follow: false });
+    expect(checkoutMeta.openGraph).not.toHaveProperty("images");
+    expect(checkoutMeta.twitter).not.toHaveProperty("images");
+    expect(checkoutMeta.twitter).not.toHaveProperty("creator");
+    expect(JSON.stringify(checkoutMeta)).not.toMatch(
+      /og-image.png|give ?hope/i,
+    );
+  });
+
+  it("keeps Core social preview image and Twitter creator on Core's host for privacy and checkout", async () => {
+    const { siteConfig } = await import("@asym/config/site");
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/privacy",
+    });
+    const privacy =
+      (await import("../../../apps/donor/app/(public)/(solid)/privacy/page")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+    const checkout =
+      (await import("../../../apps/donor/app/(public)/(solid)/checkout/page")) as {
+        metadata?: Record<string, unknown>;
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+      };
+
+    const privacyMeta = await composeWithPublicLayout(privacy);
+    expect(privacyMeta.openGraph).toMatchObject({
+      images: [expect.objectContaining({ url: siteConfig.ogImage })],
+    });
+    expect(privacyMeta.twitter).toMatchObject({
+      images: [siteConfig.ogImage],
+      creator: siteConfig.social.twitter,
+    });
+
+    const checkoutMeta = await composeWithPublicLayout(checkout);
+    expect(checkoutMeta.referrer).toBe("no-referrer");
+    expect(checkoutMeta.openGraph).toMatchObject({
+      images: [expect.objectContaining({ url: siteConfig.ogImage })],
+    });
+    expect(checkoutMeta.twitter).toMatchObject({
+      images: [siteConfig.ogImage],
+      creator: siteConfig.social.twitter,
+    });
+  });
+});
