@@ -247,6 +247,7 @@ function detail(input: {
   receiptStatus: string;
   paymentStatus?: string;
   posted?: boolean;
+  stagedStatus?: string;
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
 }) {
@@ -293,7 +294,7 @@ function detail(input: {
     },
     stagedGift: {
       id: "staged-1",
-      status: "posted",
+      status: input.stagedStatus ?? "posted",
       receiptStatus: input.receiptStatus,
       crmPostStatus: null,
       reviewReason: null,
@@ -417,6 +418,25 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       receiptAttempt: null,
     });
   });
+  it.each([
+    { stagedStatus: "refunded", paymentStatus: "completed" },
+    { stagedStatus: "posted", paymentStatus: "refunded" },
+  ])(
+    "withholds ordinary reconciliation for a refunded legacy gift with a previous sent receipt (%o)",
+    async (state) => {
+      Object.assign(recordedDelivery, { status: "unknown" });
+      const contribution = await contributionOf({
+        receiptStatus: "sent",
+        ...state,
+      });
+      const { receiptAttempt } = contributionDetailAnswerSchema.parse({
+        contribution,
+        requestId: "read",
+      }).contribution;
+      expect(receiptAttempt?.status).toBe("unknown");
+      expect(receiptAttempt?.reconciliation).toBeUndefined();
+    },
+  );
   it("offers the current legacy email snapshot for reconciliation and holds an unlinked posted correction", async () => {
     Object.assign(recordedDelivery, {
       status: "unknown",
