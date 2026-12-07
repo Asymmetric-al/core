@@ -941,21 +941,44 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         e = await defer(f.A, f.pi, disputeId(), "needs_response", 3500);
       const claim = () =>
         command(db, "select public.claim_deferred_dispute($1) r", [e.id]);
-      const first = await claim();
-      expect(await claim()).toMatchObject({ claimed: false, terminal: false });
-      await db.query(
-        "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
-        [e.id],
-      );
-      const second = await claim();
       const reduce = (attempt: unknown) =>
         command(db, "select public.reduce_deferred_dispute($1,$2) r", [
           e.id,
           attempt,
         ]);
-      await expect(reduce(first.attempt)).rejects.toThrow("55000");
+      const disputeState = async () =>
+        (
+          await db.query(
+            "select status, reserved_cents::int from public.gift_disputes where tenant_id=$1 and donation_id=$2",
+            [f.A.tenant, f.donation],
+          )
+        ).rows;
+      const first = await claim();
+      expect(first.claimed).toBe(true);
+      expect(await claim()).toMatchObject({ claimed: false, terminal: false });
+      const expired = await db.query(
+        `update public.stripe_connect_events set next_attempt_at=now()-interval '1 second'
+         where tenant_id=$1 and id=$2 returning process_attempts as attempt, next_attempt_at < clock_timestamp() as expired`,
+        [f.A.tenant, e.id],
+      );
+      expect(expired.rows).toEqual([{ attempt: first.attempt, expired: true }]);
+      const before = await disputeState();
+      await expect(reduce(Number(first.attempt) - 1)).rejects.toThrow(
+        "55000 Dispute claim expired",
+      );
+      expect(await disputeState()).toEqual(before);
+      const second = await claim();
+      expect(second).toMatchObject({
+        claimed: true,
+        attempt: Number(first.attempt) + 1,
+      });
+      await expect(reduce(first.attempt)).rejects.toThrow(
+        "55000 Dispute attempt changed",
+      );
       await reduce(second.attempt);
-      await expect(reduce(first.attempt)).rejects.toThrow("55000");
+      await expect(reduce(first.attempt)).rejects.toThrow(
+        "55000 Dispute attempt changed",
+      );
       expect(await reduce(second.attempt)).toMatchObject({
         outcome: "applied",
       });
