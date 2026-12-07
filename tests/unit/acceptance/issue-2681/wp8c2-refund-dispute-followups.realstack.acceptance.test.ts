@@ -278,6 +278,131 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       const { B } = await seedTwoTenants(db);
       expect(await ids(B.tenant, f.donor, login)).toEqual([]);
     }));
+  it("shows a gift moved on donations or attributed on staged_gifts to the target donor and hides it from the original actor", () =>
+    inTx(db, async () => {
+      const f = await gift();
+      const beeLogin = await linkLogin(f.A.tenant, f.donor);
+      const aliceEmail = randomUUID() + "@example.test";
+      const alice = await existingDonor(db, f.A, {
+        name: "Pat Linked",
+        email: aliceEmail,
+      });
+      const aliceLogin = await linkLogin(f.A.tenant, alice);
+      const beeEmail = (
+        await db.query("select email from auth.users where id=$1", [beeLogin])
+      ).rows[0].email as string;
+      const attributed = await giftIntake(db, f.A, {
+        contact: { email: aliceEmail, first: "Pat", last: "Linked" },
+      });
+      await pay(db, attributed);
+      const relinked = await giftIntake(db, f.A, {
+        actor: { user: beeLogin, email: beeEmail, confirmed: true },
+      });
+      await pay(db, relinked);
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            "update public.donations set donor_id=$2 where tenant_id=$1 and id=$3 returning id",
+            [f.A.tenant, alice, relinked.donationId],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const stagedOnly = await giftIntake(db, f.A, {
+        actor: { user: beeLogin, email: beeEmail, confirmed: true },
+      });
+      await pay(db, stagedOnly);
+      await role(db, null);
+      expect(
+        (
+          await db.query(
+            "update public.donations set donor_id=null where tenant_id=$1 and id=$2 returning id",
+            [f.A.tenant, stagedOnly.donationId],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await replica(
+            db,
+            "update public.staged_gifts set donor_id=$2 where tenant_id=$1 and donation_id=$3 returning id",
+            [f.A.tenant, alice, stagedOnly.donationId],
+          )
+        ).length,
+      ).toBe(1);
+      const idsOf = async (donorId: string, userId: string) =>
+        (await portal(f.A.tenant, donorId, userId)).map(
+          (r: { donation: { id: string } | null }) => r.donation?.id,
+        );
+      expect(await idsOf(alice, aliceLogin)).toEqual(
+        expect.arrayContaining([
+          attributed.donationId,
+          relinked.donationId,
+          stagedOnly.donationId,
+        ]),
+      );
+      const beeIds = await idsOf(f.donor, beeLogin);
+      expect(beeIds).not.toContain(attributed.donationId);
+      expect(beeIds).not.toContain(relinked.donationId);
+      expect(beeIds).not.toContain(stagedOnly.donationId);
+    }));
+  it("names a restricted worker without an alias as Missionary support on donor portal", () =>
+    inTx(db, async () => {
+      const f = await gift(false, "worker");
+      const login = await linkLogin(f.A.tenant, f.donor);
+      const legacy = (
+        await db.query(
+          "insert into public.donations(tenant_id,donor_id,missionary_id,amount,currency,status,gift_date) values($1,$2,$3,500,'usd','completed',current_date) returning id",
+          [f.A.tenant, f.donor, f.beneficiary],
+        )
+      ).rows[0].id as string;
+      await replica(
+        db,
+        "update public.parties p set security_level='restricted',public_alias=null,do_not_publish=false from public.missionaries m where m.id=$1 and m.tenant_id=$2 and p.id=m.party_id and p.tenant_id=m.tenant_id returning p.id",
+        [f.beneficiary, f.A.tenant],
+      );
+      const rows = (await portal(f.A.tenant, f.donor, login)) as {
+        donation: DonorPortalDonationRow;
+        posted_lines: DonorPostedGiftLine[];
+      }[];
+      const donor = (
+        await db.query(
+          "select * from public.donors where tenant_id=$1 and id=$2",
+          [f.A.tenant, f.donor],
+        )
+      ).rows[0];
+      const snapshot = buildDonorPortalSnapshot({
+        profile: {
+          id: login,
+          email: null,
+          first_name: null,
+          last_name: null,
+          display_name: null,
+          full_name: null,
+          phone: null,
+          avatar_url: null,
+        },
+        donor,
+        pledges: [],
+        feedPreferences: null,
+        donations: rows.map((r) => r.donation),
+        postedGiftLines: rows.flatMap((r) => r.posted_lines),
+      });
+      expect(snapshot.donations.find((d) => d.id === f.id)).toMatchObject({
+        fund: { name: "Missionary support" },
+        designation: { name: "Missionary support" },
+      });
+      expect(snapshot.donations.find((d) => d.id === legacy)).toMatchObject({
+        designation: { name: "Missionary support" },
+        missionary: { name: "Missionary support" },
+      });
+      expect(
+        await machine(
+          "select jsonb_build_array(public.donor_fund_label(f),public.donor_worker_label(m)) r from public.funds f join public.missionaries m on (m.tenant_id,m.id)=(f.tenant_id,f.missionary_id) where f.tenant_id=$1 and f.id=$2",
+          [f.A.tenant, f.workerFund],
+        ),
+      ).toEqual(["Missionary support", "Missionary support"]);
+    }));
   it("reads the posted net and refunded cents from the same gift version", () =>
     inTx(db, async () => {
       const f = await gift();
@@ -442,7 +567,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             [f.A.tenant, f.donor],
           )
         ).rows[0];
-        const expected = hidden ? "Project" : "Field partner";
+        const expected = hidden ? "Missionary support" : "Field partner";
         const check = async () => {
           const rows = (await portal(f.A.tenant, f.donor, login)) as {
             donation: DonorPortalDonationRow;
