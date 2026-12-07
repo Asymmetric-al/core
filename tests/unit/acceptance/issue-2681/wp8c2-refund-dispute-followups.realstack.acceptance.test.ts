@@ -15,6 +15,7 @@ import {
   attempt,
   claimEvent,
   existingDonor,
+  feeFund,
   giftIntake,
   giftOf,
   inTx,
@@ -543,6 +544,101 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
         await check();
       }),
   );
+  it("projects balances and lines only for posted gifts on the current page", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db),
+        donor = await existingDonor(db, A, { name: "Paged donor" });
+      const login = await linkLogin(A.tenant, donor);
+      const ids = Array.from({ length: 103 }, () => randomUUID()).sort();
+      await db.query("set constraints all deferred");
+      expect(
+        (
+          await db.query(
+            `insert into public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,fee_cover_amount_cents,currency,gift_date,recorded_outside_asym,import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+      select id,$2,id::text,'import',$3,$4,1050,50,'usd',current_date,true,$5,'recorded_outside_asym','recorded_outside_asym','import' from unnest($1::uuid[]) id`,
+            [ids, A.tenant, donor, A.entity, randomUUID()],
+          )
+        ).rowCount,
+      ).toBe(103);
+      expect(
+        (
+          await db.query(
+            `insert into public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover)
+      select $2,id,$3,'usd',n,case when n=1 then $4::uuid else $5::uuid end,case when n=1 then 1000 else 50 end,n=2 from unnest($1::uuid[]) id cross join generate_series(1,2) n`,
+            [ids, A.tenant, A.entity, A.fund, await feeFund(db, A)],
+          )
+        ).rowCount,
+      ).toBe(206);
+      await db.query("set constraints all immediate");
+      const first = await portal(A.tenant, donor, login);
+      expect(first).toHaveLength(100);
+      const after = first[99].gift_key;
+      const last = await portal(A.tenant, donor, login, after);
+      expect(last).toHaveLength(3);
+      for (const [i, row] of [...first, ...last].entries()) {
+        expect(row).toMatchObject({
+          gift_key: "p:" + ids[i],
+          donation: null,
+          posted_lines: [
+            {
+              posted_gift_id: ids[i],
+              effective_amount_cents: 1000,
+              fee_cover_amount_cents: 50,
+              reversed_amount_cents: 0,
+            },
+          ],
+        });
+      }
+      const body: string = (
+        await db.query(
+          "select prosrc from pg_proc where oid='public.donor_portal_gift_page(uuid,uuid,uuid,text,integer)'::regprocedure",
+        )
+      ).rows[0].prosrc;
+      const args = [
+        "p_tenant_id",
+        "p_donor_id",
+        "p_login_id",
+        "p_after",
+        "p_limit",
+      ];
+      const query = body.replace(
+        /\b(p_tenant_id|p_donor_id|p_login_id|p_after|p_limit)\b/g,
+        (name) =>
+          "$" +
+          (args.indexOf(name) + 1) +
+          "::" +
+          ["uuid", "uuid", "uuid", "text", "integer"][args.indexOf(name)],
+      );
+      const plan = (
+        await db.query(
+          "explain (analyze,verbose,format json,costs off) " + query,
+          [A.tenant, donor, login, after, 100],
+        )
+      ).rows[0]["QUERY PLAN"][0].Plan;
+      type Plan = {
+        "Function Name"?: string;
+        "Subplan Name"?: string;
+        "Actual Rows": number;
+        Plans?: Plan[];
+      };
+      function nodes(node: Plan): Plan[] {
+        return [node, ...(node.Plans ?? []).flatMap(nodes)];
+      }
+      const steps = nodes(plan);
+      expect(steps.map((n) => n["Function Name"])).not.toContain(
+        "posted_gift_effective_lines_for_tenant",
+      );
+      for (const cte of ["balances", "effective_lines"]) {
+        expect(
+          steps.find((n) => n["Subplan Name"] === "CTE " + cte)?.[
+            "Actual Rows"
+          ],
+        ).toBe(3);
+      }
+      expect(
+        steps.find((n) => n["Subplan Name"] === "CTE page")?.["Actual Rows"],
+      ).toBe(3);
+    }));
   it("holds each verified open dispute in review once, until that dispute is reconciled", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -571,6 +667,63 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect(await available(f)).toBe(3000);
       expect((await dispute(f, id, "prevented", 7000)).outcome).toBe("applied");
       expect(await available(f)).toBe(10000);
+    }));
+  it("reserves a reviewed loss until a matching win, even after a warning closure", () =>
+    inTx(db, async () => {
+      const f = await gift();
+      const key = randomUUID(),
+        id = "dp_" + randomUUID().replaceAll("-", "");
+      const event = (status: string, created: number) =>
+        deliver(
+          f,
+          "charge.dispute.closed",
+          { object: "dispute", id, status, amount: 7000 },
+          created,
+        );
+      await machine(
+        "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,3500,$3) a",
+        [f.A.tenant, f.id, key],
+      );
+      const loss = await event("lost", 1700000000);
+      expect(loss.outcome).toBe("needs_review");
+      const state = async () =>
+        (
+          await db.query(
+            "select processing_status from public.stripe_connect_events where tenant_id=$1 and id=$2",
+            [f.A.tenant, loss.eventId],
+          )
+        ).rows[0].processing_status;
+      expect(
+        await machine(
+          "select to_jsonb(v) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,null) v where a.idempotency_key=$1",
+          [key, { status: "failed" }],
+        ),
+      ).toMatchObject({ applied: true });
+      expect(await available(f)).toBe(3000);
+      await role(db, "service_role");
+      const excess = await attempt(
+        db,
+        "select public.claim_contribution_refund_attempt_locked($1,$2,3001,$3)",
+        [f.A.tenant, f.id, randomUUID()],
+      );
+      await role(db, null);
+      expect(excess).toMatchObject({ ok: false, code: "23514" });
+      expect((await event("warning_closed", 1700000010)).outcome).toBe(
+        "applied",
+      );
+      expect(await state()).toBe("deferred");
+      expect(await available(f)).toBe(3000);
+      expect((await event("won", 1700000020)).outcome).toBe("applied");
+      expect(await state()).toBe("processed");
+      expect(await available(f)).toBe(10000);
+    }));
+  it("reserves only the excess of conflicting loss evidence over an already booked loss", () =>
+    inTx(db, async () => {
+      const f = await gift(),
+        id = "dp_" + randomUUID().replaceAll("-", "");
+      expect((await dispute(f, id, "lost", 5000)).outcome).toBe("applied");
+      expect((await dispute(f, id, "lost", 7000)).outcome).toBe("needs_review");
+      expect(await available(f)).toBe(3000);
     }));
   it("restores only the refund worker grants when resuming after a pause", () =>
     inTx(db, async () => {
@@ -830,6 +983,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     "truncated",
     "duplicate ID",
     "later snapshot",
+    "earlier failed",
+    "earlier canceled",
+    "pending member",
+    "unmatched total",
   ] as const)(
     "settles only an older charge snapshot whose listed refund history accounts for the total: %s",
     (mode) =>
@@ -851,26 +1008,52 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           { ...base, status: "failed" },
           1700000100,
         );
+        const prior = {
+          ...base,
+          id: "re_" + randomUUID().replaceAll("-", ""),
+          amount: 400,
+          status:
+            mode === "earlier canceled"
+              ? "canceled"
+              : mode === "pending member"
+                ? "pending"
+                : "failed",
+        };
+        const mixed =
+          mode === "earlier failed" ||
+          mode === "earlier canceled" ||
+          mode === "pending member" ||
+          mode === "unmatched total";
+        if (mixed) await deliver(f, "refund.updated", prior, 1699999990);
+        const complete =
+          mode === "complete" ||
+          mode === "earlier failed" ||
+          mode === "earlier canceled";
         const data =
           mode === "missing ID"
             ? []
             : mode === "duplicate ID"
               ? [base, base]
-              : [base];
+              : mixed
+                ? [prior, base]
+                : [base];
         const old = await deliver(
           f,
           "charge.refunded",
           {
             object: "charge",
             id: "ch_" + randomUUID().replaceAll("-", ""),
-            amount_refunded: mode === "duplicate ID" ? 2000 : 1000,
+            amount_refunded:
+              mode === "duplicate ID"
+                ? 2000
+                : mode === "unmatched total"
+                  ? 1400
+                  : 1000,
             refunds: { has_more: mode === "truncated", data },
           },
           mode === "later snapshot" ? 1700000200 : 1700000050,
         );
-        expect(old.outcome).toBe(
-          mode === "complete" ? "applied" : "waiting_for_evidence",
-        );
+        expect(old.outcome).toBe(complete ? "applied" : "waiting_for_evidence");
         expect(
           (
             await db.query(
@@ -878,7 +1061,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               [f.A.tenant, old.eventId],
             )
           ).rows[0].processing_status,
-        ).toBe(mode === "complete" ? "processed" : "deferred");
+        ).toBe(complete ? "processed" : "deferred");
         expect(
           (
             await db.query(
