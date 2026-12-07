@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +27,7 @@ import { useSupportMessages } from "../../../../../../../apps/admin/features/sup
 // eslint-disable-next-line no-restricted-imports -- AL-2674 A send whose outcome is unknown stays held across tests until it is forgotten.
 import {
   forgetSupportWrites,
+  SUPPORT_WRITE_HELD,
   useAssignSupportConversation,
 } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
@@ -364,6 +366,9 @@ describe("Support composer focus through a send", () => {
     );
     expect(toast.error).not.toHaveBeenCalledWith("Mail server unavailable.");
     const retry = await screen.findByRole("button", { name: "Retry" });
+    const banner = screen.getByRole("status").textContent;
+    expect(banner).toContain("Reply not confirmed");
+    expect(banner).not.toContain("Reply failed");
     await waitFor(() => expect(editor.isEditable).toBe(true));
     await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(2));
     expect(requests.fetchMock.mock.calls[1]?.[0]).toBe(MESSAGES_PATH);
@@ -377,7 +382,14 @@ describe("Support composer focus through a send", () => {
     await waitFor(() => expect(requests.fetchMock).toHaveBeenCalledTimes(3));
     const paths = () => requests.fetchMock.mock.calls.map(([path]) => path);
     expect(paths().slice(1)).toEqual([MESSAGES_PATH, MESSAGES_PATH]);
-    expect(screen.getByRole("status").textContent).toContain(UNKNOWN_CHANGE);
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain(
+        SUPPORT_WRITE_HELD,
+      ),
+    );
+    expect(screen.getByRole("status").textContent).toContain(
+      "Reply not confirmed",
+    );
 
     await requests.respond(200, { messages: [] });
     await requests.respond(200, { messages: [] });
@@ -389,7 +401,9 @@ describe("Support composer focus through a send", () => {
       ([path]) => path !== MESSAGES_PATH,
     );
     expect(sends[1]?.[1]?.body).toBe(sends[0]?.[1]?.body);
-    await requests.respond(200, { message: { id: "message-1" } });
+    await requests.respond(200, {
+      message: { id: "message-1", conversationId: conversation.id },
+    });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
     );
@@ -494,6 +508,70 @@ describe("Support composer focus through a send", () => {
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
   });
 
+  it("keeps a failed note's Retry when it is pressed while another send is still in flight, until a send actually succeeds (red: the banner closed though nothing was retried)", async () => {
+    const requests = planRequests(
+      [],
+      [
+        () =>
+          new Response(
+            JSON.stringify({ error: "This conversation is closed." }),
+            {
+              status: 409,
+              headers: {
+                "content-type": "application/json",
+                [ROUTE_REFUSAL_HEADER]: "1",
+              },
+            },
+          ),
+        "wait",
+      ],
+    );
+    renderComposer();
+    fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
+      detail: 1,
+    });
+    await focusedEditorWith("Internal note", "<p>Called the donor.</p>");
+    const send = screen.getByRole("button", {
+      name: "Add internal note",
+      exact: true,
+    });
+    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("This conversation is closed."),
+    );
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByText("Internal note failed")).toBeTruthy();
+
+    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+
+    fireEvent.click(retry);
+    await act(async () => undefined);
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    expect(screen.getByText("Internal note failed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+    expect(requests.sends()).toHaveLength(2);
+
+    await requests.answerWaiting(
+      0,
+      answer(200, {
+        message: {
+          id: "message-1",
+          conversationId: conversation.id,
+          deliveryState: "delivered",
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Internal note added."),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
+  });
+
   it.each(cases)(
     "$tab by $trigger keeps focus in the composer and returns it to the editor after $outcome",
     async (testCase) => {
@@ -516,6 +594,7 @@ describe("Support composer focus through a send", () => {
         await requests.respond(200, {
           message: {
             id: "message-1",
+            conversationId: conversation.id,
             deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
           },
         });
@@ -554,7 +633,9 @@ describe("Support composer focus through a send", () => {
     await act(async () => undefined);
     expect(document.activeElement).toBe(draft);
 
-    await requests.respond(200, { message: { id: "draft-1" } });
+    await requests.respond(200, {
+      message: { id: "draft-1", conversationId: conversation.id },
+    });
     await waitFor(() => expect(editor.getText()).toBe(""));
     await waitFor(() => expect(document.activeElement).toBe(textbox));
     expect(browserFocus.drops).toEqual([]);
@@ -565,7 +646,9 @@ describe("Support composer focus through a send", () => {
     const elsewhere = screen.getByRole("button", { name: "Next conversation" });
     elsewhere.focus();
 
-    await requests.respond(200, { message: { id: "message-1" } });
+    await requests.respond(200, {
+      message: { id: "message-1", conversationId: conversation.id },
+    });
     await waitFor(() => expect(editor.isEditable).toBe(true));
     await nextFrame();
     expect(document.activeElement).toBe(elsewhere);
@@ -588,7 +671,9 @@ describe("Support composer focus through a send", () => {
     fireEvent.click(send);
     await waitFor(() => expect(editor.isEditable).toBe(false));
 
-    await requests.respond(200, { message: { id: "message-1" } });
+    await requests.respond(200, {
+      message: { id: "message-1", conversationId: conversation.id },
+    });
     await waitFor(() => expect(editor.isEditable).toBe(true));
     await nextFrame();
     expect(document.activeElement).toBe(elsewhere);
@@ -616,6 +701,10 @@ function holdByRequest() {
       ).length,
     answerLatest: (key: string, status: number, body: unknown) =>
       act(async () => waiting.get(key)?.pop()?.(answer(status, body))),
+    signalOf: (key: string) =>
+      fetchMock.mock.calls
+        .filter(([path, init]) => `${init?.method ?? "GET"} ${path}` === key)
+        .at(-1)?.[1]?.signal,
   };
 }
 
@@ -677,6 +766,50 @@ function ConversationViews() {
   );
 }
 
+function OpenConversation() {
+  useOpenConversation(conversation.id);
+  return null;
+}
+
+function ListWithClosableConversation({ open }: { open: boolean }) {
+  useSupportConversations();
+  const assign = useAssignSupportConversation();
+  return (
+    <>
+      {open ? <OpenConversation /> : null}
+      <button
+        type="button"
+        onClick={() =>
+          assign.mutate({
+            conversationId: conversation.id,
+            assigneeAgentId: null,
+            reason: "round_robin",
+          })
+        }
+      >
+        Assign by round robin
+      </button>
+    </>
+  );
+}
+
+function renderClosable(open: boolean) {
+  const view = render(
+    <QueryProvider>
+      <ListWithClosableConversation open={open} />
+    </QueryProvider>,
+  );
+  return {
+    view,
+    setOpen: (next: boolean) =>
+      view.rerender(
+        <QueryProvider>
+          <ListWithClosableConversation open={next} />
+        </QueryProvider>,
+      ),
+  };
+}
+
 const settle = () =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
@@ -716,6 +849,102 @@ describe("Support Hub holds over more than one view", () => {
       conversation: storedConversation,
     });
     await settle();
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+  });
+
+  it("lets the list's read release a lost write when the conversation was closed after it was read, and reads that conversation afresh when it opens again (red: the closed conversation's old answer kept the write held until it was read too)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    setOpen(false);
+    await settle();
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(LIST)).toBe(2));
+    await settle();
+    expect(requests.count(DETAIL)).toBe(1);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+
+    setOpen(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+  });
+
+  it("aborts a conversation's first read when it closes, and keeps a lost write held while a conversation opened during the reread shows no answer read after the write (red: the first read went on after closing, and the list alone released the write)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    setOpen(false);
+    await settle();
+    expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(LIST)).toBe(2));
+    setOpen(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+    fireEvent.click(assign);
+    await settle();
+    expect(requests.count(ASSIGN)).toBe(1);
+
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    await settle();
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+  });
+
+  it("releases a lost write on the list's answer read after it when the open conversation closes before its own reread answers (red: the closed conversation's cancelled read kept the write held until the list was read again)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    expect(requests.count(LIST)).toBe(2);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+    setOpen(false);
+    await settle();
+    await settle();
+    expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+
     fireEvent.click(assign);
     await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
   });

@@ -36,17 +36,21 @@ import {
 } from "./lib/public-release-request";
 import {
   admitOnOrganizationName,
+  answerHomeAlias,
+  homeRedirect,
   isPublicReleaseAdmissionOn,
 } from "./lib/release-admission";
 import {
   carriesNameGeneration,
   DONOR_NOT_FOUND_ROUTE,
+  HOME_ALIAS_PATH,
   isCatchAllOnlyPath,
   isCodeOwnedPath,
   isGuestGivingOpen,
   isReservedPathInAnotherCase,
   isUnroutedReservedPath,
   resolveDonorPath,
+  SITE_NOT_FOUND_ROUTE,
 } from "./lib/route-policy";
 
 import type { ResolvedDonorPath } from "./lib/route-policy";
@@ -78,6 +82,7 @@ const authOptions: AuthMiddlewareOptions = {
   loginPath: "/login",
   redirectAuthenticatedTo: "/donor-dashboard",
   unauthorizedRedirectTo: "/no-access",
+  unassignedDonorRedirectTo: "/auth/claim",
   rootRedirect: { signedOut: "/login" },
   // The donor portal acts on the donor row (plan 5.1). Until WP3 resolves the
   // portal host, the tenant is the one of the person's one live donor
@@ -118,6 +123,11 @@ async function organizationName(request: NextRequest) {
   const resolved = resolvePublicSitePath(request.nextUrl.pathname);
   if (resolved === null) return organizationNameRefusal();
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
+  if (resolved.pathname === HOME_ALIAS_PATH) {
+    if (resolved.transport !== "none") return frontNotFound();
+    const host = publicRequestHost(request.headers);
+    return host ? answerHomeAlias(request, host) : organizationNameRefusal();
+  }
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
@@ -130,6 +140,7 @@ async function organizationName(request: NextRequest) {
   }
   if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
+    resolved.pathname === SITE_NOT_FOUND_ROUTE ||
     isUnroutedReservedPath(resolved.pathname) ||
     (isCodeOwnedPath(resolved.pathname) &&
       isCatchAllOnlyPath(resolved.pathname))
@@ -139,7 +150,7 @@ async function organizationName(request: NextRequest) {
   const host = publicRequestHost(request.headers);
   if (!host) return organizationNameRefusal();
   if (isPublicReleaseAdmissionOn()) {
-    return admitOnOrganizationName(cleaned, host, resolved.pathname, onPaths);
+    return admitOnOrganizationName(cleaned, host, resolved, onPaths);
   }
   if (isCatchAllOnlyPath(resolved.pathname)) return frontNotFound();
   const name = await lookUpVerifiedName(host, "website");
@@ -260,8 +271,12 @@ export async function proxy(request: NextRequest) {
   }
   const resolved = resolveDonorPath(request.nextUrl.pathname);
   if (resolved === null) return frontNotFound();
+  if (resolved.pathname === HOME_ALIAS_PATH && resolved.transport === "none") {
+    return homeRedirect(request);
+  }
   if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
+    resolved.pathname === SITE_NOT_FOUND_ROUTE ||
     isUnroutedReservedPath(resolved.pathname) ||
     (resolved.pathname !== "/" && isCatchAllOnlyPath(resolved.pathname))
   ) {

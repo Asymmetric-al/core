@@ -1,7 +1,7 @@
-import { DEFAULT_SITE_URL } from "@asym/config/site-shared";
-import { serverEnv } from "@asym/env";
-
-import { sendContributionCorrectionNotification } from "./send";
+import {
+  donorHistoryLinks,
+  sendContributionCorrectionNotification,
+} from "./send";
 import { resolveContributionCorrectionTemplateVariant } from "./templates";
 import { evaluateEmailConsentRecord } from "../../../email/consent";
 import { decryptResendApiKey } from "../../../email/crypto";
@@ -99,24 +99,6 @@ function summaryString(
     : (fallback ?? "");
 }
 
-function stripTrailingSlash(value: string) {
-  return value.replace(/\/$/, "");
-}
-
-function resolveDonorOrigin() {
-  return stripTrailingSlash(
-    serverEnv.NEXT_PUBLIC_DONOR_URL ||
-      serverEnv.DONOR_APP_URL ||
-      serverEnv.NEXT_PUBLIC_SITE_URL ||
-      serverEnv.NEXT_PUBLIC_APP_URL ||
-      DEFAULT_SITE_URL,
-  );
-}
-
-function buildDonorUrl(path: string) {
-  return new URL(path, `${resolveDonorOrigin()}/`).toString();
-}
-
 export function buildContributionCorrectionNotificationMergeValues(input: {
   detail: ContributionDetail;
   beforeSummary?: Record<string, unknown> | null;
@@ -145,7 +127,6 @@ export function buildContributionCorrectionNotificationMergeValues(input: {
   const supportContactLink = supportEmail ? `mailto:${supportEmail}` : null;
   const fallbackDesignationName =
     input.detail.shared.designationSummary.fundName;
-  const donorHistoryUrl = buildDonorUrl("/donor-dashboard/history");
 
   return {
     full_name: input.detail.donor?.name ?? "Donor",
@@ -170,10 +151,8 @@ export function buildContributionCorrectionNotificationMergeValues(input: {
       "designationName",
       fallbackDesignationName,
     ),
-    receipt_link: donorHistoryUrl,
-    statement_link: donorHistoryUrl,
+    ...donorHistoryLinks(),
     payment_state: input.detail.donorVisible.status,
-    donor_portal_link: donorHistoryUrl,
     support_contact_link: supportContactLink,
     operation_reference: input.detail.id,
   };

@@ -45,9 +45,11 @@ import { useSupportCannedResponses } from "./use-support-canned-responses";
 import { useSupportConversations } from "./use-support-conversations";
 import { useSupportMacros } from "./use-support-macros";
 import {
+  isSupportWriteHeld,
   supportApiGet,
   supportApiWrite,
   supportApiWriteNoContent,
+  SupportWriteHeld,
 } from "../lib/api-client";
 import {
   applyMergeVariables,
@@ -99,10 +101,7 @@ import type {
 } from "@asym/database/hooks";
 import type { z } from "zod";
 
-import {
-  isUnknownOutcome,
-  UnknownOutcomeError,
-} from "@/features/mission-control/route-answer";
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
@@ -150,9 +149,12 @@ type SupportCollection = keyof typeof collectionReads;
 export const SUPPORT_WRITE_HELD =
   "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
 
-class SupportWriteHeld extends UnknownOutcomeError {}
+interface HeldRead {
+  read: SupportRead;
+  since: number;
+}
 
-const heldReads = new Map<string, { read: SupportRead; since: number }>();
+const heldReads = new Map<string, HeldRead>();
 
 export function forgetSupportWrites() {
   heldReads.clear();
@@ -168,8 +170,15 @@ const watchedClients = new WeakSet<QueryClient>();
 function shownViews(cache: QueryCache, read: SupportRead): Query[] {
   return read.shownBy.flatMap((queryKey) => {
     const query = cache.find({ queryKey, exact: true });
-    return query && !query.isDisabled() ? [query] : [];
+    return query?.isActive() ? [query] : [];
   });
+}
+
+function dropClosedViews(cache: QueryCache, read: SupportRead) {
+  for (const queryKey of read.shownBy) {
+    const query = cache.find({ queryKey, exact: true });
+    if (query && !query.isActive()) cache.remove(query);
+  }
 }
 
 function watchShownReads(
@@ -181,9 +190,40 @@ function watchShownReads(
   const cache = queryClient.getQueryCache();
   const started = new Map<string, number>();
   const shown = new Map<string, number>();
+  const readSince = (held: HeldRead) => {
+    const views = shownViews(cache, held.read);
+    return (
+      views.length > 0 &&
+      views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
+    );
+  };
+  const releaseRead = (concerns: (held: HeldRead) => boolean) => {
+    const answered = Array.from(heldReads).filter(
+      ([, held]) => concerns(held) && readSince(held),
+    );
+    if (answered.length === 0) return;
+    notifyManager.schedule(() => {
+      for (const [thing, held] of answered) {
+        if (heldReads.get(thing) !== held || !readSince(held)) continue;
+        dropClosedViews(cache, held.read);
+        heldReads.delete(thing);
+        reads.releaseByChoice(thing);
+      }
+    });
+  };
   cache.subscribe((event) => {
-    if (event.type !== "updated" || heldReads.size === 0) return;
-    const { action, query } = event;
+    if (heldReads.size === 0) return;
+    const { query } = event;
+    if (event.type === "observerRemoved") {
+      releaseRead((held) =>
+        held.read.shownBy.some(
+          (queryKey) => cache.find({ queryKey, exact: true }) === query,
+        ),
+      );
+      return;
+    }
+    if (event.type !== "updated") return;
+    const { action } = event;
     if (action.type === "fetch") {
       started.set(query.queryHash, reads.readStarted());
       return;
@@ -197,21 +237,7 @@ function watchShownReads(
     started.delete(query.queryHash);
     if (ticket === undefined) return;
     shown.set(query.queryHash, ticket);
-    const answered = Array.from(heldReads).filter(([, held]) => {
-      const views = shownViews(cache, held.read);
-      return (
-        views.includes(query) &&
-        views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
-      );
-    });
-    if (answered.length === 0) return;
-    notifyManager.schedule(() => {
-      for (const [thing, held] of answered) {
-        if (heldReads.get(thing) !== held) continue;
-        heldReads.delete(thing);
-        reads.releaseByChoice(thing);
-      }
-    });
+    releaseRead((held) => shownViews(cache, held.read).includes(query));
   });
 }
 
@@ -317,17 +343,27 @@ async function readHeld(
         refetches.set(query.queryHash, refetch);
         return refetch;
       }),
-    ).then((results) => results.every(Boolean));
+    ).then((results) => results.some(Boolean));
   };
   const reads = Array.from(
     heldReads,
-    ([thing, held]) => [thing, readOf(held.read)] as const,
+    ([thing, held]) => [thing, held.read, readOf(held.read)] as const,
   );
   const answered = new Set<string>();
-  for (const [thing, read] of reads) {
+  for (const [thing, , read] of reads) {
     if (await read) answered.add(thing);
   }
   await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+  for (const [thing, read] of reads) {
+    if (!answered.has(thing)) continue;
+    const views = await Promise.all(
+      shownViews(cache, read).map(
+        (view) => refetches.get(view.queryHash) ?? false,
+      ),
+    );
+    if (views.every(Boolean)) dropClosedViews(cache, read);
+    else answered.delete(thing);
+  }
   void invalidateSupportHubCaches(queryClient);
   return { isSuccess: answered.size > 0, data: answered };
 }
@@ -348,14 +384,14 @@ function useSupportWrite<Input, Output>(
   );
   const watchReads = useEffectEvent(() => watchShownReads(queryClient, holds));
   useEffect(() => watchReads(), [queryClient]);
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (input: Input) =>
       heldReads.has(target(input).thing)
         ? Promise.reject(new SupportWriteHeld(SUPPORT_WRITE_HELD))
         : send(input),
     onSuccess: () => invalidateSupportHubCaches(queryClient),
     onError: (error, input) => {
-      if (error instanceof SupportWriteHeld) {
+      if (isSupportWriteHeld(error)) {
         holds.readAgain();
         return;
       }
@@ -367,6 +403,11 @@ function useSupportWrite<Input, Output>(
       );
     },
   });
+  return {
+    ...mutation,
+    heldFor: (input: Input) => holds.held(target(input).thing),
+    readAgain: holds.readAgain,
+  };
 }
 
 async function writeConversation(
@@ -395,8 +436,8 @@ async function writeMessage(
     conversationPath(conversationId, action),
     "POST",
     body,
-    supportMessageWriteAnswer.refine(({ message }) =>
-      sameRow(conversationId, message.conversationId),
+    supportMessageWriteAnswer.refine(
+      ({ message }) => message.conversationId === conversationId,
     ),
   );
   return answer.message;

@@ -104,6 +104,24 @@ describe("renderPublicCmsPageContent", () => {
     expect(renderPublicCmsPageContent(null, "page_3")).toBeNull();
     expect(renderPublicCmsPageContent({ root: {} }, "page_3")).toBeNull();
   });
+
+  it("demotes authored level-one headings to h2 so the page title remains the only h1", () => {
+    const content = {
+      root: {
+        children: [
+          {
+            type: "heading",
+            tag: "h1",
+            children: [{ type: "text", text: "Authored headline" }],
+          },
+        ],
+      },
+    };
+    const markup = renderToStaticMarkup(
+      <>{renderPublicCmsPageContent(content, "page_h1")}</>,
+    );
+    expect(markup).toBe("<h2>Authored headline</h2>");
+  });
 });
 
 it("preserves published list structure, check states, tabs and separators", () => {

@@ -233,6 +233,10 @@ const OVERRIDES: Record<string, Record<string, string>> = {
     currency: "'usd'",
     entry_kind: "'correction_delta'",
   },
+  posted_gift_successors: {
+    action: "'amount_correction'",
+    command_digest: "sha256('acc2675'::bytea)",
+  },
   gift_receipt_facts: {
     fact_reason: "'initial'",
     issuer_country_code: "'US'",
@@ -1744,6 +1748,7 @@ describe.skipIf(!ADMIN_URL)(
           const subject: Record<string, Record<string, string>> = {
             account_claim_requests: { requested_by: q("UB") },
             account_links: { linked_via: "'account_claim'" },
+            contribution_correction_requests: { donation_id: q("g1") },
             external_identifiers: EXTERNAL_TARGET,
             member_care_private_notes: { author_user_id: q("UADM") },
             donor_feed_preferences: { donor_id: q("dDON") },

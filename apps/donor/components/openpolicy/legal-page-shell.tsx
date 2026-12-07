@@ -1,8 +1,9 @@
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Separator } from "@asym/ui/components/shadcn/separator";
 import Link from "next/link";
+import { Suspense, type ReactNode } from "react";
 
-import type { ReactNode } from "react";
+import { SiteChromeSync } from "@/app/(public)/site-chrome";
 
 type LegalRoute = "privacy" | "terms" | "cookies";
 
@@ -33,6 +34,9 @@ export function LegalPageShell({
 }: LegalPageShellProps) {
   return (
     <div className="min-h-dvh bg-linear-to-b from-secondary/40 via-background to-background selection:bg-primary/15">
+      <Suspense fallback={null}>
+        <SiteChromeSync />
+      </Suspense>
       <div className="container-responsive pb-12 pt-24 sm:pb-16 sm:pt-28 lg:pb-20">
         <div className="mx-auto flex max-w-5xl flex-col gap-8 sm:gap-10">
           <header className="flex flex-col gap-6">

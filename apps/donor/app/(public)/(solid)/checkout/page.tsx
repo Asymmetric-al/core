@@ -19,6 +19,7 @@ import {
   type CheckoutSearchParams,
 } from "./checkout-targets";
 import CheckoutLoading from "./loading";
+import { SiteChromeSync } from "../../site-chrome";
 
 import type { Metadata } from "next";
 
@@ -44,9 +45,14 @@ type CheckoutPageProps = { searchParams: Promise<CheckoutSearchParams> };
 
 export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
   return (
-    <Suspense fallback={<CheckoutLoading />}>
-      <CheckoutRequest searchParams={searchParams} />
-    </Suspense>
+    <>
+      <Suspense fallback={<CheckoutLoading />}>
+        <CheckoutRequest searchParams={searchParams} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <SiteChromeSync />
+      </Suspense>
+    </>
   );
 }
 

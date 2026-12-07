@@ -117,6 +117,13 @@ export function useAssignSupportConversation() {
       const result = document.getElementById("support-layout-result");
       if (result) result.textContent = "Assigned " + assigneeAgentId;
     },
+    heldFor() {
+      return false;
+    },
+    readAgain() {
+      const result = document.getElementById("support-layout-result");
+      if (result) result.textContent = "Read again requested";
+    },
   };
 }
 
