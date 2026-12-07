@@ -65,7 +65,9 @@ async function currentReceiptAttachment(
   if (!posted.data?.id) throw receiptFileUnavailable();
   const facts = await client
     .from("gift_receipt_facts")
-    .select("id, donor_id, receipt_number, facts_version, lines_snapshot")
+    .select(
+      "id, donor_id, receipt_number, facts_version, fact_reason, total_amount_cents, lines_snapshot",
+    )
     .eq("tenant_id", gift.tenantId)
     .eq("posted_gift_id", posted.data.id)
     .order("facts_version", { ascending: false })
@@ -76,7 +78,9 @@ async function currentReceiptAttachment(
     throw receiptFileUnavailable();
   const file = await client
     .from("gift_receipt_files")
-    .select("id, status, storage_key, sha256, byte_size")
+    .select(
+      "id, status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
+    )
     .eq("tenant_id", gift.tenantId)
     .eq("facts_id", facts.data.id)
     .order("template_version", { ascending: false })
@@ -84,6 +88,13 @@ async function currentReceiptAttachment(
     .maybeSingle();
   if (file.error) throw new Error("Failed to read the current receipt file.");
   const row = file.data;
+  if (row?.receipt_file_reissue_pending === true)
+    throw new ApiHttpError(
+      409,
+      "This receipt is being reissued.",
+      undefined,
+      "receipt_awaiting_safe_reissue",
+    );
   const byteSize = Number(row?.byte_size);
   if (
     row?.status !== "ready" ||
@@ -125,7 +136,16 @@ async function currentReceiptAttachment(
     contentType: "application/pdf",
     content: bytes,
   };
-  return attachment;
+  const reissueAmount =
+    facts.data.fact_reason === "worker_restricted"
+      ? Number(facts.data.total_amount_cents)
+      : undefined;
+  if (
+    reissueAmount !== undefined &&
+    (!Number.isSafeInteger(reissueAmount) || reissueAmount <= 0)
+  )
+    throw receiptFileUnavailable();
+  return { attachment, factsId: String(facts.data.id), reissueAmount };
 }
 
 export async function receiptMailPayload(
@@ -156,7 +176,8 @@ export async function receiptMailPayload(
     if (active && fileRequired && needsCorrectedReceiptFile(gift.corrections))
       return {
         existingKey: existing.idempotency_key,
-        loadClaimedAttachment: () => currentReceiptAttachment(client, gift),
+        loadClaimedAttachment: async () =>
+          (await currentReceiptAttachment(client, gift)).attachment,
       };
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
@@ -167,5 +188,5 @@ export async function receiptMailPayload(
   }
   if (needsCorrectedReceiptFile(gift.corrections))
     throw correctedReceiptFileUnavailable();
-  return { attachment: await currentReceiptAttachment(client, gift) };
+  return currentReceiptAttachment(client, gift);
 }

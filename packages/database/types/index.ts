@@ -139,6 +139,7 @@ export type {
   Campaign,
   NotificationQueueItem,
   PledgeChargeAttempt,
+  ReceiptReissueDue,
   Fund,
   GivingTargetEntityLock,
   LegalEntity,

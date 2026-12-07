@@ -27,6 +27,12 @@ import type { CurrencyFoundationTables } from "./currency-foundation.generated";
  * - No risk of cross-tenant data leaks from application bugs
  */
 
+export interface ReceiptReissueDue {
+  tenant_id: string;
+  staged_gift_id: string;
+  facts_id: string;
+}
+
 export type UserRole =
   "donor" | "missionary" | "admin" | "staff" | "super_admin";
 export type MembershipRole = "donor" | "missionary" | "staff";

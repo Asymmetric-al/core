@@ -116,13 +116,17 @@ export interface MailSubmission {
   beforeOpen?: () => Promise<boolean>;
   requestedAt?: string;
   receiptPayload?: (submission: MailSubmission) => Promise<
-    | { attachment: MailAttachment }
+    | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
     | {
         existingKey: string;
         loadClaimedAttachment?: () => Promise<MailAttachment>;
       }
   >;
-  content: (requestedAt: Date, timestamp?: string) => MailContent;
+  content: (
+    requestedAt: Date,
+    timestamp?: string,
+    receiptAmount?: number,
+  ) => MailContent;
 }
 
 export type MailRefusal = Pick<
@@ -481,7 +485,11 @@ export async function deliverMail(
   const existingKey =
     payload && "existingKey" in payload ? payload.existingKey : null;
   const contentAt = (time: Date, timestamp: string) => {
-    const content = submission.content(time, timestamp);
+    const content = submission.content(
+      time,
+      timestamp,
+      payload && "attachment" in payload ? payload.reissueAmount : undefined,
+    );
     return attachment ? { ...content, attachments: [attachment] } : content;
   };
   const first = contentAt(now, requestTime);
@@ -506,8 +514,12 @@ export async function deliverMail(
       request_digest: digest,
       metadata: {
         ...submission.metadata,
+        ...(submission.resendOf ? { reviewed_receipt: true } : {}),
         address_format: 2,
         ...(attachment ? { receipt_attachment_version: 1 } : {}),
+        ...(payload && "attachment" in payload && payload.factsId
+          ? { receipt_facts_id: payload.factsId }
+          : {}),
       },
       message_type: "transactional",
       template_id: submission.templateId ?? null,
@@ -536,6 +548,18 @@ export async function deliverMail(
     const legacy = submission.content(new Date(requestedAt), requestedAt);
     if (requestDigest(submission, sender, legacy) === opened.request_digest)
       content = legacy;
+  }
+  if (
+    !created &&
+    requestedAt &&
+    submission.purpose === "receipt" &&
+    requestDigest(submission, sender, content) !== opened.request_digest
+  ) {
+    const originalTime = new Date(requestedAt);
+    const endOfMillisecond = originalTime.toISOString().replace("Z", "999Z");
+    const candidate = submission.content(originalTime, endOfMillisecond);
+    if (requestDigest(submission, sender, candidate) === opened.request_digest)
+      content = candidate;
   }
   const claimDigest = created
     ? digest

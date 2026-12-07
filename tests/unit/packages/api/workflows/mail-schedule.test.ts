@@ -611,7 +611,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       gift_receipt_facts: [
         [
           "select",
-          ["id, donor_id, receipt_number, facts_version, lines_snapshot"],
+          [
+            "id, donor_id, receipt_number, facts_version, fact_reason, total_amount_cents, lines_snapshot",
+          ],
         ],
         ["eq", ["posted_gift_id", "posted"]],
         ["order", ["facts_version", { ascending: false }]],
@@ -619,7 +621,12 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         ["maybeSingle", []],
       ],
       gift_receipt_files: [
-        ["select", ["id, status, storage_key, sha256, byte_size"]],
+        [
+          "select",
+          [
+            "id, status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
+          ],
+        ],
         ["eq", ["facts_id", "facts"]],
         ["order", ["template_version", { ascending: false }]],
         ["limit", [1]],

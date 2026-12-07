@@ -219,7 +219,10 @@ export function serviceClient(url: string) {
                   table === "missionaries" &&
                   part.trim() === "worker_public_name"
                     ? "public.worker_public_name(missionaries) AS worker_public_name"
-                    : ident(part.trim()),
+                    : table === "gift_receipt_files" &&
+                        part.trim() === "receipt_file_reissue_pending"
+                      ? "public.receipt_file_reissue_pending(gift_receipt_files) AS receipt_file_reissue_pending"
+                      : ident(part.trim()),
                 )
                 .join(", ");
         return chain;

@@ -1,0 +1,29 @@
+## AL-2681 WP8b receipt restriction and reissue
+
+| Function                                                                  | Security | EXECUTE grantees (exact)                           |
+| ------------------------------------------------------------------------- | -------- | -------------------------------------------------- |
+| `private.check_reissued_receipt_open()`                                   | DEFINER  | `postgres` (owner)                                 |
+| `private.consume_receipt_resend_authorization()`                          | DEFINER  | `postgres` (owner)                                 |
+| `private.due_receipt_reissues(integer)`                                   | INVOKER  | `postgres` (owner)                                 |
+| `private.enqueue_worker_receipt_reissues()`                               | DEFINER  | `postgres` (owner)                                 |
+| `private.hold_restricted_gift_lines(uuid,uuid,boolean)`                   | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.open_gifts_for_worker_party(uuid,uuid)`                          | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.process_receipt_reissues(integer)`                               | INVOKER  | `postgres` (owner)                                 |
+| `private.publication_safe_receipt_lines(uuid,jsonb)`                      | INVOKER  | `postgres` (owner)                                 |
+| `private.queue_financial_receipt_reissue()`                               | DEFINER  | `postgres` (owner)                                 |
+| `private.receipt_facts_need_reissue(public.gift_receipt_facts)`           | INVOKER  | `postgres` (owner)                                 |
+| `private.receipt_version_obsolete(uuid,uuid,text)`                        | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `private.reconciled_receipt_parent_accepted(uuid,uuid)`                   | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `private.record_receipt_non_delivery(uuid,uuid,text,text,text,uuid,uuid)` | DEFINER  | `postgres` (owner), `tenant_guard`                 |
+| `private.register_reissued_receipt_delivery()`                            | DEFINER  | `postgres` (owner)                                 |
+| `private.reissue_delivery_disposition(uuid,uuid,uuid)`                    | INVOKER  | `postgres` (owner)                                 |
+| `private.reissued_receipt_still_due(uuid,uuid)`                           | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `public.authorize_receipt_resend(uuid,uuid,text,text,text)`               | INVOKER  | `postgres` (owner), `authenticated`                |
+| `public.receipt_donor_has_accepted(uuid,uuid,uuid)`                       | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `public.receipt_file_reissue_pending(public.gift_receipt_files)`          | DEFINER  | `postgres` (owner), `service_role`                 |
+| `public.receipt_resend_authorized(uuid,uuid,uuid)`                        | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `tenant_guard.authorize_receipt_resend(uuid,uuid,text,text,text)`         | DEFINER  | `tenant_guard` (owner), `authenticated`            |
+
+Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants.
+
+Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check only when the financial-successor migration is installed, and only for the worker-restricted version.

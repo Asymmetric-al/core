@@ -363,7 +363,11 @@ The correction and its receipt decision commit together. Retrying the same corre
 
 A replacement by email or PDF withholds an unsubmitted original. Before submitting a corrected email, the gateway checks its version and refund eligibility under lock. A refund before the first receipt goes out ends a waiting replacement. A provider call already in flight may still arrive. Its answer stays with that attempt, and the gift keeps its newer delivery pointer.
 
-Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Only then restore the previous functions or drop the latest-attempt helper. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
+A worker-publication restriction queues a new receipt version when frozen designations or the permission recorded on a private file are stale. Staff and donor downloads remain held until the safe file is ready. The file schedule waits 30 minutes between render failures and parks the third failure. Rendering and download do not send mail.
+
+The mail schedule may submit one safe reissue for a gift with no prior acceptance or uncertain attempt. A previously accepted receipt needs a reviewed linked resend. A receipt manager with an active staff assignment can authorize one resend of an unknown delivery after personally inspecting a provider case that confirms non-delivery at the exact message ID or submission key. The database checks stored provider events itself. It records the manager, timestamp and reference privately. Silence, elapsed time or a donor report alone leave the outcome unknown. The original delivery history remains intact; later acceptance before the new claim cancels the copy.
+
+Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Restore the previous snapshot and latest-attempt function definitions together, including their original owners and EXECUTE grants. The previous snapshot reader still calls the helper. Deploy the reader that recognizes a withheld refund before enabling that database response on older application instances. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
 
 ### Audit trail
 
