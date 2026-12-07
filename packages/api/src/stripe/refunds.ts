@@ -91,6 +91,11 @@ async function updateDonation(
   }
 }
 
+/**
+ * Refund IDs are provider proof pointers. If pagination cannot establish coverage,
+ * retain the stored IDs, the original charge's embedded IDs and the caller's
+ * known refund. The charge supplies the absolute refunded amount in either case.
+ */
 export function mergeStripeRefundIds(input: {
   existingIds: readonly string[] | null | undefined;
   charge: Stripe.Charge;
