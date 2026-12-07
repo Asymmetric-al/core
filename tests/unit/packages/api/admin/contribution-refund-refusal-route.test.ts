@@ -57,10 +57,6 @@ vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/approval-notifications",
   () => ({ recordCorrectionApprovalOutcome: vi.fn() }),
 );
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard",
-  () => ({ resolveViewerProviderDashboardMode: vi.fn() }),
-);
 
 const { refuseRefundWithoutConnectedAccount } =
   await import("../../../../../packages/api/src/admin/contribution-operations/refunds");

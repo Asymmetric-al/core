@@ -9,12 +9,14 @@ function readRepoFile(path: string) {
 }
 
 describe("donor billing portal boundary", () => {
-  it("hands payment-method management to Stripe Billing Portal", () => {
-    const source = readRepoFile("packages/api/src/donor-portal/billing.ts");
-
-    expect(source).toContain("stripe.billingPortal.sessions.create");
-    expect(source).toContain("donor.stripe_customer_id");
-    expect(source).not.toMatch(/paymentMethods\.create/);
-    expect(source).not.toMatch(/setupIntents\.create/);
+  it("removes the privileged billing site from the allowlist and its ceiling", () => {
+    for (const path of [
+      "docs/security/service-role-client-allowlist.json",
+      "scripts/verify/service-role-client-gate.mjs",
+    ]) {
+      expect(readRepoFile(path)).not.toContain(
+        "packages/api/src/donor-portal/billing.ts",
+      );
+    }
   });
 });
