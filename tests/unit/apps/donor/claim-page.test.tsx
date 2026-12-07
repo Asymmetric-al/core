@@ -1,7 +1,10 @@
 import { renderToReadableStream } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+
+// eslint-disable-next-line no-restricted-imports -- AL-2678: Exercise the real claim page at its route boundary.
 import AccountClaimPage from "../../../../apps/donor/app/auth/claim/page";
+
+import type { ReactNode } from "react";
 
 const h = vi.hoisted(() => ({
   state: vi.fn(),
