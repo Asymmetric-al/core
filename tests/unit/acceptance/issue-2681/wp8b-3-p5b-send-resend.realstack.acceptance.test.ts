@@ -341,7 +341,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(retained.size).toBe(1);
     },
   );
-  it("only the mail sweep sends one ready restriction reissue for a previously undelivered gift", async () => {
+  async function workerFundForDelivery() {
     const side = world.A;
     const w = await worker(db, side, "standard");
     const party = (
@@ -364,6 +364,71 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rowCount,
     ).toBe(1);
+    return { side, fund, party };
+  }
+
+  it.each([true, false])(
+    "restriction and the first PDF claim, restriction first %s",
+    async (restrictionFirst) => {
+      const { side, fund, party } = await workerFundForDelivery();
+      const gift = await files.posted({ ...side, fund });
+      files.projections.set(
+        gift.key,
+        sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
+      );
+      const store = client(),
+        sink = provider(),
+        mail = mailDeps(replay.url, sink.send);
+      const restrict = async () =>
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET do_not_publish=true WHERE tenant_id=$1 AND id=$2 RETURNING id",
+              [side.tenant, party],
+            )
+          ).rows,
+        ).toEqual([{ id: party }]);
+      let crossed = false;
+      const interleaved = {
+        ...store,
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          if (name !== "mail_delivery_claim_anchored")
+            return store.rpc(name, args);
+          if (restrictionFirst) await restrict();
+          const claim = await store.rpc(name, args);
+          if (!restrictionFirst) await restrict();
+          crossed = true;
+          return claim;
+        },
+      };
+      const sending = sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: interleaved as never,
+        mail,
+      });
+      if (restrictionFirst)
+        await expect(sending).rejects.toMatchObject({ status: 409 });
+      else expect((await sending).status).toBe("sent");
+      expect(crossed).toBe(true);
+      expect(sink.calls).toHaveLength(restrictionFirst ? 0 : 1);
+      expect((await downloadResponse(gift)).status).toBe(409);
+      expect(
+        (
+          await db.query(
+            "SELECT status,error_code FROM public.email_send_logs WHERE tenant_id=$1 AND staged_gift_id=$2",
+            [side.tenant, gift.stagedGiftId],
+          )
+        ).rows,
+      ).toEqual([
+        restrictionFirst
+          ? { status: "not_sent", error_code: "receipt_superseded" }
+          : { status: "sent", error_code: null },
+      ]);
+    },
+  );
+
+  it("only the mail sweep sends one ready restriction reissue for a previously undelivered gift", async () => {
+    const { side, fund, party } = await workerFundForDelivery();
     const waiting = await files.posted({ ...side, fund });
     const delivered = await files.posted({ ...side, fund });
     files.projections.set(
