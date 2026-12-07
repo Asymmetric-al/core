@@ -256,6 +256,64 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("accepts partial name-only and footerCredit-only patches and rejects an empty patch (N7)", async () => {
+    h.auth.mockResolvedValue(makeAuth("staff", true));
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          id: SITE,
+          tenant_id: TENANT,
+          name: "Renamed Only",
+          is_default: true,
+          status: "active",
+          primary_domain: null,
+          footer_credit: true,
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          id: SITE,
+          tenant_id: TENANT,
+          name: "Concurrent Name",
+          is_default: true,
+          status: "active",
+          primary_domain: null,
+          footer_credit: false,
+        },
+        error: null,
+      });
+    h.session.mockResolvedValue({ rpc });
+
+    const nameOnly = await identityPOST(
+      postIdentity({ siteId: SITE, name: "Renamed Only" }),
+    );
+    expect(nameOnly.status).toBe(200);
+    expect(rpc).toHaveBeenNthCalledWith(1, "set_site_identity", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_name: "Renamed Only",
+      p_footer_credit: null,
+    });
+
+    const creditOnly = await identityPOST(
+      postIdentity({ siteId: SITE, footerCredit: false }),
+    );
+    expect(creditOnly.status).toBe(200);
+    expect(rpc).toHaveBeenNthCalledWith(2, "set_site_identity", {
+      p_tenant_id: TENANT,
+      p_site_id: SITE,
+      p_name: null,
+      p_footer_credit: false,
+    });
+
+    const emptyPatch = await identityPOST(postIdentity({ siteId: SITE }));
+    expect(emptyPatch.status).toBe(400);
+    expect(await emptyPatch.json()).toMatchObject({ code: "INVALID_REQUEST" });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
   it("thin Next.js route re-exports POST from @asym/api/admin/sites/identity", async () => {
     const route =
       await import("../../../../../apps/admin/app/api/admin/sites/identity/route");

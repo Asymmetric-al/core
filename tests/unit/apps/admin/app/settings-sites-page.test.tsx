@@ -1142,6 +1142,105 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     expect(within(updatedRow).getByText("On")).toBeTruthy();
   });
 
+  it("sends only the changed field when renaming or toggling footer credit alone (N7)", async () => {
+    const view = await loaded();
+
+    fireEvent.click(
+      within(rowOf(view, "GiveHope")).getByRole("button", {
+        name: "Edit GiveHope",
+      }),
+    );
+    const renameDialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    fireEvent.change(
+      within(renameDialog).getByRole("textbox", { name: "Site name" }),
+      { target: { value: "GiveHope Renamed" } },
+    );
+    server.posts[IDENTITY] = [
+      {
+        status: 200,
+        body: {
+          site: {
+            ...DEFAULT_SITE,
+            name: "GiveHope Renamed",
+            footer_credit: true,
+          },
+        },
+      },
+    ];
+    server.reads.push({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope Renamed", footer_credit: true },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+    fireEvent.click(
+      within(renameDialog).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+    expect(postBody(0, IDENTITY)).toEqual({
+      siteId: DEFAULT_SITE.id,
+      name: "GiveHope Renamed",
+    });
+
+    fireEvent.click(
+      within(rowOf(view, "GiveHope Renamed")).getByRole("button", {
+        name: "Edit GiveHope Renamed",
+      }),
+    );
+    const creditDialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    fireEvent.click(
+      within(creditDialog).getByRole("switch", {
+        name: "Show Asymmetric.al credit in footer",
+      }),
+    );
+    server.posts[IDENTITY] = [
+      {
+        status: 200,
+        body: {
+          site: {
+            ...DEFAULT_SITE,
+            name: "GiveHope Renamed",
+            footer_credit: false,
+          },
+        },
+      },
+    ];
+    server.reads.push({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope Renamed", footer_credit: false },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+    fireEvent.click(
+      within(creditDialog).getByRole("button", { name: "Save changes" }),
+    );
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+    expect(postBody(1, IDENTITY)).toEqual({
+      siteId: DEFAULT_SITE.id,
+      footerCredit: false,
+    });
+  });
+
   it("shows an inline INVALID_NAME error and keeps the Edit Site identity dialog open", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Edit Spanish site" }));

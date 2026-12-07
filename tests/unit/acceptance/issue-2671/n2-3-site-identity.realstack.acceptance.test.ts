@@ -611,6 +611,46 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("applies only supplied fields in set_site_identity and preserves concurrent changes to the omitted field (N7)", async () => {
+      const bothNull = await asRole(
+        "authenticated",
+        adminA,
+        "select public.set_site_identity($1, $2, null, null) as result",
+        [id.TA, id.siteA2],
+      );
+      expect(bothNull.code).toBe("22023");
+
+      const renameOnly = await asRole<{
+        result: Record<string, unknown>;
+      }>(
+        "authenticated",
+        adminA,
+        "with flip as (select public.set_site_identity($1, $2, null, true) as first_step), renamed as (select public.set_site_identity($1, $2, $3, null) as result from flip) select result from renamed",
+        [id.TA, id.siteA2, "Alpha Campaigns Renamed"],
+      );
+      expect(renameOnly.code, renameOnly.message).toBeNull();
+      expect(renameOnly.rows[0]!.result).toMatchObject({
+        id: id.siteA2,
+        name: "Alpha Campaigns Renamed",
+        footer_credit: true,
+      });
+
+      const creditOnly = await asRole<{
+        result: Record<string, unknown>;
+      }>(
+        "authenticated",
+        adminA,
+        "with renamed as (select public.set_site_identity($1, $2, $3, null) as first_step), flipped as (select public.set_site_identity($1, $2, null, false) as result from renamed) select result from flipped",
+        [id.TA, id.siteA2, "Concurrent Rename"],
+      );
+      expect(creditOnly.code, creditOnly.message).toBeNull();
+      expect(creditOnly.rows[0]!.result).toMatchObject({
+        id: id.siteA2,
+        name: "Concurrent Rename",
+        footer_credit: false,
+      });
+    });
+
     it("returns public Site name, navigation, credit, site_id, and generation to anon, refuses suspended org and inactive Site, and satisfies Q4 expand-safe callers", async () => {
       const genA1 = (
         await db.query<{ generation: string }>(
