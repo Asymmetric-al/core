@@ -29,14 +29,14 @@ export function isOrganizationNameRequest(
 export function organizationNameRefusal(): NextResponse {
   return new NextResponse(null, {
     status: 404,
-    headers: { "cache-control": "no-store" },
+    headers: { "cache-control": "no-store", "x-robots-tag": "noindex" },
   });
 }
 
 export function organizationNameRefusalResponse(): Response {
   return new Response(null, {
     status: 404,
-    headers: { "cache-control": "no-store" },
+    headers: { "cache-control": "no-store", "x-robots-tag": "noindex" },
   });
 }
 

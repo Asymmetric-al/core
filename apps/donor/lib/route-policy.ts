@@ -37,6 +37,7 @@ export const DONOR_CODE_ROUTE_PATHS = [
   "/forgot-password/reset",
   "/help/about",
   "/help/not-found",
+  "/help/site-not-found",
   "/login",
   "/no-access",
   "/privacy",
@@ -47,6 +48,10 @@ export const DONOR_CODE_ROUTE_PATHS = [
 export const DONOR_CODE_ROUTE_PREFIXES = ["/api/", "/auth/"] as const;
 
 export const DONOR_NOT_FOUND_ROUTE = "/help/not-found";
+
+export const SITE_NOT_FOUND_ROUTE = "/help/site-not-found";
+
+export const HOME_ALIAS_PATH = "/home";
 
 export const DONOR_EXEMPT_PATHS = [
   "/api/health",
