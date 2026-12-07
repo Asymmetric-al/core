@@ -294,4 +294,53 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         ).ok,
       ).toBe(true);
     }));
+  it.each([false, true])(
+    "counts signed captures after abandonment until the exact object transfers (second capture: %s)",
+    (secondCapture) =>
+      inTx(db, async () => {
+        const f = await fixture(false);
+        expect((await decide(f, "abandon")).ok).toBe(true);
+        const deliver = async (pi: string) => {
+          const event = await success(f, pi, 10300),
+            lease = await claimEvent(db, event.id);
+          const result = await apply(db, event.id, Number(lease.attempt));
+          expect(result.outcome).toBe("operation_contradiction");
+          return { event, caseId: String(result.case_id) };
+        };
+        const reconcile = async () => {
+          const r = await asCaller(
+            db,
+            f.admin,
+            "select public.run_local_giving_reconciliation(null) r",
+          );
+          expect(r.ok, r.message).toBe(true);
+          return r.rows[0].r;
+        };
+        const pi = paymentIntent(),
+          first = await deliver(pi);
+        const finding = { donationId: f.donationId, reason: "paid_not_staged" };
+        expect(await reconcile()).toMatchObject({
+          checkedCounts: { paid: 1 },
+          findings: [finding],
+        });
+        if (secondCapture)
+          expect((await deliver(paymentIntent())).caseId).toBe(first.caseId);
+        expect(
+          (
+            await decide(
+              f,
+              "adopt",
+              first.event.id,
+              10300,
+              "event_case",
+              first.caseId,
+            )
+          ).ok,
+        ).toBe(true);
+        expect(await reconcile()).toMatchObject({
+          checkedCounts: { paid: secondCapture ? 2 : 1, staged: 1 },
+          findings: secondCapture ? [finding] : [],
+        });
+      }),
+  );
 });
