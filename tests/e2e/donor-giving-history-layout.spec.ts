@@ -52,7 +52,11 @@ for (const viewport of [
       const gifts = Promise.withResolvers<void>();
       await page.route("**/api/donor/portal", async (route) => {
         await gifts.promise;
-        await route.fulfill({ json: { portal: { donations } } });
+        await route.fulfill({
+          json: {
+            portal: { profile: { displayName: "Avery Donor" }, donations },
+          },
+        });
       });
 
       await page.goto("/donor-dashboard/history", {
@@ -103,6 +107,27 @@ for (const viewport of [
           ),
         ).toBeVisible();
         expect(await positions()).toEqual(before);
+
+        await expect(
+          page.getByText(/giving activity for Avery Donor/i),
+        ).toBeVisible();
+        await expect(
+          page.getByText(/checks and bank transfers.*import/i),
+        ).toBeVisible();
+        await page.route(`**/api/donor/statements/${year}`, (route) =>
+          route.fulfill({
+            contentType: "text/plain",
+            headers: {
+              "content-disposition": "attachment; filename=annual.txt",
+            },
+            body: "Not an official statement.",
+          }),
+        );
+        const downloaded = page.waitForEvent("download");
+        await page
+          .getByRole("button", { name: `Download ${year} giving activity` })
+          .press("Enter");
+        expect((await downloaded).suggestedFilename()).toBe("annual.txt");
 
         await type.click();
         await page.getByRole("menuitemradio", { name: "Monthly gift" }).click();

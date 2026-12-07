@@ -581,6 +581,7 @@ describe.skipIf(!ADMIN_URL)(
             is_default: true,
             status: "active",
             primary_domain: null,
+            footer_credit: false,
           },
         ]);
         expect(rows["public.site_domains"]).toEqual([]);

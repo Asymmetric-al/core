@@ -40,7 +40,7 @@ export function tenantSiteReader(
   tenantId: string,
 ): SiteCreated["readSite"] {
   return async (siteId) => {
-    const { data, error } = await client.rpc("tenant_site_settings", {
+    const { data, error } = await client.rpc("tenant_site_settings_v2", {
       p_tenant_id: tenantId,
     });
     if (error) {
@@ -63,7 +63,7 @@ export const GET = withNoStore(
   withOperation(
     async ({ auth, sessionClient, requestId }) => {
       const client = sessionClient as unknown as SitesRpcClient;
-      const { data, error } = await client.rpc("tenant_site_settings", {
+      const { data, error } = await client.rpc("tenant_site_settings_v2", {
         p_tenant_id: auth.tenantId,
       });
       if (error) return commandRefusal("read", error, {}, requestId);
