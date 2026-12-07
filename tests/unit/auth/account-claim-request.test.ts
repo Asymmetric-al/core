@@ -337,7 +337,8 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     await settle();
     const issued = h.issue.mock.calls[0]![0];
     expect(issued.selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const [request, mail] = h.deliver.mock.calls[0]!;
+    const [request, mail, anchor] = h.deliver.mock.calls[0]!;
+    expect(anchor).toEqual({ selector: issued.selector });
     expect(request).toEqual({
       tenantId: TENANT,
       purpose: "auth_account_claim",

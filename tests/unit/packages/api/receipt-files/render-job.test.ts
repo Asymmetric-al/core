@@ -230,7 +230,13 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         op: "upload",
         bucket: "gift-files",
         key: KEY,
-        options: { contentType: "application/pdf", upsert: false },
+        options: {
+          contentType: "application/pdf",
+          upsert: false,
+          metadata: {
+            receiptProjection: expect.stringMatching(/^[a-f0-9]{64}$/),
+          },
+        },
       },
       { op: "download", bucket: "gift-files", key: KEY },
     ]);
