@@ -963,7 +963,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       );
       expect(expired.rows).toEqual([{ attempt: first.attempt, expired: true }]);
       const before = await disputeState();
-      await expect(reduce(Number(first.attempt) - 1)).rejects.toThrow(
+      await expect(reduce(first.attempt)).rejects.toThrow(
         "55000 Dispute claim expired",
       );
       expect(await disputeState()).toEqual(before);
