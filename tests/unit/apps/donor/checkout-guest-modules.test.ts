@@ -1,3 +1,4 @@
+import { clearSignedInCheckoutStorage } from "../../../../packages/database/document-storage-cleanup";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -1444,16 +1445,8 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
       mode: "signed_in",
     });
 
-    const clear = (
-      mod as unknown as {
-        clearSignedInCheckoutStorage?: (
-          s: typeof shared,
-          t: typeof tab,
-        ) => void;
-      }
-    ).clearSignedInCheckoutStorage;
-    expect(typeof clear).toBe("function");
-    clear!(shared, tab);
+    expect(typeof clearSignedInCheckoutStorage).toBe("function");
+    clearSignedInCheckoutStorage(shared, tab);
 
     expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
     expect(mod.rememberedPayment(tab)).toBeNull();
@@ -1466,7 +1459,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
       target: null,
       mode: "guest",
     });
-    clear!(shared, tab);
+    clearSignedInCheckoutStorage(shared, tab);
     expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
     expect(mod.rememberedPayment(tab)?.key).toBe(guest.key);
   });
@@ -1553,13 +1546,10 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
 
     const mod =
       await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
-    (
-      mod.clearSignedInCheckoutStorage as (
-        s: typeof shared,
-        t: typeof tab,
-        opts?: { owner?: string | null; liveOwner?: string | null },
-      ) => void
-    )(shared, tab, { owner: "sig-a", liveOwner: "sig-b" });
+    clearSignedInCheckoutStorage(shared, tab, {
+      owner: "sig-a",
+      liveOwner: "sig-b",
+    });
 
     expect(mod.heldGiftKeys(shared)).toEqual(["key-b"]);
   });
