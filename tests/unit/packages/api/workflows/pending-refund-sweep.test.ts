@@ -25,6 +25,7 @@ vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
+    REFUND_CLAIM_SWEEP_MIN_AGE_MS: 900000,
     listLegacyRefundsForReview: state.page,
     adoptLegacyRefundForReview: state.adopt,
   }),
@@ -93,6 +94,15 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     expect(String((error as Error)?.message ?? error)).toContain(
       "ledger read failed",
     );
+  });
+  it("returns the dispatch result when the refund ledger cannot be read", async () => {
+    state.page.mockRejectedValueOnce(new Error("database unavailable"));
+    const { result } = await oneTick();
+    expect(result).toMatchObject({
+      retried: 0,
+      refunds: { scanned: 0, adopted: 0, failed: 0, scanFailed: true },
+    });
+    expect(state.adopt).not.toHaveBeenCalled();
   });
   it("leaves a concurrent refund decision with its current holder", async () => {
     state.page.mockResolvedValueOnce([{ id: "changed" }]);
