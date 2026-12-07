@@ -13,7 +13,10 @@ import {
   MEDIA_MAX_BYTES,
   MEDIA_MAX_VARIANT_BYTES,
 } from "@asym/api/storage/media-constants";
-import { finalizeMediaUpload } from "@asym/api/storage/media-store";
+import {
+  finalizeMediaUpload,
+  runDisposableMediaPurgeAndSweep,
+} from "@asym/api/storage/media-store";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -1831,6 +1834,245 @@ describe.skipIf(!required && !configured)(
         { id: readyA, tenantId: tenantA },
         { id: readyA, tenantId: tenantA },
       ]);
+    });
+
+    it("AL-2679 PR 1 local Storage proof: late-delete generation race, #2773 variant-bytes mismatch, shared/legacy purge, half-way exists() retry, and disposable guard", async () => {
+      const sampleJpg = await sharp({
+        create: {
+          width: 480,
+          height: 360,
+          channels: 3,
+          background: { r: 28, g: 120, b: 196 },
+        },
+      })
+        .jpeg({ quality: 88 })
+        .toBuffer();
+
+      const startAndFinalize = async (
+        user: CreatedUser,
+        tenantId: string,
+        membershipId: string,
+      ) => {
+        const started = (await (
+          await startMediaPost(
+            staffRequest("/api/cms/media/start", user, tenantId, membershipId, {
+              byteSize: sampleJpg.byteLength,
+              mimeType: "image/jpeg",
+            }),
+          )
+        ).json()) as { assetId: string; stagingPath: string; token: string };
+        createdStorageKeys.add(started.stagingPath);
+        const up = await anonStorage.storage
+          .from(MEDIA_BUCKET)
+          .uploadToSignedUrl(started.stagingPath, started.token, sampleJpg, {
+            contentType: "image/jpeg",
+          });
+        expect(up.error).toBeNull();
+        const finRes = await finalizeMediaPost(
+          staffRequest(
+            "/api/cms/media/finalize",
+            user,
+            tenantId,
+            membershipId,
+            {
+              assetId: started.assetId,
+            },
+          ),
+        );
+        expect(finRes.status).toBe(200);
+        const asset = (await finRes.json()) as {
+          id: string;
+          contentHash: string;
+          masterKey: string;
+          variants: Record<string, { key: string }>;
+        };
+        createdStorageKeys.add(asset.masterKey);
+        for (const v of Object.values(asset.variants)) {
+          createdStorageKeys.add(v.key);
+        }
+        return asset;
+      };
+
+      const a1 = await startAndFinalize(staffA, tenantA, mStaffA);
+      const b1 = await startAndFinalize(staffB, tenantB, mStaffB);
+      expect(a1.masterKey).toMatch(
+        new RegExp(`^${tenantA}/${a1.contentHash}/[0-9a-f-]{36}$`),
+      );
+
+      const tamperedBytes = await sharp({
+        create: {
+          width: 320,
+          height: 240,
+          channels: 3,
+          background: { r: 200, g: 40, b: 40 },
+        },
+      })
+        .jpeg({ quality: 80 })
+        .toBuffer();
+      const a1VariantKey = a1.variants.w320!.key;
+      await realAdminClient!.storage.from(MEDIA_BUCKET).remove([a1VariantKey]);
+      await realAdminClient!.storage
+        .from(MEDIA_BUCKET)
+        .upload(a1VariantKey, tamperedBytes, {
+          contentType: "image/jpeg",
+          upsert: false,
+        });
+
+      const a2 = await startAndFinalize(staffA, tenantA, mStaffA);
+      expect(a2.masterKey).not.toBe(a1.masterKey);
+      expect(a2.variants.w320!.key).not.toBe(a1VariantKey);
+
+      const del1 = await deleteMediaPost(
+        staffRequest("/api/cms/media/delete", staffA, tenantA, mStaffA, {
+          assetId: a1.id,
+        }),
+      );
+      expect(del1.status).toBe(200);
+      await db!.query(
+        `UPDATE public.media_assets
+            SET deleted_at = clock_timestamp() - interval '40 days',
+                purge_after = clock_timestamp() - interval '5 days'
+          WHERE id = $1`,
+        [a1.id],
+      );
+
+      const openRes = await realAdminClient!.rpc("open_media_purge_run", {
+        p_ttl_seconds: 300,
+      });
+      expect(openRes.error).toBeNull();
+      const fenceToken = (openRes.data as { fencing_token: string })
+        .fencing_token;
+      const claimRes = await realAdminClient!.rpc(
+        "claim_media_generation_purges",
+        {
+          p_fencing_token: fenceToken,
+          p_limit: 50,
+          p_disposable_tenant_id: tenantA,
+        },
+      );
+      expect(claimRes.error).toBeNull();
+      const a1Claim = (
+        claimRes.data as {
+          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+        }
+      ).claims.find((c) => c.storage_keys.includes(a1.masterKey));
+      expect(a1Claim).toBeDefined();
+
+      const a3 = await startAndFinalize(staffA, tenantA, mStaffA);
+      expect(a3.masterKey).not.toBe(a1.masterKey);
+
+      const rmLate = await realAdminClient!.storage
+        .from(MEDIA_BUCKET)
+        .remove(a1Claim!.storage_keys);
+      expect(rmLate.error).toBeNull();
+      await realAdminClient!.rpc("complete_media_purge_claim", {
+        p_fencing_token: fenceToken,
+        p_claim_id: a1Claim!.claim_id,
+        p_outcome: "purged",
+        p_failure_code: null,
+      });
+
+      const a1Check = await realAdminClient!.storage
+        .from(MEDIA_BUCKET)
+        .exists(a1.masterKey);
+      expect(a1Check.data).toBe(false);
+      const a3Serve = await mediaVariantGet(
+        mediaGetRequest(a3.id, staffA, tenantA, mStaffA),
+        { params: Promise.resolve({ assetId: a3.id }) },
+      );
+      expect(a3Serve.status).toBe(200);
+      const b1Serve = await mediaVariantGet(
+        mediaGetRequest(b1.id, staffB, tenantB, mStaffB),
+        { params: Promise.resolve({ assetId: b1.id }) },
+      );
+      expect(b1Serve.status).toBe(200);
+
+      const a1Row = await db!.query(
+        "SELECT purged_at FROM public.media_assets WHERE id = $1",
+        [a1.id],
+      );
+      expect(a1Row.rows[0]!.purged_at).not.toBeNull();
+
+      const legacyHash = "d".repeat(64);
+      const legacyMaster = buildMediaMasterKey(tenantA, legacyHash);
+      const legacyVariant = buildMediaVariantKey(tenantA, legacyHash, "w320");
+      createdStorageKeys.add(legacyMaster);
+      createdStorageKeys.add(legacyVariant);
+      await realAdminClient!.storage
+        .from(MEDIA_BUCKET)
+        .upload(legacyMaster, sampleJpg, {
+          contentType: "image/jpeg",
+          upsert: false,
+        });
+      await realAdminClient!.storage
+        .from(MEDIA_BUCKET)
+        .upload(legacyVariant, tamperedBytes, {
+          contentType: "image/jpeg",
+          upsert: false,
+        });
+      const legacyId = randomUUID();
+      await db!.query(
+        `INSERT INTO public.media_assets (
+           id, tenant_id, status, declared_byte_size, declared_mime_type,
+           mime_type, content_hash, generation, master_key, variants,
+           byte_size, width, height, deleted_at, purge_after
+         ) VALUES (
+           $1, $2, 'deleted', $3, 'image/jpeg', 'image/jpeg', $4, NULL, $5, $6::jsonb,
+           $3, 480, 360, clock_timestamp() - interval '40 days', clock_timestamp() - interval '5 days'
+         )`,
+        [
+          legacyId,
+          tenantA,
+          sampleJpg.byteLength,
+          legacyHash,
+          legacyMaster,
+          JSON.stringify({
+            w320: {
+              key: legacyVariant,
+              width: 320,
+              height: 240,
+              byte_size: tamperedBytes.byteLength,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+      await db!.query(
+        `INSERT INTO public.media_storage_generations (
+           tenant_id, content_hash, generation, master_key, variants, state
+         ) VALUES ($1, $2, '', $3, $4::jsonb, 'active')
+         ON CONFLICT (tenant_id, content_hash, generation) DO NOTHING`,
+        [
+          tenantA,
+          legacyHash,
+          legacyMaster,
+          JSON.stringify({
+            w320: {
+              key: legacyVariant,
+              width: 320,
+              height: 240,
+              byte_size: tamperedBytes.byteLength,
+              mime_type: "image/jpeg",
+            },
+          }),
+        ],
+      );
+
+      const purgeSummary = await runDisposableMediaPurgeAndSweep({
+        tenantId: tenantA,
+      });
+      expect(purgeSummary.purged).toBeGreaterThanOrEqual(1);
+      expect(
+        (await realAdminClient!.storage.from(MEDIA_BUCKET).exists(legacyMaster))
+          .data,
+      ).toBe(false);
+      expect(
+        (
+          await realAdminClient!.storage
+            .from(MEDIA_BUCKET)
+            .exists(legacyVariant)
+        ).data,
+      ).toBe(false);
     });
   },
 );

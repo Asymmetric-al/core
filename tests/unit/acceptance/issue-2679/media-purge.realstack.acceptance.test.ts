@@ -1,0 +1,781 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const MIGRATION_PATH = path.resolve(
+  process.cwd(),
+  "supabase/migrations/20270113010000_media_purge_and_generations.sql",
+);
+const ROLLBACK_PATH = path.resolve(
+  process.cwd(),
+  "supabase/migrations/rollback_20270113010000_media_purge_and_generations.sql",
+);
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+async function queryAs(
+  pool: pg.Pool,
+  role: "service_role" | "authenticated" | "anon",
+  sql: string,
+  params: unknown[] = [],
+  claims?: { sub: string; tenantId?: string },
+): Promise<{
+  rows: Record<string, unknown>[];
+  code: string | null;
+  message: string;
+}> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SET LOCAL ROLE ${role}`);
+    if (claims) {
+      await client.query(`SELECT set_config('request.jwt.claims', $1, true)`, [
+        JSON.stringify({ sub: claims.sub, role: "authenticated" }),
+      ]);
+      if (claims.tenantId) {
+        await client.query(`SELECT set_config('request.headers', $1, true)`, [
+          JSON.stringify({ "x-asym-tenant-id": claims.tenantId }),
+        ]);
+      }
+    }
+    const res = await client.query(sql, params);
+    await client.query("COMMIT");
+    return {
+      rows: res.rows as Record<string, unknown>[],
+      code: null,
+      message: "",
+    };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    const pgErr = err as { code?: string; message?: string };
+    return {
+      rows: [],
+      code: pgErr.code ?? "ERR",
+      message: pgErr.message ?? String(err),
+    };
+  } finally {
+    client.release();
+  }
+}
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2679 Media Purge PR 1: generation fence, DB-clock bounds, 2-session races, grants, and fail-closed Down (real stack)",
+  () => {
+    let pool: pg.Pool;
+    const tenantA = randomUUID();
+    const tenantB = randomUUID();
+    const userStaffA = randomUUID();
+    const userMissionaryA = randomUUID();
+    const userDonorA = randomUUID();
+
+    async function seedTenant(tenantId: string, slug: string) {
+      await pool.query(
+        `INSERT INTO public.tenants (id, name, slug, status)
+         VALUES ($1, $2, $3, 'active')`,
+        [tenantId, `Media Purge ${slug}`, slug],
+      );
+    }
+
+    async function seedUser(userId: string, email: string) {
+      await pool.query(
+        `INSERT INTO auth.users (
+           id, instance_id, aud, role, email, encrypted_password,
+           email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+         ) VALUES (
+           $1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated',
+           $2, 'not-a-real-hash', now(), '{}'::jsonb, '{}'::jsonb, now(), now()
+         )`,
+        [userId, email],
+      );
+    }
+
+    async function insertAsset(opts: {
+      id?: string;
+      tenantId?: string;
+      status: "uploading" | "ready" | "contained" | "failed" | "deleted";
+      contentHash?: string | null;
+      generation?: string | null;
+      masterKey?: string | null;
+      variants?: Record<string, unknown>;
+      createdAt?: string;
+      updatedAt?: string;
+      deletedAt?: string | null;
+      purgeAfter?: string | null;
+      failedAt?: string | null;
+      uploadTokenExpiresAt?: string | null;
+    }) {
+      const id = opts.id ?? randomUUID();
+      const tenantId = opts.tenantId ?? tenantA;
+      const hash =
+        opts.contentHash === undefined ? "a".repeat(64) : opts.contentHash;
+      const gen =
+        opts.generation === undefined ? randomUUID() : opts.generation;
+      const masterKey =
+        opts.masterKey === undefined
+          ? hash
+            ? gen
+              ? `${tenantId}/${hash}/${gen}`
+              : `${tenantId}/${hash}`
+            : null
+          : opts.masterKey;
+      const variants =
+        opts.variants ??
+        (masterKey
+          ? {
+              w320: {
+                key: `${masterKey}-w320`,
+                width: 320,
+                height: 240,
+                byte_size: 1024,
+                mime_type: "image/jpeg",
+                sha256: "b".repeat(64),
+              },
+            }
+          : {});
+
+      await pool.query(
+        `INSERT INTO public.media_assets (
+           id, tenant_id, status, declared_byte_size, declared_mime_type,
+           mime_type, content_hash, generation, master_key, variants,
+           byte_size, width, height, created_at, updated_at,
+           deleted_at, purge_after, failed_at, upload_token_expires_at
+         ) VALUES (
+           $1, $2, $3, 2048, 'image/jpeg',
+           CASE WHEN $6::text IS NOT NULL THEN 'image/jpeg' ELSE NULL END,
+           $6, $7, $8, $9::jsonb,
+           CASE WHEN $6::text IS NOT NULL THEN 2048 ELSE NULL END,
+           CASE WHEN $6::text IS NOT NULL THEN 640 ELSE NULL END,
+           CASE WHEN $6::text IS NOT NULL THEN 480 ELSE NULL END,
+           COALESCE($10::timestamptz, now()),
+           COALESCE($11::timestamptz, now()),
+           $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz
+         )`,
+        [
+          id,
+          tenantId,
+          opts.status,
+          hash,
+          gen,
+          hash,
+          gen,
+          masterKey,
+          JSON.stringify(variants),
+          opts.createdAt ?? null,
+          opts.updatedAt ?? null,
+          opts.deletedAt ?? null,
+          opts.purgeAfter ?? null,
+          opts.failedAt ?? null,
+          opts.uploadTokenExpiresAt ?? null,
+        ],
+      );
+
+      if (hash && masterKey) {
+        await pool.query(
+          `INSERT INTO public.media_storage_generations (
+             tenant_id, content_hash, generation, master_key, variants, state
+           ) VALUES ($1, $2, COALESCE($3, ''), $4, $5::jsonb, 'active')
+           ON CONFLICT (tenant_id, content_hash, generation) DO NOTHING`,
+          [tenantId, hash, gen, masterKey, JSON.stringify(variants)],
+        );
+      }
+
+      return { id, tenantId, hash, gen, masterKey, variants };
+    }
+
+    beforeAll(async () => {
+      pool = new pg.Pool({ connectionString: ADMIN_URL, max: 6 });
+      await seedTenant(tenantA, `mp-a-${tenantA.slice(0, 8)}`);
+      await seedTenant(tenantB, `mp-b-${tenantB.slice(0, 8)}`);
+      await seedUser(
+        userStaffA,
+        `mp-staff-${userStaffA.slice(0, 8)}@example.test`,
+      );
+      await seedUser(
+        userMissionaryA,
+        `mp-miss-${userMissionaryA.slice(0, 8)}@example.test`,
+      );
+      await seedUser(
+        userDonorA,
+        `mp-donor-${userDonorA.slice(0, 8)}@example.test`,
+      );
+    });
+
+    afterAll(async () => {
+      await pool
+        .query(
+          `DELETE FROM public.media_purge_claims WHERE tenant_id IN ($1, $2)`,
+          [tenantA, tenantB],
+        )
+        .catch(() => undefined);
+      await pool
+        .query(`DELETE FROM public.media_uses WHERE tenant_id IN ($1, $2)`, [
+          tenantA,
+          tenantB,
+        ])
+        .catch(() => undefined);
+      await pool
+        .query(`DELETE FROM public.media_assets WHERE tenant_id IN ($1, $2)`, [
+          tenantA,
+          tenantB,
+        ])
+        .catch(() => undefined);
+      await pool
+        .query(
+          `DELETE FROM public.media_storage_generations WHERE tenant_id IN ($1, $2)`,
+          [tenantA, tenantB],
+        )
+        .catch(() => undefined);
+      await pool
+        .query(`DELETE FROM public.tenants WHERE id IN ($1, $2)`, [
+          tenantA,
+          tenantB,
+        ])
+        .catch(() => undefined);
+      await pool
+        .query(`DELETE FROM auth.users WHERE id IN ($1, $2, $3)`, [
+          userStaffA,
+          userMissionaryA,
+          userDonorA,
+        ])
+        .catch(() => undefined);
+      await pool.end();
+    });
+
+    it("Rule 8 & #2773: enforces zero authenticated/anon write grants on media_assets, zero new service_role table/column grants, RLS+FORCE RLS, and 5xcols field_policies", async () => {
+      const priv = await pool.query(`
+        SELECT
+          pg_catalog.has_table_privilege('authenticated', 'public.media_assets', 'INSERT') AS auth_ins,
+          pg_catalog.has_table_privilege('authenticated', 'public.media_assets', 'UPDATE') AS auth_upd,
+          pg_catalog.has_table_privilege('authenticated', 'public.media_assets', 'DELETE') AS auth_del,
+          pg_catalog.has_table_privilege('anon', 'public.media_assets', 'INSERT') AS anon_ins,
+          pg_catalog.has_table_privilege('anon', 'public.media_assets', 'UPDATE') AS anon_upd,
+          pg_catalog.has_column_privilege('service_role', 'public.media_assets', 'purged_at', 'UPDATE') AS sr_purged,
+          pg_catalog.has_column_privilege('service_role', 'public.media_assets', 'staging_swept_at', 'UPDATE') AS sr_swept,
+          pg_catalog.has_column_privilege('service_role', 'public.media_assets', 'upload_token_expires_at', 'UPDATE') AS sr_tok,
+          pg_catalog.has_column_privilege('service_role', 'public.media_assets', 'failed_at', 'UPDATE') AS sr_failed,
+          pg_catalog.has_column_privilege('service_role', 'public.media_assets', 'generation', 'UPDATE') AS sr_gen,
+          pg_catalog.has_column_privilege('service_role', 'public.media_assets', 'purge_failure_code', 'UPDATE') AS sr_fail_code,
+          pg_catalog.has_table_privilege('service_role', 'public.media_purge_runs', 'INSERT') AS sr_runs_ins,
+          pg_catalog.has_table_privilege('service_role', 'public.media_storage_generations', 'INSERT') AS sr_gen_ins,
+          pg_catalog.has_table_privilege('service_role', 'public.media_purge_claims', 'INSERT') AS sr_claims_ins
+      `);
+      expect(priv.rows[0]).toEqual({
+        auth_ins: false,
+        auth_upd: false,
+        auth_del: false,
+        anon_ins: false,
+        anon_upd: false,
+        sr_purged: false,
+        sr_swept: false,
+        sr_tok: false,
+        sr_failed: false,
+        sr_gen: false,
+        sr_fail_code: false,
+        sr_runs_ins: false,
+        sr_gen_ins: false,
+        sr_claims_ins: false,
+      });
+
+      const colWriteGrants = await pool.query(`
+        SELECT grantee, column_name, privilege_type
+          FROM information_schema.column_privileges
+         WHERE table_schema = 'public'
+           AND table_name = 'media_assets'
+           AND grantee IN ('authenticated', 'anon')
+           AND privilege_type IN ('INSERT', 'UPDATE')
+      `);
+      expect(colWriteGrants.rows).toEqual([]);
+
+      const rls = await pool.query(`
+        SELECT relname, relrowsecurity, relforcerowsecurity
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public'
+           AND relname IN ('media_purge_runs', 'media_storage_generations', 'media_purge_claims')
+         ORDER BY relname
+      `);
+      expect(rls.rows).toEqual([
+        {
+          relname: "media_purge_claims",
+          relrowsecurity: true,
+          relforcerowsecurity: true,
+        },
+        {
+          relname: "media_purge_runs",
+          relrowsecurity: true,
+          relforcerowsecurity: true,
+        },
+        {
+          relname: "media_storage_generations",
+          relrowsecurity: true,
+          relforcerowsecurity: true,
+        },
+      ]);
+
+      const manifest = loadManifest();
+      for (const table of [
+        "media_purge_runs",
+        "media_storage_generations",
+        "media_purge_claims",
+      ]) {
+        expect(manifest.record_types[table]).toBeDefined();
+      }
+    });
+
+    it("Rule 1 & Rule 8: rejects stale/expired run tokens with 40001, refuses non-service callers, and refuses disposable tenant scope when kind <> disposable", async () => {
+      const r1 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      expect(r1.code).toBeNull();
+      const tok1 = (r1.rows[0]!.res as { fencing_token: string }).fencing_token;
+
+      const r2 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      expect(r2.code).toBeNull();
+      const tok2 = (r2.rows[0]!.res as { fencing_token: string }).fencing_token;
+      expect(tok2).not.toBe(tok1);
+
+      const staleClaim = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 10, $2::uuid)",
+        [tok1, tenantA],
+      );
+      expect(staleClaim.code).toBe("40001");
+
+      for (const role of ["authenticated", "anon"] as const) {
+        const denied = await queryAs(
+          pool,
+          role,
+          "SELECT public.open_media_purge_run(300)",
+          [],
+          role === "authenticated"
+            ? { sub: userStaffA, tenantId: tenantA }
+            : undefined,
+        );
+        expect(denied.code).toBe("42501");
+      }
+
+      const tx = await pool.connect();
+      try {
+        await tx.query("BEGIN");
+        await tx.query(
+          "ALTER TABLE platform.environment DISABLE TRIGGER environment_marker_forward_only",
+        );
+        await tx.query("UPDATE platform.environment SET kind = 'production'");
+        await tx.query("SET LOCAL ROLE service_role");
+        await expect(
+          tx.query(
+            "SELECT public.claim_media_generation_purges($1::uuid, 10, $2::uuid)",
+            [tok2, tenantA],
+          ),
+        ).rejects.toMatchObject({ code: "42501" });
+      } finally {
+        await tx.query("ROLLBACK");
+        tx.release();
+      }
+    });
+
+    it("Rule 1, Rule 2, Rule 4, Rule 5: enforces DB-clock 35d delay, declared-failed bound, abandoned upload bound ignoring updated_at, upload_token_expires_at monotonicity, and shared-generation/staggered-tombstone safety", async () => {
+      const hashShared = "1".repeat(64);
+      const genShared = randomUUID();
+      const past40d = new Date(Date.now() - 40 * 86_400_000).toISOString();
+      const past5d = new Date(Date.now() - 5 * 86_400_000).toISOString();
+      const future5d = new Date(Date.now() + 5 * 86_400_000).toISOString();
+
+      const expiredHolder = await insertAsset({
+        status: "deleted",
+        contentHash: hashShared,
+        generation: genShared,
+        deletedAt: past40d,
+        purgeAfter: past5d,
+      });
+      const unexpiredHolder = await insertAsset({
+        status: "deleted",
+        contentHash: hashShared,
+        generation: genShared,
+        deletedAt: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+        purgeAfter: future5d,
+      });
+
+      const uploadingOld = await insertAsset({
+        status: "uploading",
+        contentHash: null,
+        generation: null,
+        masterKey: null,
+        createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+        updatedAt: new Date().toISOString(),
+        uploadTokenExpiresAt: new Date(Date.now() - 3_600_000).toISOString(),
+      });
+      const uploadingFreshToken = await insertAsset({
+        status: "uploading",
+        contentHash: null,
+        generation: null,
+        masterKey: null,
+        createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+      });
+
+      const prep1 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.prepare_media_upload_token($1::uuid, $2::uuid) AS res",
+        [tenantA, uploadingFreshToken.id],
+      );
+      expect(prep1.code).toBeNull();
+      const exp1 = (prep1.rows[0]!.res as { upload_token_expires_at: string })
+        .upload_token_expires_at;
+      expect(new Date(exp1).getTime()).toBeGreaterThan(
+        Date.now() + 2.5 * 3_600_000,
+      );
+
+      await pool.query(
+        `UPDATE public.media_assets SET upload_token_expires_at = clock_timestamp() + interval '5 hours' WHERE id = $1`,
+        [uploadingFreshToken.id],
+      );
+      const prep2 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.prepare_media_upload_token($1::uuid, $2::uuid) AS res",
+        [tenantA, uploadingFreshToken.id],
+      );
+      const exp2 = (prep2.rows[0]!.res as { upload_token_expires_at: string })
+        .upload_token_expires_at;
+      expect(new Date(exp2).getTime()).toBeGreaterThan(
+        Date.now() + 4.5 * 3_600_000,
+      );
+
+      const failedRecent = await insertAsset({
+        status: "failed",
+        contentHash: "2".repeat(64),
+        generation: randomUUID(),
+        failedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      });
+      const failedOld = await insertAsset({
+        status: "failed",
+        contentHash: "3".repeat(64),
+        generation: randomUUID(),
+        failedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        uploadTokenExpiresAt: new Date(Date.now() - 3_600_000).toISOString(),
+      });
+
+      const open = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const token = (open.rows[0]!.res as { fencing_token: string })
+        .fencing_token;
+
+      const abandoned = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.fail_abandoned_media_uploads($1::uuid, 50) AS res",
+        [token],
+      );
+      expect(abandoned.code).toBeNull();
+
+      const oldRow = await pool.query(
+        "SELECT status, failed_at FROM public.media_assets WHERE id = $1",
+        [uploadingOld.id],
+      );
+      expect(oldRow.rows[0]!.status).toBe("failed");
+      expect(oldRow.rows[0]!.failed_at).not.toBeNull();
+
+      const freshRow = await pool.query(
+        "SELECT status FROM public.media_assets WHERE id = $1",
+        [uploadingFreshToken.id],
+      );
+      expect(freshRow.rows[0]!.status).toBe("uploading");
+
+      const claim1 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+        [token, tenantA],
+      );
+      expect(claim1.code).toBeNull();
+      const claims1 = (
+        claim1.rows[0]!.res as {
+          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+        }
+      ).claims;
+      const allClaimedKeys1 = claims1.flatMap((c) => c.storage_keys);
+      expect(allClaimedKeys1).not.toContain(expiredHolder.masterKey);
+      expect(allClaimedKeys1).not.toContain(failedRecent.masterKey);
+      expect(allClaimedKeys1).toContain(failedOld.masterKey);
+
+      await pool.query(
+        `UPDATE public.media_assets SET purge_after = clock_timestamp() - interval '1 minute' WHERE id = $1`,
+        [unexpiredHolder.id],
+      );
+      const claim2 = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+        [token, tenantA],
+      );
+      const claims2 = (
+        claim2.rows[0]!.res as {
+          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+        }
+      ).claims;
+      const sharedClaim = claims2.find((c) =>
+        c.storage_keys.includes(expiredHolder.masterKey!),
+      );
+      expect(sharedClaim).toBeDefined();
+
+      const complete = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.complete_media_purge_claim($1::uuid, $2::uuid, 'purged', NULL) AS res",
+        [token, sharedClaim!.claim_id],
+      );
+      expect(complete.code).toBeNull();
+
+      const holdersAfter = await pool.query(
+        "SELECT id, purged_at FROM public.media_assets WHERE id IN ($1, $2)",
+        [expiredHolder.id, unexpiredHolder.id],
+      );
+      expect(holdersAfter.rows.every((r) => r.purged_at !== null)).toBe(true);
+    });
+
+    it("Rule 1 (2-session race): claimed generation is never reused on late-delete finalize race, and concurrent claims serialize on FOR UPDATE without double-claiming", async () => {
+      const raceHash = "4".repeat(64);
+      const gen1 = randomUUID();
+      const expired = await insertAsset({
+        status: "deleted",
+        contentHash: raceHash,
+        generation: gen1,
+        deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+        purgeAfter: new Date(Date.now() - 3_600_000).toISOString(),
+      });
+      const uploadingNew = await insertAsset({
+        status: "uploading",
+        contentHash: null,
+        generation: null,
+        masterKey: null,
+      });
+
+      const open = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const token = (open.rows[0]!.res as { fencing_token: string })
+        .fencing_token;
+
+      const s1 = await pool.connect();
+      const s2 = await pool.connect();
+      try {
+        await s1.query("BEGIN");
+        await s1.query("SET LOCAL ROLE service_role");
+        const c1 = await s1.query(
+          "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+          [token, tenantA],
+        );
+        const claimed = (
+          c1.rows[0]!.res as {
+            claims: Array<{ claim_id: string; storage_keys: string[] }>;
+          }
+        ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
+        expect(claimed).toBeDefined();
+
+        const p2 = s2.query("BEGIN").then(async () => {
+          await s2.query("SET LOCAL ROLE service_role");
+          const r = await s2.query(
+            "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+            [token, tenantA],
+          );
+          await s2.query("COMMIT");
+          return r;
+        });
+
+        await s1.query("COMMIT");
+        const c2 = await p2;
+        const dup = (
+          c2.rows[0]!.res as { claims: Array<{ storage_keys: string[] }> }
+        ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
+        expect(dup).toBeUndefined();
+      } finally {
+        s1.release();
+        s2.release();
+      }
+
+      const declareStaleGen = await queryAs(
+        pool,
+        "service_role",
+        `SELECT public.declare_media_finalize(
+           $1::uuid, $2::uuid, $3::text, $4::text, $5::jsonb,
+           'image/jpeg', 2048, 640, 480, now()
+         ) AS res`,
+        [
+          tenantA,
+          uploadingNew.id,
+          raceHash,
+          expired.masterKey,
+          JSON.stringify(expired.variants),
+        ],
+      );
+      expect(declareStaleGen.code).toBeNull();
+      expect(
+        (declareStaleGen.rows[0]!.res as { outcome: string }).outcome,
+      ).toBe("generation_claimed");
+
+      const resolved = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.resolve_media_finalize_generation($1::uuid, $2::uuid, $3::text) AS res",
+        [tenantA, uploadingNew.id, raceHash],
+      );
+      const gen2 = (
+        resolved.rows[0]!.res as { outcome: string; generation: string }
+      ).generation;
+      expect(gen2).not.toBe(gen1);
+    });
+
+    it("Rule 3 & Rule 8 (2-session race + status immutability + catalog pin): unknown-kind media_uses fails closed, direct service_role status restore is refused, and no other function moves a row out of deleted", async () => {
+      const unknownHash = "5".repeat(64);
+      const unknownAsset = await insertAsset({
+        status: "deleted",
+        contentHash: unknownHash,
+        generation: randomUUID(),
+        deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+        purgeAfter: new Date(Date.now() - 3_600_000).toISOString(),
+      });
+
+      const directRestore = await queryAs(
+        pool,
+        "service_role",
+        "UPDATE public.media_assets SET status = 'ready' WHERE id = $1",
+        [unknownAsset.id],
+      );
+      expect(directRestore.code).toBe("23514");
+
+      const tx = await pool.connect();
+      try {
+        await tx.query("BEGIN");
+        await tx.query(
+          "ALTER TABLE public.media_uses DROP CONSTRAINT media_use_subject",
+        );
+        await tx.query(
+          "ALTER TABLE public.media_uses DISABLE TRIGGER media_uses_reject_deleted_or_claimed_trg",
+        );
+        await tx.query(
+          `INSERT INTO public.media_uses (tenant_id, asset_id, post_id, content_version, profile_revision_id, release_id)
+           VALUES ($1, $2, NULL, NULL, NULL, NULL)`,
+          [tenantA, unknownAsset.id],
+        );
+        await tx.query("SET LOCAL ROLE service_role");
+        const open = await tx.query(
+          "SELECT public.open_media_purge_run(300) AS res",
+        );
+        const token = (open.rows[0]!.res as { fencing_token: string })
+          .fencing_token;
+        const claim = await tx.query(
+          "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+          [token, tenantA],
+        );
+        const claimed = (
+          claim.rows[0]!.res as { claims: Array<{ storage_keys: string[] }> }
+        ).claims.find((c) => c.storage_keys.includes(unknownAsset.masterKey!));
+        expect(claimed).toBeUndefined();
+      } finally {
+        await tx.query("ROLLBACK");
+        tx.release();
+      }
+
+      const useOnDeleted = await pool.query(`
+        SELECT pg_get_triggerdef(t.oid) AS def
+          FROM pg_trigger t
+          JOIN pg_class c ON c.oid = t.tgrelid
+         WHERE c.relname = 'media_uses'
+           AND t.tgname = 'media_uses_reject_deleted_or_claimed_trg'
+      `);
+      expect(useOnDeleted.rows).toHaveLength(1);
+
+      const statusChangers = await pool.query(`
+        SELECT n.nspname || '.' || p.proname AS fn
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname IN ('public', 'private', 'tenant_guard', 'platform', 'authz')
+           AND p.prosrc ~* 'UPDATE\\s+public\\.media_assets[\\s\\S]*?SET[\\s\\S]*?\\bstatus\\s*='
+           AND p.prosrc ~* 'status\\s*=\\s*''(ready|uploading|contained)'''
+           AND p.proname NOT IN ('publish_media_finalize', 'contain_media_asset')
+      `);
+      expect(statusChangers.rows).toEqual([]);
+    });
+
+    it("Rule 9: Down migration fails closed when purged_at IS NOT NULL, a generation is claimed, or a failure record is open", async () => {
+      const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8").replace(
+        /^\\set\s+ON_ERROR_STOP\s+on\r?\n/m,
+        "",
+      );
+      expect(readFileSync(MIGRATION_PATH, "utf8")).toContain(
+        "SET LOCAL lock_timeout = '5s'",
+      );
+
+      const open = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.open_media_purge_run(300) AS res",
+      );
+      const token = (open.rows[0]!.res as { fencing_token: string })
+        .fencing_token;
+
+      const failedAsset = await insertAsset({
+        status: "deleted",
+        contentHash: "6".repeat(64),
+        generation: randomUUID(),
+        deletedAt: new Date(Date.now() - 40 * 86_400_000).toISOString(),
+        purgeAfter: new Date(Date.now() - 3_600_000).toISOString(),
+      });
+      const claim = await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
+        [token, tenantA],
+      );
+      const claimId = (
+        claim.rows[0]!.res as {
+          claims: Array<{ claim_id: string; storage_keys: string[] }>;
+        }
+      ).claims.find((c) =>
+        c.storage_keys.includes(failedAsset.masterKey!),
+      )!.claim_id;
+
+      const tx = await pool.connect();
+      try {
+        await expect(tx.query(rollbackSql)).rejects.toMatchObject({
+          code: "23514",
+        });
+      } finally {
+        await tx.query("ROLLBACK").catch(() => undefined);
+        tx.release();
+      }
+
+      await queryAs(
+        pool,
+        "service_role",
+        "SELECT public.complete_media_purge_claim($1::uuid, $2::uuid, 'failed', 'storage_remove_failed')",
+        [token, claimId],
+      );
+    });
+  },
+);
