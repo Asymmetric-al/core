@@ -732,7 +732,11 @@ describe.skipIf(!ADMIN_URL)(
           );
           await s.query("COMMIT");
 
-          expect(await finish(w, run)).toMatchObject({
+          const answer = await finish(w, run);
+          expect(await failuresOf(id)).toEqual([
+            { failed_runs: 1, last_sqlstate: "40001" },
+          ]);
+          expect(answer).toMatchObject({
             outcome: "held",
             recorded: [],
             failed_sqlstate: "P0001",
