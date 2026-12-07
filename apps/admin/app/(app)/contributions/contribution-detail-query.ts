@@ -23,8 +23,15 @@ export const ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY = [
   "contribution-detail",
 ] as const;
 
+export function canonicalGiftId(donationId: string) {
+  return donationId.trim().toLowerCase();
+}
+
 export function contributionDetailQueryKey(donationId: string) {
-  return [...ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, donationId] as const;
+  return [
+    ...ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
+    canonicalGiftId(donationId),
+  ] as const;
 }
 
 /**

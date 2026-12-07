@@ -30,6 +30,20 @@ export const SCOPE_REFUSED_HEADER = "x-asym-scope-refused";
  */
 export const RETIRED_SCOPE_REASON = "retired";
 
+export const ROUTE_REFUSAL_HEADER = "x-asym-route-refusal";
+
+export function markRouteRefusal<Answer extends Response>(
+  answer: Answer,
+): Answer {
+  if (answer.status < 400 || answer.status >= 500) return answer;
+  try {
+    answer.headers.set(ROUTE_REFUSAL_HEADER, "1");
+  } catch {
+    return answer;
+  }
+  return answer;
+}
+
 /**
  * The answer to a request from a document whose scope is retired, made in
  * the browser and never sent: the 401 marked `x-asym-scope-refused` that the

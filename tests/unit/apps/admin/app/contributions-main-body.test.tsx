@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL, fileURLToPath } from "node:url";
 
 import { QueryProvider } from "@asym/database/providers";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import {
   act,
   cleanup,
@@ -689,6 +690,8 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
   it("does not signal bulk receipt success when the batch request fails", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: false,
+      status: 409,
+      headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
       json: async () => ({ error: "Batch rejected." }),
     });
     Object.defineProperty(globalThis, "fetch", {
@@ -928,6 +931,15 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       "a 4xx without the route's words (red: taken as a refusal)",
       { ok: false, status: 400, json: async () => ({}) },
     ],
+    [
+      "a gateway's JSON 429 with words, which the route never marked (red: taken as a refusal, so the next send made a second batch)",
+      {
+        ok: false,
+        status: 429,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => ({ error: "Too many requests", source: "gateway" }),
+      },
+    ],
   ])(
     "says the batch may have been made, never that the send failed, after %s to the create request",
     async (_, firstAnswer) => {
@@ -1148,6 +1160,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockResolvedValueOnce({
         ok: false,
         status: 409,
+        headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
         json: async () => ({ error: "The batch is busy. Try again." }),
       })
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
