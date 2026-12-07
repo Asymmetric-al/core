@@ -180,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("restriction first: approval waits for an open restriction of that line's worker, then labels the line with the alias the restriction set", () =>
+    it("restriction first: approval waits for an open restriction of that line's worker, rejects the stale pre-restriction revision, and after clearing the restricted_worker hold labels the line with the alias the restriction set", () =>
       twoSessions(async (a, r) => {
         await r.query("BEGIN");
         expect((await restrictIn(r, second.party)).ok).toBe(true);
@@ -190,7 +190,38 @@ describe.skipIf(!ADMIN_URL)(
         const approved = approveIn(a, second.gift);
         expect(await blockedBy(db, approver)).toBe(true);
         await r.query("COMMIT");
-        expect(outcomeOf(await approved)).toMatchObject({ duplicate: false });
+        const stale = await approved;
+        expect(stale).toMatchObject({ ok: false, code: "40001" });
+        expect(stale.message).toContain("staged_gift_stale_revision");
+        await a.query("ROLLBACK");
+        expect(await labelsOf(second.gift)).toEqual([]);
+
+        await role(db, null);
+        const holds = (
+          await db.query(
+            "SELECT id, reason, resolved_at FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND resolved_at IS NULL",
+            [second.gift],
+          )
+        ).rows as Row[];
+        expect(holds).toHaveLength(1);
+        expect(holds[0]!.reason).toBe("restricted_worker");
+
+        await a.query("BEGIN");
+        outcomeOf(
+          await asCaller(
+            a,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+            [
+              financeA.tenant,
+              holds[0]!.id,
+              "Cleared restricted worker hold after review",
+            ],
+          ),
+        );
+        expect(outcomeOf(await approveIn(a, second.gift))).toMatchObject({
+          duplicate: false,
+        });
         await a.query("COMMIT");
 
         expect(await labelsOf(second.gift)).toEqual([
