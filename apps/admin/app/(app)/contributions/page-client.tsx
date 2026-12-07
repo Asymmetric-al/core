@@ -43,6 +43,7 @@ import {
   ContributionsPageActions,
   hasContributionsPageActions,
 } from "./main-body";
+import { ParkedProviderWorkPanel } from "./needs-attention-panel";
 import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
 
@@ -115,9 +116,11 @@ function ContributionsLoadError({
 }
 
 export default function ContributionsPage({
+  canUseProviderActions = false,
   canManageContributions = false,
   canChooseOrganizationFunds = false,
 }: {
+  canUseProviderActions?: boolean;
   canManageContributions?: boolean;
   canChooseOrganizationFunds?: boolean;
 }) {
@@ -277,6 +280,7 @@ export default function ContributionsPage({
       }
     >
       <div data-testid="mc-contributions-live" className="flex flex-col gap-6">
+        {canUseProviderActions && <ParkedProviderWorkPanel />}
         {isError ? (
           <ContributionsLoadError
             message={errorMessage}

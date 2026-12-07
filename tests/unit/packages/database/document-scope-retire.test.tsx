@@ -407,6 +407,35 @@ describe("the bounded reload", () => {
 });
 
 describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and SessionDocument hydrates without mismatch", () => {
+  it.each(["login:person@example.test", "user:person"])(
+    "clears an untagged %s checkout key and its paired payment only when the retiring session is alone",
+    async (owner) => {
+      const { clearScopedBrowserStorage } =
+        await import("../../../../packages/database/document-storage-cleanup");
+      const slot = "asym.checkout.gift-key.v3:legacy";
+      const payment = "asym.checkout.gift-payment.v2";
+      const guest = "asym.checkout.gift-key.v3:guest-legacy";
+      window.localStorage.setItem(
+        slot,
+        JSON.stringify({ key: "held", target: `${owner}|fund:1` }),
+      );
+      window.localStorage.setItem(
+        guest,
+        JSON.stringify({ key: "guest", target: "guest|fund:1" }),
+      );
+      window.sessionStorage.setItem(payment, JSON.stringify({ key: "held" }));
+
+      clearScopedBrowserStorage({ owner: "sig-1", liveOwner: "sig-2" });
+      expect(window.localStorage.getItem(slot)).not.toBeNull();
+      expect(window.sessionStorage.getItem(payment)).not.toBeNull();
+
+      clearScopedBrowserStorage({ owner: "sig-1", liveOwner: null });
+      expect(window.localStorage.getItem(slot)).toBeNull();
+      expect(window.sessionStorage.getItem(payment)).toBeNull();
+      expect(window.localStorage.getItem(guest)).not.toBeNull();
+    },
+  );
+
   it("clears scoped storage keys on scope retirement while keeping guest checkout keys and the refused-reload loop guard", async () => {
     window.localStorage.clear();
     window.sessionStorage.clear();

@@ -100,7 +100,7 @@ async function openAndSend(
     selector,
     verifierDigest: verifierDigest(selector, verifier),
   };
-  const issued = await issueAccountClaimLink({
+  const issuance = {
     site: asked.siteId,
     userId: asked.userId,
     selector,
@@ -113,13 +113,16 @@ async function openAndSend(
       selector,
     }),
     tokenSha256: createHash("sha256").update(token, "utf8").digest(),
-  });
-  if (!issued) return "not-issued";
-  const url = `${linkOrigin(issued.host)}${asked.basePath}/auth/link/${selector}#v1.${verifier}`;
-  let mailAsked = false;
+  };
+  let providerCalled = false;
   try {
-    if (!(await holdForSend())) return "lease-lost";
-    mailAsked = true;
+    const issued = await issueAccountClaimLink(issuance);
+    if (!issued) return "not-issued";
+    const url = `${linkOrigin(issued.host)}${asked.basePath}/auth/link/${selector}#v1.${verifier}`;
+    if (!(await holdForSend())) {
+      await endUnsentLink(issuedLink, KIND);
+      return "lease-lost";
+    }
     const mailed = await deliverAuthMail(
       {
         tenantId: asked.tenantId,
@@ -129,12 +132,17 @@ async function openAndSend(
       },
       accountClaimMail(sender.fromName, url),
       { selector },
+      () => {
+        providerCalled = true;
+      },
     );
     if (mailed.status === "sent") return "sent";
-    if (mailNotSent(mailed)) await endUnsentLink(issuedLink, KIND);
+    if (mailNotSent(mailed) || (mailed.called && !providerCalled))
+      await endUnsentLink(issuedLink, KIND);
     return mailed.status === "suppressed" ? "suppressed" : "send-failed";
-  } finally {
-    if (!mailAsked) await endUnsentLink(issuedLink, KIND);
+  } catch (error) {
+    if (!providerCalled) await endUnsentLink(issuedLink, KIND);
+    throw error;
   }
 }
 

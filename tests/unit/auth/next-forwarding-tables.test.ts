@@ -22,7 +22,7 @@ const REVIEWED_EXACT_ALIASES: Record<string, readonly string[]> = {
     "/email-studio",
     "/:prefix/email-studio",
   ],
-  donor: ["/home"],
+  donor: [],
 };
 
 const REVIEWED_MIDDLEWARE_ALIASES = ["/web-studio/organization/x"];

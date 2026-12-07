@@ -116,6 +116,7 @@ export interface MailSubmission {
   beforeOpen?: () => Promise<boolean>;
   requestedAt?: string;
   receiptPayload?: (submission: MailSubmission) => Promise<
+    | { superseded: true }
     | { attachment: MailAttachment }
     | {
         existingKey: string;
@@ -478,6 +479,7 @@ export async function deliverMail(
       : undefined;
   const attachment =
     payload && "attachment" in payload ? payload.attachment : null;
+  const superseded = payload && "superseded" in payload;
   const existingKey =
     payload && "existingKey" in payload ? payload.existingKey : null;
   const contentAt = (time: Date, timestamp: string) => {
@@ -549,7 +551,7 @@ export async function deliverMail(
         : claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
-    p_withhold: null,
+    p_withhold: superseded ? "gift_refunded" : null,
     p_take_up: submission.takeUp === true,
   });
   if (claim.refused === true) {
@@ -557,6 +559,12 @@ export async function deliverMail(
   }
   if (claim.claimed !== true || sender === null || !consent.allowed) {
     return outcomeOf(claim, consent, { created, called: false });
+  }
+
+  if (superseded) {
+    throw new Error(
+      "The delivery claim did not withhold a superseded receipt.",
+    );
   }
 
   if (loadClaimedAttachment) {

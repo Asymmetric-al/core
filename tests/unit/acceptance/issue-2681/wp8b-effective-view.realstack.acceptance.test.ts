@@ -638,6 +638,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [loginId, email],
+        );
+        await db.query(
           `INSERT INTO public.donations
              (tenant_id, donor_id, fund_id, amount, currency, status, gift_date)
            VALUES ($1, $2, $3, 2500, 'usd', 'completed', '2026-10-01')`,
@@ -1340,7 +1344,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(mapB.get(donorOnlyB.id)).toBe(12000);
       }));
 
-    it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant carry frozen fee_cover_amount_cents while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
+    it("R7: donor_portal_login_lifetime and posted_gift_effective_lines_for_tenant include the remaining fee cover while posted_gift_effective_lines view and admin_contributions_summary stay designated-only", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const financeA = await staff(db, fx.A, "finance");
@@ -1354,6 +1358,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, null);
+        await db.query(
+          "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+          [loginId, email],
+        );
         await db.query(
           "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
           [fx.A.entity],
@@ -1424,12 +1432,14 @@ describe.skipIf(!ADMIN_URL)(
           { total_received: "10000", successful_count: "1" },
         ]);
 
-        await db.query(
+        const refunded = await db.query(
           `INSERT INTO public.posted_gift_entries
              (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
-           VALUES ($1, $2, NULL, $3, 'usd', 'refund_reversal', -10000, 'full-ref-r7')`,
+           SELECT tenant_id, posted_gift_id, id, $3, 'usd', 'refund_reversal', -amount, 'full-ref-r7/' || id
+             FROM public.posted_gift_lines WHERE tenant_id = $1 AND posted_gift_id = $2`,
           [fx.A.tenant, postedGiftId, fx.A.entity],
         );
+        expect(refunded.rowCount).toBe(2);
 
         await role(db, "service_role");
         const afterFullRefundLifetime = (
@@ -3904,10 +3914,10 @@ describe.skipIf(!ADMIN_URL)(
       "supabase/migrations/20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const DOWN_FILE =
       "supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql";
-    const LATER_APPROVE_FILE =
-      "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
+    const REFUND_FILE =
+      "supabase/migrations/20261231030000_wp8c2_refund_events.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and 20261221010100 later selects the leaf of the resend chain in the correction receipt claim. This rollback fixture also verifies the six AL-2681 financial-successor reader bodies before restoring their original declarations for the historical Down/Up round trip. Reapplying this Up preserves the corresponding definitions, owners and grants";
+      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and 20261221010100 later selects the leaf of the resend chain in the correction receipt claim. The refund migration later replaces the approval, tenant-lines and donor-lifetime functions. This fixture verifies the live bodies before restoring the historical readers for the Down/Up round trip. Reapplying this Up preserves the corresponding definitions, owners and grants";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -4195,12 +4205,42 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         expect(readers).toHaveLength(6);
-        for (const [, qualifiedName, successorBody] of readers) {
-          const catalog = await db.query(
-            "SELECT prosrc FROM pg_proc WHERE oid=$1::regproc",
-            [qualifiedName],
+        const refundSql = readFileSync(
+          resolve(process.cwd(), REFUND_FILE),
+          "utf8",
+        );
+        const refundBody = (qualifiedName: string) => {
+          const declaration =
+            "CREATE OR REPLACE FUNCTION " + qualifiedName + "(";
+          const start = refundSql.indexOf("\n" + declaration);
+          expect(start, qualifiedName).toBeGreaterThanOrEqual(0);
+          return refundSql
+            .slice(start)
+            .split("\nAS $function$")[1]!
+            .split("$function$;")[0]!;
+        };
+        const tenantLines = "public.posted_gift_effective_lines_for_tenant";
+        const lifetime = "public.donor_portal_login_lifetime";
+        const expectedReaders = new Map(
+          readers.map(([, name, body]) => [name!, body!] as const),
+        );
+        const refundLines = refundBody(tenantLines);
+        expect(refundLines).toContain(
+          "CASE WHEN v.is_void THEN 0 ELSE private.refund_fee_balance(g.tenant_id,g.id) END",
+        );
+        expectedReaders.set(tenantLines, refundLines);
+        expectedReaders.set(lifetime, refundBody(lifetime));
+        const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
+        for (const [qualifiedName, expectedBody] of expectedReaders) {
+          const signature = signatures.find((sig) =>
+            sig.startsWith(`${qualifiedName}(`),
           );
-          expect(catalog.rows[0]?.prosrc).toBe(successorBody);
+          expect(signature).toBeDefined();
+          const catalog = await db.query(
+            "SELECT prosrc FROM pg_proc WHERE oid=$1::regprocedure",
+            [signature],
+          );
+          expect(catalog.rows[0]?.prosrc, qualifiedName).toBe(expectedBody);
           const original = upBody()
             .split("\n")
             .findIndex(
@@ -4253,7 +4293,9 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
         const approveBefore = await liveApproveBody();
-        expect(approveBefore).toBe(approveBody(LATER_APPROVE_FILE));
+        expect(approveBefore).toBe(
+          refundBody("tenant_guard.approve_and_post_staged_gift"),
+        );
 
         const sourceUpToThis = listSourceMigrations({
           root: process.cwd(),

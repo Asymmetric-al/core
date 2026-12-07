@@ -419,6 +419,7 @@ full inventory around long dynamic path names.
 | admin | `/api/admin/contribution-operations/[contributionId]`                         | Node.js (no `runtime` segment export) | Contribution operation detail             |
 | admin | `/api/admin/contribution-operations/actions`                                  | Node.js (no `runtime` segment export) | Contribution operation action executor    |
 | admin | `/api/admin/contribution-operations/correction-requests/[requestId]/decision` | Node.js (no `runtime` segment export) | Contribution correction approval decision |
+| admin | `/api/admin/contribution-operations/parked`                                   | Node.js (no `runtime` segment export) | Read and resolve parked provider payments |
 | admin | `/api/admin/contribution-operations/policy`                                   | Node.js (no `runtime` segment export) | Set posted gift approval policy           |
 | admin | `/api/admin/contribution-operations/posted-changes`                           | Node.js (no `runtime` segment export) | Read, request or decide posted changes    |
 | admin | `/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf`       | Node.js (no `runtime` segment export) | Updated receipt snapshot PDF download     |
