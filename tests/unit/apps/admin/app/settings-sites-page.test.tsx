@@ -1241,6 +1241,75 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     });
   });
 
+  it("locks both the Site name input and footer credit switch until save and refresh settle (N8)", async () => {
+    const view = await loaded();
+    fireEvent.click(
+      within(rowOf(view, "GiveHope")).getByRole("button", {
+        name: "Edit GiveHope",
+      }),
+    );
+    const dialog = await view.findByRole("dialog", {
+      name: "Edit Site identity",
+    });
+    const nameInput = within(dialog).getByRole("textbox", {
+      name: "Site name",
+    }) as HTMLInputElement;
+    const creditSwitch = within(dialog).getByRole("switch", {
+      name: "Show Asymmetric.al credit in footer",
+    });
+    fireEvent.change(nameInput, { target: { value: "GiveHope In Flight" } });
+
+    const saveDeferred = deferred<Reply>();
+    const refreshDeferred = deferred<Reply>();
+    server.posts[IDENTITY] = [saveDeferred.promise];
+    server.reads.push(refreshDeferred.promise);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save changes" }),
+    );
+
+    await waitFor(() => {
+      expect(creditSwitch.getAttribute("aria-disabled")).toBe("true");
+      expect(nameInput.disabled).toBe(true);
+    });
+
+    saveDeferred.resolve({
+      status: 200,
+      body: {
+        site: {
+          ...DEFAULT_SITE,
+          name: "GiveHope In Flight",
+          footer_credit: false,
+        },
+      },
+    });
+
+    await waitFor(() =>
+      expect(h.toastSuccess).toHaveBeenCalledWith(
+        "GiveHope In Flight identity saved.",
+      ),
+    );
+    expect(nameInput.disabled).toBe(true);
+    expect(creditSwitch.getAttribute("aria-disabled")).toBe("true");
+
+    refreshDeferred.resolve({
+      status: 200,
+      body: settings({
+        sites: [
+          { ...DEFAULT_SITE, name: "GiveHope In Flight", footer_credit: false },
+          OLD,
+          SPANISH,
+        ],
+      }),
+    });
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole("dialog", { name: "Edit Site identity" }),
+      ).toBeNull(),
+    );
+  });
+
   it("shows an inline INVALID_NAME error and keeps the Edit Site identity dialog open", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Edit Spanish site" }));
