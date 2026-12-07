@@ -36,7 +36,11 @@ const releaseEnv: Record<string, string | undefined> = {
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  testMatch: ["**/public-release.spec.ts", "**/public-site-frames.spec.ts"],
+  testMatch: [
+    "**/public-release.spec.ts",
+    "**/public-release-site-identity.spec.ts",
+    "**/public-site-frames.spec.ts",
+  ],
   outputDir: "test-results/public-release",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
