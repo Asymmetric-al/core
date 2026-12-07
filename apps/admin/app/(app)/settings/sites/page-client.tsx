@@ -419,12 +419,21 @@ function EditSiteIdentityDialog({
     if (inFlightRef.current || !target) return;
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
+    const nameChanged = stripped !== target.name;
+    const creditChanged = footerCredit !== target.footer_credit;
+    if (!nameChanged && !creditChanged) {
+      inFlightRef.current = false;
+      return;
+    }
     setName(stripped);
     setError(null);
     setPending(true);
     let saved = false;
     try {
-      const updated = await setSiteIdentity(target.id, stripped, footerCredit);
+      const updated = await setSiteIdentity(target.id, {
+        ...(nameChanged ? { name: stripped } : {}),
+        ...(creditChanged ? { footerCredit } : {}),
+      });
       saved = true;
       toast.success(`${updated.name} identity saved.`);
     } catch (caught) {

@@ -21,8 +21,8 @@ export const POST = withNoStore(
       const { data, error } = await client.rpc("set_site_identity", {
         p_tenant_id: auth.tenantId,
         p_site_id: body.data.siteId,
-        p_name: body.data.name,
-        p_footer_credit: body.data.footerCredit,
+        p_name: body.data.name ?? null,
+        p_footer_credit: body.data.footerCredit ?? null,
       });
       if (error) {
         return commandRefusal(
@@ -30,6 +30,7 @@ export const POST = withNoStore(
           error,
           {
             P0002: "SITE_NOT_FOUND",
+            "22023": "INVALID_REQUEST",
             "23514": "INVALID_NAME",
             "23502": "INVALID_NAME",
           },

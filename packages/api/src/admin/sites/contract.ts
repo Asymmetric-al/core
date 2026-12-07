@@ -67,11 +67,16 @@ export const siteStatusBodySchema = z.strictObject({
   status: z.enum(SITE_STATUSES),
 });
 
-export const siteIdentityBodySchema = z.strictObject({
-  siteId: z.guid(),
-  name: z.string(),
-  footerCredit: z.boolean(),
-});
+export const siteIdentityBodySchema = z
+  .strictObject({
+    siteId: z.guid(),
+    name: z.string().optional(),
+    footerCredit: z.boolean().optional(),
+  })
+  .refine(
+    (body) => body.name !== undefined || body.footerCredit !== undefined,
+    { message: "At least one field must be provided." },
+  );
 
 export const brandBodySchema = z.strictObject({ displayName: z.string() });
 

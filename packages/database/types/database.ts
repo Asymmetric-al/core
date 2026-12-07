@@ -243,8 +243,8 @@ export interface SiteFunctions {
     Args: {
       p_tenant_id: string;
       p_site_id: string;
-      p_name: string;
-      p_footer_credit: boolean;
+      p_name: string | null;
+      p_footer_credit: boolean | null;
     };
     Returns: Site;
   };

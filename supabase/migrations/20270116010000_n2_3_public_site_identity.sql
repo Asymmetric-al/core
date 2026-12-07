@@ -238,8 +238,8 @@ $function$;
 CREATE FUNCTION tenant_guard.set_site_identity(
   p_tenant_id uuid,
   p_site_id uuid,
-  p_name text,
-  p_footer_credit boolean
+  p_name text DEFAULT NULL,
+  p_footer_credit boolean DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -302,17 +302,22 @@ BEGIN
     RAISE EXCEPTION 'set_site_identity: Site not found' USING ERRCODE = 'P0002';
   END IF;
 
-  IF p_name IS NULL
-     OR pg_catalog.char_length(p_name) < 1
+  IF p_name IS NULL AND p_footer_credit IS NULL THEN
+    RAISE EXCEPTION 'set_site_identity: at least one field is required' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_name IS NOT NULL AND (
+     pg_catalog.char_length(p_name) < 1
      OR pg_catalog.char_length(p_name) > 160
      OR p_name ~ $cc$[\u0001-\u001F\u007F-\u009F]$cc$
-     OR p_name ~ $edge$(^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]$)$edge$ THEN
+     OR p_name ~ $edge$(^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]|[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\u00AD\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F]$)$edge$
+  ) THEN
     RAISE EXCEPTION 'set_site_identity: invalid Site name' USING ERRCODE = '23514';
   END IF;
 
   UPDATE public.sites
-     SET name = p_name,
-         footer_credit = p_footer_credit
+     SET name = COALESCE(p_name, name),
+         footer_credit = COALESCE(p_footer_credit, footer_credit)
    WHERE tenant_id = v_ctx.tenant_id
      AND id = p_site_id
   RETURNING * INTO STRICT v_site;
@@ -414,8 +419,8 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 CREATE FUNCTION public.set_site_identity(
   p_tenant_id uuid,
   p_site_id uuid,
-  p_name text,
-  p_footer_credit boolean
+  p_name text DEFAULT NULL,
+  p_footer_credit boolean DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE sql

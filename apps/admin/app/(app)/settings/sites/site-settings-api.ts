@@ -162,14 +162,18 @@ export async function setSiteStatus(
   return site;
 }
 
+export type SiteIdentityPatch = {
+  name?: string;
+  footerCredit?: boolean;
+};
+
 export async function setSiteIdentity(
   siteId: string,
-  name: string,
-  footerCredit: boolean,
+  patch: SiteIdentityPatch,
 ): Promise<SiteSummary> {
   const { site } = await send("/api/admin/sites/identity", siteAnswerSchema, {
     method: "POST",
-    body: { siteId, name, footerCredit },
+    body: { siteId, ...patch },
   });
   return site;
 }
