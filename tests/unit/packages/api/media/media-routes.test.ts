@@ -1464,29 +1464,26 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     expectNoSession();
   });
 
-  it("answers the empty 503 no-store when creating the anonymous client throws, the call throws or admission rejects (N2)", async () => {
-    mocks.createAnonymousClient.mockImplementationOnce(() => {
-      throw new Error("client configuration");
-    });
-    const thrown = await get(orgRequest());
-    expect(thrown.status).toBe(503);
-    await expectRefusal(thrown, "no-store");
-
-    mocks.anonymousRpc.mockImplementationOnce(() => {
-      throw new Error("call");
-    });
-    const called = await get(orgRequest());
-    expect(called.status).toBe(503);
-    await expectRefusal(called, "no-store");
-
-    mocks.anonymousAbort.mockRejectedValueOnce(new Error("network"));
-    const rejected = await get(orgRequest());
-    expect(rejected.status).toBe(503);
-    await expectRefusal(rejected, "no-store");
-
-    expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
-    expectNoSession();
-  });
+  it.each(["client initialization", "RPC construction", "rejected admission"])(
+    "answers the empty 503 no-store after %s fails",
+    async (stage) => {
+      const failure = new Error(stage);
+      if (stage === "rejected admission")
+        mocks.anonymousAbort.mockRejectedValueOnce(failure);
+      else
+        (stage === "client initialization"
+          ? mocks.createAnonymousClient
+          : mocks.anonymousRpc
+        ).mockImplementationOnce(() => {
+          throw failure;
+        });
+      const result = await get(orgRequest());
+      expect(result.status).toBe(503);
+      await expectRefusal(result, "no-store");
+      expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
+      expectNoSession();
+    },
+  );
 
   it("asks admission with the lower-case ID when the address spells it in capitals", async () => {
     mocks.readPublicMediaVariant.mockResolvedValue({

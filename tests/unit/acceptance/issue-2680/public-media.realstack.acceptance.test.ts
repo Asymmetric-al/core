@@ -665,19 +665,20 @@ describe.skipIf(!ADMIN_URL)(
           );
         await db.query("savepoint again");
         try {
-          const [session] = await read<{ superuser: boolean }>(
-            `select r.rolsuper as superuser from pg_catalog.pg_roles as r
+          const [session] = await read<{ name: string; superuser: boolean }>(
+            `select current_user as name, r.rolsuper as superuser from pg_catalog.pg_roles as r
               where r.rolname = session_user`,
           );
+          let migrator = session!.name;
           if (session!.superuser) {
-            const migrator = `al2680_4f_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            migrator = `al2680_4f_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
             await db.query(
               `create role ${migrator} nosuperuser nologin in role postgres`,
             );
             await db.query(`set local role ${migrator}`);
           }
           expect(await effective()).toEqual([
-            { name: expect.any(String), superuser: false },
+            { name: migrator, superuser: false },
           ]);
           await db.query(down);
           expect(await read(SHAPE, [MEDIA_READ])).toEqual([]);
@@ -701,7 +702,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(restored[0]!.source).toBe(original);
 
           expect(await effective()).toEqual([
-            { name: expect.any(String), superuser: false },
+            { name: migrator, superuser: false },
           ]);
           await db.query(
             text

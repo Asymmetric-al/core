@@ -9,7 +9,7 @@ const { hasLocalMatch } = require(
   }),
 ) as {
   hasLocalMatch: (
-    patterns: Array<{ pathname?: string; search?: string }>,
+    patterns: Array<{ pathname?: string; search?: string }> | undefined,
     url: string,
   ) => boolean;
 };
@@ -47,34 +47,43 @@ describe("apps/donor next.config images", () => {
     expect(mod.default.images?.contentDispositionType).toBe("attachment");
   }, 60_000);
 
-  it("gives the image optimizer no local path of the media route: no local pattern, nor Next's own default, matches /api/ (AL-2680 WP7 4f part 1, B1)", async () => {
-    const mod = (await import(nextConfigPath)) as {
-      default: {
-        images?: {
-          localPatterns?: Array<{ pathname?: string; search?: string }>;
-        };
-      };
-    };
-    const listed = mod.default.images?.localPatterns;
-    expect(listed).toEqual([]);
-    const effective = [
-      ...(listed ?? [{ pathname: "**", search: "" }]),
-      { pathname: "/_next/static/media/**", search: "" },
-      { pathname: "/_next/static/immutable/media/**", search: "" },
-    ];
-    const asset = "00000000-0000-4000-8000-000000000001";
-    for (const url of [
-      `/api/media/${asset}`,
-      `/api/media/${asset}?variant=w960`,
-      `/api/media/${asset}?variant=w1600`,
-      "/api/media/",
-      "/api/anything",
-      "/og-image.png",
-    ]) {
-      expect(hasLocalMatch(effective, url), url).toBe(false);
-    }
-    expect(
-      hasLocalMatch(effective, "/_next/static/media/logo.0a1b2c.png"),
-    ).toBe(true);
-  }, 60_000);
+  it.each(["donor", "admin", "missionary"])(
+    "%s permits only bundled local images through the optimizer",
+    async (app) => {
+      const appDir = fileURLToPath(
+        new URL(`../../../../apps/${app}/`, import.meta.url),
+      );
+      const mod = await import(`${appDir}next.config.ts`);
+      const loadConfig = require(
+        require.resolve("next/dist/server/config", { paths: [appDir] }),
+      ).default;
+      const config = await loadConfig("phase-production-server", appDir, {
+        customConfig: mod.default,
+        silent: true,
+      });
+      const patterns = config.images.localPatterns;
+      const asset = "00000000-0000-4000-8000-000000000001";
+      for (const path of [
+        `/api/media/${asset}`,
+        `/api/media/${asset}?variant=w960`,
+        `/api/media/${asset}?variant=w1600`,
+        "/api/media/",
+        "/api/anything",
+        "/og-image.png",
+      ]) {
+        expect(hasLocalMatch(patterns, path), path).toBe(false);
+      }
+      expect(mod.default.images.localPatterns).toEqual([]);
+      for (const dir of [
+        "/_next/static/media/",
+        "/_next/static/immutable/media/",
+      ]) {
+        expect(hasLocalMatch(patterns, dir + "logo.0a1b2c.png")).toBe(true);
+        expect(hasLocalMatch(patterns, dir + "logo.0a1b2c.png?extra=1")).toBe(
+          false,
+        );
+      }
+    },
+    60_000,
+  );
 });
