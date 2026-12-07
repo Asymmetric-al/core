@@ -148,7 +148,7 @@ describe("CorrectionApprovalPanel", () => {
       .fn()
       .mockResolvedValueOnce(
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
           funds: [],
@@ -156,7 +156,7 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "posted",
+              id: "10000000-0000-4000-8000-000000000002",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Check donation",
@@ -177,7 +177,7 @@ describe("CorrectionApprovalPanel", () => {
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="test-intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000003"
           correctionRequests={[]}
           receiptDelivery={null}
         />
@@ -193,6 +193,12 @@ describe("CorrectionApprovalPanel", () => {
     expect((await view.findByRole("alert")).textContent).toContain(
       "Could not save the request.",
     );
+    expect(
+      within(view.getByRole("listitem")).getByText("Check donation"),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "PATCH"]);
   });
 
   it("keeps the decidable donation request beside the posted request", async () => {
@@ -200,7 +206,7 @@ describe("CorrectionApprovalPanel", () => {
       "fetch",
       vi.fn(async () =>
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000011",
           currency: "usd",
           imported: false,
           funds: [],
@@ -208,11 +214,12 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "posted",
+              id: "10000000-0000-4000-8000-000000000012",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Posted request",
               status: "pending",
+              decisionReason: null,
               canDecide: true,
             },
           ],
@@ -222,7 +229,7 @@ describe("CorrectionApprovalPanel", () => {
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000013"
           correctionRequests={[makeRequest()]}
         />
       </QueryProvider>,
@@ -235,25 +242,25 @@ describe("CorrectionApprovalPanel", () => {
 
   it("keeps the submitted draft and its error while the request is in flight", async () => {
     const response = Promise.withResolvers<Response>();
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          giftId: "gift",
-          currency: "usd",
-          imported: false,
-          funds: [],
-          canRequest: true,
-          canRefund: false,
-          requests: [],
-        }),
-      )
-      .mockImplementationOnce(() => response.promise);
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "POST"
+          ? response.promise
+          : Response.json({
+              giftId: "10000000-0000-4000-8000-000000000021",
+              currency: "usd",
+              imported: false,
+              funds: [],
+              canRequest: true,
+              canRefund: false,
+              requests: [],
+            }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="draft-intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000022"
           correctionRequests={[]}
         />
       </QueryProvider>,
@@ -276,6 +283,9 @@ describe("CorrectionApprovalPanel", () => {
       "Please try again",
     );
     expect((amount as HTMLInputElement).value).toBe("150");
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "POST", "GET"]);
   });
 
   it("renders nothing when no pending request is decidable by the viewer", () => {

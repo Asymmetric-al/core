@@ -790,7 +790,11 @@ test.describe("a stale tab sends neither header", () => {
       });
     }
     const stripped = await stripScopeHeaders(page);
-    const reads = collectReads(page, watched);
+    const reads = collectReads(
+      page,
+      watched,
+      app === "donor" ? "json" : "status",
+    );
     const loads = countDocumentLoads(page);
     await page.goto(opened);
     await expect

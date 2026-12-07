@@ -11,6 +11,7 @@ export const WHOLE = "*";
 export interface UnconfirmedWrite {
   incomplete: boolean;
   message: string;
+  readExplanation?: string;
 }
 
 export interface HeldWrite extends UnconfirmedWrite {
@@ -20,6 +21,7 @@ export interface HeldWrite extends UnconfirmedWrite {
 interface Hold extends UnconfirmedWrite {
   ticket: number;
   failed: boolean;
+  lastRead?: number;
 }
 
 interface ReadState {
@@ -37,7 +39,9 @@ export interface ReadSource<T = unknown> {
   data?: T;
 }
 
-export type AccountsFor = (data: unknown) => boolean;
+export type AccountsFor<T = unknown> = (
+  data: T,
+) => boolean | { explanation: string };
 
 const NOTHING_HELD: ReadState = { holds: {} };
 let states = new Map<string, ReadState>();
@@ -124,29 +128,34 @@ function newestOf(holds: Array<[string, Hold]>) {
 
 function finishRead(key: string, ticket: number, read: ReadResult) {
   const state = stateOf(key);
-  const answered = Object.keys(state.holds).filter(
-    (thing) => state.holds[thing]!.ticket < ticket,
-  );
-  const released = read.isSuccess
-    ? answered.filter(
-        (thing) => accounts.get(accountsKey(key, thing))?.(read.data) ?? true,
-      )
-    : [];
-  const unconfirmed = answered.filter(
-    (thing) => !released.includes(thing) && !state.holds[thing]!.failed,
-  );
-  if (released.length === 0 && unconfirmed.length === 0) return [];
-  for (const thing of released) accounts.delete(accountsKey(key, thing));
-  change(key, {
-    holds: Object.fromEntries(
-      Object.entries(state.holds)
-        .filter(([thing]) => !released.includes(thing))
-        .map(([thing, hold]) => [
-          thing,
-          unconfirmed.includes(thing) ? { ...hold, failed: true } : hold,
-        ]),
-    ),
-  });
+  const holds = { ...state.holds };
+  const released: string[] = [];
+  let answered = false;
+  for (const [thing, hold] of Object.entries(state.holds)) {
+    if (ticket <= hold.ticket) continue;
+    const id = accountsKey(key, thing);
+    const result = read.isSuccess && (accounts.get(id)?.(read.data) ?? true);
+    if (
+      result !== true &&
+      hold.lastRead !== undefined &&
+      ticket <= hold.lastRead
+    )
+      continue;
+    answered = true;
+    if (result === true) {
+      delete holds[thing];
+      accounts.delete(id);
+      released.push(thing);
+    } else {
+      holds[thing] = {
+        ...hold,
+        lastRead: ticket,
+        failed: result === false,
+        readExplanation: result === false ? undefined : result.explanation,
+      };
+    }
+  }
+  if (answered) change(key, { holds });
   return released;
 }
 
@@ -198,7 +207,7 @@ export function useRereadAfterUnknown<T = unknown>(
     writtenKey: QueryKey,
     error: Error,
     thing: string = WHOLE,
-    accountsFor?: (data: T | undefined) => boolean,
+    accountsFor?: AccountsFor<T | undefined>,
   ) => {
     if (!isUnconfirmedWrite(error)) return;
     const written = JSON.stringify(writtenKey);
@@ -214,7 +223,7 @@ export function useRereadAfterUnknown<T = unknown>(
   const afterWriteError = (
     error: Error,
     thing: string = WHOLE,
-    accountsFor?: (data: T | undefined) => boolean,
+    accountsFor?: AccountsFor<T | undefined>,
   ) => afterWriteErrorOn(queryKey, error, thing, accountsFor);
 
   const unavailable = holds.length > 0;
@@ -223,6 +232,7 @@ export function useRereadAfterUnknown<T = unknown>(
     thing: shown[0],
     incomplete: shown[1].incomplete,
     message: shown[1].message,
+    readExplanation: shown[1].readExplanation,
   };
 
   const settledError = (error: Error | null) =>
