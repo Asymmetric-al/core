@@ -3535,4 +3535,84 @@ describe("ended account payment reads", () => {
       }
     }
   });
+  it("records a missing targeted intent when the provider nests the 404 under its raw error", async () => {
+    const { rpc, calls } = fakeRpc(due, {
+      ended_payment_comparison: (args: Record<string, unknown>) => ({
+        data: args.p_reply
+          ? { outcome: "recorded" }
+          : {
+              outcome: "read",
+              kind: "intent",
+              ticket: OP3,
+              account: "acct_frozen",
+              payment_intent: "pi_old",
+            },
+        error: null,
+      }),
+    });
+    const retrieve = vi.fn(async () => {
+      throw { raw: { statusCode: 404, code: "resource_missing" } };
+    });
+    const result = await runMoneySchedule(
+      deps({ paymentReader: () => ({ list: vi.fn(), retrieve }) }, rpc),
+    );
+    expect(
+      calls
+        .filter((c) => c.fn === "ended_payment_comparison" && c.args.p_reply)
+        .map((c) => c.args.p_reply),
+    ).toEqual([
+      expect.objectContaining({ missing: true, payments: [], has_more: false }),
+    ]);
+    expect(result.parts.at(-1)).toMatchObject({ handled: 1, failures: 0 });
+  });
+  it.each([
+    [
+      "the plan read fails",
+      () => ({ data: null, error: { code: "22023", message: "refused" } }),
+      /^comparison_refused 22023 refused/,
+    ],
+    [
+      "the plan is not one the reader knows",
+      () => ({ data: { outcome: "surprise" }, error: null }),
+      /^comparison_refused unrecognized_answer/,
+    ],
+    [
+      "recording the reply fails",
+      (reply: unknown) =>
+        reply
+          ? { data: null, error: { code: "40001", message: "conflict" } }
+          : null,
+      /^comparison_refused 40001 conflict/,
+    ],
+    [
+      "recording the reply answers an unknown outcome",
+      (reply: unknown) =>
+        reply ? { data: { outcome: "surprise" }, error: null } : null,
+      /^comparison_refused unrecognized_answer/,
+    ],
+  ] as const)(
+    "reports a refused ended-account comparison as the run's error when %s",
+    async (_case, answer, expected) => {
+      const { rpc } = fakeRpc(due, {
+        ended_payment_comparison: (args: Record<string, unknown>) =>
+          answer(args.p_reply) ?? {
+            data: {
+              outcome: "read",
+              kind: "page",
+              ticket: OP3,
+              account: "acct_frozen",
+              created_gte: 10,
+              cursor: null,
+            },
+            error: null,
+          },
+      });
+      const list = vi.fn(async () => ({ payments: [], hasMore: false }));
+      const result = await runMoneySchedule(
+        deps({ paymentReader: () => ({ list }) }, rpc),
+      );
+      expect(result.parts.at(-1)).toMatchObject({ failures: 1 });
+      expect(result.parts.at(-1)?.error).toMatch(expected);
+    },
+  );
 });
