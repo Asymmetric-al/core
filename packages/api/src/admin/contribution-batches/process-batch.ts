@@ -546,7 +546,7 @@ export async function processPersistedContributionBatch(input: {
   const { data: batchRow, error: batchError } = await input.supabaseAdmin
     .from("contribution_operation_batches")
     .select(
-      "id, operation, source_surface, reason, confirmation_snapshot, status, execution_mode, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count, created_by_profile_id, created_at",
+      "id, operation, source_surface, reason, confirmation_snapshot, status, execution_mode, total_count, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count, created_by_profile_id, created_at",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId)
@@ -673,7 +673,9 @@ export async function processPersistedContributionBatch(input: {
       tenantId: input.tenantId,
       batchId: input.batchId,
     });
-    const finalize = !hasOpenItems(summary);
+    const written = summary.processed + summary.pending + summary.running;
+    const finalize =
+      !hasOpenItems(summary) && written >= Number(batchRow.total_count ?? 0);
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,

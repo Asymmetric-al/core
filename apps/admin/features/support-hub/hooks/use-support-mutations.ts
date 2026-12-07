@@ -149,7 +149,12 @@ type SupportCollection = keyof typeof collectionReads;
 export const SUPPORT_WRITE_HELD =
   "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
 
-const heldReads = new Map<string, { read: SupportRead; since: number }>();
+interface HeldRead {
+  read: SupportRead;
+  since: number;
+}
+
+const heldReads = new Map<string, HeldRead>();
 
 export function forgetSupportWrites() {
   heldReads.clear();
@@ -165,8 +170,15 @@ const watchedClients = new WeakSet<QueryClient>();
 function shownViews(cache: QueryCache, read: SupportRead): Query[] {
   return read.shownBy.flatMap((queryKey) => {
     const query = cache.find({ queryKey, exact: true });
-    return query && !query.isDisabled() ? [query] : [];
+    return query?.isActive() ? [query] : [];
   });
+}
+
+function dropClosedViews(cache: QueryCache, read: SupportRead) {
+  for (const queryKey of read.shownBy) {
+    const query = cache.find({ queryKey, exact: true });
+    if (query && !query.isActive()) cache.remove(query);
+  }
 }
 
 function watchShownReads(
@@ -194,17 +206,19 @@ function watchShownReads(
     started.delete(query.queryHash);
     if (ticket === undefined) return;
     shown.set(query.queryHash, ticket);
-    const answered = Array.from(heldReads).filter(([, held]) => {
-      const views = shownViews(cache, held.read);
-      return (
-        views.includes(query) &&
-        views.every((view) => (shown.get(view.queryHash) ?? 0) > held.since)
+    const readSince = (held: HeldRead) =>
+      shownViews(cache, held.read).every(
+        (view) => (shown.get(view.queryHash) ?? 0) > held.since,
       );
-    });
+    const answered = Array.from(heldReads).filter(
+      ([, held]) =>
+        shownViews(cache, held.read).includes(query) && readSince(held),
+    );
     if (answered.length === 0) return;
     notifyManager.schedule(() => {
       for (const [thing, held] of answered) {
-        if (heldReads.get(thing) !== held) continue;
+        if (heldReads.get(thing) !== held || !readSince(held)) continue;
+        dropClosedViews(cache, held.read);
         heldReads.delete(thing);
         reads.releaseByChoice(thing);
       }
@@ -318,13 +332,23 @@ async function readHeld(
   };
   const reads = Array.from(
     heldReads,
-    ([thing, held]) => [thing, readOf(held.read)] as const,
+    ([thing, held]) => [thing, held.read, readOf(held.read)] as const,
   );
   const answered = new Set<string>();
-  for (const [thing, read] of reads) {
+  for (const [thing, , read] of reads) {
     if (await read) answered.add(thing);
   }
   await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+  for (const [thing, read] of reads) {
+    if (!answered.has(thing)) continue;
+    const views = await Promise.all(
+      shownViews(cache, read).map(
+        (view) => refetches.get(view.queryHash) ?? false,
+      ),
+    );
+    if (views.every(Boolean)) dropClosedViews(cache, read);
+    else answered.delete(thing);
+  }
   void invalidateSupportHubCaches(queryClient);
   return { isSuccess: answered.size > 0, data: answered };
 }
