@@ -191,7 +191,8 @@ describe.skipIf(!ADMIN_URL)(
     function sessionClient() {
       return {
         async rpc(fn: string, args: Record<string, unknown>) {
-          if (!/^[a-z_]+$/.test(fn)) throw new Error(`refused rpc ${fn}`);
+          if (!/^[a-z_][a-z0-9_]*$/.test(fn))
+            throw new Error(`refused rpc ${fn}`);
           const client = new pg.Client({ connectionString: ADMIN_URL });
           await client.connect();
           try {
