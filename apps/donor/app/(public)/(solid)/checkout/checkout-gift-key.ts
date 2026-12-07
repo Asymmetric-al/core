@@ -244,6 +244,19 @@ function matchesRecordOwner(
   return recordMode !== "signed_in";
 }
 
+function adoptsUntagged(
+  entry: StoredKey,
+  mode: "guest" | "signed_in",
+  owner?: string,
+): boolean {
+  return (
+    mode === "signed_in" &&
+    owner !== undefined &&
+    entry.mode === undefined &&
+    entry.owner === undefined
+  );
+}
+
 function keptKey(
   tab: StorageLike | null,
   digest: string,
@@ -495,8 +508,18 @@ export function createGiftBook(
       } else if (tabPayment) forgetPayment(tab);
       return { state: "unstorable", mayHavePayment };
     };
-    const found = readKey(shared, name);
+    let found = readKey(shared, name);
     if (found.state === "unreadable") return refuse(true, null);
+    if (found.state === "found" && adoptsUntagged(found.entry, mode, owner)) {
+      const tagged: StoredKey = { ...found.entry, mode, owner };
+      if (write(shared, name, tagged)) found = readKey(shared, name);
+      if (
+        found.state !== "found" ||
+        found.entry.key !== tagged.key ||
+        found.entry.owner !== owner
+      )
+        return refuse(tagged.handedOut && !tagged.known, null);
+    }
     if (found.state === "found") {
       const sameOwner = matchesRecordOwner(
         found.entry.mode,
@@ -826,67 +849,4 @@ export function canRestoreHeldPayment(
     );
   }
   return currentMode === "guest";
-}
-
-export function clearSignedInCheckoutStorage(
-  shared: ListedStorage | null = safeStorage("local"),
-  tab: StorageLike | null = safeStorage("session"),
-  options: {
-    owner?: string | null;
-    liveOwner?: string | null;
-    explicitSignOut?: boolean;
-  } = {},
-): void {
-  const retiringOwner = options.owner ?? null;
-  const liveOwner = options.liveOwner ?? null;
-  const hasDifferentLiveSession =
-    liveOwner !== null &&
-    (retiringOwner === null || liveOwner !== retiringOwner);
-  const shouldClearOwner = (recordOwner: unknown) => {
-    const entryOwner =
-      typeof recordOwner === "string" && recordOwner.length > 0
-        ? recordOwner
-        : null;
-    if (entryOwner) {
-      if (
-        liveOwner !== null &&
-        entryOwner === liveOwner &&
-        (retiringOwner === null || retiringOwner !== liveOwner)
-      ) {
-        return false;
-      }
-      if (retiringOwner !== null) return entryOwner === retiringOwner;
-      return liveOwner === null || entryOwner !== liveOwner;
-    }
-    return !hasDifferentLiveSession;
-  };
-
-  const removedKeys = new Set<string>();
-  const listed = listKeys(shared);
-  if (shared && listed) {
-    for (const [name, entry] of listed.entries) {
-      if (entry.mode === "signed_in" && shouldClearOwner(entry.owner)) {
-        removedKeys.add(entry.key);
-        try {
-          shared.removeItem(name);
-        } catch {
-          continue;
-        }
-      }
-    }
-  }
-  if (tab) {
-    const held = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
-    if (held && held.mode !== "guest") {
-      const clearSignedIn =
-        held.mode === "signed_in" && shouldClearOwner(held.owner);
-      const clearUntagged =
-        held.mode === undefined &&
-        ((options.explicitSignOut === true && !hasDifferentLiveSession) ||
-          (typeof held.key === "string" && removedKeys.has(held.key)));
-      if (clearSignedIn || clearUntagged) {
-        forgetPayment(tab);
-      }
-    }
-  }
 }

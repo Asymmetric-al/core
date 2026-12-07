@@ -69,11 +69,13 @@ type WriteMethod = "POST" | "PATCH" | "DELETE";
 export async function supportApiGet<Schema extends z.ZodType>(
   path: string,
   schema: Schema,
+  signal?: AbortSignal,
 ): Promise<z.output<Schema>> {
   let response: Response;
   try {
     response = await ownApiFetch(path, {
       headers: { accept: "application/json" },
+      signal,
     });
   } catch {
     throw new SupportApiError(UNREAD, 0);
