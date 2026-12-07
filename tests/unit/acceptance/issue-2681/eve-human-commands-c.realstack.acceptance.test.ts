@@ -1066,6 +1066,34 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("writes one current instant for a fresh activation and starts its full canary window there", () =>
+        inTx(db, async () => {
+          const w = await world();
+          const { manifest, target } = await readyManifest(w);
+          const fresh = await attest(w.opA, manifest.id, launchTarget(target));
+          const boundary = (
+            await db.query("SELECT clock_timestamp()::text AS t")
+          ).rows[0].t;
+          const { launchId } = answer(
+            await activate(w.opA, manifest, target, { attestation: fresh }),
+          );
+          const times = await db.query(
+            `SELECT a.consumed_at >= $3::timestamptz AS current,
+                     a.consumed_at = g.updated_at AND a.consumed_at = l.activated_at
+                       AND a.consumed_at = l.created_at AND a.consumed_at = e.created_at AS same_instant,
+                     l.canary_deadline = a.consumed_at + interval '15 minutes' AS full_window
+               FROM private.eve_launch_runtime_attestations a
+               JOIN public.eve_launch_records l ON l.manifest_id = a.manifest_id
+               JOIN public.eve_audit_events e ON e.id = l.activation_audit_id
+               CROSS JOIN public.eve_governance_state g
+              WHERE a.id = $1 AND l.id = $2 AND g.id = 'global'`,
+            [fresh, launchId, boundary],
+          );
+          expect(times.rows).toEqual([
+            { current: true, same_instant: true, full_window: true },
+          ]);
+        }));
+
       it("only the service key attests a runtime, and only a well-formed target", () =>
         inTx(db, async () => {
           const w = await world();
