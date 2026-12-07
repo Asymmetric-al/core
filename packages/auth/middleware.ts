@@ -58,6 +58,7 @@ import {
   TENANT_REWRITE_HEADER,
   type VerifiedNameFacts,
 } from "./request-headers";
+import { isUnassignedGiver } from "./resolve-user-role";
 import {
   isListedRouteMatch,
   matchesListedRoute,
@@ -110,6 +111,7 @@ export interface AuthMiddlewareOptions {
   loginPath?: string;
   redirectAuthenticatedTo?: string;
   unauthorizedRedirectTo?: string;
+  unassignedDonorRedirectTo?: string;
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
   allowApi?: boolean;
@@ -682,6 +684,21 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       }
     }
 
+    const deniedRolePath = async () => {
+      if (
+        options.unassignedDonorRedirectTo &&
+        roleClass === "donor" &&
+        !nameTenantId &&
+        (atRoot ||
+          isAuthRoute ||
+          pathname === "/donor-dashboard" ||
+          pathname.startsWith("/donor-dashboard/")) &&
+        (await isUnassignedGiver(supabase))
+      )
+        return options.unassignedDonorRedirectTo;
+      return unauthorizedRedirectTo;
+    };
+
     if (options.rootRedirect && atRoot) {
       if (!user) {
         return rootRedirectResponse(
@@ -707,9 +724,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         (roleSnapshot !== null && hasAnyRole(roleSnapshot, allowedRoles));
       return rootRedirectResponse(
         request,
-        allowed
-          ? (redirectAuthenticatedTo ?? "/")
-          : (unauthorizedRedirectTo ?? "/"),
+        allowed ? (redirectAuthenticatedTo ?? "/") : await deniedRolePath(),
         supabaseResponse,
       );
     }
@@ -736,7 +751,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
               reportAccessDiagnostic("role_denied");
             }
             return redirectWithCookies(
-              buildRedirectUrl(request, unauthorizedRedirectTo),
+              buildRedirectUrl(request, await deniedRolePath()),
               supabaseResponse,
             );
           }
@@ -976,7 +991,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           reportAccessDiagnostic("role_denied");
         }
         return redirectWithCookies(
-          buildRedirectUrl(request, unauthorizedRedirectTo),
+          buildRedirectUrl(request, await deniedRolePath()),
           supabaseResponse,
         );
       }

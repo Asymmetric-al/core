@@ -115,6 +115,30 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     expect(source).toMatch(/redirect\("\/no-access"\)/);
   });
 
+  it("offers account switching without an entry site, and checks portal admission before offering the dashboard", () => {
+    const page = read("apps/donor/app/auth/claim/page.tsx");
+    const noSite = page.slice(
+      page.indexOf('if (state === "no_site")'),
+      page.indexOf('if (state === "linked")'),
+    );
+    expect(noSite).toContain("<SwitchAccountButton");
+    const linked = page.slice(
+      page.indexOf('if (state === "linked")'),
+      page.indexOf('href="/donor-dashboard"'),
+    );
+    expect(linked).toContain("readPortalDocumentScope");
+    expect(linked).toContain("donorPortalLinkRedirect");
+    expect(linked).toContain('redirect("/no-access")');
+  });
+
+  it("uses the document-aware link from the claim page to the portal", () => {
+    const page = read("apps/donor/app/auth/claim/page.tsx");
+    expect(page).toMatch(
+      /import \{ TenantLink(?: as Link)? \} from "@asym\/auth\/tenant-navigation"/,
+    );
+    expect(page).toMatch(/<(?:TenantLink|Link)\s+href="\/donor-dashboard"/);
+  });
+
   it("gives every live Navbar consumer a real main skip target", () => {
     const solid = read("apps/donor/app/(public)/(solid)/layout.tsx");
     const dashboard = read(

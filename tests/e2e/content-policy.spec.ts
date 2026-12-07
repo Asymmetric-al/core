@@ -338,6 +338,62 @@ async function tunnelRefusesWithNoBody(
   }
 }
 
+async function refusesServiceWorkerRequests(
+  request: APIRequestContext,
+  entryPath: string,
+  extraStaticPaths: readonly string[],
+  redirectPath: string,
+) {
+  const entry = await request.fetch(entryPath, { maxRedirects: 0 });
+  const html = await entry.text();
+  const chunkMatch = html.match(/\/_next\/static\/[^"'\s)]+\.js/);
+  expect(
+    chunkMatch,
+    `expected a built /_next/static JS chunk in ${entryPath}`,
+  ).not.toBeNull();
+  const staticPaths = [chunkMatch![0], ...extraStaticPaths];
+
+  for (const assetPath of staticPaths) {
+    const ordinary = await request.fetch(assetPath, { maxRedirects: 0 });
+    expect(ordinary.status(), `ordinary ${assetPath}`).toBe(200);
+
+    const refused = await request.fetch(assetPath, {
+      headers: { "Service-Worker": "script" },
+      maxRedirects: 0,
+    });
+    expect(refused.status(), `Service-Worker ${assetPath}`).toBe(403);
+    expect(await refused.text(), `Service-Worker body ${assetPath}`).toBe("");
+    expect(refused.headers()["cache-control"], assetPath).toBe("no-store");
+    expect(refused.headers()["x-content-type-options"], assetPath).toBe(
+      "nosniff",
+    );
+  }
+
+  const ordinaryRedirect = await request.fetch(redirectPath, {
+    maxRedirects: 0,
+  });
+  expect([307, 308], `ordinary redirect ${redirectPath}`).toContain(
+    ordinaryRedirect.status(),
+  );
+
+  const refusedRedirect = await request.fetch(redirectPath, {
+    headers: { "Service-Worker": "script" },
+    maxRedirects: 0,
+  });
+  expect(refusedRedirect.status(), `Service-Worker ${redirectPath}`).toBe(403);
+  expect(
+    await refusedRedirect.text(),
+    `Service-Worker body ${redirectPath}`,
+  ).toBe("");
+  expect(refusedRedirect.headers()["cache-control"], redirectPath).toBe(
+    "no-store",
+  );
+  expect(
+    refusedRedirect.headers()["x-content-type-options"],
+    redirectPath,
+  ).toBe("nosniff");
+}
+
 test.describe("Mission Control on its production build", () => {
   onlyIn("admin-boneyard");
 
@@ -436,13 +492,77 @@ window.unlayer.createEditor = (options) => {
     ).toBeVisible();
   });
 
-  test("the email preview renders its frame", async ({ page, baseURL }) => {
+  test("the email preview renders visible sample content inside its sandboxed frame", async ({
+    page,
+    baseURL,
+  }) => {
     await signInAs(page, "admin", "demoAdmin", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/email"));
     const preview = page.getByRole("button", { name: "Preview", exact: true });
     await expect(preview).toBeEnabled({ timeout: 60_000 });
+    const editor = page.locator('[contenteditable="true"]').first();
+    await expect(editor).toBeVisible();
+    await editor.click();
+    await page.keyboard.type("Email studio sandbox proof");
     await preview.click();
-    await expect(page.locator('iframe[title="Email preview"]')).toBeVisible();
+    const previewFrame = page.locator('iframe[title="Email preview"]');
+    await expect(previewFrame).toBeVisible();
+    await expect(previewFrame).toHaveAttribute("sandbox", "");
+    await expect(
+      page
+        .frameLocator('iframe[title="Email preview"]')
+        .getByText("Email studio sandbox proof"),
+    ).toBeVisible();
+  });
+
+  test("the native PDF authoring preview renders visible sample content inside its sandboxed frame", async ({
+    page,
+    baseURL,
+  }) => {
+    await serveStorage(page);
+    await signInAs(page, "admin", "demoAdmin", baseURL!);
+    await page.goto(tenantPath(TENANTS.demo, "/pdf"));
+    const moreActions = page.getByRole("button", {
+      name: "More PDF template actions",
+    });
+    await expect(moreActions).toBeVisible({ timeout: 60_000 });
+    await moreActions.click();
+    await page.getByRole("menuitem", { name: "New native document" }).click();
+    const sourceField = page.getByRole("textbox", {
+      name: "PDF template source",
+    });
+    const templateJson = await sourceField.inputValue();
+    await sourceField.fill(
+      templateJson.replaceAll(
+        /https:\/\/assets\.example\.test\/[^"]+/g,
+        `${STORAGE}/storage/v1/object/public/profiles/avatars/content-policy-proof.png`,
+      ),
+    );
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(page.getByText("Previewed with sample data")).toBeVisible({
+      timeout: 60_000,
+    });
+    const nativeFrame = page.locator(
+      'iframe[title="Native PDF authoring preview"]',
+    );
+    await expect(nativeFrame).toBeVisible();
+    await expect(nativeFrame).toHaveAttribute("sandbox", "");
+    await expect(
+      page
+        .frameLocator('iframe[title="Native PDF authoring preview"]')
+        .locator("body"),
+    ).toContainText(/[A-Za-z]{4,}/);
+  });
+
+  test("refuses Service-Worker requests on static assets and redirects with 403", async ({
+    request,
+  }) => {
+    await refusesServiceWorkerRequests(
+      request,
+      "/login",
+      ["/maplibre/maplibre-gl-worker.mjs"],
+      "/mc",
+    );
   });
 
   test("a captured error goes to the app's own address, which forwards it to the error address", async ({
@@ -547,6 +667,17 @@ test.describe("the missionary workspace on its production build", () => {
       page,
     );
   });
+
+  test("refuses Service-Worker requests on static assets and redirects with 403", async ({
+    request,
+  }) => {
+    await refusesServiceWorkerRequests(
+      request,
+      "/login",
+      [],
+      "/ministry-updates",
+    );
+  });
 });
 
 test.describe("the donor app on its production build", () => {
@@ -618,6 +749,17 @@ test.describe("the donor app on its production build", () => {
       "connect-src",
       new URL(STORAGE).origin,
       page,
+    );
+  });
+
+  test("refuses Service-Worker requests on static assets and redirects with 403", async ({
+    request,
+  }) => {
+    await refusesServiceWorkerRequests(
+      request,
+      "/login",
+      ["/maplibre/maplibre-gl-worker.mjs"],
+      "/home",
     );
   });
 });

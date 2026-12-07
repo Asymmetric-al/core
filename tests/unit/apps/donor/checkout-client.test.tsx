@@ -856,6 +856,9 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
       stripe.intents.set(SECRET, { status });
       fireEvent.click(giveButton());
       expect(await screen.findByText(sentence)).toBeTruthy();
+      expect(Boolean(screen.queryByText(CHECKOUT_WORDS.claimOffer))).toBe(
+        status === "succeeded",
+      );
       expect(
         screen.queryByText(/already started with different details/),
       ).toBeNull();
@@ -1100,11 +1103,23 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
     expect(screen.queryByLabelText("Email")).toBeNull();
   });
 
-  it("the thank-you offers no claim of giving history", async () => {
-    render(<CheckoutPageClient {...props()} />);
+  it("the website thank-you offers the neutral giving-history invitation through its own entry Site", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          siteId: SITE,
+          accountOrigin: "https://give.asymmetric.al",
+        })}
+      />,
+    );
     await fillAndGive();
     await screen.findByText("Your gift was received.");
-    expect(screen.queryByText(/claim your giving history/)).toBeNull();
+    const link = screen.getByRole("link", {
+      name: "Verify your email to claim your giving history.",
+    });
+    expect(link.getAttribute("href")).toBe(
+      `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=claim`,
+    );
   });
 
   it("a cancelled card check says so, though Stripe reports it as a card error", async () => {

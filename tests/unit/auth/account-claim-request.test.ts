@@ -1,0 +1,426 @@
+import { createHash } from "node:crypto";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => {
+  const state = {
+    after: [] as Array<() => Promise<void> | void>,
+    entry: vi.fn(),
+    sender: vi.fn(),
+    take: vi.fn(),
+    lease: vi.fn(),
+    extend: vi.fn(),
+    release: vi.fn(),
+    issue: vi.fn(),
+    end: vi.fn(),
+    consent: vi.fn(),
+    deliver: vi.fn(),
+    getUser: vi.fn(),
+    answer: vi.fn(),
+    calls: [] as Array<{
+      name: string;
+      args: Record<string, unknown>;
+      headers: Record<string, string>;
+    }>,
+  };
+  const client = () => ({
+    auth: { getUser: state.getUser },
+    rpc: (name: string, args: Record<string, unknown>) => {
+      const call = { name, args, headers: {} as Record<string, string> };
+      state.calls.push(call);
+      return {
+        setHeader(header: string, value: string) {
+          call.headers[header] = value;
+          return Promise.resolve(state.answer(name, args));
+        },
+        then(
+          resolve: (value: unknown) => unknown,
+          reject: (reason: unknown) => unknown,
+        ) {
+          return Promise.resolve(state.answer(name, args)).then(
+            resolve,
+            reject,
+          );
+        },
+      };
+    },
+  });
+  return { ...state, client };
+});
+
+vi.mock("next/server", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  after: (task: () => Promise<void>) => {
+    h.after.push(task);
+  },
+}));
+vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
+  readEntrySite: h.entry,
+}));
+vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
+  ...(await importActual<Record<string, unknown>>()),
+  readAuthSender: h.sender,
+}));
+vi.mock("../../../packages/api/src/identity/protected-links", () => ({
+  takeLinkIssuance: h.take,
+  takeLinkIssuanceLease: h.lease,
+  extendLinkIssuanceLease: h.extend,
+  releaseLinkIssuanceLease: h.release,
+  issueAccountClaimLink: h.issue,
+  endUnsentProtectedLink: h.end,
+}));
+vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
+  authMailConsent: h.consent,
+  deliverAuthMail: h.deliver,
+}));
+vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
+  createRequestSessionClient: async () => h.client(),
+}));
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async () => h.client(),
+}));
+
+import {
+  CLAIM_RECEIVED,
+  POST,
+  readClaimPageState,
+} from "../../../packages/api/src/auth/account-claim-request";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
+
+const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+const OTHER_TENANT = "2e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b";
+const SITE = "a1a1a1a1-0000-4000-8000-000000000001";
+const USER = {
+  id: "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+  email: "giver@example.test",
+};
+const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const SENDER = {
+  apiKey: "re_fixture",
+  fromEmail: "care@a.example.test",
+  fromName: "Give Hope",
+  replyTo: null,
+};
+const ISSUED = {
+  host: "donor.example.test",
+  expiresAt: "2026-12-06T13:00:00.000Z",
+  email: USER.email,
+};
+
+function ask(body: unknown = {}, headers: Record<string, string> = {}) {
+  return POST(
+    new Request("https://give.asymmetric.al/api/account/claim", {
+      method: "POST",
+      headers: {
+        host: "give.asymmetric.al",
+        "content-type": "application/json",
+        "x-asym-role-class": "donor",
+        "x-asym-front-visitor": "198.51.100.23",
+        "x-forwarded-for": "198.51.100.23",
+        ...headers,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    }),
+  );
+}
+
+async function settle() {
+  while (h.after.length) await h.after.shift()!();
+}
+
+const callsOf = (name: string) => h.calls.filter((c) => c.name === name);
+const work = () => [h.sender, h.take, h.consent, h.lease, h.issue, h.deliver];
+const logs: string[] = [];
+
+beforeEach(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+  vi.stubEnv("CORE_APP_BASE_PATH", "");
+  h.after.length = 0;
+  h.calls.length = 0;
+  logs.length = 0;
+  for (const fn of [
+    h.entry,
+    h.sender,
+    h.take,
+    h.lease,
+    h.extend,
+    h.release,
+    h.issue,
+    h.end,
+    h.consent,
+    h.deliver,
+    h.getUser,
+    h.answer,
+  ])
+    fn.mockReset();
+  h.entry.mockResolvedValue({ siteId: SITE, tenantId: TENANT });
+  h.sender.mockResolvedValue(SENDER);
+  h.take.mockResolvedValue(true);
+  h.lease.mockResolvedValue(LEASE);
+  h.extend.mockResolvedValue(true);
+  h.release.mockResolvedValue(undefined);
+  h.issue.mockResolvedValue(ISSUED);
+  h.end.mockResolvedValue(true);
+  h.consent.mockResolvedValue({ allowed: true });
+  h.deliver.mockResolvedValue({ status: "sent", called: true });
+  h.getUser.mockResolvedValue({ data: { user: USER }, error: null });
+  h.answer.mockImplementation((name: string) =>
+    name === "start_account_claim"
+      ? { data: { status: "received" }, error: null }
+      : { data: [], error: null },
+  );
+  for (const level of ["log", "info", "warn", "error"] as const)
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      logs.push(args.map(String).join(" "));
+    });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a link that adds an organization's giving history to the account", () => {
+  it("is not there on an organization's name in either routing mode, nor on any surface but the donor's", async () => {
+    for (const paths of ["", "1"]) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+      expect((await ask({}, { host: "www.hope-mission.org" })).status).toBe(
+        404,
+      );
+      for (const role of ["staff", "missionary"])
+        expect((await ask({}, { "x-asym-role-class": role })).status).toBe(404);
+    }
+    await settle();
+    for (const fn of work()) expect(fn).not.toHaveBeenCalled();
+    expect(h.calls).toEqual([]);
+  });
+
+  it("refuses a request with no session, a body that is not JSON, or no entry Site, with codes of their own, before any work", async () => {
+    h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    const signedOut = await ask();
+    expect(signedOut.status).toBe(401);
+    expect(await signedOut.json()).toMatchObject({ code: "CLAIM_SIGN_IN" });
+
+    const formPost = await POST(
+      new Request("https://give.asymmetric.al/api/account/claim", {
+        method: "POST",
+        headers: {
+          host: "give.asymmetric.al",
+          "content-type": "application/x-www-form-urlencoded",
+          "x-asym-role-class": "donor",
+          "x-asym-front-visitor": "198.51.100.23",
+        },
+        body: "tenant=x",
+      }),
+    );
+    expect(formPost.status).toBe(400);
+
+    h.entry.mockResolvedValueOnce(null);
+    const noSite = await ask();
+    expect(noSite.status).toBe(409);
+    expect(await noSite.json()).toMatchObject({ code: "CLAIM_NO_SITE" });
+    await settle();
+    for (const fn of work()) expect(fn).not.toHaveBeenCalled();
+    expect(h.calls).toEqual([]);
+  });
+
+  it("answers a login with a record, one without or already linked, an outage opening the claim, a limited one, a suppressed one, one whose lease is held, an organization with no sender and a failed send with one status, body and headers, before any work that depends on the address", async () => {
+    const cases: Array<() => void> = [
+      () => undefined,
+      () => h.issue.mockResolvedValueOnce(null),
+      () =>
+        h.answer.mockImplementationOnce(() => ({
+          data: null,
+          error: { code: "57014", message: "canceling statement" },
+        })),
+      () => h.take.mockResolvedValueOnce(false),
+      () => h.consent.mockResolvedValueOnce({ allowed: false }),
+      () => h.lease.mockResolvedValueOnce(null),
+      () => h.sender.mockResolvedValueOnce(null),
+      () => h.deliver.mockResolvedValueOnce({ status: "failed", called: true }),
+    ];
+    const answers = [];
+    for (const arrange of cases) {
+      arrange();
+      const response = await ask();
+      answers.push({
+        status: response.status,
+        body: await response.text(),
+        headers: [...response.headers.entries()].sort(),
+      });
+      for (const fn of work()) expect(fn).not.toHaveBeenCalled();
+      expect(callsOf("start_account_claim")).toEqual([]);
+      await settle();
+      for (const fn of work()) fn.mockClear();
+      h.calls.length = 0;
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(answers[0]!.status).toBe(200);
+    expect(JSON.parse(answers[0]!.body)).toEqual(CLAIM_RECEIVED);
+    expect(
+      answers[0]!.headers.find(([name]) => name === "cache-control")?.[1],
+    ).toMatch(/no-store/);
+  });
+
+  it("takes the organization from the stored Site and the address from the session: nothing the body names reaches a step", async () => {
+    await ask({
+      tenantId: OTHER_TENANT,
+      siteId: "b2b2b2b2-0000-4000-8000-000000000002",
+      claimId: "c3c3c3c3-0000-4000-8000-000000000003",
+      email: "someone-else@example.test",
+      userId: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
+    });
+    await settle();
+    const [start] = callsOf("start_account_claim");
+    expect(start).toEqual({
+      name: "start_account_claim",
+      args: { p_tenant_id: TENANT },
+      headers: { "x-asym-tenant": TENANT },
+    });
+    expect(h.issue.mock.calls[0]![0]).toMatchObject({
+      site: SITE,
+      userId: USER.id,
+    });
+    expect(h.take).toHaveBeenCalledWith(USER.email, "198.51.100.23");
+    expect(h.consent).toHaveBeenCalledWith({
+      tenantId: TENANT,
+      purpose: "auth_account_claim",
+      email: USER.email,
+    });
+    expect(h.lease).toHaveBeenCalledWith(USER.email);
+    const everything = JSON.stringify([
+      h.calls,
+      h.issue.mock.calls,
+      h.deliver.mock.calls,
+      h.consent.mock.calls,
+    ]);
+    for (const named of [
+      OTHER_TENANT,
+      "someone-else@example.test",
+      "b2b2b2b2-0000-4000-8000-000000000002",
+      "c3c3c3c3-0000-4000-8000-000000000003",
+      "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
+    ])
+      expect(everything).not.toContain(named);
+  });
+
+  it("limits, checks consent and takes the lease before the claim is opened, and opens nothing when any of them refuses", async () => {
+    await ask();
+    await settle();
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) =>
+      fn.mock.invocationCallOrder[0]!;
+    expect(order(h.take)).toBeLessThan(order(h.consent));
+    expect(order(h.consent)).toBeLessThan(order(h.lease));
+    expect(order(h.lease)).toBeLessThan(order(h.issue));
+    expect(callsOf("start_account_claim")).toHaveLength(1);
+
+    for (const refuse of [
+      () => h.take.mockResolvedValueOnce(false),
+      () => h.consent.mockResolvedValueOnce({ allowed: false }),
+      () => h.lease.mockResolvedValueOnce(null),
+      () => h.sender.mockResolvedValueOnce(null),
+    ]) {
+      h.calls.length = 0;
+      h.issue.mockClear();
+      refuse();
+      await ask();
+      await settle();
+      expect(callsOf("start_account_claim")).toEqual([]);
+      expect(h.issue).not.toHaveBeenCalled();
+    }
+  });
+
+  it("issues a claim link sealed to a fresh token whose SHA-256 the claim stores, and mails it from the organization's sender as auth_account_claim to the address the claim was issued for, with the verifier only in the fragment", async () => {
+    await ask();
+    await settle();
+    const issued = h.issue.mock.calls[0]![0];
+    expect(issued.selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const [request, mail] = h.deliver.mock.calls[0]!;
+    expect(request).toEqual({
+      tenantId: TENANT,
+      purpose: "auth_account_claim",
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      recipient: { kind: "login", id: USER.id, email: ISSUED.email },
+    });
+    expect(mail.subject).toBe("Add your giving history to your account");
+    expect(mail.text).toContain("Give Hope");
+    expect(mail.text).toMatch(/one hour/);
+    const url = /open this link: (\S+)/.exec(mail.text)![1]!;
+    expect(mail.html).toContain(`href="${url}"`);
+    const parsed = new URL(url);
+    expect(parsed.origin).toBe("https://donor.example.test");
+    expect(parsed.pathname).toBe(`/auth/link/${issued.selector}`);
+    expect(parsed.search).toBe("");
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    expect(
+      issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
+    ).toBe(true);
+    const token = openWithVerifier(issued.sealedCredential, verifier, {
+      tenantId: TENANT,
+      nameGeneration: 0,
+      surface: "donor_account",
+      kind: "account_claim",
+      selector: issued.selector,
+    });
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(
+      issued.tokenSha256.equals(
+        createHash("sha256").update(token!, "utf8").digest(),
+      ),
+    ).toBe(true);
+    for (const line of logs) {
+      expect(line).not.toContain(verifier);
+      expect(line).not.toContain(token);
+      expect(line).not.toContain(USER.email);
+    }
+    expect(h.extend).toHaveBeenCalledWith(USER.email, LEASE, 300);
+    expect(h.release).toHaveBeenCalledWith(USER.email, LEASE);
+    expect(h.end).not.toHaveBeenCalled();
+  });
+
+  it("ends a link whose mail was not sent, and sends nothing when no link was issued", async () => {
+    h.deliver.mockResolvedValueOnce({ status: "suppressed", called: false });
+    await ask();
+    await settle();
+    const issued = h.issue.mock.calls[0]![0];
+    expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
+    expect(h.release).toHaveBeenCalledWith(USER.email, LEASE);
+
+    h.issue.mockResolvedValueOnce(null);
+    h.deliver.mockClear();
+    await ask();
+    await settle();
+    expect(h.deliver).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2678 WP5 claim B: what the claim page shows", () => {
+  const page = (cookie = "asym-entry-site=x") =>
+    readClaimPageState(new Headers({ host: "give.asymmetric.al", cookie }));
+
+  it("asks a signed-out visitor to sign in, and a visitor with no entry Site to come from an organization's website", async () => {
+    h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
+    expect(await page()).toBe("signed_out");
+    h.entry.mockResolvedValueOnce(null);
+    expect(await page()).toBe("no_site");
+  });
+
+  it("says the history is already linked when the login redeemed a claim in the Site's organization, asking with that organization only", async () => {
+    h.answer.mockImplementation(() => ({
+      data: [{ status: "verified" }],
+      error: null,
+    }));
+    expect(await page()).toBe("linked");
+    expect(callsOf("account_claim_status")).toEqual([
+      {
+        name: "account_claim_status",
+        args: { p_tenant_id: TENANT },
+        headers: { "x-asym-tenant": TENANT },
+      },
+    ]);
+    h.answer.mockImplementation(() => ({ data: [], error: null }));
+    expect(await page()).toBe("claim");
+  });
+});

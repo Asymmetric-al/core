@@ -1,5 +1,6 @@
 "use client";
 
+import { supportConversationsAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -9,10 +10,6 @@ import { selectConversations } from "../lib/selectors";
 
 import type { SupportConversationFilter } from "../lib/selectors";
 import type { SupportConversation } from "@asym/database/hooks";
-
-interface ConversationsResponse {
-  conversations: SupportConversation[];
-}
 
 interface UseSupportConversationsOptions {
   filter?: SupportConversationFilter;
@@ -39,8 +36,9 @@ export function useSupportConversations(
     queryKey: supportHubQueryKeys.conversations,
     queryFn: async () =>
       (
-        await supportApiGet<ConversationsResponse>(
+        await supportApiGet(
           "/api/admin/support/conversations",
+          supportConversationsAnswer,
         )
       ).conversations,
     ...supportApiQueryDefaults,
