@@ -1001,7 +1001,10 @@ function ContributionDetailsGrid({
           </DetailField>
         )}
 
-        {receiptFileVisible && (
+        {(receiptFileVisible ||
+          (correctedReceiptPending &&
+            !unconfirmed.receipt &&
+            receiptAttempt?.status === "not_sent")) && (
           <DetailField label="Receipt file">
             {correctedReceiptPending ? (
               "The corrected receipt is waiting for its verified PDF."
