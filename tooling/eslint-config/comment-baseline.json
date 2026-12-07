@@ -611,7 +611,7 @@
   "packages/api/src/donor-portal/index.ts": 4,
   "packages/api/src/donor-portal/model.ts": 10,
   "packages/api/src/donor-portal/pledge-view.ts": 1,
-  "packages/api/src/donor-portal/service.ts": 4,
+  "packages/api/src/donor-portal/service.ts": 3,
   "packages/api/src/donor-portal/settings-patch.ts": 2,
   "packages/api/src/donor-portal/trends.ts": 5,
   "packages/api/src/donor-portal/wallet.ts": 5,

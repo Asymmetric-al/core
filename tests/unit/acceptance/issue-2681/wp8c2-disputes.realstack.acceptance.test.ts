@@ -432,15 +432,20 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     });
   });
 
-  it.each([
-    "unrecorded",
-    "unrelated",
-    "donation",
-    "signed",
-    "pending and recorded",
-  ] as const)(
-    "counts a local_update_failed refund once with %s evidence",
-    (evidence) =>
+  it.each(
+    [
+      "unrecorded",
+      "unrelated",
+      "donation",
+      "signed",
+      "pending and recorded",
+    ].flatMap((evidence) => [
+      { evidence, excess: 0, outcome: "applied" },
+      { evidence, excess: 1, outcome: "needs_review" },
+    ]),
+  )(
+    "counts a local_update_failed refund once with $evidence evidence and $excess excess cents",
+    ({ evidence, excess, outcome }) =>
       inTx(db, async () => {
         const f = await gift(false, false);
         const reference = "re_" + randomUUID().replaceAll("-", "");
@@ -490,15 +495,14 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           });
         }
         const available = evidence === "unrelated" ? 3000 : 6500;
-        const reserve = async (amount: number) =>
-          drain(
-            db,
-            (await defer(f.A, f.pi, disputeId(), "needs_response", amount)).id,
-          );
-        expect(await reserve(available + 1)).toMatchObject({
-          outcome: "needs_review",
-        });
-        expect(await reserve(available)).toMatchObject({ outcome: "applied" });
+        const e = await defer(
+          f.A,
+          f.pi,
+          disputeId(),
+          "needs_response",
+          available + excess,
+        );
+        expect(await drain(db, e.id)).toMatchObject({ outcome });
       }),
   );
 
