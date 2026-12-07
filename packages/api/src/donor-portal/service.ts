@@ -337,11 +337,12 @@ export function parseSettledLifetime(data: unknown): SettledLifetime {
 const RECENT_GIFT_LIMIT = 250;
 /** Newest recurring gifts the snapshot carries, read the same way. */
 const RECENT_PLEDGE_LIMIT = 100;
-const POSTED_SNAPSHOT_ATTEMPTS = 3;
+const POSTED_SNAPSHOT_ATTEMPTS = 4;
 
 type PostedGiftSnapshot = {
   lines: Awaited<ReturnType<typeof loadPostedEffectiveLinesForTenant>>;
   refunds: Map<string, number>;
+  lifetime: SettledLifetime;
   key: string;
 };
 
@@ -349,22 +350,30 @@ async function readPostedGiftSnapshotOnce(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
   donorId: string,
+  loginId: string,
 ): Promise<PostedGiftSnapshot> {
   const lines = await loadPostedEffectiveLinesForTenant(supabaseAdmin, {
     donorReversals: true,
     tenantId,
     donorId,
   });
+  const lifetime = await settledLifetime(
+    supabaseAdmin,
+    tenantId,
+    donorId,
+    loginId,
+  );
   const intakeIds = [
     ...new Set(
       lines.flatMap((line) => (line.donation_id ? [line.donation_id] : [])),
     ),
   ].sort();
   const refunds = new Map<string, number>();
+  const refundRevisions = new Map<string, string | null>();
   for (let from = 0; from < intakeIds.length; from += 100) {
     const balances = await supabaseAdmin
       .from("donations")
-      .select("id,refund_amount")
+      .select("id,refund_amount,refunded_at")
       .eq("tenant_id", tenantId)
       .in("id", intakeIds.slice(from, from + 100));
     for (const row of assertArrayResult(
@@ -372,6 +381,7 @@ async function readPostedGiftSnapshotOnce(
       "Unable to load returned gift amounts",
     )) {
       refunds.set(row.id, Math.max(0, Number(row.refund_amount ?? 0)));
+      refundRevisions.set(row.id, row.refunded_at ?? null);
     }
   }
   const key = JSON.stringify([
@@ -384,26 +394,34 @@ async function readPostedGiftSnapshotOnce(
       line.fee_cover_amount_cents ?? 0,
       line.reversed_amount_cents ?? 0,
     ]),
-    intakeIds.map((id) => [id, refunds.get(id) ?? null]),
+    intakeIds.map((id) => [
+      id,
+      refunds.get(id) ?? null,
+      refundRevisions.get(id) ?? null,
+    ]),
+    [lifetime.givenCents, lifetime.giftCount],
   ]);
-  return { lines, refunds, key };
+  return { lines, refunds, lifetime, key };
 }
 
 async function readPostedGiftSnapshot(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
   donorId: string,
+  loginId: string,
 ): Promise<PostedGiftSnapshot> {
   let previous = await readPostedGiftSnapshotOnce(
     supabaseAdmin,
     tenantId,
     donorId,
+    loginId,
   );
   for (let attempt = 1; attempt < POSTED_SNAPSHOT_ATTEMPTS; attempt += 1) {
     const next = await readPostedGiftSnapshotOnce(
       supabaseAdmin,
       tenantId,
       donorId,
+      loginId,
     );
     if (next.key === previous.key) return next;
     previous = next;
@@ -427,12 +445,6 @@ export async function getDonorPortalSnapshot(input: {
   const actorGifts = await actorGiftsWithoutDonor(
     input.supabaseAdmin,
     input.tenantId,
-    loginId,
-  );
-  const lifetime = await settledLifetime(
-    input.supabaseAdmin,
-    input.tenantId,
-    donor.id,
     loginId,
   );
   const ownGifts =
@@ -469,10 +481,18 @@ export async function getDonorPortalSnapshot(input: {
         .maybeSingle() as unknown as Promise<
         SupabaseResult<DonorPortalFeedPreferencesRow>
       >,
-      readPostedGiftSnapshot(input.supabaseAdmin, input.tenantId, donor.id),
+      readPostedGiftSnapshot(
+        input.supabaseAdmin,
+        input.tenantId,
+        donor.id,
+        loginId,
+      ),
     ]);
-  const { lines: rawPostedLines, refunds: postedRefundsByIntake } =
-    postedSnapshot;
+  const {
+    lines: rawPostedLines,
+    refunds: postedRefundsByIntake,
+    lifetime,
+  } = postedSnapshot;
 
   const donationRows = assertArrayResult(
     donationsResult,

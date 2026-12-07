@@ -181,12 +181,11 @@ describe("AL-2681 PR 2b, issue 2857 item 36: the lifetime figures are read by lo
       tenantId: "t-1",
     });
     const lifetime = rpcs.filter((r) => /lifetime/.test(r.fn));
-    expect(lifetime).toEqual([
-      {
-        fn: "donor_portal_login_lifetime",
-        args: { p_tenant_id: "t-1", p_donor_id: "d-1", p_login_id: "u-1" },
-      },
-    ]);
+    const read = {
+      fn: "donor_portal_login_lifetime",
+      args: { p_tenant_id: "t-1", p_donor_id: "d-1", p_login_id: "u-1" },
+    };
+    expect(lifetime).toEqual([read, read]);
   });
 });
 

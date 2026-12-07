@@ -505,7 +505,7 @@ export async function runMoneySchedule(
     const recorded = await command(reply);
     if (recorded.error)
       throw new Error(
-        `comparison_refused ${recorded.error.code ?? "no_code"} ${recorded.error.message}`,
+        `comparison_unrecorded ${recorded.error.code ?? "no_code"} ${recorded.error.message}`,
       );
     if (
       !isRecord(recorded.data) ||
@@ -558,7 +558,7 @@ export async function runMoneySchedule(
       } catch (error) {
         if (error instanceof CallUnfinished) result.unfinished += 1;
         else result.failures += 1;
-        if (!result.error?.startsWith("comparison_refused"))
+        if (!/^comparison_(refused|unrecorded)/.test(result.error ?? ""))
           result.error = message(error);
       }
     }

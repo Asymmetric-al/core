@@ -221,10 +221,18 @@ export function useUpdateDonorPortal() {
         method: "PATCH",
       });
 
-      return parseJsonResponse<{ portal: DonorPortalSnapshot }>(response);
+      return parseJsonResponse<{
+        portal: DonorPortalSnapshot | null;
+        saved: true;
+        refreshError?: string;
+      }>(response);
     },
     onSuccess: ({ portal }) => {
-      queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+      if (portal) {
+        queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
     },
   });
 }
