@@ -3635,4 +3635,18 @@ describe("ended account payment reads", () => {
     );
     expect(result.parts.at(-1)?.error).not.toMatch(/comparison_refused/);
   });
+  it("fails the run when a valid provider reply could not be recorded", async () => {
+    const result = {
+      parts: [
+        { part: "reconciliation", error: undefined },
+        {
+          part: "ended_comparison",
+          error: "comparison_unrecorded 40001 conflict",
+        },
+      ],
+    };
+    await expect(
+      moneyScheduleHandler({ step: {} } as never, async () => result),
+    ).rejects.toThrow(/^comparison_unrecorded 40001 conflict/);
+  });
 });
