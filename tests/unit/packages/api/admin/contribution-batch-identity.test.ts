@@ -223,13 +223,18 @@ it("calls the selected staff session once per posted batch item with the same ke
     actionType: "refund" as const,
     confirmationToken: BATCH_ID,
     reason: "Reviewed gift",
-    payload: { amount: 5000 },
+    payload: { amount: 5000, revision: 2 },
   };
+  await expect(send({ ...input, payload: { amount: 5000 } })).rejects.toThrow(
+    /revision/i,
+  );
+  expect(calls).toHaveLength(0);
   expect(await send(input)).toBe(true);
   expect(await send(input)).toBe(true);
   expect(await send({ ...input, contributionId: BATCH_ID })).toBe(true);
   expect(calls[0]).toMatchObject({
     p_action: "refund",
+    p_revision: 2,
     p_proposal: { amountCents: 5000 },
     p_confirmed: true,
   });
