@@ -512,11 +512,7 @@ export async function prepareStagedGiftReceipt(input: {
   ) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
-  if (
-    input.reviewedUnknown &&
-    gift.intakeFormat === "line_based" &&
-    needsCorrectedReceiptFile(gift.corrections)
-  )
+  if (input.reviewedUnknown && needsCorrectedReceiptFile(gift.corrections))
     throw correctedReceiptFileUnavailable();
   if (input.reviewedUnknown && receiptWithheld(gift))
     throw new ApiHttpError(

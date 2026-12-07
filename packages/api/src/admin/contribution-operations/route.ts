@@ -291,11 +291,11 @@ export const GET = withPlatformOperation(
         attempt.recipient_id === detail.donor.id &&
         manages &&
         eligible;
+      const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
       const postedFileUnlinked =
         mayReview &&
         detail.isLineBasedGift &&
-        (attempt.purpose === "updated_receipt" ||
-          needsCorrectedReceiptFile(detail.adjustments));
+        (attempt.purpose === "updated_receipt" || needsCorrectedFile);
       const reconciliation =
         !mayReview || postedFileUnlinked
           ? undefined
@@ -308,6 +308,7 @@ export const GET = withPlatformOperation(
               ? { kind: "corrected" as const, adjustmentId: legacy.id }
               : undefined
             : attempt.purpose === "receipt" &&
+                !needsCorrectedFile &&
                 (!detail.isLineBasedGift ||
                   detail.stagedGift?.status === "posted")
               ? { kind: "ordinary" as const }
@@ -316,9 +317,7 @@ export const GET = withPlatformOperation(
         ...projected,
         correctionRequests,
         receiptDelivery,
-        correctedReceiptPending:
-          detail.isLineBasedGift &&
-          needsCorrectedReceiptFile(detail.adjustments),
+        correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
         legacyReceipt:
           legacy && (pdfVisible || canEmail)
             ? {
