@@ -1245,6 +1245,74 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }));
 
+      it(
+        "refuses a completed canary close when the deadline passes while waiting on governance, while failed close stays allowed",
+        () =>
+          inTx(db, async () => {
+            const w = await world();
+            await readyGovernance();
+            await grantRow(w.A, w.opA.user, "release.activate");
+            const { launch: launchId } = await storedLaunch(
+              w.A,
+              w.opA.user,
+              "open",
+            );
+            const waiter = (await db.query("SELECT pg_backend_pid() AS pid"))
+              .rows[0].pid;
+            const locker = new pg.Client({ connectionString: ADMIN_URL });
+            await locker.connect();
+            let pending: Promise<Answer> | undefined;
+            try {
+              await locker.query("BEGIN");
+              await locker.query("SET LOCAL lock_timeout = '5s'");
+              const held = await locker.query(
+                "SELECT pg_backend_pid() AS pid FROM public.eve_governance_state WHERE id='global' FOR KEY SHARE",
+              );
+              expect(held.rowCount).toBe(1);
+              const deadline = (
+                await db.query(
+                  `UPDATE public.eve_launch_records
+                      SET canary_deadline = clock_timestamp() + interval '3 seconds'
+                    WHERE id = $1 RETURNING canary_deadline::text AS deadline`,
+                  [launchId],
+                )
+              ).rows[0].deadline;
+              pending = closeCanary(w.opA, launchId, "completed");
+              await waitsOn(locker, waiter, held.rows[0].pid);
+              expect(
+                (
+                  await locker.query(
+                    "SELECT clock_timestamp() < $1::timestamptz AS before_deadline",
+                    [deadline],
+                  )
+                ).rows,
+              ).toEqual([{ before_deadline: true }]);
+              await locker.query(
+                "SELECT pg_sleep_until($1::timestamptz + interval '100 milliseconds')",
+                [deadline],
+              );
+            } finally {
+              await locker.end();
+              if (pending) await pending;
+            }
+            expect(await pending).toMatchObject({
+              ok: false,
+              code: "55000",
+              message: "eve_launch_not_ready",
+            });
+            expect(
+              (await launchState(w.A)).records.find((r) => r.id === launchId),
+            ).toMatchObject({ status: "active" });
+            expect(
+              answer(await closeCanary(w.opA, launchId, "failed")),
+            ).toMatchObject({
+              launchId,
+              status: "rolled_back",
+            });
+          }),
+        30000,
+      );
+
       it("only the service key attests a runtime, and only a well-formed target", () =>
         inTx(db, async () => {
           const w = await world();
@@ -1959,6 +2027,143 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await budgetState(A)).toEqual(before);
         }));
+
+      it("serializes concurrent budget override grants on the same identity before validating scope or writing", async () => {
+        const A = await eveOrg(db, "Budget concurrent");
+        const adminA = await caller(db, A, "admin");
+        await permit(A, adminA);
+        await humanContext(db, adminA);
+        const first = new pg.Client({ connectionString: ADMIN_URL });
+        const second = new pg.Client({ connectionString: ADMIN_URL });
+        await first.connect();
+        await second.connect();
+        const exp = expiresAt();
+        const conflictId = randomUUID();
+        const retryId = randomUUID();
+        try {
+          const firstPid = (await first.query("SELECT pg_backend_pid() AS pid"))
+            .rows[0].pid as number;
+          const secondPid = (
+            await second.query("SELECT pg_backend_pid() AS pid")
+          ).rows[0].pid as number;
+
+          await first.query("BEGIN");
+          const firstGrant = await asCaller(
+            first,
+            adminA,
+            `SELECT public.apply_eve_budget_emergency_override($1::uuid, 'expensive_feature',
+                 'policy-tracer', 1, 0, 0, 0, $2::timestamptz, 'One-hour emergency allowance.') AS r`,
+            [conflictId, exp],
+          );
+          expect(answer(firstGrant)).toEqual({ overrideId: conflictId });
+
+          await second.query("BEGIN");
+          await second.query("SET LOCAL lock_timeout = '5s'");
+          const conflictPending = asCaller(
+            second,
+            adminA,
+            `SELECT public.apply_eve_budget_emergency_override($1::uuid, 'expensive_feature',
+                 'no-such-subject', 1, 0, 0, 0, $2::timestamptz, 'Retry.') AS r`,
+            [conflictId, exp],
+          );
+          const conflictRace = await Promise.race([
+            conflictPending.then(() => "settled" as const),
+            waitsOn(db, secondPid, firstPid).then(() => "blocked" as const),
+          ]);
+          await first.query("COMMIT");
+          const conflictResult = await conflictPending;
+          await second.query("ROLLBACK");
+          expect(conflictRace).toBe("blocked");
+          expect(conflictResult).toMatchObject({
+            ok: false,
+            code: "23505",
+            message: "eve_budget_override_identity_reused",
+          });
+
+          await first.query("BEGIN");
+          const retryFirst = await asCaller(
+            first,
+            adminA,
+            `SELECT public.apply_eve_budget_emergency_override($1::uuid, 'expensive_feature',
+                 'policy-tracer', 1, 0, 0, 0, $2::timestamptz, 'One-hour emergency allowance.') AS r`,
+            [retryId, exp],
+          );
+          expect(answer(retryFirst)).toEqual({ overrideId: retryId });
+
+          await second.query("BEGIN");
+          await second.query("SET LOCAL lock_timeout = '5s'");
+          const retryPending = asCaller(
+            second,
+            adminA,
+            `SELECT public.apply_eve_budget_emergency_override($1::uuid, 'expensive_feature',
+                 'policy-tracer', 1, 0, 0, 0, $2::timestamptz, 'One-hour emergency allowance.') AS r`,
+            [retryId, exp],
+          );
+          const retryRace = await Promise.race([
+            retryPending.then(() => "settled" as const),
+            waitsOn(db, secondPid, firstPid).then(() => "blocked" as const),
+          ]);
+          await first.query("COMMIT");
+          const retryResult = await retryPending;
+          await second.query("COMMIT");
+          expect(retryRace).toBe("blocked");
+          expect(answer(retryResult)).toEqual({ overrideId: retryId });
+
+          const state = await budgetState(A);
+          expect(state.grants.filter((row) => row.id === retryId)).toHaveLength(
+            1,
+          );
+          expect(
+            state.decisions.filter((row) => row.tenant_id === A),
+          ).toHaveLength(2);
+          expect(state.audit.filter((row) => row.tenant_id === A)).toHaveLength(
+            2,
+          );
+        } finally {
+          await first.query("ROLLBACK").catch(() => undefined);
+          await second.query("ROLLBACK").catch(() => undefined);
+          await first.end();
+          await second.end();
+          await db.query("BEGIN");
+          try {
+            await db.query("SET LOCAL session_replication_role = replica");
+            await db.query(
+              "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_policy_decisions WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_budget_emergency_overrides WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_policy_permission_grants WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM authz.memberships WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM public.profiles WHERE id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM auth.users WHERE id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM public.tenants WHERE id = $1", [A]);
+            await db.query("COMMIT");
+          } catch (error) {
+            await db.query("ROLLBACK");
+            throw error;
+          }
+        }
+      }, 30000);
     });
 
     describe("the service key", () => {
