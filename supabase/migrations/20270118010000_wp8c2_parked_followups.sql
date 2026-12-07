@@ -31,5 +31,80 @@ END $edit$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+CREATE FUNCTION private.parked_item_evidence(p_tenant uuid,p_kind text,p_id uuid)
+RETURNS TABLE(event_id uuid,obj jsonb,source_id uuid,binding_id uuid)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $proof$
+ WITH item AS (
+   SELECT o.request_kind,o.donation_id,d.payment_account_binding_id,o.provider_account_ref,o.livemode,
+          d.stripe_payment_intent_id AS bound_pi,o.request_params->>'payment_intent' AS cancel_pi,
+          NULL::uuid AS case_event,NULL::text AS case_pi
+     FROM public.donation_saga_outbox o
+     JOIN public.donations d ON d.tenant_id=o.tenant_id AND d.id=o.donation_id
+    WHERE p_kind='operation' AND o.tenant_id=p_tenant AND o.id=p_id AND o.kind='provider_request'
+      AND o.status IN ('parked','dead_letter') AND o.request_kind IN ('create_payment','cancel_payment')
+   UNION ALL
+   SELECT NULL,c.donation_id,d.payment_account_binding_id,coalesce(c.provider_account_ref,e.provider_account_id),
+          coalesce(c.livemode,e.livemode),d.stripe_payment_intent_id,NULL,c.event_id,c.payment_object_id
+     FROM public.payment_event_cases c
+     LEFT JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id AND e.id=c.event_id
+     LEFT JOIN public.donations d ON d.tenant_id=c.tenant_id AND d.id=c.donation_id
+    WHERE p_kind='event_case' AND c.tenant_id=p_tenant AND c.id=p_id AND c.resolved_at IS NULL
+      AND c.kind IN ('unmatched_payment','paid_after_abandon','paid_while_parked','operation_contradiction','amount_mismatch')
+ )
+ SELECT s.id,proof.obj,i.donation_id,coalesce(i.payment_account_binding_id,(
+          SELECT b.id FROM public.payment_account_bindings b
+          JOIN public.payment_provider_accounts a ON a.tenant_id=b.tenant_id AND a.provider_account_id=b.provider_account_ref
+            AND a.livemode=b.livemode AND a.legal_entity_id=b.legal_entity_id
+          WHERE b.tenant_id=p_tenant AND b.provider_account_ref=i.provider_account_ref AND b.livemode=i.livemode
+          ORDER BY b.version DESC,b.id LIMIT 1))
+   FROM item i
+   JOIN public.stripe_connect_events s ON s.tenant_id=p_tenant AND s.provider_account_id=i.provider_account_ref
+    AND s.livemode=i.livemode AND s.event_type IN ('payment_intent.succeeded','payment_intent.canceled')
+    AND (s.id=i.case_event OR s.raw_payload#>>'{data,object,id}'=coalesce(i.case_pi,i.cancel_pi,i.bound_pi)
+      OR (i.request_kind='create_payment' AND s.raw_payload#>>'{data,object,metadata,asym_operation}'=p_id::text
+        AND s.raw_payload#>>'{data,object,metadata,asym_intake}'=i.donation_id::text))
+   CROSS JOIN LATERAL (SELECT private.parked_payment_proof(p_tenant,s.id,i.provider_account_ref,i.livemode) AS obj) proof
+  WHERE (i.case_event IS NULL OR s.id=i.case_event)
+    AND CASE WHEN i.request_kind='create_payment' THEN
+          (i.bound_pi IS NULL OR i.bound_pi=proof.obj->>'id')
+          AND ((proof.obj#>>'{metadata,asym_operation}'=p_id::text AND proof.obj#>>'{metadata,asym_intake}'=i.donation_id::text)
+            OR (i.bound_pi=proof.obj->>'id'
+              AND coalesce(proof.obj#>>'{metadata,asym_operation}',p_id::text)=p_id::text
+              AND coalesce(proof.obj#>>'{metadata,asym_intake}',i.donation_id::text)=i.donation_id::text))
+        WHEN i.request_kind='cancel_payment' THEN
+          i.cancel_pi=proof.obj->>'id' AND coalesce(proof.obj#>>'{metadata,asym_intake}',i.donation_id::text)=i.donation_id::text
+        ELSE i.case_pi=proof.obj->>'id' AND (i.bound_pi IS NULL OR i.bound_pi=i.case_pi) END
+    AND ((proof.obj->>'status'='succeeded' AND (proof.obj->>'amount_received')::bigint>0)
+      OR (p_kind='operation' AND proof.obj->>'status'='canceled' AND (proof.obj->>'amount_received')::bigint=0))
+  ORDER BY s.event_created_at DESC,s.id DESC LIMIT 1
+$proof$;
+REVOKE ALL ON FUNCTION private.parked_item_evidence(uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+GRANT EXECUTE ON FUNCTION private.parked_item_evidence(uuid,text,uuid) TO tenant_guard;
+
+-- Validate proof and operation identity before ordering the events.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)'::regprocedure);
+ before_text constant text := $before$  LEFT JOIN LATERAL (
+   SELECT s.id,s.raw_payload#>>'{data,object,id}' AS pi FROM public.stripe_connect_events s WHERE s.tenant_id=p_tenant
+    AND s.provider_account_id=coalesce(o.provider_account_ref,c.provider_account_ref)
+    AND s.livemode=coalesce(o.livemode,c.livemode) AND s.event_type IN ('payment_intent.succeeded','payment_intent.canceled')
+    AND ((s.raw_payload#>>'{data,object,metadata,asym_operation}'=o.id::text AND s.raw_payload#>>'{data,object,metadata,asym_intake}'=o.donation_id::text)
+     OR s.raw_payload#>>'{data,object,id}'=coalesce(d.stripe_payment_intent_id,c.payment_object_id))
+   ORDER BY s.event_created_at DESC,s.id DESC LIMIT 1
+  ) proof ON o.request_kind IS DISTINCT FROM 'refund'
+  CROSS JOIN LATERAL (SELECT private.parked_payment_proof(p_tenant,coalesce(c.event_id,proof.id),
+    coalesce(o.provider_account_ref,c.provider_account_ref,e.provider_account_id),coalesce(o.livemode,c.livemode,e.livemode)) AS obj) verified$before$;
+ after_text constant text := $after$  LEFT JOIN LATERAL (
+   SELECT v.event_id AS id,v.obj->>'id' AS pi,v.obj FROM private.parked_item_evidence(p_tenant,p.kind,p.id) v
+  ) proof ON true
+  CROSS JOIN LATERAL (SELECT proof.obj) verified$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.parked_work_page(uuid,timestamp with time zone,uuid,integer)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;

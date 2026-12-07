@@ -2,6 +2,33 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Validate proof and operation identity before ordering the events.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)'::regprocedure);
+ before_text constant text := $before$  LEFT JOIN LATERAL (
+   SELECT v.event_id AS id,v.obj->>'id' AS pi,v.obj FROM private.parked_item_evidence(p_tenant,p.kind,p.id) v
+  ) proof ON true
+  CROSS JOIN LATERAL (SELECT proof.obj) verified$before$;
+ after_text constant text := $after$  LEFT JOIN LATERAL (
+   SELECT s.id,s.raw_payload#>>'{data,object,id}' AS pi FROM public.stripe_connect_events s WHERE s.tenant_id=p_tenant
+    AND s.provider_account_id=coalesce(o.provider_account_ref,c.provider_account_ref)
+    AND s.livemode=coalesce(o.livemode,c.livemode) AND s.event_type IN ('payment_intent.succeeded','payment_intent.canceled')
+    AND ((s.raw_payload#>>'{data,object,metadata,asym_operation}'=o.id::text AND s.raw_payload#>>'{data,object,metadata,asym_intake}'=o.donation_id::text)
+     OR s.raw_payload#>>'{data,object,id}'=coalesce(d.stripe_payment_intent_id,c.payment_object_id))
+   ORDER BY s.event_created_at DESC,s.id DESC LIMIT 1
+  ) proof ON o.request_kind IS DISTINCT FROM 'refund'
+  CROSS JOIN LATERAL (SELECT private.parked_payment_proof(p_tenant,coalesce(c.event_id,proof.id),
+    coalesce(o.provider_account_ref,c.provider_account_ref,e.provider_account_id),coalesce(o.livemode,c.livemode,e.livemode)) AS obj) verified$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.parked_work_page(uuid,timestamp with time zone,uuid,integer)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+DROP FUNCTION private.parked_item_evidence(uuid,text,uuid);
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
