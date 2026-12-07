@@ -780,6 +780,8 @@ describe.skipIf(!ADMIN_URL)(
         startReviewedLater(f) ||
         acceptReviewedLater(f) ||
         reviewLater(f) ||
+        (f.code === "STALE_MISSING_TABLE" &&
+          f.table === "gift_receipt_files") ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)" ||

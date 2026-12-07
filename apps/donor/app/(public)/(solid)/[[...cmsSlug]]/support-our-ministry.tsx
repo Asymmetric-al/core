@@ -4,6 +4,8 @@ import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
 
+import { SupportFragmentScroll } from "./support-fragment-scroll";
+
 export async function SupportOurMinistry({ host }: { host: string }) {
   const asked = host.trim();
   if (!asked) return null;
@@ -16,6 +18,7 @@ export async function SupportOurMinistry({ host }: { host: string }) {
       aria-labelledby="support-our-ministry-heading"
       className="border-t border-border bg-background py-16"
     >
+      <SupportFragmentScroll />
       <div className="container mx-auto max-w-5xl px-6">
         <h2
           id="support-our-ministry-heading"

@@ -160,6 +160,9 @@ function pageOf(limit: number, max: number) {
   return Math.min(Math.max(Math.trunc(limit), 1), max);
 }
 
+const RELEASE_BUSY_BASE_DELAY_MS = 25;
+const RELEASE_BUSY_MAX_DELAY_MS = 500;
+
 async function askOnceMore(
   ask: () => PromiseLike<RpcAnswer>,
   mayRepeat: () => boolean,
@@ -168,6 +171,47 @@ async function askOnceMore(
   return first.error && !refusesEveRun(first.error) && mayRepeat()
     ? ask()
     : first;
+}
+
+function isMatchingBusyRelease(
+  answer: RpcAnswer,
+  anchor: { readonly id: string; readonly tenant_id: string },
+): boolean {
+  if (answer.error) return false;
+  const parsed = artifactReportSchema.safeParse(answer.data);
+  return (
+    parsed.success &&
+    !("outcome" in parsed.data) &&
+    !parsed.data.released &&
+    parsed.data.busy === true &&
+    parsed.data.tenant_id === anchor.tenant_id &&
+    parsed.data.artifact_id === anchor.id
+  );
+}
+
+async function releaseWithinBudget(
+  ask: () => PromiseLike<RpcAnswer>,
+  anchor: { readonly id: string; readonly tenant_id: string },
+  startedAt: number,
+): Promise<RpcAnswer> {
+  const mayRepeat = withinBudget(startedAt);
+  let answer = await askOnceMore(ask, mayRepeat);
+  let retry = 0;
+  while (isMatchingBusyRelease(answer, anchor)) {
+    const remainingMs =
+      EVE_RETENTION_STEP_BUDGET_MS - (performance.now() - startedAt);
+    if (remainingMs <= 0) break;
+    const delayMs = Math.min(
+      remainingMs,
+      RELEASE_BUSY_MAX_DELAY_MS,
+      RELEASE_BUSY_BASE_DELAY_MS * 2 ** retry,
+    );
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (!mayRepeat()) break;
+    retry += 1;
+    answer = await askOnceMore(ask, mayRepeat);
+  }
+  return answer;
 }
 
 function takeTurns<T>(first: readonly T[], second: readonly T[]) {
@@ -304,18 +348,23 @@ export async function expireEveReplayArtifacts(input: {
       pending += 1;
       continue;
     }
-    const report = await askOnceMore(
-      () =>
-        removed
-          ? call(input.supabaseAdmin, "finalize_eve_replay_artifact_expiry", {
+    const report = removed
+      ? await askOnceMore(
+          () =>
+            call(input.supabaseAdmin, "finalize_eve_replay_artifact_expiry", {
               p_artifact_id: anchor.id,
-            })
-          : call(input.supabaseAdmin, "release_eve_replay_artifact_deletion", {
+            }),
+          withinBudget(startedAt),
+        )
+      : await releaseWithinBudget(
+          () =>
+            call(input.supabaseAdmin, "release_eve_replay_artifact_deletion", {
               p_artifact_id: anchor.id,
               p_deletion_started_at: start,
             }),
-      withinBudget(startedAt),
-    );
+          anchor,
+          startedAt,
+        );
     refusal = runRefusal(report);
     if (refusal !== undefined) break;
     const reported = report.error

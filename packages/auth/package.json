@@ -51,7 +51,8 @@
     "./operator-area": "./operator-area.ts",
     "./operator-area-server": "./operator-area-server.ts",
     "./operator-mfa": "./operator-mfa.ts",
-    "./operator-mfa-client": "./operator-mfa-client.ts"
+    "./operator-mfa-client": "./operator-mfa-client.ts",
+    "./visitor-address": "./visitor-address.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",

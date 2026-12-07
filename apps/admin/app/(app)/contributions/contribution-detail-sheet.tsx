@@ -78,6 +78,7 @@ import {
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
+import { ReceiptFileField } from "./receipt-file-field";
 import {
   correctionDecisionThing,
   heldWriteTitle,
@@ -353,6 +354,7 @@ interface ContributionDetailSheetProps {
   stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptFileVisible?: boolean;
   writeHold?: GiftWriteHold;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
@@ -555,6 +557,7 @@ export function ContributionDetailSheet({
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
+  receiptFileVisible = false,
   writeHold,
   onDecided,
 }: ContributionDetailSheetProps) {
@@ -727,6 +730,7 @@ export function ContributionDetailSheet({
           contribution={contribution}
           designations={designations}
           crmPostStateHasSignal={crmPostStateHasSignal}
+          receiptFileVisible={receiptFileVisible}
           unconfirmed={unconfirmed}
         />
 
@@ -867,12 +871,14 @@ function ContributionDetailsGrid({
   contribution,
   designations,
   crmPostStateHasSignal,
+  receiptFileVisible,
   unconfirmed,
 }: {
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
   contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
   crmPostStateHasSignal: boolean;
+  receiptFileVisible: boolean;
   unconfirmed: UnconfirmedFigures;
 }) {
   return (
@@ -908,6 +914,12 @@ function ContributionDetailsGrid({
             />
           )}
         </DetailField>
+
+        {receiptFileVisible && (
+          <DetailField label="Receipt file">
+            <ReceiptFileField contributionId={contribution.id} />
+          </DetailField>
+        )}
 
         {contribution.stagedGiftStatus && (
           <DetailField label="Import review">

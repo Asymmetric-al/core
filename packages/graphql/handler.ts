@@ -18,6 +18,7 @@ import {
   type AuthContext,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import { visitorAddress } from "@asym/auth/visitor-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   fetchUserPostInteractions,
@@ -549,7 +550,7 @@ const resolvers = {
           p_tenant_id: auth.tenantId,
           p_actor_user_id: auth.userId,
           p_updates: updates,
-          p_ip_address: ctx.request.headers.get("x-forwarded-for"),
+          p_ip_address: visitorAddress(ctx.request),
           p_user_agent: ctx.request.headers.get("user-agent"),
         },
       );
@@ -586,7 +587,7 @@ const resolvers = {
           p_actor_user_id: auth.userId,
           p_audit_action: "post_deleted",
           p_details: {},
-          p_ip_address: ctx.request.headers.get("x-forwarded-for"),
+          p_ip_address: visitorAddress(ctx.request),
           p_user_agent: ctx.request.headers.get("user-agent"),
         },
       );
@@ -739,7 +740,7 @@ const resolvers = {
           p_tenant_id: auth.tenantId,
           p_actor_user_id: auth.userId,
           p_updates: updates,
-          p_ip_address: ctx.request.headers.get("x-forwarded-for"),
+          p_ip_address: visitorAddress(ctx.request),
           p_user_agent: ctx.request.headers.get("user-agent"),
         },
       );
