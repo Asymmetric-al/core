@@ -3,6 +3,17 @@ import { describe, expect, it } from "vitest";
 import manifest from "../../../../docs/security/field-policies/manifest.json";
 import * as census from "../../../../scripts/verify/field-policy-census.mjs";
 
+const publicWebsiteHostPolicy = {
+  type: "text",
+  nullable: false,
+  category: "public",
+  mission_control: "v--",
+  donor: "v--",
+  missionary: "---",
+  public: "---",
+  export: "---",
+};
+
 describe("anonymous host projection", () => {
   it("pins the eight same-name overrides (D-18: AL-2676: ruling WP3b part 2 Q1 adds donor_portal_hosts.primary_domain, public over an internal floor; AL-2680: ruling WP7 4b (c) 3 adds currency_metadata.code, public over giving_source_codes.code's internal floor; AL-2680: the WP7 4c ruling on the release ID to anon adds site_releases.id and site_release_heads.release_id, public over the internal floors of id and release_id; AL-2680: the WP7 4e go adds missionaries.id and funds.id, public over the internal floor of id, because a public page's Give link carries the one checkout already accepts, and missionaries.id keeps the census's semantic class, internal; AL-2680: the coordinator's WP7 4e-2c ruling of 7 December 2026 adds the derived organization_website_hosts.host, public over site_domains.host's internal floor, while sites.primary_domain stays internal on Mission Control alone)", () => {
     expect(census.HOST_PROJECTION_FLOORS).toEqual({
@@ -131,16 +142,17 @@ describe("anonymous host projection", () => {
     );
   });
   it("rejects an obsolete organization_website_hosts.host exception: a derived field's entry is checked as a physical one is", () => {
-    const copy = structuredClone(manifest) as typeof manifest & {
-      derived_record_types: Record<
-        string,
-        Record<string, { category: string }>
-      >;
+    const copy = {
+      ...manifest,
+      derived_record_types: {
+        ...manifest.derived_record_types,
+        organization_website_hosts: {
+          host: { ...publicWebsiteHostPolicy, category: "internal" },
+        },
+      },
     };
-    copy.derived_record_types.organization_website_hosts!.host!.category =
-      "internal";
-    expect(census.manifestProblems(copy).join("\n")).toMatch(
-      /FLOOR .*organization_website_hosts\.host.*stale/,
+    expect(census.manifestProblems(copy)).toContain(
+      "FLOOR organization_website_hosts.host override is stale or no longer matches its reviewed categories",
     );
   });
   it("rejects a public site_domains.host: the floor of the derived host would become public", () => {
@@ -151,17 +163,15 @@ describe("anonymous host projection", () => {
     );
   });
   it("rejects a public derived host with no reviewed entry", () => {
-    const copy = structuredClone(manifest) as typeof manifest & {
-      derived_record_types: Record<string, Record<string, unknown>>;
-    };
-    copy.derived_record_types.other_hosts = {
-      host: {
-        ...(copy.derived_record_types.organization_website_hosts!
-          .host! as object),
+    const copy = {
+      ...manifest,
+      derived_record_types: {
+        ...manifest.derived_record_types,
+        other_hosts: { host: publicWebsiteHostPolicy },
       },
     };
-    expect(census.manifestProblems(copy).join("\n")).toMatch(
-      /FLOOR other_hosts\.host is public but \S+\.host is internal/,
+    expect(census.manifestProblems(copy)).toContain(
+      "FLOOR other_hosts.host is public but site_domains.host is internal; one column name has one category",
     );
   });
   it("rejects an adjacent public tenant ID", () => {
