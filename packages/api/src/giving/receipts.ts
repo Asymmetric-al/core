@@ -355,7 +355,7 @@ type ReceiptGift = Awaited<ReturnType<typeof loadStagedGiftById>> & {
   correctedPaymentStatus?: string | null;
 };
 
-function instantKey(timestamp: string) {
+export function receiptTimestampKey(timestamp: string) {
   const tail = (timestamp.match(/\.(\d+)/)?.[1] ?? "")
     .padEnd(6, "0")
     .slice(3, 6);
@@ -372,7 +372,8 @@ function correctedAt(gift: ReceiptGift, at: string | null) {
     },
     adjustments: (gift.corrections ?? []).filter(
       (correction) =>
-        at === null || instantKey(correction.createdAt) <= instantKey(at),
+        at === null ||
+        receiptTimestampKey(correction.createdAt) <= receiptTimestampKey(at),
     ),
   }).effective;
 }
@@ -608,6 +609,7 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
   content: ReceiptSnapshotContentV1;
   resendOf?: string;
   existingSubmissionKey?: string;
+  resumeReservation?: boolean;
   beforeSend?: () => Promise<boolean>;
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
@@ -674,7 +676,10 @@ export async function sendUpdatedReceiptSnapshotEmail(input: {
       receiptPayload: historicalKey
         ? () => Promise.resolve({ existingKey: historicalKey as string })
         : undefined,
-      followUp: !input.resendOf && !input.existingSubmissionKey,
+      followUp:
+        !input.resendOf &&
+        !input.existingSubmissionKey &&
+        !input.resumeReservation,
       resendOf: input.existingSubmissionKey ? undefined : input.resendOf,
       metadata: {
         donationId: gift.donationId,

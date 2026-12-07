@@ -73,6 +73,7 @@ describe("receipt manager recovery", () => {
       is_connected: true,
       resend_api_key_encrypted: "fixture",
       default_from_email: "receipts@example.test",
+      default_from_name: "Receipts",
     });
     decryptResendApiKeyMock.mockReturnValue("fixture");
     sendEmailMock.mockResolvedValue({
