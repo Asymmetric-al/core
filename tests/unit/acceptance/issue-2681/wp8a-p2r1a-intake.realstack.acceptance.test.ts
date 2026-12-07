@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   ADMIN_URL,
-  GUARD_TEST_GRANTS,
   GUARD_UPDATE_GRANTS,
   GUARD_WIDE_INSERT_GRANTS,
   HOSTED_SERVICE_GRANTS,
@@ -96,7 +95,9 @@ describe.skipIf(!ADMIN_URL)(
       };
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
-      await grant(db, GUARD_TEST_GRANTS);
+      await grant(db, [
+        "GRANT INSERT (intake_format, fund_id, missionary_id, donor_id, stripe_payment_intent_id, stripe_charge_id) ON public.donations TO tenant_guard",
+      ]);
       await enterAs(db, "tenant_guard", side.tenant);
       const r = await attempt(
         db,
