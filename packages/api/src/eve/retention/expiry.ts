@@ -538,6 +538,7 @@ const manifestAnswerSchema = z.union([
     tenant_id: z.string(),
     manifest_id: z.string(),
     removed: z.boolean(),
+    busy: z.boolean().optional(),
   }),
 ]);
 
@@ -568,7 +569,7 @@ async function launchManifests(input: {
       throw new Error(
         "Retention launch manifest expiry answered for another organization.",
       );
-    if (answer.removed) removed += 1;
+    if (!answer.busy && answer.removed) removed += 1;
   }
   return removed;
 }

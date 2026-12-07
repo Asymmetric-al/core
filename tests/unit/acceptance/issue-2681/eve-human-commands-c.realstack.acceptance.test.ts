@@ -1831,6 +1831,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT private.eve_launch_value_ok('target', '{}')",
             "SELECT private.eve_launch_canonical('manifest', '{}')",
             `SELECT private.eve_launch_manifest_tenant('${manifest}')`,
+            `SELECT private.try_lock_eve_launch_manifest('${B}', '${manifest}')`,
             `SELECT private.eve_budget_override_identity_used('${randomUUID()}')`,
             "SELECT count(*) FROM private.eve_launch_runtime_attestations",
             `SELECT tenant_guard.engage_eve_emergency_off('${A}', 1, 'x')`,

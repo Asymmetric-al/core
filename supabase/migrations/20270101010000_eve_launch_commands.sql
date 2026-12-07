@@ -100,7 +100,9 @@
 --    row of another organization; the manifest is removed only when its
 --    retention ended, its status allows it, and no active hold of its
 --    organization covers the launch_manifest category, and one already gone
---    answers {removed: false, gone: true}.
+--    answers {removed: false, gone: true}. Expiry waits up to two seconds
+--    for the category-hold lock, then tries to lock the manifest without
+--    waiting. Either contention answers busy for a manifest of this tenant.
 -- 7. Platform commands (platform.require_operator() first, postgres-owned,
 --    EXECUTE for authenticated), each then requiring
 --    private.eve_launch_operator_profile: set_eve_release_control(tenant,
@@ -258,6 +260,7 @@
 --   <20260718015747_eve_approval_budget_policy.sql lines 587-655, 665 and
 --     670, verbatim: create_eve_budget_emergency_override and its grants>
 --   DROP FUNCTION private.eve_budget_override_identity_used(uuid);
+--   DROP FUNCTION private.try_lock_eve_launch_manifest(uuid,uuid);
 --   DROP FUNCTION private.eve_launch_manifest_tenant(uuid);
 --   DROP FUNCTION public.attest_eve_launch_runtime(uuid, uuid, uuid, jsonb);
 --   DROP TABLE private.eve_launch_runtime_attestations;
@@ -938,6 +941,19 @@ ALTER FUNCTION private.eve_launch_manifest_tenant(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.eve_launch_manifest_tenant(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.eve_launch_manifest_tenant(UUID) TO tenant_guard;
 
+CREATE FUNCTION private.try_lock_eve_launch_manifest(p_tenant_id UUID, p_manifest_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.eve_launch_manifests AS m
+    WHERE m.id = p_manifest_id AND m.tenant_id = p_tenant_id
+    FOR UPDATE SKIP LOCKED
+  );
+$$;
+ALTER FUNCTION private.try_lock_eve_launch_manifest(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.try_lock_eve_launch_manifest(UUID, UUID) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.try_lock_eve_launch_manifest(UUID, UUID) TO tenant_guard;
+
 CREATE FUNCTION private.eve_budget_override_identity_used(p_override_id UUID)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -1489,8 +1505,36 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_timeout TEXT;
+  v_busy BOOLEAN;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  v_busy := FALSE;
+  v_timeout := pg_catalog.current_setting('lock_timeout');
+  PERFORM pg_catalog.set_config('lock_timeout', '2s', TRUE);
+  BEGIN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('eve_retention:record_hold_expiry', 0));
+  EXCEPTION WHEN lock_not_available THEN
+    v_busy := TRUE;
+  END;
+  PERFORM pg_catalog.set_config('lock_timeout', v_timeout, TRUE);
+
+  IF v_busy OR NOT private.try_lock_eve_launch_manifest(tenant_guard.current_tenant_id(), p_manifest_id) THEN
+    IF EXISTS (SELECT 1 FROM public.eve_launch_manifests AS m WHERE m.id = p_manifest_id) THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'tenant_id', tenant_guard.current_tenant_id(), 'manifest_id', p_manifest_id,
+        'removed', FALSE, 'busy', TRUE
+      );
+    END IF;
+    IF private.eve_launch_manifest_tenant(p_manifest_id) IS NULL THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'tenant_id', tenant_guard.current_tenant_id(), 'manifest_id', p_manifest_id,
+        'removed', FALSE, 'gone', TRUE
+      );
+    END IF;
+    RAISE EXCEPTION 'expire_eve_launch_manifest: manifest not found' USING ERRCODE = '42501';
+  END IF;
   DELETE FROM public.eve_launch_manifests AS m
    WHERE m.id = p_manifest_id
      AND m.retention_expires_at <= pg_catalog.clock_timestamp()
@@ -1509,20 +1553,6 @@ BEGIN
       'manifest_id', p_manifest_id,
       'removed', TRUE
     );
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.eve_launch_manifests AS m WHERE m.id = p_manifest_id
-  ) THEN
-    IF private.eve_launch_manifest_tenant(p_manifest_id) IS NULL THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'tenant_id', tenant_guard.current_tenant_id(),
-        'manifest_id', p_manifest_id,
-        'removed', FALSE,
-        'gone', TRUE
-      );
-    END IF;
-    RAISE EXCEPTION 'expire_eve_launch_manifest: manifest not found'
-      USING ERRCODE = '42501';
   END IF;
   RETURN pg_catalog.jsonb_build_object(
     'tenant_id', tenant_guard.current_tenant_id(),

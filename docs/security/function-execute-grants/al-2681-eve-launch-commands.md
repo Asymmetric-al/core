@@ -35,6 +35,7 @@
 | `private.eve_launch_manifest_check(jsonb, timestamptz)`                                                                                                       | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `public.attest_eve_launch_runtime(uuid, uuid, uuid, jsonb)`                                                                                                   | DEFINER  | `postgres` (owner), `service_role`      |
 | `private.eve_launch_manifest_tenant(uuid)`                                                                                                                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.try_lock_eve_launch_manifest(uuid,uuid)`                                                                                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.eve_budget_override_identity_used(uuid)`                                                                                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `public.set_eve_release_safety_control(uuid, text, bigint, text, uuid, text, uuid, text, text, text)`                                                         | DEFINER  | `postgres` (owner), `service_role`      |
 | `public.apply_eve_model_budget_override(uuid, uuid, text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)` | DEFINER  | `postgres` (owner), `service_role`      |
@@ -89,7 +90,10 @@ replayed with the hosted default privileges, `service_role` keeps the
 EXECUTE it already held). `private.eve_launch_manifest_tenant` and
 `private.eve_budget_override_identity_used` answer only whether a row exists
 in any organization: the manifest expiry answers `gone` for a manifest
-removed meanwhile, and the budget emergency grant settles an identity already
+removed meanwhile. Expiry serializes with category holds and uses
+`private.try_lock_eve_launch_manifest(uuid,uuid)` to lock only the current tenant’s
+row. A busy manifest stays eligible for the next sweep while other rows proceed.
+The budget emergency grant settles an identity already
 used before it checks the scope and the limits.
 
 `public.set_eve_release_safety_control` is replaced with its owner, signature
