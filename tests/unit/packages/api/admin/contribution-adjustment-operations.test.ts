@@ -90,6 +90,93 @@ describe("receipt manager recovery", () => {
     expect(result.status).toBe("emailed");
     expect(state.emailSendLogs).toHaveLength(1);
   });
+  it("resumes one authorized unknown correction from the current stored snapshot, including a lost response before send", async () => {
+    const state = freshState(true);
+    const db = stub(state);
+    const common = {
+      supabaseAdmin: db,
+      tenantId: receiptTenant,
+      contributionId: receiptDonation,
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    readTenantEmailSettingsMock.mockResolvedValue({
+      is_connected: true,
+      resend_api_key_encrypted: "fixture",
+      default_from_email: "receipts@example.test",
+      default_from_name: "Receipts",
+    });
+    decryptResendApiKeyMock.mockReturnValue("fixture");
+    sendEmailMock
+      .mockReset()
+      .mockResolvedValue({ success: true, messageId: "recorded", errors: [] });
+    await applyContributionCorrection({
+      ...common,
+      actionType: "amount_correction",
+      payload: { amount: 20000, receiptDelivery: { choice: "email" } },
+      reason: "correct amount",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      idempotencyKey: "p6b-original",
+    });
+    expect(state.emailSendLogs).toHaveLength(1);
+    const parent = state.emailSendLogs[0]!;
+    expect(parent.purpose).toBe("updated_receipt");
+    parent.status = "unknown";
+    const saved = structuredClone(state.snapshots[0]!.content);
+    sendEmailMock.mockClear();
+    const original = db.rpc.bind(db);
+    let authorized = false;
+    const opens: Record<string, unknown>[] = [];
+    vi.spyOn(db, "rpc").mockImplementation((async (
+      name: string,
+      args: Record<string, unknown>,
+    ) => {
+      if (name === "receipt_resend_authorized") {
+        expect(args).toEqual({
+          p_tenant_id: receiptTenant,
+          p_delivery_id: parent.id,
+          p_gift_id: "staged-1",
+        });
+        return { data: authorized, error: null };
+      }
+      if (name === "mail_delivery_open_anchored")
+        opens.push(args.p_request as Record<string, unknown>);
+      return original(name, args);
+    }) as never);
+    const send = () =>
+      deliverCurrentLegacyReceipt({
+        ...common,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments[0]!.id),
+        choice: "email",
+        resendOf: String(parent.id),
+      });
+    await expect(send()).rejects.toMatchObject({ status: 409 });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    authorized = true;
+    await expect(send()).resolves.toMatchObject({
+      status: "emailed",
+      snapshotId: state.snapshots[0]!.id,
+    });
+    expect(opens).toHaveLength(1);
+    expect(opens[0]).toMatchObject({
+      purpose: "updated_receipt",
+      resend_of: parent.id,
+      reconciled: true,
+      source_id: state.snapshots[0]!.id,
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(state.snapshots[0]!.content).toEqual(saved);
+    const child = state.emailSendLogs[1]!;
+    expect(child.resend_of).toBe(parent.id);
+    child.status = "pending";
+    sendEmailMock.mockClear();
+    await expect(send()).resolves.toMatchObject({ status: "pending" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    child.resend_of = null;
+    await expect(send()).rejects.toMatchObject({ status: 409 });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
 });
 
 const TENANT_ID = "tenant-1";

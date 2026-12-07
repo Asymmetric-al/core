@@ -1390,4 +1390,106 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       ).rows[0].content,
     ).toEqual(content);
   });
+  it("opens one reconciled updated_receipt from its stored legacy snapshot only with live authorization", async () => {
+    const { donorId } = await posted(world.A);
+    const tenantId = world.A.tenant;
+    const gift = await mailGift(db, { tenant: tenantId, donor: donorId });
+    const snapshotId = randomUUID();
+    const content = {
+      version: 1 as const,
+      donationId: gift.donation,
+      donorName: "Donor",
+      giftDate: "2026-05-01",
+      currencyCode: "USD",
+      effective: {
+        amountCents: 2500,
+        fundId: null,
+        missionaryId: null,
+        paymentStatus: "completed",
+      },
+      designationLines: [],
+      affectedFields: ["amount"],
+      adjustmentId: null,
+      generatedAt: new Date().toISOString(),
+    };
+    await db.query(
+      "INSERT INTO public.contribution_receipt_snapshots(id,tenant_id,donation_id,kind,content) VALUES($1,$2,$3,'email',$4)",
+      [snapshotId, tenantId, gift.donation, content],
+    );
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const send = {
+      tenantId,
+      stagedGiftId: gift.gift,
+      snapshotId,
+      content,
+      supabaseAdmin: store as never,
+      mail: mailDeps(replay.url, sink.send),
+    };
+    const parent = await sendUpdatedReceiptSnapshotEmail(send);
+    const updated = await db.query(
+      "UPDATE public.email_send_logs SET status='unknown' WHERE id=$1 AND tenant_id=$2 AND purpose='updated_receipt' RETURNING idempotency_key,request_digest,consent",
+      [parent.sendLogId, tenantId],
+    );
+    expect(updated.rowCount).toBe(1);
+    const { idempotency_key, request_digest, consent } = updated.rows[0];
+    const args = {
+      p_expected_tenant_id: tenantId,
+      p_source_id: snapshotId,
+      p_request: {
+        purpose: "updated_receipt",
+        source_kind: "receipt_snapshot",
+        source_id: snapshotId,
+        staged_gift_id: gift.gift,
+        recipient_kind: "donor",
+        recipient_id: donorId,
+        submission_key: idempotency_key,
+        request_digest,
+        consent,
+        sender_ready: true,
+        resend_of: parent.sendLogId,
+        reconciled: true,
+        metadata: {
+          donationId: gift.donation,
+          receiptSnapshotId: snapshotId,
+          reviewed_receipt: true,
+        },
+      },
+    };
+    const denied = await store.rpc("mail_delivery_open_anchored", args);
+    expect(denied.error).toMatchObject({ code: "40001" });
+    await db.query("BEGIN");
+    try {
+      const reviewer = await staff(db, world.A, "finance");
+      const authorized = await asCaller(
+        db,
+        reviewer,
+        "SELECT public.authorize_receipt_resend($1,$2,$3,'provider_case',$4) AS authorized",
+        [tenantId, parent.sendLogId, idempotency_key, "case-327"],
+      );
+      expect(authorized.rows, authorized.message).toEqual([
+        { authorized: true },
+      ]);
+      await db.query("COMMIT");
+    } finally {
+      await db.query("ROLLBACK");
+    }
+    const opened = await store.rpc("mail_delivery_open_anchored", args);
+    expect(opened.error).toBeNull();
+    expect(opened.data).toMatchObject({
+      status: "pending",
+      created: true,
+      resend_of: parent.sendLogId,
+    });
+    const child = (opened.data as { id: string }).id;
+    expect(
+      (
+        await db.query(
+          "SELECT child_id FROM private.receipt_resend_authorizations WHERE tenant_id=$1 AND parent_id=$2",
+          [tenantId, parent.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ child_id: child }]);
+    expect(sink.calls).toHaveLength(1);
+  });
 });
