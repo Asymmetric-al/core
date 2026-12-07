@@ -33,12 +33,18 @@ import {
   serviceClient,
   mailDeps,
 } from "./wp8b-3-p3-harness";
+import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
+  const files = receiptFiles(db);
+  const mailClient = () => ({
+    ...serviceClient(ADMIN_URL),
+    storage: files.storage,
+  });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
   async function command(c: pg.Client, sql: string, args: unknown[]) {
@@ -362,7 +368,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const fake = provider([accepted()]);
     await expect(
       sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: mailClient() as never,
         tenantId: f.A.tenant,
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),
@@ -638,6 +644,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     async (answer) => {
       const f = await committed(() => gift()),
         id = disputeId();
+      await files.readyFile(f.A.tenant, f.stage);
       const resume = Promise.withResolvers<void>(),
         called = Promise.withResolvers<void>();
       const fake = provider([
@@ -648,7 +655,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         },
       ]);
       const sending = sendStagedGiftReceipt({
-        supabaseAdmin: serviceClient(ADMIN_URL) as never,
+        supabaseAdmin: mailClient() as never,
         tenantId: f.A.tenant,
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),
@@ -856,7 +863,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     "withholds a %s initial receipt after a signed partial dispute loss",
     async (variant) => {
       const f = await committed(() => gift());
-      const client = serviceClient(ADMIN_URL),
+      if (variant === "pending") await files.readyFile(f.A.tenant, f.stage);
+      const client = mailClient(),
         fake = provider([accepted()]);
       const opened = Promise.withResolvers<void>(),
         resume = Promise.withResolvers<void>();
@@ -864,12 +872,22 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         committed(async () =>
           drain(db, (await defer(f.A, f.pi, disputeId(), "lost", 3500)).id),
         );
-      if (variant === "fresh") await lose();
+      if (variant === "fresh") {
+        await lose();
+        const ready = await db.query(
+          "SELECT 1 FROM public.gift_receipt_files WHERE tenant_id=$1 AND status='ready'",
+          [f.A.tenant],
+        );
+        expect(ready.rowCount).toBe(0);
+      }
       const sending = sendStagedGiftReceipt({
         supabaseAdmin: {
           ...client,
           rpc: async (name: string, args: Record<string, unknown>) => {
-            if (name === "mail_delivery_claim" && variant === "pending") {
+            if (
+              name === "mail_delivery_claim_anchored" &&
+              variant === "pending"
+            ) {
               opened.resolve();
               await resume.promise;
             }
