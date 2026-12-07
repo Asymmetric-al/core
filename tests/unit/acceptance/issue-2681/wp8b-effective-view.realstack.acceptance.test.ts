@@ -575,6 +575,24 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
+        const holds = await db.query(
+          "SELECT id,reason FROM public.staged_gift_holds WHERE tenant_id=$1 AND staged_gift_id=$2 AND resolved_at IS NULL",
+          [fx.A.tenant, sg!.id],
+        );
+        expect(holds.rows).toEqual([
+          { id: expect.any(String), reason: "restricted_worker" },
+        ]);
+        const resolution = await asCaller(
+          db,
+          financeA,
+          "SELECT public.resolve_gift_hold($1,$2,$3)",
+          [
+            fx.A.tenant,
+            holds.rows[0].id,
+            "Finance reviewed the restricted designation",
+          ],
+        );
+        expect(resolution.ok, resolution.message).toBe(true);
         const updatedAt2 = await stagedUpdatedAt(sg!.id);
         const approved = await asCaller(
           db,
@@ -3907,7 +3925,7 @@ describe.skipIf(!ADMIN_URL)(
     const LATER_APPROVE_FILE =
       "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores the three original bodies and the receipt claim checker’s grants from before the mail worker existed.";
+      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores the three original bodies, predating donor-history refund checks, and the receipt claim checker’s grants from before the mail worker existed.";
     const receiptBody = (file: string, name: string) => {
       const source = readFileSync(resolve(process.cwd(), file), "utf8");
       const declaration = source.match(
@@ -4207,9 +4225,16 @@ describe.skipIf(!ADMIN_URL)(
             name,
           );
           const definition = before.added[position].definition;
-          expect(definition).toContain(latest);
+          const liveBody =
+            name === "claim_correction_receipt_snapshot"
+              ? latest.replace(
+                  "AND g.receipt_status IS DISTINCT FROM 'sent'",
+                  "AND NOT public.receipt_donor_has_accepted(p_tenant_id,g.id,g.donor_id)",
+                )
+              : latest;
+          expect(definition).toContain(liveBody);
           expectedAfterUp.added[position].definition = definition.replace(
-            latest,
+            liveBody,
             () => receiptBody(MIGRATION_FILE, name),
           );
         }
