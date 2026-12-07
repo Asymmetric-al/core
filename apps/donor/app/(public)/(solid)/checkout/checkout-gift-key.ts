@@ -551,7 +551,7 @@ export function createGiftBook(
         owner,
       );
       if (!sameOwner) {
-        if (found.entry.handedOut && !found.entry.known) {
+        if (unsettled(found.entry)) {
           return refuse(true, null);
         }
       } else {
