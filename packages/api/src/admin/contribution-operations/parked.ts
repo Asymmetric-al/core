@@ -43,7 +43,10 @@ const decision = z
     "Allocations are only used to adopt a collection.",
   );
 
-function response(data: unknown, error: { code: string } | null) {
+function response(
+  data: unknown,
+  error: { code: string; hint?: string | null } | null,
+) {
   if (error) {
     const refusal = databaseStaffRefusal(error);
     if (refusal) return refusal;
@@ -51,6 +54,16 @@ function response(data: unknown, error: { code: string } | null) {
       throw new ApiHttpError(
         403,
         "Provider actions require a permitted staff assignment.",
+      );
+    if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE")
+      throw new ApiHttpError(
+        409,
+        "The original payment account must be active before you retry.",
+      );
+    if (error.code === "55000" && error.hint === "PARKED_DISPUTE_EXPOSURE")
+      throw new ApiHttpError(
+        409,
+        "The collection cannot cover the existing dispute. Leave it parked for finance review.",
       );
     if (error.code === "P0002")
       throw new ApiHttpError(404, "Item or evidence unavailable.");

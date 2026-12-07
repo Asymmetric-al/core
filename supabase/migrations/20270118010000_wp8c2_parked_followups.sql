@@ -106,5 +106,53 @@ BEGIN
  EXECUTE replace(body,before_text,after_text);
 END $edit$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+-- Serialize a manual retry with changes to its original binding.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$AND o.request_kind='refund' FOR SHARE OF b;$before$;
+ after_text constant text := $after$AND (o.request_kind='refund' OR p_action='retry') FOR SHARE OF b;$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+-- Check active dispatch eligibility before requeueing or closing the repair case.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$   IF v_live_binding='disconnected' OR (op.first_sent_at IS NOT NULL AND clock_timestamp()+interval '900 seconds'>op.send_deadline) THEN$before$;
+ after_text constant text := $after$   IF v_live_binding IS DISTINCT FROM 'active' THEN
+     RAISE EXCEPTION 'The original payment binding must be active to retry.' USING ERRCODE='55000', HINT='PARKED_BINDING_INACTIVE';
+   END IF;
+   IF (op.first_sent_at IS NOT NULL AND clock_timestamp()+interval '900 seconds'>op.send_deadline) THEN$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+-- Offer the same manual refund retry the resolver will accept.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)'::regprocedure);
+ before_text constant text := $before$'refundCanRetry',CASE WHEN o.request_kind='refund' THEN binding.status IN ('active','restricted') AND$before$;
+ after_text constant text := $after$'refundCanRetry',CASE WHEN o.request_kind='refund' THEN binding.status='active' AND$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.parked_work_page(uuid,timestamp with time zone,uuid,integer)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;
