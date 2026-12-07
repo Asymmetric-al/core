@@ -539,13 +539,23 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0]!.n;
       expect(afterExpiredAudit).toBe(beforeExpiredAudit);
 
-      const badName = await asRole(
-        "authenticated",
-        adminA,
-        "select public.set_site_identity($1, $2, $3, $4) as result",
-        [id.TA, id.siteA1, "  Leading Space", true],
-      );
-      expect(badName.code).toBe("23514");
+      for (const bad of [
+        "  Leading Space",
+        "Alpha\tMissions",
+        "Alpha\u0007Missions",
+        "Alpha\u0085Missions",
+        "\u200BAlpha",
+        "Alpha\uFEFF",
+        "\u00A0Alpha",
+      ]) {
+        const badName = await asRole(
+          "authenticated",
+          adminA,
+          "select public.set_site_identity($1, $2, $3, $4) as result",
+          [id.TA, id.siteA1, bad, true],
+        );
+        expect(badName.code, JSON.stringify(bad)).toBe("23514");
+      }
 
       const settingsB = await asRole<{
         result: { sites: Array<Record<string, unknown>> };
