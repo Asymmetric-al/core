@@ -36,25 +36,26 @@ function firstSegments(dir: string): string[] {
   });
 }
 
-it("reserves every donor route and redirect while it owns that address", () => {
-  const config = readFileSync("apps/donor/next.config.ts", "utf8").split(
-    "async redirects()",
-  )[1]!;
-  const redirects = Array.from(
-    config.split("];")[0]!.matchAll(/source:\s*"\/([^/"]+)/g),
-    (match) => match[1],
+it("reserves every donor route, and /home, which the proxy answers now that next.config.ts redirects nothing (AL-2680 4e part 2b), while it owns that address", async () => {
+  expect(readFileSync("apps/donor/next.config.ts", "utf8")).not.toMatch(
+    /redirects\s*\(/,
   );
-  expect(redirects).toContain("home");
-  const owned = new Set([...firstSegments(app), ...redirects]);
+  const { HOME_ALIAS_PATH } =
+    await import("../../../apps/donor/lib/route-policy");
+  const aliases = [HOME_ALIAS_PATH.slice(1)];
+  expect(aliases).toEqual(["home"]);
+  const owned = new Set([...firstSegments(app), ...aliases]);
   for (const name of owned)
-    expect(publicPage.isReservedPublicPageSlug(name!), name).toBe(true);
-  for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
-    expect(owned.has(name), name).toBe(true);
+    expect(publicPage.isReservedPublicPageSlug(name), name).toBe(true);
 });
 
-it("keeps the transient names out of the permanent ones", () => {
-  for (const name of publicPage.TRANSIENT_PUBLIC_PAGE_SEGMENTS)
-    expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS, name).not.toContain(name);
+it("frees give as one segment and donate, which no route or redirect owns, and keeps missionaries for good", () => {
+  for (const slug of ["give", "donate", "donate/monthly"])
+    expect(publicPage.isReservedPublicPageSlug(slug), slug).toBe(false);
+  expect(publicPage.isReservedPublicPageSlug("give/monthly")).toBe(true);
+  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).toContain("missionaries");
+  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("give");
+  expect(publicPage.PERMANENT_PUBLIC_PAGE_SEGMENTS).not.toContain("donate");
 });
 
 it("the route policy holds exactly the first segments a donor route serves", async () => {

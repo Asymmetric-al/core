@@ -1,5 +1,6 @@
 "use client";
 
+import { supportNotificationPreferencesListAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
@@ -11,11 +12,6 @@ import {
 } from "../lib/settings-access";
 
 import type { SupportNotificationPreferences } from "../types";
-
-interface NotificationPreferencesResponse {
-  preferences: SupportNotificationPreferences[];
-  access?: SupportSettingsAccess;
-}
 
 interface UseSupportNotificationPreferencesReturn {
   data: SupportNotificationPreferences[];
@@ -35,8 +31,9 @@ export function useSupportNotificationPreferences(): UseSupportNotificationPrefe
   const query = useQuery({
     queryKey: supportHubQueryKeys.notificationPreferences,
     queryFn: () =>
-      supportApiGet<NotificationPreferencesResponse>(
+      supportApiGet(
         "/api/admin/support/notification-preferences",
+        supportNotificationPreferencesListAnswer,
       ),
     ...supportApiQueryDefaults,
   });

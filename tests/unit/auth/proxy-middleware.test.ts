@@ -91,6 +91,48 @@ describe("apps/donor/proxy (auth middleware)", () => {
     vi.restoreAllMocks();
   });
 
+  it("sends a verified login with zero assignments to the claim page, while refusing operators and failed reads", async () => {
+    mockedGetSupabasePublicConfig.mockReturnValue({
+      url: "https://example.supabase.co",
+      key: "anon-key",
+      keyType: "anon",
+    });
+    mockedGetUser.mockResolvedValue({
+      data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
+    });
+    for (const [operator, expected] of [
+      [false, "/auth/claim"],
+      [true, "/no-access"],
+      [null, "/no-access"],
+    ] as const) {
+      mockedCreateServerClient.mockReturnValue({
+        auth: { getUser: mockedGetUser, getSession: mockedGetSession },
+        rpc: async (name: string) =>
+          name === "current_user_assignments"
+            ? { data: [], error: null }
+            : {
+                data: operator,
+                error: operator === null ? { message: "offline" } : null,
+              },
+      });
+      const response = await invokeDonorProxy(
+        "https://give.asymmetric.al/donor-dashboard",
+      );
+      expect(response.headers.get("location")).toBe(
+        "https://give.asymmetric.al" + expected,
+      );
+    }
+  });
+
+  it("refuses the claim page on an organization website before reading a session", async () => {
+    const response = await invokeDonorProxy(
+      "https://hope-mission.example/auth/claim",
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(mockedGetUser).not.toHaveBeenCalled();
+  });
+
   it("redirects unauthenticated protected routes to login with next param", async () => {
     mockedGetSupabasePublicConfig.mockReturnValue({
       url: "https://example.supabase.co",

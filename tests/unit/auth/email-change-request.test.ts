@@ -489,12 +489,15 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       expect(h.issue, why).not.toHaveBeenCalled();
       expect(h.send, why).not.toHaveBeenCalled();
     }
-    expect(h.refuse).toHaveBeenCalledWith({
-      tenantId: TENANT,
-      purpose: "auth_address_change_current",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-      recipient: { kind: "login", id: USER, email: CURRENT },
-    });
+    expect(h.refuse).toHaveBeenCalledWith(
+      {
+        tenantId: TENANT,
+        purpose: "auth_address_change_current",
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        recipient: { kind: "login", id: USER, email: CURRENT },
+      },
+      { membershipId: MEMBERSHIP },
+    );
   });
 
   it("mails the current address alike, and the new address nothing, when the new address is suppressed in the organization or another member's live request holds it; the request is issued so it can never complete (R3)", async () => {
@@ -555,12 +558,15 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
       ).toHaveLength(why === "an address that can be changed to" ? 1 : 0);
     }
     expect(new Set(currentMails).size).toBe(1);
-    expect(h.refuse).toHaveBeenCalledWith({
-      tenantId: TENANT,
-      purpose: "auth_address_change_new",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-      recipient: { kind: "typed", id: USER, email: "next@example.test" },
-    });
+    expect(h.refuse).toHaveBeenCalledWith(
+      {
+        tenantId: TENANT,
+        purpose: "auth_address_change_new",
+        requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        recipient: { kind: "typed", id: USER, email: "next@example.test" },
+      },
+      { membershipId: MEMBERSHIP },
+    );
   });
 
   it("answers a signed-in person the surface does not admit as the surface answers any such person, before any password is checked, and issues and mails nothing (R9)", async () => {

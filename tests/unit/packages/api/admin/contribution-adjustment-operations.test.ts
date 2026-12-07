@@ -316,6 +316,7 @@ function createStub(state: StubState): AdminSupabaseClient {
                 existing_donation_id: existing.donation_id,
                 existing_adjustment_type: existing.adjustment_type,
                 existing_effective_values: existing.effective_values,
+                stored_receipt_decision: existing.receipt_decision,
                 decision_recorded: Boolean(args.p_correction_request_id),
               },
             ],
@@ -330,6 +331,7 @@ function createStub(state: StubState): AdminSupabaseClient {
           adjustment_type: args.p_adjustment_type,
           status: "applied",
           effective_values: args.p_effective_values ?? {},
+          receipt_decision: args.p_expected_receipt_decision,
           reason: args.p_reason,
           actor_profile_id: args.p_actor_profile_id ?? null,
           source_surface: args.p_source_surface,
@@ -347,6 +349,7 @@ function createStub(state: StubState): AdminSupabaseClient {
               existing_donation_id: row.donation_id,
               existing_adjustment_type: row.adjustment_type,
               existing_effective_values: row.effective_values,
+              stored_receipt_decision: row.receipt_decision,
               decision_recorded: Boolean(args.p_correction_request_id),
             },
           ],
@@ -597,7 +600,7 @@ describe("applyContributionCorrection", () => {
     });
   });
 
-  it("blocks updated receipt emails when the donor opted out", async () => {
+  it("blocks updated receipt emails when the donor asked for no contact", async () => {
     const state: StubState = {
       adjustments: [],
       insertCount: 0,
@@ -610,7 +613,12 @@ describe("applyContributionCorrection", () => {
         crm_post_status: "posted",
         twenty_record_id: null,
       },
-      donor: { id: "donor-1", email: "donor@example.com", do_not_email: true },
+      donor: {
+        id: "donor-1",
+        email: "donor@example.com",
+        do_not_contact: true,
+        do_not_email: false,
+      },
     };
 
     await expect(
@@ -623,7 +631,7 @@ describe("applyContributionCorrection", () => {
         actorCapabilities: ["contributions.manage_receipts"],
       }),
     ).rejects.toMatchObject({
-      message: expect.stringMatching(/opted out/i),
+      message: expect.stringMatching(/contact/i),
     });
 
     expect(state.adjustments).toHaveLength(0);
@@ -1171,6 +1179,34 @@ describe("applyContributionCorrection", () => {
       },
     );
 
+    it("replays the stored no-replacement decision after the ordinary receipt went", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        donation: { ...donationRow, status: "processing" },
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+      const input = {
+        ...baseInput(state),
+        actionType: "payment_state_correction" as const,
+        payload: { status: "completed", receiptDelivery: { choice: "email" } },
+        idempotencyKey: "complete-payment",
+        actorCapabilities: ["contributions.manage_receipts"],
+      };
+      const first = await applyContributionCorrection(input);
+      expect(first.receiptOutcome).toBeNull();
+      state.stagedGift!.receipt_status = "sent";
+      const replay = await applyContributionCorrection(input);
+      expect(replay).toMatchObject({
+        idempotentReplay: true,
+        adjustmentId: first.adjustmentId,
+        receiptOutcome: null,
+      });
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
     it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
       connected();
       const state: StubState = {
@@ -1311,6 +1347,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "replace_first",
             idempotency_key: "key-unmade",
             created_at: "2026-06-01T00:00:00.000Z",
           },
@@ -1349,6 +1386,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "follow_up",
             idempotency_key: "key-policy",
             created_at: "2026-06-01T00:00:00.000Z",
           },
@@ -1393,6 +1431,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "replace_first",
             idempotency_key: "key-defer",
             created_at: "2026-06-01T00:00:00.000Z",
           },

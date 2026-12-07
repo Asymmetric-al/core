@@ -10,8 +10,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  actionResult,
+  decisionAnswer,
+} from "./contribution-action-answer-fixture";
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
+
+import type { ContributionActionResult } from "@asym/api/admin/contribution-operations";
 
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
@@ -82,15 +88,25 @@ function makeRequest(
   };
 }
 
-function decisionFetchMock(result: Record<string, unknown> | null = null) {
-  return vi.fn().mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({
-      request: { id: REQUEST_ID, status: "approved" },
-      result,
-      idempotentReplay: false,
-    }),
-  }));
+function decisionFetchMock(
+  result: Partial<ContributionActionResult> | null = null,
+) {
+  return vi
+    .fn()
+    .mockImplementation(async (_url: string, init?: RequestInit) => {
+      const { decision } = JSON.parse(String(init?.body)) as {
+        decision: "approve" | "reject";
+      };
+      return {
+        ok: true,
+        json: async () =>
+          decisionAnswer({
+            id: REQUEST_ID,
+            status: decision === "approve" ? "approved" : "rejected",
+            result: result ? actionResult(result) : null,
+          }),
+      };
+    });
 }
 
 function renderPanel({

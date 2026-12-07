@@ -1,7 +1,7 @@
-import { resolveDonorPath } from "./route-policy";
+import { NEXT_ROOT_TRANSPORT_PATH, resolveDonorPath } from "./route-policy";
 
 const DASHBOARD_ASSET_PARTS =
-  "(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$";
+  "(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$";
 
 export const DONOR_ROOT_STATIC_FILES = ["icon.svg", "og-image.png"] as const;
 
@@ -10,7 +10,7 @@ const ROOT_STATIC_FILES = DONOR_ROOT_STATIC_FILES.map((name) =>
 ).join("|");
 
 const PROXY_SKIPPED = new RegExp(
-  `^/(?:_next/|admin/_next/${DASHBOARD_ASSET_PARTS}|missionary/_next/${DASHBOARD_ASSET_PARTS}|maplibre/|(?:${ROOT_STATIC_FILES})$)`,
+  `^/(?:_next/${DASHBOARD_ASSET_PARTS}|admin/_next/${DASHBOARD_ASSET_PARTS}|missionary/_next/${DASHBOARD_ASSET_PARTS}|api/monitoring$|maplibre/|(?:${ROOT_STATIC_FILES})$)`,
 );
 
 export function isProxySkippedPath(pathname: string): boolean {
@@ -32,6 +32,14 @@ function isPlainSegment(segment: string): boolean {
   );
 }
 
+export function resolvePublicSitePath(pathname: string) {
+  return resolveDonorPath(
+    pathname === NEXT_ROOT_TRANSPORT_PATH || pathname === "/index/"
+      ? "/"
+      : pathname,
+  );
+}
+
 export function publicPagePath(
   segments: readonly string[] | undefined,
 ): string | null {
@@ -39,6 +47,6 @@ export function publicPagePath(
   if (!parts.every(isPlainSegment)) return null;
   const path = `/${parts.join("/")}`;
   if (isProxySkippedPath(path)) return null;
-  const page = resolveDonorPath(path)?.pathname;
+  const page = resolvePublicSitePath(path)?.pathname;
   return page && !isProxySkippedPath(page) ? page : null;
 }

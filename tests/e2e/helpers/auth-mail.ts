@@ -109,13 +109,7 @@ export type AuthMailMembership =
       tenantId: string;
     };
 
-/**
- * Creates a confirmed login as a real sign-up creates one: through the Auth
- * admin API, so the sign-up trigger gives it its profile and its donor
- * membership in the demo organization. A missionary or staff person then gets
- * that row in the database, as the seed and the membership data step give one
- * (no application command grants a staff or missionary row before plan 5.4).
- */
+/** Creates a confirmed test login with the access required by its journey. */
 export async function createConfirmedUser(
   env: AuthMailEnv,
   input: {
@@ -139,14 +133,64 @@ export async function createConfirmedUser(
   expect(created.status, await created.clone().text()).toBe(200);
   const { id } = (await created.json()) as { id: string };
 
-  const { membership } = input;
-  if (membership.role !== "donor") {
-    await grantMembership(env, id, membership);
+  try {
+    const { membership } = input;
+    if (membership.role === "donor" && env.dbUrl) {
+      await seedDonorPortalFixture(env.dbUrl, id, input.email);
+    } else if (membership.role !== "donor") {
+      await grantMembership(env, id, membership);
+    }
+    for (const more of input.moreMemberships ?? [])
+      await grantMembership(env, id, more);
+    return id;
+  } catch (error) {
+    await deleteUser(env, id);
+    throw error;
   }
-  for (const more of input.moreMemberships ?? []) {
-    await grantMembership(env, id, more);
+}
+
+export async function seedDonorPortalFixture(
+  dbUrl: string,
+  id: string,
+  email: string,
+) {
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query(
+      "insert into authz.memberships (tenant_id,user_id,role) values ($1,$2,'donor') on conflict do nothing",
+      [AUTH_MAIL_TENANT_ID, id],
+    );
+    await db.query(
+      "insert into public.parties (id,tenant_id,display_name) values ($1,$2,'Auth Mail Donor')",
+      [id, AUTH_MAIL_TENANT_ID],
+    );
+    await db.query(
+      "insert into public.donors (id,tenant_id,party_id,name,email) values ($1,$2,$1,'Auth Mail Donor',$3)",
+      [id, AUTH_MAIL_TENANT_ID, email],
+    );
+    await db.query(
+      "insert into public.account_links (tenant_id,user_id,party_id,linked_via) values ($1,$2,$2,'profile_backfill')",
+      [AUTH_MAIL_TENANT_ID, id],
+    );
+  });
+}
+
+async function donorFixtureTransaction(
+  url: string,
+  work: (db: pg.Client) => Promise<void>,
+) {
+  assertLocalDatabase(url);
+  const db = new pg.Client({ connectionString: url });
+  await db.connect();
+  try {
+    await db.query("begin");
+    await work(db);
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  } finally {
+    await db.end();
   }
-  return id;
 }
 
 async function grantMembership(
@@ -230,11 +274,32 @@ export async function warmUpRoutes(baseURL: string, paths: readonly string[]) {
   }
 }
 
-export async function deleteUser(env: AuthMailEnv, userId: string) {
-  await fetch(`${env.supabaseUrl}/auth/v1/admin/users/${userId}`, {
-    method: "DELETE",
-    headers: serviceHeaders(env),
+export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query("delete from public.account_links where user_id=$1", [
+      userId,
+    ]);
+    await db.query(
+      "delete from public.donors where tenant_id=$1 and id=$2 and party_id=$2",
+      [AUTH_MAIL_TENANT_ID, userId],
+    );
+    await db.query(
+      "delete from public.parties where tenant_id=$1 and id=$2 and display_name='Auth Mail Donor'",
+      [AUTH_MAIL_TENANT_ID, userId],
+    );
   });
+}
+
+export async function deleteUser(env: AuthMailEnv, userId: string) {
+  if (env.dbUrl) await removeDonorPortalFixture(env.dbUrl, userId);
+  const response = await fetch(
+    `${env.supabaseUrl}/auth/v1/admin/users/${userId}`,
+    {
+      method: "DELETE",
+      headers: serviceHeaders(env),
+    },
+  );
+  expect(response.ok, "delete the test login").toBe(true);
 }
 
 /** Status of a password sign-in through the Auth API. */

@@ -11,17 +11,29 @@ import { withheldImages } from "../../posts/select";
 import { toErrorResponse } from "../../shared/http-errors";
 import { createRequestSessionClient } from "../../shared/request-session-client";
 
+import type { ModerationPostsAnswer } from "../moderation-answers";
+
 const STAFF_AUTHOR_SELECT =
   "id, author:profiles!missionary_id(id, first_name, last_name, avatar_url, role)";
 
+interface StaffPostAuthor {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_url: string | null;
+  role: string | null;
+}
+
 interface StaffAuthorRow {
   id: string;
-  author?: unknown;
+  author?: StaffPostAuthor | null;
 }
+
+type ModerationPostRow = Omit<ModerationPostsAnswer["posts"][number], "author">;
 
 export async function withStaffPostAuthors<T extends { id: string }>(
   posts: T[],
-) {
+): Promise<(T & { author: StaffPostAuthor | null })[]> {
   if (posts.length === 0) return [];
   const { client, error } = getAdminClient();
   if (!client) throw new Error(error ?? "Admin client unavailable");
@@ -40,7 +52,7 @@ export async function withStaffPostAuthors<T extends { id: string }>(
     ]),
   );
   return posts.map((post) => ({
-    ...withheldImages(post),
+    ...(withheldImages(post) as T),
     author: authors.get(post.id) ?? null,
   }));
 }
@@ -124,7 +136,7 @@ export async function GET(request: NextRequest) {
       {
         total: filteredCount,
         posts: await withStaffPostAuthors(
-          (posts ?? []) as unknown as { id: string }[],
+          (posts ?? []) as unknown as ModerationPostRow[],
         ),
         stats: {
           total: total.count,
@@ -132,7 +144,7 @@ export async function GET(request: NextRequest) {
           hidden: hidden.count,
           waiting: waiting.count,
         },
-      },
+      } satisfies ModerationPostsAnswer,
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (e) {

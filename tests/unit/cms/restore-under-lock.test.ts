@@ -278,6 +278,10 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
     await expect(validateSlug("home")).resolves.toMatchObject({ slug: "home" });
   });
 
+  it.each(["give", "donate"])("accepts %j, a page name", async (slug) => {
+    await expect(validateSlug(slug)).resolves.toMatchObject({ slug });
+  });
+
   it.each([
     "home/sub",
     "Home",
@@ -285,7 +289,7 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
     "give/monthly",
     "admin",
     "workers",
-    "donate",
+    "missionaries",
   ])("refuses reserved slug %j", async (slug) => {
     await expect(validateSlug(slug)).rejects.toMatchObject({
       data: { errors: [expect.objectContaining({ path: "slug" })] },

@@ -36,6 +36,10 @@ vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
 }));
 
 import {
+  nativePreviewAnswerSchema,
+  nativeRenderAnswerSchema,
+} from "../../../../packages/api/src/pdf-templates/answers";
+import {
   POST_NATIVE_MIGRATION_REPORT,
   POST_NATIVE_PREVIEW,
   POST_NATIVE_RENDER,
@@ -81,6 +85,7 @@ describe("native PDF Studio routes", () => {
     expect(body.preview.status).toBe("success");
     expect(body.preview.metadata.finalPdfFidelity).toBe(false);
     expect(body.preflight.ok).toBe(true);
+    expect(nativePreviewAnswerSchema.safeParse(body).success).toBe(true);
   });
 
   it("reports official render unavailability without leaking provider secrets", async () => {
@@ -97,6 +102,7 @@ describe("native PDF Studio routes", () => {
     expect(response.status).toBe(200);
     expect(body.render.status).toBe("error");
     expect(body.render.errors[0].code).toBe("native_render_disabled");
+    expect(nativeRenderAnswerSchema.safeParse(body).success).toBe(true);
     expect(JSON.stringify(body)).not.toContain("DOCRAPTOR_API_KEY");
   });
 

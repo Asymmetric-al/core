@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-2671 N5 part 2 PR 2: tenant_guard.signed_in_gift, the guard command of a signed-in gift on Core, holds the verified person's live donor assignment in the designation's organization through private.lock_donor_assignment, requires a giving record of the login's own there through private.own_giving_record, and shares the limiter's and the config read's bodies with the guest paths through private.take_intake_attempt_for and private.giving_config_for; all four are postgres-owned definers only tenant_guard may execute."
+  ],
+  "entries": [
+    "private.giving_config_for(uuid,jsonb,uuid) EXECUTE",
+    "private.lock_donor_assignment(uuid,uuid) EXECUTE",
+    "private.own_giving_record(uuid,uuid,jsonb) EXECUTE",
+    "private.take_intake_attempt_for(uuid,text,text,text,uuid) EXECUTE"
+  ]
+}

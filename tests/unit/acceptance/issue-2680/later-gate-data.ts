@@ -17,7 +17,15 @@ const CHILD_TABLES = [
   "post_prayers",
 ] as const;
 
+const MAIL_POLICIES_ADDED_IN_20261229010000 = [
+  "contribution_receipt_snapshots",
+  "email_send_logs",
+  "tenant_email_settings",
+];
 export const REVIEW_LATER = [
+  ...MAIL_POLICIES_ADDED_IN_20261229010000.map(
+    (table) => `NO_POLICY_UNLISTED|${table}|`,
+  ),
   ...[
     ...Object.keys(reviewedOwnMinistryHelpers),
     ...ownMinistryEntries.map((entry: { function: string }) => entry.function),

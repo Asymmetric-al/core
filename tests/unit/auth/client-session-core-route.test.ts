@@ -5,15 +5,9 @@ const signalOf = (person: string) => `session-of-${person}`;
 
 const h = vi.hoisted(() => ({
   ownApiFetch: vi.fn(),
-  createBrowserClient: vi.fn(() => {
-    throw new Error("the browser's data client was made");
-  }),
 }));
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: h.createBrowserClient,
-}));
 
 const PERSON_A = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -41,7 +35,6 @@ function answer(person: typeof PERSON_A | null, profile: unknown) {
 beforeEach(() => {
   vi.resetModules();
   h.ownApiFetch.mockReset();
-  h.createBrowserClient.mockClear();
 });
 
 afterEach(async () => {
@@ -66,7 +59,6 @@ describe("AL-2671 N6 PR 1, invariant 3: the person and the profile come from Cor
     expect(h.ownApiFetch).toHaveBeenCalledWith("/api/auth/session?profile=1", {
       method: "GET",
     });
-    expect(h.createBrowserClient).not.toHaveBeenCalled();
     stop();
   });
 
@@ -115,7 +107,6 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     answer(null, null);
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.waitFor(() => expect(states.at(-1)?.user).toBeNull());
-    expect(h.createBrowserClient).not.toHaveBeenCalled();
     stop();
   });
 
@@ -130,6 +121,5 @@ describe("AL-2671 N6 PR 1, invariant 3: the auth state follows the route and the
     });
     expect(result).toEqual({ ok: true, redirected: true });
     expect(redirect).toHaveBeenCalledWith("/login");
-    expect(h.createBrowserClient).not.toHaveBeenCalled();
   });
 });

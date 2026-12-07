@@ -35,6 +35,7 @@ it("runs the discovered suites in one blocking step on the fingerprinted stack",
 
 const stack = {
   NEXT_PUBLIC_SUPABASE_URL: "API_URL",
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "PUBLISHABLE_KEY",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "ANON_KEY",
   SUPABASE_SERVICE_ROLE_KEY: "SERVICE_ROLE_KEY",
   E2E_AUTH_MAIL_URL: "MAILPIT_URL",
@@ -55,6 +56,7 @@ const expected = {
   identity: {
     WP5_IDENTITY_IT_URL: "API_URL",
     WP5_IDENTITY_IT_DATABASE_URL: "DB_URL",
+    WP5_IDENTITY_IT_PUBLISHABLE_KEY: "PUBLISHABLE_KEY",
     WP5_IDENTITY_IT_ANON_KEY: "ANON_KEY",
     WP5_IDENTITY_IT_SERVICE_KEY: "SERVICE_ROLE_KEY",
   },
@@ -296,7 +298,8 @@ it("loads only the selected fixture’s values in the Vitest child and rejects a
     mkdirSync(path.join(root, "scripts"));
     writeFileSync(
       path.join(root, "scripts/supabase-cli.mjs"),
-      "process.stdout.write(process.env.FIXTURE_STATUS);",
+      `if (!process.argv.includes("--workdir") || process.argv.at(-1) !== process.env.AUTH_MAIL_SUPABASE_WORKDIR) process.exit(2);
+       process.stdout.write(process.env.FIXTURE_STATUS);`,
     );
     const loader = pathToFileURL(
       path.resolve("tests/fixtures/load-local-stack-suite.mjs"),
@@ -308,6 +311,7 @@ it("loads only the selected fixture’s values in the Vitest child and rejects a
         cwd: root,
         encoding: "utf8",
         env: {
+          AUTH_MAIL_SUPABASE_WORKDIR: path.join(root, "selected-stack"),
           ASYM_LOCAL_STACK_SUITE_PROFILE: "field",
           FIXTURE_STATUS: [
             `API_URL="${api}"`,

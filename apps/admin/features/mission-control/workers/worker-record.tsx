@@ -21,11 +21,18 @@ import {
   MEMBERS_CAPABILITY,
   NOT_PERMITTED_TEXT,
   SAFETY_CAPABILITY,
+  SECURITY_CHANGE,
   WorkerRequestError,
   isUnreviewed,
   useWorker,
+  workerQueryKey,
   type Worker,
 } from "./workers-api";
+import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
+import {
+  useRereadAfterUnknown,
+  type ReadSource,
+} from "../use-reread-after-unknown";
 
 function BackToWorkers() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
@@ -52,17 +59,21 @@ function Row({ label, value }: { label: string; value: string }) {
 function WorkerControls({
   worker,
   canInvite,
+  read,
 }: {
   worker: Worker;
   canInvite: boolean;
+  read: ReadSource;
 }) {
   const raised = worker.securityLevel !== "standard" || worker.doNotPublish;
   return (
     <section aria-label="Safety settings" className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
-        {isUnreviewed(worker) ? <ConfirmLevelDialog worker={worker} /> : null}
-        <RestrictDialog worker={worker} />
-        {raised ? <LiftDialog worker={worker} /> : null}
+        {isUnreviewed(worker) ? (
+          <ConfirmLevelDialog worker={worker} read={read} />
+        ) : null}
+        <RestrictDialog worker={worker} read={read} />
+        {raised ? <LiftDialog worker={worker} read={read} /> : null}
         {worker.hasLegalIdentity === true ? (
           <RevealDialog worker={worker} />
         ) : null}
@@ -79,20 +90,31 @@ function WorkerDetails({
   worker,
   canChange,
   canInvite,
+  read,
+  securityHeld,
 }: {
   worker: Worker;
   canChange: boolean;
   canInvite: boolean;
+  read: ReadSource;
+  securityHeld: boolean;
 }) {
+  const unlessHeld = (value: string) => (securityHeld ? NOT_CONFIRMED : value);
   return (
     <div className="flex flex-col gap-6">
-      <WorkerBadges worker={worker} />
+      <WorkerBadges worker={worker} unconfirmed={securityHeld} />
       <dl className="flex flex-col gap-3">
-        <Row label="Level" value={LEVEL_LABELS[worker.securityLevel]} />
-        <Row label="Public alias" value={worker.publicAlias ?? "None"} />
+        <Row
+          label="Level"
+          value={unlessHeld(LEVEL_LABELS[worker.securityLevel])}
+        />
+        <Row
+          label="Public alias"
+          value={unlessHeld(worker.publicAlias ?? "None")}
+        />
         <Row
           label="Do not publish"
-          value={worker.doNotPublish ? "Yes" : "No"}
+          value={unlessHeld(worker.doNotPublish ? "Yes" : "No")}
         />
         <Row label="Login" value={worker.hasLogin ? "Linked" : "None"} />
         {canChange && worker.hasLegalIdentity !== null ? (
@@ -109,6 +131,7 @@ function WorkerDetails({
           key={worker.assignmentId}
           worker={worker}
           canInvite={canInvite}
+          read={read}
         />
       ) : (
         <p className="text-sm text-muted-foreground">{NOT_PERMITTED_TEXT}</p>
@@ -125,6 +148,10 @@ export function WorkerRecord() {
   const canInvite = capabilities.includes(MEMBERS_CAPABILITY);
   const query = useWorker(assignmentId);
   const worker = query.data;
+  const securityHeld = useRereadAfterUnknown(
+    workerQueryKey(assignmentId),
+    query,
+  ).held(SECURITY_CHANGE);
 
   if (query.isError && !worker) {
     const error = query.error;
@@ -168,7 +195,11 @@ export function WorkerRecord() {
     <PageShell
       title={worker.displayName}
       description={
-        worker.publicAlias ? `Public alias: ${worker.publicAlias}` : undefined
+        securityHeld
+          ? `Public alias: ${NOT_CONFIRMED}`
+          : worker.publicAlias
+            ? `Public alias: ${worker.publicAlias}`
+            : undefined
       }
       breadcrumbs={<BackToWorkers />}
     >
@@ -188,6 +219,8 @@ export function WorkerRecord() {
         worker={worker}
         canChange={canChange}
         canInvite={canInvite}
+        read={query}
+        securityHeld={securityHeld}
       />
     </PageShell>
   );

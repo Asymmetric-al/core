@@ -52,6 +52,12 @@ function mapMutationError(error: { message: string } | null): never {
   if (message.includes("missing_eve_model_policy")) {
     throw new ApiHttpError(404, "Eve model policy was not found.");
   }
+  if (message.includes("eve_model_budget_override_identity_reused")) {
+    throw new ApiHttpError(
+      409,
+      "This allowance was already asked for with other contents. Nothing new was applied: start a new allowance instead.",
+    );
+  }
   if (message.includes("eve_model_budget_override_limit_exceeded")) {
     throw new ApiHttpError(
       400,
@@ -218,12 +224,13 @@ export async function createEveModelBudgetOverride(input: {
   /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
   platformOperator?: boolean;
   expiresAt: string;
+  overrideId: string;
   policyId: string;
   reason: string;
   scopeId: string;
   scopeType: "role" | "subagent";
   supabaseAdmin: AdminSupabaseClient;
-}): Promise<void> {
+}): Promise<string> {
   await assertEveModelPolicyPermission({
     action: "override_budget",
     auth: input.auth,
@@ -232,8 +239,9 @@ export async function createEveModelBudgetOverride(input: {
     target: `${input.scopeType}:${input.scopeId}`,
   });
   const { data, error } = await input.supabaseAdmin.rpc(
-    "create_eve_model_budget_override",
+    "apply_eve_model_budget_override",
     {
+      p_override_id: input.overrideId,
       p_policy_id: input.policyId,
       p_scope_type: input.scopeType,
       p_scope_id: input.scopeId,
@@ -247,5 +255,5 @@ export async function createEveModelBudgetOverride(input: {
       ...identityParams(input),
     },
   );
-  readUuidMutationResult(data, error);
+  return readUuidMutationResult(data, error);
 }
