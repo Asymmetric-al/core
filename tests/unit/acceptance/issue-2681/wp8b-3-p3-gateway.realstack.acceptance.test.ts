@@ -261,12 +261,13 @@ describe.skipIf(!ADMIN_URL)(
       };
       expect(
         (
-          await client.rpc("mail_delivery_open", {
-            p_tenant_id: b.tenant,
+          await client.rpc("mail_delivery_open_anchored", {
+            p_expected_tenant_id: b.tenant,
             p_request: request,
+            p_source_id: a.gift,
           })
         ).error,
-      ).toMatchObject({ code: "42501" });
+      ).toMatchObject({ code: "42501", message: "mail_anchor_not_found" });
       const ownGiftOtherDonor = {
         ...request,
         submission_key: `donation-receipt/${b.tenant}/${b.donation}/${b.gift}`,
@@ -275,36 +276,44 @@ describe.skipIf(!ADMIN_URL)(
       };
       expect(
         (
-          await client.rpc("mail_delivery_open", {
-            p_tenant_id: b.tenant,
+          await client.rpc("mail_delivery_open_anchored", {
+            p_expected_tenant_id: b.tenant,
             p_request: ownGiftOtherDonor,
+            p_source_id: b.gift,
           })
         ).error,
-      ).toMatchObject({ code: "42501" });
+      ).toMatchObject({ code: "42501", message: "mail_anchor_not_found" });
       expect(await recordsOf(db, b.tenant)).toHaveLength(0);
       await send(a, mailDeps(ADMIN_URL, provider([refused(422)]).send));
       const record = (await recordsOf(db, a.tenant))[0]!;
       expect(
         (
-          await client.rpc("mail_delivery_claim", {
-            p_tenant_id: b.tenant,
+          await client.rpc("mail_delivery_claim_anchored", {
+            p_expected_tenant_id: b.tenant,
             p_id: record.id,
+            p_source_id: a.gift,
             p_request_digest: record.request_digest,
+            p_consent: null,
+            p_refusal_message: null,
+            p_take_up: false,
+            p_withhold: null,
           })
         ).error,
-      ).toMatchObject({ code: "42501" });
+      ).toMatchObject({ code: "42501", message: "mail_anchor_not_found" });
       expect(
         (
-          await client.rpc("mail_delivery_settle", {
-            p_tenant_id: b.tenant,
+          await client.rpc("mail_delivery_settle_anchored", {
+            p_expected_tenant_id: b.tenant,
             p_id: record.id,
+            p_source_id: a.gift,
             p_outcome: "sent",
+            p_claimed_at: null,
             p_message_id: "msg_other",
             p_error_code: null,
             p_error_message: null,
           })
         ).error,
-      ).toMatchObject({ code: "42501" });
+      ).toMatchObject({ code: "42501", message: "mail_anchor_not_found" });
       expect((await recordsOf(db, a.tenant))[0]!.status).toBe("failed");
     });
 

@@ -98,6 +98,7 @@ export async function runMailPart(input: {
         const ended = await withholdMail(client, {
           tenantId: row.tenantId,
           id: row.id,
+          sourceId: row.sourceId,
           code: withheld,
         });
         if (ended.withheld) result.withheld += 1;
@@ -107,7 +108,11 @@ export async function runMailPart(input: {
         rebuilt.recipient.kind !== row.recipientKind ||
         rebuilt.recipient.id !== row.recipientId
       ) {
-        await abandonMail(client, { tenantId: row.tenantId, id: row.id });
+        await abandonMail(client, {
+          tenantId: row.tenantId,
+          id: row.id,
+          sourceId: row.sourceId,
+        });
         result.abandoned += 1;
         continue;
       }
