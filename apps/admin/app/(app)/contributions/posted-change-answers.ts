@@ -21,7 +21,7 @@ export const postedChangesAnswer = z.object({
       action: z.enum(POSTED_CHANGE_ACTIONS),
       proposal: z.object({
         amountCents: z.number().int().positive().optional(),
-        fundId: z.guid().optional(),
+        fundId: z.string().optional(),
         designation: z.string().optional(),
         anonymous: z.boolean().optional(),
       }),

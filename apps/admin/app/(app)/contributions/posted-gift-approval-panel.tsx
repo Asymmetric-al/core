@@ -214,10 +214,10 @@ function ChangeRow({
 
 function RequestForm({
   gift,
-  onSaved,
+  refreshRequests,
 }: {
   gift: PostedChangesView;
-  onSaved: () => void;
+  refreshRequests: () => Promise<void>;
 }) {
   const id = useId();
   const [action, setAction] = useState<PostedChangeAction>("amount_correction");
@@ -257,7 +257,7 @@ function RequestForm({
         },
         "POST",
       ),
-    onSuccess: onSaved,
+    onSettled: refreshRequests,
   });
   const submit = () => {
     if (sending.current || !valid || !confirmed || !validReason(reason)) return;
@@ -416,8 +416,7 @@ export function PostedGiftApprovalPanel({
     scope?.assignmentId,
     donationId,
   ];
-  const invalidateRequests = () =>
-    void queryClient.invalidateQueries({ queryKey });
+  const invalidateRequests = () => queryClient.invalidateQueries({ queryKey });
   const query = useQuery({
     queryKey,
     retry: false,
@@ -460,7 +459,7 @@ export function PostedGiftApprovalPanel({
                   key={r.id}
                   request={r}
                   gift={gift}
-                  onSaved={invalidateRequests}
+                  onSaved={() => void invalidateRequests()}
                 />
               ))}
             </ul>
@@ -469,7 +468,7 @@ export function PostedGiftApprovalPanel({
             <RequestForm
               key={gift.giftId}
               gift={gift}
-              onSaved={invalidateRequests}
+              refreshRequests={invalidateRequests}
             />
           )}
         </>
