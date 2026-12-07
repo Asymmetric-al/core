@@ -5,7 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { claimSql } from "../issue-2676/site-fixture";
-import { fixtureSessionId } from "../shared/provider-session";
+import {
+  createProviderSession,
+  fixtureSessionId,
+} from "../shared/provider-session";
 import { insertRelease } from "../issue-2680/public-admission-fixture";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -389,6 +392,71 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, id.siteA1, "Anon Rename", true],
       );
       expect(anonWrite.code).toBe("42501");
+
+      const expiredSessionId = await createProviderSession(
+        db,
+        adminA.userId,
+        id.TA,
+      );
+      await db.query(
+        "update private.staff_session_proofs set proved_at = now() - interval '2 hours' where session_id = $1",
+        [expiredSessionId],
+      );
+      const beforeExpiredAudit = (
+        await db.query<{ n: number }>(
+          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
+          [id.TA, id.siteA1],
+        )
+      ).rows[0]!.n;
+      await db.query("savepoint sp_expired_proof");
+      let expiredCode: string | null = null;
+      try {
+        await db.query("set local role authenticated");
+        await db.query("select set_config('request.jwt.claims', $1, true)", [
+          JSON.stringify({
+            sub: adminA.userId,
+            role: "authenticated",
+            session_id: expiredSessionId,
+          }),
+        ]);
+        await db.query("select set_config('request.headers', $1, true)", [
+          JSON.stringify({
+            "x-asym-tenant": adminA.tenantId,
+            "x-asym-assignment": adminA.membershipId,
+            "x-asym-role-class": adminA.roleClass,
+          }),
+        ]);
+        await db.query("select public.set_site_identity($1, $2, $3, $4)", [
+          id.TA,
+          id.siteA1,
+          "Expired Proof Rename",
+          true,
+        ]);
+        await db.query("reset role");
+        await db.query("release savepoint sp_expired_proof");
+      } catch (err) {
+        expiredCode = (err as { code?: string }).code ?? "UNKNOWN";
+        await db.query("reset role").catch(() => undefined);
+        await db.query("rollback to savepoint sp_expired_proof");
+      }
+      expect(expiredCode).toBe("42501");
+      const siteAfterExpired = (
+        await db.query<{ name: string; footer_credit: boolean }>(
+          "select name, footer_credit from public.sites where id = $1",
+          [id.siteA1],
+        )
+      ).rows[0]!;
+      expect(siteAfterExpired).toEqual({
+        name: "Alpha Primary",
+        footer_credit: false,
+      });
+      const afterExpiredAudit = (
+        await db.query<{ n: number }>(
+          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
+          [id.TA, id.siteA1],
+        )
+      ).rows[0]!.n;
+      expect(afterExpiredAudit).toBe(beforeExpiredAudit);
 
       const badName = await asRole(
         "authenticated",

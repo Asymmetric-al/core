@@ -79,6 +79,7 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
         "revoke_membership_invitation",
         "set_account_brand",
         "set_legal_entity_tax_id",
+        "set_site_identity",
         "set_site_status",
         "start_domain_verification",
         "touch_domain_verification_check",
