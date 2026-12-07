@@ -1,3 +1,4 @@
+import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -788,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const receipt = async (s: MailSide) => {
       const p = provider([accepted()]);
-      await sendStagedGiftReceipt({
+      await sendPriorBuildReceipt({
         supabaseAdmin: serviceClient(ADMIN_URL) as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,

@@ -33,7 +33,7 @@ function isAlreadyStored(error: unknown): boolean {
   );
 }
 
-function isNotStored(error: unknown): boolean {
+export function isNotStored(error: unknown): boolean {
   const e = errorFields(error);
   return (
     e !== null &&
