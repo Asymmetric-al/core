@@ -11,6 +11,7 @@ import {
   SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
+import { pageMetadata } from "@asym/lib/seo";
 import { FooterBrand, FooterCredit } from "@asym/ui/components/public/footer";
 import {
   Navbar,
@@ -170,5 +171,44 @@ export async function publicLayoutMetadata(): Promise<Metadata> {
       type: "website",
       ...(siteName ? { siteName } : {}),
     },
+  };
+}
+
+export async function publicLeafMetadata(
+  key: keyof typeof pageMetadata,
+): Promise<Metadata> {
+  const base = pageMetadata[key];
+  const served = await servedSite();
+  if (served.kind === "core") {
+    return {
+      ...base,
+      twitter: {
+        ...base.twitter,
+        creator: siteConfig.social.twitter,
+      },
+    };
+  }
+  const title =
+    typeof base.title === "object" && base.title && "absolute" in base.title
+      ? base.title.absolute
+      : String(base.title ?? "");
+  const description = base.description ?? undefined;
+  const siteName = served.site?.name ?? null;
+  return {
+    title: { absolute: title },
+    ...(siteName ? { applicationName: siteName } : {}),
+    description,
+    openGraph: {
+      type: "website",
+      title,
+      description,
+      ...(siteName ? { siteName } : {}),
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+    },
+    ...(base.robots ? { robots: base.robots } : {}),
   };
 }

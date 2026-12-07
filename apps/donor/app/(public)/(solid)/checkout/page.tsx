@@ -5,7 +5,6 @@ import {
   createClient,
 } from "@asym/database/supabase/server";
 import { clientEnv } from "@asym/env";
-import { pageMetadata } from "@asym/lib/seo";
 import { headers } from "next/headers";
 import { Suspense } from "react";
 
@@ -16,14 +15,16 @@ import {
   type CheckoutSearchParams,
 } from "./checkout-targets";
 import CheckoutLoading from "./loading";
-import { SiteChromeSync } from "../../site-chrome";
+import { publicLeafMetadata, SiteChromeSync } from "../../site-chrome";
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  ...pageMetadata.checkout,
-  referrer: "no-referrer",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    ...(await publicLeafMetadata("checkout")),
+    referrer: "no-referrer",
+  };
+}
 
 type HostFacts = {
   surface: CheckoutSurface;
