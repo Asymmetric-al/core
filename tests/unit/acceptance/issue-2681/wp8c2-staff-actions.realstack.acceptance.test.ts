@@ -290,6 +290,152 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       }),
   );
 
+  async function requireRevisionAwareReservation() {
+    const signature =
+      "private.reserve_posted_refund(tenant_guard.command_context,uuid,bigint,jsonb,uuid,text,integer)";
+    expect(
+      (
+        await db.query("select to_regprocedure($1) is not null as installed", [
+          signature,
+        ])
+      ).rows[0].installed,
+    ).toBe(true);
+  }
+  async function transferFirstLine(f: PostedFixture) {
+    const fund = (
+      await db.query(
+        "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement designation','direct_link_only') returning id",
+        [f.A.tenant, f.A.entity],
+      )
+    ).rows[0].id;
+    const r = await asCaller(
+      db,
+      f.admin,
+      "select public.correct_posted_gift($1,$2,$3,'fund_correction',$4,'Change designation',true) r",
+      [
+        f.gift,
+        await revision(f),
+        randomUUID(),
+        { lineId: f.ids[0], fundId: fund },
+      ],
+    );
+    expect(r.ok, r.message).toBe(true);
+    expect(r.rows[0].r.status).toBe("applied");
+  }
+  async function refundWrites(f: PostedFixture) {
+    const r = await db.query(
+      `select
+      (select count(*)::int from private.posted_refund_reservations where tenant_id=$1 and posted_gift_id=$2) as reserved,
+      (select count(*)::int from public.donation_saga_outbox where tenant_id=$1 and donation_id=$3 and request_kind='refund') as queued`,
+      [f.A.tenant, f.gift, f.intake.donationId],
+    );
+    return r.rows[0];
+  }
+  it.each(["unchanged", "fund correction", "settled refund"] as const)(
+    "honors the saved revision on refund approval: %s",
+    (change) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        await enable(f.A.tenant);
+        await setPolicy(f.admin, "one_approver");
+        const id = await requestChange(f, "refund", { amountCents: 1000 });
+        if (change === "unchanged") {
+          const first = await decideChange(f, id);
+          expect(first.rows[0]?.r.status).toBe("approved");
+          expect((await decideChange(f, id)).rows[0]?.r).toEqual(
+            first.rows[0].r,
+          );
+          expect(await refundWrites(f)).toEqual({ reserved: 1, queued: 1 });
+          return;
+        }
+        await requireRevisionAwareReservation();
+        if (change === "fund correction") await transferFirstLine(f);
+        else {
+          const other = await requestChange(f, "refund", { amountCents: 2000 });
+          expect((await decideChange(f, other)).rows[0]?.r.status).toBe(
+            "approved",
+          );
+          const op = (
+            await db.query(
+              "select operation_id from private.posted_refund_reservations where command_id=$1",
+              [other],
+            )
+          ).rows[0].operation_id;
+          expect((await claim(db, op, 900)).outcome).toBe("claimed");
+          expect(
+            (
+              await signed(
+                f,
+                "refund",
+                "re_" + randomUUID().replaceAll("-", ""),
+                "succeeded",
+                2000,
+                op,
+              )
+            ).outcome,
+          ).toBe("applied");
+        }
+        const before = await refundWrites(f);
+        expect(await decideChange(f, id)).toMatchObject({
+          ok: false,
+          code: "40001",
+          message: "Gift revision changed.",
+        });
+        expect(await refundWrites(f)).toEqual(before);
+        expect(
+          (
+            await db.query(
+              "select status from public.contribution_correction_requests where id=$1",
+              [id],
+            )
+          ).rows[0].status,
+        ).toBe("decision_pending");
+        expect((await decideChange(f, id, "reject")).rows[0]?.r.status).toBe(
+          "refused",
+        );
+      }),
+  );
+
+  it("honors the supplied revision when a direct refund waits for a committed fund change", async () => {
+    await requireRevisionAwareReservation();
+    const right = new pg.Client({ connectionString: ADMIN_URL });
+    await right.connect();
+    try {
+      await db.query("begin");
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      await db.query("commit");
+      const seen = await revision(f);
+      await db.query("begin");
+      await transferFirstLine(f);
+      await right.query("begin");
+      await right.query("set local statement_timeout='8s'");
+      const pid = await pidOf(right);
+      const pending = asCaller(
+        right,
+        f.other,
+        "select public.apply_posted_gift_item($1,$2,'refund',$3,$4,'Reviewed refund',true) r",
+        [f.gift, randomUUID(), { amountCents: 500 }, seen],
+      );
+      const waiting = await blockedBy(db, pid);
+      await db.query("commit");
+      const result = await pending;
+      expect(waiting).toBe(true);
+      expect(result).toMatchObject({
+        ok: false,
+        code: "40001",
+        message: "Gift revision changed.",
+      });
+      await right.query("commit");
+      expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
+    } finally {
+      await db.query("rollback");
+      await right.query("rollback");
+      await right.end();
+    }
+  });
+
   async function machine(sql: string, args: unknown[]) {
     await role(db, null);
     await db.query("select set_config('app.current_tenant_id','',true)");
