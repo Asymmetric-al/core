@@ -26,9 +26,15 @@ import type { AuthContext } from "../../../../packages/auth/context";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
+  linkRedirect: vi.fn(),
+  unassignedRedirect: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`redirect:${path}`);
   }),
+}));
+vi.mock("@asym/api/auth/donor-portal-admission", () => ({
+  donorPortalLinkRedirect: h.linkRedirect,
+  unassignedDonorRedirect: h.unassignedRedirect,
 }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContextModule>()),
@@ -113,6 +119,8 @@ async function openGate(gate: ReactElement<{ children: ReactNode }>) {
 
 beforeEach(() => {
   h.auth.mockReset();
+  h.linkRedirect.mockReset().mockResolvedValue(null);
+  h.unassignedRedirect.mockReset().mockResolvedValue("/auth/claim");
   h.redirect.mockClear();
 });
 afterEach(() => cleanup());
@@ -160,6 +168,25 @@ describe("the donor portal layout", () => {
     expect(scoped).toContain(page);
   });
 
+  it("sends unlinked donors and verified unassigned givers to claim behind the shell", async () => {
+    h.auth.mockResolvedValue(donorAuth());
+    h.linkRedirect.mockResolvedValue("/auth/claim");
+    await expect(openGate(layoutTree().gate)).rejects.toThrow(
+      "redirect:/auth/claim",
+    );
+    h.auth.mockResolvedValue(
+      donorAuth({
+        isAuthenticated: false,
+        assignment: null,
+        assignmentDenial: "no_assignment",
+        memberships: [],
+      }),
+    );
+    await expect(openGate(layoutTree().gate)).rejects.toThrow(
+      "redirect:/auth/claim",
+    );
+    expect(h.unassignedRedirect).toHaveBeenCalledOnce();
+  });
   it.each([
     [
       "a signed-out visitor goes to sign in",

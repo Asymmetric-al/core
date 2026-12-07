@@ -253,15 +253,16 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
     );
   });
 
-  it("no sentence promises a receipt, a match, an account or a claim, and key reuse never says nothing was charged before", () => {
-    for (const text of Object.values(CHECKOUT_WORDS)) {
+  it("the claim offer is conditional on verification and payment outcomes promise no match or receipt", () => {
+    const { claimOffer, ...paymentWords } = CHECKOUT_WORDS;
+    expect(claimOffer).toBe("Verify your email to claim your giving history.");
+    for (const text of Object.values(paymentWords)) {
       expect(text).not.toMatch(
         /receipt|matched|added to your account|claim your giving history/i,
       );
     }
     expect(CHECKOUT_WORDS.keyReused).not.toContain("Your card wasn't charged");
     expect(CHECKOUT_WORDS.received).toBe("Your gift was received.");
-    expect(CHECKOUT_WORDS).not.toHaveProperty("claimOffer");
   });
 
   it("a payment's state reads its sentence: received only on success, declined only of a card that was tried", () => {
