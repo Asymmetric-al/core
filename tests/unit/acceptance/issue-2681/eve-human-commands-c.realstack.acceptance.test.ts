@@ -891,6 +891,47 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
+      it("stores whole-number JSONB versions written as 1.0 and refuses fractions", () =>
+        inTx(db, async () => {
+          const { adminA } = await world();
+          const doc = document({ stateVersion: 1, policyVersion: 1 });
+          const submit = (id: string, versions: string) =>
+            asCaller(
+              db,
+              adminA,
+              `SELECT public.create_eve_launch_manifest($1::uuid,
+               jsonb_set($2::jsonb, '{target}', ($2::jsonb->'target') || $3::jsonb),
+               $4) AS r`,
+              [id, JSON.stringify(doc), versions, hashEveLaunchManifest(doc)],
+            );
+          for (const value of [
+            '{"governanceStateVersion":1.5}',
+            '{"policyVersion":1.5}',
+          ]) {
+            expect(await submit(randomUUID(), value)).toMatchObject({
+              ok: false,
+              code: "22023",
+            });
+          }
+          const id = randomUUID();
+          expect(
+            answer(
+              await submit(
+                id,
+                '{"governanceStateVersion":1.0,"policyVersion":1.0}',
+              ),
+            ).id,
+          ).toBe(id);
+          expect(
+            (
+              await db.query(
+                "SELECT governance_state_version::int AS governance, policy_version::int AS policy FROM public.eve_launch_manifests WHERE id=$1",
+                [id],
+              )
+            ).rows,
+          ).toEqual([{ governance: 1, policy: 1 }]);
+        }));
+
       it("an incomplete document, an unknown key and a hash that is not the document's are refused (22023), writing nothing", () =>
         inTx(db, async () => {
           const { A, adminA } = await world();
