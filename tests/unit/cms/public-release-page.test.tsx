@@ -841,12 +841,9 @@ describe("footer credit slot obeys default-off on organization hosts and always-
 
 describe("public layout metadata separates Core's identity from organization hosts", () => {
   it("omits Core defaults and sets applicationName to the Site name on an organization host", async () => {
-    const layout =
-      (await import("../../../apps/donor/app/(public)/layout")) as {
-        generateMetadata?: () => Promise<Record<string, unknown>>;
-      };
-    expect(typeof layout.generateMetadata).toBe("function");
-    const metadata = await layout.generateMetadata!();
+    const { generateMetadata } =
+      await import("../../../apps/donor/app/(public)/layout");
+    const metadata = await generateMetadata();
     expect(metadata.applicationName).toBe(SITE.name);
     for (const forbidden of [
       "keywords",
@@ -871,16 +868,13 @@ describe("public layout metadata separates Core's identity from organization hos
 
   it("keeps Core's full metadata defaults on Core's own host without calling readPublicSite", async () => {
     const { siteConfig } = await import("@asym/config/site");
-    const layout =
-      (await import("../../../apps/donor/app/(public)/layout")) as {
-        generateMetadata?: () => Promise<Record<string, unknown>>;
-      };
-    expect(typeof layout.generateMetadata).toBe("function");
+    const { generateMetadata } =
+      await import("../../../apps/donor/app/(public)/layout");
     state.headers = new Headers({
       host: "localhost:3168",
       "x-asym-pathname": "/privacy",
     });
-    const metadata = await layout.generateMetadata!();
+    const metadata = await generateMetadata();
     expect(readPublicSite).not.toHaveBeenCalled();
     expect(metadata.applicationName).toBe(siteConfig.name);
     expect(metadata.keywords).toEqual([...siteConfig.keywords]);

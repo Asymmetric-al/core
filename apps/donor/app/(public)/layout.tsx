@@ -1,24 +1,16 @@
-import { Footer } from "@asym/ui/components/public/footer";
 import {
-  SiteChromeProvider,
-  SiteNavbar,
-} from "@asym/ui/components/public/navbar";
-import { Suspense } from "react";
-
-import { SiteFooterBrand, SiteFooterCredit, SiteHeader } from "./site-chrome";
+  publicLayoutMetadata,
+  SiteFooterBrand,
+  SiteFooterCredit,
+  SiteHeader,
+} from "./site-chrome";
 import { FooterPortalSection } from "./website-portal-link";
 
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
-  title: {
-    default: "Page",
-    template: "%s",
-  },
-  openGraph: {
-    type: "website",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return publicLayoutMetadata();
+}
 
 export default function PublicLayout({
   children,

@@ -141,6 +141,7 @@ export async function generateMetadata({
   const url = pageAddress(host, path);
   return {
     title: { absolute: title },
+    ...(siteName ? { applicationName: siteName } : {}),
     description,
     ...(url ? { alternates: { canonical: url } } : {}),
     openGraph: {
