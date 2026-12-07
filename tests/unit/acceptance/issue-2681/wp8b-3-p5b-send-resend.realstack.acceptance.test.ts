@@ -8,6 +8,7 @@ import {
   seedTwoTenants,
   staff,
   asCaller,
+  blockedBy,
   worker,
   type Side,
 } from "./wp8a-rest2a-harness";
@@ -773,6 +774,76 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rows,
     ).toEqual([{ status: "unknown" }]);
+  });
+
+  it("reopens the same linked receipt while its settle is waiting for the gift", async () => {
+    const gift = await posted(world.A),
+      store = client(),
+      sink = provider([accepted(), noAnswer()]);
+    let request: unknown;
+    const capturing = {
+      ...store,
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        if (name === "mail_delivery_open_anchored") request = args.p_request;
+        return store.rpc(name, args);
+      },
+    };
+    const send = (resendOf?: string) =>
+      sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: capturing as never,
+        mail: mailDeps(replay.url, sink.send),
+        resendOf,
+      });
+    const parent = await send(),
+      child = await send(parent.sendLogId!);
+    const opened = new pg.Client({ connectionString: replay.url }),
+      settling = new pg.Client({ connectionString: replay.url });
+    await Promise.all([opened.connect(), settling.connect()]);
+    let settle: Promise<pg.QueryResult> | undefined;
+    try {
+      const claim = (
+        await db.query(
+          "SELECT claimed_at::text FROM public.email_send_logs WHERE id=$1 AND tenant_id=$2",
+          [child.sendLogId, gift.tenantId],
+        )
+      ).rows[0].claimed_at;
+      await opened.query("BEGIN");
+      await opened.query(
+        "SELECT id FROM public.staged_gifts WHERE tenant_id=$1 AND id=$2 FOR UPDATE",
+        [gift.tenantId, gift.stagedGiftId],
+      );
+      await opened.query("SET LOCAL ROLE service_role");
+      const pid = (await settling.query("SELECT pg_backend_pid() AS id"))
+        .rows[0].id;
+      settle = settling.query(
+        "SELECT public.mail_delivery_settle_anchored($1,$2,$3,'sent',$4,NULL,NULL,$5) AS r",
+        [
+          gift.tenantId,
+          child.sendLogId,
+          gift.stagedGiftId,
+          randomUUID(),
+          claim,
+        ],
+      );
+      void settle.catch(() => undefined);
+      expect(await blockedBy(db, pid)).toBe(true);
+      const repeated = await opened.query(
+        "SELECT public.mail_delivery_open_anchored($1,$2,$3::jsonb) AS r",
+        [gift.tenantId, gift.stagedGiftId, request],
+      );
+      expect(repeated.rows[0].r).toMatchObject({
+        id: child.sendLogId,
+        created: false,
+      });
+      await opened.query("COMMIT");
+      expect((await settle).rows[0].r.status).toBe("sent");
+      expect(sink.calls).toHaveLength(2);
+    } finally {
+      await opened.query("ROLLBACK");
+      await settle?.catch(() => undefined);
+      await Promise.all([opened.end(), settling.end()]);
+    }
   });
 
   it("links an explicit resend to the reviewed attempt, reads the current address and consent, and refuses unresolved or foreign attempts", async () => {
