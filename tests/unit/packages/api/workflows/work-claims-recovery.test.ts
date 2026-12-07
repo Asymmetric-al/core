@@ -508,8 +508,15 @@ describe("dispatch recovery scan (#289)", () => {
     ]);
     expect(inboundRead).toContainEqual(["select", "*, tenants!inner(status)"]);
     expect(inboundRead).toContainEqual(["eq", "tenants.status", "active"]);
-    for (const calls of [others, inboundRead])
-      expect(calls).toContainEqual(["limit", 1]);
+    for (const calls of [others, inboundRead]) {
+      expect(
+        calls?.filter(([method]) => method === "order" || method === "limit"),
+      ).toEqual([
+        ["order", "next_attempt_at", { ascending: true }],
+        ["order", "id", { ascending: true }],
+        ["limit", 1],
+      ]);
+    }
     expect(mock.otherReads.email_inbound_messages).toContainEqual([
       "select",
       "id, tenant_id, resend_email_id, tenants!inner(status)",

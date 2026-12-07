@@ -1,3 +1,9 @@
+import { InngestTestEngine } from "@inngest/test";
+import { getAdminClient } from "@asym/database/supabase/admin";
+import { getReceivedEmail, listReceivedEmailAttachments } from "@asym/email";
+import * as inboundAdapter from "../../../../../packages/api/src/workflows/adapters/inbound-email";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
+import { inboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { describe, expect, it, vi } from "vitest";
 
 import { POST as retryInbound } from "../../../../../packages/api/src/admin/support-hub/inbound-retry";
@@ -16,6 +22,26 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
+
+vi.mock("@asym/database/supabase/admin", async (original) => ({
+  ...(await original<typeof import("@asym/database/supabase/admin")>()),
+  getAdminClient: vi.fn(),
+}));
+vi.mock("@asym/email", async (original) => ({
+  ...(await original<typeof import("@asym/email")>()),
+  getReceivedEmail: vi.fn(),
+  listReceivedEmailAttachments: vi.fn(),
+}));
+vi.mock("@asym/env", async (original) => {
+  const actual = await original<typeof import("@asym/env")>();
+  return {
+    ...actual,
+    serverEnv: new Proxy(actual.serverEnv, {
+      get: (target, key) =>
+        key === "RESEND_API_KEY" ? "local-fixture" : Reflect.get(target, key),
+    }),
+  };
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ROW_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -53,6 +79,7 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
 }
 
 interface InboundClientMockOptions {
+  linkedRequestId?: string;
   /** Existing support message returned by the bridge-recovery lookup. */
   supportMessage?: { id: string; conversation_id: string | null } | null;
   /** Error returned by the bridge-recovery lookup itself. */
@@ -75,14 +102,29 @@ function createInboundClientMock(
   });
 
   const inbox = strictTableClient({
+    workflow_dispatch_requests: [
+      {
+        id: CLAIM_ID,
+        tenant_id: TENANT_ID,
+        idempotency_key: `inbound-email-resume/${ROW_ID}/1`,
+      },
+    ],
     email_inbound_messages: [
-      ...(row ? [{ ...row }] : []),
+      ...(row
+        ? [
+            {
+              ...row,
+              initial_dispatch_request_id: options.linkedRequestId ?? null,
+            },
+          ]
+        : []),
       { ...inboundRow({ id: FOREIGN_ROW_ID, tenant_id: FOREIGN_TENANT_ID }) },
     ],
   });
 
   const from = vi.fn((table: string) => {
     if (table === "tenants") return tenants.from(table);
+    if (table === "workflow_dispatch_requests") return inbox.from(table);
     if (table === "support_messages") {
       const limit = vi.fn().mockResolvedValue({
         data: options.supportMessage ? [options.supportMessage] : [],
@@ -149,6 +191,98 @@ function createInboundClientMock(
 
   return { client: { from, rpc } as never, updates, rpc, from };
 }
+
+const completedSteps = [
+  {
+    id: "load-inbound-placeholder",
+    handler: () => ({
+      receivedViaConnection: false,
+      supportMessageId: null,
+      bodyStatus: "pending",
+      attachmentStatus: "pending",
+    }),
+  },
+  {
+    id: "retrieve-inbound-body",
+    handler: () => ({ status: "available", attempts: 1 }),
+  },
+  {
+    id: "list-inbound-attachments",
+    handler: () => ({ status: "none", count: 0 }),
+  },
+];
+describe.each([
+  ["body retrieval", 1],
+  ["attachment listing", 2],
+  ["Support Hub routing", 3],
+] as const)("retrying %s after earlier steps were saved", (_, count) => {
+  it.each([false, true])(
+    "only the current handoff can continue (owns link: %s)",
+    async (ownsLink) => {
+      const mock = createInboundClientMock(inboundRow(), {
+        linkedRequestId: ownsLink
+          ? CLAIM_ID
+          : "88888888-8888-4888-8888-888888888888",
+      });
+      vi.mocked(getAdminClient).mockReturnValue({
+        client: mock.client,
+        error: null,
+      });
+      const body = vi
+        .mocked(getReceivedEmail)
+        .mockClear()
+        .mockResolvedValue({ success: true, data: { text: "Hello" } });
+      const attachments = vi
+        .mocked(listReceivedEmailAttachments)
+        .mockClear()
+        .mockResolvedValue({ success: true, data: [] });
+      const routing = vi
+        .spyOn(inboundAdapter, "routeReadyInboundEmail")
+        .mockResolvedValue({
+          status: "skipped",
+          conversationId: null,
+          messageId: null,
+          reason: "fixture",
+        });
+      try {
+        const { result, error } = await new InngestTestEngine({
+          function: inboundEmailProcessing,
+        }).execute({
+          events: [
+            {
+              name: EMAIL_INBOUND_PROCESS_EVENT,
+              data: {
+                schemaVersion: 1,
+                workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+                tenantId: TENANT_ID,
+                subject: { type: "email_inbound_message", id: ROW_ID },
+                dispatchRequestId: CLAIM_ID,
+              },
+            },
+          ],
+          steps: completedSteps.slice(0, count),
+        });
+        expect(error).toBeUndefined();
+        if (ownsLink) {
+          expect(result).toMatchObject({ routing: { status: "skipped" } });
+          expect(body).toHaveBeenCalledTimes(count === 1 ? 1 : 0);
+          expect(attachments).toHaveBeenCalledTimes(count <= 2 ? 1 : 0);
+          expect(mock.updates).toHaveLength(3 - count);
+          expect(routing).toHaveBeenCalledOnce();
+        } else {
+          expect(result).toEqual({ superseded: true });
+          expect(mock.from).not.toHaveBeenCalledWith("tenants");
+          expect(body).not.toHaveBeenCalled();
+          expect(attachments).not.toHaveBeenCalled();
+          expect(mock.updates).toEqual([]);
+          expect(routing).not.toHaveBeenCalled();
+        }
+      } finally {
+        routing.mockRestore();
+      }
+    },
+  );
+});
 
 describe("inbound email workflow adapter (#294)", () => {
   it("loads the requested organization's own inbound row", async () => {
