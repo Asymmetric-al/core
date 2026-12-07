@@ -275,7 +275,7 @@ describe.skipIf(!ADMIN_URL)(
          to_regprocedure('public.release_media_content_purge(uuid,text,uuid)') as release_fn`,
       );
       expect(removedPurgeObjects.rows[0]).toEqual({
-        claims_table: null,
+        claims_table: "media_purge_claims",
         claim_fn: null,
         release_fn: null,
       });
@@ -405,8 +405,8 @@ describe.skipIf(!ADMIN_URL)(
       const mediaColumns = Object.keys(
         manifest.record_types.media_assets ?? {},
       );
-      expect(mediaColumns).toHaveLength(17);
-      expect(manifest.record_types.media_purge_claims).toBeUndefined();
+      expect(mediaColumns).toHaveLength(24);
+      expect(manifest.record_types.media_purge_claims).toBeDefined();
 
       const policyRows = await db.query(
         `select field_key, surface, visible, editable, exportable, sensitivity_category
@@ -432,7 +432,9 @@ describe.skipIf(!ADMIN_URL)(
          from public.field_policies
         where record_type = 'media_purge_claims' and tenant_id is null`,
       );
-      expect(claimPolicyRows.rows).toHaveLength(0);
+      expect(claimPolicyRows.rows).toHaveLength(
+        Object.keys(manifest.record_types.media_purge_claims ?? {}).length * 5,
+      );
 
       await inTx(async () => {
         const allowConfirmUploading = await queryAs(

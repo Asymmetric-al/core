@@ -716,16 +716,54 @@ async function uploadObjectIfAbsent(
   }
 }
 
+type StoredVariantDigestJson = StoredVariantJson & { sha256?: string };
+
+async function verifyStoredObjectIntegrity(
+  admin: ReturnType<typeof requireMediaAdminClient>,
+  key: string,
+  expected: { byteSize: number; mimeType: MediaMimeType; sha256: string },
+): Promise<boolean> {
+  const { data, error } = await admin.storage.from(MEDIA_BUCKET).download(key);
+  if (error || !data) {
+    return false;
+  }
+  const bytes = Buffer.from(await data.arrayBuffer());
+  if (bytes.byteLength !== expected.byteSize) {
+    return false;
+  }
+  const actualHash = createHash("sha256").update(bytes).digest("hex");
+  if (actualHash !== expected.sha256) {
+    return false;
+  }
+  try {
+    const meta = await assertZeroMetadata(bytes);
+    return meta.mimeType === expected.mimeType;
+  } catch {
+    return false;
+  }
+}
+
 async function verifyStoredObjectMetadata(
   admin: ReturnType<typeof requireMediaAdminClient>,
   key: string,
+  expected?: { byteSize: number; mimeType: MediaMimeType; sha256: string },
 ): Promise<void> {
   const { data, error } = await admin.storage.from(MEDIA_BUCKET).download(key);
   if (error || !data) {
     throw new ApiHttpError(502, "Failed to verify persisted media object");
   }
   const bytes = Buffer.from(await data.arrayBuffer());
-  await assertZeroMetadata(bytes);
+  const verified = await assertZeroMetadata(bytes);
+  if (expected) {
+    const actualHash = createHash("sha256").update(bytes).digest("hex");
+    if (
+      bytes.byteLength !== expected.byteSize ||
+      verified.mimeType !== expected.mimeType ||
+      actualHash !== expected.sha256
+    ) {
+      throw new ApiHttpError(500, "Stored media failed integrity verification");
+    }
+  }
 }
 
 export async function issueSignedUpload(
@@ -738,6 +776,24 @@ export async function issueSignedUpload(
 
   const row = await fetchMediaAssetRow(admin, tenantId, assetId);
   if (!row || row.status !== "uploading") {
+    throw new ApiHttpError(404, "Media upload not found");
+  }
+
+  const { data: prepared, error: prepareError } = await admin.rpc(
+    "prepare_media_upload_token",
+    {
+      p_tenant_id: tenantId,
+      p_asset_id: assetId,
+    },
+  );
+  if (prepareError) {
+    throw new ApiHttpError(500, "Failed to prepare signed media upload");
+  }
+  if (
+    !prepared ||
+    typeof prepared !== "object" ||
+    (prepared as Record<string, unknown>).outcome !== "prepared"
+  ) {
     throw new ApiHttpError(404, "Media upload not found");
   }
 
@@ -933,15 +989,11 @@ export async function finalizeMediaUpload(
         throw error;
       }
 
-      const masterKey = buildMediaMasterKey(
-        tenantId,
-        sanitizedMaster.contentHash,
-      );
       const variantNames = selectBoundedVariantWidths(sanitizedMaster.width);
       const encodedVariants: Array<{
         name: MediaVariantName;
-        key: string;
         bytes: Buffer;
+        sha256: string;
         width: number;
         height: number;
         mimeType: MediaMimeType;
@@ -956,12 +1008,8 @@ export async function finalizeMediaUpload(
           );
           encodedVariants.push({
             name,
-            key: buildMediaVariantKey(
-              tenantId,
-              sanitizedMaster.contentHash,
-              name,
-            ),
             bytes: encoded.bytes,
+            sha256: createHash("sha256").update(encoded.bytes).digest("hex"),
             width: encoded.width,
             height: encoded.height,
             mimeType: encoded.mimeType,
@@ -975,106 +1023,252 @@ export async function finalizeMediaUpload(
         throw error;
       }
 
-      const variantsJson: Record<string, StoredVariantJson> = {};
-      for (const variant of encodedVariants) {
-        variantsJson[variant.name] = {
-          key: variant.key,
-          width: variant.width,
-          height: variant.height,
-          byte_size: variant.bytes.byteLength,
-          mime_type: variant.mimeType,
-        };
-      }
-
-      const { data: declareData, error: declareError } = await admin.rpc(
-        "declare_media_finalize",
+      const { data: genData, error: genError } = await admin.rpc(
+        "resolve_media_finalize_generation",
         {
           p_tenant_id: tenantId,
           p_asset_id: assetId,
           p_content_hash: sanitizedMaster.contentHash,
-          p_master_key: masterKey,
-          p_variants: variantsJson,
-          p_mime_type: sanitizedMaster.mimeType,
-          p_byte_size: sanitizedMaster.bytes.byteLength,
-          p_width: sanitizedMaster.width,
-          p_height: sanitizedMaster.height,
-          p_now: new Date().toISOString(),
         },
       );
-      if (declareError) {
+      if (genError || !genData || typeof genData !== "object") {
         throw new ApiHttpError(
           500,
-          "Failed to declare media asset finalization",
+          "Failed to resolve media storage generation",
         );
       }
-      const parsedDeclare = parseFinalizeRpcResult(declareData);
-      if (parsedDeclare.outcome === "ready" && parsedDeclare.row) {
+      const genRecord = genData as Record<string, unknown>;
+      if (genRecord.outcome === "ready" && genRecord.row) {
         shouldCleanStaging = true;
-        return toMediaAssetRecord(parsedDeclare.row);
+        return toMediaAssetRecord(parseMediaAssetRow(genRecord.row));
       }
-      if (
-        parsedDeclare.outcome === "missing" ||
-        parsedDeclare.outcome === "terminal"
-      ) {
-        if (parsedDeclare.status === "failed") {
+      if (genRecord.outcome === "missing" || genRecord.outcome === "terminal") {
+        if (genRecord.status === "failed") {
           shouldCleanStaging = true;
         }
         throw new ApiHttpError(404, "Media asset not found");
       }
-      if (parsedDeclare.outcome !== "declared") {
-        throw new ApiHttpError(
-          500,
-          "Unexpected media finalization declaration state",
-        );
-      }
 
-      await uploadObjectIfAbsent(
-        admin,
-        masterKey,
-        sanitizedMaster.bytes,
-        sanitizedMaster.mimeType,
-      );
-      for (const variant of encodedVariants) {
-        await uploadObjectIfAbsent(
+      let activeGeneration: string =
+        typeof genRecord.generation === "string" &&
+        UUID_RE.test(genRecord.generation)
+          ? genRecord.generation
+          : crypto.randomUUID();
+      let reuseVerified = false;
+
+      if (genRecord.outcome === "reuse_candidate") {
+        const candidateMasterKey =
+          typeof genRecord.master_key === "string"
+            ? genRecord.master_key
+            : buildMediaMasterKey(
+                tenantId,
+                sanitizedMaster.contentHash,
+                activeGeneration,
+              );
+        const candidateVariants =
+          genRecord.variants && typeof genRecord.variants === "object"
+            ? (genRecord.variants as Record<
+                string,
+                Partial<StoredVariantDigestJson>
+              >)
+            : {};
+        let allValid = await verifyStoredObjectIntegrity(
           admin,
-          variant.key,
-          variant.bytes,
-          variant.mimeType,
+          candidateMasterKey,
+          {
+            byteSize: sanitizedMaster.bytes.byteLength,
+            mimeType: sanitizedMaster.mimeType,
+            sha256: sanitizedMaster.contentHash,
+          },
         );
+        if (allValid) {
+          for (const variant of encodedVariants) {
+            const declaredVariant = candidateVariants[variant.name];
+            const expectedVariantKey = buildMediaVariantKey(
+              tenantId,
+              sanitizedMaster.contentHash,
+              variant.name,
+              activeGeneration,
+            );
+            if (
+              !declaredVariant ||
+              declaredVariant.key !== expectedVariantKey ||
+              declaredVariant.byte_size !== variant.bytes.byteLength ||
+              declaredVariant.mime_type !== variant.mimeType ||
+              (declaredVariant.sha256 !== undefined &&
+                declaredVariant.sha256 !== variant.sha256)
+            ) {
+              allValid = false;
+              break;
+            }
+            const ok = await verifyStoredObjectIntegrity(
+              admin,
+              expectedVariantKey,
+              {
+                byteSize: variant.bytes.byteLength,
+                mimeType: variant.mimeType,
+                sha256: variant.sha256,
+              },
+            );
+            if (!ok) {
+              allValid = false;
+              break;
+            }
+          }
+        }
+        if (allValid) {
+          reuseVerified = true;
+        } else {
+          activeGeneration = crypto.randomUUID();
+        }
       }
 
-      await verifyStoredObjectMetadata(admin, masterKey);
-      for (const variant of encodedVariants) {
-        await verifyStoredObjectMetadata(admin, variant.key);
-      }
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const masterKey = buildMediaMasterKey(
+          tenantId,
+          sanitizedMaster.contentHash,
+          activeGeneration,
+        );
+        const variantsJson: Record<string, StoredVariantDigestJson> = {};
+        for (const variant of encodedVariants) {
+          variantsJson[variant.name] = {
+            key: buildMediaVariantKey(
+              tenantId,
+              sanitizedMaster.contentHash,
+              variant.name,
+              activeGeneration,
+            ),
+            width: variant.width,
+            height: variant.height,
+            byte_size: variant.bytes.byteLength,
+            mime_type: variant.mimeType,
+            sha256: variant.sha256,
+          };
+        }
 
-      const { data: publishData, error: publishError } = await admin.rpc(
-        "publish_media_finalize",
-        {
-          p_tenant_id: tenantId,
-          p_asset_id: assetId,
-          p_content_hash: sanitizedMaster.contentHash,
-          p_now: new Date().toISOString(),
-        },
-      );
+        const { data: declareData, error: declareError } = await admin.rpc(
+          "declare_media_finalize",
+          {
+            p_tenant_id: tenantId,
+            p_asset_id: assetId,
+            p_content_hash: sanitizedMaster.contentHash,
+            p_master_key: masterKey,
+            p_variants: variantsJson,
+            p_mime_type: sanitizedMaster.mimeType,
+            p_byte_size: sanitizedMaster.bytes.byteLength,
+            p_width: sanitizedMaster.width,
+            p_height: sanitizedMaster.height,
+            p_now: new Date().toISOString(),
+          },
+        );
+        if (declareError) {
+          throw new ApiHttpError(
+            500,
+            "Failed to declare media asset finalization",
+          );
+        }
+        const parsedDeclare = parseFinalizeRpcResult(declareData);
+        if (parsedDeclare.outcome === "ready" && parsedDeclare.row) {
+          shouldCleanStaging = true;
+          return toMediaAssetRecord(parsedDeclare.row);
+        }
+        if (
+          parsedDeclare.outcome === "missing" ||
+          parsedDeclare.outcome === "terminal"
+        ) {
+          if (parsedDeclare.status === "failed") {
+            shouldCleanStaging = true;
+          }
+          throw new ApiHttpError(404, "Media asset not found");
+        }
+        if (parsedDeclare.outcome === "generation_claimed" && attempt === 0) {
+          activeGeneration = crypto.randomUUID();
+          reuseVerified = false;
+          continue;
+        }
+        if (parsedDeclare.outcome !== "declared") {
+          throw new ApiHttpError(
+            500,
+            "Unexpected media finalization declaration state",
+          );
+        }
 
-      if (publishError) {
-        throw new ApiHttpError(500, "Failed to finalize media asset custody");
-      }
+        if (!reuseVerified) {
+          await uploadObjectIfAbsent(
+            admin,
+            masterKey,
+            sanitizedMaster.bytes,
+            sanitizedMaster.mimeType,
+          );
+          for (const variant of encodedVariants) {
+            const vKey = buildMediaVariantKey(
+              tenantId,
+              sanitizedMaster.contentHash,
+              variant.name,
+              activeGeneration,
+            );
+            await uploadObjectIfAbsent(
+              admin,
+              vKey,
+              variant.bytes,
+              variant.mimeType,
+            );
+          }
 
-      const parsedPublish = parseFinalizeRpcResult(publishData);
-      if (
-        (parsedPublish.outcome === "published" ||
-          parsedPublish.outcome === "ready") &&
-        parsedPublish.row
-      ) {
-        shouldCleanStaging = true;
-        return toMediaAssetRecord(parsedPublish.row);
+          await verifyStoredObjectMetadata(admin, masterKey, {
+            byteSize: sanitizedMaster.bytes.byteLength,
+            mimeType: sanitizedMaster.mimeType,
+            sha256: sanitizedMaster.contentHash,
+          });
+          for (const variant of encodedVariants) {
+            const vKey = buildMediaVariantKey(
+              tenantId,
+              sanitizedMaster.contentHash,
+              variant.name,
+              activeGeneration,
+            );
+            await verifyStoredObjectMetadata(admin, vKey, {
+              byteSize: variant.bytes.byteLength,
+              mimeType: variant.mimeType,
+              sha256: variant.sha256,
+            });
+          }
+        }
+
+        const { data: publishData, error: publishError } = await admin.rpc(
+          "publish_media_finalize",
+          {
+            p_tenant_id: tenantId,
+            p_asset_id: assetId,
+            p_content_hash: sanitizedMaster.contentHash,
+            p_now: new Date().toISOString(),
+          },
+        );
+
+        if (publishError) {
+          throw new ApiHttpError(500, "Failed to finalize media asset custody");
+        }
+
+        const parsedPublish = parseFinalizeRpcResult(publishData);
+        if (
+          (parsedPublish.outcome === "published" ||
+            parsedPublish.outcome === "ready") &&
+          parsedPublish.row
+        ) {
+          shouldCleanStaging = true;
+          return toMediaAssetRecord(parsedPublish.row);
+        }
+        if (parsedPublish.outcome === "generation_claimed" && attempt === 0) {
+          activeGeneration = crypto.randomUUID();
+          reuseVerified = false;
+          continue;
+        }
+        if (parsedPublish.status === "failed") {
+          shouldCleanStaging = true;
+        }
+        throw new ApiHttpError(404, "Media asset not found");
       }
-      if (parsedPublish.status === "failed") {
-        shouldCleanStaging = true;
-      }
-      throw new ApiHttpError(404, "Media asset not found");
+      throw new ApiHttpError(409, "Media generation changed during finalize");
     } finally {
       if (shouldCleanStaging) {
         await admin.storage
@@ -1174,4 +1368,299 @@ export async function readMediaVariant(
     mimeType: selectedEntry.mimeType,
     variant: selectedName,
   };
+}
+
+export interface MediaPurgeRunSummary {
+  runId: string;
+  scanned: number;
+  purged: number;
+  skippedLiveUse: number;
+  skippedShared: number;
+  abandonedFailed: number;
+  declaredFailedPurged: number;
+  stagingSwept: number;
+  failedStorageCalls: number;
+}
+
+type PurgeClaimPayload = {
+  claim_id: string;
+  storage_keys: string[];
+  deleted_count?: number;
+  declared_failed_count?: number;
+};
+
+function isConfirmedAbsentExistsResult(check: {
+  data: boolean | null | undefined;
+  error: unknown;
+}): boolean {
+  if (check.data !== false) {
+    return false;
+  }
+  if (!check.error) {
+    return true;
+  }
+  if (typeof check.error === "object" && check.error !== null) {
+    const err = check.error as {
+      status?: unknown;
+      statusCode?: unknown;
+      originalError?: { status?: unknown };
+    };
+    const status =
+      typeof err.status === "number"
+        ? err.status
+        : typeof err.statusCode === "number"
+          ? err.statusCode
+          : typeof err.originalError?.status === "number"
+            ? err.originalError.status
+            : undefined;
+    return status === 400 || status === 404;
+  }
+  return false;
+}
+
+async function removeAndVerifyAbsence(
+  admin: ReturnType<typeof requireMediaAdminClient>,
+  keys: readonly string[],
+): Promise<{
+  ok: boolean;
+  failureCode: string | null;
+  failedCalls: number;
+}> {
+  if (keys.length === 0) {
+    return { ok: true, failureCode: null, failedCalls: 0 };
+  }
+  const bucket = admin.storage.from(MEDIA_BUCKET);
+  const { error: removeError } = await bucket.remove([...keys]);
+  if (removeError) {
+    return {
+      ok: false,
+      failureCode: "storage_remove_failed",
+      failedCalls: 1,
+    };
+  }
+  let failedCalls = 0;
+  let failureCode: string | null = null;
+  for (const key of keys) {
+    try {
+      const check = await bucket.exists(key);
+      if (isConfirmedAbsentExistsResult(check)) {
+        continue;
+      }
+      if (check.error) {
+        failedCalls += 1;
+        failureCode ??= "storage_verify_failed";
+        continue;
+      }
+      failedCalls += 1;
+      failureCode ??= "storage_still_present";
+    } catch {
+      failedCalls += 1;
+      failureCode ??= "storage_verify_failed";
+    }
+  }
+  return {
+    ok: failedCalls === 0,
+    failureCode,
+    failedCalls,
+  };
+}
+
+async function executeMediaPurgeAndSweep(options: {
+  limit?: number;
+  ttlSeconds?: number;
+  disposableTenantId: string | null;
+}): Promise<MediaPurgeRunSummary> {
+  const admin = requireMediaAdminClient();
+  const limit = options.limit ?? 50;
+  const ttlSeconds = options.ttlSeconds ?? 900;
+
+  const { data: opened, error: openError } = await admin.rpc(
+    "open_media_purge_run",
+    {
+      p_ttl_seconds: ttlSeconds,
+    },
+  );
+  if (openError || !opened || typeof opened !== "object") {
+    throw new ApiHttpError(500, "Failed to open media purge run");
+  }
+  const openRecord = opened as Record<string, unknown>;
+  const runId = String(openRecord.run_id ?? "");
+  const fencingToken = String(openRecord.fencing_token ?? "");
+  if (!UUID_RE.test(runId) || !UUID_RE.test(fencingToken)) {
+    throw new ApiHttpError(500, "Malformed media purge run token");
+  }
+
+  const counts = {
+    scanned: 0,
+    purged: 0,
+    skippedLiveUse: 0,
+    skippedShared: 0,
+    abandonedFailed: 0,
+    declaredFailedPurged: 0,
+    stagingSwept: 0,
+    failedStorageCalls: 0,
+  };
+
+  try {
+    const { data: abandonedData, error: abandonedError } = await admin.rpc(
+      "fail_abandoned_media_uploads",
+      {
+        p_fencing_token: fencingToken,
+        p_limit: limit,
+      },
+    );
+    if (abandonedError) {
+      throw new ApiHttpError(
+        500,
+        abandonedError.message || "Failed abandoned upload sweep",
+      );
+    }
+    if (abandonedData && typeof abandonedData === "object") {
+      counts.abandonedFailed = Number(
+        (abandonedData as Record<string, unknown>).abandoned_count ?? 0,
+      );
+    }
+
+    const { data: genClaimData, error: genClaimError } = await admin.rpc(
+      "claim_media_generation_purges",
+      {
+        p_fencing_token: fencingToken,
+        p_limit: limit,
+        p_disposable_tenant_id: options.disposableTenantId,
+      },
+    );
+    if (genClaimError) {
+      throw new ApiHttpError(
+        genClaimError.code === "42501" ? 403 : 500,
+        genClaimError.message || "Failed to claim media generation purges",
+      );
+    }
+    const genPayload = (genClaimData ?? {}) as Record<string, unknown>;
+    counts.scanned = Number(genPayload.scanned ?? 0);
+    counts.skippedLiveUse = Number(genPayload.skipped_live_use ?? 0);
+    counts.skippedShared = Number(genPayload.skipped_shared ?? 0);
+    const genClaims = Array.isArray(genPayload.claims)
+      ? (genPayload.claims as PurgeClaimPayload[])
+      : [];
+
+    for (const claim of genClaims) {
+      const outcome = await removeAndVerifyAbsence(
+        admin,
+        Array.isArray(claim.storage_keys) ? claim.storage_keys : [],
+      );
+      counts.failedStorageCalls += outcome.failedCalls;
+      const { error: completeError } = await admin.rpc(
+        "complete_media_purge_claim",
+        {
+          p_fencing_token: fencingToken,
+          p_claim_id: claim.claim_id,
+          p_outcome: outcome.ok ? "purged" : "failed",
+          p_failure_code: outcome.failureCode,
+        },
+      );
+      if (completeError) {
+        throw new ApiHttpError(
+          500,
+          completeError.message || "Failed to complete media purge claim",
+        );
+      }
+      if (outcome.ok) {
+        counts.purged += Number(claim.deleted_count ?? 0);
+        counts.declaredFailedPurged += Number(claim.declared_failed_count ?? 0);
+      }
+    }
+
+    const { data: stagingClaimData, error: stagingClaimError } =
+      await admin.rpc("claim_media_staging_sweeps", {
+        p_fencing_token: fencingToken,
+        p_limit: limit,
+        p_disposable_tenant_id: options.disposableTenantId,
+      });
+    if (stagingClaimError) {
+      throw new ApiHttpError(
+        stagingClaimError.code === "42501" ? 403 : 500,
+        stagingClaimError.message || "Failed to claim media staging sweeps",
+      );
+    }
+    const stagingPayload = (stagingClaimData ?? {}) as Record<string, unknown>;
+    const stagingClaims = Array.isArray(stagingPayload.claims)
+      ? (stagingPayload.claims as PurgeClaimPayload[])
+      : [];
+
+    for (const claim of stagingClaims) {
+      const outcome = await removeAndVerifyAbsence(
+        admin,
+        Array.isArray(claim.storage_keys) ? claim.storage_keys : [],
+      );
+      counts.failedStorageCalls += outcome.failedCalls;
+      const { error: completeError } = await admin.rpc(
+        "complete_media_purge_claim",
+        {
+          p_fencing_token: fencingToken,
+          p_claim_id: claim.claim_id,
+          p_outcome: outcome.ok ? "swept" : "failed",
+          p_failure_code: outcome.failureCode,
+        },
+      );
+      if (completeError) {
+        throw new ApiHttpError(
+          500,
+          completeError.message || "Failed to complete media staging claim",
+        );
+      }
+      if (outcome.ok) {
+        counts.stagingSwept += 1;
+      }
+    }
+
+    const { error: finishError } = await admin.rpc("finish_media_purge_run", {
+      p_fencing_token: fencingToken,
+      p_status: "completed",
+      p_counts: counts,
+      p_failure_code: null,
+    });
+    if (finishError) {
+      throw new ApiHttpError(500, "Failed to finish media purge run");
+    }
+
+    return {
+      runId,
+      ...counts,
+    };
+  } catch (error) {
+    try {
+      await admin.rpc("finish_media_purge_run", {
+        p_fencing_token: fencingToken,
+        p_status: "failed",
+        p_counts: counts,
+        p_failure_code: "media_purge_run_failed",
+      });
+    } catch {
+      void 0;
+    }
+    throw error;
+  }
+}
+
+export async function runMediaPurgeAndSweep(options?: {
+  limit?: number;
+  ttlSeconds?: number;
+}): Promise<MediaPurgeRunSummary> {
+  return executeMediaPurgeAndSweep({
+    limit: options?.limit,
+    ttlSeconds: options?.ttlSeconds,
+    disposableTenantId: null,
+  });
+}
+
+export async function runDisposableMediaPurgeAndSweep(options: {
+  tenantId: string;
+  limit?: number;
+  ttlSeconds?: number;
+}): Promise<MediaPurgeRunSummary> {
+  return executeMediaPurgeAndSweep({
+    limit: options.limit,
+    ttlSeconds: options.ttlSeconds,
+    disposableTenantId: requireValidUuid(options.tenantId),
+  });
 }

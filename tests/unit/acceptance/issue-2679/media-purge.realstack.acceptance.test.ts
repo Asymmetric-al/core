@@ -153,21 +153,19 @@ describe.skipIf(!ADMIN_URL)(
            deleted_at, purge_after, failed_at, upload_token_expires_at
          ) VALUES (
            $1, $2, $3, 2048, 'image/jpeg',
-           CASE WHEN $6::text IS NOT NULL THEN 'image/jpeg' ELSE NULL END,
-           $6, $7, $8, $9::jsonb,
-           CASE WHEN $6::text IS NOT NULL THEN 2048 ELSE NULL END,
-           CASE WHEN $6::text IS NOT NULL THEN 640 ELSE NULL END,
-           CASE WHEN $6::text IS NOT NULL THEN 480 ELSE NULL END,
-           COALESCE($10::timestamptz, now()),
-           COALESCE($11::timestamptz, now()),
-           $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz
+           CASE WHEN $4::text IS NOT NULL THEN 'image/jpeg' ELSE NULL END,
+           $4, $5, $6, $7::jsonb,
+           CASE WHEN $4::text IS NOT NULL THEN 2048 ELSE NULL END,
+           CASE WHEN $4::text IS NOT NULL THEN 640 ELSE NULL END,
+           CASE WHEN $4::text IS NOT NULL THEN 480 ELSE NULL END,
+           COALESCE($8::timestamptz, now()),
+           COALESCE($9::timestamptz, now()),
+           $10::timestamptz, $11::timestamptz, $12::timestamptz, $13::timestamptz
          )`,
         [
           id,
           tenantId,
           opts.status,
-          hash,
-          gen,
           hash,
           gen,
           masterKey,
@@ -678,9 +676,9 @@ describe.skipIf(!ADMIN_URL)(
           "ALTER TABLE public.media_uses DISABLE TRIGGER media_uses_reject_deleted_or_claimed_trg",
         );
         await tx.query(
-          `INSERT INTO public.media_uses (tenant_id, asset_id, post_id, content_version, profile_revision_id, release_id)
-           VALUES ($1, $2, NULL, NULL, NULL, NULL)`,
-          [tenantA, unknownAsset.id],
+          `INSERT INTO public.media_uses (tenant_id, asset_id, post_id, content_version, profile_revision_id, release_id, created_by)
+           VALUES ($1, $2, NULL, NULL, NULL, NULL, $3)`,
+          [tenantA, unknownAsset.id, userStaffA],
         );
         await tx.query("SET LOCAL ROLE service_role");
         const open = await tx.query(

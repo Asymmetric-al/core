@@ -95,12 +95,14 @@ const fakeState = vi.hoisted(() => ({
   >(),
   rpcCalls: [] as Array<{ fn: string; params: Record<string, unknown> }>,
   existsCalls: [] as string[],
+  existsOverride: null as
+    ((objectPath: string) => Promise<{ data: boolean; error: unknown }>) | null,
   customRpcHandler: null as
     | null
     | ((
         fnName: string,
         params: Record<string, unknown>,
-      ) => Promise<{ data: unknown; error: unknown }> | null),
+      ) => Promise<{ data: unknown; error: unknown } | null>),
   nextRemoveError: null as null | { message: string; statusCode?: string },
   keepObjectOnRemove: new Set<string>(),
 }));
@@ -568,6 +570,9 @@ function createFakeAdminClient() {
           },
           async exists(objectPath: string) {
             fakeState.existsCalls.push(objectPath);
+            if (fakeState.existsOverride) {
+              return await fakeState.existsOverride(objectPath);
+            }
             return { data: fakeState.objects.has(objectPath), error: null };
           },
           async info(objectPath: string) {
@@ -829,6 +834,7 @@ describe("media-store custody and Sharp sanitization", () => {
     fakeState.streamDownloadCalls = [];
     fakeState.rpcCalls = [];
     fakeState.existsCalls = [];
+    fakeState.existsOverride = null;
     fakeState.customRpcHandler = null;
     fakeState.nextRemoveError = null;
     fakeState.keepObjectOnRemove.clear();
@@ -1759,6 +1765,7 @@ describe("media-store custody and Sharp sanitization", () => {
     });
     expect(retriedAfterDl.status).toBe("ready");
 
+    const transientUploadJpg = await createDirtyJpeg(340, 260);
     const transientUploadId = randomUUID();
     const transientUploadKey = buildMediaStagingKey(tenantA, transientUploadId);
     fakeState.rows.set(
@@ -1766,7 +1773,7 @@ describe("media-store custody and Sharp sanitization", () => {
       makeRow({ id: transientUploadId, tenant_id: tenantA }),
     );
     fakeState.objects.set(transientUploadKey, {
-      bytes: jpg,
+      bytes: transientUploadJpg,
       contentType: "image/jpeg",
       version: 1,
     });
@@ -2415,5 +2422,93 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     await expect(
       runDisposableMediaPurgeAndSweep({ tenantId: tenantA }),
     ).rejects.toThrow(/disposable/i);
+  });
+
+  it("AL-2679 Rule 6: treats storage-js 404 exists() responses as confirmed absence and fails closed on thrown 503 errors", async () => {
+    const claimA = randomUUID();
+    const claimB = randomUUID();
+    const runId = randomUUID();
+    const token = randomUUID();
+    const keyOk = `${tenantA}/${"c".repeat(64)}/${randomUUID()}`;
+    const keyBoom = `${tenantA}/${"d".repeat(64)}/${randomUUID()}`;
+    const completed: Array<{
+      claimId: unknown;
+      outcome: unknown;
+      failureCode: unknown;
+    }> = [];
+
+    fakeState.customRpcHandler = async (fnName, params) => {
+      if (fnName === "open_media_purge_run") {
+        return {
+          data: {
+            run_id: runId,
+            fencing_token: token,
+            expires_at: new Date(Date.now() + 600_000).toISOString(),
+          },
+          error: null,
+        };
+      }
+      if (fnName === "fail_abandoned_media_uploads") {
+        return { data: { abandoned_count: 0 }, error: null };
+      }
+      if (fnName === "claim_media_generation_purges") {
+        return {
+          data: {
+            scanned: 2,
+            skipped_live_use: 0,
+            skipped_shared: 0,
+            claims: [
+              {
+                claim_id: claimA,
+                storage_keys: [keyOk],
+                deleted_count: 1,
+                declared_failed_count: 0,
+              },
+              {
+                claim_id: claimB,
+                storage_keys: [keyBoom],
+                deleted_count: 1,
+                declared_failed_count: 0,
+              },
+            ],
+          },
+          error: null,
+        };
+      }
+      if (fnName === "claim_media_staging_sweeps") {
+        return { data: { claims: [] }, error: null };
+      }
+      if (fnName === "complete_media_purge_claim") {
+        completed.push({
+          claimId: params.p_claim_id,
+          outcome: params.p_outcome,
+          failureCode: params.p_failure_code,
+        });
+        return { data: { ok: true }, error: null };
+      }
+      if (fnName === "finish_media_purge_run") {
+        return { data: { ok: true }, error: null };
+      }
+      return null;
+    };
+
+    fakeState.existsOverride = async (objectPath: string) => {
+      if (objectPath === keyOk) {
+        return { data: false, error: { originalError: { status: 404 } } };
+      }
+      throw new Error("storage 503");
+    };
+
+    const summary = await runMediaPurgeAndSweep();
+    expect(summary.purged).toBe(1);
+    expect(summary.failedStorageCalls).toBe(1);
+    expect(completed).toEqual([
+      { claimId: claimA, outcome: "purged", failureCode: null },
+      {
+        claimId: claimB,
+        outcome: "failed",
+        failureCode: "storage_verify_failed",
+      },
+    ]);
   });
 });

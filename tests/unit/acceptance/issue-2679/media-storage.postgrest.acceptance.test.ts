@@ -504,7 +504,15 @@ describe.skipIf(!required && !configured)(
           await db.query("begin");
           try {
             await db.query(
+              `delete from public.media_purge_claims where tenant_id in ($1, $2)`,
+              [tenantA, tenantB],
+            );
+            await db.query(
               `delete from public.media_assets where tenant_id in ($1, $2)`,
+              [tenantA, tenantB],
+            );
+            await db.query(
+              `delete from public.media_storage_generations where tenant_id in ($1, $2)`,
               [tenantA, tenantB],
             );
             await db.query(
@@ -1837,6 +1845,10 @@ describe.skipIf(!required && !configured)(
     });
 
     it("AL-2679 PR 1 local Storage proof: late-delete generation race, #2773 variant-bytes mismatch, shared/legacy purge, half-way exists() retry, and disposable guard", async () => {
+      const anonStorage = createClient(url!, anonKey!, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+
       const sampleJpg = await sharp({
         create: {
           width: 480,
@@ -1880,11 +1892,13 @@ describe.skipIf(!required && !configured)(
           ),
         );
         expect(finRes.status).toBe(200);
-        const asset = (await finRes.json()) as {
-          id: string;
-          contentHash: string;
-          masterKey: string;
-          variants: Record<string, { key: string }>;
+        const { asset } = (await finRes.json()) as {
+          asset: {
+            id: string;
+            contentHash: string;
+            masterKey: string;
+            variants: Record<string, { key: string }>;
+          };
         };
         createdStorageKeys.add(asset.masterKey);
         for (const v of Object.values(asset.variants)) {
@@ -1960,29 +1974,42 @@ describe.skipIf(!required && !configured)(
 
       const a3 = await startAndFinalize(staffA, tenantA, mStaffA);
       expect(a3.masterKey).not.toBe(a1.masterKey);
+      expect(a3.masterKey).toBe(a2.masterKey);
 
       const rmLate = await realAdminClient!.storage
         .from(MEDIA_BUCKET)
         .remove(a1Claim!.storage_keys);
       expect(rmLate.error).toBeNull();
-      await realAdminClient!.rpc("complete_media_purge_claim", {
+      const compRes = await realAdminClient!.rpc("complete_media_purge_claim", {
         p_fencing_token: fenceToken,
         p_claim_id: a1Claim!.claim_id,
         p_outcome: "purged",
         p_failure_code: null,
       });
+      expect(compRes.error).toBeNull();
+      const finRunRes = await realAdminClient!.rpc("finish_media_purge_run", {
+        p_fencing_token: fenceToken,
+        p_status: "completed",
+        p_counts: {},
+        p_failure_code: null,
+      });
+      expect(finRunRes.error).toBeNull();
 
       const a1Check = await realAdminClient!.storage
         .from(MEDIA_BUCKET)
         .exists(a1.masterKey);
       expect(a1Check.data).toBe(false);
-      const a3Serve = await mediaVariantGet(
-        mediaGetRequest(a3.id, staffA, tenantA, mStaffA),
+      const a3Serve = await mediaGet(
+        new NextRequest(`http://127.0.0.1:3000/api/media/${a3.id}`, {
+          headers: { cookie: staffA.cookieHeader },
+        }),
         { params: Promise.resolve({ assetId: a3.id }) },
       );
       expect(a3Serve.status).toBe(200);
-      const b1Serve = await mediaVariantGet(
-        mediaGetRequest(b1.id, staffB, tenantB, mStaffB),
+      const b1Serve = await mediaGet(
+        new NextRequest(`http://127.0.0.1:3000/api/media/${b1.id}`, {
+          headers: { cookie: staffB.cookieHeader },
+        }),
         { params: Promise.resolve({ assetId: b1.id }) },
       );
       expect(b1Serve.status).toBe(200);
@@ -1992,6 +2019,20 @@ describe.skipIf(!required && !configured)(
         [a1.id],
       );
       expect(a1Row.rows[0]!.purged_at).not.toBeNull();
+
+      const del2 = await deleteMediaPost(
+        staffRequest("/api/cms/media/delete", staffA, tenantA, mStaffA, {
+          assetId: a2.id,
+        }),
+      );
+      expect(del2.status).toBe(200);
+      await db!.query(
+        `UPDATE public.media_assets
+            SET deleted_at = clock_timestamp() - interval '40 days',
+                purge_after = clock_timestamp() - interval '5 days'
+          WHERE id = $1`,
+        [a2.id],
+      );
 
       const legacyHash = "d".repeat(64);
       const legacyMaster = buildMediaMasterKey(tenantA, legacyHash);
@@ -2058,10 +2099,37 @@ describe.skipIf(!required && !configured)(
         ],
       );
 
+      const abandoned = (await (
+        await startMediaPost(
+          staffRequest("/api/cms/media/start", staffA, tenantA, mStaffA, {
+            byteSize: sampleJpg.byteLength,
+            mimeType: "image/jpeg",
+          }),
+        )
+      ).json()) as { assetId: string; stagingPath: string; token: string };
+      createdStorageKeys.add(abandoned.stagingPath);
+      const abUp = await anonStorage.storage
+        .from(MEDIA_BUCKET)
+        .uploadToSignedUrl(abandoned.stagingPath, abandoned.token, sampleJpg, {
+          contentType: "image/jpeg",
+        });
+      expect(abUp.error).toBeNull();
+      await db!.query(
+        `UPDATE public.media_assets
+            SET created_at = clock_timestamp() - interval '10 days',
+                upload_token_expires_at = clock_timestamp() - interval '9 days'
+          WHERE id = $1`,
+        [abandoned.assetId],
+      );
+
       const purgeSummary = await runDisposableMediaPurgeAndSweep({
         tenantId: tenantA,
       });
+      expect(purgeSummary.runId).toBeTruthy();
+      expect(purgeSummary.abandonedFailed).toBeGreaterThanOrEqual(1);
+      expect(purgeSummary.stagingSwept).toBeGreaterThanOrEqual(1);
       expect(purgeSummary.purged).toBeGreaterThanOrEqual(1);
+      expect(purgeSummary.failedStorageCalls).toBe(0);
       expect(
         (await realAdminClient!.storage.from(MEDIA_BUCKET).exists(legacyMaster))
           .data,
@@ -2073,6 +2141,21 @@ describe.skipIf(!required && !configured)(
             .exists(legacyVariant)
         ).data,
       ).toBe(false);
+      expect(
+        (
+          await realAdminClient!.storage
+            .from(MEDIA_BUCKET)
+            .exists(abandoned.stagingPath)
+        ).data,
+      ).toBe(false);
+
+      const a3StillAlive = await mediaGet(
+        new NextRequest(`http://127.0.0.1:3000/api/media/${a3.id}`, {
+          headers: { cookie: staffA.cookieHeader },
+        }),
+        { params: Promise.resolve({ assetId: a3.id }) },
+      );
+      expect(a3StillAlive.status).toBe(200);
     });
   },
 );
