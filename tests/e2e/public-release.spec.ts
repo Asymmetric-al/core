@@ -122,6 +122,23 @@ test.afterAll(async () => {
   await db?.end();
 });
 
+test("the donor optimizer accepts a bundled PNG and rejects custody media before fetching it", async () => {
+  const optimize = (path: string) =>
+    rawGet(
+      world.host,
+      `/_next/image?url=${encodeURIComponent(path)}&w=640&q=75`,
+    );
+  const good = await optimize("/_next/static/media/optimizer-control.png");
+  expect(good.status).toBe(200);
+  expect(good.headers["content-type"]).toMatch(/^image\//);
+  const path = `/api/media/${randomUUID()}`;
+  for (const url of [path, path + "?variant=w960"]) {
+    const denied = await optimize(url);
+    expect(denied.status).toBe(400);
+    expect(denied.body).toContain('"url" parameter is not allowed');
+  }
+});
+
 test("the Site's home page is served at / from its live release, with its action written as the address the parse step judged", async ({
   page,
 }) => {

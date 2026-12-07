@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { GET as mediaGet } from "@asym/api/media/route";
 import { NextRequest } from "next/server";
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -16,6 +17,7 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 const state = vi.hoisted(() => ({
   row: null as Record<string, unknown> | null,
   streamDownloads: [] as string[],
+  objects: {} as Record<string, Uint8Array>,
   sessionGetUser: vi.fn(),
   sessionRpc: vi.fn(),
   getAuthContext: vi.fn(),
@@ -77,7 +79,19 @@ vi.mock("@asym/database/supabase/admin", () => ({
           download: (key: string) => ({
             asStream: async () => {
               state.streamDownloads.push(key);
-              return { data: null, error: { message: "must not download" } };
+              const bytes = state.objects[key];
+              if (!bytes) {
+                return { data: null, error: { message: "must not download" } };
+              }
+              return {
+                data: new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    controller.enqueue(bytes);
+                    controller.close();
+                  },
+                }),
+                error: null,
+              };
             },
           }),
         }),
@@ -223,6 +237,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     vi.clearAllMocks();
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
     state.streamDownloads = [];
+    state.objects = {};
     state.anonymousRpc.mockReturnValue({
       abortSignal: () =>
         Promise.resolve({ data: [{ tenant_id: tenantA }], error: null }),
@@ -265,5 +280,116 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     expect(response.headers.get("vary")).toBe("Host");
     expect(state.streamDownloads).toEqual([]);
     expect(state.sessionGetUser).not.toHaveBeenCalled();
+  });
+
+  const narrowJpeg = sharp({
+    create: { width: 700, height: 525, channels: 3, background: "#225577" },
+  })
+    .resize(320)
+    .jpeg()
+    .toBuffer();
+
+  const narrowReadyRow = async () => {
+    const bytes = await narrowJpeg;
+    const row = makeContainedRow(tenantA, assetId);
+    const variants = row.variants as Record<
+      string,
+      { key: string; width: number; byte_size: number }
+    >;
+    delete variants.w960;
+    delete variants.w1600;
+    variants.w320!.width = 320;
+    variants.w320!.byte_size = bytes.length;
+    state.objects[variants.w320!.key] = bytes;
+    return { ...row, status: "ready", width: 700, height: 525 };
+  };
+
+  it("serves an image narrower than 960 asked for w1600 or w960 with the widest variant the store made, under the same admission, validators and cache rules (B3)", async () => {
+    const row = await narrowReadyRow();
+    state.row = row;
+    for (const suffix of ["?variant=w1600", "?variant=w960", "?variant=w320"]) {
+      const response = await orgGet(suffix);
+      expect(response.status, suffix).toBe(200);
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(
+        await narrowJpeg,
+      );
+      expect(response.headers.get("etag")).toBe(`"${row.content_hash}-w320"`);
+      expect(response.headers.get("content-length")).toBe(
+        String((await narrowJpeg).length),
+      );
+      expect(response.headers.get("content-type")).toBe("image/jpeg");
+      expect(response.headers.get("cache-control")).toBe("private, no-cache");
+      expect(response.headers.get("vary")).toBe("Host");
+    }
+    const revalidated = await orgGet("?variant=w1600", {
+      "if-none-match": `"${row.content_hash}-w320"`,
+    });
+    expect(revalidated.status).toBe(304);
+    expect(state.anonymousRpc).toHaveBeenCalledTimes(4);
+    expect(state.sessionGetUser).not.toHaveBeenCalled();
+  });
+
+  it("chooses w960 over w320 when both exist for a w1600 request", async () => {
+    const row = makeContainedRow(tenantA, assetId);
+    delete row.variants.w1600;
+    const bytes = await sharp({
+      create: { width: 960, height: 720, channels: 3, background: "#335577" },
+    })
+      .jpeg()
+      .toBuffer();
+    row.variants.w960!.byte_size = bytes.length;
+    state.objects[row.variants.w960!.key] = bytes;
+    state.row = { ...row, status: "ready", width: 1100 };
+    const response = await orgGet("?variant=w1600");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("etag")).toBe(`"${row.content_hash}-w960"`);
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+  });
+
+  it("refuses the same narrow image asked for w1600 once staff contain it, and an unknown variant before anything is read (B3)", async () => {
+    state.row = { ...(await narrowReadyRow()), status: "contained" };
+    const contained = await orgGet("?variant=w1600");
+    expect(contained.status).toBe(404);
+    expect(await contained.arrayBuffer()).toHaveProperty("byteLength", 0);
+    expect(contained.headers.get("cache-control")).toBe("no-store");
+
+    state.row = await narrowReadyRow();
+    const unknown = await orgGet("?variant=w2400");
+    expect(unknown.status).toBe(404);
+    expect(state.anonymousRpc).toHaveBeenCalledTimes(1);
+    expect(state.streamDownloads).toEqual([]);
+  });
+
+  it("refuses a previously served image on the next request after its only use is withdrawn and after containment, even with its old ETag; a served image is private, no-cache and a refusal no-store (B1)", async () => {
+    const row = await narrowReadyRow();
+    state.row = row;
+    const etag = `"${row.content_hash}-w320"`;
+    const served = await orgGet("?variant=w320");
+    expect(served.status).toBe(200);
+    expect(served.headers.get("cache-control")).toBe("private, no-cache");
+
+    state.anonymousRpc.mockReturnValue({
+      abortSignal: () => Promise.resolve({ data: [], error: null }),
+    });
+    for (const headers of [{}, { "if-none-match": etag }]) {
+      const withdrawn = await orgGet("?variant=w320", headers);
+      expect(withdrawn.status).toBe(404);
+      expect(withdrawn.headers.get("cache-control")).toBe("no-store");
+      expect(withdrawn.headers.get("etag")).toBeNull();
+      expect(await withdrawn.arrayBuffer()).toHaveProperty("byteLength", 0);
+    }
+
+    state.anonymousRpc.mockReturnValue({
+      abortSignal: () =>
+        Promise.resolve({ data: [{ tenant_id: tenantA }], error: null }),
+    });
+    state.row = { ...row, status: "contained" };
+    for (const headers of [{}, { "if-none-match": etag }]) {
+      const contained = await orgGet("?variant=w320", headers);
+      expect(contained.status).toBe(404);
+      expect(contained.headers.get("cache-control")).toBe("no-store");
+      expect(contained.headers.get("etag")).toBeNull();
+    }
+    expect(state.streamDownloads).toHaveLength(1);
   });
 });

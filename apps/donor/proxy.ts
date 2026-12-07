@@ -57,6 +57,7 @@ import type { AuthMiddlewareOptions } from "@asym/auth/middleware";
 import type { NextRequest } from "next/server";
 
 const GIVING_OPEN = isGuestGivingOpen();
+const PUBLIC_MEDIA_PREFIX = "/api/media/";
 
 const authOptions: AuthMiddlewareOptions = {
   publicRoutes: [
@@ -143,6 +144,9 @@ async function organizationName(request: NextRequest) {
       isCatchAllOnlyPath(resolved.pathname))
   ) {
     return frontNotFound();
+  }
+  if (resolved.pathname.startsWith(PUBLIC_MEDIA_PREFIX)) {
+    return anonymousPassThrough(cleaned, resolved.pathname, "donor");
   }
   const host = publicRequestHost(request.headers);
   if (!host) return organizationNameRefusal();

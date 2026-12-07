@@ -43,6 +43,7 @@ const PRIVILEGES = [
   "TRUNCATE",
   "REFERENCES",
   "TRIGGER",
+  "MAINTAIN",
 ] as const;
 
 const SHAPE = `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
@@ -64,7 +65,8 @@ describe.skipIf(!ADMIN_URL)(
     const id = admissionIds();
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let seeded: Seeded;
-    let text = "";
+    const migrationText = () =>
+      readFileSync(migration("_wp7_4f_public_media"), "utf8");
     const pages: Record<string, string> = {};
     const assets = {
       about: randomUUID(),
@@ -99,7 +101,6 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     beforeAll(async () => {
-      text = readFileSync(migration("_wp7_4f_public_media"), "utf8");
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
@@ -472,6 +473,70 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         });
       });
+
+      describe("names the photo only when admit_public_media admits it on that name, and still renders the rest", () => {
+        const fullFrame = () =>
+          read<{
+            worker_id: string;
+            name: string | null;
+            tagline: string | null;
+            story: string | null;
+            updates: unknown;
+            photo_asset_id: string | null;
+          }>(
+            "select * from public.read_public_worker_frame($1, '/w-ok', $2)",
+            [id.hosts.a, pages["/w-ok"]],
+            "anon",
+          );
+
+        it.each([
+          [
+            "contained by staff",
+            () =>
+              replica(
+                "update public.media_assets set status = 'contained' where id = $1",
+                [assets.photo],
+              ),
+          ],
+          [
+            "left with no use: the revision's use of it is gone",
+            () =>
+              replica(
+                "delete from public.media_uses where profile_revision_id = $1 and asset_id = $2",
+                [revisions.ok, assets.photo],
+              ),
+          ],
+          [
+            "another organization's image placed in the revision",
+            () =>
+              replica(
+                "update public.ministry_profile_revisions set photo_asset_id = $2 where id = $1",
+                [revisions.ok, assets.foreignPhoto],
+              ),
+          ],
+        ])(
+          "returns NULL for a photo %s, with the same name, tagline, story and updates",
+          async (_label, change) => {
+            const [before] = await fullFrame();
+            expect(before).toMatchObject({
+              worker_id: id.workers.ok,
+              name: expect.any(String),
+              tagline: "Tagline",
+              story: "Story",
+              photo_asset_id: assets.photo,
+            });
+            expect(before!.updates).toEqual([
+              expect.objectContaining({ title: "Update" }),
+            ]);
+            await within(async () => {
+              await change();
+              expect(await fullFrame()).toEqual([
+                { ...before, photo_asset_id: null },
+              ]);
+            });
+          },
+        );
+      });
     });
 
     describe("grants and the tables beneath", () => {
@@ -560,6 +625,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the migration", () => {
       it("is one transaction under a five-second lock timeout, reloads the schema after it, and replaces no function in place", () => {
+        const text = migrationText();
         expect(text.match(/^BEGIN;$/gm)).toHaveLength(1);
         expect(text.match(/^COMMIT;$/gm)).toHaveLength(1);
         expect(text).toMatch(/^SET LOCAL lock_timeout = '5s';$/m);
@@ -569,7 +635,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(text).not.toMatch(/CREATE OR REPLACE FUNCTION/);
       });
 
-      it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the migrated catalog exactly", async () => {
+      it("its way back, written in its header, restores the worker frame exactly and drops the media read; applying it again restores the migrated catalog exactly, both run by a role that is no superuser", async () => {
+        const text = migrationText();
         const lines = text.split("\n");
         const start = lines.findIndex((line) => line === "--   BEGIN;");
         const end = lines.findIndex((line) =>
@@ -590,8 +657,29 @@ describe.skipIf(!ADMIN_URL)(
           /CREATE FUNCTION public\.read_public_worker_frame[\s\S]*?\n\$\$;/.exec(
             readFileSync(migration("_wp7_4e_1_public_frames"), "utf8"),
           )![0];
+        const effective = () =>
+          read<{ name: string; superuser: boolean }>(
+            `select current_user as name,
+                    (select r.rolsuper from pg_catalog.pg_roles as r
+                      where r.rolname = current_user) as superuser`,
+          );
         await db.query("savepoint again");
         try {
+          const [session] = await read<{ name: string; superuser: boolean }>(
+            `select current_user as name, r.rolsuper as superuser from pg_catalog.pg_roles as r
+              where r.rolname = session_user`,
+          );
+          let migrator = session!.name;
+          if (session!.superuser) {
+            migrator = `al2680_4f_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            await db.query(
+              `create role ${migrator} nosuperuser nologin in role postgres`,
+            );
+            await db.query(`set local role ${migrator}`);
+          }
+          expect(await effective()).toEqual([
+            { name: migrator, superuser: false },
+          ]);
           await db.query(down);
           expect(await read(SHAPE, [MEDIA_READ])).toEqual([]);
           const restored = await read<{ source: string; result: string }>(
@@ -613,6 +701,9 @@ describe.skipIf(!ADMIN_URL)(
           )[0]!.source;
           expect(restored[0]!.source).toBe(original);
 
+          expect(await effective()).toEqual([
+            { name: migrator, superuser: false },
+          ]);
           await db.query(
             text
               .replace(/^BEGIN;$/m, "")

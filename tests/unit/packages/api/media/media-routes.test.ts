@@ -1464,6 +1464,27 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     expectNoSession();
   });
 
+  it.each(["client initialization", "RPC construction", "rejected admission"])(
+    "answers the empty 503 no-store after %s fails",
+    async (stage) => {
+      const failure = new Error(stage);
+      if (stage === "rejected admission")
+        mocks.anonymousAbort.mockRejectedValueOnce(failure);
+      else
+        (stage === "client initialization"
+          ? mocks.createAnonymousClient
+          : mocks.anonymousRpc
+        ).mockImplementationOnce(() => {
+          throw failure;
+        });
+      const result = await get(orgRequest());
+      expect(result.status).toBe(503);
+      await expectRefusal(result, "no-store");
+      expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
+      expectNoSession();
+    },
+  );
+
   it("asks admission with the lower-case ID when the address spells it in capitals", async () => {
     mocks.readPublicMediaVariant.mockResolvedValue({
       notModified: true,

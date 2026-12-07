@@ -248,6 +248,16 @@ async function serveSignedIn(
   );
 }
 
+async function admitPublicMedia(host: string, assetId: string) {
+  const client = createAnonymousClient();
+  if (!client) return null;
+  return withinPublicReadDeadline((signal) =>
+    client
+      .rpc("admit_public_media", { p_host: host, p_asset_id: assetId })
+      .abortSignal(signal),
+  );
+}
+
 async function servePublic(
   request: NextRequest,
   routeContext: MediaRouteContext,
@@ -265,19 +275,14 @@ async function servePublic(
     return publicRefusal(404);
   }
 
-  const client = createAnonymousClient();
-  if (!client) {
-    reportMediaFailure(null, "public-admission");
+  let answer: Awaited<ReturnType<typeof admitPublicMedia>>;
+  try {
+    answer = await admitPublicMedia(requestHost(request), assetId);
+  } catch (error) {
+    unstable_rethrow(error);
+    reportMediaFailure(error, "public-admission");
     return publicRefusal(503);
   }
-  const answer = await withinPublicReadDeadline((signal) =>
-    client
-      .rpc("admit_public_media", {
-        p_host: requestHost(request),
-        p_asset_id: assetId,
-      })
-      .abortSignal(signal),
-  );
   if (!answer || answer.error) {
     reportMediaFailure(answer?.error ?? null, "public-admission");
     return publicRefusal(503);

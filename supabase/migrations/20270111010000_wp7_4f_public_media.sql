@@ -28,8 +28,11 @@
 --    whole (DROP then CREATE, since its result gains a column): the same
 --    read, owner (postgres), volatility (STABLE), parallel marking (unsafe),
 --    SECURITY DEFINER, empty search path and grants, with the approved
---    profile's photo_asset_id as its last column (NULL when no approved
---    profile is read).
+--    profile's photo_asset_id as its last column. It is NULL unless
+--    public.admit_public_media admits that photo on the same name for the
+--    worker's organization: the one test of custody and use the bytes
+--    pass, so a contained photo, a photo with no use and another
+--    organization's image read NULL while the rest of the frame renders.
 -- 3. A check, not a change: anon, and every role anon is a member of, holds
 --    no privilege on the tables these reads use.
 --
@@ -51,8 +54,8 @@
 -- 2. By hand, as written here, in one transaction:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
---   DROP FUNCTION public.admit_public_media(text, uuid);
 --   DROP FUNCTION public.read_public_worker_frame(text, text, uuid);
+--   DROP FUNCTION public.admit_public_media(text, uuid);
 --   CREATE FUNCTION public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)
 --   RETURNS TABLE (worker_id uuid, name text, tagline text, story text, updates jsonb)
 --   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -262,7 +265,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
                 LIMIT 3
              ) AS u
          ), '[]'::jsonb),
-         prof.photo_asset_id
+         CASE
+           WHEN EXISTS (
+             SELECT 1
+               FROM public.admit_public_media(p_host, prof.photo_asset_id) AS photo
+              WHERE photo.tenant_id = m.tenant_id
+           )
+           THEN prof.photo_asset_id
+         END
     FROM public.admit_public_request(p_host, p_path) AS a
     JOIN public.site_releases AS r
       ON r.tenant_id = a.tenant_id

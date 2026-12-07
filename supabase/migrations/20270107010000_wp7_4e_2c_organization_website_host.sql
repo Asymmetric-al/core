@@ -6,7 +6,7 @@
 --    through authz.request_assignment() (using the request's x-asym-tenant and
 --    x-asym-assignment headers only when the caller holds a live membership
 --    there) and restricted to selected 'donor' or 'staff' assignments alone
---    (matching sites.primary_domain's field policy, which hides the column from
+--    (matching step 2's field policy, which hides the answer from
 --    missionaries), ONLY while that primary_domain is bound to that default
 --    Site and public.admit_public_request(primary_domain, NULL) admits it for
 --    that organization (active tenant, active default Site, active website
@@ -15,12 +15,17 @@
 --    with memberships in more than one organization receives only the currently
 --    selected organization's live host (or no row when that organization has no
 --    admitted default Site). Granted to authenticated alone — never anon.
--- 2. Field policy of sites.primary_domain: visible on the donor surface
---    (donor: v--) in addition to mission_control. Its category (internal),
---    editable (false), exportable (false), and remaining surfaces stay
---    unchanged. The step asserts all five baseline rows match the manifest.
+-- 2. The derived field organization_website_hosts.host, what step 1 returns:
+--    category public, visible on Mission Control and the donor surface, not
+--    visible on the missionary, public or export surface, never editable or
+--    exportable (five baseline rows, as docs/security/field-policies/
+--    manifest.json records them). It is a reviewed exception over
+--    site_domains.host's internal floor. sites.primary_domain is not changed:
+--    it stays internal and visible on Mission Control alone. The step asserts
+--    the five new rows and the five rows of sites.primary_domain as the
+--    manifest records them.
 --
--- Locks: CREATE FUNCTION (catalog only); step 2 updates one row of
+-- Locks: CREATE FUNCTION (catalog only); step 2 inserts five rows into
 -- public.field_policies (ROW EXCLUSIVE). Safe between migration and app
 -- deploy: the previous build never calls public.organization_website_host().
 --
@@ -30,11 +35,9 @@
 -- 2. By hand, in one transaction (BEGIN; SET LOCAL lock_timeout = '5s'; ...
 --    COMMIT; then SELECT pg_notify('pgrst', 'reload schema');):
 --   DROP FUNCTION public.organization_website_host();
---   UPDATE public.field_policies
---      SET visible = (surface = 'mission_control')
+--   DELETE FROM public.field_policies
 --    WHERE tenant_id IS NULL
---      AND record_type = 'sites'
---      AND field_key = 'primary_domain';
+--      AND record_type = 'organization_website_hosts';
 -- 3. Apply again after fixing the cause via migration repair --status reverted
 --    20270107010000 and Release dispatch, per docs/ops/release-job.md.
 BEGIN;
@@ -71,12 +74,27 @@ DO $policy$
 DECLARE
   v_rows bigint;
 BEGIN
-  UPDATE public.field_policies
-     SET visible = true
-   WHERE tenant_id IS NULL
-     AND record_type = 'sites'
-     AND field_key = 'primary_domain'
-     AND surface = 'donor';
+  INSERT INTO public.field_policies
+    (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
+  SELECT 'organization_website_hosts', 'host', surfaces.surface, NULL,
+         surfaces.surface IN ('mission_control', 'donor'), false, false,
+         'public'::public.field_sensitivity_category
+    FROM (VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export'))
+      AS surfaces(surface);
+  SELECT pg_catalog.count(*)
+    INTO v_rows
+    FROM public.field_policies AS p
+   WHERE p.tenant_id IS NULL
+     AND p.record_type = 'organization_website_hosts'
+     AND p.field_key = 'host'
+     AND p.surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
+     AND p.sensitivity_category::text = 'public'
+     AND p.visible = (p.surface IN ('mission_control', 'donor'))
+     AND p.editable IS FALSE
+     AND p.exportable IS FALSE;
+  IF v_rows <> 5 THEN
+    RAISE EXCEPTION 'Website host field policy: % of 5 baseline rows are as the manifest records', v_rows;
+  END IF;
   SELECT pg_catalog.count(*)
     INTO v_rows
     FROM public.field_policies AS p
@@ -85,11 +103,11 @@ BEGIN
      AND p.field_key = 'primary_domain'
      AND p.surface IN ('mission_control', 'donor', 'missionary', 'public', 'export')
      AND p.sensitivity_category::text = 'internal'
-     AND p.visible = (p.surface IN ('mission_control', 'donor'))
+     AND p.visible = (p.surface = 'mission_control')
      AND p.editable IS FALSE
      AND p.exportable IS FALSE;
   IF v_rows <> 5 THEN
-    RAISE EXCEPTION 'Site primary_domain field policy: % of 5 baseline rows are as the manifest records', v_rows;
+    RAISE EXCEPTION 'Site primary_domain field policy: % of 5 baseline rows are internal and on Mission Control alone', v_rows;
   END IF;
 END
 $policy$;
