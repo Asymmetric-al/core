@@ -11,7 +11,13 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { Activity, StrictMode } from "react";
+import { Activity, StrictMode, useEffect, useState } from "react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@asym/ui/components/shadcn/dropdown-menu";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -72,6 +78,27 @@ function View({
     </RetainedDraftProvider>
   );
 }
+function LocalEditor({
+  mounted,
+  effect,
+}: {
+  mounted: () => void;
+  effect: () => void;
+}) {
+  const [text, setText] = useState(() => {
+    mounted();
+    return "";
+  });
+  useEffect(effect, [effect]);
+  draft = useRetainedDraft<{ text: string }>("local-editor");
+  return (
+    <input
+      aria-label="Local text"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+    />
+  );
+}
 function beforeUnload() {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
@@ -91,6 +118,106 @@ describe("provider-owned retained drafts", () => {
     act(() => draft.update({ text: "Unscoped" }));
     expect(beforeUnload()).toBe(false);
   });
+  it("preserves the editor, focus and effects when the initial owner resolves", () => {
+    const mounted = vi.fn();
+    const effect = vi.fn();
+    const editor = <LocalEditor mounted={mounted} effect={effect} />;
+    const view = render(
+      <RetainedDraftProvider owner={null}>{editor}</RetainedDraftProvider>,
+    );
+    const input = screen.getByLabelText<HTMLInputElement>("Local text");
+    input.focus();
+    fireEvent.change(input, { target: { value: "Typed before resolution" } });
+    const unowned = draft;
+    act(() => unowned.update({ text: input.value }));
+    expect(unowned.active).toBe(false);
+    expect(unowned.read()).toBeNull();
+    expect(unowned.beginSave()).toBeNull();
+    view.rerender(
+      <RetainedDraftProvider owner={owner}>{editor}</RetainedDraftProvider>,
+    );
+    expect(mounted).toHaveBeenCalledTimes(1);
+    expect(effect).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByLabelText("Local text")).toBe(input);
+    expect(input.value).toBe("Typed before resolution");
+    expect(draft.active).toBe(true);
+    act(() => unowned.update({ text: "stale callback" }));
+    expect(draft.read()).toBeNull();
+    act(() => draft.update({ text: input.value }));
+    let save: RetainedDraftSave<{ text: string }> | null = null;
+    act(() => {
+      save = draft.beginSave();
+    });
+    expect(save).toMatchObject({ value: { text: "Typed before resolution" } });
+  });
+
+  it.each([
+    ["person", { ...owner, userId: "other-user" }],
+    ["organization", { ...owner, tenantId: "other-tenant" }],
+    ["profile", { ...owner, contextId: "other-profile" }],
+    ["sign-out", null],
+  ] as const)(
+    "clears local state and fences pending saves at a known owner change: %s",
+    (_change, next) => {
+      const mounted = vi.fn();
+      const effect = vi.fn();
+      const editor = <LocalEditor mounted={mounted} effect={effect} />;
+      const view = render(
+        <RetainedDraftProvider owner={owner}>{editor}</RetainedDraftProvider>,
+      );
+      const input = screen.getByLabelText<HTMLInputElement>("Local text");
+      fireEvent.change(input, {
+        target: { value: "Private to original owner" },
+      });
+      const old = draft;
+      let save: RetainedDraftSave<{ text: string }> | null = null;
+      act(() => {
+        old.update({ text: input.value });
+        save = old.beginSave();
+      });
+      expect(save).not.toBeNull();
+      expect(beforeUnload()).toBe(true);
+      view.rerender(
+        <RetainedDraftProvider owner={next}>{editor}</RetainedDraftProvider>,
+      );
+      expect(screen.getByLabelText("Local text")).toHaveProperty("value", "");
+      expect(mounted).toHaveBeenCalledTimes(2);
+      expect(effect).toHaveBeenCalledTimes(2);
+      expect(old.read()).toBeNull();
+      expect(save!.canDispatch()).toBe(false);
+      act(() => {
+        old.update({ text: "late" });
+        expect(old.finishSave(save!, true)).toBe(false);
+      });
+      expect(draft.read()).toBeNull();
+      expect(draft.active).toBe(next !== null);
+      expect(beforeUnload()).toBe(false);
+    },
+  );
+
+  it("keeps the account menu open when the initial owner resolves", async () => {
+    const menu = (
+      <DropdownMenu>
+        <DropdownMenuTrigger>Account</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem>Sign out</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+    const view = render(
+      <RetainedDraftProvider owner={null}>{menu}</RetainedDraftProvider>,
+    );
+    const trigger = screen.getByRole("button", { name: "Account" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const item = await screen.findByRole("menuitem", { name: "Sign out" });
+    view.rerender(
+      <RetainedDraftProvider owner={owner}>{menu}</RetainedDraftProvider>,
+    );
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBe(item);
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("restores after unmount and five intervening SPA routes", () => {
     const view = render(<View />);
     fireEvent.change(screen.getByLabelText("Draft"), {

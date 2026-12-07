@@ -167,13 +167,18 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
         name: /^(account menu for .+|open profile menu)$/i,
       })
       .click();
+    const signOut = second.getByRole("menuitem", {
+      name: "Sign out",
+      exact: true,
+    });
+    await expect(signOut).toBeVisible({ timeout: 10_000 });
     const [ended] = await Promise.all([
       second.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === "/api/auth/signout" &&
           response.request().method() === "POST",
       ),
-      second.getByRole("menuitem", { name: "Sign out", exact: true }).click(),
+      signOut.click(),
     ]);
     expect(ended.status()).toBe(200);
     expect(
