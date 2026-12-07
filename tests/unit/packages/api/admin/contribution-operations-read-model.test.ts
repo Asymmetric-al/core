@@ -125,6 +125,40 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.amountCents).toBe(12000);
     expect(detail.original.amountCents).toBe(10000);
   });
+  it("does not mark an unchanged posted allocation as a correction", () => {
+    const donation = donationInput({
+      intakeFormat: "line_based",
+      fundId: null,
+    });
+    const detail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 10000,
+        },
+      ],
+      allocations: [
+        {
+          id: "staged",
+          amount: 10000,
+          fund_id: "fund_2",
+          missionary_id: null,
+          memo: "Original note",
+        },
+      ],
+    });
+    expect(detail.effective.changedFields).toEqual([]);
+    expect(detail.effective.materiallyDiffers).toBe(false);
+    expect(detail.designations.lines[0]?.memo).toBe("Original note");
+  });
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({
       donation: {
