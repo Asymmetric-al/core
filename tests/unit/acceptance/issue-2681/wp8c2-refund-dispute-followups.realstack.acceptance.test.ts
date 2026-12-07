@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -66,7 +67,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     return { A, pi, id: intake.donationId, stage, finance };
   }
 
-  async function deliver(
+  async function queueEvent(
     f: { A: Side; pi: string },
     type: string,
     object: Record<string, unknown>,
@@ -92,16 +93,26 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       e.id,
       transport.attempt,
     ]);
+    return e.id;
+  }
+
+  async function deliver(
+    f: { A: Side; pi: string },
+    type: string,
+    object: Record<string, unknown>,
+    created?: number,
+  ) {
+    const eventId = await queueEvent(f, type, object, created);
     const lane = type.startsWith("charge.dispute.") ? "dispute" : "refund";
     const job = await machine(`select public.claim_deferred_${lane}($1) r`, [
-      e.id,
+      eventId,
     ]);
     expect(job.claimed).toBe(true);
     const result = await machine(
       `select public.reduce_deferred_${lane}($1,$2) r`,
-      [e.id, job.attempt],
+      [eventId, job.attempt],
     );
-    return { ...result, eventId: e.id };
+    return { ...result, eventId: eventId };
   }
 
   const dispute = (
@@ -156,5 +167,85 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect(await available(f)).toBe(3000);
       expect((await dispute(f, id, "prevented", 7000)).outcome).toBe("applied");
       expect(await available(f)).toBe(10000);
+    }));
+  it("restores only the refund worker grants when resuming after a pause", () =>
+    inTx(db, async () => {
+      const f = await gift();
+      const id = "dp_" + randomUUID().replaceAll("-", "");
+      expect((await dispute(f, id, "needs_response", 2500)).outcome).toBe(
+        "applied",
+      );
+      const rid = await queueEvent(f, "refund.updated", {
+        object: "refund",
+        status: "succeeded",
+        amount: 1000,
+        id: "re_" + randomUUID().replaceAll("-", ""),
+      });
+      const did = await queueEvent(f, "charge.dispute.updated", {
+        object: "dispute",
+        status: "under_review",
+        amount: 2500,
+        id,
+      });
+      const routines = [
+        "public.claim_deferred_refund(uuid)",
+        "tenant_guard.claim_deferred_refund(uuid,uuid)",
+        "public.reduce_deferred_refund(uuid,integer)",
+        "tenant_guard.reduce_deferred_refund(uuid,uuid,integer)",
+      ];
+      const definitions = async () =>
+        (
+          await db.query(
+            "select pg_get_functiondef(s::regprocedure) body from unnest($1::text[]) s order by s",
+            [
+              [
+                ...routines,
+                "public.money_due_work(integer)",
+                "private.available_dispute_cents(uuid,uuid,text,text,uuid)",
+                "private.apply_signed_refund(uuid,uuid,jsonb,uuid,text)",
+                "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)",
+                "tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)",
+              ],
+            ],
+          )
+        ).rows;
+      const acl = async () =>
+        (
+          await db.query(
+            "select s,proacl::text acl,has_function_privilege('service_role',p.oid,'execute') as enabled from unnest($1::text[]) s join pg_proc p on p.oid=s::regprocedure order by s",
+            [routines],
+          )
+        ).rows;
+      const due = () =>
+        machine(
+          "select coalesce(jsonb_agg(kind order by kind),'[]') r from public.money_due_work(1000) where id in ($1,$2)",
+          [rid, did],
+        );
+      const pause = readFileSync(
+        "supabase/migrations/rollback_20261231030000_wp8c2_refund_events.sql",
+        "utf8",
+      );
+      const apply = async (sql: string) => {
+        await db.query(sql.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
+      };
+      const before = await definitions(),
+        privileges = await acl();
+      expect(await due()).toEqual(["dispute_event", "refund_event"]);
+      await apply(pause);
+      expect((await acl()).map((row) => row.enabled)).toEqual([
+        false,
+        false,
+        false,
+        false,
+      ]);
+      expect(await due()).toEqual(["dispute_event"]);
+      expect(pause).toContain("scripts/sql/resume-refund-reduction.sql");
+      await apply(
+        readFileSync("scripts/sql/resume-refund-reduction.sql", "utf8"),
+      );
+      expect(await acl()).toEqual(privileges);
+      expect(await definitions()).toEqual(before);
+      expect(await due()).toEqual(["dispute_event", "refund_event"]);
+      expect(await available(f)).toBe(7500);
     }));
 });
