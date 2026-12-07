@@ -535,6 +535,7 @@ describe("AL-2681 issue 2857 item 45: the replay's delivery check and the stub's
       id: "adj-1",
       tenant_id: TENANT_ID,
       donation_id: DONATION_ID,
+      receipt_decision: "follow_up",
       idempotency_key: "key-45-donor",
       status: "applied",
       adjustment_type: "amount_correction",

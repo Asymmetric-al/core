@@ -120,6 +120,7 @@ describe("Supabase route response adapters", () => {
     const response = await POST(
       new Request("http://localhost/api/auth/signout", {
         method: "POST",
+        headers: { origin: "http://localhost" },
       }),
     );
 

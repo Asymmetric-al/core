@@ -34,6 +34,8 @@ export const AL2678_STATUS_D18 =
   "D-18, AL-2678 (ruling D-16 on WP5 review finding B4): the status function shows a requester only the requests whose token they redeemed, in the organization the request's x-asym-tenant names, so a request is visible only after its address is proved";
 export const AL2681_SERVICE_ROLE_D18 =
   "D-18, AL-2681 (issue 2841): 20261126190000 later revokes TRUNCATE, REFERENCES, TRIGGER and MAINTAIN from service_role on every table in public, and this file's GRANT ALL gives the four back to its two tables when it runs again";
+export const AL2678_PROOF_D18 =
+  "D-18, AL-2678 (WP5 claim A): the claim gains the donor's address revision at the token step, donor_email_revision_at_issue, with the guard's UPDATE of it, which is not this file's";
 export const AL2678_ID_INDEX_D18 =
   "D-18, AL-2678 (WP5 review finding B9): the worker wrapper public.issue_account_claim_token finds a claim by id alone, so the claim table gains a plain index on id, which is not this file's";
 export const POLICIES: [string, string][] = [
@@ -77,6 +79,7 @@ export const COLUMNS: Record<string, Col[]> = {
       ["token_expires_at", TS, false, null, null],
       ["token_redeemed_at", TS, false, null, null],
       ["donor_email_at_issue", "text", false, null, null],
+      ["donor_email_revision_at_issue", "bigint", false, null, null],
     ],
   ),
   [INVITES]: common(
