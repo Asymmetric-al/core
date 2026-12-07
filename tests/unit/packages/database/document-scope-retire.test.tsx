@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -407,6 +407,35 @@ describe("the bounded reload", () => {
 });
 
 describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and SessionDocument hydrates without mismatch", () => {
+  it.each(["login:person@example.test", "user:person"])(
+    "clears an untagged %s checkout key and its paired payment only when the retiring session is alone",
+    async (owner) => {
+      const { clearScopedBrowserStorage } =
+        await import("../../../../packages/database/document-storage-cleanup");
+      const slot = "asym.checkout.gift-key.v3:legacy";
+      const payment = "asym.checkout.gift-payment.v2";
+      const guest = "asym.checkout.gift-key.v3:guest-legacy";
+      window.localStorage.setItem(
+        slot,
+        JSON.stringify({ key: "held", target: `${owner}|fund:1` }),
+      );
+      window.localStorage.setItem(
+        guest,
+        JSON.stringify({ key: "guest", target: "guest|fund:1" }),
+      );
+      window.sessionStorage.setItem(payment, JSON.stringify({ key: "held" }));
+
+      clearScopedBrowserStorage({ owner: "sig-1", liveOwner: "sig-2" });
+      expect(window.localStorage.getItem(slot)).not.toBeNull();
+      expect(window.sessionStorage.getItem(payment)).not.toBeNull();
+
+      clearScopedBrowserStorage({ owner: "sig-1", liveOwner: null });
+      expect(window.localStorage.getItem(slot)).toBeNull();
+      expect(window.sessionStorage.getItem(payment)).toBeNull();
+      expect(window.localStorage.getItem(guest)).not.toBeNull();
+    },
+  );
+
   it("clears scoped storage keys on scope retirement while keeping guest checkout keys and the refused-reload loop guard", async () => {
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -606,15 +635,17 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
         owner: sigB,
       }),
     );
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    const here = mod.opaqueReloadAddressKey(window.location.href);
+    const reloadedAt = Date.now() - 1_000;
     window.sessionStorage.setItem(
       "asym:document-reload-refused",
       JSON.stringify({
         "https://secret.example/org-a/private-donor-123": Date.now(),
+        [here]: reloadedAt,
       }),
     );
-
-    signInBrowserAs(PERSON_A);
-    const mod = await load();
     await renderCarePage(mod);
 
     signInBrowserAs(PERSON_B);
@@ -634,11 +665,12 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     expect(
       window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
     ).not.toBeNull();
-    const refusedRaw =
-      window.sessionStorage.getItem("asym:document-reload-refused") ?? "";
-    expect(refusedRaw).not.toContain("private-donor-123");
-    expect(refusedRaw).not.toContain("http://");
-    expect(refusedRaw).not.toContain("https://");
+    expect(
+      JSON.parse(
+        window.sessionStorage.getItem("asym:document-reload-refused") ?? "null",
+      ),
+    ).toEqual({ [here]: reloadedAt });
+    expect(reloadDocument).not.toHaveBeenCalled();
   });
 
   it("B5: hydrating SessionDocument after peer sign-out or session replacement produces zero hydration mismatch AND synchronously blocks child effects from sending outbound reads", async () => {
@@ -740,5 +772,112 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       act(() => rootReplaced?.unmount());
       containerReplaced.remove();
     }
+  });
+});
+
+describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving", () => {
+  const sigA = signalOf(PERSON_A);
+  const sigB = signalOf(PERSON_B);
+  const SCOPE_B = { ...SCOPE, userId: PERSON_B, sessionSignal: sigB };
+  const giftKey = (owner: string) =>
+    JSON.stringify({
+      key: `gift-${owner}`,
+      at: 1,
+      handedOut: true,
+      known: false,
+      target: "fund:1",
+      mode: "signed_in",
+      owner,
+    });
+
+  function seed() {
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      `saved-filters-a::${PERSON_A}::tenant-a`,
+      "[1]",
+    );
+    window.localStorage.setItem(
+      `saved-filters-b::${PERSON_B}::tenant-b`,
+      "[2]",
+    );
+    window.localStorage.setItem("asym.checkout.gift-key.v3:a", giftKey(sigA));
+    window.localStorage.setItem("asym.checkout.gift-key.v3:b", giftKey(sigB));
+  }
+  const stored = (name: string) => window.localStorage.getItem(name);
+
+  it("a scope rendered for the person who left, under a document bound to the live person, clears that person's saved state", async () => {
+    seed();
+    signInBrowserAs(PERSON_B);
+    const mod = await load();
+    await act(async () => {
+      render(
+        <mod.SessionDocument signal={sigB}>
+          <mod.DocumentScopeProvider scope={SCOPE}>
+            <p>care rows of the first organization</p>
+          </mod.DocumentScopeProvider>
+        </mod.SessionDocument>,
+      );
+    });
+
+    expect(stored(`saved-filters-a::${PERSON_A}::tenant-a`)).toBeNull();
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
+  });
+
+  it("a server render for the new person, after the browser changed person, retires the person the document was bound to", async () => {
+    seed();
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    const view = render(
+      <mod.SessionDocument signal={sigA}>
+        <p>page</p>
+      </mod.SessionDocument>,
+    );
+
+    signInBrowserAs(PERSON_B);
+    await act(async () => {
+      view.rerender(
+        <mod.SessionDocument signal={sigB}>
+          <p>page</p>
+        </mod.SessionDocument>,
+      );
+    });
+
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
+  });
+
+  it("a scope for the new person, mounted after the browser changed person, retires the person the document was bound to", async () => {
+    seed();
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    let show: (scope: typeof SCOPE_B) => void = () => undefined;
+    function Pages() {
+      const [scope, setScope] = useState<typeof SCOPE_B | null>(null);
+      show = setScope;
+      return scope ? (
+        <mod.DocumentScopeProvider scope={scope}>
+          <p>portal</p>
+        </mod.DocumentScopeProvider>
+      ) : (
+        <p>home</p>
+      );
+    }
+    render(
+      <mod.SessionDocument signal={sigA}>
+        <Pages />
+      </mod.SessionDocument>,
+    );
+
+    signInBrowserAs(PERSON_B);
+    await act(async () => {
+      show(SCOPE_B);
+    });
+
+    expect(stored(`saved-filters-b::${PERSON_B}::tenant-b`)).toBe("[2]");
+    expect(stored("asym.checkout.gift-key.v3:a")).toBeNull();
+    expect(stored("asym.checkout.gift-key.v3:b")).toBe(giftKey(sigB));
   });
 });

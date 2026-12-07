@@ -269,6 +269,18 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
             "COMMAND_HUMAN_NO_PREAMBLE",
           ].includes(f.code));
       expect(
+        verdict
+          .failures!.filter((f) => f.code === "NO_POLICY_UNLISTED")
+          .map((f) => f.table),
+      ).toEqual([
+        "contribution_receipt_snapshots",
+        "email_send_logs",
+        "tenant_email_settings",
+      ]);
+      expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
+        false,
+      );
+      expect(
         later({
           code: "TENANT_CONDITION_MISSING",
           table: "donations",

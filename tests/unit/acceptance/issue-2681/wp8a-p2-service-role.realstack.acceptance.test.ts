@@ -806,6 +806,18 @@ describe.skipIf(!ADMIN_URL)(
           f.table === "field_policies" &&
           /^policy "field_policies_read"/.test(f.detail ?? ""));
       expect(
+        gate.failures
+          .filter((f) => f.code === "NO_POLICY_UNLISTED")
+          .map((f) => f.table),
+      ).toEqual([
+        "contribution_receipt_snapshots",
+        "email_send_logs",
+        "tenant_email_settings",
+      ]);
+      expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
+        false,
+      );
+      expect(
         later({
           code: "TENANT_CONDITION_MISSING",
           table: "donations",

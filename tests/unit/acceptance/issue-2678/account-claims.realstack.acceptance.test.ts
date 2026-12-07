@@ -237,6 +237,32 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint s");
       }
     }
+    it("returns only the caller's donor history across organizations without a selected tenant", () =>
+      inSavepoint(async () => {
+        const history = async (sub: Key) => {
+          const answer = await queryAs(
+            "authenticated",
+            { sub },
+            "select public.caller_has_donor_history() as seen",
+          );
+          expect(answer.code).toBeNull();
+          return answer.rows;
+        };
+        expect(await history("UCL")).toEqual([{ seen: false }]);
+        await db.query(
+          "insert into authz.memberships (user_id,tenant_id,role,is_active,revoked_at) values ($1,$2,'donor',false,now())",
+          [id.UOT, id.TB],
+        );
+        expect(await history("UOT")).toEqual([{ seen: true }]);
+        expect(await history("UCL")).toEqual([{ seen: false }]);
+        await db.query(
+          "insert into public.account_links (tenant_id,user_id,party_id,linked_via) select tenant_id,$2,party_id,'account_claim' from public.donors where id=$1",
+          [id.dCL, id.UCL],
+        );
+        expect(await history("UCL")).toEqual([{ seen: true }]);
+        expect(await history("UUN")).toEqual([{ seen: false }]);
+      }));
+
     it("starting a claim answers the same for a match, no match, an unconfirmed email and an already linked donor; only the match opens a claim, and none links or grants anything", async () => {
       const answers = [];
       for (const who of [claimant, other, inTenant("UUN"), inTenant("ULK")]) {
@@ -1087,38 +1113,85 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].n as number;
 
-    it("while another transaction holds the donor's Party, a matched start answers received at once, opens no claim and records claim_already_open", () =>
-      withMatchedDonor(async ({ admin, tenant, user, party }) => {
+    it.each(["party", "membership"])(
+      "while another transaction holds the %s row, a matched start answers received at once, opens no claim and records claim_already_open",
+      (lock) =>
+        withMatchedDonor(async ({ admin, tenant, user, party }) => {
+          if (lock === "membership")
+            await admin.query(
+              "insert into authz.memberships (tenant_id,user_id,role) values ($1,$2,'donor')",
+              [tenant, user],
+            );
+          const holder = new pg.Client({ connectionString: ADMIN_URL });
+          await holder.connect();
+          let pending: Promise<unknown> | undefined;
+          let answer: unknown;
+          try {
+            const holderPid = await backendPid(holder);
+            await holder.query("begin");
+            const locked =
+              lock === "membership"
+                ? await holder.query(
+                    "select 1 from authz.memberships where tenant_id = $1 and user_id = $2 for update",
+                    [tenant, user],
+                  )
+                : await holder.query(
+                    "select 1 from public.parties where id = $1 for update",
+                    [party],
+                  );
+            expect(locked.rowCount).toBe(1);
+            const starter = await startCaller(user, tenant);
+            const call = starter.call();
+            pending = call;
+            answer = await settlesWithoutWaiting(
+              admin,
+              call,
+              starter.pid,
+              holderPid,
+            );
+          } finally {
+            await holder.query("rollback").catch(() => undefined);
+            await holder.end().catch(() => undefined);
+            await pending?.catch(() => undefined);
+          }
+          expect(answer).toEqual({ status: "received" });
+          expect(await openClaims(admin, tenant)).toBe(0);
+          expect(await outcomes(admin, tenant, user)).toEqual([
+            "claim_already_open",
+          ]);
+        }),
+    );
+
+    it("while the donor-party writer is held, start returns received without opening a claim", () =>
+      withMatchedDonor(async ({ admin, tenant, user }) => {
         const holder = new pg.Client({ connectionString: ADMIN_URL });
         await holder.connect();
         let pending: Promise<unknown> | undefined;
-        let answer: unknown;
         try {
-          const holderPid = await backendPid(holder);
           await holder.query("begin");
           await holder.query(
-            "select 1 from public.parties where id = $1 for update",
-            [party],
+            "select pg_advisory_xact_lock(hashtext('donor_party_writer'), hashtext($1::text || ':' || $2::text))",
+            [tenant, user],
           );
           const starter = await startCaller(user, tenant);
-          const call = starter.call();
-          pending = call;
-          answer = await settlesWithoutWaiting(
-            admin,
-            call,
-            starter.pid,
-            holderPid,
-          );
+          pending = starter.call();
+          expect(
+            await settlesWithoutWaiting(
+              admin,
+              pending,
+              starter.pid,
+              await backendPid(holder),
+            ),
+          ).toEqual({ status: "received" });
+          expect(await openClaims(admin, tenant)).toBe(0);
+          expect(await outcomes(admin, tenant, user)).toEqual([
+            "claim_already_open",
+          ]);
         } finally {
           await holder.query("rollback").catch(() => undefined);
-          await holder.end().catch(() => undefined);
+          await holder.end();
           await pending?.catch(() => undefined);
         }
-        expect(answer).toEqual({ status: "received" });
-        expect(await openClaims(admin, tenant)).toBe(0);
-        expect(await outcomes(admin, tenant, user)).toEqual([
-          "claim_already_open",
-        ]);
       }));
 
     it("(Note 4) while the token step holds the login's open claim, a new start answers received at once, records claim_already_open and leaves that claim open (at the base the start waited on the claim's row)", () =>

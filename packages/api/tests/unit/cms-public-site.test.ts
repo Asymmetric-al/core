@@ -144,7 +144,7 @@ describe("readPublicSite", () => {
   });
 
   it("shows no name it cannot show, and keeps the menu", async () => {
-    for (const name of [null, "", "  ", "Line break", "x".repeat(121)]) {
+    for (const name of [null, "", "  ", "Line break", "x".repeat(161)]) {
       state.answer = {
         data: [{ name, navigation: menu([{ label: "About", href: "/a" }]) }],
         error: null,
@@ -153,6 +153,13 @@ describe("readPublicSite", () => {
         name: null,
         menu: [{ label: "About", href: "/a" }],
       });
+    }
+  });
+
+  it("shows a name of up to 160 characters, the limit the Site itself keeps (red: names over 120 were dropped)", async () => {
+    for (const name of ["x".repeat(121), "é".repeat(160)]) {
+      state.answer = { data: [{ name, navigation: null }], error: null };
+      await expect(readPublicSite(HOST)).resolves.toEqual({ name, menu: [] });
     }
   });
 

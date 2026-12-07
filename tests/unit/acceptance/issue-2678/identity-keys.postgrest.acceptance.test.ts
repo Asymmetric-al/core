@@ -189,16 +189,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["email_source", "email_revision"].includes(k),
         ),
       ).toEqual([]);
-      for (const headers of [{}, { "Accept-Profile": "private" }]) {
+      for (const [headers, status, code] of [
+        [{}, 404, "PGRST205"],
+        [{ "Accept-Profile": "private" }, 406, "PGRST106"],
+      ] as const) {
         const hidden = await as(
           "donor",
           "rest/v1/donor_email_provenance?select=*",
           { headers },
         );
-        expect([JSON.stringify(headers), hidden.status]).not.toEqual([
-          JSON.stringify(headers),
-          200,
-        ]);
+        expect(hidden.status).toBe(status);
+        expect(await body(hidden)).toMatchObject({ code });
       }
       expect(
         (

@@ -51,14 +51,14 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "Organization Email",
         category: "organization",
         type: "string",
-        sample: "support@givehope.org",
+        sample: "support@example.org",
       },
       {
         key: "org_website",
         label: "Website",
         category: "organization",
         type: "url",
-        sample: "https://givehope.org",
+        sample: "https://example.org",
       },
     ],
   },
@@ -199,7 +199,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         category: "links",
         type: "url",
         required: true,
-        sample: "https://givehope.org/unsubscribe",
+        sample: "https://example.org/unsubscribe",
         auto: true,
       },
       {
@@ -207,7 +207,7 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "View in Browser",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/email/view",
+        sample: "https://example.org/email/view",
         auto: true,
       },
       {
@@ -215,21 +215,21 @@ export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
         label: "Donate Link",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/donate",
+        sample: "https://example.org/#support-our-ministry",
       },
       {
         key: "profile_link",
         label: "Profile Link",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/profile",
+        sample: "https://example.org/profile",
       },
       {
         key: "preferences_link",
         label: "Email Preferences",
         category: "links",
         type: "url",
-        sample: "https://givehope.org/preferences",
+        sample: "https://example.org/preferences",
       },
     ],
   },
@@ -304,6 +304,29 @@ export function getMergeTagSamples(
   return Object.fromEntries(
     getMergeTagDefinitions(registry).map((tag) => [tag.key, tag.sample]),
   );
+}
+
+const CANONICAL_SITE_HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export function organizationWebsiteMergeTagSamples(
+  host: string | null | undefined,
+): { org_website: string; donate_link: string } {
+  const normalized = host?.trim().toLowerCase() ?? "";
+  if (
+    !normalized ||
+    normalized.length > 253 ||
+    !CANONICAL_SITE_HOST.test(normalized)
+  ) {
+    return {
+      org_website: "https://example.org",
+      donate_link: "https://example.org/#support-our-ministry",
+    };
+  }
+  return {
+    org_website: `https://${normalized}`,
+    donate_link: `https://${normalized}/#support-our-ministry`,
+  };
 }
 
 export function toLegacyUnlayerMergeTags(
