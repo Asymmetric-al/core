@@ -525,3 +525,69 @@ describe("the donor gift detail snapshot", () => {
     expect(snapshot.donations).toEqual([]);
   });
 });
+
+it("keeps both allocations and the gift-wide reversal together across a page boundary", async () => {
+  const { client } = fakeAdmin([]);
+  const rpcClient = client as { rpc: (name: string, args: Row) => unknown };
+  const original = rpcClient.rpc;
+  const line = (id: string, cents: number, reversed: number) => ({
+    tenant_id: "t-1",
+    donor_id: "d-1",
+    posted_gift_id: id,
+    donation_id: null,
+    gift_date: "2026-03-01",
+    effective_amount_cents: cents,
+    reversed_amount_cents: reversed,
+    fee_cover_amount_cents: 0,
+    currency: "usd",
+    recorded_outside_asym: false,
+    posted_at: "2026-03-01",
+  });
+  const first = Array.from({ length: 999 }, () => line("first", 1, 0));
+  const afterLoss = [line("split", 0, 200), line("split", 0, 200)];
+  const pages: string[] = [];
+  rpcClient.rpc = (name, args) => {
+    if (name === "posted_gift_effective_lines_for_tenant") {
+      return {
+        range: (from: number) =>
+          Promise.resolve({
+            data:
+              from === 0 ? [...first, line("split", 100, 0)] : [afterLoss[1]],
+            error: null,
+          }),
+      };
+    }
+    if (name === "donor_portal_gift_page") {
+      pages.push(String(args.p_after));
+      const data =
+        args.p_after === ""
+          ? Array.from({ length: 100 }, (_, i) => ({
+              gift_key: "p:" + String(i).padStart(3, "0"),
+              donation: null,
+              posted_lines: [line("prior-" + i, 1, 0)],
+              intakes_complete: true,
+            }))
+          : [
+              {
+                gift_key: "p:split",
+                donation: null,
+                posted_lines: afterLoss,
+                intakes_complete: true,
+              },
+            ];
+      return Promise.resolve({ data, error: null });
+    }
+    return original(name, args);
+  };
+  const snapshot = await getDonorPortalSnapshot({
+    supabaseAdmin: client,
+    profileId: "p-1",
+    tenantId: "t-1",
+  });
+  expect(snapshot.donations.find((g) => g.id === "split")).toMatchObject({
+    amountCents: 200,
+    reversedAmountCents: 200,
+    status: "Reversed",
+  });
+  expect(pages).toEqual(["", "p:099"]);
+});
