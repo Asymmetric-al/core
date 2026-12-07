@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { POST as retryInbound } from "../../../../../packages/api/src/admin/support-hub/inbound-retry";
 import {
   listInboundAttachments,
   loadInboundEmailForWorkflow,
@@ -12,8 +13,14 @@ import {
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
+vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withPlatformOperation: (handler: unknown) => handler,
+}));
+
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ROW_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const FOREIGN_ROW_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const FOREIGN_TENANT_ID = "99999999-9999-4999-8999-999999999999";
 const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 
 function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
@@ -67,6 +74,13 @@ function createInboundClientMock(
     ],
   });
 
+  const inbox = strictTableClient({
+    email_inbound_messages: [
+      ...(row ? [{ ...row }] : []),
+      { ...inboundRow({ id: FOREIGN_ROW_ID, tenant_id: FOREIGN_TENANT_ID }) },
+    ],
+  });
+
   const from = vi.fn((table: string) => {
     if (table === "tenants") return tenants.from(table);
     if (table === "support_messages") {
@@ -79,10 +93,19 @@ function createInboundClientMock(
       return { select: vi.fn(() => ({ eq: eqFirst })) };
     }
 
-    const maybeSingle = vi.fn().mockResolvedValue({ data: row, error: null });
-    const selectEq = vi.fn(() => ({ maybeSingle }));
-    const select = vi.fn(() => ({ eq: selectEq }));
-
+    const query = inbox.from(table);
+    const filters = vi.spyOn(query, "eq");
+    const read = query.maybeSingle.bind(query);
+    vi.spyOn(query, "maybeSingle").mockImplementation(() => {
+      if (
+        !filters.mock.calls.some(
+          ([column, value]) => column === "tenant_id" && value === TENANT_ID,
+        )
+      ) {
+        throw new Error("inbound read requires the requesting tenant");
+      }
+      return read();
+    });
     const updateIn = vi.fn().mockResolvedValue({ data: null, error: null });
     const updateEqResult = Object.assign(
       Promise.resolve({ data: null, error: options.updateError ?? null }),
@@ -94,7 +117,7 @@ function createInboundClientMock(
       return { eq: updateEq };
     });
 
-    return { select, update };
+    return { select: query.select.bind(query), update };
   });
 
   const rpc = vi.fn();
@@ -103,18 +126,53 @@ function createInboundClientMock(
 }
 
 describe("inbound email workflow adapter (#294)", () => {
-  it("enforces tenant isolation when loading the placeholder", async () => {
-    const mock = createInboundClientMock(
-      inboundRow({ tenant_id: "99999999-9999-4999-8999-999999999999" }),
-    );
-
+  it("loads the requested organization's own inbound row", async () => {
+    const mock = createInboundClientMock(inboundRow());
     await expect(
       loadInboundEmailForWorkflow(mock.client, {
         tenantId: TENANT_ID,
         inboundEmailRowId: ROW_ID,
       }),
-    ).rejects.toThrow("inbound_email_tenant_mismatch");
+    ).resolves.toMatchObject({ id: ROW_ID, tenant_id: TENANT_ID });
   });
+
+  it("finds no inbound row when the requested id belongs to a second organization", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    await expect(
+      loadInboundEmailForWorkflow(mock.client, {
+        tenantId: TENANT_ID,
+        inboundEmailRowId: FOREIGN_ROW_ID,
+      }),
+    ).rejects.toThrow(/^inbound_email_not_found$/);
+  });
+
+  it.each([FOREIGN_ROW_ID, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"])(
+    "returns the same not-found response for a foreign or missing retry id (%s)",
+    async (id) => {
+      const mock = createInboundClientMock(inboundRow());
+      const response = await retryInbound(
+        {
+          supabaseAdmin: mock.client,
+          auth: { tenantId: TENANT_ID, userId: "staff" },
+          request: new Request(
+            "http://localhost/api/admin/support-hub/inbound/retry",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ inboundEmailRowId: id, kind: "body" }),
+            },
+          ),
+        } as never,
+        {} as never,
+      );
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({
+        error: "Inbound email not found.",
+      });
+      expect(mock.rpc).not.toHaveBeenCalled();
+      expect(mock.updates).toEqual([]);
+    },
+  );
 
   it("uses the organization's saved provider connection for a recovered body and its attachments", async () => {
     const mock = createInboundClientMock({
