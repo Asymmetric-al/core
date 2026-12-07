@@ -7,10 +7,10 @@ import {
   mailDeps,
   mailSide,
   provider,
-  receiptClockClient,
+  historicalReceiptClient,
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
@@ -41,13 +41,8 @@ it.runIf(ADMIN_URL)(
         ).rows[0].adjustment_id;
       const recorder = provider([accepted(), accepted()]);
       const send = (gift: typeof late) =>
-        sendStagedGiftReceipt({
-          supabaseAdmin: receiptClockClient(
-            replay.url,
-            async () =>
-              (await db.query("SELECT clock_timestamp()::text AS at")).rows[0]
-                .at,
-          ) as never,
+        sendPriorBuildReceipt({
+          supabaseAdmin: historicalReceiptClient(replay.url, db) as never,
           tenantId: gift.tenant,
           stagedGiftId: gift.gift,
           mail: mailDeps(replay.url, recorder.send),

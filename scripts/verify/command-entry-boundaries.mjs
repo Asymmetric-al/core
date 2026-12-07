@@ -547,7 +547,11 @@ function isLookupAnchorStatement(statement, variable, scope) {
 }
 
 function isAnchorStatement(statement, variable, scope) {
-  if (isLookupAnchorStatement(statement, variable, scope)) return true;
+  if (
+    !scope.namedParams.has("p_expected_tenant_id") &&
+    isLookupAnchorStatement(statement, variable, scope)
+  )
+    return true;
   const into = variable
     ? `\\s+INTO\\s+(?:STRICT\\s+)?${escapeRegExp(variable)}`
     : "";
@@ -575,6 +579,26 @@ function isAnchorStatement(statement, variable, scope) {
     column === scope.functionName
   )
     return false;
+  if (scope.namedParams.has("p_expected_tenant_id")) {
+    const row = escapeRegExp(qualifier);
+    const keyPredicate = new RegExp(
+      `^\\s*${row}\\s*\\.\\s*tenant_id\\s*=\\s*p_expected_tenant_id\\s+AND\\s+` +
+        `${row}\\s*\\.\\s*(${IDENT})\\s*=\\s*(${IDENT})(?=\\s*(?:AND\\b|$))`,
+      "i",
+    ).exec(predicate);
+    const keyColumn = keyPredicate?.[1].toLowerCase();
+    const input = keyPredicate?.[2].toLowerCase();
+    if (
+      column !== "tenant_id" ||
+      !input ||
+      keyColumn === "tenant_id" ||
+      keyColumn === input ||
+      input === variable ||
+      !(scope.namedParams.has(input) || scope.locals.has(input)) ||
+      /\bOR\b/i.test(predicate)
+    )
+      return false;
+  }
   return isPlainPredicate(predicate);
 }
 
@@ -670,9 +694,15 @@ export function workerWrapperPassesTenantArg(
   if (WORKER_WRAPPER_TENANT_ARG_EXCEPTIONS.includes(signature)) return false;
   const { namedParams, wrapperShortName } = parseWrapperParameters(signature);
   for (const name of namedParams) {
-    if (name.includes("tenant")) return true;
+    if (name.includes("tenant") && name !== "p_expected_tenant_id") return true;
   }
   const text = normalizedBody(body, stripComments);
+  if (
+    namedParams.has("p_expected_tenant_id") &&
+    ((text.match(/\bp_expected_tenant_id\b/gi) ?? []).length !== 1 ||
+      /\$\d+/.test(text))
+  )
+    return true;
   if (/#\s*variable_conflict\b/i.test(text)) return true;
   for (const block of text.matchAll(/\bDECLARE\b([\s\S]*?)\bBEGIN\b/gi))
     if (/\bALIAS\b/i.test(block[1])) return true;

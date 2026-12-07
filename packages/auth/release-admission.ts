@@ -1,6 +1,7 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 
+import { hasValidStampKey } from "./front-stamp";
 import { VERIFIED_NAME_TIMEOUT_MS } from "./verified-name";
 
 import type { SiteFunctions } from "@asym/database/types";
@@ -37,6 +38,127 @@ const REFUSED = { kind: "refused" } as const;
 
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+const SITE_CHROME_VERSION = "v1";
+const siteChromeEncoder = new TextEncoder();
+
+function toBase64Url(bytes: ArrayBuffer): string {
+  let binary = "";
+  for (const byte of new Uint8Array(bytes)) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
+  const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function validSiteChromeKey(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed && hasValidStampKey(trimmed) ? trimmed : null;
+}
+
+function siteChromeSigningKey(): string | null {
+  return (
+    validSiteChromeKey(process.env.FRONT_STAMP_KEY_ADMIN) ??
+    validSiteChromeKey(process.env.FRONT_STAMP_KEY) ??
+    validSiteChromeKey(process.env.RESEND_ENCRYPTION_KEY) ??
+    validSiteChromeKey(process.env.INNGEST_SIGNING_KEY)
+  );
+}
+
+function siteChromeVerifyKeys(): string[] {
+  const primary = siteChromeSigningKey();
+  if (!primary) return [];
+  const keys = [primary];
+  const usesFrontStamp =
+    primary === validSiteChromeKey(process.env.FRONT_STAMP_KEY_ADMIN) ||
+    primary === validSiteChromeKey(process.env.FRONT_STAMP_KEY);
+  const previous = usesFrontStamp
+    ? validSiteChromeKey(process.env.FRONT_STAMP_KEY_PREVIOUS)
+    : null;
+  if (previous && !keys.includes(previous)) {
+    keys.push(previous);
+  }
+  return keys;
+}
+
+async function siteChromeHmacKey(secret: string) {
+  const derived = await crypto.subtle.digest(
+    "SHA-256",
+    siteChromeEncoder.encode(`asym-site-chrome-key-v1\0${secret}`),
+  );
+  return crypto.subtle.importKey(
+    "raw",
+    derived,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+
+function siteChromePayload(
+  host: string,
+  pathname: string,
+): Uint8Array<ArrayBuffer> {
+  return siteChromeEncoder.encode(
+    `${SITE_CHROME_VERSION}\n${host.trim().toLowerCase()}\n${pathname}`,
+  );
+}
+
+export async function signSiteChromeProof(
+  host: string,
+  pathname: string,
+): Promise<string | null> {
+  const secret = siteChromeSigningKey();
+  if (!secret || !host.trim() || !pathname.startsWith("/")) return null;
+  const signature = await crypto.subtle.sign(
+    "HMAC",
+    await siteChromeHmacKey(secret),
+    siteChromePayload(host, pathname),
+  );
+  return `${SITE_CHROME_VERSION}.${toBase64Url(signature)}`;
+}
+
+export async function verifySiteChromeProof(
+  host: string,
+  pathname: string | null,
+  stamp: string | null,
+): Promise<boolean> {
+  if (!host.trim() || !pathname || !pathname.startsWith("/") || !stamp) {
+    return false;
+  }
+  const secrets = siteChromeVerifyKeys();
+  if (secrets.length === 0) return false;
+  const parts = stamp.split(".");
+  if (parts.length !== 2 || parts[0] !== SITE_CHROME_VERSION) return false;
+  const bytes = fromBase64Url(parts[1] ?? "");
+  if (!bytes) return false;
+  const payload = siteChromePayload(host, pathname);
+  for (const secret of secrets) {
+    if (
+      await crypto.subtle.verify(
+        "HMAC",
+        await siteChromeHmacKey(secret),
+        bytes,
+        payload,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function isPublicReleaseAdmissionOn(
   env: Record<string, string | undefined> = process.env,

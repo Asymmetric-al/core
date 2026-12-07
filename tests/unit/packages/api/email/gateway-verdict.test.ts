@@ -52,7 +52,7 @@ function deliverWith(
   const world = { logs, gift: () => undefined };
   const client = {
     rpc: async (name: string, args: Record<string, unknown>) =>
-      name === "mail_delivery_settle" && settled
+      name === "mail_delivery_settle_anchored" && settled
         ? { data: settled, error: null }
         : ((await mailRpc(world, name, args)) ?? {
             data: null,

@@ -21,4 +21,18 @@ describe("checkout page preview", () => {
       "terms",
     ]);
   });
+
+  it("keeps legal and checkout metadata free of Core's brand name in title and Open Graph siteName", () => {
+    for (const [key, expectedTitle] of [
+      ["privacy", "Privacy Policy"],
+      ["terms", "Terms of Service"],
+      ["cookies", "Cookie Policy"],
+      ["checkout", "Complete Your Donation"],
+    ] as const) {
+      const entry = pageMetadata[key];
+      expect(entry.title, key).toEqual({ absolute: expectedTitle });
+      expect(entry.openGraph, key).not.toHaveProperty("siteName");
+      expect(JSON.stringify(entry), key).not.toMatch(/give ?hope/i);
+    }
+  });
 });

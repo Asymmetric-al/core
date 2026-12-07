@@ -182,7 +182,17 @@ export interface ContributionActionResult<TContribution = unknown> {
 }
 
 export interface ContributionActionDependencies<TContribution = unknown> {
+  deliverCurrentReceipt?: (input: {
+    tenantId: string;
+    contributionId: string;
+    stagedGiftId: string;
+    adjustmentId: string;
+    choice: "email" | "pdf";
+    resendOf?: string;
+    actorCapabilities: readonly string[];
+  }) => Promise<ReceiptDeliveryOutcome>;
   sendReceipt?: (input: {
+    resendOf?: string;
     tenantId: string;
     contributionId: string;
     stagedGiftId: string;
