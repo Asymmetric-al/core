@@ -6,14 +6,11 @@ import {
   JOURNEY_PUBLISHABLE_KEY,
   TURNSTILE_TEST_KEYS,
 } from "./tests/e2e/helpers/guest-giving";
-import { shouldReuseExistingServer } from "./tests/e2e/playwright-shared";
 
 const LEVEL_2 = process.env.GIVING_STRIPE_TEST_PROOF === "1";
 const BUILD_AND_START_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 1_200_000,
 );
-
-const REUSE_SERVER = !LEVEL_2 && shouldReuseExistingServer(process.env);
 
 const IPV4_FIRST = [
   process.env.NODE_OPTIONS?.trim(),
@@ -44,6 +41,8 @@ const givingEnv: Record<string, string | undefined> = {
   STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET: LEVEL_2
     ? process.env.STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET
     : "",
+  RESEND_BASE_URL: `http://127.0.0.1:${process.env.GUEST_GIVING_MAIL_PORT || 3167}`,
+  RESEND_ENCRYPTION_KEY: process.env.GUEST_GIVING_RESEND_ENCRYPTION_KEY,
   ...(!process.env.PAYLOAD_DATABASE_URI && process.env.GUEST_GIVING_E2E_DB_URL
     ? { PAYLOAD_DATABASE_URI: process.env.GUEST_GIVING_E2E_DB_URL }
     : {}),
@@ -85,7 +84,7 @@ export default defineConfig({
       ),
       url: `http://127.0.0.1:${GUEST_GIVING_PORTS.donor}/api/playwright-ready`,
       env: givingEnv as Record<string, string>,
-      reuseExistingServer: REUSE_SERVER,
+      reuseExistingServer: false,
       timeout: BUILD_AND_START_TIMEOUT_MS,
     },
     ...(LEVEL_2

@@ -10,6 +10,7 @@ import {
   serveUnderPathsNextConfig,
 } from "../../scripts/release/serve-under-paths.mjs";
 import { resolveMonorepoRoot } from "../../scripts/resolve-monorepo-root.mjs";
+import { securityHeaderRules } from "../../scripts/security/headers.mjs";
 import { buildSentryNextConfigOptions } from "../../scripts/sentry/next-config.mjs";
 
 import type { NextConfig } from "next";
@@ -131,36 +132,7 @@ const nextConfig: NextConfig & {
   async headers() {
     return serveUnderPathsDonorHeaders(
       [
-        {
-          source: "/(.*)",
-          headers: [
-            {
-              key: "X-DNS-Prefetch-Control",
-              value: "on",
-            },
-            {
-              key: "X-Content-Type-Options",
-              value: "nosniff",
-            },
-            {
-              key: "Referrer-Policy",
-              value: "strict-origin-when-cross-origin",
-            },
-            {
-              key: "X-Frame-Options",
-              value: "SAMEORIGIN",
-            },
-            {
-              key: "X-XSS-Protection",
-              value: "1; mode=block",
-            },
-            {
-              key: "Permissions-Policy",
-              value:
-                "camera=(), microphone=(), geolocation=(), interest-cohort=()",
-            },
-          ],
-        },
+        ...securityHeaderRules("donor"),
         {
           source: `/(${NOT_API_OR_AUTH}.*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
           headers: [

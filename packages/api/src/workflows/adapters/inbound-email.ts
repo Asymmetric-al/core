@@ -2,6 +2,7 @@ import {
   routeInboundToSupportHub,
   type InboundRouterResult,
 } from "../../admin/support-hub/inbound-router";
+import { isInboundTenantActive } from "../../email/inbound-delivery";
 import { getHeaderValue } from "../../email/webhooks/resend";
 import { acquireWorkClaim, releaseWorkClaim } from "../claims";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
@@ -11,6 +12,7 @@ import {
   type InboundRouteDecision,
 } from "./inbound-routing";
 import {
+  isInboundResumeKey,
   requestWorkflowDispatch,
   type CreateDispatchRequestInput,
   type RequestWorkflowDispatchDeps,
@@ -29,6 +31,7 @@ export interface InboundEmailRow {
   id: string;
   tenant_id: string;
   resend_email_id: string;
+  received_via_connection: boolean;
   from_email: string;
   subject: string | null;
   to_recipients: string[];
@@ -45,12 +48,71 @@ export interface InboundEmailRow {
   body_retrieval_attempts: number;
   attachment_retrieval_status: string;
   attachment_retrieval_attempts: number;
+  attachments_retrieved_at: string | null;
   conversation_id: string | null;
   support_message_id: string | null;
 }
 
 const INBOUND_COLUMNS =
-  "id, tenant_id, resend_email_id, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, conversation_id, support_message_id";
+  "id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, cc_recipients, bcc_recipients, received_at, parsed_text, parsed_html, message_id_header, in_reply_to_header, references_headers, attachment_count, body_retrieval_status, body_retrieval_attempts, attachment_retrieval_status, attachment_retrieval_attempts, attachments_retrieved_at, conversation_id, support_message_id";
+
+export async function holdInboundForInactiveTenant(
+  client: InboundWorkflowClient,
+  input: { tenantId: string; inboundEmailRowId: string },
+): Promise<boolean> {
+  if (await isInboundTenantActive(client, input.tenantId)) return false;
+  const { error } = await client
+    .from(INBOUND_TABLE)
+    .update({ initial_dispatch_request_id: null })
+    .eq("id", input.inboundEmailRowId)
+    .eq("tenant_id", input.tenantId);
+  if (error) throw new Error(`inbound_email_hold_failed: ${error.message}`);
+  return true;
+}
+
+export async function claimInboundRun(
+  client: InboundWorkflowClient,
+  input: {
+    tenantId: string;
+    inboundEmailRowId: string;
+    dispatchRequestId?: string;
+  },
+): Promise<boolean> {
+  if (!input.dispatchRequestId) return true;
+  const request = await client
+    .from("workflow_dispatch_requests")
+    .select("idempotency_key")
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.dispatchRequestId)
+    .maybeSingle();
+  if (request.error)
+    throw new Error(`inbound_email_run_claim_failed: ${request.error.message}`);
+  const key = (request.data as { idempotency_key?: string } | null)
+    ?.idempotency_key;
+  if (!key || !isInboundResumeKey(input.inboundEmailRowId, key)) return true;
+  const claimed = await client
+    .from(INBOUND_TABLE)
+    .update({ initial_dispatch_request_id: input.dispatchRequestId })
+    .eq("id", input.inboundEmailRowId)
+    .eq("tenant_id", input.tenantId)
+    .is("initial_dispatch_request_id", null)
+    .select("id");
+  if (claimed.error)
+    throw new Error(`inbound_email_run_claim_failed: ${claimed.error.message}`);
+  if ((claimed.data ?? []).length > 0) return true;
+  const current = await client
+    .from(INBOUND_TABLE)
+    .select("initial_dispatch_request_id")
+    .eq("id", input.inboundEmailRowId)
+    .eq("tenant_id", input.tenantId)
+    .maybeSingle();
+  if (current.error)
+    throw new Error(`inbound_email_run_claim_failed: ${current.error.message}`);
+  return (
+    (current.data as { initial_dispatch_request_id?: string | null } | null)
+      ?.initial_dispatch_request_id === input.dispatchRequestId
+  );
+}
 
 export async function loadInboundEmailForWorkflow(
   client: InboundWorkflowClient,
@@ -102,12 +164,66 @@ export interface InboundProviderClient {
     error?: string | null;
     data?: unknown[] | null;
   }>;
-  apiKey: string;
+  apiKey: string | undefined;
+  tenantKey?: (tenantId: string) => Promise<string>;
+}
+
+async function inboundKey(
+  provider: InboundProviderClient,
+  row: InboundEmailRow,
+) {
+  if (row.received_via_connection) {
+    if (!provider.tenantKey)
+      throw new Error("inbound_email_connection_unavailable");
+    return provider.tenantKey(row.tenant_id);
+  }
+  if (!provider.apiKey) throw new Error("inbound_email_provider_unconfigured");
+  return provider.apiKey;
 }
 
 export interface RetrieveInboundBodyResult {
-  status: "available" | "already_available";
+  status: "available" | "already_available" | "held";
   attempts: number;
+}
+
+type ProviderAnswer<T> = {
+  success: boolean;
+  error?: string | null;
+  data?: T | null;
+};
+
+function providerFailure(error: unknown) {
+  return {
+    success: false,
+    error: error instanceof Error ? error.message : "provider call failed",
+    data: null,
+  };
+}
+
+async function callProviderWhileActive<T>(
+  client: InboundWorkflowClient,
+  provider: InboundProviderClient,
+  row: InboundEmailRow,
+  call: (key: string) => Promise<ProviderAnswer<T>>,
+): Promise<ProviderAnswer<T> | "held"> {
+  let key: string;
+  try {
+    key = await inboundKey(provider, row);
+  } catch (error) {
+    return providerFailure(error);
+  }
+  if (
+    await holdInboundForInactiveTenant(client, {
+      tenantId: row.tenant_id,
+      inboundEmailRowId: row.id,
+    })
+  )
+    return "held";
+  try {
+    return await call(key);
+  } catch (error) {
+    return providerFailure(error);
+  }
 }
 
 /**
@@ -133,21 +249,11 @@ export async function retrieveInboundBody(
 
   const attempts = row.body_retrieval_attempts + 1;
 
-  let received: Awaited<
-    ReturnType<InboundProviderClient["fetchReceivedEmail"]>
-  >;
-  try {
-    received = await provider.fetchReceivedEmail(
-      provider.apiKey,
-      row.resend_email_id,
-    );
-  } catch (error) {
-    received = {
-      success: false,
-      error: error instanceof Error ? error.message : "provider call failed",
-      data: null,
-    };
-  }
+  const received = await callProviderWhileActive(client, provider, row, (key) =>
+    provider.fetchReceivedEmail(key, row.resend_email_id),
+  );
+  if (received === "held")
+    return { status: "held", attempts: row.body_retrieval_attempts };
 
   if (!received.success || !received.data) {
     await client
@@ -215,7 +321,7 @@ export async function retrieveInboundBody(
 }
 
 export interface ListInboundAttachmentsResult {
-  status: "available" | "none" | "failed" | "already_available";
+  status: "available" | "none" | "failed" | "already_available" | "held";
   count: number;
 }
 
@@ -231,25 +337,20 @@ export async function listInboundAttachments(
 ): Promise<ListInboundAttachmentsResult> {
   const row = await loadInboundEmailForWorkflow(client, input);
 
-  if (row.attachment_retrieval_status === "available") {
+  if (
+    row.attachment_retrieval_status === "available" ||
+    (row.attachment_retrieval_status === "none" && row.attachments_retrieved_at)
+  ) {
     return { status: "already_available", count: row.attachment_count ?? 0 };
   }
 
   const attempts = row.attachment_retrieval_attempts + 1;
 
-  let listed: Awaited<ReturnType<InboundProviderClient["fetchAttachments"]>>;
-  try {
-    listed = await provider.fetchAttachments(
-      provider.apiKey,
-      row.resend_email_id,
-    );
-  } catch (error) {
-    listed = {
-      success: false,
-      error: error instanceof Error ? error.message : "provider call failed",
-      data: null,
-    };
-  }
+  const listed = await callProviderWhileActive(client, provider, row, (key) =>
+    provider.fetchAttachments(key, row.resend_email_id),
+  );
+  if (listed === "held")
+    return { status: "held", count: row.attachment_count ?? 0 };
 
   if (!listed.success || !listed.data) {
     await client
@@ -286,7 +387,8 @@ export interface RouteReadyInboundEmailResult {
     | "already_routed"
     | "skipped"
     | "skipped_no_body"
-    | "review_pending";
+    | "review_pending"
+    | "held";
   conversationId: string | null;
   messageId: string | null;
   reason: string;
@@ -392,6 +494,13 @@ export async function routeReadyInboundEmail(
   }
 
   const decision = await resolveDecision(client, row);
+  const held = {
+    status: "held" as const,
+    conversationId: null,
+    messageId: null,
+    reason: "The organization is not active; the message waits.",
+  };
+  if (await holdInboundForInactiveTenant(client, input)) return held;
 
   if (decision.kind === "review") {
     await ensureRoutingReview(client, row, decision);
@@ -407,24 +516,35 @@ export async function routeReadyInboundEmail(
     };
   }
 
-  const routing = await route({
-    tenantId: row.tenant_id,
-    resendEmailId: row.resend_email_id,
-    inboundEmailRowId: row.id,
-    inboxId: decision.inboxId,
-    fromAddress: row.from_email,
-    fromName: null,
-    toAddresses: row.to_recipients,
-    ccAddresses: row.cc_recipients,
-    bccAddresses: row.bcc_recipients,
-    subject: row.subject,
-    messageIdHeader: row.message_id_header,
-    inReplyToHeader: row.in_reply_to_header,
-    referencesHeaders: row.references_headers,
-    bodyText: row.parsed_text ?? "",
-    bodyHtml: row.parsed_html,
-    receivedAt: row.received_at ?? new Date().toISOString(),
-  });
+  let routing: InboundRouterResult;
+  try {
+    routing = await route({
+      tenantId: row.tenant_id,
+      resendEmailId: row.resend_email_id,
+      inboundEmailRowId: row.id,
+      inboxId: decision.inboxId,
+      fromAddress: row.from_email,
+      fromName: null,
+      toAddresses: row.to_recipients,
+      ccAddresses: row.cc_recipients,
+      bccAddresses: row.bcc_recipients,
+      subject: row.subject,
+      messageIdHeader: row.message_id_header,
+      inReplyToHeader: row.in_reply_to_header,
+      referencesHeaders: row.references_headers,
+      bodyText: row.parsed_text ?? "",
+      bodyHtml: row.parsed_html,
+      receivedAt: row.received_at ?? new Date().toISOString(),
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "inbound_tenant_inactive" &&
+      (await holdInboundForInactiveTenant(client, input))
+    )
+      return held;
+    throw error;
+  }
 
   if (
     routing.status === "routed" &&
@@ -475,6 +595,33 @@ export async function markInboundBodyRetrievalFailed(
     .update({ body_retrieval_status: "failed" })
     .eq("id", input.inboundEmailRowId)
     .in("body_retrieval_status", ["pending", "processing"]);
+}
+
+export async function recordInboundProcessingFailure(
+  client: InboundWorkflowClient,
+  input: {
+    tenantId?: string;
+    inboundEmailRowId: string;
+    dispatchRequestId?: string;
+  },
+  errorMessage: string | undefined,
+): Promise<void> {
+  if (
+    input.tenantId &&
+    input.dispatchRequestId &&
+    errorMessage?.includes("inbound_tenant_status_failed")
+  ) {
+    const { error } = await client
+      .from(INBOUND_TABLE)
+      .update({ initial_dispatch_request_id: null })
+      .eq("id", input.inboundEmailRowId)
+      .eq("tenant_id", input.tenantId)
+      .eq("initial_dispatch_request_id", input.dispatchRequestId);
+    if (error)
+      throw new Error(`inbound_email_release_failed: ${error.message}`);
+    return;
+  }
+  await markInboundBodyRetrievalFailed(client, input);
 }
 
 export type InboundRetryKind = "body" | "attachments";

@@ -21,7 +21,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Instant Navigation is on (`cacheComponents` + `partialPrefetching`). Follow `docs/ai/rules/frontend.md` § Instant Navigation. Stream request-time data; do not set `instant = false` without a comment.
 - Read nearest `node_modules/next/dist/docs/` before Next.js API work. Use Next.js MCP against a running dev server for live errors and routes.
 - **UI/UX:** consume `@asym/ui`. Follow `packages/ui/AGENTS.md`. Do not define a local visual system, app-local shadcn primitives, or another style/preset/base.
-- Data: thin `app/api` re-exports only. Business DB logic lives in `packages/api`. Browser table data uses `@asym/database/hooks` when a collection exists (`docs/guides/architecture/data-access-boundary.md`).
+- Data: thin `app/api` re-exports only. Business DB logic lives in `packages/api`. Page code reaches data only through this app's own API (`@asym/database/hooks` and route-backed collections over `ownApiFetch`); no module makes a browser database client, and the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued (`docs/guides/architecture/data-access-boundary.md`).
 - Payments and donate APIs: keep idempotency and auth checks inside the server path (`packages/api`, `docs/ai/skills/idempotency-handling/SKILL.md`). Do not change payment behavior from UI-only work.
 
 ## Triggers

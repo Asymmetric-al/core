@@ -2,8 +2,10 @@
 import { toast } from "sonner";
 
 import { useSetSupportConversationStatus } from "./use-support-mutations";
+import { toastSupportWriteFailure } from "../lib/api-client";
 
 import type { SupportConversation } from "../types";
+
 export function useResolveSupportConversation() {
   const setStatus = useSetSupportConversationStatus();
   return async (conversation: SupportConversation | undefined) => {
@@ -29,14 +31,20 @@ export function useResolveSupportConversation() {
           onClick: async () => {
             try {
               await setStatus.mutateAsync(previous);
-            } catch {
-              toast.error("Couldn’t undo. The conversation is still resolved.");
+            } catch (error) {
+              toastSupportWriteFailure(
+                error,
+                "Couldn’t undo. The conversation is still resolved.",
+              );
             }
           },
         },
       });
-    } catch {
-      toast.error("Couldn’t resolve the conversation. Try again.");
+    } catch (error) {
+      toastSupportWriteFailure(
+        error,
+        "Couldn’t resolve the conversation. Try again.",
+      );
     }
   };
 }

@@ -27,7 +27,7 @@ import {
   restrictWorker,
   SEED_WORKER_PAGES,
   seedReleaseWorld,
-  wayBackHost,
+  accountWayBackHost,
   withdrawPath,
   withFailingReleaseRead,
   withNoReleaseRow,
@@ -835,10 +835,10 @@ test("a failed admission answers 503 with no-store, and the next request after i
   ).toBeVisible();
 });
 
-test("checkout's way back from the organization's home to the Site the gift came from lands on the Site's home page", async ({
+test("the account checkout's way back, from the signed-in config of a giver with a donor assignment, to the Site the gift came from lands on the Site's home page", async ({
   page,
 }) => {
-  const host = await wayBackHost(db, giving);
+  const host = await accountWayBackHost(db, giving);
   expect(host).toBe(world.host);
   const response = await page.goto(onLocalServer(`https://${host}`));
   expect(response?.status()).toBe(200);

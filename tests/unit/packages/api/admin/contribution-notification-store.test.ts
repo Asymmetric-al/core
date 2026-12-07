@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildContributionCorrectionNotificationMergeValues,
@@ -209,6 +209,38 @@ describe("readContributionNotificationSettings", () => {
 });
 
 describe("buildContributionCorrectionNotificationMergeValues", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al");
+    vi.stubEnv("DONOR_APP_URL", undefined);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  it.each([
+    undefined,
+    "https://admin.asymmetric.al",
+    "https://org.example",
+    "//donor.asymmetric.al",
+    "https://donor.asymmetric.al/path",
+  ])("omits every signed-in link on an unadmitted donor origin (%s)", (raw) => {
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", raw);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://org.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://admin.asymmetric.al");
+    const values = buildContributionCorrectionNotificationMergeValues({
+      detail: {
+        id: "gift",
+        amount: { value: 100, currency: "USD" },
+        refund: { amount: 0 },
+        shared: { designationSummary: {} },
+        gift: { date: "2026-05-01" },
+        donorVisible: { status: "Corrected" },
+      } as never,
+    });
+    expect([
+      values.donor_portal_link,
+      values.receipt_link,
+      values.statement_link,
+    ]).toEqual([null, null, null]);
+  });
+
   it("uses before and after summaries for designation names", () => {
     const values = buildContributionCorrectionNotificationMergeValues({
       detail: {
@@ -252,7 +284,9 @@ describe("buildContributionCorrectionNotificationMergeValues", () => {
     });
 
     expect(values.support_contact_link).toBeNull();
-    expect(values.donor_portal_link).toMatch(/^https?:\/\//);
+    expect(values.donor_portal_link).toBe(
+      "https://donor.asymmetric.al/donor-dashboard/history",
+    );
     expect(new URL(values.donor_portal_link as string).pathname).toBe(
       "/donor-dashboard/history",
     );

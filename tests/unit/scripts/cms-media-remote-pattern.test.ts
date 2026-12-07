@@ -4,13 +4,10 @@ import { buildPublicCmsImageRemotePatterns } from "../../../scripts/cms/public-m
 
 /**
  * Payload's media route moved under /web-studio/api (AL-2675, WP2b slice C).
- * The release job promotes the apps one after another, so for this release
- * the donor admits both routes (plan 7.4); the next release drops the old one.
+ * Both routes were admitted for the release that moved it (plan 7.4); the
+ * donor now admits only the new one.
  */
-const CMS_MEDIA_FILE_PATHNAMES = [
-  "/web-studio/api/media/file/**",
-  "/api/media/file/**",
-] as const;
+const CMS_MEDIA_FILE_PATHNAMES = ["/web-studio/api/media/file/**"] as const;
 
 function cmsPatterns(origin: {
   protocol: "http" | "https";

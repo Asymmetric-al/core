@@ -47,7 +47,7 @@ export async function installDemoSessionInBrowser(
   page: Page,
   role: DemoAccountRole,
   baseURL?: string,
-): Promise<{ ok: boolean; status: number }> {
+): Promise<{ ok: boolean; status: number; synthetic: boolean }> {
   const url = baseURL
     ? new URL("/api/auth/demo-account", baseURL).toString()
     : "/api/auth/demo-account";
@@ -58,6 +58,13 @@ export async function installDemoSessionInBrowser(
     data: JSON.stringify({ role }),
     headers: { ...source, "Content-Type": "application/json" },
   });
+  const payload = res.ok()
+    ? ((await res.json().catch(() => null)) as {
+        ok?: boolean;
+        role?: string;
+        bypass?: boolean;
+      } | null)
+    : null;
   if (
     res.ok() &&
     role === "donor" &&
@@ -66,11 +73,6 @@ export async function installDemoSessionInBrowser(
     process.env.NEXT_PUBLIC_SUPABASE_URL === "https://example.supabase.co"
   ) {
     const appURL = new URL(res.url());
-    const payload = (await res.json().catch(() => null)) as {
-      ok?: boolean;
-      role?: string;
-      bypass?: boolean;
-    } | null;
     if (
       ["http:", "https:"].includes(appURL.protocol) &&
       ["localhost", "127.0.0.1", "[::1]"].includes(appURL.hostname) &&
@@ -83,5 +85,9 @@ export async function installDemoSessionInBrowser(
       await installHermeticDonorClientIdentity(page, appURL.origin);
     }
   }
-  return { ok: res.ok(), status: res.status() };
+  return {
+    ok: res.ok(),
+    status: res.status(),
+    synthetic: payload?.bypass === true,
+  };
 }

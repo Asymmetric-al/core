@@ -1,0 +1,847 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  asRoleInTx,
+  caller,
+  eveOrg,
+  inTx,
+  onOperatorList,
+  retentionState,
+  revoke,
+  suspend,
+  type Answer,
+  type Caller,
+} from "./eve-human-commands-harness";
+import {
+  auditEvent,
+  hold,
+  lifecycleOf,
+  removeRetentionOrgs,
+  replayArtifact,
+  rowOf,
+  runSummary,
+} from "./eve-retention-lane-harness";
+
+const MIGRATION =
+  "supabase/migrations/20261224010000_eve_retention_human_commands.sql";
+const MAPPING_BEFORE =
+  "supabase/migrations/20261126200200_wp5_rest_add_partner.sql";
+const SHA = "ab".repeat(32);
+const ADDED_ROW = "      ('tenant_administration', 'eve.manage'),";
+const KEPT_MARK = "PARALLEL SAFE";
+const MARK_BEFORE =
+  "supabase/migrations/20261220030000_n6_assignment_capabilities_parallel_safe.sql";
+
+function mappingText(file: string) {
+  const text = readFileSync(file, "utf8");
+  const start = text.indexOf(
+    "CREATE OR REPLACE FUNCTION authz.assignment_capabilities(",
+  );
+  const end = text.indexOf("\n$$;\n", start);
+  if (start < 0 || end < 0)
+    throw new Error(`${file} replaces no capability mapping`);
+  return text.slice(start, end + "\n$$;".length);
+}
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+it("the capability mapping is replaced with one row added and its parallel mark stated, and nothing else changed", () => {
+  const before = mappingText(MAPPING_BEFORE).split("\n");
+  const after = mappingText(MIGRATION).split("\n");
+  const added = after.filter((line) => !before.includes(line));
+  expect(added).toEqual([KEPT_MARK, ADDED_ROW]);
+  expect(
+    after.filter((line) => line !== ADDED_ROW && line !== KEPT_MARK),
+  ).toEqual(before);
+  expect(readFileSync(MARK_BEFORE, "utf8")).toContain(
+    `ALTER FUNCTION authz.assignment_capabilities(uuid) ${KEPT_MARK};`,
+  );
+});
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2681 Eve human commands, A: the retention commands under the guard (real stack, every test rolled back)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+    afterAll(() => db.end());
+
+    async function world() {
+      const A = await eveOrg(db, "A");
+      const B = await eveOrg(db, "B");
+      return {
+        A,
+        B,
+        adminA: await caller(db, A, "admin"),
+        adminB: await caller(db, B, "admin"),
+      };
+    }
+
+    const own = (who: Caller) => ({ tenant: who.tenant, profile: who.user });
+    const answer = (a: Answer) => {
+      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      return a.rows[0]!.r as Record<string, unknown>;
+    };
+
+    const prepare = (
+      who: Caller,
+      run: string | null = null,
+      kind = "replay",
+      headers: Record<string, string> | null = null,
+    ) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.prepare_eve_replay_artifact($1::uuid, $2, '  Replay of a failed run.  ') AS r",
+        [run, kind],
+        headers,
+      );
+    const complete = (who: Caller, id: string) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.complete_eve_replay_artifact($1::uuid, 'application/json', 42, $2) AS r",
+        [id, SHA.toUpperCase()],
+      );
+    const abandon = (who: Caller, id: string) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.abandon_eve_replay_artifact($1::uuid) AS r",
+        [id],
+      );
+    const setHold = (who: Caller, scope: string, target: string) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.set_eve_retention_hold('legal', $1, $2, '  Kept for review  ') AS r",
+        [scope, target],
+      );
+    const clearHold = (who: Caller, id: string) =>
+      asCaller(
+        db,
+        who,
+        "SELECT public.clear_eve_retention_hold($1::uuid, '  Review finished  ') AS r",
+        [id],
+      );
+
+    describe("A's administrator acts in A, and every row names A and the caller", () => {
+      it("prepares an artifact: the database names its id, path and expiry, and writes the pending row and one lifecycle row", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const run = await runSummary(db, adminA.user);
+
+          const json = answer(await prepare(adminA));
+          const debug = answer(await prepare(adminA, run, "debug"));
+
+          expect(json.storagePath).toBe(
+            `${A}/${adminA.user}/${String(json.artifactId)}.json`,
+          );
+          expect(debug.storagePath).toBe(
+            `${A}/${adminA.user}/${String(debug.artifactId)}.txt`,
+          );
+          const row = await rowOf(
+            db,
+            "eve_replay_artifacts",
+            json.artifactId as string,
+          );
+          expect(row).toMatchObject({
+            tenant_id: A,
+            owner_profile_id: adminA.user,
+            run_id: null,
+            category: "replay_artifact",
+            artifact_kind: "replay",
+            status: "upload_pending",
+            redacted_summary: "  Replay of a failed run.  ",
+          });
+          expect(
+            (
+              await rowOf(
+                db,
+                "eve_replay_artifacts",
+                debug.artifactId as string,
+              )
+            )?.run_id,
+          ).toBe(run);
+          const days =
+            (Date.parse(String(json.expiresAt)) - Date.now()) / 86_400_000;
+          expect(days).toBeGreaterThan(179.9);
+          expect(days).toBeLessThan(180.1);
+          expect(await lifecycleOf(db, [json.artifactId as string])).toEqual([
+            {
+              tenant_id: A,
+              actor_profile_id: adminA.user,
+              action: "artifact.registered",
+              target_type: "artifact",
+              target_id: json.artifactId,
+              detail: {
+                category: "replay_artifact",
+                expiresAt: expect.any(String),
+              },
+            },
+          ]);
+        }));
+
+      it("completes their own pending artifact, and abandons another; a completed artifact cannot be abandoned", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const kept = answer(await prepare(adminA)).artifactId as string;
+          const dropped = answer(await prepare(adminA)).artifactId as string;
+
+          expect(answer(await complete(adminA, kept))).toEqual({
+            artifactId: kept,
+            completed: true,
+          });
+          expect(answer(await abandon(adminA, dropped))).toEqual({
+            artifactId: dropped,
+            abandoned: true,
+          });
+
+          expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject({
+            tenant_id: A,
+            status: "available",
+            content_type: "application/json",
+            byte_size: 42,
+            sha256: SHA,
+          });
+          expect(
+            await rowOf(db, "eve_replay_artifacts", dropped),
+          ).toMatchObject({ tenant_id: A, status: "upload_pending" });
+          expect(
+            (await lifecycleOf(db, [kept])).map((l) => [
+              l.action,
+              l.tenant_id,
+              l.actor_profile_id,
+            ]),
+          ).toEqual([
+            ["artifact.registered", A, adminA.user],
+            ["artifact.uploaded", A, adminA.user],
+          ]);
+          const again = await abandon(adminA, kept);
+          expect(again).toMatchObject({
+            ok: false,
+            message: "missing_eve_replay_artifact",
+          });
+          expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject({
+            status: "available",
+          });
+        }));
+
+      it("sets a hold of each scope and clears one; each hold and lifecycle row names A and the caller", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const artifact = await replayArtifact(db, own(adminA));
+          const event = await auditEvent(db, A);
+          const run = await runSummary(db, adminA.user);
+
+          const ids: string[] = [];
+          for (const [scope, target] of [
+            ["artifact", artifact],
+            ["category", "audit_record"],
+            ["audit_event", event],
+            ["run_summary", run],
+          ] as const) {
+            const set = answer(await setHold(adminA, scope, target));
+            ids.push(set.holdId as string);
+            expect(
+              await rowOf(db, "eve_retention_holds", set.holdId as string),
+            ).toMatchObject({
+              tenant_id: A,
+              hold_type: "legal",
+              scope_type: scope,
+              target_id: target,
+              reason: "Kept for review",
+              status: "active",
+              set_by_profile_id: adminA.user,
+            });
+          }
+          expect(
+            await setHold(adminA, "category", "audit_record"),
+          ).toMatchObject({ ok: false, code: "23505" });
+
+          expect(answer(await clearHold(adminA, ids[1]!))).toEqual({
+            holdId: ids[1],
+            cleared: true,
+          });
+          expect(await rowOf(db, "eve_retention_holds", ids[1]!)).toMatchObject(
+            {
+              status: "cleared",
+              cleared_by_profile_id: adminA.user,
+              cleared_reason: "Review finished",
+            },
+          );
+          expect(await clearHold(adminA, ids[1]!)).toMatchObject({
+            ok: false,
+            message: "missing_eve_retention_hold",
+          });
+          expect(
+            (await lifecycleOf(db, ["audit_record"])).map((l) => [
+              l.action,
+              l.tenant_id,
+              l.actor_profile_id,
+              l.detail,
+            ]),
+          ).toEqual([
+            ["hold.cleared", A, adminA.user, { holdId: ids[1] }],
+            ["hold.set", A, adminA.user, { holdId: ids[1], holdType: "legal" }],
+          ]);
+        }));
+
+      it("keeps the hold's checks: an unknown category, and an artifact whose deletion began less than fifteen minutes ago, are refused", () =>
+        inTx(db, async () => {
+          const { adminA } = await world();
+          const deleting = await replayArtifact(db, own(adminA), {
+            status: "delete_pending",
+            deletionStartedIn: -60,
+          });
+          const before = await retentionState(db, adminA.tenant);
+
+          expect(
+            await setHold(adminA, "category", "no_such_category"),
+          ).toMatchObject({
+            ok: false,
+            message: "missing_eve_retention_category",
+          });
+          expect(await setHold(adminA, "artifact", deleting)).toMatchObject({
+            ok: false,
+            message: "eve_replay_artifact_deletion_in_progress",
+          });
+          expect(await retentionState(db, adminA.tenant)).toEqual(before);
+        }));
+
+      it("clears a hold only with a reason: a missing or blank reason is refused and the hold stays active", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const held = answer(await setHold(adminA, "category", "audit_record"))
+            .holdId as string;
+          const before = await retentionState(db, A);
+
+          for (const reason of [null, "", "   "])
+            expect(
+              await asCaller(
+                db,
+                adminA,
+                "SELECT public.clear_eve_retention_hold($1::uuid, $2::text) AS r",
+                [held, reason],
+              ),
+            ).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_retention_hold_reason",
+            });
+
+          expect(await retentionState(db, A)).toEqual(before);
+          expect(await rowOf(db, "eve_retention_holds", held)).toMatchObject({
+            status: "active",
+            cleared_reason: null,
+          });
+        }));
+
+      it("completes an artifact only with its type, its size and its hash: one missing, or a type not of the artifact's kind, is refused and the artifact stays pending", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const replay = answer(await prepare(adminA)).artifactId as string;
+          const debug = answer(await prepare(adminA, null, "debug"))
+            .artifactId as string;
+          const before = await retentionState(db, A);
+          const completeWith = (
+            id: string,
+            type: string | null,
+            size: number | null,
+            sha: string | null,
+          ) =>
+            asCaller(
+              db,
+              adminA,
+              "SELECT public.complete_eve_replay_artifact($1::uuid, $2::text, $3::bigint, $4::text) AS r",
+              [id, type, size, sha],
+            );
+
+          for (const [id, type, size, sha] of [
+            [replay, null, 42, SHA],
+            [replay, "application/json", null, SHA],
+            [replay, "application/json", 42, null],
+            [replay, "text/plain", 42, SHA],
+            [debug, "application/json", 42, SHA],
+          ] as const)
+            expect(await completeWith(id, type, size, sha)).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_replay_artifact_upload",
+            });
+
+          expect(await retentionState(db, A)).toEqual(before);
+          expect(
+            answer(await completeWith(debug, "text/plain", 7, SHA)),
+          ).toEqual({ artifactId: debug, completed: true });
+        }));
+
+      it("abandons nothing a hold keeps: an artifact hold or a category hold of A keeps the pending artifact, refused with nothing changed; B's hold on the category keeps nothing of A's", () =>
+        inTx(db, async () => {
+          const { A, adminA, adminB } = await world();
+          const byArtifact = answer(await prepare(adminA)).artifactId as string;
+          const byCategory = answer(await prepare(adminA)).artifactId as string;
+          const free = answer(await prepare(adminA)).artifactId as string;
+          await hold(db, own(adminB), "category", "replay_artifact");
+
+          expect(answer(await abandon(adminA, free))).toEqual({
+            artifactId: free,
+            abandoned: true,
+          });
+
+          answer(await setHold(adminA, "artifact", byArtifact));
+          let before = await retentionState(db, A);
+          expect(await abandon(adminA, byArtifact)).toMatchObject({
+            ok: false,
+            message: "eve_replay_artifact_held",
+          });
+          expect(await retentionState(db, A)).toEqual(before);
+
+          await hold(db, own(adminA), "category", "replay_artifact");
+          before = await retentionState(db, A);
+          expect(await abandon(adminA, byCategory)).toMatchObject({
+            ok: false,
+            message: "eve_replay_artifact_held",
+          });
+          expect(await retentionState(db, A)).toEqual(before);
+          for (const kept of [byArtifact, byCategory])
+            expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject(
+              { tenant_id: A, status: "upload_pending" },
+            );
+        }));
+
+      it("abandoning leaves its own lifecycle record beside the registration, naming A and the caller", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const dropped = answer(await prepare(adminA)).artifactId as string;
+
+          answer(await abandon(adminA, dropped));
+
+          expect(
+            (await lifecycleOf(db, [dropped])).map((l) => [
+              l.action,
+              l.tenant_id,
+              l.actor_profile_id,
+              l.target_type,
+            ]),
+          ).toEqual([
+            ["artifact.abandoned", A, adminA.user, "artifact"],
+            ["artifact.registered", A, adminA.user, "artifact"],
+          ]);
+        }));
+
+      it("a platform operator who holds the flag acts as any administrator", () =>
+        inTx(db, async () => {
+          const { A } = await world();
+          const operator = await caller(db, A, "admin");
+          await onOperatorList(db, operator);
+
+          const set = answer(
+            await setHold(operator, "category", "run_summary"),
+          );
+
+          expect(
+            await rowOf(db, "eve_retention_holds", set.holdId as string),
+          ).toMatchObject({ tenant_id: A, set_by_profile_id: operator.user });
+        }));
+    });
+
+    describe("the organization comes from the session and the stored row", () => {
+      it("names B's artifact, run, record or hold from A: each answers as missing, and nothing changes in A or B", () =>
+        inTx(db, async () => {
+          const { A, B, adminA, adminB } = await world();
+          const pendingB = await replayArtifact(db, own(adminB), {
+            status: "upload_pending",
+          });
+          const availableB = await replayArtifact(db, own(adminB));
+          const runB = await runSummary(db, adminB.user);
+          const eventB = await auditEvent(db, B);
+          const holdB = await hold(db, own(adminB), "category", "audit_record");
+          const beforeA = await retentionState(db, A);
+          const beforeB = await retentionState(db, B);
+
+          const refusals = [
+            [await complete(adminA, pendingB), "missing_eve_replay_artifact"],
+            [await abandon(adminA, pendingB), "missing_eve_replay_artifact"],
+            [await prepare(adminA, runB), "eve_replay_run_owner_mismatch"],
+            [
+              await setHold(adminA, "artifact", availableB),
+              "missing_eve_replay_artifact",
+            ],
+            [
+              await setHold(adminA, "audit_event", eventB),
+              "missing_eve_audit_event",
+            ],
+            [
+              await setHold(adminA, "run_summary", runB),
+              "missing_eve_run_summary",
+            ],
+            [await clearHold(adminA, holdB), "missing_eve_retention_hold"],
+          ] as const;
+
+          for (const [refused, message] of refusals)
+            expect(refused).toMatchObject({ ok: false, message });
+          expect(await retentionState(db, A)).toEqual(beforeA);
+          expect(await retentionState(db, B)).toEqual(beforeB);
+        }));
+
+      it("names B's artifact, run, record or hold from A while B holds their row locks: each answers as an absent id does, without waiting, and nothing changes in A or B (committed fixtures, removed after)", async () => {
+        const A = await eveOrg(db, "A, B locked");
+        const B = await eveOrg(db, "B, locked");
+        const adminA = await caller(db, A, "admin");
+        const adminB = await caller(db, B, "admin");
+        const pendingB = await replayArtifact(db, own(adminB), {
+          status: "upload_pending",
+        });
+        const availableB = await replayArtifact(db, own(adminB));
+        const runB = await runSummary(db, adminB.user);
+        const eventB = await auditEvent(db, B);
+        const holdB = await hold(db, own(adminB), "category", "audit_record");
+        const holder = new pg.Client({ connectionString: ADMIN_URL });
+        await holder.connect();
+        try {
+          await holder.query("BEGIN");
+          for (const [table, id] of [
+            ["eve_replay_artifacts", pendingB],
+            ["eve_replay_artifacts", availableB],
+            ["eve_run_summaries", runB],
+            ["eve_audit_events", eventB],
+            ["eve_retention_holds", holdB],
+          ] as const)
+            await holder.query(
+              `SELECT 1 FROM public.${table} WHERE id = $1 FOR UPDATE`,
+              [id],
+            );
+
+          await inTx(db, async () => {
+            await db.query("SET LOCAL lock_timeout = '6s'");
+            const beforeA = await retentionState(db, A);
+            const beforeB = await retentionState(db, B);
+            const absent = randomUUID();
+            const timed = async (ask: () => Promise<Answer>) => {
+              const started = performance.now();
+              const { ok, code, message } = await ask();
+              return { ok, code, message, ms: performance.now() - started };
+            };
+            const asks = [
+              ["complete", (id: string) => complete(adminA, id), pendingB],
+              ["abandon", (id: string) => abandon(adminA, id), pendingB],
+              ["prepare on a run", (id: string) => prepare(adminA, id), runB],
+              [
+                "hold an artifact",
+                (id: string) => setHold(adminA, "artifact", id),
+                availableB,
+              ],
+              [
+                "hold an audit event",
+                (id: string) => setHold(adminA, "audit_event", id),
+                eventB,
+              ],
+              [
+                "hold a run summary",
+                (id: string) => setHold(adminA, "run_summary", id),
+                runB,
+              ],
+              ["clear a hold", (id: string) => clearHold(adminA, id), holdB],
+            ] as const;
+
+            for (const [label, ask, foreign] of asks) {
+              const viaForeign = await timed(() => ask(foreign));
+              const viaAbsent = await timed(() => ask(absent));
+              expect(viaAbsent.ok, label).toBe(false);
+              expect({
+                label,
+                ok: viaForeign.ok,
+                code: viaForeign.code,
+                message: viaForeign.message,
+              }).toEqual({
+                label,
+                ok: false,
+                code: viaAbsent.code,
+                message: viaAbsent.message,
+              });
+              expect({
+                label,
+                waited: Math.max(viaForeign.ms, viaAbsent.ms) > 2_000,
+              }).toEqual({ label, waited: false });
+            }
+            expect(await retentionState(db, A)).toEqual(beforeA);
+            expect(await retentionState(db, B)).toEqual(beforeB);
+          });
+        } finally {
+          await holder.query("ROLLBACK").catch(() => undefined);
+          await holder.end();
+          await removeRetentionOrgs(db, [
+            { tenant: A, profile: adminA.user },
+            { tenant: B, profile: adminB.user },
+          ]);
+        }
+      });
+
+      it("refuses another person's pending artifact and run in A as missing", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const colleague = await caller(db, A, "admin");
+          const theirs = await replayArtifact(db, own(colleague), {
+            status: "upload_pending",
+          });
+          const theirRun = await runSummary(db, colleague.user);
+          const before = await retentionState(db, A);
+
+          expect(await complete(adminA, theirs)).toMatchObject({
+            ok: false,
+            message: "missing_eve_replay_artifact",
+          });
+          expect(await abandon(adminA, theirs)).toMatchObject({
+            ok: false,
+            message: "missing_eve_replay_artifact",
+          });
+          expect(await prepare(adminA, theirRun)).toMatchObject({
+            ok: false,
+            message: "eve_replay_run_owner_mismatch",
+          });
+          expect(await retentionState(db, A)).toEqual(before);
+        }));
+
+      it("refuses a request whose tenant header names another organization (42501) or none (22004), writing nothing", () =>
+        inTx(db, async () => {
+          const { A, B, adminA } = await world();
+          const beforeA = await retentionState(db, A);
+          const beforeB = await retentionState(db, B);
+
+          expect(
+            await prepare(adminA, null, "replay", {
+              "x-asym-tenant": B,
+              "x-asym-assignment": adminA.assignment!,
+            }),
+          ).toMatchObject({ ok: false, code: "42501" });
+          expect(
+            await prepare(adminA, null, "replay", {
+              "x-asym-assignment": adminA.assignment!,
+            }),
+          ).toMatchObject({ ok: false, code: "22004" });
+          expect(await retentionState(db, A)).toEqual(beforeA);
+          expect(await retentionState(db, B)).toEqual(beforeB);
+        }));
+
+      it("refuses an artifact kind that stores no body", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const before = await retentionState(db, A);
+
+          expect(
+            await prepare(adminA, null, "gateway_telemetry"),
+          ).toMatchObject({ ok: false, code: "22023" });
+          expect(await retentionState(db, A)).toEqual(before);
+        }));
+    });
+
+    describe("every other caller is refused, with nothing written", () => {
+      const kinds = [
+        ["staff without the flag", "staff"],
+        ["a donor", "donor"],
+        ["a revoked administrator", "revoked"],
+        ["the administrator of a suspended organization", "suspended"],
+        ["a platform operator without the flag", "operator"],
+      ] as const;
+
+      it.each(kinds)("%s", (_label, kind) =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const who = await caller(
+            db,
+            A,
+            kind === "staff" || kind === "operator"
+              ? "staff"
+              : kind === "donor"
+                ? "donor"
+                : "admin",
+          );
+          if (kind === "operator") await onOperatorList(db, who);
+          const theirs = await replayArtifact(db, own(who), {
+            status: "upload_pending",
+          });
+          const held = await hold(db, own(adminA), "category", "audit_record");
+          if (kind === "revoked") await revoke(db, who);
+          if (kind === "suspended") await suspend(db, A);
+          const before = await retentionState(db, A);
+
+          for (const refused of [
+            await prepare(who),
+            await complete(who, theirs),
+            await abandon(who, theirs),
+            await setHold(who, "category", "run_summary"),
+            await clearHold(who, held),
+          ])
+            expect(refused).toMatchObject({ ok: false, code: "42501" });
+          expect(await retentionState(db, A)).toEqual(before);
+        }),
+      );
+    });
+
+    describe("the service key", () => {
+      it("writes none of the four retention tables, still reads them, and runs no command; the old functions are gone", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const artifact = await replayArtifact(db, own(adminA));
+          const held = await hold(db, own(adminA), "category", "audit_record");
+
+          for (const write of [
+            [
+              "INSERT INTO public.eve_replay_artifacts (tenant_id, owner_profile_id, artifact_kind, storage_path, redacted_summary, expires_at) VALUES ($1, $2, 'replay', $3, 'x', now())",
+              [A, adminA.user, `${A}/${adminA.user}/${randomUUID()}.json`],
+            ],
+            [
+              "UPDATE public.eve_replay_artifacts SET status = 'expired' WHERE id = $1",
+              [artifact],
+            ],
+            [
+              "DELETE FROM public.eve_replay_artifacts WHERE id = $1",
+              [artifact],
+            ],
+            [
+              "UPDATE public.eve_retention_holds SET status = 'cleared' WHERE id = $1",
+              [held],
+            ],
+            ["DELETE FROM public.eve_retention_holds WHERE id = $1", [held]],
+            [
+              "INSERT INTO public.eve_retention_lifecycle_events (tenant_id, action, target_type, target_id) VALUES ($1, 'hold.set', 'category', 'x')",
+              [A],
+            ],
+            [
+              "DELETE FROM public.eve_retention_lifecycle_events WHERE tenant_id = $1",
+              [A],
+            ],
+            [
+              "UPDATE public.eve_retention_categories SET retention_days = 1 WHERE category = 'replay_artifact'",
+              [],
+            ],
+            ["TRUNCATE public.eve_retention_lifecycle_events", []],
+          ] as const)
+            expect(
+              await asRoleInTx(db, "service_role", write[0], [...write[1]]),
+              write[0],
+            ).toMatchObject({ ok: false, code: "42501" });
+
+          for (const table of [
+            "eve_replay_artifacts",
+            "eve_retention_holds",
+            "eve_retention_lifecycle_events",
+            "eve_retention_categories",
+          ])
+            expect(
+              await asRoleInTx(
+                db,
+                "service_role",
+                `SELECT count(*) FROM public.${table}`,
+              ),
+              table,
+            ).toMatchObject({ ok: true });
+
+          for (const call of [
+            "SELECT public.prepare_eve_replay_artifact(NULL, 'replay', 'x')",
+            `SELECT public.complete_eve_replay_artifact('${artifact}', 'application/json', 1, '${SHA}')`,
+            `SELECT public.abandon_eve_replay_artifact('${artifact}')`,
+            "SELECT public.set_eve_retention_hold('legal', 'category', 'audit_record', 'x')",
+            `SELECT public.clear_eve_retention_hold('${held}', 'x')`,
+            `SELECT tenant_guard.set_eve_retention_hold('${A}', 'legal', 'category', 'audit_record', 'x')`,
+            "SELECT * FROM private.eve_retention_category('replay_artifact')",
+          ])
+            for (const roleName of ["service_role", "anon"] as const)
+              expect(
+                await asRoleInTx(db, roleName, call),
+                `${roleName}: ${call}`,
+              ).toMatchObject({ ok: false, code: "42501" });
+
+          const gone = await db.query(
+            `SELECT array_agg(s ORDER BY s) FILTER (WHERE to_regprocedure(s) IS NOT NULL) AS present
+               FROM unnest($1::text[]) AS s`,
+            [
+              [
+                "public.prepare_eve_replay_artifact(uuid,uuid,uuid,text,uuid,text,text,text)",
+                "public.complete_eve_replay_artifact(uuid,uuid,uuid,text,text,bigint,text)",
+                "public.set_eve_retention_hold(uuid,uuid,text,text,text,text,text)",
+                "public.clear_eve_retention_hold(uuid,uuid,uuid,text,text)",
+                "public.assert_eve_retention_actor(uuid,uuid,text)",
+              ],
+            ],
+          );
+          expect(gone.rows[0].present).toBeNull();
+        }));
+    });
+
+    describe("the capability mapping", () => {
+      it("answers as before for every subject and every capability that existed, and adds eve.manage for the administrator alone", () =>
+        inTx(db, async () => {
+          const tenant = await eveOrg(db, "capabilities");
+          await db.query(
+            mappingText(MAPPING_BEFORE).replace(
+              "authz.assignment_capabilities(",
+              "pg_temp.assignment_capabilities_before(",
+            ),
+          );
+          const shapes: Array<[string, string | null, boolean, boolean]> = [
+            ["donor", null, false, true],
+            ["missionary", null, false, true],
+            ...[
+              "finance",
+              "mobilizer",
+              "development",
+              "hr",
+              "member_care",
+            ].flatMap((s) =>
+              [false, true].map(
+                (flag) =>
+                  ["staff", s, flag, true] as [
+                    string,
+                    string,
+                    boolean,
+                    boolean,
+                  ],
+              ),
+            ),
+            ["staff", "finance", false, false],
+          ];
+          let compared = 0;
+          for (const [roleName, staffRole, flag, live] of shapes) {
+            const user = (
+              await db.query(
+                "INSERT INTO auth.users (id) VALUES (gen_random_uuid()) RETURNING id",
+              )
+            ).rows[0].id as string;
+            const assignment = (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, revoked_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 THEN NULL ELSE now() END) RETURNING id`,
+                [user, tenant, roleName, staffRole, flag, live],
+              )
+            ).rows[0].id as string;
+            const { rows } = await db.query(
+              `SELECT authz.assignment_capabilities($1) AS now,
+                      pg_temp.assignment_capabilities_before($1) AS before`,
+              [assignment],
+            );
+            const now = rows[0].now as string[];
+            const before = rows[0].before as string[];
+            const label = `${roleName}:${staffRole ?? "-"}${flag ? "+admin" : ""}${live ? "" : " revoked"}`;
+            expect(
+              now.filter((c) => c !== "eve.manage"),
+              label,
+            ).toEqual(before);
+            expect(now.includes("eve.manage"), label).toBe(flag && live);
+            compared += 1;
+          }
+          expect(compared).toBe(shapes.length);
+        }));
+    });
+  },
+);

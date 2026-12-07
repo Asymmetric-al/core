@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { type MembershipRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
@@ -23,7 +24,7 @@ interface RevokeMembershipRpcClient {
       p_reason: string;
     },
   ): Promise<{
-    data: Record<string, unknown> | null;
+    data: MembershipRevokeAnswer["result"] | null;
     error: { code?: string; message?: string } | null;
   }>;
 }
@@ -81,7 +82,7 @@ export const POST = withOperation(
     }
 
     return NextResponse.json(
-      { result: data },
+      { result: data } satisfies MembershipRevokeAnswer,
       { status: 200, headers: NO_STORE_HEADERS },
     );
   },

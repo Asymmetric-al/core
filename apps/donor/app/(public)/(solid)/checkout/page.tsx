@@ -1,15 +1,18 @@
+import {
+  coreDonorOrigin,
+  publicReturnUrl,
+  readWebsiteSiteId,
+} from "@asym/api/auth/website-hand-off";
 import { isCoreName } from "@asym/auth/core-names";
 import { bindSignedInDocument } from "@asym/auth/session-document";
-import {
-  createAnonymousClient,
-  createClient,
-} from "@asym/database/supabase/server";
+import { createClient } from "@asym/database/supabase/server";
 import { clientEnv } from "@asym/env";
 import { pageMetadata } from "@asym/lib/seo";
 import { headers } from "next/headers";
+import { connection } from "next/server";
 import { Suspense } from "react";
 
-import { CheckoutPageClient, type CheckoutSurface } from "./checkout-client";
+import { CheckoutPageClient } from "./checkout-client";
 import {
   checkoutSurface,
   readCheckoutLink,
@@ -25,65 +28,38 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-type HostFacts = {
-  surface: CheckoutSurface;
-  isHome: boolean;
-  siteId: string | null;
-  homeHost: string | null;
-};
+type SessionRead =
+  | { state: "signed_in"; email: string; userId: string }
+  | { state: "signed_out" }
+  | { state: "unavailable" };
 
-type HostRow = {
-  site_id: string | null;
-  surfaces: string[] | null;
-  state: string | null;
-  is_home: boolean | null;
-};
+const SIGNED_OUT: SessionRead = { state: "signed_out" };
 
-type AnonymousReads = {
-  rpc(
-    fn: "resolve_verified_host" | "resolve_home_host",
-    args: { p_host: string },
-  ): PromiseLike<{ data: unknown; error: unknown }>;
-};
-
-async function hostFacts(host: string): Promise<HostFacts> {
-  const none: HostFacts = {
-    surface: "website",
-    isHome: false,
-    siteId: null,
-    homeHost: null,
-  };
-  const client = createAnonymousClient() as unknown as AnonymousReads | null;
-  if (!client || !host) return none;
-  const [verified, home] = await Promise.all([
-    client.rpc("resolve_verified_host", { p_host: host }),
-    client.rpc("resolve_home_host", { p_host: host }),
-  ]);
-  const row = (Array.isArray(verified.data) ? verified.data[0] : null) as
-    HostRow | undefined;
-  if (!row || row.state !== "active") return none;
-  const surfaces = row.surfaces ?? [];
-  const homeRow = (Array.isArray(home.data) ? home.data[0] : null) as
-    { primary_domain?: string | null } | undefined;
-  const isHome = row.is_home === true && surfaces.includes("donor_account");
-  return {
-    surface:
-      surfaces.includes("website") && row.site_id ? "website" : "donor_account",
-    isHome,
-    siteId: row.site_id,
-    homeHost: homeRow?.primary_domain ?? null,
-  };
+function serviceFailed(error: { name?: string; status?: number } | null) {
+  if (!error) return false;
+  if (error.name === "AuthRetryableFetchError") return true;
+  if (error.name === "AuthUnknownError") return true;
+  return (
+    typeof error.status !== "number" ||
+    error.status === 429 ||
+    error.status === 0 ||
+    error.status >= 500
+  );
 }
 
-async function signedInEmail(): Promise<string | null> {
+async function readSession(): Promise<SessionRead> {
+  await connection();
   try {
     const supabase = await createClient(null);
     const {
       data: { user },
+      error,
     } = await supabase.auth.getUser();
-    return user?.email ?? null;
+    if (user?.email && user.id)
+      return { state: "signed_in", email: user.email, userId: user.id };
+    return serviceFailed(error) ? { state: "unavailable" } : SIGNED_OUT;
   } catch {
-    return null;
+    return { state: "unavailable" };
   }
 }
 
@@ -104,29 +80,24 @@ export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
 
 async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const [params, requestHeaders] = await Promise.all([searchParams, headers()]);
-  const link = readCheckoutLink(params);
+  const link = readCheckoutLink(params, publicReturnUrl);
   const host = requestHeaders.get("host")?.trim() ?? "";
-  const facts = await hostFacts(host);
-  const surface: CheckoutSurface = checkoutSurface({
-    hostSurface: facts.surface,
-    isHome: facts.isHome,
-    sourceSiteId: link.sourceSiteId,
-  });
-  const onCoreName = isCoreName(host);
-  const email =
-    onCoreName && (facts.isHome || surface === "donor_account")
-      ? await signedInEmail()
-      : null;
+  const coreName = isCoreName(host);
+  const siteId = coreName ? null : await readWebsiteSiteId(host);
+  const session = coreName ? await readSession() : SIGNED_OUT;
+  const email = session.state === "signed_in" ? session.email : null;
   const checkout = (
     <CheckoutPageClient
       link={link}
-      surface={surface}
-      isHome={facts.isHome}
-      homeHost={facts.homeHost}
-      siteId={facts.siteId}
-      accountLinks={onCoreName}
+      surface={checkoutSurface({ coreName })}
+      siteId={siteId}
+      accountOrigin={siteId ? coreDonorOrigin() : null}
+      websiteHost={coreName ? null : host}
+      accountLinks={coreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}
+      signedInUserId={session.state === "signed_in" ? session.userId : null}
+      sessionUnavailable={session.state === "unavailable"}
     />
   );
   return email ? bindSignedInDocument(checkout) : checkout;

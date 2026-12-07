@@ -1,7 +1,6 @@
 "use client";
 
 import { isWebsiteName } from "@asym/api/domains/website-name";
-import { ownApiFetch } from "@asym/database/own-api";
 import {
   Alert,
   AlertDescription,
@@ -18,53 +17,58 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
-interface OperatorDomainItem {
-  host: string;
-  generation: number;
-  site_id: string | null;
-  surfaces: string[];
-  expected_project: string;
-  state: "claimed" | "ready" | "active";
-  is_home: boolean;
-  attached_at: string | null;
-  pointing: {
-    visible: boolean;
-    records: Array<{ type: string; name: string; value: string }>;
-  };
-  reviewUrl: string | null;
+import {
+  ACTION_REFUSED,
+  checkDomain,
+  operatorDomainsKey,
+  readOperatorDomains,
+  recordAttachment,
+  startFirstChallenge,
+} from "./operator-domains-api";
+
+import type { OperatorDomains } from "@asym/api/domains/operator-answers";
+
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
+import {
+  isUnconfirmedWrite,
+  useRereadAfterUnknown,
+} from "@/features/mission-control/use-reread-after-unknown";
+
+const START = "start";
+
+function attachThing(host: string) {
+  return `attach:${host}`;
 }
 
-interface OperatorAttemptItem {
-  id: string;
-  host: string;
-  challenge_record_name: string;
-  challenge_token: string | null;
-  attempt_status: string;
-  surfaces?: string[];
-  expected_project?: string;
+function checkThing(host: string) {
+  return `check:${host}`;
 }
 
-interface OperatorSiteItem {
-  id: string;
-  name: string;
-  is_default: boolean;
-  status: string;
-  primary_domain: string | null;
+function unknownTitle(thing: string) {
+  if (thing.startsWith("attach:")) {
+    return "The attachment may have been recorded";
+  }
+  if (thing.startsWith("check:")) return "The check may have been recorded";
+  return "The first challenge may have been started";
 }
 
-interface OperatorDomainState {
-  onboarding_enabled?: boolean;
-  tenant_status: string;
-  home_primary_domain: string | null;
-  sites: OperatorSiteItem[];
-  domains: OperatorDomainItem[];
-  attempts: OperatorAttemptItem[];
-  omitted_rows?: {
-    domains: number;
-    attempts: number;
-  };
+interface ActOutcome {
+  passed: boolean;
+  said: string;
+}
+
+function checked(
+  answer: Awaited<ReturnType<typeof checkDomain>>,
+  passed: string,
+): ActOutcome {
+  return answer.ok
+    ? { passed: true, said: passed }
+    : { passed: false, said: answer.message };
 }
 
 export function OperatorDomainsPanel() {
@@ -75,20 +79,24 @@ export function OperatorDomainsPanel() {
 
   const [tenantId, setTenantId] = useState("");
   const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
-  const [state, setState] = useState<OperatorDomainState | null>(null);
+  const [state, setState] = useState<OperatorDomains | null>(null);
   const [firstHost, setFirstHost] = useState("");
   const [startReason, setStartReason] = useState("");
   const [attachReason, setAttachReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const busy = acting || loading;
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const lastLoad = useRef(0);
+  const selectedTenantId = useRef("");
 
   async function loadTenant(
     targetTenantId: string,
     options?: { preserveFeedback?: boolean },
-  ) {
+  ): Promise<OperatorDomains | null> {
     const trimmed = targetTenantId.trim();
-    if (!trimmed) return;
+    if (!trimmed) return null;
     if (trimmed !== loadedTenantId) {
       setLoadedTenantId(null);
       setState(null);
@@ -96,73 +104,72 @@ export function OperatorDomainsPanel() {
       setStartReason("");
       setAttachReason("");
     }
-    setBusy(true);
+    const load = ++lastLoad.current;
+    const current = () =>
+      load === lastLoad.current && selectedTenantId.current === trimmed;
+    setLoading(true);
     if (!options?.preserveFeedback) {
       setError(null);
       setMessage(null);
     }
     try {
-      const response = await ownApiFetch(
-        `/api/operator/domains?tenantId=${encodeURIComponent(trimmed)}`,
-        {
-          method: "GET",
-          credentials: "same-origin",
-          headers: { Accept: "application/json" },
-        },
-      );
-      const body = (await response.json().catch(() => null)) as
-        (OperatorDomainState & { error?: string }) | null;
-      if (!response.ok || !body) {
-        setError(body?.error ?? "Could not load organization domains.");
-        return;
+      const read = await readOperatorDomains(trimmed);
+      if (current()) {
+        setLoadedTenantId(trimmed);
+        setState(read);
       }
-      setLoadedTenantId(trimmed);
-      setState(body);
-    } catch {
-      setError("Could not load organization domains.");
+      return read;
+    } catch (caught) {
+      if (current()) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Could not load organization domains.",
+        );
+      }
+      return null;
     } finally {
-      setBusy(false);
+      if (load === lastLoad.current) setLoading(false);
     }
   }
 
-  async function postAction(
-    path: string,
-    payload: Record<string, unknown>,
-    successText: string,
+  const reread = useRereadAfterUnknown(operatorDomainsKey(loadedTenantId), {
+    refetch: async () => {
+      const read = loadedTenantId ? await loadTenant(loadedTenantId) : null;
+      return read ? { isSuccess: true, data: read } : { isSuccess: false };
+    },
+  });
+
+  async function act(
+    thing: string,
+    send: (tenant: string) => Promise<ActOutcome>,
   ) {
     if (!loadedTenantId || tenantId.trim() !== loadedTenantId) return;
-    setBusy(true);
+    setActing(true);
     setError(null);
     setMessage(null);
     try {
-      const response = await ownApiFetch(path, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-      const body = (await response.json().catch(() => null)) as {
-        error?: string;
-        message?: string;
-        ok?: boolean;
-      } | null;
-      if (!response.ok) {
-        setError(body?.error ?? body?.message ?? "Operator action failed.");
-        return;
-      }
-      if (body?.ok === false) {
-        setError(body.message ?? "Check did not pass yet.");
+      const outcome = await send(loadedTenantId);
+      if (outcome.passed) {
+        setMessage(outcome.said);
       } else {
-        setMessage(successText);
+        setError(outcome.said);
       }
       await loadTenant(loadedTenantId, { preserveFeedback: true });
-    } catch {
-      setError("Operator action failed.");
+    } catch (caught) {
+      if (isUnconfirmedWrite(caught)) {
+        reread.afterWriteError(
+          caught,
+          thing,
+          (read) =>
+            read !== undefined &&
+            read.omitted_rows.domains + read.omitted_rows.attempts === 0,
+        );
+      } else {
+        setError(caught instanceof Error ? caught.message : ACTION_REFUSED);
+      }
     } finally {
-      setBusy(false);
+      setActing(false);
     }
   }
 
@@ -196,6 +203,7 @@ export function OperatorDomainsPanel() {
                 onChange={(event) => {
                   const nextValue = event.target.value;
                   setTenantId(nextValue);
+                  selectedTenantId.current = nextValue.trim();
                   if (
                     loadedTenantId !== null &&
                     nextValue.trim() !== loadedTenantId
@@ -213,7 +221,13 @@ export function OperatorDomainsPanel() {
           <Button
             type="button"
             disabled={busy || tenantId.trim().length === 0}
-            onClick={() => void loadTenant(tenantId)}
+            onClick={() => {
+              if (tenantId.trim() === loadedTenantId) {
+                reread.readAgain();
+              } else {
+                void loadTenant(tenantId);
+              }
+            }}
           >
             Load domains
           </Button>
@@ -231,8 +245,17 @@ export function OperatorDomainsPanel() {
           </Alert>
         ) : null}
 
+        {reread.write ? (
+          <UnconfirmedWriteAlert
+            title={unknownTitle(reread.write.thing)}
+            write={reread.write}
+            readFailed={reread.readFailed}
+            onReadAgain={reread.readAgain}
+          />
+        ) : null}
+
         {state && loadedTenantId && tenantId.trim() === loadedTenantId ? (
-          state.onboarding_enabled !== true ? (
+          !state.onboarding_enabled ? (
             <p className="text-sm text-muted-foreground">
               Domain onboarding is not enabled for this organization yet.
             </p>
@@ -245,9 +268,7 @@ export function OperatorDomainsPanel() {
                 </Badge>
               </div>
 
-              {(state.omitted_rows?.domains ?? 0) +
-                (state.omitted_rows?.attempts ?? 0) >
-              0 ? (
+              {state.omitted_rows.domains + state.omitted_rows.attempts > 0 ? (
                 <Alert role="status">
                   <AlertTitle>
                     Some stored domain records could not be displayed.
@@ -288,21 +309,25 @@ export function OperatorDomainsPanel() {
                       size="sm"
                       disabled={
                         busy ||
+                        reread.held(START) ||
                         firstHost.trim().length === 0 ||
                         startReason.trim().length === 0
                       }
                       onClick={() =>
-                        void postAction(
-                          "/api/operator/domains",
-                          {
-                            tenantId: loadedTenantId,
+                        void act(START, async (tenant) => {
+                          const started = await startFirstChallenge({
+                            tenantId: tenant,
                             host: firstHost.trim(),
                             siteId: defaultSiteId,
-                            surfaces: ["website"],
                             reason: startReason,
-                          },
-                          "Started first domain verification.",
-                        )
+                          });
+                          return {
+                            passed: true,
+                            said: started.resumed
+                              ? "Resumed the pending first domain verification."
+                              : "Started first domain verification.",
+                          };
+                        })
                       }
                     >
                       Start first challenge
@@ -313,142 +338,184 @@ export function OperatorDomainsPanel() {
 
               {state.attempts
                 .filter((item) => item.attempt_status === "pending")
-                .map((attempt) => (
-                  <div
-                    key={attempt.id}
-                    className="flex flex-col gap-2 rounded-lg border p-3"
-                  >
-                    <code dir="ltr" className="font-mono text-sm font-semibold">
-                      {attempt.host}
-                    </code>
-                    <code dir="ltr" className="break-all font-mono text-xs">
-                      {attempt.challenge_record_name}
-                    </code>
-                    {attempt.challenge_token ? (
-                      <>
-                        <code dir="ltr" className="break-all font-mono text-xs">
-                          {attempt.challenge_token}
+                .map((attempt) => {
+                  const checkHeld = reread.held(checkThing(attempt.host));
+                  return (
+                    <div
+                      key={attempt.id}
+                      className="flex flex-col gap-2 rounded-lg border p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code
+                          dir="ltr"
+                          className="font-mono text-sm font-semibold"
+                        >
+                          {attempt.host}
                         </code>
+                        {checkHeld ? (
+                          <Badge variant="outline">{NOT_CONFIRMED}</Badge>
+                        ) : null}
+                      </div>
+                      <code dir="ltr" className="break-all font-mono text-xs">
+                        {attempt.challenge_record_name}
+                      </code>
+                      {attempt.challenge_token ? (
+                        <>
+                          <code
+                            dir="ltr"
+                            className="break-all font-mono text-xs"
+                          >
+                            {attempt.challenge_token}
+                          </code>
+                          <div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                busy || checkHeld || !isWebsiteName(attempt)
+                              }
+                              onClick={() =>
+                                void act(
+                                  checkThing(attempt.host),
+                                  async (tenant) =>
+                                    checked(
+                                      await checkDomain({
+                                        tenantId: tenant,
+                                        attemptId: attempt.id,
+                                        host: attempt.host,
+                                      }),
+                                      `Checked TXT record for ${attempt.host}.`,
+                                    ),
+                                )
+                              }
+                            >
+                              Check TXT
+                            </Button>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          Pending verification challenge; TXT value is hidden
+                          from platform operators.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+
+              {state.domains.map((domain) => {
+                const attachHeld = reread.held(attachThing(domain.host));
+                const checkHeld = reread.held(checkThing(domain.host));
+                return (
+                  <div
+                    key={domain.host}
+                    className="flex flex-col gap-3 rounded-lg border p-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <code
+                        dir="ltr"
+                        className="font-mono text-sm font-semibold"
+                      >
+                        {domain.host}
+                      </code>
+                      <div className="flex flex-wrap gap-1.5">
+                        {isWebsiteName(domain) ? null : (
+                          <Badge variant="outline">Read-only</Badge>
+                        )}
+                        <Badge variant={checkHeld ? "outline" : "secondary"}>
+                          {checkHeld ? NOT_CONFIRMED : domain.state}
+                        </Badge>
+                      </div>
+                    </div>
+
+                    {!isWebsiteName(domain) ? (
+                      <p className="text-xs text-muted-foreground">
+                        Read-only here; Core now serves an organization&apos;s
+                        name only as its website.
+                      </p>
+                    ) : domain.attached_at === null ? (
+                      <div className="flex flex-col gap-2">
+                        <p className="text-xs text-muted-foreground">
+                          {attachHeld
+                            ? `Attachment: ${NOT_CONFIRMED}`
+                            : "Awaiting manual attachment to the hosting project."}
+                        </p>
+                        <Field>
+                          <FieldLabel
+                            htmlFor={`${attachReasonId}-${domain.host}`}
+                          >
+                            Attachment reason
+                          </FieldLabel>
+                          <Input
+                            id={`${attachReasonId}-${domain.host}`}
+                            value={attachReason}
+                            onChange={(event) =>
+                              setAttachReason(event.target.value)
+                            }
+                          />
+                        </Field>
                         <div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={
+                              busy ||
+                              attachHeld ||
+                              attachReason.trim().length === 0
+                            }
+                            onClick={() =>
+                              void act(
+                                attachThing(domain.host),
+                                async (tenant) => {
+                                  await recordAttachment({
+                                    tenantId: tenant,
+                                    host: domain.host,
+                                    reason: attachReason,
+                                  });
+                                  return {
+                                    passed: true,
+                                    said: `Recorded manual attachment for ${domain.host}.`,
+                                  };
+                                },
+                              )
+                            }
+                          >
+                            Record manual attachment
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        <div className="flex flex-wrap gap-2">
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={busy || !isWebsiteName(attempt)}
+                            disabled={busy || checkHeld}
                             onClick={() =>
-                              void postAction(
-                                "/api/operator/domains/check",
-                                {
-                                  tenantId: loadedTenantId,
-                                  attemptId: attempt.id,
-                                  host: attempt.host,
-                                },
-                                `Checked TXT record for ${attempt.host}.`,
+                              void act(
+                                checkThing(domain.host),
+                                async (tenant) =>
+                                  checked(
+                                    await checkDomain({
+                                      tenantId: tenant,
+                                      host: domain.host,
+                                      generation: domain.generation,
+                                    }),
+                                    `Verified proofs for ${domain.host}.`,
+                                  ),
                               )
                             }
                           >
-                            Check TXT
+                            Check proofs
                           </Button>
                         </div>
-                      </>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Pending verification challenge; TXT value is hidden from
-                        platform operators.
-                      </p>
+                      </div>
                     )}
                   </div>
-                ))}
-
-              {state.domains.map((domain) => (
-                <div
-                  key={domain.host}
-                  className="flex flex-col gap-3 rounded-lg border p-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <code dir="ltr" className="font-mono text-sm font-semibold">
-                      {domain.host}
-                    </code>
-                    <div className="flex flex-wrap gap-1.5">
-                      {isWebsiteName(domain) ? null : (
-                        <Badge variant="outline">Read-only</Badge>
-                      )}
-                      <Badge variant="secondary">{domain.state}</Badge>
-                    </div>
-                  </div>
-
-                  {!isWebsiteName(domain) ? (
-                    <p className="text-xs text-muted-foreground">
-                      Read-only here; Core now serves an organization&apos;s
-                      name only as its website.
-                    </p>
-                  ) : domain.attached_at === null ? (
-                    <div className="flex flex-col gap-2">
-                      <p className="text-xs text-muted-foreground">
-                        Awaiting manual attachment to the hosting project.
-                      </p>
-                      <Field>
-                        <FieldLabel
-                          htmlFor={`${attachReasonId}-${domain.host}`}
-                        >
-                          Attachment reason
-                        </FieldLabel>
-                        <Input
-                          id={`${attachReasonId}-${domain.host}`}
-                          value={attachReason}
-                          onChange={(event) =>
-                            setAttachReason(event.target.value)
-                          }
-                        />
-                      </Field>
-                      <div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={busy || attachReason.trim().length === 0}
-                          onClick={() =>
-                            void postAction(
-                              "/api/operator/domains/attach",
-                              {
-                                tenantId: loadedTenantId,
-                                host: domain.host,
-                                reason: attachReason,
-                              },
-                              `Recorded manual attachment for ${domain.host}.`,
-                            )
-                          }
-                        >
-                          Record manual attachment
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() =>
-                            void postAction(
-                              "/api/operator/domains/check",
-                              {
-                                tenantId: loadedTenantId,
-                                host: domain.host,
-                                generation: domain.generation,
-                              },
-                              `Verified proofs for ${domain.host}.`,
-                            )
-                          }
-                        >
-                          Check proofs
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
         ) : null}

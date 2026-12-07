@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { checkSql, downSql } from "./assignment-keys.helpers";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -58,11 +59,12 @@ describe.skipIf(!ADMIN_URL)(
     let db: pg.Client;
     let url = "";
     let created = false;
-    const psql = (target: string) =>
-      spawnSync(
+    const psql = (target: string) => {
+      const { connection, env } = psqlConnection(url);
+      return spawnSync(
         "psql",
         [
-          url,
+          connection,
           "-X",
           "-q",
           "-v",
@@ -73,8 +75,9 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", timeout: 120_000 },
+        { encoding: "utf8", env, timeout: 120_000 },
       );
+    };
     const applied = new Set<string>();
     const apply = (file: string) => {
       const run = psql(file);

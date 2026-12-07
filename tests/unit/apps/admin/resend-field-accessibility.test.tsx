@@ -82,6 +82,7 @@ describe("Resend connected surface", () => {
     expect(screen.getByText("Keep this validator explanation.")).toBeTruthy();
   });
   const connection = {
+    persisted: true,
     apiKeyHint: "1234",
     hasValidationMetadata: false,
     sendReady: false,
@@ -90,6 +91,70 @@ describe("Resend connected surface", () => {
     deliverabilityScore: 0,
     warnings: [],
   };
+
+  it.each([
+    ["unparseable", false],
+    ["2026-04-03T02:01:00Z", true],
+  ] as const)(
+    "shows Domain verified only for a readable proof timestamp (%s)",
+    (provedAt, visible) => {
+      const { container } = render(
+        <ResendConnectedView
+          connection={{
+            ...connection,
+            inboundProof: {
+              status: "proved",
+              domain: "mission.example",
+              provedAt,
+            },
+          }}
+          canSendTestEmail={false}
+          onDisconnect={vi.fn()}
+          onOpenTestDialog={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByText(/Replies to mission.example are enabled/),
+      ).toBeTruthy();
+      const time = container.querySelector("time");
+      if (visible) {
+        expect(time?.getAttribute("datetime")).toBe(provedAt);
+        expect(time?.textContent).toMatch(/2026/);
+      } else {
+        expect(time).toBeNull();
+        expect(screen.queryByText(/Domain verified/)).toBeNull();
+      }
+    },
+  );
+  it("preserves a session-only sender without offering to replace a saved key", () => {
+    render(
+      <ResendConnectedView
+        connection={{ ...connection, persisted: false }}
+        canSendTestEmail={false}
+        onDisconnect={vi.fn()}
+        onOpenTestDialog={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  });
+
+  it("opens reconnection without disconnecting a working sender", () => {
+    const onReconnect = vi.fn();
+    const onDisconnect = vi.fn();
+    render(
+      <ResendConnectedView
+        connection={connection}
+        canSendTestEmail={false}
+        onDisconnect={onDisconnect}
+        onOpenTestDialog={vi.fn()}
+        onReconnect={onReconnect}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    expect(onReconnect).toHaveBeenCalledOnce();
+    expect(onDisconnect).not.toHaveBeenCalled();
+  });
 
   it("preserves connected identity and disconnect without claiming send readiness", async () => {
     const onDisconnect = vi.fn();
@@ -314,6 +379,7 @@ describe("Resend connected surface", () => {
 
 describe("Resend delivery summary layout", () => {
   const connection = {
+    persisted: true,
     apiKeyHint: "1234",
     hasValidationMetadata: true,
     sendReady: true,

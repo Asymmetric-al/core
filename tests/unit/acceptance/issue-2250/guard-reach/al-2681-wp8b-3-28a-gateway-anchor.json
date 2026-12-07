@@ -1,0 +1,16 @@
+{
+  "reasons": [
+    "D-18, AL-2681: open and repair check their linked sources. Claim and settle use the stored delivery and source ID. The existing delivery commands, receipt projection, correction, refund and mail-error checks run for the organization read from that anchor."
+  ],
+  "entries": [
+    "private.mail_error_needs_scrub(text) EXECUTE",
+    "private.require_mail_source(uuid,uuid,jsonb) EXECUTE",
+    "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid) EXECUTE",
+    "public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean) EXECUTE",
+    "public.mail_delivery_open(uuid,jsonb) EXECUTE",
+    "public.mail_delivery_repair(uuid,text,text,uuid) EXECUTE",
+    "public.mail_delivery_settle(uuid,uuid,text,text,text,text,timestamp with time zone) EXECUTE",
+    "public.mail_receipt_donation_refunded(uuid) EXECUTE",
+    "public.receipt_attempt_can_project(uuid,uuid) EXECUTE"
+  ]
+}

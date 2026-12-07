@@ -26,7 +26,7 @@ export interface PublicSite {
   menu: readonly PublicSiteMenuItem[];
 }
 
-const MAX_NAME = 120;
+const MAX_NAME = 160;
 const MAX_LABEL = 60;
 const MAX_MENU_ITEMS = 12;
 const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;

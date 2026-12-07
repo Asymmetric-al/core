@@ -5,7 +5,7 @@
  * /api/upload/editor-image and inserts the returned url; it never calls
  * storage.from(...) (M20); without the prop (and without onImageClick) no
  * upload button renders (OQ19). Mount checks are static reads of the four
- * mount files. Seams: @asym/database/supabase createBrowserClient and fetch.
+ * mount files. Seam: fetch.
  *
  * D-18 (AL-2671 N6 PR 1, invariant 3): no page script holds a session token,
  * so criterion 15's post carries the session in the HttpOnly cookie of a
@@ -23,15 +23,6 @@ import {
   type LegacyRichTextEditorProps,
 } from "../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 
-const h = vi.hoisted(() => ({ from: vi.fn(), getSession: vi.fn() }));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({
-    auth: { getSession: h.getSession },
-    storage: { from: h.from },
-  }),
-}));
-
-const TOKEN = "session-access-token";
 const URL = "https://storage.example/document-uploads/editor/t/u/x.webp";
 const fileInput = (c: HTMLElement) => c.querySelector('input[type="file"]');
 function mount(extra: Record<string, unknown>) {
@@ -51,10 +42,6 @@ afterEach(() => {
 
 describe("#2407a criterion 15 [A] editor component", () => {
   it("#2407a criterion 15 (WP7 2a: care purposes only): with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20; D-18, AL-2671 N6 PR 1: the session rides in the cookie, never as a bearer)", async () => {
-    h.getSession.mockResolvedValue({
-      data: { session: { access_token: TOKEN } },
-      error: null,
-    });
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ url: URL, path: "editor/t/u/x.webp" }), {
         status: 201,
@@ -79,13 +66,11 @@ describe("#2407a criterion 15 [A] editor component", () => {
     expect(init.method).toBe("POST");
     expect(new Headers(init.headers).has("authorization")).toBe(false);
     expect(init.credentials).toBe("same-origin");
-    expect(h.getSession).not.toHaveBeenCalled();
     expect(init.body).toBeInstanceOf(FormData);
     const body = init.body as FormData;
     expect(body.get("purpose")).toBe("care-thread");
     expect(body.get("file")).toBe(file);
     await waitFor(() => expect(onChange.mock.calls.at(-1)?.[0]).toContain(URL));
-    expect(h.from).not.toHaveBeenCalled();
   });
   it("refuses an empty update image before starting an upload", async () => {
     const { uploadUpdateImage } =
@@ -140,7 +125,6 @@ describe("#2407a criterion 15 [A] editor component", () => {
     expect(
       urls.filter((url) => url.endsWith("/api/updates/media/finalize")),
     ).toHaveLength(1);
-    expect(h.from).not.toHaveBeenCalled();
   });
   it("WP7 2a: the editor shows an update's custody image at the app's own address and keeps its canonical address in the text", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");

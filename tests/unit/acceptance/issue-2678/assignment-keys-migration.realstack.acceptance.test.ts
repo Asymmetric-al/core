@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { COMMITTED, downSql, SUFFIX } from "./assignment-keys.helpers";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
@@ -28,11 +29,12 @@ describe.skipIf(!ADMIN_URL)(
     let url = "";
     let created = false;
     let file = "";
-    const psql = (target: string) =>
-      spawnSync(
+    const psql = (target: string) => {
+      const { connection, env } = psqlConnection(url);
+      return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
-          url,
+          connection,
           "-X",
           "-q",
           "-v",
@@ -43,8 +45,9 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", timeout: 120_000 },
+        { encoding: "utf8", env, timeout: 120_000 },
       );
+    };
     const definitions = async () =>
       (
         await db.query(
@@ -102,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("10. the committed check is false before the file and true after; a second run stops at its first ADD COLUMN (42701) and changes nothing; the Down, in the header's order, restores the task functions and search_crm_donors byte for byte, removes the key's five field-policy rows (which the schema fingerprint does not see) so the table's contents are the base's again, and the catalog gate passes but for service_role's table privileges and CREATE on authz, which 20261126190000, later in the chain than this scratch database, closes (D-18, issue 2841: the gate holds service_role since then; D-18, AL-2675: and the super-admin branches, bare staff reads and field_policies_read pin, which 20261127040000, later in the chain, closes; D-18, AL-2681 PR 2a: and the anonymous checkout config read, which 20261127050200 creates later still, the allowlist naming it; D-18, AL-2681 PR 2b: in its four-argument form, which 20261128080100 creates), and for the claim redemption's review, which 20261127060000 moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and for the review's gate data, which 20261127070000 and 20261127070100 satisfy (AL-2680), and for the staff session leaf, which 20261205010000 creates (AL-2671)", async () => {
+    it("10. the committed check is false before the file and true after; a second run stops at its first ADD COLUMN (42701) and changes nothing; the Down, in the header's order, restores the task functions and search_crm_donors byte for byte, removes the key's five field-policy rows (which the schema fingerprint does not see) so the table's contents are the base's again, and the catalog gate passes but for service_role's table privileges and CREATE on authz, which 20261126190000, later in the chain than this scratch database, closes (D-18, issue 2841: the gate holds service_role since then; D-18, AL-2675: and the super-admin branches, bare staff reads and field_policies_read pin, which 20261127040000, later in the chain, closes; D-18, AL-2681 PR 2a: and the anonymous checkout config read, which 20261127050200 creates later still, the allowlist naming it; D-18, AL-2681 PR 2b: in its four-argument form, which 20261128080100 creates), and for the claim redemption's review, which 20261127060000 moves (D-18, AL-2678 WP5 rest 2 item zero (b)), and the invitation acceptance's review, which 20261127090300 moves (D-18, AL-2678 WP5 rest 2b, invariant 11), and for the review's gate data, which 20261127070000 and 20261127070100 satisfy (AL-2680), and for the staff session leaf, which 20261205010000 creates (AL-2671); D-18, AL-2678 WP5 claim A: and on the claim start's review, which 20261226010000, later in the chain, moves", async () => {
       const sources = await definitions();
       const base = captureFingerprint({ databaseUrl: url });
       const basePolicies = await policies();
@@ -218,6 +221,8 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
       }) =>
         f.code === "SERVICE_ROLE_UNSAFE_PRIVILEGE" ||
         (f.code === "SERVICE_ROLE_SCHEMA_CREATE" && f.table === "authz") ||
+        (f.code === "STALE_MISSING_TABLE" &&
+          f.table === "gift_receipt_files") ||
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
         reviewLater(f) ||
@@ -246,12 +251,25 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           /^policy "field_policies_read"/.test(f.detail ?? "")) ||
         ([
           "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)",
+          "tenant_guard.start_account_claim(p_tenant_id uuid)",
           "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)",
         ].includes(f.function ?? "") &&
           [
             "COMMAND_EXCEPTION_UNREVIEWED",
             "COMMAND_HUMAN_NO_PREAMBLE",
           ].includes(f.code));
+      expect(
+        verdict
+          .failures!.filter((f) => f.code === "NO_POLICY_UNLISTED")
+          .map((f) => f.table),
+      ).toEqual([
+        "contribution_receipt_snapshots",
+        "email_send_logs",
+        "tenant_email_settings",
+      ]);
+      expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
+        false,
+      );
       expect(
         later({
           code: "TENANT_CONDITION_MISSING",

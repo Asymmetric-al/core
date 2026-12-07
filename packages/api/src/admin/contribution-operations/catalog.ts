@@ -276,6 +276,17 @@ export function correctionReplacesReceipt(
   return receiptStatus === "sent" || firstReceiptNotGone(receiptStatus);
 }
 
+export function receiptDeliveryIsResolved(status: string): boolean {
+  return [
+    "sent",
+    "bounced",
+    "complained",
+    "failed",
+    "suppressed",
+    "not_sent",
+  ].includes(status);
+}
+
 export function giftTakesCorrectedReceipt(
   gift: {
     stagedGift?: { status?: string | null } | null;

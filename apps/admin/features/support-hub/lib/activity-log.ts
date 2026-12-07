@@ -1,4 +1,6 @@
-import { supportApiJson } from "./api-client";
+import { supportMessageWriteAnswer } from "@asym/api/admin/support-hub/answers";
+
+import { supportApiWrite } from "./api-client";
 
 import type { SupportConversation, SupportParticipant } from "../types";
 
@@ -48,14 +50,17 @@ export async function logSupportActivity({
     return { messageId: "" };
   }
   const text = failed ? `failed: ${body}` : body;
-  const response = await supportApiJson<{
-    message: { id: string };
-  }>(`/api/admin/support/conversations/${conversation.id}/notes`, "POST", {
-    conversationId: conversation.id,
-    authorAgentId: actor.id,
-    bodyText: text,
-    bodyHtml: `<p>${escapeHtml(text)}</p>`,
-  });
+  const response = await supportApiWrite(
+    `/api/admin/support/conversations/${conversation.id}/notes`,
+    "POST",
+    {
+      conversationId: conversation.id,
+      authorAgentId: actor.id,
+      bodyText: text,
+      bodyHtml: `<p>${escapeHtml(text)}</p>`,
+    },
+    supportMessageWriteAnswer,
+  );
   void verb;
   return { messageId: response.message.id };
 }

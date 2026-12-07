@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "D-18, AL-2678 WP5 claim A: the claim's redemption asks a postgres-owned function in private whether a login other than the claimant gave to the claimed donor, or is giving under its address, before it links",
+    "D-18, AL-2678 WP5 claim A fix round: the claim commands read the claimable donor, with where its address came from and the login whose own worker row does not count, through two postgres-owned functions in private that replace the two-argument matchers"
+  ],
+  "entries": [
+    "private.account_claim_donor(uuid,text,uuid) EXECUTE",
+    "private.account_claim_donor_by_id(uuid,uuid,uuid) EXECUTE",
+    "private.account_claim_other_giver(uuid,uuid,text,uuid) EXECUTE"
+  ]
+}

@@ -76,12 +76,24 @@ import type {
   DeliverabilityWarning,
   DomainAuthentication,
   SenderIdentity,
+  ResendInboundProof,
 } from "@asym/email/types";
 
-type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
-type TestEmailStatus = "idle" | "sending" | "success" | "error";
+type ConnectionStatus =
+  "disconnected" | "connecting" | "connected" | "error" | "unread";
+type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
+
+const CONNECTION_NOTICE_TITLES: Partial<Record<ConnectionStatus, string>> = {
+  error: "Connection failed",
+  unread: "Connection status couldn’t be read",
+};
+
+const DISCONNECT_UNCONFIRMED =
+  "Whether Resend is still connected is not confirmed until what is stored has been read.";
 
 interface ConnectedConnectionSummary {
+  persisted: boolean;
+  inboundProof?: ResendInboundProof;
   apiKeyHint?: string;
   hasValidationMetadata: boolean;
   sendReady: boolean;
@@ -95,11 +107,15 @@ interface ConnectedConnectionSummary {
 interface ResendConnectedViewProps {
   canSendTestEmail: boolean;
   connection: ConnectedConnectionSummary;
+  unconfirmed?: boolean;
   onDisconnect: () => Promise<boolean>;
+  onReconnect?: () => void;
   onOpenTestDialog: () => void;
 }
 
 interface ResendDisconnectedViewProps {
+  connectHeld?: boolean;
+  onCancelReconnect?: () => void;
   connectionError?: string;
   connectionWarnings: DeliverabilityWarning[];
   connectionStatus: ConnectionStatus;
@@ -116,6 +132,7 @@ interface ResendTestDialogProps {
   fromName: string;
   fromEmail: string;
   onOpenChange: (open: boolean) => void;
+  onSendAnother: () => void;
 }
 
 function getRenderableErrors(field: {
@@ -158,6 +175,8 @@ const WARNING_TITLES: Record<string, string> = {
   DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED: "Sender domain not verified",
   DOMAIN_NOT_VERIFIED: "Domain not verified",
   NO_DOMAINS: "No sending domain",
+  INBOUND_RECOVERY_INCOMPLETE: "Recent replies need another check",
+  INBOUND_RECOVERY_PENDING: "Checking recent replies",
   RESTRICTED_API_KEY: "Limited API key permissions",
   API_KEY_METADATA_UNAVAILABLE: "API key details unavailable",
   DOMAIN_DETAILS_INCOMPLETE: "Domain details incomplete",
@@ -181,12 +200,16 @@ function warningBody(title: string, message: string): string {
 }
 
 function warningTitle(code: string): string {
-  return WARNING_TITLES[code] ?? "Delivery setup notice";
+  return Object.hasOwn(WARNING_TITLES, code)
+    ? WARNING_TITLES[code]!
+    : "Delivery setup notice";
 }
 
 export function ResendConnectedView({
   canSendTestEmail,
   connection,
+  unconfirmed = false,
+  onReconnect,
   onDisconnect,
   onOpenTestDialog,
 }: ResendConnectedViewProps) {
@@ -194,18 +217,21 @@ export function ResendConnectedView({
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const sendDisabledReasonId = useId();
+  const sendable = canSendTestEmail && !unconfirmed;
   const blockingWarning = connection.warnings.find(
     (warning) => warning.severity === "error",
   );
-  const sendDisabledReason = !connection.hasValidationMetadata
-    ? "Reconnect Resend to refresh test-send readiness."
-    : (blockingWarning?.message ??
-      (!connection.domainAuthentication.some((domain) => domain.valid) &&
-      !connection.warnings.some(
-        (warning) => warning.code === "RESTRICTED_API_KEY",
-      )
-        ? "Verify a sending domain in Resend before sending a test."
-        : "Reconnect Resend to refresh test-send readiness."));
+  const sendDisabledReason = unconfirmed
+    ? DISCONNECT_UNCONFIRMED
+    : !connection.hasValidationMetadata
+      ? "Reconnect Resend to refresh test-send readiness."
+      : (blockingWarning?.message ??
+        (!connection.domainAuthentication.some((domain) => domain.valid) &&
+        !connection.warnings.some(
+          (warning) => warning.code === "RESTRICTED_API_KEY",
+        )
+          ? "Verify a sending domain in Resend before sending a test."
+          : "Reconnect Resend to refresh test-send readiness."));
   async function handleDisconnect() {
     setIsDisconnecting(true);
     setDisconnectError(null);
@@ -226,6 +252,11 @@ export function ResendConnectedView({
   const authenticatedDomains = connection.domainAuthentication.filter(
     (domain) => domain.valid,
   ).length;
+  const proofTime =
+    connection.inboundProof?.status === "proved"
+      ? connection.inboundProof.provedAt
+      : null;
+  const proofTimeLabel = formatValidatedAtUtcLabel(proofTime ?? undefined);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
 
   return (
@@ -234,10 +265,30 @@ export function ResendConnectedView({
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-lg">Connection active</CardTitle>
+              <CardTitle className="text-lg">
+                {unconfirmed ? "Connection not confirmed" : "Connection active"}
+              </CardTitle>
               <CardDescription>
                 API key: ********{connection.apiKeyHint ?? "----"}
               </CardDescription>
+              {connection.inboundProof?.status === "proved" ? (
+                <CardDescription>
+                  Replies to {connection.inboundProof.domain} are enabled.{" "}
+                  {proofTime && proofTimeLabel && (
+                    <>
+                      Domain verified{" "}
+                      <time dateTime={proofTime}>{proofTimeLabel}</time>.
+                    </>
+                  )}
+                </CardDescription>
+              ) : connection.inboundProof?.status === "unproved" ? (
+                <CardDescription>
+                  Replies to{" "}
+                  {connection.inboundProof.domain ?? "your sender domain"} are
+                  held. Connect again with a key that can list domains to verify
+                  the domain and receive replies.
+                </CardDescription>
+              ) : null}
               {validatedAtLabel && connection.validatedAt ? (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Last verified{" "}
@@ -247,6 +298,11 @@ export function ResendConnectedView({
                 </p>
               ) : null}
             </div>
+            {connection.persisted && onReconnect && !unconfirmed && (
+              <Button size="sm" variant="outline" onClick={onReconnect}>
+                Reconnect
+              </Button>
+            )}
             <AlertDialog
               open={disconnectOpen}
               onOpenChange={(open) => {
@@ -281,7 +337,7 @@ export function ResendConnectedView({
                   </AlertDialogCancel>
                   <Button
                     variant="destructive"
-                    disabled={isDisconnecting}
+                    disabled={isDisconnecting || unconfirmed}
                     aria-busy={isDisconnecting}
                     onClick={() => void handleDisconnect()}
                   >
@@ -329,10 +385,8 @@ export function ResendConnectedView({
 
           <div className="flex flex-wrap items-center gap-3">
             <Button
-              disabled={!canSendTestEmail}
-              aria-describedby={
-                !canSendTestEmail ? sendDisabledReasonId : undefined
-              }
+              disabled={!sendable}
+              aria-describedby={!sendable ? sendDisabledReasonId : undefined}
               onClick={onOpenTestDialog}
             >
               <Send className="mr-2 size-4" />
@@ -349,7 +403,7 @@ export function ResendConnectedView({
               <span className="sr-only">(opens in a new tab)</span>
             </ButtonLink>
           </div>
-          {!canSendTestEmail ? (
+          {!sendable ? (
             <p
               id={sendDisabledReasonId}
               className="text-sm text-muted-foreground"
@@ -443,6 +497,8 @@ export function ResendConnectedView({
 }
 
 export function ResendDisconnectedView({
+  connectHeld = false,
+  onCancelReconnect,
   connectionError,
   connectionWarnings,
   connectionStatus,
@@ -451,9 +507,11 @@ export function ResendDisconnectedView({
   onToggleApiKeyVisibility,
 }: ResendDisconnectedViewProps) {
   const pendingActionLabelId = useId();
+  const noticeTitle = CONNECTION_NOTICE_TITLES[connectionStatus];
 
   const resendCredentialFieldId = "resend-api-key";
   const handleConnectSubmit = () => {
+    if (connectHeld) return;
     void form.handleSubmit();
   };
 
@@ -470,11 +528,13 @@ export function ResendDisconnectedView({
           <CardTitle>
             <span className="flex items-center gap-2">
               <Key className="size-5 text-muted-foreground" />
-              Connect Resend
+              {onCancelReconnect ? "Reconnect Resend" : "Connect Resend"}
             </span>
           </CardTitle>
           <CardDescription>
-            Enter your Resend API key and sender defaults to get started.
+            {onCancelReconnect
+              ? "Enter the key for the saved sender. Your current connection stays active until the new key is verified."
+              : "Enter your Resend API key and sender defaults to get started."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -494,7 +554,10 @@ export function ResendDisconnectedView({
                     Resend API Keys
                   </a>
                 </li>
-                <li>Create a new key with sending access.</li>
+                <li>
+                  Use a sending key for outbound email, or a full-access key to
+                  verify the domain and recover recent replies.
+                </li>
                 <li>Copy the generated key (starts with re_).</li>
               </ol>
             </AlertDescription>
@@ -593,10 +656,10 @@ export function ResendDisconnectedView({
             )}
           </form.AppField>
 
-          {connectionStatus === "error" && connectionError ? (
+          {noticeTitle && connectionError ? (
             <Alert variant="destructive">
               <XCircle className="size-4" />
-              <AlertTitle>Connection failed</AlertTitle>
+              <AlertTitle>{noticeTitle}</AlertTitle>
               <AlertDescription>{connectionError}</AlertDescription>
             </Alert>
           ) : null}
@@ -628,6 +691,16 @@ export function ResendDisconnectedView({
             Create Resend account{" "}
             <span className="sr-only">(opens in a new tab)</span>
           </ButtonLink>
+          {onCancelReconnect && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={connectionStatus === "connecting"}
+              onClick={onCancelReconnect}
+            >
+              Cancel
+            </Button>
+          )}
           <form.Subscribe
             selector={(state) => ({
               canSubmit: state.canSubmit,
@@ -640,17 +713,19 @@ export function ResendDisconnectedView({
                   aria-labelledby={`${pendingActionLabelId}-8`}
                   focusableWhenDisabled={isSubmitting}
                   className="w-full"
-                  disabled={!canSubmit || isSubmitting}
+                  disabled={!canSubmit || isSubmitting || connectHeld}
                   onClick={handleConnectSubmit}
                   type="button"
                 >
                   <span id={`${pendingActionLabelId}-8`} className="sr-only">
-                    {isSubmitting ? "Connecting…" : "Connect Resend"}
+                    {isSubmitting
+                      ? "Connecting and checking recent replies…"
+                      : "Connect Resend"}
                   </span>
                   {isSubmitting ? (
                     <>
                       <Loader2 className="mr-2 size-4 animate-spin" />
-                      Connecting…
+                      Connecting and checking recent replies…
                     </>
                   ) : (
                     "Connect Resend"
@@ -673,10 +748,13 @@ export function ResendTestDialog({
   fromName,
   fromEmail,
   onOpenChange,
+  onSendAnother,
 }: ResendTestDialogProps) {
   const pendingActionLabelId = useId();
+  const sendHeld = testStatus === "unknown";
 
   const handleTestSubmit = () => {
+    if (sendHeld) return;
     void form.handleSubmit();
   };
 
@@ -741,6 +819,24 @@ export function ResendTestDialog({
                 <AlertDescription>{testError}</AlertDescription>
               </Alert>
             ) : null}
+
+            {testStatus === "unknown" && testError ? (
+              <Alert variant="warning">
+                <AlertTriangle className="size-4" />
+                <AlertTitle>The test email may have been sent</AlertTitle>
+                <AlertDescription>
+                  <p>{testError}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onSendAnother}
+                  >
+                    Send another anyway
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
           </div>
 
           <DialogFooter>
@@ -761,7 +857,7 @@ export function ResendTestDialog({
                 <Button
                   aria-labelledby={`${pendingActionLabelId}-9`}
                   focusableWhenDisabled={isSubmitting}
-                  disabled={!canSubmit || isSubmitting}
+                  disabled={!canSubmit || isSubmitting || sendHeld}
                   onClick={handleTestSubmit}
                   type="button"
                 >

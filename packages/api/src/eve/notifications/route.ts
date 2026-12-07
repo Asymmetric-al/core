@@ -1,21 +1,23 @@
+import { requestScopeOf } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { createEveNotificationChannelDefaults } from "./registry";
 import {
-  ensureEveNotificationChannelConfigs,
   loadEveNotificationAdminView,
   setEveNotificationRecipient,
   updateEveNotificationChannel,
 } from "./store";
 import { EVE_NOTIFICATION_CHANNELS } from "./types";
 import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+} from "../../shared/request-session-client";
 import { withPlatformOperation } from "../../shared/with-operation";
-import { createAdminEveAuditIdentity } from "../audit/identity";
-import { traceEveAuditEvent } from "../audit/record";
-import { createEveAuditStore } from "../audit/store";
 import { EVE_ENGINEERING_FINDING_SEVERITIES } from "../engineering-monitors/types";
 import { loadEveGovernanceSnapshot } from "../governance";
+
+import type { EveNotificationsAnswer } from "./answer";
 
 const mutationSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -34,7 +36,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-async function ensureDefaults(input: {
+async function adminView(input: {
   supabaseAdmin: Parameters<
     typeof loadEveGovernanceSnapshot
   >[0]["supabaseAdmin"];
@@ -44,27 +46,20 @@ async function ensureDefaults(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
   if (!governance) throw new Error("Eve governance state is unavailable.");
-  await ensureEveNotificationChannelConfigs({
-    configs: createEveNotificationChannelDefaults({
-      policyVersion: governance.stateVersion,
-      tenantId: input.tenantId,
-    }),
+  return loadEveNotificationAdminView({
+    policyVersion: governance.stateVersion,
     supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
   });
-  return governance;
 }
 
 export const GET = withPlatformOperation(
   async ({ auth, requestId, supabaseAdmin }) => {
     try {
-      await ensureDefaults({ supabaseAdmin, tenantId: auth.tenantId });
       return NextResponse.json({
-        ...(await loadEveNotificationAdminView({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-        })),
+        ...(await adminView({ supabaseAdmin, tenantId: auth.tenantId })),
         requestId,
-      });
+      } satisfies EveNotificationsAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -85,65 +80,40 @@ export const PATCH = withPlatformOperation(
         { status: 400 },
       );
     }
+    const scope = requestScopeOf(auth);
+    if (!scope)
+      return NextResponse.json(
+        { error: "Active assignment required", requestId },
+        { status: 403 },
+      );
+    if (!requestCarriesSupabaseSession(request))
+      return NextResponse.json(
+        {
+          error: "A Supabase session is required.",
+          code: "SESSION_REQUIRED",
+          requestId,
+        },
+        { status: 401 },
+      );
     try {
-      const governance = await ensureDefaults({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-      });
+      const sessionClient = await createRequestSessionClient(request, scope);
       if (parsed.data.kind === "channel") {
         await updateEveNotificationChannel({
           ...parsed.data,
-          policyVersion: governance.stateVersion,
-          supabaseAdmin,
-          tenantId: auth.tenantId,
+          requestId,
+          sessionClient,
         });
       } else {
         await setEveNotificationRecipient({
           ...parsed.data,
-          supabaseAdmin,
-          tenantId: auth.tenantId,
+          requestId,
+          sessionClient,
         });
       }
-      await traceEveAuditEvent({
-        store: createEveAuditStore(supabaseAdmin),
-        event: {
-          action: "notification.configuration_updated",
-          change: parsed.data,
-          decision: {
-            rationale:
-              "A platform owner changed an app-owned notification setting.",
-            risk: "External operator delivery configuration",
-            reversalOrFollowUp:
-              "Pause or disable the channel in Mission Control.",
-          },
-          evidence: { requestId },
-          // Only a confirmed platform operator reaches this handler (the gate
-          // below), acting on the tenant it is signed in to.
-          identity: createAdminEveAuditIdentity(auth, {
-            platformOperator: true,
-            tenantId: auth.tenantId,
-          }),
-          modelRole: "not_used",
-          policy: {
-            governanceStateVersion: governance.stateVersion,
-            id: "eve-email-discord-notifications-v1",
-            status: "updated",
-          },
-          result: "succeeded",
-          target:
-            parsed.data.kind === "channel"
-              ? `notification:${parsed.data.channel}`
-              : `notification-recipient:${parsed.data.profileId}`,
-          toolName: "eve_notification_configuration",
-        },
-      });
       return NextResponse.json({
-        ...(await loadEveNotificationAdminView({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-        })),
+        ...(await adminView({ supabaseAdmin, tenantId: auth.tenantId })),
         requestId,
-      });
+      } satisfies EveNotificationsAnswer);
     } catch (error) {
       return toErrorResponse(
         error,

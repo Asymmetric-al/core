@@ -12,6 +12,7 @@ import {
   anonymousPassThrough,
   createAuthMiddleware,
 } from "@asym/auth/middleware";
+import { isPolicyReportAddress } from "@asym/auth/mutation-admission";
 import {
   isAnonymousDonorPath,
   isOrganizationNameRequest,
@@ -81,6 +82,7 @@ const authOptions: AuthMiddlewareOptions = {
   loginPath: "/login",
   redirectAuthenticatedTo: "/donor-dashboard",
   unauthorizedRedirectTo: "/no-access",
+  unassignedDonorRedirectTo: "/auth/claim",
   rootRedirect: { signedOut: "/login" },
   // The donor portal acts on the donor row (plan 5.1). Until WP3 resolves the
   // portal host, the tenant is the one of the person's one live donor
@@ -129,7 +131,8 @@ async function organizationName(request: NextRequest) {
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
   if (
-    !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN) ||
+    (!isPolicyReportAddress(request) &&
+      !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN)) ||
     (resolved.transport !== "none" &&
       (resolved.pathname === "/api" || resolved.pathname.startsWith("/api/")))
   ) {
@@ -190,7 +193,71 @@ function applicationNotFound(
   });
 }
 
+function refuseServiceWorker(request: NextRequest): NextResponse | null {
+  if (!request.headers.has("service-worker")) return null;
+  return new NextResponse(null, {
+    status: 403,
+    headers: {
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+const SAFE_NEXT_PATH =
+  /^\/(?:(?:admin|missionary)\/)?_next\/(?:(?:(?:\.?(?:[^/.%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\.\.(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:\/|$))*$/;
+
+const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
+
+function extractRawPathname(url: string | undefined): string | null {
+  if (typeof url !== "string" || !url) return null;
+  const withoutFragment = url.split("#", 1)[0] ?? "";
+  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+  if (withoutQuery.startsWith("/")) return withoutQuery;
+  const schemeEnd = withoutQuery.indexOf("://");
+  if (schemeEnd === -1) return null;
+  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
+}
+
+function rawCandidatePathnames(request: NextRequest): string[] {
+  const candidates = [request.nextUrl.pathname];
+  const fromUrl = extractRawPathname(request.url);
+  if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
+  const meta = Reflect.get(request, REQUEST_META_SYMBOL) as
+    { initURL?: unknown } | undefined;
+  if (typeof meta?.initURL === "string") {
+    const fromInit = extractRawPathname(meta.initURL);
+    if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
+  }
+  return candidates;
+}
+
+function refuseNextTraversal(request: NextRequest): NextResponse | null {
+  for (const pathname of rawCandidatePathnames(request)) {
+    if (
+      (pathname.startsWith("/_next/") ||
+        pathname.startsWith("/admin/_next/") ||
+        pathname.startsWith("/missionary/_next/")) &&
+      !SAFE_NEXT_PATH.test(pathname)
+    ) {
+      return new NextResponse(null, {
+        status: 404,
+        headers: {
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+  }
+  return null;
+}
+
 export async function proxy(request: NextRequest) {
+  const serviceWorkerRefusal = refuseServiceWorker(request);
+  if (serviceWorkerRefusal) return serviceWorkerRefusal;
+  const nextTraversalRefusal = refuseNextTraversal(request);
+  if (nextTraversalRefusal) return nextTraversalRefusal;
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
   }
@@ -229,14 +296,18 @@ export const config = {
     // council round 1: WP2a F5 and WP2b A3). Exactly these paths answer
     // without it (council round 2, AR7):
     // - `/_next/*`; `/{admin,missionary}/_next/*` with no empty, . or .. part;
+    // - `/api/monitoring`: the error tunnel, which admits its requests itself;
     // - `/maplibre/*`: the files of `public/maplibre`; any other path there
-    //   is answered by the public pages' catch-all,
-    //   `(public)/(solid)/[[...cmsSlug]]`;
+    //   is answered by the catch-all `(public)/(solid)/[[...cmsSlug]]`;
     // - the files at the root, and no other root file name: the app icon
     //   (`/icon.svg`) and `public/og-image.png` (`DONOR_ROOT_STATIC_FILES`,
     //   tied to the files by a test).
     // There the headers are the client's: the catch-all refuses every such
     // path before it reads one (`isProxySkippedPath`, the same paths).
-    "/((?!_next/|admin/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|missionary/_next/(?:(?:[^/.][^/]*|\\.[^/.][^/]*|\\.\\.[^/]+)(?:/|$))*$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    "/((?!_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|admin/_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|missionary/_next/(?:(?:(?:\\.?(?:[^/.%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\\.\\.(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:/|$))*$|api/monitoring$|maplibre/|(?:icon\\.svg|og-image\\.png)$).*)",
+    {
+      source: "/:path*",
+      has: [{ type: "header", key: "service-worker" }],
+    },
   ],
 };

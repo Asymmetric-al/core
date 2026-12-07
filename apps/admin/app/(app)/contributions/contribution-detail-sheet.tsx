@@ -1,6 +1,9 @@
 "use client";
 
-import { contributionActionName } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  contributionActionName,
+  receiptDeliveryIsResolved,
+} from "@asym/api/admin/contribution-operations/catalog";
 import {
   CRM_DESIGNATION_RETRY_UNSUPPORTED_NEXT_STEP,
   CRM_DESIGNATION_RETRY_UNSUPPORTED_REASON,
@@ -74,9 +77,16 @@ import {
 import {
   CorrectionApprovalPanel,
   type ContributionCorrectionRequestView,
+  type GiftWriteHold,
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
+import { ReceiptFileField } from "./receipt-file-field";
+import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
+import {
+  correctionDecisionThing,
+  heldWriteTitle,
+} from "./unknown-outcome-title";
 
 import type { ContributionReceiptDeliveryContext } from "./receipt-delivery-choice";
 import type { Contribution } from "./types";
@@ -92,6 +102,11 @@ import type {
   SharedContributionCrmPostStatus,
 } from "@asym/database/types";
 import type { ReactNode } from "react";
+
+import {
+  NOT_CONFIRMED,
+  UnconfirmedWriteAlert,
+} from "@/features/mission-control/unconfirmed-write-alert";
 
 /* ------------------------------------------------------------------ */
 /*  CRM post state helpers (ADR-CD-012)                                 */
@@ -275,7 +290,25 @@ interface ContributionDetailSheetProps {
   onRetry?: () => void;
   onApproveStagedGift?: (stagedGiftId: string, contributionId: string) => void;
   onRetryStagedGift?: (stagedGiftId: string, contributionId: string) => void;
-  onSendReceipt?: (stagedGiftId: string, contributionId: string) => void;
+  onSendReceipt?: (
+    stagedGiftId: string,
+    contributionId: string,
+    resendOf?: string,
+    currentAdjustmentId?: string,
+  ) => void;
+  legacyReceipt?: {
+    adjustmentId: string;
+    snapshotId: string | null;
+    emailAllowed: boolean;
+    hasCurrentDelivery?: boolean;
+    canPreparePdf: boolean;
+  } | null;
+  onPrepareLegacyPdf?: (
+    stagedGiftId: string,
+    contributionId: string,
+    adjustmentId: string,
+  ) => void;
+  receiptAttempt?: { id: string; status: string } | null;
   /**
    * Opens the shared refund operation shell for this gift (issue #265).
    * The affordance only renders when server availability includes a refund
@@ -338,11 +371,15 @@ interface ContributionDetailSheetProps {
    * Correction requests for this gift (AL-263). Pending requests the viewer
    * can decide render an inline approval panel.
    */
+  postedChangeIntakeId?: string | null;
   correctionRequests?: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptFileVisible?: boolean;
+  correctedReceiptPending?: boolean;
+  writeHold?: GiftWriteHold;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
 }
@@ -540,10 +577,17 @@ export function ContributionDetailSheet({
   crmPostState,
   onRetryCrmPost,
   recurring,
+  postedChangeIntakeId,
   correctionRequests,
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
+  receiptFileVisible = false,
+  correctedReceiptPending = false,
+  receiptAttempt = null,
+  legacyReceipt = null,
+  onPrepareLegacyPdf,
+  writeHold,
   onDecided,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
@@ -636,6 +680,22 @@ export function ContributionDetailSheet({
     }
   };
 
+  const held = (thing: string) => writeHold?.held(thing) ?? false;
+  const unconfirmed: UnconfirmedFigures = {
+    status: writeHold?.unavailable ?? false,
+    refunded: held("refund"),
+    amount:
+      held("amount_correction") ||
+      (correctionRequests ?? []).some(
+        (request) =>
+          request.actionType === "amount_correction" &&
+          request.status === "pending" &&
+          held(correctionDecisionThing("approve", request.id)),
+      ),
+    receipt: held("resend_receipt"),
+    importReview: held("approve_staged_gift"),
+  };
+
   return (
     <ContributionDetailSheetFrame
       donorDisplayName={resolvedDonorDisplayName}
@@ -643,6 +703,14 @@ export function ContributionDetailSheet({
       open={open}
     >
       <div className="flex flex-col gap-6 p-4 sm:p-6">
+        {writeHold?.write ? (
+          <UnconfirmedWriteAlert
+            title={heldWriteTitle(writeHold.write.thing)}
+            write={writeHold.write}
+            readFailed={writeHold.readFailed}
+            onReadAgain={writeHold.readAgain}
+          />
+        ) : null}
         {errorMessage && <ContributionDetailStaleNotice onRetry={onRetry} />}
         <ContributionDonorSummary
           donorAvatar={donorAvatar}
@@ -650,15 +718,24 @@ export function ContributionDetailSheet({
           isAnonymous={isAnonymous}
           donorEmail={donorEmail}
           contribution={contribution}
+          unconfirmed={unconfirmed}
         />
 
         <ContributionActionsSection
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
           handleCopyTxn={handleCopyTxn}
-          canSendReceipt={canSendReceipt}
+          canSendReceipt={
+            legacyReceipt
+              ? Boolean(onSendReceipt && legacyReceipt.emailAllowed)
+              : canSendReceipt
+          }
+          legacyReceipt={legacyReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
           receiptActionPending={receiptActionPending}
           stagedGiftId={stagedGiftId}
           isActionPending={isActionPending}
+          held={held}
           onSendReceipt={onSendReceipt}
           contribution={contribution}
           canApproveGift={canApproveGift}
@@ -676,10 +753,12 @@ export function ContributionDetailSheet({
 
         {/* ---- Correction approvals (AL-263) ---- */}
         <ContributionCorrectionSection
+          postedChangeIntakeId={postedChangeIntakeId}
           correctionRequests={correctionRequests}
           detailRevision={detailRevision}
           stagedGiftUpdatedAt={stagedGiftUpdatedAt}
           receiptDelivery={receiptDelivery}
+          writeHold={writeHold}
           onDecided={onDecided}
         />
 
@@ -688,6 +767,25 @@ export function ContributionDetailSheet({
           contribution={contribution}
           designations={designations}
           crmPostStateHasSignal={crmPostStateHasSignal}
+          receiptFileVisible={receiptFileVisible}
+          legacyReceipt={legacyReceipt}
+          prepareLegacyPdf={
+            legacyReceipt?.canPreparePdf &&
+            onPrepareLegacyPdf &&
+            stagedGiftId &&
+            legacyReceipt &&
+            !isActionPending
+              ? () =>
+                  onPrepareLegacyPdf(
+                    stagedGiftId,
+                    contribution.id,
+                    legacyReceipt.adjustmentId,
+                  )
+              : undefined
+          }
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
+          unconfirmed={unconfirmed}
         />
 
         {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
@@ -710,7 +808,7 @@ export function ContributionDetailSheet({
           canRetryCrmScope={canRetryCrmScope}
           parentRetryScope={parentRetryScope}
           parentRetryActionPending={parentRetryActionPending}
-          isActionPending={isActionPending}
+          isActionPending={isActionPending || held("retry_staged_gift")}
           stagedGiftId={stagedGiftId}
           onRetryCrmPost={onRetryCrmPost}
           contribution={contribution}
@@ -735,18 +833,28 @@ export function ContributionDetailSheet({
   );
 }
 
+interface UnconfirmedFigures {
+  status: boolean;
+  refunded: boolean;
+  amount: boolean;
+  receipt: boolean;
+  importReview: boolean;
+}
+
 function ContributionDonorSummary({
   donorAvatar,
   resolvedDonorDisplayName,
   isAnonymous,
   donorEmail,
   contribution,
+  unconfirmed,
 }: {
   donorAvatar: Contribution["donorAvatar"];
   resolvedDonorDisplayName: string;
   isAnonymous: Contribution["isAnonymous"];
   donorEmail: Contribution["donorEmail"];
   contribution: Contribution;
+  unconfirmed: UnconfirmedFigures;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -776,19 +884,29 @@ function ContributionDonorSummary({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <ContributionStatusBadge
-              status={effectiveContributionStatus(contribution)}
-            />
+            {unconfirmed.status ? (
+              <Badge variant="outline">{NOT_CONFIRMED}</Badge>
+            ) : (
+              <ContributionStatusBadge
+                status={effectiveContributionStatus(contribution)}
+              />
+            )}
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
         </div>
         <p className="text-3xl font-semibold tracking-tight text-foreground tabular-nums">
-          {formatSharedContributionAmount(
-            contribution.shared.amountCents,
-            contribution.shared.currencyCode,
-          )}
+          {unconfirmed.amount
+            ? NOT_CONFIRMED
+            : formatSharedContributionAmount(
+                contribution.shared.amountCents,
+                contribution.shared.currencyCode,
+              )}
         </p>
-        {contribution.shared.refundedAmountCents > 0 ? (
+        {unconfirmed.refunded ? (
+          <p className="text-sm text-muted-foreground">
+            Refunded: {NOT_CONFIRMED}
+          </p>
+        ) : contribution.shared.refundedAmountCents > 0 ? (
           <p className="text-sm text-muted-foreground tabular-nums">
             Refunded{" "}
             {formatSharedContributionAmount(
@@ -802,16 +920,41 @@ function ContributionDonorSummary({
   );
 }
 
+const RECEIPT_ATTEMPT_LABELS: Readonly<Record<string, string>> = {
+  sent: "Accepted by the mail provider",
+  bounced: "Bounced",
+  complained: "Reported as spam",
+  unknown:
+    "Delivery unknown. Resend is unavailable until the mail provider confirms the outcome.",
+  failed: "Delivery failed",
+  not_sent: "Not sent",
+  suppressed: "Blocked by contact preferences or suppression",
+  submitting: "Awaiting a provider answer",
+  pending: "Waiting to be sent",
+};
+
 function ContributionDetailsGrid({
+  correctedReceiptPending,
+  receiptAttempt,
   formatDate,
   contribution,
   designations,
   crmPostStateHasSignal,
+  receiptFileVisible,
+  legacyReceipt,
+  prepareLegacyPdf,
+  unconfirmed,
 }: {
   formatDate: ReturnType<typeof useLocaleFormat>["formatDate"];
   contribution: Contribution;
   designations: ContributionDetailSheetProps["designations"];
   crmPostStateHasSignal: boolean;
+  receiptFileVisible: boolean;
+  legacyReceipt: ContributionDetailSheetProps["legacyReceipt"];
+  prepareLegacyPdf?: () => void;
+  receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
+  correctedReceiptPending: boolean;
+  unconfirmed: UnconfirmedFigures;
 }) {
   return (
     <SheetSection title="Details">
@@ -838,20 +981,67 @@ function ContributionDetailsGrid({
         )}
 
         <DetailField label="Receipt">
-          <ContributionReceiptStatus
-            status={contribution.shared.receiptStatus}
-          />
+          {unconfirmed.receipt ? (
+            NOT_CONFIRMED
+          ) : (
+            <ContributionReceiptStatus
+              status={contribution.shared.receiptStatus}
+            />
+          )}
         </DetailField>
+
+        {legacyReceipt?.hasCurrentDelivery === false &&
+          !unconfirmed.receipt && (
+            <DetailField label="Current correction">
+              No email delivery is recorded for the current correction.
+            </DetailField>
+          )}
+
+        {receiptAttempt && !unconfirmed.receipt && (
+          <DetailField label="Email delivery">
+            {RECEIPT_ATTEMPT_LABELS[receiptAttempt.status] ??
+              "Review this delivery before sending again."}
+          </DetailField>
+        )}
+
+        {receiptFileVisible && (
+          <DetailField label="Receipt file">
+            {correctedReceiptPending ? (
+              "The corrected receipt is waiting for its verified PDF."
+            ) : legacyReceipt ? (
+              legacyReceipt.snapshotId ? (
+                <ReceiptSnapshotDownload
+                  snapshotId={legacyReceipt.snapshotId}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!prepareLegacyPdf}
+                  onClick={prepareLegacyPdf}
+                >
+                  Download current receipt PDF
+                </Button>
+              )
+            ) : (
+              <ReceiptFileField contributionId={contribution.id} />
+            )}
+          </DetailField>
+        )}
 
         {contribution.stagedGiftStatus && (
           <DetailField label="Import review">
-            <span className="flex items-center gap-2">
-              <StatusDot
-                className={stagedGiftDotColor(contribution.stagedGiftStatus)}
-              />
-              {STAGED_GIFT_STATUS_LABELS[contribution.stagedGiftStatus] ??
-                contribution.stagedGiftStatus}
-            </span>
+            {unconfirmed.importReview ? (
+              NOT_CONFIRMED
+            ) : (
+              <span className="flex items-center gap-2">
+                <StatusDot
+                  className={stagedGiftDotColor(contribution.stagedGiftStatus)}
+                />
+                {STAGED_GIFT_STATUS_LABELS[contribution.stagedGiftStatus] ??
+                  contribution.stagedGiftStatus}
+              </span>
+            )}
           </DetailField>
         )}
 
@@ -1410,12 +1600,16 @@ function RetiredCrmPostingNote({
 }
 
 function ContributionActionsSection({
+  correctedReceiptPending,
+  legacyReceipt,
   missingStagedGiftWorkflow,
   handleCopyTxn,
   canSendReceipt,
+  receiptAttempt,
   receiptActionPending,
   stagedGiftId,
   isActionPending,
+  held,
   onSendReceipt,
   contribution,
   canApproveGift,
@@ -1433,9 +1627,13 @@ function ContributionActionsSection({
   missingStagedGiftWorkflow: boolean;
   handleCopyTxn: () => Promise<void>;
   canSendReceipt: boolean;
+  receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
+  correctedReceiptPending: boolean;
+  legacyReceipt: ContributionDetailSheetProps["legacyReceipt"];
   receiptActionPending: boolean;
   stagedGiftId: Contribution["stagedGiftId"];
   isActionPending: boolean;
+  held: (thing: string) => boolean;
   onSendReceipt: ContributionDetailSheetProps["onSendReceipt"];
   contribution: Contribution;
   canApproveGift: boolean | string | null | undefined;
@@ -1451,6 +1649,10 @@ function ContributionActionsSection({
   retiredCrmEntries: ContributionActionAvailability[];
 }) {
   const blockedGroups = groupBlockedEntries(visibleBlockedEntries);
+  const receiptUnavailable = isActionPending || held("resend_receipt");
+  const approveUnavailable = isActionPending || held("approve_staged_gift");
+  const retryUnavailable = isActionPending || held("retry_staged_gift");
+  const refundUnavailable = isActionPending || held("refund");
 
   return (
     <SheetSection title="Actions">
@@ -1461,12 +1663,34 @@ function ContributionActionsSection({
         </Button>
         {canSendReceipt && (
           <ReceiptAction
-            alreadySent={contribution.receiptSent}
-            disabled={!stagedGiftId || isActionPending}
-            isActionPending={isActionPending}
+            alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}
+            disabled={
+              !stagedGiftId ||
+              receiptUnavailable ||
+              correctedReceiptPending ||
+              Boolean(
+                receiptAttempt &&
+                !receiptDeliveryIsResolved(receiptAttempt.status),
+              )
+            }
+            isActionPending={receiptUnavailable}
             receiptActionPending={receiptActionPending}
             onSend={() =>
-              stagedGiftId && onSendReceipt?.(stagedGiftId, contribution.id)
+              stagedGiftId &&
+              (legacyReceipt
+                ? onSendReceipt?.(
+                    stagedGiftId,
+                    contribution.id,
+                    receiptAttempt?.id,
+                    legacyReceipt.adjustmentId,
+                  )
+                : receiptAttempt
+                  ? onSendReceipt?.(
+                      stagedGiftId,
+                      contribution.id,
+                      receiptAttempt.id,
+                    )
+                  : onSendReceipt?.(stagedGiftId, contribution.id))
             }
           />
         )}
@@ -1474,9 +1698,9 @@ function ContributionActionsSection({
           <Button
             focusableWhenDisabled={approveActionPending}
             variant="outline"
-            disabled={isActionPending}
+            disabled={approveUnavailable}
             tabIndex={workflowActionTabIndex(
-              isActionPending,
+              approveUnavailable,
               approveActionPending,
             )}
             onClick={() =>
@@ -1492,9 +1716,9 @@ function ContributionActionsSection({
           <Button
             focusableWhenDisabled={stagedRetryActionPending}
             variant="outline"
-            disabled={isActionPending}
+            disabled={retryUnavailable}
             tabIndex={workflowActionTabIndex(
-              isActionPending,
+              retryUnavailable,
               stagedRetryActionPending,
             )}
             onClick={() =>
@@ -1508,8 +1732,8 @@ function ContributionActionsSection({
         {showRefundAction && (
           <Button
             variant="outline"
-            disabled={!canRefund || isActionPending}
-            tabIndex={isActionPending ? -1 : undefined}
+            disabled={!canRefund || refundUnavailable}
+            tabIndex={refundUnavailable ? -1 : undefined}
             onClick={() => onRefund?.(contribution.id)}
           >
             <Undo2 aria-hidden="true" />
@@ -1610,8 +1834,7 @@ function ReceiptAction({
             <AlertDialogHeader>
               <AlertDialogTitle>Resend receipt?</AlertDialogTitle>
               <AlertDialogDescription>
-                A receipt was already sent for this gift. The donor will get
-                another copy.
+                Send the current receipt to the donor’s current email address?
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1628,26 +1851,31 @@ function ReceiptAction({
 }
 
 function ContributionCorrectionSection({
+  postedChangeIntakeId,
   correctionRequests,
   detailRevision,
   stagedGiftUpdatedAt,
   receiptDelivery,
+  writeHold,
   onDecided,
 }: {
+  postedChangeIntakeId: ContributionDetailSheetProps["postedChangeIntakeId"];
   correctionRequests: ContributionDetailSheetProps["correctionRequests"];
   detailRevision: ContributionDetailSheetProps["detailRevision"];
   stagedGiftUpdatedAt: ContributionDetailSheetProps["stagedGiftUpdatedAt"];
   receiptDelivery: ContributionDetailSheetProps["receiptDelivery"];
+  writeHold: ContributionDetailSheetProps["writeHold"];
   onDecided: ContributionDetailSheetProps["onDecided"];
 }) {
   return (
-    correctionRequests &&
-    correctionRequests.length > 0 && (
+    (postedChangeIntakeId || Boolean(correctionRequests?.length)) && (
       <CorrectionApprovalPanel
-        correctionRequests={correctionRequests}
+        postedChangeIntakeId={postedChangeIntakeId}
+        correctionRequests={correctionRequests ?? []}
         detailRevision={detailRevision}
         stagedGiftUpdatedAt={stagedGiftUpdatedAt}
         receiptDelivery={receiptDelivery}
+        writeHold={writeHold}
         onDecided={onDecided}
       />
     )
@@ -1805,29 +2033,21 @@ function ContributionMetadataSection({
   formatDateTime: ReturnType<typeof useLocaleFormat>["formatDateTime"];
   contribution: Contribution;
 }) {
-  return (
-    <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
-      <p>
-        Created{" "}
-        {formatDateTime(contribution.createdAt, {
+  const stamp = (value: string | null) =>
+    value === null
+      ? "time unavailable"
+      : formatDateTime(value, {
           month: "short",
           day: "numeric",
           year: "numeric",
           hour: "numeric",
           minute: "2-digit",
-        })}
-      </p>
+        });
+  return (
+    <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
+      <p>Created {stamp(contribution.createdAt)}</p>
       {contribution.updatedAt !== contribution.createdAt && (
-        <p>
-          Updated{" "}
-          {formatDateTime(contribution.updatedAt, {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
-          })}
-        </p>
+        <p>Updated {stamp(contribution.updatedAt)}</p>
       )}
     </div>
   );
