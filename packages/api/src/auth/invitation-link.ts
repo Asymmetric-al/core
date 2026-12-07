@@ -144,7 +144,6 @@ export async function mailInvitationLink(
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
     requestId: delivery.dispatch?.id ?? randomUUID(),
-    ...(delivery.dispatch ? { requireNamedSender: true as const } : {}),
     recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
   try {

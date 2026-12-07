@@ -46,11 +46,8 @@ export async function processMemberInvitation(
   const sender = await readInvitationSender(ref.tenantId);
   if (sender === "unavailable")
     throw new Error("Invitation sender settings are unavailable");
-  if (!sender || !sender.fromName?.trim()) {
-    await recordInvitationFailure(
-      ref,
-      sender ? "invitation_sender_name_missing" : "invitation_sender_unready",
-    );
+  if (!sender) {
+    await recordInvitationFailure(ref, "invitation_sender_unready");
     return "reissue_required";
   }
   const issuer = work.inviterUserId;

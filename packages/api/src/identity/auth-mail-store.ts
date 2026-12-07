@@ -39,7 +39,6 @@ export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;
   tenantId: string;
   requestId: string;
-  requireNamedSender?: true;
   recipient: { kind: "login" | "typed"; id: string; email: string };
 };
 
@@ -93,14 +92,10 @@ function consentFor(
 function dependencies(
   client: AdminClient,
   purpose: AuthMailPurpose,
-  requireNamedSender = false,
 ): MailDependencies {
   return {
     sendEmail,
-    readSender: async (tenantId) => {
-      const sender = await authSenderOf(tenantId);
-      return requireNamedSender && !sender?.fromName?.trim() ? null : sender;
-    },
+    readSender: authSenderOf,
     evaluateConsent: (input) =>
       consentFor(client, purpose, input.tenantId, input.email),
   };
@@ -184,7 +179,7 @@ export async function refuseAuthMail(
   return refuseMail(
     mailClient(client),
     await refusalOf(client, request, anchor),
-    dependencies(client, request.purpose, request.requireNamedSender),
+    dependencies(client, request.purpose),
     consent,
   );
 }
@@ -216,7 +211,7 @@ export async function deliverAuthMail(
         text: mail.text,
       }),
     },
-    dependencies(client, request.purpose, request.requireNamedSender),
+    dependencies(client, request.purpose),
   );
 }
 

@@ -1025,8 +1025,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         [tenantId, party],
       ),
     );
-    const noSender = uniqueTestEmail("missing-sender-name");
-    const unnamed = await createInviteFromMembersScreen(page, {
+    const noSender = uniqueTestEmail("disconnected-sender");
+    const disconnectedInvite = await createInviteFromMembersScreen(page, {
       email: noSender,
       role: "staff",
       reason: "Sender changes after queueing",
@@ -1036,19 +1036,19 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         expect(
           (
             await db.query(
-              "update public.tenant_email_settings set default_from_name=null where tenant_id=$1",
+              "update public.tenant_email_settings set is_connected=false where tenant_id=$1",
               [tenantId],
             )
           ).rowCount,
         ).toBe(1),
       );
-      expect(await deliverQueued(unnamed)).toBe("reissue_required");
+      expect(await deliverQueued(disconnectedInvite)).toBe("reissue_required");
       await withOwner(stack, async (db) =>
         expect(
           (
             await db.query(
               "select minted_at is null as unminted from public.membership_invitations where tenant_id=$1 and id=$2",
-              [tenantId, unnamed],
+              [tenantId, disconnectedInvite],
             )
           ).rows,
         ).toEqual([{ unminted: true }]),
@@ -1058,12 +1058,12 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
         page
           .getByRole("listitem")
           .filter({ has: page.getByText(noSender, { exact: true }) }),
-      ).toContainText("Add a sender name");
+      ).toContainText("Check the organization’s email settings");
     } finally {
       await withOwner(stack, (db) =>
         db.query(
-          "update public.tenant_email_settings set default_from_name=$2 where tenant_id=$1",
-          [tenantId, "Auth Mail Organization"],
+          "update public.tenant_email_settings set is_connected=true where tenant_id=$1",
+          [tenantId],
         ),
       );
     }
@@ -1137,7 +1137,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       ),
     );
   });
-  test("enrolls new staff and missionaries on Core and shows an issuer-only handoff once when the sender loses its From name", async ({
+  test("enrolls new staff and missionaries on Core and shows an issuer-only handoff once when the sender is disconnected", async ({
     page,
     browser,
   }) => {
@@ -1214,7 +1214,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       expect(
         (
           await db.query(
-            "update public.tenant_email_settings set default_from_name=null where tenant_id=$1",
+            "update public.tenant_email_settings set is_connected=false where tenant_id=$1",
             [tenantId],
           )
         ).rowCount,
@@ -1281,8 +1281,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     } finally {
       await withOwner(stack, (db) =>
         db.query(
-          "update public.tenant_email_settings set default_from_name=$2 where tenant_id=$1",
-          [tenantId, "Auth Mail Organization"],
+          "update public.tenant_email_settings set is_connected=true where tenant_id=$1",
+          [tenantId],
         ),
       );
     }
