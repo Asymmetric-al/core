@@ -849,7 +849,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         ).rows,
       ).toEqual([]);
       const full = await db.query(
-        "select *, 'fixture'::text as provider_case_id from public.posted_gift_effective_lines_for_tenant($1,$2,true)",
+        "select * from public.posted_gift_effective_lines_for_tenant($1,$2,true)",
         [f.A.tenant, f.donor],
       );
       expect(full.rowCount).toBe(2);
