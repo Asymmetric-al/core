@@ -1471,6 +1471,39 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     expect(mod.rememberedPayment(tab)?.key).toBe(guest.key);
   });
 
+  it.each([{ mode: "signed_in", owner: "sig-1" }, {}])(
+    "keeps an in-flight payment when a new session claims its gift (%j)",
+    async (tag) => {
+      const shared = memoryStorage();
+      const gift = inputs({ mode: "signed_in", surface: "donor_account" });
+      const target = `user:donor-a|fund:${FUND}`;
+      const slot =
+        GIFT_KEY_PREFIX +
+        (await digestGiftInputs({
+          ...gift,
+          contact: { email: "user:donor-a" },
+        }));
+      const stored = JSON.stringify({
+        key: "first-payment",
+        at: 1,
+        target,
+        sending: true,
+        handedOut: false,
+        known: false,
+        ...tag,
+      });
+      shared.setItem(slot, stored);
+      const book = createGiftBook({
+        locks: lockManager(),
+        events: null,
+        settleMs: 0,
+      });
+      const claim = await book.claim(gift, shared, { target, owner: "sig-2" });
+      expect.soft(claim).toEqual({ state: "unstorable", mayHavePayment: true });
+      expect(shared.getItem(slot)).toBe(stored);
+    },
+  );
+
   it("B2 & B3: createGiftBook binds signed-in keys to an owner and clearSignedInCheckoutStorage preserves another live donor's keys", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
