@@ -1709,6 +1709,11 @@ BEGIN
     NEW.status:='not_sent';
     NEW.error_code:='corrected_receipt_file_unavailable';
     NEW.error_message:='The corrected receipt has no verified PDF for this adjustment. No email was sent.';
+  ELSIF NEW.status='pending' AND NEW.metadata ? 'restriction_reissue'
+     AND NEW.metadata->>'receipt_file_refusal'='receipt_file_not_ready' THEN
+    NEW.status:='not_sent';
+    NEW.error_code:='receipt_file_not_ready';
+    NEW.error_message:='The reissued receipt PDF could not be verified. No email was sent.';
   ELSIF NEW.status='pending' AND NOT (NEW.metadata ? 'restriction_reissue') AND
      NOT (NEW.resend_of IS NOT NULL AND (NEW.metadata->>'reviewed_receipt') IS NOT DISTINCT FROM 'true') AND EXISTS (
       SELECT 1 FROM private.receipt_reissues q JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(q.tenant_id,q.posted_gift_id)
