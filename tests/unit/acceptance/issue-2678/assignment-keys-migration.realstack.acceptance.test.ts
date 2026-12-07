@@ -226,7 +226,6 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
         reviewLater(f) ||
-        (f.code === "NO_POLICY_UNLISTED" && f.table === "email_send_logs") ||
         (f.code === "ANON_ALLOWLIST_STALE" &&
           (f.function ===
             "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)" ||
@@ -263,7 +262,11 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         verdict
           .failures!.filter((f) => f.code === "NO_POLICY_UNLISTED")
           .map((f) => f.table),
-      ).toEqual(["email_send_logs"]);
+      ).toEqual([
+        "contribution_receipt_snapshots",
+        "email_send_logs",
+        "tenant_email_settings",
+      ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
         false,
       );
