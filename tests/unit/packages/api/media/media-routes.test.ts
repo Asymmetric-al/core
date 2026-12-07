@@ -539,6 +539,25 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
       }),
     );
     expect(missing.status).toBe(404);
+
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "55P03", message: "media_asset_purge_in_progress" },
+    });
+    const cleaning = await deleteMediaPost(
+      new NextRequest("http://localhost:3001/api/cms/media/delete", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer test-jwt-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ assetId }),
+      }),
+    );
+    expect(cleaning.status).toBe(409);
+    expect(await cleaning.json()).toMatchObject({
+      error: expect.stringMatching(/cleaned up|try again/i),
+    });
   });
 
   it("refuses requests carrying no Supabase session with 401 across start, finalize and delete", async () => {

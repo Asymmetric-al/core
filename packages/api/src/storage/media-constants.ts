@@ -60,16 +60,22 @@ export function buildMediaStagingKey(
 export function buildMediaMasterKey(
   tenantId: string,
   contentHash: string,
+  generation?: string | null,
 ): string {
-  return `${tenantId}/${contentHash}`;
+  return generation
+    ? `${tenantId}/${contentHash}/${generation}`
+    : `${tenantId}/${contentHash}`;
 }
 
 export function buildMediaVariantKey(
   tenantId: string,
   contentHash: string,
   variant: MediaVariantName,
+  generation?: string | null,
 ): string {
-  return `${tenantId}/${contentHash}-${variant}`;
+  return generation
+    ? `${tenantId}/${contentHash}/${generation}-${variant}`
+    : `${tenantId}/${contentHash}-${variant}`;
 }
 
 export function selectBoundedVariantWidths(
