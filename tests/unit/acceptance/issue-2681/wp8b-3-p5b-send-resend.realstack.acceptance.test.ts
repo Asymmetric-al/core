@@ -537,6 +537,92 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ).toEqual([{ status: "not_sent", error_code: "receipt_already_accepted" }]);
   });
 
+  it("a stored failed event authorizes only its message and selected tenant assignment", async () => {
+    const gift = await posted(world.A);
+    const sink = provider([noAnswer()]);
+    const first = await sendStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: client() as never,
+      mail: mailDeps(replay.url, sink.send),
+    });
+    const message = randomUUID(),
+      ref = randomUUID(),
+      foreignRef = randomUUID(),
+      acceptedRef = randomUUID();
+    await db.query("BEGIN");
+    try {
+      expect(
+        (
+          await db.query(
+            "UPDATE public.email_send_logs SET status='unknown',resend_message_id=$3 WHERE tenant_id=$1 AND id=$2 RETURNING id",
+            [gift.tenantId, first.sendLogId, message],
+          )
+        ).rows,
+      ).toEqual([{ id: first.sendLogId }]);
+      const finance = await staff(db, world.A, "finance");
+      const denied = await staff(db, world.A, "development");
+      const bAssignment = (
+        await db.query(
+          "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_active) VALUES($1,$2,'staff','finance',true) RETURNING id",
+          [finance.user, world.B.tenant],
+        )
+      ).rows[0].id;
+      for (const [tenant, event, type] of [
+        [world.A.tenant, ref, "email.failed"],
+        [world.B.tenant, foreignRef, "email.failed"],
+        [world.A.tenant, acceptedRef, "email.delivered"],
+      ]) {
+        await db.query(
+          "INSERT INTO public.email_events(tenant_id,resend_event_id,resend_message_id,event_type,recipient_email,occurred_at) VALUES($1,$2,$3,$4,'donor@example.test',clock_timestamp())",
+          [tenant, event, message, type],
+        );
+      }
+      const sql =
+        "SELECT public.authorize_receipt_resend($1,$2,$3,'provider_event',$4) AS authorized";
+      const args = [world.A.tenant, first.sendLogId, message, ref];
+      expect(
+        (
+          await asCaller(
+            db,
+            { ...finance, tenant: world.B.tenant, assignment: bAssignment },
+            sql,
+            args,
+          )
+        ).ok,
+      ).toBe(false);
+      expect((await asCaller(db, denied, sql, args)).ok).toBe(false);
+      for (const bad of [foreignRef, acceptedRef, randomUUID()]) {
+        expect(
+          (await asCaller(db, finance, sql, [...args.slice(0, 3), bad])).ok,
+        ).toBe(false);
+      }
+      const ok = await asCaller(db, finance, sql, args);
+      expect(ok.ok, ok.message).toBe(true);
+      await db.query("RESET ROLE");
+      expect(
+        (
+          await db.query(
+            "SELECT actor_id,assignment_id,evidence_kind,evidence_ref,provider_identifier,authorized_at IS NOT NULL AS timed,child_id FROM private.receipt_resend_authorizations WHERE parent_id=$1",
+            [first.sendLogId],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          actor_id: finance.user,
+          assignment_id: finance.assignment,
+          evidence_kind: "provider_event",
+          evidence_ref: ref,
+          provider_identifier: message,
+          timed: true,
+          child_id: null,
+        },
+      ]);
+      expect(sink.calls).toHaveLength(1);
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  });
+
   it("a manager can reconcile one unknown receipt against its exact provider case and open only one linked copy", async () => {
     const gift = await posted(world.A);
     const store = client();

@@ -1180,6 +1180,75 @@ describe.skipIf(!ADMIN_URL)(
         expect(await filesOf(id)).toHaveLength(2);
       }));
 
+    it("the rollout cursor reaches a preexisting stale worker-fund receipt in one-row pages and retains its evidence on Down", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const gift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, gift);
+        const [fact] = await factsOf(gift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "DELETE FROM private.receipt_reissues WHERE previous_facts_id=$1 RETURNING previous_facts_id",
+              [fact!.id],
+            )
+          ).rows,
+        ).toEqual([{ previous_facts_id: fact!.id }]);
+        const before = (
+          await db.query(
+            "SELECT id FROM public.gift_receipt_facts WHERE id<$1 ORDER BY id DESC LIMIT 2",
+            [fact!.id],
+          )
+        ).rows;
+        await db.query(
+          "UPDATE private.receipt_reissue_rollout SET ceiling=$1,last_id=$2,finished=false WHERE singleton",
+          [fact!.id, before[1]?.id ?? null],
+        );
+        for (let page = 0; page < 3; page++)
+          await db.query("SELECT private.process_receipt_reissues(1)");
+        expect(
+          (
+            await db.query(
+              "SELECT last_id,finished FROM private.receipt_reissue_rollout WHERE singleton",
+            )
+          ).rows,
+        ).toEqual([{ last_id: fact!.id, finished: true }]);
+        const due = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE completed_at IS NULL",
+          )
+        ).rows[0].n;
+        for (let page = 0; page <= Math.ceil(due / 25); page++)
+          await db.query("SELECT private.process_receipt_reissues(25)");
+        const facts = await factsOf(gift);
+        expect(facts.map((v) => v.facts_version)).toEqual([1, 2]);
+        const lookup =
+          "SELECT successor_facts_id FROM private.receipt_reissues WHERE tenant_id=$1 AND previous_facts_id=$2";
+        expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
+          { successor_facts_id: facts[1]!.id },
+        ]);
+        const text = readFileSync(
+          join(
+            process.cwd(),
+            "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
+          ),
+          "utf8",
+        );
+        const down = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
+        expect(down).not.toBeNull();
+        expect(
+          await attempt(db, down![1]!.replace(/^-- /gm, "")),
+        ).toMatchObject({ ok: false, code: "55000" });
+        expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
+          { successor_facts_id: facts[1]!.id },
+        ]);
+        expect(await factsOf(gift)).toEqual(facts);
+      }));
+
     it("the store: gift-files is private, PDF only, at most 2 MB, and no storage.objects policy names it", () =>
       inTx(db, async () => {
         await role(db, null);
