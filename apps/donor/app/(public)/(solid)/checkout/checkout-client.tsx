@@ -1450,13 +1450,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   }, []);
 
   useEffect(() => {
-    if (sessionUnread || sessionEnded()) return;
+    if (sessionEnded()) return;
     const sessionOwner = mode === "signed_in" ? liveCheckoutOwner() : null;
     const retired = () =>
       sessionEnded() ||
       (mode === "signed_in" && sessionOwner !== liveCheckoutOwner());
     const tab = safeStorage("session");
     const stored = rememberedPayment(tab);
+    if (stored?.mode === "signed_in" && owner === null) {
+      if (stored.owner !== liveCheckoutOwner()) forgetPayment(tab);
+      return;
+    }
+    if (sessionUnread) return;
     if (!stored || !ownsPayment(stored, mode, owner, oldOwner)) {
       if (
         verifiedKey &&

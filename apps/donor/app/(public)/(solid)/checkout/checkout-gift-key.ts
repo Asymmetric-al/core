@@ -16,7 +16,7 @@ type StoredKey = {
   at: number;
   handedOut: boolean;
   known: boolean;
-  sending: boolean;
+  sending?: boolean;
   target: string | null;
   mode?: "guest" | "signed_in";
   owner?: string;
@@ -158,7 +158,7 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
       at: value.at,
       handedOut: value.handedOut === true,
       known: value.known === true,
-      sending: value.sending === true,
+      ...(typeof value.sending === "boolean" ? { sending: value.sending } : {}),
       target: typeof value.target === "string" ? value.target : null,
       ...(value.mode === "guest" || value.mode === "signed_in"
         ? { mode: value.mode }
@@ -244,6 +244,19 @@ function matchesRecordOwner(
     return recordOwner === undefined;
   }
   return recordMode !== "signed_in";
+}
+
+function adoptsUntagged(
+  entry: StoredKey,
+  mode: "guest" | "signed_in",
+  owner?: string,
+): boolean {
+  return (
+    mode === "signed_in" &&
+    owner !== undefined &&
+    entry.mode === undefined &&
+    entry.owner === undefined
+  );
 }
 
 function keptKey(
@@ -541,8 +554,18 @@ export function createGiftBook(
       } else if (tabPayment) forgetPayment(tab);
       return { state: "unstorable", mayHavePayment };
     };
-    const found = readKey(shared, name);
+    let found = readKey(shared, name);
     if (found.state === "unreadable") return refuse(true, null);
+    if (found.state === "found" && adoptsUntagged(found.entry, mode, owner)) {
+      const tagged: StoredKey = { ...found.entry, mode, owner };
+      if (write(shared, name, tagged)) found = readKey(shared, name);
+      if (
+        found.state !== "found" ||
+        found.entry.key !== tagged.key ||
+        found.entry.owner !== owner
+      )
+        return refuse(unsettled(tagged), null);
+    }
     if (found.state === "found") {
       const sameOwner = matchesRecordOwner(
         found.entry.mode,

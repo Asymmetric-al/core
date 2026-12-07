@@ -32,7 +32,7 @@ function readBrowserStorage(kind: "local" | "session"): Storage | null {
   }
 }
 
-function listStorageKeys(storage: Pick<Storage, "key" | "length">): string[] {
+function listStorageKeys(storage: Storage): string[] {
   const keys: string[] = [];
   try {
     for (let i = 0; i < storage.length; i += 1) {
@@ -45,7 +45,7 @@ function listStorageKeys(storage: Pick<Storage, "key" | "length">): string[] {
   return keys;
 }
 
-function safeRemove(storage: Pick<Storage, "removeItem">, key: string): void {
+function safeRemove(storage: Storage, key: string): void {
   try {
     storage.removeItem(key);
   } catch {
@@ -91,51 +91,73 @@ function shouldClearSignedInCheckoutRecord(
   return !hasDifferentLiveSession;
 }
 
-export function clearSignedInCheckoutStorage(
-  local: Pick<Storage, "getItem" | "removeItem" | "key" | "length"> | null,
-  session: Pick<Storage, "getItem" | "removeItem"> | null,
-  options: Pick<
-    ClearScopedBrowserStorageOptions,
-    "owner" | "liveOwner" | "explicitSignOut"
-  > = {},
+export function clearScopedBrowserStorage(
+  options: ClearScopedBrowserStorageOptions = {},
 ): void {
+  const reloadClaims = options.reloadClaims ?? "all";
   const retiringOwner = options.owner ?? null;
-  const liveOwner = options.liveOwner ?? null;
+  const liveOwner =
+    options.liveOwner !== undefined
+      ? options.liveOwner
+      : (readBrowserSessionSignal() ?? null);
   const hasDifferentLiveSession =
-    liveOwner !== null && liveOwner !== retiringOwner;
+    liveOwner !== null &&
+    (retiringOwner === null || liveOwner !== retiringOwner);
+  const userId = options.userId ?? null;
   const explicitSignOut = options.explicitSignOut === true;
   const removedSignedInGiftKeys = new Set<string>();
+
+  const local = readBrowserStorage("local");
   if (local) {
     for (const key of listStorageKeys(local)) {
-      if (!key.startsWith(CHECKOUT_GIFT_KEY_PREFIX)) continue;
-      let entry: Record<string, unknown> | null;
-      try {
-        entry = parseJsonRecord(local.getItem(key));
-      } catch {
+      if (SCOPED_LOCAL_KEY_PATTERN.test(key)) {
+        if (!hasDifferentLiveSession) {
+          safeRemove(local, key);
+        } else if (userId && key.includes(`::${userId}::`)) {
+          safeRemove(local, key);
+        }
         continue;
       }
-      if (!entry) continue;
-      const legacySignedIn =
-        entry.mode === undefined &&
-        !hasDifferentLiveSession &&
-        typeof entry.target === "string" &&
-        (entry.target.startsWith("user:") || entry.target.startsWith("login:"));
-      const retiringSignedIn =
-        entry.mode === "signed_in" &&
-        shouldClearSignedInCheckoutRecord(
-          entry.owner,
-          retiringOwner,
-          liveOwner,
-          hasDifferentLiveSession,
-        );
-      if (legacySignedIn || retiringSignedIn) {
-        if (typeof entry.key === "string" && entry.key !== "") {
-          removedSignedInGiftKeys.add(entry.key);
+      if (key.startsWith(CHECKOUT_GIFT_KEY_PREFIX)) {
+        let raw: string | null = null;
+        try {
+          raw = local.getItem(key);
+        } catch {
+          raw = null;
         }
+        const entry = parseJsonRecord(raw);
+        if (!entry) continue;
+        const legacySignedIn =
+          entry.mode === undefined &&
+          !hasDifferentLiveSession &&
+          typeof entry.target === "string" &&
+          (entry.target.startsWith("user:") ||
+            entry.target.startsWith("login:"));
+        const retiringSignedIn =
+          entry.mode === "signed_in" &&
+          shouldClearSignedInCheckoutRecord(
+            entry.owner,
+            retiringOwner,
+            liveOwner,
+            hasDifferentLiveSession,
+          );
+        if (legacySignedIn || retiringSignedIn) {
+          if (typeof entry.key === "string" && entry.key !== "") {
+            removedSignedInGiftKeys.add(entry.key);
+          }
+          safeRemove(local, key);
+        }
+      }
+    }
+    if (!hasDifferentLiveSession) {
+      safeRemove(local, WEB_STUDIO_CLIPBOARD_KEY);
+      for (const key of STAFF_IDLE_STORAGE_KEYS) {
         safeRemove(local, key);
       }
     }
   }
+
+  const session = readBrowserStorage("session");
   if (session) {
     let rawPayment: string | null = null;
     try {
@@ -162,45 +184,6 @@ export function clearSignedInCheckoutStorage(
         safeRemove(session, CHECKOUT_GIFT_PAYMENT_KEY);
       }
     }
-  }
-}
-
-export function clearScopedBrowserStorage(
-  options: ClearScopedBrowserStorageOptions = {},
-): void {
-  const reloadClaims = options.reloadClaims ?? "all";
-  const retiringOwner = options.owner ?? null;
-  const liveOwner =
-    options.liveOwner !== undefined
-      ? options.liveOwner
-      : (readBrowserSessionSignal() ?? null);
-  const hasDifferentLiveSession =
-    liveOwner !== null &&
-    (retiringOwner === null || liveOwner !== retiringOwner);
-  const userId = options.userId ?? null;
-
-  const local = readBrowserStorage("local");
-  const session = readBrowserStorage("session");
-  clearSignedInCheckoutStorage(local, session, { ...options, liveOwner });
-  if (local) {
-    for (const key of listStorageKeys(local)) {
-      if (SCOPED_LOCAL_KEY_PATTERN.test(key)) {
-        if (!hasDifferentLiveSession) {
-          safeRemove(local, key);
-        } else if (userId && key.includes(`::${userId}::`)) {
-          safeRemove(local, key);
-        }
-      }
-    }
-    if (!hasDifferentLiveSession) {
-      safeRemove(local, WEB_STUDIO_CLIPBOARD_KEY);
-      for (const key of STAFF_IDLE_STORAGE_KEYS) {
-        safeRemove(local, key);
-      }
-    }
-  }
-
-  if (session) {
     safeRemove(session, DOCUMENT_RELOAD_CLAIM_KEYS.crossing);
     if (reloadClaims === "all") {
       safeRemove(session, DOCUMENT_RELOAD_CLAIM_KEYS.refused);
