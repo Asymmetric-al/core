@@ -116,6 +116,7 @@ export interface MailSubmission {
   beforeOpen?: () => Promise<boolean>;
   requestedAt?: string;
   receiptPayload?: (submission: MailSubmission) => Promise<
+    | { refusal: "corrected_receipt_file_unavailable" }
     | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
     | {
         existingKey: string;
@@ -514,6 +515,9 @@ export async function deliverMail(
       request_digest: digest,
       metadata: {
         ...submission.metadata,
+        ...(payload && "refusal" in payload
+          ? { receipt_file_refusal: payload.refusal }
+          : {}),
         ...(submission.resendOf ? { reviewed_receipt: true } : {}),
         address_format: 2,
         ...(attachment ? { receipt_attachment_version: 1 } : {}),
@@ -538,6 +542,9 @@ export async function deliverMail(
   if (status !== "pending" && status !== "submitting") {
     return outcomeOf(opened, consent, { created, called: false });
   }
+
+  if (payload && "refusal" in payload)
+    throw new Error("A withheld corrected receipt cannot be submitted.");
 
   const requestedAt = asString(opened.requested_at);
   let content =

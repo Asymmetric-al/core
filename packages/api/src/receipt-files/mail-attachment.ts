@@ -186,7 +186,10 @@ export async function receiptMailPayload(
       return { existingKey: existing.idempotency_key };
     }
   }
-  if (needsCorrectedReceiptFile(gift.corrections))
+  if (needsCorrectedReceiptFile(gift.corrections)) {
+    if (submission.metadata.restriction_reissue)
+      return { refusal: "corrected_receipt_file_unavailable" as const };
     throw correctedReceiptFileUnavailable();
+  }
   return currentReceiptAttachment(client, gift);
 }
