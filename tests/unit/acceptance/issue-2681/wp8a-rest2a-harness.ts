@@ -464,6 +464,7 @@ export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
   try {
     await db.query("SET LOCAL session_replication_role = replica");
     for (const table of [
+      "private.donor_email_provenance",
       "public.signed_in_repeat_checks",
       "public.donation_intake_requests",
       "public.site_domains",

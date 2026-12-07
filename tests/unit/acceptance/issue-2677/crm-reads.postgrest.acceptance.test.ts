@@ -55,11 +55,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     const dualA = randomUUID();
     const dualB = randomUUID();
     const revokedOwner = randomUUID();
-    const noteA = randomUUID();
-    const noteB = randomUUID();
-    const restrictedA = randomUUID();
+    const noteA: string = randomUUID();
+    const noteB: string = randomUUID();
+    const restrictedA: string = randomUUID();
     const workerIds = [randomUUID(), randomUUID()];
-    const donorIds = [randomUUID(), randomUUID(), randomUUID()];
+    const donorIds = [randomUUID(), randomUUID(), randomUUID()] as const;
     let donorPartyIds: string[] = [];
     const candidateId = randomUUID();
     const giftIds = [randomUUID(), randomUUID()];
@@ -787,7 +787,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const hidden = await detail(request(path(donorIds[2])));
       expect(hidden.status).toBe(404);
       expect((await detail(request(path(randomUUID())))).status).toBe(404);
-      for (const side of [0, 1]) {
+      for (const side of [0, 1] as const) {
         const res = await detail(request(path(donorIds[side])));
         expect(res.status).toBe(200);
         const body = await res.json();
@@ -853,7 +853,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const auditMarker = randomUUID();
       const path =
         "/api/admin/crm/reports/export?slice=donors&dateFrom=2038-02-01&dateTo=2038-02-01";
-      const names = ids.map((_, i) => `Export choice ${i}`);
+      const names = [
+        "Export choice 0",
+        "Export choice 1",
+        "Export choice 2",
+      ] as const;
       const run = async (person: typeof dual, tenant: string, query = "") => {
         const req = request(path + query, person, tenant);
         req.headers.set("user-agent", auditMarker);
@@ -1222,6 +1226,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         await db.query(
           `insert into auth.users(id,email,raw_user_meta_data) select id,id::text || '@crm-fixture.invalid','{}'::jsonb from ${source}`,
           [ids],
+        );
+        await db.query(
+          `insert into authz.memberships(user_id,tenant_id,role) select id,$2::uuid,'missionary' from ${source}`,
+          [ids, tenantA],
         );
         await db.query(
           `update public.profiles p set display_name=case when f.n>1 then 'Worker '||f.n end,first_name=null,last_name=null,full_name=null from ${source} where p.user_id=f.id`,
