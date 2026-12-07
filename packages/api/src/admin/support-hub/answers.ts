@@ -1,0 +1,279 @@
+import {
+  supportAssigneeSchema,
+  supportAutomationRuleSchema,
+  supportBusinessHoursSchema,
+  supportCannedResponseSchema,
+  supportConversationSchema,
+  supportInboxSchema,
+  supportInboxSettingsSchema,
+  supportLabelSchema,
+  supportMacroSchema,
+  supportMessageSchema,
+  supportNotificationPreferencesSchema,
+  supportSavedViewSchema,
+  supportSignatureSchema,
+  supportSlaPolicySchema,
+  supportTeamSchema,
+} from "@asym/database/collections/support-hub.schema";
+import { z } from "zod";
+
+const storedText = z.string();
+const writtenId = z.string().min(1);
+
+const labelRow = supportLabelSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+  slug: storedText,
+});
+
+const agentRow = supportAssigneeSchema.extend({
+  id: storedText,
+  name: storedText,
+});
+
+const teamRow = supportTeamSchema.extend({
+  id: storedText,
+  name: storedText,
+  slug: storedText,
+});
+
+const participantRow = supportMessageSchema.shape.author.extend({
+  id: storedText,
+  name: storedText,
+});
+
+const emailHeadersRow = supportMessageSchema.shape.emailHeaders
+  .unwrap()
+  .extend({ from: storedText });
+
+const attachmentRow = supportMessageSchema.shape.attachments.element.extend({
+  id: storedText,
+  filename: storedText,
+  contentType: storedText,
+});
+
+const messageRow = supportMessageSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  conversationId: storedText,
+  author: participantRow,
+  attachments: z.array(attachmentRow),
+  emailHeaders: emailHeadersRow.nullable(),
+});
+
+const conversationRow = supportConversationSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  inboxId: storedText,
+  assignee: agentRow.nullable(),
+  team: teamRow.nullable(),
+  labels: z.array(labelRow),
+});
+
+const inboxRow = supportInboxSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+  fromName: storedText,
+});
+
+const inboxSettingsRow = supportInboxSettingsSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  inboxId: storedText,
+});
+
+const macroRow = supportMacroSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+});
+
+const cannedResponseRow = supportCannedResponseSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  shortCode: storedText,
+  title: storedText,
+  bodyText: storedText,
+});
+
+const savedViewRow = supportSavedViewSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+  slug: storedText,
+});
+
+const holidayRow = supportBusinessHoursSchema.shape.holidays.element.extend({
+  label: storedText,
+});
+
+const businessHoursRow = supportBusinessHoursSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+  timezone: storedText,
+  holidays: z.array(holidayRow),
+});
+
+const slaPolicyRow = supportSlaPolicySchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+});
+
+const signatureRow = supportSignatureSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+  bodyText: storedText,
+});
+
+const automationRuleRow = supportAutomationRuleSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  name: storedText,
+});
+
+const notificationPreferencesRow = supportNotificationPreferencesSchema.extend({
+  id: storedText,
+  tenantId: storedText,
+  agentId: storedText,
+});
+
+const settingsAccess = z.object({
+  agentId: z.string().nullable(),
+  canManageAll: z.boolean(),
+});
+
+export const supportConversationsAnswer = z.object({
+  conversations: z.array(conversationRow),
+});
+
+export const supportConversationAnswer = z.object({
+  conversation: conversationRow,
+});
+
+export const supportConversationAnswerFor = (conversationId: string) =>
+  supportConversationAnswer.refine(
+    ({ conversation }) => conversation.id === conversationId,
+  );
+
+export const supportMessagesAnswer = z.object({
+  messages: z.array(messageRow),
+});
+
+export const supportMessagesAnswerFor = (conversationId: string) =>
+  supportMessagesAnswer.refine(({ messages }) =>
+    messages.every((message) => message.conversationId === conversationId),
+  );
+
+export const supportReportsAnswer = z.object({
+  conversations: z.array(conversationRow),
+  messages: z.array(messageRow),
+});
+
+export const supportAgentsAnswer = z.object({ agents: z.array(agentRow) });
+
+export const supportTeamsAnswer = z.object({ teams: z.array(teamRow) });
+
+export const supportLabelsAnswer = z.object({ labels: z.array(labelRow) });
+
+export const supportMacrosAnswer = z.object({ macros: z.array(macroRow) });
+
+export const supportCannedResponsesAnswer = z.object({
+  cannedResponses: z.array(cannedResponseRow),
+});
+
+export const supportSavedViewsAnswer = z.object({
+  savedViews: z.array(savedViewRow),
+  access: settingsAccess,
+});
+
+export const supportInboxesAnswer = z.object({ inboxes: z.array(inboxRow) });
+
+export const supportInboxSettingsListAnswer = z.object({
+  settings: z.array(inboxSettingsRow),
+});
+
+export const supportBusinessHoursListAnswer = z.object({
+  businessHours: z.array(businessHoursRow),
+});
+
+export const supportSlaPoliciesAnswer = z.object({
+  slaPolicies: z.array(slaPolicyRow),
+});
+
+export const supportSignaturesAnswer = z.object({
+  signatures: z.array(signatureRow),
+});
+
+export const supportAutomationRulesAnswer = z.object({
+  automationRules: z.array(automationRuleRow),
+});
+
+export const supportNotificationPreferencesListAnswer = z.object({
+  preferences: z.array(notificationPreferencesRow),
+  access: settingsAccess,
+});
+
+export const supportConversationWriteAnswer = supportConversationAnswer;
+
+export const supportMessageWriteAnswer = z.object({
+  message: messageRow.partial().extend({ id: writtenId }),
+});
+
+export const supportLabelWriteAnswer = z.object({ label: labelRow });
+
+export const supportMacroWriteAnswer = z.object({ macro: macroRow });
+
+export const supportCannedResponseWriteAnswer = z.object({
+  cannedResponse: cannedResponseRow,
+});
+
+export const supportSavedViewWriteAnswer = z.object({
+  savedView: savedViewRow,
+});
+
+export const supportInboxSettingsWriteAnswer = z.object({
+  settings: inboxSettingsRow,
+});
+
+export const supportBusinessHoursWriteAnswer = z.object({
+  businessHours: businessHoursRow,
+});
+
+export const supportSlaPolicyWriteAnswer = z.object({
+  slaPolicy: slaPolicyRow,
+});
+
+export const supportTeamWriteAnswer = z.object({ team: teamRow });
+
+export const supportSignatureWriteAnswer = z.object({
+  signature: signatureRow,
+});
+
+export const supportAutomationRuleWriteAnswer = z.object({
+  automationRule: automationRuleRow,
+});
+
+export const supportNotificationPreferencesWriteAnswer = z.object({
+  preferences: notificationPreferencesRow,
+});
+
+export const supportMacroRunAnswer = z.object({
+  result: z.object({
+    macroId: writtenId,
+    conversationId: writtenId,
+    outcomes: z.array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        action: macroRow.shape.actions.element,
+        status: z.enum(["ok", "skipped", "failed"]),
+        message: z.string(),
+      }),
+    ),
+    ok: z.boolean(),
+  }),
+});

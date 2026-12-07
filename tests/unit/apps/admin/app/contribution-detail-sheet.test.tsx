@@ -1,8 +1,9 @@
+import { QueryProvider } from "@asym/database/providers";
 import * as localeFormat from "@asym/lib/hooks/use-locale-format";
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   waitFor,
   within,
 } from "@testing-library/react";
@@ -30,6 +31,10 @@ type ContributionsDataModule =
 
 let ContributionDetailSheet: ContributionDetailSheetComponent;
 let boneyardContributionsFixture: ContributionsDataModule["boneyardContributionsFixture"];
+
+function render(ui: Parameters<typeof renderBase>[0]) {
+  return renderBase(ui, { wrapper: QueryProvider });
+}
 let testDom: ContributionTestDom | undefined;
 
 beforeAll(async () => {
@@ -349,6 +354,57 @@ describe("ContributionDetailSheet honest presentation", () => {
       expect(detailFieldValue(view, "Receipt")).toBe(label);
     },
   );
+
+  describe("a value an unconfirmed write may have changed says it is not confirmed (AL-2674 note 2)", () => {
+    function holding(thing: string) {
+      return {
+        unavailable: true,
+        held: (candidate: string) => candidate === thing,
+        write: {
+          thing,
+          incomplete: false,
+          message: "The change may have been made.",
+        },
+        readFailed: false,
+        readAgain: vi.fn(),
+        afterWriteError: vi.fn(),
+      };
+    }
+
+    it.each([
+      ["resend_receipt", "Receipt"],
+      ["approve_staged_gift", "Import review"],
+    ])("after an unconfirmed %s, %s", (thing, label) => {
+      const contribution = {
+        ...boneyardContributionsFixture[0]!,
+        stagedGiftStatus: "needs_review" as const,
+      };
+
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          writeHold={holding(thing)}
+        />,
+      );
+
+      expect(detailFieldValue(view, label)).toBe("Not confirmed");
+    });
+
+    it("after an unconfirmed direct amount correction, the amount", () => {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={boneyardContributionsFixture[0]!}
+          onClose={vi.fn()}
+          writeHold={holding("amount_correction")}
+        />,
+      );
+
+      expect(view.baseElement.querySelector("p.text-3xl")?.textContent).toBe(
+        "Not confirmed",
+      );
+    });
+  });
 
   it("translates staged-gift review codes into staff wording", () => {
     const contribution = {
@@ -1810,5 +1866,94 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
 
     expect(view.queryByText("Historical CRM posting")).toBeNull();
     expect(view.queryByText("Parent gift record")).toBeNull();
+  });
+});
+
+describe("ContributionDetailSheet receipt file field (note 9)", () => {
+  const receiptFileTerms = (view: ReturnType<typeof render>) =>
+    view.queryAllByText("Receipt file").filter((node) => node.tagName === "DT");
+
+  it("shows the Receipt file field only when the server says the viewer may download receipt files", () => {
+    const contribution = boneyardContributionsFixture[0]!;
+
+    const hidden = render(
+      <ContributionDetailSheet contribution={contribution} onClose={vi.fn()} />,
+    );
+    expect(receiptFileTerms(hidden)).toHaveLength(0);
+    cleanup();
+
+    const shown = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        receiptFileVisible
+      />,
+    );
+    expect(receiptFileTerms(shown)).toHaveLength(1);
+  });
+
+  it("with a ready answer, sits right after Receipt, moves no other field, and offers Download PDF", async () => {
+    const contribution = boneyardContributionsFixture[0]!;
+    const fetchDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "fetch",
+    );
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            state: "ready",
+            receiptNumber: 1042,
+            factsVersion: 1,
+            byteSize: 2048,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const terms = (view: ReturnType<typeof render>) =>
+      [...view.container.ownerDocument.querySelectorAll("dt")].map(
+        (node) => node.textContent ?? "",
+      );
+    try {
+      const hidden = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+        />,
+      );
+      const before = terms(hidden);
+      cleanup();
+
+      const shown = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          receiptFileVisible
+        />,
+      );
+      const after = terms(shown);
+      expect(after.indexOf("Receipt file")).toBe(after.indexOf("Receipt") + 1);
+      expect(after.filter((term) => term !== "Receipt file")).toEqual(before);
+
+      const [term] = receiptFileTerms(shown);
+      const field = term!.nextElementSibling as HTMLElement;
+      expect(
+        await within(field).findByRole("button", { name: "Download PDF" }),
+      ).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/admin/contributions/${encodeURIComponent(contribution.id)}/receipt-file`,
+        expect.anything(),
+      );
+    } finally {
+      if (fetchDescriptor) {
+        Object.defineProperty(globalThis, "fetch", fetchDescriptor);
+      } else {
+        Reflect.deleteProperty(globalThis, "fetch");
+      }
+    }
   });
 });

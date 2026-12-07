@@ -3,6 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
+import {
+  type ContributionActionAnswer,
+  type ContributionDetailAnswer,
+  type CorrectionDecisionAnswer,
+} from "./answers";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import {
   correctionReplacesReceipt,
@@ -24,6 +29,7 @@ import {
 import { resolveViewerProviderDashboardMode } from "./provider-dashboard";
 import {
   assertReceiptSnapshotPdfCapability,
+  holdsReceiptSnapshotPdfCapability,
   renderContributionReceiptSnapshotPdf,
 } from "./receipt-pdf";
 import { requireRefundProof } from "./refund-proof";
@@ -170,32 +176,39 @@ export const GET = withPlatformOperation(
 
       // Delivery context matters once a receipt was sent or is still due: a
       // correction replaces it, and no receipt due means none to replace.
-      let receiptDelivery: ContributionReceiptDeliveryView | null = null;
-      if (
+      const takesReceiptDelivery =
         correctionReplacesReceipt(detail.shared.receiptStatus) &&
-        giftTakesCorrectedReceipt(detail)
-      ) {
-        const receiptContext = await loadReceiptDeliveryContext({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-          donorId: detail.donor?.id ?? null,
-        });
-        receiptDelivery = buildContributionReceiptDeliveryView({
-          policy: receiptContext.policy,
-          donor: receiptContext.donor,
-          viewerCapabilities,
-          receiptStatus: detail.shared.receiptStatus,
-          approvalPolicy,
-        });
-      }
+        giftTakesCorrectedReceipt(detail);
+      const receiptContext = await loadReceiptDeliveryContext({
+        supabaseAdmin,
+        tenantId: auth.tenantId,
+        donorId: takesReceiptDelivery ? (detail.donor?.id ?? null) : null,
+      });
+      const receiptDelivery: ContributionReceiptDeliveryView | null =
+        takesReceiptDelivery
+          ? buildContributionReceiptDeliveryView({
+              policy: receiptContext.policy,
+              donor: receiptContext.donor,
+              viewerCapabilities,
+              receiptStatus: detail.shared.receiptStatus,
+              approvalPolicy,
+            })
+          : null;
 
       const contribution = {
         ...projected,
         correctionRequests,
         receiptDelivery,
+        receiptFileVisible: holdsReceiptSnapshotPdfCapability({
+          policy: receiptContext.policy,
+          viewerCapabilities,
+        }),
       };
 
-      return NextResponse.json({ contribution, requestId });
+      return NextResponse.json({
+        contribution,
+        requestId,
+      } satisfies ContributionDetailAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -301,7 +314,10 @@ export const POST = withPlatformOperation(
         { approvalPolicy, providerDashboardMode },
       );
 
-      return NextResponse.json({ result: projectedResult, requestId });
+      return NextResponse.json({
+        result: projectedResult,
+        requestId,
+      } satisfies ContributionActionAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -423,7 +439,7 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
         result: projectedResult,
         idempotentReplay: outcome.idempotentReplay ?? false,
         requestId,
-      });
+      } satisfies CorrectionDecisionAnswer);
     } catch (error) {
       return toErrorResponse(
         error,
@@ -474,9 +490,10 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
 
       return new NextResponse(Buffer.from(rendered.pdf), {
         headers: {
-          "cache-control": "no-store",
+          "cache-control": "private, no-store",
           "content-disposition": `attachment; filename="${safeFilename}"`,
           "content-type": rendered.contentType,
+          "x-content-type-options": "nosniff",
         },
       });
     } catch (error) {

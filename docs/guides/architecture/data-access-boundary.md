@@ -58,7 +58,8 @@ lint job.
   too), a side-effect import, a value re-export, a dynamic `import()` or a
   `require()`. The gate's header, `BROWSER_CLIENT_LOADS`, names these and the
   ways it does not follow: a module without `"use client"` that a client
-  module loads (no gate follows it), a specifier built at run time, and files
+  module loads (no gate follows it), a comment just before the quoted name, a
+  specifier built at run time, and files
   outside `apps/**` and `packages/**` or under a build or dependency
   directory;
 - any file under `apps/**` references a retired Twenty client path or

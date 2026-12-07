@@ -5,6 +5,7 @@ import { dispatchRecoveryScan } from "./functions/dispatch-recovery-scan";
 import { inboundEmailProcessing } from "./functions/inbound-email-processing";
 import { mailSchedule } from "./functions/mail-schedule";
 import { moneySchedule } from "./functions/money-schedule";
+import { receiptFileSchedule } from "./functions/receipt-file-schedule";
 import { workflowSmoke } from "./functions/workflow-smoke";
 import { inngest } from "./inngest/client";
 import {
@@ -25,6 +26,7 @@ const functions = [
   inboundEmailProcessing,
   moneySchedule,
   mailSchedule,
+  receiptFileSchedule,
 ];
 
 const servePath = jobServePath();

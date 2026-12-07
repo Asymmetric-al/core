@@ -75,6 +75,11 @@ await build({
           workspaceFile?.endsWith("/admin/src/cms-ui/web-studio/routing.ts")
         )
           return fixturePath("admin-shell-runtime-stub.tsx");
+        if (
+          source === "next/navigation" &&
+          workspaceFile?.endsWith("/packages/auth/tenant-navigation.tsx")
+        )
+          return fixturePath("tenant-navigation-router-stub.ts");
         // The fixture consumes the same public adapter as the UI workspace.
         // Resolve from that owner without adding unused root dependencies.
         if (

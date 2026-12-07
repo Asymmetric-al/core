@@ -160,6 +160,7 @@ export const env = createEnv({
     TURNSTILE_SECRET_KEY: z.string().optional(),
     GUEST_GIVING_ENABLED: optionalBoolean,
     PUBLIC_RELEASES_ENABLED: optionalBoolean,
+    RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
     INNGEST_EVENT_KEY: requireInProtectedDeployments("INNGEST_EVENT_KEY"),
@@ -365,6 +366,7 @@ export const env = createEnv({
     TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
     GUEST_GIVING_ENABLED: process.env.GUEST_GIVING_ENABLED,
     PUBLIC_RELEASES_ENABLED: process.env.PUBLIC_RELEASES_ENABLED,
+    RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,
     PDF_STUDIO_NATIVE_BUILDER_ENABLED:
       process.env.PDF_STUDIO_NATIVE_BUILDER_ENABLED,

@@ -5,6 +5,7 @@ import { loadWorkspaceEnvironment } from "../../scripts/load-workspace-env.mjs";
 import { migrationHeadsBuildEnv } from "../../scripts/release/migration-heads.mjs";
 import { serveUnderPathsNextConfig } from "../../scripts/release/serve-under-paths.mjs";
 import { resolveMonorepoRoot } from "../../scripts/resolve-monorepo-root.mjs";
+import { securityHeaderRules } from "../../scripts/security/headers.mjs";
 import { buildSentryNextConfigOptions } from "../../scripts/sentry/next-config.mjs";
 
 import type { NextConfig } from "next";
@@ -33,6 +34,7 @@ const nextConfig: NextConfig & {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  poweredByHeader: false,
   async headers() {
     const protectedActionHeaders = [
       {
@@ -44,13 +46,21 @@ const nextConfig: NextConfig & {
       { key: "Referrer-Policy", value: "no-referrer" },
     ];
     return [
+      ...securityHeaderRules("missionary", {
+        basePath: underPaths.basePath,
+      }),
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
       { source: "/auth/link/:path*", headers: protectedActionHeaders },
     ];
   },
   async redirects() {
-    return underPaths.basePath ? [] : legacyRedirects;
+    return underPaths.basePath
+      ? []
+      : legacyRedirects.map((rule) => ({
+          ...rule,
+          missing: [{ type: "header" as const, key: "service-worker" }],
+        }));
   },
   ...(underPaths.basePath ? { skipTrailingSlashRedirect: true } : {}),
   reactCompiler: {
