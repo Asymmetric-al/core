@@ -960,6 +960,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
             { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
           ],
         },
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
       },
     });
     const allowedResult = await runMailPart({
@@ -985,6 +986,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
     expect(allowedClient.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
+      "mail_receipt_clock",
     ]);
 
     const deniedClient = recordingClient([], {
@@ -1001,6 +1003,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
             { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
           ],
         },
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
         mail_delivery_open_anchored: {
           id: RECORD,
           status: "suppressed",
@@ -1033,6 +1036,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
     expect(deniedClient.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
+      "mail_receipt_clock",
       "mail_delivery_open_anchored",
     ]);
   });

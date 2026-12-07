@@ -1610,6 +1610,9 @@ CREATE FUNCTION private.register_reissued_receipt_delivery() RETURNS trigger
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
 DECLARE target private.receipt_reissues%ROWTYPE;
 BEGIN
+  IF NEW.status='not_sent' AND NEW.error_code='sender_missing' THEN
+    RAISE EXCEPTION 'Sender is not connected for receipt reissue.' USING ERRCODE='40001';
+  END IF;
   SELECT q.* INTO target
     FROM private.receipt_reissues q JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(q.tenant_id,q.posted_gift_id)
     WHERE q.tenant_id=NEW.tenant_id AND q.successor_facts_id::text=NEW.metadata->>'restriction_reissue'

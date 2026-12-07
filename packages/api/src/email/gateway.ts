@@ -472,6 +472,23 @@ export async function deliverMail(
       withdrawn: true,
     };
   }
+  if (
+    sender === null &&
+    consent.allowed &&
+    Boolean(submission.metadata?.restriction_reissue)
+  ) {
+    return {
+      recordId: "",
+      status: "not_sent",
+      created: false,
+      called: false,
+      repaired: false,
+      messageId: null,
+      errorCode: "sender_missing",
+      errorMessage: null,
+      consent,
+    };
+  }
   const refusalMessage = consent.allowed
     ? null
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
