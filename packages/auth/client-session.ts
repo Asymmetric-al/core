@@ -205,6 +205,12 @@ export function subscribeToClientAuthState(
     void fetchClientAuthOutcome({ includeProfile })
       .then((outcome) => {
         if (!active || current !== version) return;
+        const liveSignal = readBrowserSessionSignal();
+        if (readSignal !== liveSignal) {
+          seenSignal = liveSignal;
+          load(readSignal);
+          return;
+        }
         isolateQueryCacheForOutcome(
           outcome,
           logger,
