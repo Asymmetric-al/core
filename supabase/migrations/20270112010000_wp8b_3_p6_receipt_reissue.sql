@@ -9,7 +9,8 @@
 -- public.tenants, gift_receipt_facts and email_send_logs. Backfill takes ROW SHARE on
 -- staged_gifts and parties for ordered tuple locks, and ROW EXCLUSIVE on staged_gift_holds
 -- and staged_gifts when recording a hold. Rollback drains the two work/evidence tables
--- under ACCESS EXCLUSIVE before DDL. Routine replacements retain catalog marks and ACLs.
+-- under ACCESS EXCLUSIVE and holds SHARE on gift_receipt_files and gift_receipt_facts
+-- until rollback commits. Routine replacements retain catalog marks and ACLs.
 -- One local receipt manager may attest to a verified provider case. Stored events are
 -- verified in SQL. A later acceptance cancels an unsubmitted authorized resend.
 -- A rollback with work, evidence or issued versions pauses the new workers and keeps
@@ -19,6 +20,7 @@
 -- BEGIN;
 -- SET LOCAL lock_timeout = '5s';
 -- LOCK TABLE private.receipt_resend_authorizations,private.receipt_reissues IN ACCESS EXCLUSIVE MODE;
+-- LOCK TABLE public.gift_receipt_files,public.gift_receipt_facts IN SHARE MODE;
 -- DO $guard$
 -- BEGIN
 --   IF EXISTS(SELECT 1 FROM private.receipt_resend_authorizations) OR EXISTS(SELECT 1 FROM private.receipt_reissues)
