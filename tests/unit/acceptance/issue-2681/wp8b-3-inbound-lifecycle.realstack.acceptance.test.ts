@@ -214,8 +214,8 @@ describe.skipIf(!ADMIN_URL)(
       );
       return { status: response.status, body: await response.json() };
     };
-    const scan = (limit?: number) =>
-      runDispatchRecoveryScan({ client: client as never }, { limit });
+    const scan = (limit?: number, now?: Date) =>
+      runDispatchRecoveryScan({ client: client as never }, { limit, now });
     const sent = () =>
       wire.dispatch.mock.calls.map(
         ([call]: [WorkflowDispatchInput]) => call.envelope,
@@ -671,7 +671,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const loser = await db.query(
         `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
-         VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id`,
+         VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id, next_attempt_at`,
         [
           held,
           EMAIL_INBOUND_PROCESS_EVENT,
@@ -680,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       const loserId = loser.rows[0]!.id as string;
-      await scan();
+      await scan(undefined, loser.rows[0]!.next_attempt_at);
       expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
       const retired = await db.query(
         "SELECT status, last_error_code AS code FROM public.workflow_dispatch_requests WHERE id = $1",
@@ -728,7 +728,7 @@ describe.skipIf(!ADMIN_URL)(
       await held_(mail);
       const orphan = await db.query(
         `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
-         VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id`,
+         VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id, next_attempt_at`,
         [
           held,
           EMAIL_INBOUND_PROCESS_EVENT,
@@ -738,7 +738,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const resumeId = orphan.rows[0]!.id as string;
       wire.dispatch.mockClear();
-      await scan(1);
+      await scan(1, orphan.rows[0]!.next_attempt_at);
       expect(subjects()).toEqual([
         [active, first.id],
         [held, mail.id],
