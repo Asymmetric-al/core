@@ -1,6 +1,6 @@
 # ADR-0174: Single staff access authority and governed engine diagnostics
 
-**Status:** Accepted (founder-ratified Phase 23 D30 C-prime-R, 2026-08-24; first-release scope and clauses 2, 6, 7, 10 and 22 to 31 amended 2026-11-17 for AL-2688)
+**Status:** Accepted (founder-ratified Phase 23 D30 C-prime-R, 2026-08-24; first-release scope and clauses 2, 6, 7, 10 and 22 to 31 amended 2026-11-17 for AL-2688; domain authority amended 2026-12-02)
 
 ## Context
 
@@ -97,7 +97,7 @@ remains an independently authorized typed Asym command.
 >    Studio tabs in different organizations are not supported; each Web Studio
 >    page carries the organization it was rendered for, and a save, upload or
 >    Publish whose organization differs from the cookie is refused with a
->    prompt to reload. Mission Control and the Missionary Workspace keep the rule above by carrying the organization in the page address. Amended 2026-11-24 (see Amendments): the verified domain now names the organization, only a staff role suffix stays in the address, and Web Studio's cookie is refused when its organization differs from the domain's._
+>    prompt to reload. Mission Control and the Missionary Workspace keep the rule above by carrying the organization in the page address. Under the 2026-12-02 amendment, staff sign in on Core and Web Studio checks the document’s organization and membership against its selected assignment._
 > 8. **Capabilities enforce; labels and visibility only explain.** Phase 12
 >    capabilities—not `staff`, `admin`, `super_admin`, collection membership,
 >    route visibility, record ownership, or possession of an ID—authorize each
@@ -493,3 +493,7 @@ production access, diagnostic activation, D1 activation, or release.
 - **Superseded.** The 2026-11-17 bullet on how the other staff surfaces carry the
   organization, and the page-address default it rests on (implementation record
   D-06).
+
+### 2026-12-02: Staff access stays on Core
+
+The [owner decision on sign-in](../../openspec/changes/adopt-tenant-owned-domains/design.md#amendment-2026-12-02-owner-decision-sign-in-only-on-core-controlled-names) supersedes the November 24 amendment wherever it derives staff authority from an organization-owned host. Mission Control and the missionary workspace retain their tenant segment and chooser on Core. Web Studio’s signed, HttpOnly, path-scoped cookie selects a membership on Core. A stale document must reload before it can save, upload or publish under another selection. Public Site admission conveys no staff capability.
