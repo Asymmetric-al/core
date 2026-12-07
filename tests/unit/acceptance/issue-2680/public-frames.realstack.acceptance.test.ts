@@ -47,6 +47,7 @@ type WorkerFrame = {
     content: string | null;
     created_at: string;
   }[];
+  photo_asset_id: string | null;
 };
 
 type ProjectFrame = {
@@ -457,6 +458,7 @@ describe.skipIf(!ADMIN_URL)(
               tagline: null,
               story: null,
               updates: [],
+              photo_asset_id: null,
             },
           ]);
         },
@@ -485,6 +487,7 @@ describe.skipIf(!ADMIN_URL)(
               tagline: null,
               story: null,
               updates: [],
+              photo_asset_id: null,
             },
           ]);
         });
@@ -504,6 +507,7 @@ describe.skipIf(!ADMIN_URL)(
                 created_at: expect.any(String),
               },
             ],
+            photo_asset_id: null,
           },
         ]);
       });
@@ -704,6 +708,7 @@ describe.skipIf(!ADMIN_URL)(
               tagline: null,
               story: null,
               updates: [],
+              photo_asset_id: null,
             },
           ]);
           await db.query("set local session_replication_role = replica");
@@ -961,7 +966,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each([
         [
           WORKER_FRAME,
-          "TABLE(worker_id uuid, name text, tagline text, story text, updates jsonb)",
+          "TABLE(worker_id uuid, name text, tagline text, story text, updates jsonb, photo_asset_id uuid)",
         ],
         [PROJECT_FRAME, "TABLE(fund_id uuid, name text, public_note text)"],
       ])(

@@ -1291,6 +1291,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     async function inviteWithUnknownOutcome(
       invitations: unknown[],
       before: unknown[] = [],
+      readFails = () => false,
     ) {
       const dialog = await issueInvitation();
       let sent = false;
@@ -1302,6 +1303,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
           return respond({ status: 502, body: null });
         }
         if (path.startsWith(INVITATIONS)) {
+          if (readFails()) return respond({ status: 503, body: null });
           return respond({
             status: 200,
             body: { invitations: sent ? invitations : before },
@@ -1323,8 +1325,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     async function expectStillHeld(dialog: HTMLElement) {
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
       expect(
-        await within(dialog).findByRole("button", { name: "Read again" }),
+        await within(dialog).findByText(
+          /invitation list cannot show which worker/i,
+        ),
       ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("button", { name: "Read again" }),
+      ).toBeNull();
+      expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
       expect(
         within(dialog).getByText("Invitation may have been created"),
       ).toBeTruthy();
@@ -1342,6 +1350,18 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         1,
       );
     }
+
+    it("offers Read again after a failed invitation list read and keeps the hold when a retry succeeds", async () => {
+      let fails = true;
+      const dialog = await inviteWithUnknownOutcome([], [], () => fails);
+      const retry = await within(dialog).findByRole("button", {
+        name: "Read again",
+      });
+      expect(within(dialog).getByText(/couldn’t be read either/i)).toBeTruthy();
+      fails = false;
+      fireEvent.click(retry);
+      await expectStillHeld(dialog);
+    });
 
     it("a live invitation for that address that appears after Create, as another worker's invitation sent at the same time would, keeps the hold through Cancel and reopening (red: released as waiting, and Create offered again once Done)", async () => {
       const dialog = await inviteWithUnknownOutcome([pending]);
@@ -1392,8 +1412,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
       expect(
-        await within(dialog).findByRole("button", { name: "Read again" }),
+        await within(dialog).findByText(
+          /invitation list cannot show which worker/i,
+        ),
       ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("button", { name: "Read again" }),
+      ).toBeNull();
+      expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
       expect(
         within(dialog).getByText("Invitation may have been created"),
       ).toBeTruthy();

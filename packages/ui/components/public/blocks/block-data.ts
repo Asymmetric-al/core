@@ -10,6 +10,10 @@
  * the address the publish step's parse judged.
  */
 
+import {
+  readReleaseImage,
+  type ReleaseImage,
+} from "@asym/lib/cms/release-image";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 
 export type RawBlock = Readonly<Record<string, unknown>>;
@@ -24,6 +28,7 @@ export interface HeroBlockData {
   headline: string | null;
   subheading: string | null;
   backgroundImage: unknown;
+  releaseImage: ReleaseImage | null;
   primaryAction: CallToAction | null;
 }
 
@@ -36,6 +41,7 @@ export interface MediaFeatureBlockData {
   title: string | null;
   body: string | null;
   media: unknown;
+  releaseImage: ReleaseImage | null;
   mediaCaption: string | null;
 }
 
@@ -77,6 +83,10 @@ export function parseHeroBlock(raw: RawBlock): HeroBlockData {
     headline: readText(raw.headline),
     subheading: readText(raw.subheading),
     backgroundImage: raw.backgroundImage ?? null,
+    releaseImage: readReleaseImage(
+      raw.backgroundImageId,
+      raw.backgroundImageAlt,
+    ),
     // The hero offers its button only when both halves are filled in.
     primaryAction: label && href ? { label, href } : null,
   };
@@ -91,6 +101,7 @@ export function parseMediaFeatureBlock(raw: RawBlock): MediaFeatureBlockData {
     title: readText(raw.title),
     body: readText(raw.body),
     media: raw.media ?? null,
+    releaseImage: readReleaseImage(raw.mediaId, raw.mediaAlt),
     mediaCaption: readText(raw.mediaCaption),
   };
 }

@@ -210,6 +210,35 @@ describe.skipIf(!ADMIN_URL)(
           ).status,
         ).toBe("execution_unavailable");
       }));
+    it("honors suppression under separation of duties unless the stronger list also names the action", () =>
+      inTx(db, async () => {
+        answer(
+          await policy(
+            admin,
+            "separation_of_duties",
+            ["amount_correction"],
+            ["refund", "amount_correction"],
+          ),
+        );
+        expect(
+          answer(
+            await request(admin, gift.id, "refund", "Check refund", true, true),
+          ).status,
+        ).toBe("execution_unavailable");
+        expect(
+          answer(
+            await request(
+              admin,
+              gift.id,
+              "amount_correction",
+              "Check amount",
+              true,
+              true,
+            ),
+          ).status,
+        ).toBe("approval_required");
+      }));
+
     it("never lets an asker decide their own request, even as administrator", () =>
       inTx(db, async () => {
         answer(await policy(admin, "one_approver"));
@@ -605,14 +634,27 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, gift.intake],
         );
         const r = answer(await request(asker));
-        const visible = await asCaller(
+        const adminVisible = await asCaller(
           db,
           admin,
           "SELECT status FROM public.contribution_correction_requests WHERE tenant_id=$1",
           [fx.A.tenant],
         );
-        expect(visible.ok, visible.message).toBe(true);
-        expect(visible.rows).toEqual([{ status: "pending" }]);
+        expect(adminVisible.ok, adminVisible.message).toBe(true);
+        expect(adminVisible.rows).toEqual([{ status: "pending" }]);
+        const askerVisible = await asCaller(
+          db,
+          asker,
+          "SELECT tenant_id, donation_id, status FROM public.contribution_correction_requests",
+        );
+        expect(askerVisible.ok, askerVisible.message).toBe(true);
+        expect(askerVisible.rows).toEqual([
+          {
+            tenant_id: fx.A.tenant,
+            donation_id: gift.intake,
+            status: "pending",
+          },
+        ]);
         expect((await decision(admin, legacy.rows[0]!.id)).code).toBe("P0002");
         await role(db, "service_role");
         const changed = await db.query(

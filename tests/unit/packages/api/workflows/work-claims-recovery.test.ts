@@ -109,6 +109,7 @@ describe("product work claims (#289)", () => {
 interface ScanClientOptions {
   rows: WorkflowDispatchRequestRow[];
   inboundRows?: WorkflowDispatchRequestRow[];
+  inboxReadFails?: boolean;
   acquireResults: Array<{ acquired: boolean; claim_id?: string }>;
 }
 
@@ -201,9 +202,31 @@ function createScanClientMock(options: ScanClientOptions) {
     if (table === "workflow_dispatch_requests") return { select, update };
     if (table !== "email_inbound_messages" && table !== "tenant_email_settings")
       throw new Error(`unexpected table ${table}`);
+    if (table === "email_inbound_messages" && options.inboxReadFails)
+      throw new Error("inbox unavailable");
     const calls: Call[] = [];
-    otherReads[table] = calls;
-    return recordedQuery(calls, () => []);
+    const previous = otherReads[table] ?? [];
+    otherReads[table] = previous;
+    const query = recordedQuery(calls, (seen) => {
+      previous.push(...seen);
+      if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
+      return (options.inboundRows ?? [])
+        .filter(
+          (row) =>
+            seen.some(
+              ([method, column, value]) =>
+                method === "eq" && column === "id" && value === row.subject_id,
+            ) &&
+            seen.some(
+              ([method, column, value]) =>
+                method === "eq" &&
+                column === "tenant_id" &&
+                value === row.tenant_id,
+            ),
+        )
+        .map((row) => ({ initial_dispatch_request_id: row.id }));
+    });
+    return query;
   });
 
   const rpc = vi.fn();
@@ -303,6 +326,70 @@ describe("dispatch recovery scan (#289)", () => {
       log.mockRestore();
     }
   });
+
+  it("continues a due gift handoff when the inbox read fails", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [],
+      inboxReadFails: true,
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const summary = await runDispatchRecoveryScan({
+        client: mock.client,
+        dispatcher,
+      });
+      expect(summary.dispatched).toBe(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(
+        "[workflows] inbound_dispatch_scan_failed",
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each([
+    ["2026-12-07T10:00:00+00:00", "2026-12-07T10:00:00.25+00:00"],
+    ["2026-12-07T12:00:00.000001+02:00", "2026-12-07T10:00:00.000002Z"],
+  ])(
+    "takes the earliest instant across the two due queues before applying the limit (%s, %s)",
+    async (firstTime, secondTime) => {
+      const earlier = recoverableRow({
+        id: "88888888-8888-4888-8888-888888888888",
+        next_attempt_at: firstTime,
+      });
+      const later = recoverableRow({
+        id: TENANT_B,
+        workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+        next_attempt_at: secondTime,
+      });
+      const mock = createScanClientMock({
+        rows: [earlier],
+        inboundRows: [later],
+        acquireResults: [],
+      });
+      const dispatcher = vi.fn().mockResolvedValue({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
+      await runDispatchRecoveryScan(
+        { client: mock.client, dispatcher },
+        { limit: 1 },
+      );
+      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          envelope: expect.objectContaining({ dispatchRequestId: earlier.id }),
+        }),
+      );
+    },
+  );
 
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
@@ -421,8 +508,15 @@ describe("dispatch recovery scan (#289)", () => {
     ]);
     expect(inboundRead).toContainEqual(["select", "*, tenants!inner(status)"]);
     expect(inboundRead).toContainEqual(["eq", "tenants.status", "active"]);
-    for (const calls of [others, inboundRead])
-      expect(calls).toContainEqual(["limit", 1]);
+    for (const calls of [others, inboundRead]) {
+      expect(
+        calls?.filter(([method]) => method === "order" || method === "limit"),
+      ).toEqual([
+        ["order", "next_attempt_at", { ascending: true }],
+        ["order", "id", { ascending: true }],
+        ["limit", 1],
+      ]);
+    }
     expect(mock.otherReads.email_inbound_messages).toContainEqual([
       "select",
       "id, tenant_id, resend_email_id, tenants!inner(status)",
