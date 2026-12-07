@@ -45,6 +45,8 @@ const APPS = {
 };
 
 const originalUrl = window.location.href;
+const originalPushState = window.history.pushState;
+const originalReplaceState = window.history.replaceState;
 
 beforeEach(() => {
   sdk.inits.length = 0;
@@ -55,6 +57,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.pushState = originalPushState;
+  window.history.replaceState = originalReplaceState;
   window.history.replaceState({}, "", originalUrl);
   vi.unstubAllEnvs();
   vi.useRealTimers();

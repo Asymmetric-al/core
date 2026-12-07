@@ -4,6 +4,7 @@ import {
   requireRoleClass,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import { visitorAddress } from "@asym/auth/visitor-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   WORKER_RECORD_NOT_SET_UP,
@@ -188,7 +189,7 @@ export async function DELETE(
       {
         ...workspaceArgs(missionaryScope(ctx)),
         p_post_id: postId,
-        p_ip_address: request.headers.get("x-forwarded-for"),
+        p_ip_address: visitorAddress(request),
         p_user_agent: request.headers.get("user-agent"),
       },
     );

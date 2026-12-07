@@ -18,6 +18,8 @@ type StoredKey = {
   known: boolean;
   sending: boolean;
   target: string | null;
+  mode?: "guest" | "signed_in";
+  owner?: string;
 };
 
 type KeyRead =
@@ -29,6 +31,8 @@ type Claim = {
   key: string;
   name: string;
   target: string | null;
+  mode?: "guest" | "signed_in";
+  owner?: string;
   settling: boolean;
   released: boolean;
   signals: Set<AbortSignal>;
@@ -63,7 +67,9 @@ export type StoredPayment = {
   clientSecret: string;
   account: string;
   publishableKey: string;
+  checkoutOwner?: string;
   target: { kind: "fund" | "missionary"; id: string } | null;
+  mode?: "guest" | "signed_in";
   owner?: string;
 };
 
@@ -154,6 +160,12 @@ function readKey(shared: StorageLike | null, name: string): KeyRead {
       known: value.known === true,
       sending: value.sending === true,
       target: typeof value.target === "string" ? value.target : null,
+      ...(value.mode === "guest" || value.mode === "signed_in"
+        ? { mode: value.mode }
+        : {}),
+      ...(typeof value.owner === "string" && value.owner.length > 0
+        ? { owner: value.owner }
+        : {}),
     },
   };
 }
@@ -218,21 +230,64 @@ function acquire(
 
 const KEPT_KEY = "kept";
 
-function keptKey(tab: StorageLike | null, digest: string): string | null {
-  const kept = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
-  return kept &&
-    kept[KEPT_KEY] === true &&
-    kept.digest === digest &&
-    typeof kept.key === "string" &&
-    kept.key !== ""
-    ? kept.key
-    : null;
+function matchesRecordOwner(
+  recordMode: "guest" | "signed_in" | undefined,
+  recordOwner: string | undefined,
+  mode: "guest" | "signed_in",
+  owner?: string,
+): boolean {
+  if (mode === "signed_in") {
+    if (recordMode !== undefined && recordMode !== "signed_in") return false;
+    if (typeof owner === "string" && owner.length > 0) {
+      return recordOwner === owner;
+    }
+    return recordOwner === undefined;
+  }
+  return recordMode !== "signed_in";
 }
 
-function keepKey(tab: StorageLike | null, key: string, digest: string) {
+function keptKey(
+  tab: StorageLike | null,
+  digest: string,
+  mode: "guest" | "signed_in",
+  owner?: string,
+): string | null {
+  const kept = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
+  if (
+    !kept ||
+    kept[KEPT_KEY] !== true ||
+    kept.digest !== digest ||
+    typeof kept.key !== "string" ||
+    kept.key === ""
+  ) {
+    return null;
+  }
+  const keptMode =
+    kept.mode === "guest" || kept.mode === "signed_in" ? kept.mode : undefined;
+  const keptOwner =
+    typeof kept.owner === "string" && kept.owner.length > 0
+      ? kept.owner
+      : undefined;
+  if (mode === "signed_in" && keptMode !== "signed_in") return null;
+  return matchesRecordOwner(keptMode, keptOwner, mode, owner) ? kept.key : null;
+}
+
+function keepKey(
+  tab: StorageLike | null,
+  key: string,
+  digest: string,
+  mode?: "guest" | "signed_in",
+  owner?: string,
+) {
   const previous = rememberedPayment(tab);
   if (previous && previous.key !== key) return;
-  write(tab, GIFT_PAYMENT_STORAGE, { key, digest, [KEPT_KEY]: true });
+  write(tab, GIFT_PAYMENT_STORAGE, {
+    key,
+    digest,
+    [KEPT_KEY]: true,
+    ...(mode ? { mode } : {}),
+    ...(owner ? { owner } : {}),
+  });
 }
 
 function dropKeptKey(tab: StorageLike | null, key: string) {
@@ -260,7 +315,10 @@ export function createGiftBook(
   } = {},
 ) {
   const claims = new Map<string, Claim>();
-  const unresolved = new Map<string, string>();
+  const unresolved = new Map<
+    string,
+    { key: string; mode: "guest" | "signed_in"; owner?: string }
+  >();
   const settleMs = options.settleMs ?? GIFT_CLAIM_SETTLE_MS;
   const locksNow = () =>
     options.locks === undefined ? browserLocks() : options.locks;
@@ -349,6 +407,7 @@ export function createGiftBook(
       known: false,
       sending: false,
       target: null,
+      mode: inputs.mode,
     };
     if (found.state === "missing" && write(shared, name, entry)) {
       const back = readKey(shared, name);
@@ -378,7 +437,8 @@ export function createGiftBook(
     const held = rememberedPayment(tab);
     if (
       (legacy.state === "found" && legacy.entry.target === target) ||
-      (held?.owner === owner &&
+      (held &&
+        (held.checkoutOwner ?? held.owner) === owner &&
         held.digest === previous &&
         (legacy.state === "missing" ||
           (legacy.state === "found" && legacy.entry.key === held.key)))
@@ -393,6 +453,7 @@ export function createGiftBook(
     given: {
       tab?: StorageLike | null;
       target?: string | null;
+      owner?: string | null;
       now?: number;
       newKey?: () => string;
       signal?: AbortSignal;
@@ -410,6 +471,12 @@ export function createGiftBook(
     );
     if (given.signal?.aborted) return { state: "busy" };
     const name = GIFT_KEY_PREFIX + digest;
+    const owner =
+      inputs.mode === "signed_in" &&
+      typeof given.owner === "string" &&
+      given.owner.length > 0
+        ? given.owner
+        : undefined;
     let held = claims.get(name);
     if (held?.settling) return { state: "busy" };
     if (!held) {
@@ -427,7 +494,15 @@ export function createGiftBook(
     bind(claimed, given.signal);
     if (claimed.released) return { state: "busy" };
     try {
-      return claimFrom(claimed, shared, digest, target, given);
+      return claimFrom(
+        claimed,
+        shared,
+        digest,
+        target,
+        given,
+        inputs.mode,
+        owner,
+      );
     } catch (error) {
       claimed.release();
       throw error;
@@ -440,14 +515,19 @@ export function createGiftBook(
     digest: string,
     target: string | null,
     given: { tab?: StorageLike | null; now?: number; newKey?: () => string },
+    mode: "guest" | "signed_in",
+    owner?: string,
   ): GiftClaim {
     const { name } = claimed;
     const tab = given.tab ?? null;
     const remembered = rememberedPayment(tab);
-    const owner = target?.slice(0, target.lastIndexOf("|"));
+    const targetOwner = target?.slice(0, target.lastIndexOf("|"));
     const tabPayment =
       remembered?.digest === digest &&
-      (!owner || (remembered.owner ?? "guest") === owner)
+      (!targetOwner ||
+        (remembered.checkoutOwner ?? remembered.owner ?? "guest") ===
+          targetOwner) &&
+      matchesRecordOwner(remembered.mode, remembered.owner, mode, owner)
         ? remembered
         : null;
     const refuse = (
@@ -456,28 +536,59 @@ export function createGiftBook(
     ): GiftClaim => {
       claimed.release();
       if (keep) {
-        unresolved.set(name, keep);
-        keepKey(tab, keep, digest);
+        unresolved.set(name, { key: keep, mode, ...(owner ? { owner } : {}) });
+        keepKey(tab, keep, digest, mode, owner);
       } else if (tabPayment) forgetPayment(tab);
       return { state: "unstorable", mayHavePayment };
     };
     const found = readKey(shared, name);
     if (found.state === "unreadable") return refuse(true, null);
     if (found.state === "found") {
-      if (claimed.key && claimed.key !== found.entry.key)
-        return refuse(true, null);
-      if (tabPayment && tabPayment.key !== found.entry.key) forgetPayment(tab);
-      unresolved.delete(name);
-      dropKeptKey(tab, found.entry.key);
-      claimed.key = found.entry.key;
-      claimed.target = found.entry.target ?? target;
-      return { state: "held", key: found.entry.key, reused: true, digest };
+      const sameOwner = matchesRecordOwner(
+        found.entry.mode,
+        found.entry.owner,
+        mode,
+        owner,
+      );
+      if (!sameOwner) {
+        if (found.entry.handedOut && !found.entry.known) {
+          return refuse(true, null);
+        }
+      } else {
+        if (claimed.key && claimed.key !== found.entry.key)
+          return refuse(true, null);
+        if (tabPayment && tabPayment.key !== found.entry.key)
+          forgetPayment(tab);
+        unresolved.delete(name);
+        dropKeptKey(tab, found.entry.key);
+        claimed.key = found.entry.key;
+        claimed.target = found.entry.target ?? target;
+        claimed.mode = found.entry.mode ?? mode;
+        claimed.owner = found.entry.owner ?? owner;
+        return { state: "held", key: found.entry.key, reused: true, digest };
+      }
     }
+    const claimedOwned =
+      claimed.key &&
+      matchesRecordOwner(claimed.mode, claimed.owner, mode, owner)
+        ? claimed.key
+        : "";
+    const unresolvedEntry = unresolved.get(name);
+    const unresolvedOwned =
+      unresolvedEntry &&
+      matchesRecordOwner(
+        unresolvedEntry.mode,
+        unresolvedEntry.owner,
+        mode,
+        owner,
+      )
+        ? unresolvedEntry.key
+        : "";
     const kept =
-      claimed.key ||
+      claimedOwned ||
       tabPayment?.key ||
-      keptKey(tab, digest) ||
-      unresolved.get(name) ||
+      keptKey(tab, digest, mode, owner) ||
+      unresolvedOwned ||
       "";
     if (tabPayment && tabPayment.key !== kept) forgetPayment(tab);
     const key = kept || (given.newKey ?? (() => crypto.randomUUID()))();
@@ -488,6 +599,8 @@ export function createGiftBook(
       known: false,
       sending: false,
       target,
+      mode,
+      ...(owner ? { owner } : {}),
     };
     if (!write(shared, name, entry)) return refuse(Boolean(kept), kept || null);
     const back = readKey(shared, name);
@@ -497,6 +610,8 @@ export function createGiftBook(
     dropKeptKey(tab, key);
     claimed.key = key;
     claimed.target = target;
+    claimed.mode = mode;
+    claimed.owner = owner;
     return { state: "held", key, reused: Boolean(kept), digest };
   }
 
@@ -526,6 +641,8 @@ export function createGiftBook(
         known: false,
         sending: false,
         target: held.target,
+        ...(held.mode ? { mode: held.mode } : {}),
+        ...(held.owner ? { owner: held.owner } : {}),
       };
     } else return false;
     if (
@@ -559,6 +676,8 @@ export function createGiftBook(
     key: string,
     target: string,
     oldTarget: string | null,
+    sessionOwner: string | null,
+    retired: () => boolean,
     digest?: string,
   ) {
     const item = entriesOf(shared).find(
@@ -566,14 +685,25 @@ export function createGiftBook(
         entry.key === key &&
         (entry.target === target || entry.target === oldTarget),
     );
-    if (item?.[1].target === target) return;
+    if (
+      item?.[1].target === target &&
+      item[1].mode === "signed_in" &&
+      item[1].owner === sessionOwner
+    )
+      return;
     const name = item?.[0] ?? GIFT_KEY_PREFIX + (digest || "held:" + key);
     const update = () => {
+      if (retired()) return;
+      const tag = {
+        mode: "signed_in" as const,
+        ...(sessionOwner ? { owner: sessionOwner } : {}),
+      };
       const read = readKey(shared, name);
       if (read.state === "missing") {
         write(shared, name, {
           key,
           target,
+          ...tag,
           at: Date.now(),
           handedOut: true,
           sending: false,
@@ -582,9 +712,11 @@ export function createGiftBook(
       } else if (
         read.state === "found" &&
         read.entry.key === key &&
+        read.entry.mode !== "guest" &&
+        (!read.entry.owner || read.entry.owner === sessionOwner) &&
         (read.entry.target === target || read.entry.target === oldTarget)
       ) {
-        write(shared, name, { ...read.entry, target });
+        write(shared, name, { ...read.entry, ...tag, target });
       }
     };
     if (holds(key)) update();
@@ -602,7 +734,7 @@ export function createGiftBook(
     const current = rememberedPayment(tab);
     if (
       current &&
-      current.owner === owner &&
+      (current.checkoutOwner ?? current.owner) === owner &&
       current.target &&
       scope === owner + "|" + current.target.kind + ":" + current.target.id &&
       current.digest !== digest &&
@@ -759,7 +891,7 @@ export function createGiftBook(
     tab: StorageLike | null = null,
   ) {
     for (const [name, kept] of [...unresolved])
-      if (kept === key) unresolved.delete(name);
+      if (kept.key === key) unresolved.delete(name);
     dropKeptKey(tab, key);
     const held = byKey(key);
     if (held) {
@@ -883,5 +1015,99 @@ export function safeStorage(kind: "local" | "session"): ListedStorage | null {
     return kind === "local" ? window.localStorage : window.sessionStorage;
   } catch {
     return null;
+  }
+}
+
+export function canRestoreHeldPayment(
+  stored: StoredPayment | null,
+  currentMode: "guest" | "signed_in",
+  liveOwner: string | null,
+): boolean {
+  if (!stored) return false;
+  if (stored.mode === "signed_in") {
+    return (
+      currentMode === "signed_in" &&
+      typeof stored.owner === "string" &&
+      stored.owner.length > 0 &&
+      liveOwner !== null &&
+      stored.owner === liveOwner
+    );
+  }
+  if (stored.mode === undefined) {
+    return (
+      currentMode === "guest" &&
+      liveOwner === null &&
+      (stored.owner === undefined || stored.owner === "guest")
+    );
+  }
+  return currentMode === "guest";
+}
+
+export function clearSignedInCheckoutStorage(
+  shared: ListedStorage | null = safeStorage("local"),
+  tab: StorageLike | null = safeStorage("session"),
+  options: {
+    owner?: string | null;
+    liveOwner?: string | null;
+    explicitSignOut?: boolean;
+  } = {},
+): void {
+  const retiringOwner = options.owner ?? null;
+  const liveOwner = options.liveOwner ?? null;
+  const hasDifferentLiveSession =
+    liveOwner !== null &&
+    (retiringOwner === null || liveOwner !== retiringOwner);
+  const shouldClearOwner = (recordOwner: unknown) => {
+    const entryOwner =
+      typeof recordOwner === "string" && recordOwner.length > 0
+        ? recordOwner
+        : null;
+    if (entryOwner) {
+      if (
+        liveOwner !== null &&
+        entryOwner === liveOwner &&
+        (retiringOwner === null || retiringOwner !== liveOwner)
+      ) {
+        return false;
+      }
+      if (retiringOwner !== null) return entryOwner === retiringOwner;
+      return liveOwner === null || entryOwner !== liveOwner;
+    }
+    return !hasDifferentLiveSession;
+  };
+
+  const removedKeys = new Set<string>();
+  const listed = listKeys(shared);
+  if (shared && listed) {
+    for (const [name, entry] of listed.entries) {
+      if (
+        (entry.mode === "signed_in" && shouldClearOwner(entry.owner)) ||
+        (entry.mode === undefined &&
+          !hasDifferentLiveSession &&
+          (entry.target?.startsWith("user:") ||
+            entry.target?.startsWith("login:")))
+      ) {
+        removedKeys.add(entry.key);
+        try {
+          shared.removeItem(name);
+        } catch {
+          continue;
+        }
+      }
+    }
+  }
+  if (tab) {
+    const held = read<Record<string, unknown>>(tab, GIFT_PAYMENT_STORAGE);
+    if (held && held.mode !== "guest") {
+      const clearSignedIn =
+        held.mode === "signed_in" && shouldClearOwner(held.owner);
+      const clearUntagged =
+        held.mode === undefined &&
+        ((options.explicitSignOut === true && !hasDifferentLiveSession) ||
+          (typeof held.key === "string" && removedKeys.has(held.key)));
+      if (clearSignedIn || clearUntagged) {
+        forgetPayment(tab);
+      }
+    }
   }
 }

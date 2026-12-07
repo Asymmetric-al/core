@@ -396,6 +396,8 @@ export async function mailRpc(
   args: Row,
 ): Promise<Answer | null> {
   switch (name) {
+    case "mail_receipt_clock":
+      return { data: (world.now?.() ?? new Date()).toISOString(), error: null };
     case "mail_delivery_open":
       return open(world, args);
     case "mail_delivery_claim":
