@@ -37,6 +37,9 @@ vi.mock("@asym/auth/context", () => ({
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({ log: async () => undefined }),
 }));
+vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
+  readOrganizationGivingHost: async () => "giving.example.test",
+}));
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: async () => ({
     profile: { id: "p-1", avatar_url: null },
@@ -98,7 +101,10 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
     const r = await patch({ doNotEmail: false });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
-      portal: { summary: { giftCount: 1 } },
+      portal: {
+        summary: { giftCount: 1 },
+        organizationWebsiteHost: "giving.example.test",
+      },
       saved: true,
     });
   });

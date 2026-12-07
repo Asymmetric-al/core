@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
 import { getDonorPortalSnapshot, resolveDonorPortalContext } from "./service";
 import { donorPortalPatchSchema } from "./settings-patch";
+import { readOrganizationGivingHost } from "../cms/public/site";
 import { checkProfileImageUrl } from "../profile/image-url";
 import { ensureJsonBody, toErrorResponse } from "../shared/http-errors";
 import { withPlatformOperation } from "../shared/with-operation";
@@ -60,13 +61,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const portal = await getDonorPortalSnapshot({
-      supabaseAdmin,
-      profileId: auth.profileId,
-      tenantId: auth.tenantId,
-    });
+    const [portal, organizationWebsiteHost] = await Promise.all([
+      getDonorPortalSnapshot({
+        supabaseAdmin,
+        profileId: auth.profileId,
+        tenantId: auth.tenantId,
+      }),
+      readOrganizationGivingHost(request, auth),
+    ]);
 
-    return NextResponse.json({ portal });
+    return NextResponse.json({
+      portal: { ...portal, organizationWebsiteHost },
+    });
   } catch (error) {
     return toErrorResponse(error, "Internal error", requestId);
   }
@@ -179,12 +185,19 @@ export const PATCH = withPlatformOperation(
     }
 
     try {
-      const portal = await getDonorPortalSnapshot({
-        supabaseAdmin,
-        profileId: ctx.profileId,
-        tenantId: ctx.tenantId,
+      const [portal, organizationWebsiteHost] = await Promise.all([
+        getDonorPortalSnapshot({
+          supabaseAdmin,
+          profileId: ctx.profileId,
+          tenantId: ctx.tenantId,
+        }),
+        readOrganizationGivingHost(request, ctx),
+      ]);
+
+      return NextResponse.json({
+        portal: { ...portal, organizationWebsiteHost },
+        saved: true,
       });
-      return NextResponse.json({ portal, saved: true });
     } catch (error) {
       console.error("[donor-portal] Refresh after save failed", error);
       return NextResponse.json({

@@ -126,15 +126,22 @@ export function clearScopedBrowserStorage(
           raw = null;
         }
         const entry = parseJsonRecord(raw);
-        if (
-          entry?.mode === "signed_in" &&
+        if (!entry) continue;
+        const legacySignedIn =
+          entry.mode === undefined &&
+          !hasDifferentLiveSession &&
+          typeof entry.target === "string" &&
+          (entry.target.startsWith("user:") ||
+            entry.target.startsWith("login:"));
+        const retiringSignedIn =
+          entry.mode === "signed_in" &&
           shouldClearSignedInCheckoutRecord(
             entry.owner,
             retiringOwner,
             liveOwner,
             hasDifferentLiveSession,
-          )
-        ) {
+          );
+        if (legacySignedIn || retiringSignedIn) {
           if (typeof entry.key === "string" && entry.key !== "") {
             removedSignedInGiftKeys.add(entry.key);
           }

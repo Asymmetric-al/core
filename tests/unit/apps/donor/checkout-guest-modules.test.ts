@@ -1406,6 +1406,57 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
     };
   }
 
+  it.each([
+    { state: "foreign", tag: { mode: "signed_in", owner: "sig-1" } },
+    { state: "untagged", tag: {} },
+  ])(
+    "keeps an in-flight payment when a new session claims its gift ($state)",
+    async ({ state, tag }) => {
+      const shared = memoryStorage();
+      const gift = inputs({ mode: "signed_in", surface: "donor_account" });
+      const target = `user:donor-a|fund:${FUND}`;
+      const slot =
+        GIFT_KEY_PREFIX +
+        (await digestGiftInputs({
+          ...gift,
+          contact: { email: "user:donor-a" },
+        }));
+      const stored = JSON.stringify({
+        key: "first-payment",
+        at: 1,
+        target,
+        sending: true,
+        handedOut: false,
+        known: false,
+        ...tag,
+      });
+      shared.setItem(slot, stored);
+      const book = createGiftBook({
+        locks: lockManager(),
+        events: null,
+        settleMs: 0,
+      });
+      const claim = await book.claim(gift, shared, { target, owner: "sig-2" });
+      if (state === "foreign") {
+        expect
+          .soft(claim)
+          .toEqual({ state: "unstorable", mayHavePayment: true });
+        expect(shared.getItem(slot)).toBe(stored);
+      } else {
+        expect(claim).toMatchObject({
+          state: "held",
+          key: "first-payment",
+          reused: true,
+        });
+        expect(JSON.parse(shared.getItem(slot)!)).toEqual({
+          ...JSON.parse(stored),
+          mode: "signed_in",
+          owner: "sig-2",
+        });
+      }
+    },
+  );
+
   it("B2 & B3: createGiftBook binds signed-in keys to an owner", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();

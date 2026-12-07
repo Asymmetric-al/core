@@ -207,29 +207,41 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
     return { page, goto };
   };
 
-  it("fails under CI and skips locally, in both cases before the checkout loads", async () => {
-    await import("../../e2e/donate.spec");
-    const givingOff = caseTitled(/with giving off/);
+  it.each([
+    {
+      session: "the synthetic session's case",
+      title: /^with giving off, checkout on Core's name offers no payment/,
+    },
+    {
+      session: "the verified session's case",
+      title: /^with giving off, a verified demo session on Core's name/,
+    },
+  ])(
+    "$session fails under CI and skips locally, in both cases before the checkout loads",
+    async ({ title }) => {
+      await import("../../e2e/donate.spec");
+      const givingOff = caseTitled(title);
 
-    const local = sessionRefused();
-    const optional = await outcome(() => givingOff({ page: local.page }));
-    expect(optional).toEqual({
-      kind: "skipped",
-      message:
-        "Donor demo session unavailable: POST /api/auth/demo-account returned 503.",
-    });
-    expect(local.goto).not.toHaveBeenCalled();
+      const local = sessionRefused();
+      const optional = await outcome(() => givingOff({ page: local.page }));
+      expect(optional).toEqual({
+        kind: "skipped",
+        message:
+          "Donor demo session unavailable: POST /api/auth/demo-account returned 503.",
+      });
+      expect(local.goto).not.toHaveBeenCalled();
 
-    pw.skip.mockClear();
-    vi.stubEnv("CI", "1");
-    const ci = sessionRefused();
-    const promised = await outcome(() => givingOff({ page: ci.page }));
-    expect(promised.kind, promised.message).toBe("failed");
-    expect(promised.message).toMatch(
-      /^Required E2E setup unavailable: Donor demo session unavailable: POST \/api\/auth\/demo-account returned 503\./,
-    );
-    expect(promised.message).toContain("This run sets CI");
-    expect(ci.goto).not.toHaveBeenCalled();
-    expect(pw.skip).not.toHaveBeenCalled();
-  });
+      pw.skip.mockClear();
+      vi.stubEnv("CI", "1");
+      const ci = sessionRefused();
+      const promised = await outcome(() => givingOff({ page: ci.page }));
+      expect(promised.kind, promised.message).toBe("failed");
+      expect(promised.message).toMatch(
+        /^Required E2E setup unavailable: Donor demo session unavailable: POST \/api\/auth\/demo-account returned 503\./,
+      );
+      expect(promised.message).toContain("This run sets CI");
+      expect(ci.goto).not.toHaveBeenCalled();
+      expect(pw.skip).not.toHaveBeenCalled();
+    },
+  );
 });

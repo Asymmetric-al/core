@@ -159,9 +159,9 @@ describe("WP4 command boundaries", () => {
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)":
         "86136039e0f32c83e340f13d3da1a4aa88d1e93cd87d4c6c7f9ac16bcfd767ef",
       "tenant_guard.start_account_claim(p_tenant_id uuid)":
-        "64153e3b2070fe4f9a8aa037cd93bb14ebd146c1bb3b4e23e578cf6a9140b8d6",
+        "6da03a3a0a7f1eaccd6306818ddf35affdeed41e6ba77329ae584268bc156eb8",
       "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)":
-        "27cfb98e3e7aa8e4d720786b40bc36db3dd24cd9ee4a0c2b66f631316bba04c9",
+        "d7c43201e337e66e40735dffd19c08813bd9ead150ff6ac62d9b360ae722c826",
     });
     expect(
       reviewedPreMembership[

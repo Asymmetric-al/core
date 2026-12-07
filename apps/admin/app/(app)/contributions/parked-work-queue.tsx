@@ -17,6 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
+import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 import {
   newAllocation,
   ParkedAllocations,
@@ -329,6 +330,7 @@ export function ParkedWorkQueue() {
       }[action],
     );
     void client.invalidateQueries({ queryKey: key });
+    if (action === "adopt") void invalidateContributionOperationQueries(client);
   };
   return (
     <div className="grid gap-3">
