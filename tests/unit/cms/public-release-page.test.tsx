@@ -943,3 +943,65 @@ describe("Y1: chrome belongs to the admitted Site and generation of the request"
     },
   );
 });
+
+describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is off", () => {
+  it("gives an organization host neutral metadata and no footer credit while public releases are off", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+    state.headers = new Headers({
+      host: HOST,
+      "x-asym-pathname": "/privacy",
+    });
+    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+    const layout = await import("../../../apps/donor/app/(public)/layout");
+    const { Footer } = await import("@asym/ui/components/public/footer");
+
+    const metadata = await layout.generateMetadata();
+    const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+    const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+    const footerHtml = renderToStaticMarkup(
+      <Footer credit={await chrome.SiteFooterCredit()} />,
+    );
+
+    expect(readPublicSite).not.toHaveBeenCalled();
+    for (const forbidden of [
+      "keywords",
+      "authors",
+      "creator",
+      "publisher",
+      "twitter",
+      "verification",
+      "other",
+      "category",
+      "metadataBase",
+      "applicationName",
+    ]) {
+      expect(metadata).not.toHaveProperty(forbidden);
+    }
+    expect(metadata.openGraph).not.toHaveProperty("images");
+    expect(headerHtml).not.toMatch(/give ?hope/i);
+    expect(brandHtml).not.toMatch(/give ?hope/i);
+    expect(footerHtml).not.toContain("https://asymmetric.al/");
+  });
+
+  it("keeps Core defaults and footer credit on Core's host while public releases are off", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/privacy",
+    });
+    const { siteConfig } = await import("@asym/config/site");
+    const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
+    const layout = await import("../../../apps/donor/app/(public)/layout");
+    const { Footer } = await import("@asym/ui/components/public/footer");
+
+    const metadata = await layout.generateMetadata();
+    const footerHtml = renderToStaticMarkup(
+      <Footer credit={await chrome.SiteFooterCredit()} />,
+    );
+
+    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(metadata.applicationName).toBe(siteConfig.name);
+    expect(metadata.keywords).toEqual([...siteConfig.keywords]);
+    expect(footerHtml).toContain("https://asymmetric.al/");
+  });
+});
