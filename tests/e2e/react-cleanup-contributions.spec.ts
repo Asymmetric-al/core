@@ -133,7 +133,6 @@ for (const surface of ["Hub", "CRM"])
           actionSent = true;
           if (mode.scenario === "failure")
             return route.fulfill({
-              // A 500 leaves the first attempt unconfirmed. The explicit retry receives a definitive refusal.
               status: posts.length === 1 ? 500 : 422,
               json: {
                 error: "Synthetic provider failure",
