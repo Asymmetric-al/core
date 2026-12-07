@@ -189,6 +189,32 @@ describe("frozen ceiling", () => {
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
   });
 
+  it("AL-2680 WP7 4f part 1: keeps readPublicMediaVariant off the caller exports, and only the media serving route imports it", () => {
+    expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).not.toContain(
+      "readPublicMediaVariant",
+    );
+    const store = readFileSync(
+      "packages/api/src/storage/media-store.ts",
+      "utf8",
+    );
+    expect(store).toMatch(/export async function readPublicMediaVariant\(/);
+    const found = spawnSync(
+      "git",
+      ["grep", "-l", "-w", "readPublicMediaVariant", "--", "apps", "packages"],
+      { encoding: "utf8" },
+    );
+    expect(
+      found.stdout
+        .split("\n")
+        .filter(Boolean)
+        .filter((file) => !/(^|\/)tests?\//.test(file))
+        .sort(),
+    ).toEqual([
+      "packages/api/src/media/route.ts",
+      "packages/api/src/storage/media-store.ts",
+    ]);
+  });
+
   it("rejects withOperation imports of unlisted exports, namespace imports, or dynamic imports from media-store", () => {
     const cases: Array<[string, string]> = [
       [
@@ -204,6 +230,10 @@ describe("frozen ceiling", () => {
         'import {withOperation} from "../../shared/with-operation";\nimport * as store from "../../storage/media-store";\nexport const POST = withOperation(async () => store.issueSignedUpload());',
       ],
       [
+        "the public media read",
+        'import {withOperation} from "../../shared/with-operation";\nimport {readPublicMediaVariant} from "../../storage/media-store";\nexport const POST = withOperation(async () => readPublicMediaVariant());',
+      ],
+      [
         "dynamic import",
         'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => (await import("../../storage/media-store")).unlistedHelper());',
       ],
@@ -211,7 +241,7 @@ describe("frozen ceiling", () => {
     for (const [label, badSource] of cases) {
       const root = mkdtempSync(path.join(tmpdir(), "caller-media-export-"));
       const files = {
-        "packages/api/src/storage/media-store.ts": `import {getAdminClient} from "${FACTORY}"; const admin = () => getAdminClient(); export const issueSignedUpload = () => admin(); export const unlistedHelper = () => admin();`,
+        "packages/api/src/storage/media-store.ts": `import {getAdminClient} from "${FACTORY}"; const admin = () => getAdminClient(); export const issueSignedUpload = () => admin(); export const unlistedHelper = () => admin(); export const readPublicMediaVariant = () => admin();`,
         "packages/api/src/cms/media/bad.ts": badSource,
         "docs/security/service-role-client-allowlist.json": JSON.stringify({
           version: 1,

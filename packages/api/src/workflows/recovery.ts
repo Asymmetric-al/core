@@ -49,6 +49,10 @@ export interface DispatchRecoveryScanSummary {
   deadLettered: number;
 }
 
+function subMillisecondMicros(time: string) {
+  return Number((/\.\d{3}(\d{1,3})/.exec(time)?.[1] ?? "").padEnd(3, "0"));
+}
+
 /**
  * The dispatch recovery scan finds workflow dispatch requests that were
  * stored but not successfully handed to workflow orchestration, claims each
@@ -77,7 +81,14 @@ export async function runDispatchRecoveryScan(
     console.error("[workflows] inbound_recovery_resume_failed");
   });
 
-  const missing = await findInboundMessagesWithoutDispatch(deps.client, limit);
+  const missing = await findInboundMessagesWithoutDispatch(
+    deps.client,
+    limit,
+  ).catch(() => {
+    summary.failed++;
+    console.error("[workflows] inbound_dispatch_scan_failed");
+    return [];
+  });
   summary.scanned += missing.length;
   for (const row of missing) {
     try {
@@ -106,11 +117,13 @@ export async function runDispatchRecoveryScan(
     dueQuery("*")
       .neq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
       .order("next_attempt_at", { ascending: true })
+      .order("id", { ascending: true })
       .limit(limit),
     dueQuery("*, tenants!inner(status)")
       .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
       .eq("tenants.status", "active")
       .order("next_attempt_at", { ascending: true })
+      .order("id", { ascending: true })
       .limit(limit),
   ]);
 
@@ -123,7 +136,13 @@ export async function runDispatchRecoveryScan(
     ...((others.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
     ...((inbound.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
   ]
-    .sort((a, b) => a.next_attempt_at.localeCompare(b.next_attempt_at))
+    .sort(
+      (a, b) =>
+        Date.parse(a.next_attempt_at) - Date.parse(b.next_attempt_at) ||
+        subMillisecondMicros(a.next_attempt_at) -
+          subMillisecondMicros(b.next_attempt_at) ||
+        a.id.localeCompare(b.id),
+    )
     .slice(0, limit);
   summary.scanned += rows.length;
 

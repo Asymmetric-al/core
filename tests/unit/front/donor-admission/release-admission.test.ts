@@ -250,7 +250,6 @@ describe.each([
       ["/checkout", {}],
       ["/api/checkout/config", {}],
       ["/api/health", {}],
-      ["/api/media/x", {}],
     ])(
       "the code-owned route %s reads status alone and forwards no release ID",
       async (path, init) => {
@@ -271,6 +270,19 @@ describe.each([
         expect(forwarded(res, NAME), path).toBe(nameTenant);
       },
     );
+
+    it("the media route /api/media/x reads nothing and forwards no release ID and no name: its handler admits the image itself (AL-2680 WP7 4f part 1, N1)", async () => {
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/api/media/x", {
+          headers: { [RELEASE_ID]: FORGED },
+        }),
+      );
+      expect(state.calls).toEqual([]);
+      expect(res.headers.get("x-middleware-next")).toBe("1");
+      expect(res.headers.get("x-robots-tag")).toBeNull();
+      expect(forwarded(res, RELEASE_ID)).toBeNull();
+      expect(forwarded(res, NAME)).toBeNull();
+    });
 
     it.each<[string, Array<string | null>]>([
       ["/", ["/", null]],
