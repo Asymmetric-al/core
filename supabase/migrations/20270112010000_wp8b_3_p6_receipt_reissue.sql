@@ -29,6 +29,69 @@
 -- END $guard$;
 -- DO $edit$
 -- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
+--   before_text constant text := $old$    SELECT
+--       p_tenant_id,
+--       v_key,
+--       pg_catalog.gen_random_uuid()::TEXT,
+--       v_status,
+--       1,
+--       COALESCE(p_request->>'message_type', 'transactional'),
+--       NULLIF(p_request->>'template_id', ''),
+--       NULLIF(p_request->>'template_version_id', '')::UUID,
+--       v_requested_at,
+--       v_error,
+--       CASE WHEN v_status = 'not_sent' THEN 'No sender is connected for this organization.' END,
+--       0,
+--       COALESCE(p_request->'metadata', '{}'::JSONB),
+--       v_purpose,
+--       v_source_kind,
+--       v_source_id,
+--       v_gift,
+--       v_recipient_kind,
+--       v_recipient_id,
+--       NULLIF(p_request->>'artifact_id', '')::UUID,
+--       v_consent,
+--       v_resend_of,
+--       p_request->>'request_digest'
+--     WHERE v_gift IS NULL OR NOT EXISTS (
+--       SELECT 1 FROM public.email_send_logs l
+--        WHERE l.tenant_id=p_tenant_id AND l.idempotency_key=v_key
+--     )$old$;
+--   after_text constant text := $new$    VALUES (
+--       p_tenant_id,
+--       v_key,
+--       pg_catalog.gen_random_uuid()::TEXT,
+--       v_status,
+--       1,
+--       COALESCE(p_request->>'message_type', 'transactional'),
+--       NULLIF(p_request->>'template_id', ''),
+--       NULLIF(p_request->>'template_version_id', '')::UUID,
+--       v_requested_at,
+--       v_error,
+--       CASE WHEN v_status = 'not_sent' THEN 'No sender is connected for this organization.' END,
+--       0,
+--       COALESCE(p_request->'metadata', '{}'::JSONB),
+--       v_purpose,
+--       v_source_kind,
+--       v_source_id,
+--       v_gift,
+--       v_recipient_kind,
+--       v_recipient_id,
+--       NULLIF(p_request->>'artifact_id', '')::UUID,
+--       v_consent,
+--       v_resend_of,
+--       p_request->>'request_digest'
+--     )$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+
+-- DO $edit$
+-- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('private.mail_delivery_apply_status(uuid,uuid,text,text,timestamptz,text)'::regprocedure);
 --   before_text constant text := $old$NULLIF(v_evidence.failure_reason,'')$old$;
 --   after_text constant text := $new$NULLIF(COALESCE(v_evidence.failure_reason,
@@ -1506,6 +1569,69 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of private.mail_delivery_apply_status(uuid,uuid,text,text,timestamptz,text)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
+  before_text constant text := $old$    VALUES (
+      p_tenant_id,
+      v_key,
+      pg_catalog.gen_random_uuid()::TEXT,
+      v_status,
+      1,
+      COALESCE(p_request->>'message_type', 'transactional'),
+      NULLIF(p_request->>'template_id', ''),
+      NULLIF(p_request->>'template_version_id', '')::UUID,
+      v_requested_at,
+      v_error,
+      CASE WHEN v_status = 'not_sent' THEN 'No sender is connected for this organization.' END,
+      0,
+      COALESCE(p_request->'metadata', '{}'::JSONB),
+      v_purpose,
+      v_source_kind,
+      v_source_id,
+      v_gift,
+      v_recipient_kind,
+      v_recipient_id,
+      NULLIF(p_request->>'artifact_id', '')::UUID,
+      v_consent,
+      v_resend_of,
+      p_request->>'request_digest'
+    )$old$;
+  after_text constant text := $new$    SELECT
+      p_tenant_id,
+      v_key,
+      pg_catalog.gen_random_uuid()::TEXT,
+      v_status,
+      1,
+      COALESCE(p_request->>'message_type', 'transactional'),
+      NULLIF(p_request->>'template_id', ''),
+      NULLIF(p_request->>'template_version_id', '')::UUID,
+      v_requested_at,
+      v_error,
+      CASE WHEN v_status = 'not_sent' THEN 'No sender is connected for this organization.' END,
+      0,
+      COALESCE(p_request->'metadata', '{}'::JSONB),
+      v_purpose,
+      v_source_kind,
+      v_source_id,
+      v_gift,
+      v_recipient_kind,
+      v_recipient_id,
+      NULLIF(p_request->>'artifact_id', '')::UUID,
+      v_consent,
+      v_resend_of,
+      p_request->>'request_digest'
+    WHERE v_gift IS NULL OR NOT EXISTS (
+      SELECT 1 FROM public.email_send_logs l
+       WHERE l.tenant_id=p_tenant_id AND l.idempotency_key=v_key
+    )$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
