@@ -179,6 +179,12 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
   );
 
   it("maps a storage failure to a generic 502", async () => {
+    h.client.mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({ data: USER, error: null }),
+      storage: { from: h.from },
+    });
+    h.issue.mockResolvedValue({ stagingPath: "staging", token: "fixture" });
+    h.from.mockReturnValue({ uploadToSignedUrl: h.upload });
     h.upload.mockRejectedValue(new Error("bucket secret"));
     const res = await adminPOST(req());
     expect(res.status).toBe(502);

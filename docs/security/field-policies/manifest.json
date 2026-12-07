@@ -445,6 +445,16 @@
       }
     },
     "media_assets": {
+      "care_purpose": {
+        "type": "text",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "id": {
         "type": "uuid",
         "nullable": false,
@@ -5065,6 +5075,26 @@
       }
     },
     "media_uses": {
+      "care_activity_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "care_private_note_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "id": {
         "type": "uuid",
         "nullable": false,

@@ -15,6 +15,10 @@ const h = vi.hoisted(() => ({
   upload: vi.fn(),
 }));
 
+vi.mock("../../../../packages/api/src/storage/media-store", () => ({
+  issueSignedUpload: async () => ({ stagingPath: "staging", token: "fixture" }),
+  finalizeMediaUpload: async () => ({ id: USER }),
+}));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
@@ -67,11 +71,17 @@ beforeEach(() => {
   h.upload.mockReset().mockResolvedValue({ error: null });
   h.from.mockReset().mockReturnValue({
     upload: h.upload,
+    uploadToSignedUrl: h.upload,
     getPublicUrl: (key: string) => ({
       data: { publicUrl: `https://storage.example/${key}` },
     }),
   });
-  h.session.mockReset().mockResolvedValue({ storage: { from: h.from } });
+  h.session
+    .mockReset()
+    .mockResolvedValue({
+      rpc: vi.fn().mockResolvedValue({ data: USER, error: null }),
+      storage: { from: h.from },
+    });
 });
 
 describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own session", () => {
@@ -94,7 +104,7 @@ describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own
     );
     expect(response.status).toBe(201);
     expect(h.session).toHaveBeenCalledWith(expect.any(Request), SCOPE);
-    expect(h.from).toHaveBeenCalledWith("document-uploads");
+    expect(h.from).toHaveBeenCalledWith("cms-media");
     expect(h.bearer).not.toHaveBeenCalled();
   });
 
