@@ -991,26 +991,30 @@ BEGIN ATOMIC
     ORDER BY g.created_at, g.id
     LIMIT p_limit)
   UNION ALL
-  (SELECT 'account'::text, a.id, a.tenant_id, a.provider_account_id
-     FROM public.payment_provider_accounts a
-     JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
-       AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
-    WHERE NOT a.livemode AND b.status IN ('pending','active','restricted')
-    ORDER BY a.reconciled_at NULLS FIRST, b.id
-    LIMIT p_limit)
-  UNION ALL
-  (SELECT 'ended_account'::text, b.id, a.tenant_id, NULL::text
-     FROM public.payment_provider_accounts a
-     JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
-       AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
-     LEFT JOIN private.ended_payment_cursors s ON s.tenant_id=b.tenant_id AND s.binding_id=b.id
-    WHERE NOT a.livemode AND b.status='disconnected' AND NOT coalesce(s.finished,false)
-      AND pg_catalog.has_function_privilege('service_role','public.ended_payment_comparison(uuid,jsonb)','EXECUTE')
-      AND ((NOT coalesce(s.access_lost,false) AND (s.lease_until IS NULL OR s.lease_until<=pg_catalog.clock_timestamp()))
-        OR b.disconnected_at IS NULL OR b.disconnected_at+
-        pg_catalog.make_interval(days=>(SELECT p.tail_days FROM private.ended_payment_policy p WHERE p.singleton))<=pg_catalog.clock_timestamp())
-    ORDER BY s.checked_at NULLS FIRST, b.id
-    LIMIT p_limit);
+  (SELECT w.kind, w.id, w.tenant_id, w.detail
+     FROM (
+       (SELECT 'account'::text AS kind, a.id, a.tenant_id, a.provider_account_id AS detail, a.reconciled_at AS sort_at
+          FROM public.payment_provider_accounts a
+          JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
+            AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
+         WHERE NOT a.livemode AND b.status IN ('pending','active','restricted')
+         ORDER BY a.reconciled_at NULLS FIRST, b.id
+         LIMIT p_limit)
+       UNION ALL
+       (SELECT 'ended_account'::text AS kind, b.id, a.tenant_id, NULL::text AS detail, s.checked_at AS sort_at
+          FROM public.payment_provider_accounts a
+          JOIN public.payment_account_bindings b ON b.tenant_id=a.tenant_id AND b.legal_entity_id=a.legal_entity_id
+            AND b.provider_account_ref=a.provider_account_id AND b.livemode=a.livemode
+          LEFT JOIN private.ended_payment_cursors s ON s.tenant_id=b.tenant_id AND s.binding_id=b.id
+         WHERE NOT a.livemode AND b.status='disconnected' AND NOT coalesce(s.finished,false)
+           AND pg_catalog.has_function_privilege('service_role','public.ended_payment_comparison(uuid,jsonb)','EXECUTE')
+           AND ((NOT coalesce(s.access_lost,false) AND (s.lease_until IS NULL OR s.lease_until<=pg_catalog.clock_timestamp()))
+             OR b.disconnected_at IS NULL OR b.disconnected_at+
+             pg_catalog.make_interval(days=>(SELECT p.tail_days FROM private.ended_payment_policy p WHERE p.singleton))<=pg_catalog.clock_timestamp())
+         ORDER BY s.checked_at NULLS FIRST, b.id
+         LIMIT p_limit)
+     ) AS w
+    ORDER BY w.sort_at NULLS FIRST, w.id);
 END;
 NOTIFY pgrst,'reload schema';
 COMMIT;
