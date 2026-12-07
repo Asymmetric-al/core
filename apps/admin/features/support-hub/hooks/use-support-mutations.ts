@@ -45,9 +45,11 @@ import { useSupportCannedResponses } from "./use-support-canned-responses";
 import { useSupportConversations } from "./use-support-conversations";
 import { useSupportMacros } from "./use-support-macros";
 import {
+  isSupportWriteHeld,
   supportApiGet,
   supportApiWrite,
   supportApiWriteNoContent,
+  SupportWriteHeld,
 } from "../lib/api-client";
 import {
   applyMergeVariables,
@@ -99,10 +101,7 @@ import type {
 } from "@asym/database/hooks";
 import type { z } from "zod";
 
-import {
-  isUnknownOutcome,
-  UnknownOutcomeError,
-} from "@/features/mission-control/route-answer";
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
@@ -149,8 +148,6 @@ type SupportCollection = keyof typeof collectionReads;
 
 export const SUPPORT_WRITE_HELD =
   "An earlier change here may have been made. What is stored is being read again: check it before you try again.";
-
-class SupportWriteHeld extends UnknownOutcomeError {}
 
 const heldReads = new Map<string, { read: SupportRead; since: number }>();
 
@@ -355,7 +352,7 @@ function useSupportWrite<Input, Output>(
         : send(input),
     onSuccess: () => invalidateSupportHubCaches(queryClient),
     onError: (error, input) => {
-      if (error instanceof SupportWriteHeld) {
+      if (isSupportWriteHeld(error)) {
         holds.readAgain();
         return;
       }
@@ -395,8 +392,8 @@ async function writeMessage(
     conversationPath(conversationId, action),
     "POST",
     body,
-    supportMessageWriteAnswer.refine(({ message }) =>
-      sameRow(conversationId, message.conversationId),
+    supportMessageWriteAnswer.refine(
+      ({ message }) => message.conversationId === conversationId,
     ),
   );
   return answer.message;

@@ -151,6 +151,7 @@ type Reread = Pick<
 function useLatchedSubmit(
   reread?: Reread,
   thing: string | (() => string) = WHOLE,
+  shownBy?: (thing: string) => (data: unknown) => boolean,
 ) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
@@ -164,10 +165,8 @@ function useLatchedSubmit(
       await action();
     } catch (caught) {
       if (reread && isUnconfirmedWrite(caught)) {
-        reread.afterWriteError(
-          caught,
-          typeof thing === "string" ? thing : thing(),
-        );
+        const written = typeof thing === "string" ? thing : thing();
+        reread.afterWriteError(caught, written, shownBy?.(written));
       } else {
         setError(messageOf(caught));
       }
@@ -1250,18 +1249,8 @@ function inviteThing(email: string) {
   return `invite:${email.trim().toLowerCase()}`;
 }
 
-function waitingInvitation(
-  things: string[],
-  invitations: MembershipInvitationSummary[] | undefined,
-) {
-  return (
-    invitations?.find(
-      (invitation) =>
-        invitation.status === "issued" &&
-        invitation.role === "missionary" &&
-        things.includes(inviteThing(invitation.email)),
-    )?.email ?? null
-  );
+function listCannotShowWhoseInvitation() {
+  return () => false;
 }
 
 export function InviteDialog({ worker }: { worker: Worker }) {
@@ -1270,15 +1259,13 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
-  const [waiting, setWaiting] = useState<string | null>(null);
   const latch = useLatchedSubmit(
     useRereadAfterUnknown(
       invitationQueryKey(worker.assignmentId),
       INVITATIONS_READ,
-      (things, invitations) =>
-        setWaiting(waitingInvitation(things, invitations)),
     ),
     () => inviteThing(email),
+    listCannotShowWhoseInvitation,
   );
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);
@@ -1286,7 +1273,6 @@ export function InviteDialog({ worker }: { worker: Worker }) {
     setEmail("");
     setReason("");
     setCreated(null);
-    setWaiting(null);
     latch.setError(null);
     fields.reset();
     setOpen(false);
@@ -1297,22 +1283,18 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       trigger="Invite to sign in"
       triggerLabel={`Invite to sign in: ${worker.displayName}`}
       title={
-        waiting
-          ? "Invitation already waiting"
-          : mailed === "mailed"
-            ? "Invitation sent"
-            : mailed === "not-mailed"
-              ? notMailedTitle(created?.reason)
-              : `Invite ${worker.displayName} to sign in`
+        mailed === "mailed"
+          ? "Invitation sent"
+          : mailed === "not-mailed"
+            ? notMailedTitle(created?.reason)
+            : `Invite ${worker.displayName} to sign in`
       }
       description={
-        waiting
-          ? `An invitation to ${waiting} is already waiting to be accepted.`
-          : mailed === "mailed"
-            ? "They accept from the email, on the organization’s own address."
-            : mailed === "not-mailed"
-              ? notMailedLine(created?.reason)
-              : "They accept with the account of this address and open their own record, with no claim step."
+        mailed === "mailed"
+          ? "They accept from the email, on the organization’s own address."
+          : mailed === "not-mailed"
+            ? notMailedLine(created?.reason)
+            : "They accept with the account of this address and open their own record, with no claim step."
       }
       submitLabel={latch.pending ? "Creating…" : "Create invitation"}
       latch={latch}
@@ -1320,14 +1302,14 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       open={open}
       onOpenChange={(next) => (next ? setOpen(true) : close())}
       footer={
-        mailed || waiting ? (
+        mailed ? (
           <Button type="button" onClick={close}>
             Done
           </Button>
         ) : undefined
       }
       onSubmit={() => {
-        if (created || waiting) return;
+        if (created) return;
         const problems: Problem[] = [
           ...(EMAIL_PATTERN.test(email.trim())
             ? []
@@ -1351,7 +1333,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
           ? `We’ve emailed ${created?.invitation.email ?? ""} a link to accept the invitation. It works once, until the invitation expires.`
           : ""}
       </p>
-      {waiting || mailed === "mailed" ? null : mailed === "not-mailed" ? (
+      {mailed === "mailed" ? null : mailed === "not-mailed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>
             {notMailedSentence(created?.reason)}

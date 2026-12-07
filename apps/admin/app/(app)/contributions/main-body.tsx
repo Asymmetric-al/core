@@ -1124,9 +1124,6 @@ export function ContributionsMainBody({
       return;
     }
 
-    // One token per batch, held for the page before its first request: the
-    // server uses it as the batch's id, so a retry or a fresh page gets the
-    // batch already made instead of sending the receipts again.
     const batch = (heldBulkReceipt = held ?? {
       token: crypto.randomUUID(),
       rows: selectedRows,
