@@ -279,6 +279,11 @@ export async function claimContributionRefundAttempt(input: {
     if (raw === "posted_gift_mutation_refused") {
       throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
+    if (
+      error.code === "23514" &&
+      raw === "Refund exceeds the unreserved balance."
+    )
+      throw new ApiHttpError(409, raw);
     if (raw === "gift_refund_needs_review")
       throw refundInProgress({
         approvalId: null,
