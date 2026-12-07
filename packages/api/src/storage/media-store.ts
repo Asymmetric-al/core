@@ -1387,6 +1387,7 @@ export interface MediaPurgeRunSummary {
   declaredFailedPurged: number;
   stagingSwept: number;
   failedStorageCalls: number;
+  superseded?: true;
 }
 
 type PurgeClaimPayload = {
@@ -1690,6 +1691,9 @@ async function executeMediaPurgeAndSweep(options: {
       p_failure_code: null,
     });
     if (finishError) {
+      if (finishError.code === "40001") {
+        return { runId, ...counts, superseded: true };
+      }
       throw new ApiHttpError(500, "Failed to finish media purge run");
     }
 

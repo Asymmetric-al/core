@@ -774,6 +774,13 @@ BEGIN
     );
   END IF;
 
+  -- A holder that joins a released generation restarts its fence.
+  IF v_gen.claimed_at IS NOT NULL THEN
+    UPDATE public.media_storage_generations AS g
+       SET claimed_at = NULL
+     WHERE g.id = v_gen.id;
+  END IF;
+
   UPDATE public.media_assets AS a
      SET mime_type = p_mime_type,
          content_hash = p_content_hash,
@@ -1040,6 +1047,7 @@ DECLARE
   v_run public.media_purge_runs%ROWTYPE;
   v_env_kind TEXT;
   v_limit INTEGER := GREATEST(1, LEAST(COALESCE(p_limit, 50), 200));
+  v_failed_share INTEGER := v_limit / 5;
   v_scanned INTEGER := 0;
   v_skipped_live INTEGER := 0;
   v_skipped_shared INTEGER := 0;
@@ -1067,8 +1075,16 @@ BEGIN
     END IF;
   END IF;
 
+  -- A fifth of each batch goes first to the generations whose last failure is
+  -- oldest, so never-tried generations cannot keep a failed one waiting.
   FOR v_cand IN
-    SELECT g.id, g.created_at
+    SELECT c.id, c.created_at
+      FROM (
+    SELECT g.id, g.created_at, g.last_failed_at,
+           pg_catalog.row_number() OVER (
+             PARTITION BY g.last_failed_at IS NULL
+             ORDER BY g.last_failed_at ASC, g.created_at ASC, g.id ASC
+           ) AS group_rank
       FROM public.media_storage_generations AS g
      WHERE g.state IN ('active', 'claimed')
        AND (p_disposable_tenant_id IS NULL OR g.tenant_id = p_disposable_tenant_id)
@@ -1134,7 +1150,9 @@ BEGIN
               OR private.media_asset_has_live_or_unknown_use(b.tenant_id, b.id)
             )
        )
-     ORDER BY g.last_failed_at ASC NULLS FIRST, g.created_at ASC, g.id ASC
+           ) AS c
+     ORDER BY (c.last_failed_at IS NOT NULL AND c.group_rank <= v_failed_share) DESC,
+              c.last_failed_at ASC NULLS FIRST, c.created_at ASC, c.id ASC
   LOOP
     EXIT WHEN v_claimed_count >= v_limit;
 
@@ -1471,12 +1489,20 @@ BEGIN
         END IF;
       END LOOP;
 
-      -- The first holderless claim fences new declarations. An upload already
-      -- in flight can land after that sweep checked Storage for the last key.
+      -- An upload already in flight can land after the first holderless pass
+      -- checked Storage for the last key. That pass keeps claimed_at as the
+      -- fence and releases the claim; only a pass an hour after it purges.
       IF v_has_holder OR v_claim.claimed_at >= v_gen.claimed_at + INTERVAL '1 hour' THEN
         UPDATE public.media_storage_generations AS g
            SET state = 'purged',
                purged_at = v_now,
+               last_failure_code = NULL,
+               last_failed_at = NULL
+         WHERE g.id = v_gen.id;
+      ELSE
+        UPDATE public.media_storage_generations AS g
+           SET state = 'active',
+               claimed_by_run_id = NULL,
                last_failure_code = NULL,
                last_failed_at = NULL
          WHERE g.id = v_gen.id;
