@@ -185,9 +185,17 @@ export type DonorPortalDonation = {
   /** Refunded so far, in cents and dollars; 0 when nothing was returned. */
   refundedAmountCents: number;
   refundedAmount: number;
+  /** Posted dispute losses in minor units, net of reinstatements. */
+  reversedAmountCents?: number;
   currency: string;
-  /** Glossary status words: Paid, Received, Processing, Failed, Refunded. */
-  status: "Paid" | "Received" | "Processing" | "Failed" | "Refunded" | "Voided";
+  status:
+    | "Paid"
+    | "Received"
+    | "Processing"
+    | "Failed"
+    | "Refunded"
+    | "Voided"
+    | "Reversed";
   type: "Recurring" | "One-Time";
   method: string;
   receiptUrl: string | null;
@@ -519,7 +527,10 @@ export function buildDonorPortalSnapshot(input: {
     existing.push(line);
     postedByGiftId.set(line.posted_gift_id, existing);
   }
-  const postedEffectiveByDonationId = new Map<string, number>();
+  const postedByDonationId = new Map<
+    string,
+    { net: number; reversed: number }
+  >();
   const postedGiftIdByDonationId = new Map<string, string>();
   const importedPostedDonations: DonorPortalDonation[] = [];
   const importedPostedIds = new Set<string>();
@@ -537,13 +548,22 @@ export function buildDonorPortalSnapshot(input: {
       first.recorded_outside_asym && designatedCents === 0
         ? 0
         : designatedCents + feeCoverCents;
+    const reversedCents = Math.max(0, first.reversed_amount_cents ?? 0);
     if (first.donation_id && existingDonationIds.has(first.donation_id)) {
-      postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
+      postedByDonationId.set(first.donation_id, {
+        net: effectiveCents,
+        reversed: reversedCents,
+      });
       postedGiftIdByDonationId.set(first.donation_id, postedGiftId);
       continue;
     }
     const refundedCents = first.refundedAmountCents ?? 0;
-    if (effectiveCents <= 0 && !first.recorded_outside_asym && !refundedCents)
+    if (
+      effectiveCents <= 0 &&
+      !first.recorded_outside_asym &&
+      !refundedCents &&
+      !reversedCents
+    )
       continue;
     const primaryLine =
       lines.find((line) => line.effective_amount_cents > 0) ?? first;
@@ -583,17 +603,20 @@ export function buildDonorPortalSnapshot(input: {
     importedPostedDonations.push({
       id: postedGiftId,
       date,
-      amountCents: effectiveCents + refundedCents,
-      amount: centsToDollars(effectiveCents + refundedCents),
+      amountCents: effectiveCents + refundedCents + reversedCents,
+      amount: centsToDollars(effectiveCents + refundedCents + reversedCents),
+      ...(reversedCents > 0 ? { reversedAmountCents: reversedCents } : {}),
       refundedAmountCents: refundedCents,
       refundedAmount: centsToDollars(refundedCents),
       currency: normalizeCurrency(first.currency),
       status:
         effectiveCents > 0
           ? "Paid"
-          : first.recorded_outside_asym
-            ? "Voided"
-            : "Refunded",
+          : reversedCents > 0
+            ? "Reversed"
+            : first.recorded_outside_asym
+              ? "Voided"
+              : "Refunded",
       type: "One-Time",
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
@@ -612,20 +635,24 @@ export function buildDonorPortalSnapshot(input: {
   }
   const baseDonationModels = input.donations.map((donation) => {
     const date = donationDate(donation);
-    const postedCents =
+    const posted =
       donation.intake_format === "line_based"
-        ? postedEffectiveByDonationId.get(donation.id)
+        ? postedByDonationId.get(donation.id)
         : undefined;
+    const postedCents = posted?.net;
+    const reversedCents = posted?.reversed ?? 0;
     const refundCents = Math.max(0, donation.refund_amount ?? 0);
     const amountCents =
       postedCents === undefined
         ? (donation.amount ?? 0)
-        : postedCents + refundCents;
+        : postedCents + refundCents + reversedCents;
     const status =
       postedCents !== undefined
         ? postedCents > 0
           ? "Paid"
-          : "Refunded"
+          : reversedCents > 0
+            ? "Reversed"
+            : "Refunded"
         : donationStatus(donation);
     const receipted = !lineBased.has(donation.id);
     return {
@@ -633,6 +660,7 @@ export function buildDonorPortalSnapshot(input: {
       date,
       amountCents,
       amount: centsToDollars(amountCents),
+      ...(reversedCents > 0 ? { reversedAmountCents: reversedCents } : {}),
       refundedAmountCents: refundCents,
       refundedAmount: centsToDollars(refundCents),
       currency: normalizeCurrency(donation.currency),
@@ -711,7 +739,13 @@ export function buildDonorPortalSnapshot(input: {
   const centsOf = (donations: DonorPortalDonation[]) =>
     donations.reduce(
       (sum, donation) =>
-        sum + Math.max(0, donation.amountCents - donation.refundedAmountCents),
+        sum +
+        Math.max(
+          0,
+          donation.amountCents -
+            donation.refundedAmountCents -
+            (donation.reversedAmountCents ?? 0),
+        ),
       0,
     );
   const yearOf = (donation: DonorPortalDonation) =>

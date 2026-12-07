@@ -545,17 +545,18 @@ export async function runMoneySchedule(
   parts.push(
     await part(
       "events",
-      ["payment_event", "account_event", "refund_event"],
+      ["payment_event", "account_event", "refund_event", "dispute_event"],
       async (row) => {
-        if (row.kind === "refund_event") {
-          const claim = await bounded("claim_deferred_refund", {
+        if (row.kind === "refund_event" || row.kind === "dispute_event") {
+          const kind = row.kind === "refund_event" ? "refund" : "dispute";
+          const claim = await bounded(`claim_deferred_${kind}`, {
             p_event_id: row.id,
           });
           if (claim.error || !isRecord(claim.data) || foundNothing(claim.data))
             return false;
           if (claim.data.claimed !== true)
             return claim.data.terminal === true ? true : "deferred";
-          const reduced = await bounded("reduce_deferred_refund", {
+          const reduced = await bounded(`reduce_deferred_${kind}`, {
             p_event_id: row.id,
             p_attempt: claim.data.attempt,
           });

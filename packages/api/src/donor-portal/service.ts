@@ -396,6 +396,7 @@ export async function getDonorPortalSnapshot(input: {
         SupabaseResult<DonorPortalFeedPreferencesRow>
       >,
       loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
+        donorReversals: true,
         tenantId: input.tenantId,
         donorId: donor.id,
       }),

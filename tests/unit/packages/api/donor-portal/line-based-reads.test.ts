@@ -358,6 +358,54 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
   });
 
+  it("shows the financial reversal separately from refunds and subtracts both exactly once", () => {
+    const built = buildDonorPortalSnapshot({
+      donor,
+      profile,
+      feedPreferences: null,
+      pledges: [],
+      now: new Date("2026-11-27"),
+      donations: [
+        row({
+          id: "intake",
+          amount: 10000,
+          refund_amount: 1000,
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+        }),
+      ],
+      postedGiftLines: [
+        {
+          tenant_id: donor.tenant_id,
+          donor_id: donor.id,
+          legal_entity_id: "issuer",
+          fund_id: "fund",
+          missionary_id: null,
+          gift_date: "2026-11-27",
+          currency: "usd",
+          is_anonymous: false,
+          posted_at: "2026-11-27",
+          donation_id: "intake",
+          posted_gift_id: "gift",
+          effective_amount_cents: 6000,
+          reversed_amount_cents: 3000,
+          recorded_outside_asym: false,
+        },
+      ],
+    });
+    expect(built.donations[0]).toMatchObject({
+      amountCents: 10000,
+      refundedAmountCents: 1000,
+      reversedAmountCents: 3000,
+      status: "Paid",
+    });
+    expect(built.summary).toMatchObject({
+      yearToDateCents: 6000,
+      lifetimeGivenCents: 6000,
+      giftCount: 1,
+    });
+  });
+
   it("keeps an imported void visible and reports posted refund amounts exactly once", () => {
     const posted = {
       tenant_id: donor.tenant_id,

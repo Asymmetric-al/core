@@ -1140,30 +1140,36 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     });
   });
 
-  it("claims a deferred refund and passes only its event and winning attempt to the reducer", async () => {
-    const { rpc, calls } = fakeRpc(
-      [{ kind: "refund_event", id: EVENT, tenant_id: TENANT, detail: null }],
-      {
-        claim_deferred_refund: {
-          data: { claimed: true, attempt: 7 },
-          error: null,
+  it.each(["refund", "dispute"])(
+    "claims a deferred %s and passes its winning attempt to the reducer",
+    async (kind) => {
+      const { rpc, calls } = fakeRpc(
+        [{ kind: `${kind}_event`, id: EVENT, tenant_id: TENANT, detail: null }],
+        {
+          [`claim_deferred_${kind}`]: {
+            data: { claimed: true, attempt: 7 },
+            error: null,
+          },
+          [`reduce_deferred_${kind}`]: {
+            data: { outcome: "applied" },
+            error: null,
+          },
         },
-        reduce_deferred_refund: { data: { outcome: "applied" }, error: null },
-      },
-    );
-    const result = await runMoneySchedule(deps({}, rpc as never));
-    expect(calls.filter((c) => c.fn.includes("refund"))).toEqual([
-      { fn: "claim_deferred_refund", args: { p_event_id: EVENT } },
-      {
-        fn: "reduce_deferred_refund",
-        args: { p_event_id: EVENT, p_attempt: 7 },
-      },
-    ]);
-    expect(result.parts.find((p) => p.part === "events")).toMatchObject({
-      handled: 1,
-      failures: 0,
-    });
-  });
+      );
+      const result = await runMoneySchedule(deps({}, rpc as never));
+      expect(calls.filter((c) => c.fn.includes(kind))).toEqual([
+        { fn: `claim_deferred_${kind}`, args: { p_event_id: EVENT } },
+        {
+          fn: `reduce_deferred_${kind}`,
+          args: { p_event_id: EVENT, p_attempt: 7 },
+        },
+      ]);
+      expect(result.parts.find((p) => p.part === "events")).toMatchObject({
+        handled: 1,
+        failures: 0,
+      });
+    },
+  );
 
   it("item 29: an account reader that cannot be built claims no account event and records no failure, so no attempt is spent", async () => {
     const { rpc, calls } = fakeRpc([
