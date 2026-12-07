@@ -117,6 +117,7 @@ DECLARE
   v_site public.sites;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
 
   BEGIN
     v_request_tenant_id := authz.request_tenant_id();
