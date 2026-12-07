@@ -13,7 +13,7 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 
 import {
@@ -257,6 +257,7 @@ function RequestForm({
         },
         "POST",
       ),
+    onSuccess: onSaved,
   });
   const submit = () => {
     if (sending.current || !valid || !confirmed || !validReason(reason)) return;
@@ -269,7 +270,6 @@ function RequestForm({
         setReason("");
         setValue("");
         setConfirmed(false);
-        onSaved();
       },
       onSettled: () => {
         sending.current = false;
@@ -408,14 +408,18 @@ export function PostedGiftApprovalPanel({
 }) {
   const scope = useDocumentScope();
   const heading = useId();
+  const queryClient = useQueryClient();
+  const queryKey = [
+    "posted-gift-requests",
+    scope?.tenantId,
+    scope?.userId,
+    scope?.assignmentId,
+    donationId,
+  ];
+  const invalidateRequests = () =>
+    void queryClient.invalidateQueries({ queryKey });
   const query = useQuery({
-    queryKey: [
-      "posted-gift-requests",
-      scope?.tenantId,
-      scope?.userId,
-      scope?.assignmentId,
-      donationId,
-    ],
+    queryKey,
     retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
@@ -456,7 +460,7 @@ export function PostedGiftApprovalPanel({
                   key={r.id}
                   request={r}
                   gift={gift}
-                  onSaved={() => void query.refetch()}
+                  onSaved={invalidateRequests}
                 />
               ))}
             </ul>
@@ -465,7 +469,7 @@ export function PostedGiftApprovalPanel({
             <RequestForm
               key={gift.giftId}
               gift={gift}
-              onSaved={() => void query.refetch()}
+              onSaved={invalidateRequests}
             />
           )}
         </>
