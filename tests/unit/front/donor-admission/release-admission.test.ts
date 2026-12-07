@@ -640,7 +640,7 @@ describe.each([
       expect(forwarded(res, NAME_GEN)).toBe("7");
     });
 
-    it("strips client-sent x-asym-site-id and x-asym-name-generation on the Site not-found rewrite", async () => {
+    it("strips client-sent x-asym-site-id and x-asym-name-generation on the Site not-found rewrite and forwards the admitted tuple", async () => {
       state.admit = refusedPageOfAdmittedName;
       const res = await donorModule.proxy(
         donorRequest(SITE_A, "/missing", {
@@ -650,8 +650,8 @@ describe.each([
           },
         }),
       );
-      expect(forwarded(res, SITE_ID)).toBeNull();
-      expect(forwarded(res, NAME_GEN)).toBeNull();
+      expect(forwarded(res, SITE_ID)).toBe(SITE_ID_A);
+      expect(forwarded(res, NAME_GEN)).toBe(String(GEN_A));
     });
   },
 );

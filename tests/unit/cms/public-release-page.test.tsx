@@ -895,3 +895,51 @@ describe("public layout metadata separates Core's identity from organization hos
     expect(metadata).toHaveProperty("other");
   });
 });
+
+describe("Y1: chrome belongs to the admitted Site and generation of the request", () => {
+  const S2 = "00000000-0000-4000-8000-0000000000b2";
+
+  it.each<[string, { siteId: string; generation: number }]>([
+    ["another Site", { siteId: S2, generation: GEN + 1 }],
+    [
+      "a newer generation of the same Site",
+      { siteId: S1, generation: GEN + 1 },
+    ],
+  ])(
+    "returns neutral chrome, plain page title, and null soft-nav sync when readPublicSite answers %s",
+    async (_label, moved) => {
+      state.site = {
+        name: "Beacon Field Fellowship",
+        menu: [{ label: "Beacon Menu", href: "/beacon" }],
+        footerCredit: true,
+        siteId: moved.siteId,
+        generation: moved.generation,
+      };
+      const chrome =
+        await import("../../../apps/donor/app/(public)/site-chrome");
+      const layout = await import("../../../apps/donor/app/(public)/layout");
+      const { Footer } = await import("@asym/ui/components/public/footer");
+      const page = await loadPage();
+
+      const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
+      const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+      const footerHtml = renderToStaticMarkup(
+        <Footer credit={await chrome.SiteFooterCredit()} />,
+      );
+      const syncEl = await chrome.SiteChromeSync();
+      const pageMeta = await page.generateMetadata(propsFor(["about-us"]));
+      const layoutMeta = await layout.generateMetadata();
+
+      expect(headerHtml).not.toContain("Beacon Field Fellowship");
+      expect(headerHtml).not.toContain("Beacon Menu");
+      expect(brandHtml).not.toContain("Beacon Field Fellowship");
+      expect(footerHtml).not.toContain("https://asymmetric.al/");
+      expect(syncEl?.props).toEqual({ site: null });
+      expect(pageMeta.title).toEqual({ absolute: ABOUT.title });
+      expect(pageMeta).not.toHaveProperty("applicationName");
+      expect(pageMeta.openGraph).not.toHaveProperty("siteName");
+      expect(layoutMeta).not.toHaveProperty("applicationName");
+      expect(layoutMeta.openGraph).not.toHaveProperty("siteName");
+    },
+  );
+});
