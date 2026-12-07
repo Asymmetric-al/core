@@ -656,7 +656,7 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
               }),
             },
           );
-          expect(session.status()).toBe(200);
+          expect(session.status).toBe(200);
         } else {
           await expect(acceptPage).toHaveURL(new RegExp(`/${tenantId}`));
         }
