@@ -26,7 +26,7 @@ describe("@asym/ui EmailStudioPreviewDialog", () => {
     expect(screen.getByText("May update · A short note")).toBeTruthy();
 
     const iframe = screen.getByTitle("Email preview") as HTMLIFrameElement;
-    expect(iframe.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(iframe.getAttribute("sandbox")).toBe("");
     expect(iframe.getAttribute("srcdoc")).toBe("<h1>Hello {{first_name}}</h1>");
 
     expect(screen.getByRole("tab", { name: /html/i })).toBeTruthy();

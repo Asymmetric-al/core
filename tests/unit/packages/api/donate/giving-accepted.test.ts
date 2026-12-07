@@ -136,6 +136,58 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     expect(signals[0]!.aborted).toBe(true);
   });
 
+  it("offers no Give, and asks about no target alone, when checkout's read of several targets together does not answer within the public read deadline", async () => {
+    vi.useFakeTimers();
+    const s = deps();
+    s.rpc.mockImplementation(async (_fn, args) =>
+      args.p_targets.length > 1
+        ? new Promise<never>(() => undefined)
+        : { data: [ROW], error: null },
+    );
+    const outcome = acceptedGivingTargets(
+      HOST,
+      [{ fund_id: FUND_A }, { fund_id: FUND_B }],
+      s.deps,
+    );
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
+    await expect(outcome).resolves.toEqual(new Set());
+    expect(s.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, () => Promise<Answer>]>([
+    [
+      "answers an error",
+      async () => ({ data: null, error: { message: "permission denied" } }),
+    ],
+    [
+      "fails on the way",
+      async () => {
+        throw new Error("network down");
+      },
+    ],
+    [
+      "answers rows of another shape",
+      async () => ({ data: [{ connected_account_id: "x" }], error: null }),
+    ],
+    ["answers two rows", async () => ({ data: [ROW, ROW], error: null })],
+  ])(
+    "offers no Give, and asks about no target alone, when checkout's read of several targets together %s",
+    async (_label, joint) => {
+      const s = deps();
+      s.rpc.mockImplementation(async (_fn, args) =>
+        args.p_targets.length > 1 ? joint() : { data: [ROW], error: null },
+      );
+      await expect(
+        acceptedGivingTargets(
+          HOST,
+          [{ fund_id: FUND_A }, { fund_id: FUND_B }],
+          s.deps,
+        ),
+      ).resolves.toEqual(new Set());
+      expect(s.rpc).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each<[string, ReturnType<typeof deps>]>([
     ["guest giving closed", deps(undefined, { enabled: () => false })],
     [
@@ -260,6 +312,24 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     );
     expect(list.rpc).toHaveBeenCalledTimes(1);
     expect(list.rpc.mock.calls.length + giving.rpc.mock.calls.length).toBe(14);
+  });
+
+  it("shows nothing, and asks checkout about no fund alone, when checkout's read of the listed funds together does not answer within the public read deadline", async () => {
+    vi.useFakeTimers();
+    const giving = deps();
+    giving.rpc.mockImplementation(async (_fn, args) =>
+      args.p_targets.length > 1
+        ? new Promise<never>(() => undefined)
+        : { data: [ROW], error: null },
+    );
+    const list = funds([row(1), row(2), row(3)]);
+    const outcome = givableOrganizationFunds(HOST, {
+      giving: giving.deps,
+      funds: list.get,
+    });
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
+    await expect(outcome).resolves.toEqual([]);
+    expect(giving.rpc).toHaveBeenCalledTimes(1);
   });
 
   it("shows nothing, and asks checkout nothing, when the fund list does not answer within the public read deadline", async () => {
