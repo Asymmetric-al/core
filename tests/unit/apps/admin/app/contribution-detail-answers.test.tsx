@@ -39,7 +39,7 @@ function renderDetailHook() {
 }
 
 describe("The contribution detail reads its route's answer through its schema", () => {
-  it("reads a whole detail when the posted-change review flag is absent", async () => {
+  it("reads a whole detail when both viewer flags are absent", async () => {
     const contribution = fullContributionDetail(DONATION_ID);
     fetchMock.mockResolvedValue(
       Response.json({ contribution, requestId: "req-1" }),
@@ -49,24 +49,23 @@ describe("The contribution detail reads its route's answer through its schema", 
     expect(result.current.data).toStrictEqual(contribution);
   });
 
-  it.each([true, false])(
-    "preserves canReviewPostedChanges=%s from the detail response",
-    async (canReviewPostedChanges) => {
-      const contribution = {
-        ...fullContributionDetail(DONATION_ID),
-        canReviewPostedChanges,
-      };
-      fetchMock.mockResolvedValue(
-        Response.json({ contribution, requestId: "req-1" }),
-      );
-      const { result } = renderDetailHook();
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.data).toHaveProperty(
-        "canReviewPostedChanges",
-        canReviewPostedChanges,
-      );
-    },
-  );
+  it.each([
+    { canReviewPostedChanges: true },
+    { canReviewPostedChanges: false },
+    { receiptFileVisible: true },
+    { receiptFileVisible: false },
+  ])("preserves %j from the detail response", async (viewerFlag) => {
+    const contribution = {
+      ...fullContributionDetail(DONATION_ID),
+      ...viewerFlag,
+    };
+    fetchMock.mockResolvedValue(
+      Response.json({ contribution, requestId: "req-1" }),
+    );
+    const { result } = renderDetailHook();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toStrictEqual(contribution);
+  });
 
   it.each([
     [
@@ -75,6 +74,16 @@ describe("The contribution detail reads its route's answer through its schema", 
         contribution: {
           ...fullContributionDetail(DONATION_ID),
           canReviewPostedChanges: "false",
+        },
+        requestId: "req-1",
+      },
+    ],
+    [
+      "with a non-boolean receipt file visibility flag",
+      {
+        contribution: {
+          ...fullContributionDetail(DONATION_ID),
+          receiptFileVisible: "false",
         },
         requestId: "req-1",
       },
