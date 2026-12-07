@@ -1,5 +1,5 @@
 import { parseReceiptSnapshotContent } from "./receipt-delivery";
-import { loadWorkerPublicNames } from "./worker-public-names";
+import { loadWorkerReceiptNames } from "./worker-public-names";
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
@@ -136,11 +136,18 @@ export function buildUpdatedReceiptHtml(content: ReceiptSnapshotContentV1): {
  * `contributions.manage_receipts`); the viewer's resolved capabilities must
  * include it (ADR-CD-024).
  */
+export function holdsReceiptSnapshotPdfCapability(input: {
+  policy: TenantReceiptDeliveryPolicy;
+  viewerCapabilities: readonly string[];
+}): boolean {
+  return input.viewerCapabilities.includes(input.policy.pdfCapability);
+}
+
 export function assertReceiptSnapshotPdfCapability(input: {
   policy: TenantReceiptDeliveryPolicy;
   viewerCapabilities: string[];
 }): void {
-  if (!input.viewerCapabilities.includes(input.policy.pdfCapability)) {
+  if (!holdsReceiptSnapshotPdfCapability(input)) {
     throw new ApiHttpError(
       403,
       `Forbidden: requires ${input.policy.pdfCapability}`,
@@ -181,6 +188,46 @@ export function assertProductionReceiptRenderMode(
 interface ReceiptPdfDocRaptorRuntime {
   configured: boolean;
   mode?: string | null;
+}
+
+const FUND_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function loadWorkerFundOwners(
+  supabaseAdmin: SupabaseAdmin,
+  tenantId: string,
+  fundIds: ReadonlyArray<string | null>,
+): Promise<ReadonlyMap<string, string>> {
+  const queryable = [
+    ...new Set(
+      fundIds.filter(
+        (id): id is string =>
+          typeof id === "string" && FUND_ID_PATTERN.test(id),
+      ),
+    ),
+  ];
+  const owners = new Map<string, string>();
+  if (queryable.length === 0) {
+    return owners;
+  }
+
+  const { data, error } = await supabaseAdmin
+    .from("funds")
+    .select("id, missionary_id")
+    .eq("tenant_id", tenantId)
+    .in("id", queryable);
+  if (error) {
+    throw new Error(error.message || "Failed to load the receipt's funds.");
+  }
+
+  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+    const id = asString(row.id);
+    const missionaryId = asString(row.missionary_id);
+    if (id && missionaryId) {
+      owners.set(id, missionaryId);
+    }
+  }
+  return owners;
 }
 
 /**
@@ -249,19 +296,31 @@ export async function renderContributionReceiptSnapshotPdf(input: {
     );
   }
 
-  const names = await loadWorkerPublicNames(
+  const fundOwners = await loadWorkerFundOwners(
     input.supabaseAdmin,
     input.tenantId,
-    content.designationLines.map((line) => line.missionaryId),
+    content.designationLines.map((line) => line.fundId),
+  );
+  const receiptName = await loadWorkerReceiptNames(
+    input.supabaseAdmin,
+    input.tenantId,
+    [
+      ...content.designationLines.map((line) => line.missionaryId),
+      ...fundOwners.values(),
+    ],
   );
   const { html, title } = buildUpdatedReceiptHtml({
     ...content,
-    designationLines: content.designationLines.map((line) => ({
-      ...line,
-      missionaryName: line.missionaryId
-        ? (names.get(line.missionaryId) ?? null)
-        : null,
-    })),
+    designationLines: content.designationLines.map((line) => {
+      const owner = line.fundId ? fundOwners.get(line.fundId) : undefined;
+      return {
+        ...line,
+        fundName: owner ? receiptName(owner) : line.fundName,
+        missionaryName: line.missionaryId
+          ? receiptName(line.missionaryId)
+          : null,
+      };
+    }),
   });
   const idempotencyKey = `contribution-receipt-snapshot/${input.tenantId}/${input.snapshotId}`;
   const result = await docraptorClient.renderSync({

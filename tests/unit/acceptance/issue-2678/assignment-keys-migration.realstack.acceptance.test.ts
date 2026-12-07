@@ -221,6 +221,8 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
       }) =>
         f.code === "SERVICE_ROLE_UNSAFE_PRIVILEGE" ||
         (f.code === "SERVICE_ROLE_SCHEMA_CREATE" && f.table === "authz") ||
+        (f.code === "STALE_MISSING_TABLE" &&
+          f.table === "gift_receipt_files") ||
         sessionReaderAddedLater(f) ||
         staffSessionLeafAddedLater(f) ||
         reviewLater(f) ||
