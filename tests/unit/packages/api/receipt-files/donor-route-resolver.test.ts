@@ -216,3 +216,46 @@ it("refuses a bookmarked PDF of the donor's own gift while its successor is pend
   expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
   expect(h.adminStorage).not.toHaveBeenCalled();
 });
+
+it("a bookmarked text receipt directs a posted gift to the current authenticated PDF route", async () => {
+  const tables = strictTableClient({
+    profiles: [{ id: PROFILE, user_id: USER }],
+    account_links: [{ tenant_id: TENANT, user_id: USER, party_id: "my-party" }],
+    donors: [{ id: "donor-a", tenant_id: TENANT, party_id: "my-party" }],
+  });
+  h.adminFrom.mockImplementation((name: string) => {
+    if (name !== "donations") return tables.from(name);
+    const query = {
+      select: (columns: string) => {
+        expect(columns).toContain("posted_gifts");
+        return query;
+      },
+      eq: () => query,
+      single: async () => ({
+        data: {
+          id: GIFT,
+          posted_receipts: [{ id: GIFT }],
+          status: "completed",
+        },
+        error: null,
+      }),
+    };
+    return query;
+  });
+  h.createClient.mockImplementation(() =>
+    callerClient({ rows: DONOR_ONLY, profile: true }),
+  );
+  const headers = await throughDonorProxy();
+  const { GET } =
+    await import("../../../../../packages/api/src/donor-portal/receipts");
+  const response = await GET(
+    new NextRequest("http://localhost/api/donor/receipts/" + GIFT, { headers }),
+    { params: Promise.resolve({ donationId: GIFT }) },
+  );
+  expect(response.status).toBe(307);
+  expect(response.headers.get("location")).toBe(
+    "/api/donor/receipt-files/" + GIFT,
+  );
+  expect(await response.text()).toBe("");
+  expect(h.adminStorage).not.toHaveBeenCalled();
+});

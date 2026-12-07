@@ -1376,6 +1376,56 @@ describe("applyContributionCorrection", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 
+    it("answers 409 and leaves the approval unapplied when the original is accepted after preview", async () => {
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+      const input = baseInput(state);
+      const previous = input.supabaseAdmin.rpc.bind(input.supabaseAdmin);
+      const rpc = vi
+        .spyOn(input.supabaseAdmin, "rpc")
+        .mockImplementation((async (
+          name: string,
+          args: Record<string, unknown>,
+        ) => {
+          if (name !== "apply_contribution_adjustment_locked")
+            return previous(name as never, args as never);
+          expect(args.p_expected_receipt_decision).toBe("replace_first");
+          expect(args.p_correction_request_id).toBe("approval-id");
+          state.stagedGift!.receipt_status = "sent";
+          return {
+            data: null,
+            error: { code: "40001", message: "receipt_decision_changed" },
+          };
+        }) as never);
+      await expect(
+        applyContributionCorrection({
+          ...input,
+          payload: {
+            amount: 20000,
+            receiptDelivery: {
+              choice: "defer",
+              deferReason: "Review after approval",
+            },
+          },
+          actorCapabilities: ["contributions.manage_receipts"],
+          correctionRequestApproval: {
+            requestId: "approval-id",
+            deciderProfileId: "profile-1",
+            decisionReason: null,
+          },
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(rpc).toHaveBeenCalledWith(
+        "apply_contribution_adjustment_locked",
+        expect.anything(),
+      );
+      expect(state.insertCount).toBe(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
     it("a refund that lands after the choice, while the first receipt has not gone: the corrected receipt is not mailed and the outcome says why", async () => {
       connected();
       const state: StubState = {
