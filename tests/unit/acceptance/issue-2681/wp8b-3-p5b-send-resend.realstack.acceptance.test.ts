@@ -335,6 +335,82 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(retained.size).toBe(1);
     },
   );
+  it("only the mail sweep sends one ready restriction reissue for a previously undelivered gift", async () => {
+    const side = world.A;
+    const w = await worker(db, side, "standard");
+    const party = (
+      await db.query(
+        "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
+        [side.tenant, w],
+      )
+    ).rows[0].party_id;
+    const fund = (
+      await db.query(
+        "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Current public worker',$3,'direct_link_only') RETURNING id",
+        [side.tenant, side.entity, w],
+      )
+    ).rows[0].id;
+    expect(
+      (
+        await db.query(
+          "UPDATE public.parties SET public_alias='Current public worker' WHERE id=$1 RETURNING id",
+          [party],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const waiting = await files.posted({ ...side, fund });
+    const delivered = await files.posted({ ...side, fund });
+    files.projections.set(
+      delivered.key,
+      sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
+    );
+    const sink = provider();
+    const mail = mailDeps(replay.url, sink.send);
+    await sendStagedGiftReceipt({
+      ...delivered,
+      supabaseAdmin: client() as never,
+      mail,
+    });
+    expect(sink.calls).toHaveLength(1);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.parties SET do_not_publish=true WHERE id=$1 RETURNING id",
+          [party],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await db.query("SELECT public.gift_receipt_file_claim(25)");
+    const successors = await db.query(
+      `SELECT r.id,r.storage_key FROM public.gift_receipt_files r JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+      JOIN public.posted_gifts p ON (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
+      WHERE f.fact_reason='worker_restricted' AND p.staged_gift_id=ANY($1::uuid[])`,
+      [[waiting.stagedGiftId, delivered.stagedGiftId]],
+    );
+    expect(successors.rowCount).toBe(2);
+    for (const row of successors.rows) {
+      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
+      files.objects.set("gift-files/" + row.storage_key, bytes);
+      files.projections.set(
+        row.storage_key,
+        sha(new TextEncoder().encode('[[1,"Project"]]')),
+      );
+      await db.query(
+        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+        [row.id, sha(bytes), bytes.length],
+      );
+    }
+    const download = await currentDownload(waiting);
+    expect(sink.calls).toHaveLength(1);
+    const run = () => runMailPart({ supabaseAdmin: client(), deps: mail });
+    await run();
+    await run();
+    expect(sink.calls).toHaveLength(2);
+    expect(
+      sha(sink.calls[1]!.options.attachments![0]!.content as Uint8Array),
+    ).toBe(sha(download));
+  });
+
   it("a manager can reconcile one unknown receipt against its exact provider case and open only one linked copy", async () => {
     const gift = await posted(world.A);
     const store = client();
