@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { receiptFileMayBeReleased } from "./publication";
 import { receiptFileRenderingOn } from "./render-job";
 import { loadReceiptDeliveryContext } from "../admin/contribution-operations/operations";
 import { resolveContributionCapabilities } from "../admin/contribution-operations/permissions";
@@ -21,6 +22,7 @@ const UUID_PATTERN =
 const NOT_FOUND = "Receipt file not found.";
 
 const PENDING_MESSAGES: Readonly<Record<ReceiptFilePendingReason, string>> = {
+  awaiting_safe_reissue: "The receipt is waiting for a safe replacement PDF.",
   awaiting_render:
     "The receipt file is in the queue: files are made every 30 minutes, ten at a time.",
   renderer_not_configured:
@@ -107,7 +109,7 @@ async function loadCurrentReceiptFile({
 
   const facts = await supabaseAdmin
     .from("gift_receipt_facts")
-    .select("id, facts_version, receipt_number")
+    .select("id, facts_version, receipt_number, lines_snapshot")
     .eq("tenant_id", tenantId)
     .eq("posted_gift_id", postedGiftId)
     .order("facts_version", { ascending: false })
@@ -149,6 +151,25 @@ async function loadCurrentReceiptFile({
   const byteSize = fileRow ? positiveNumber(fileRow.byte_size) : null;
 
   if (fileRow?.status === "ready" && storageKey && sha256 && byteSize) {
+    if (
+      !(await receiptFileMayBeReleased(
+        supabaseAdmin,
+        tenantId,
+        storageKey,
+        factsRow?.lines_snapshot,
+      ))
+    ) {
+      return {
+        state: {
+          state: "pending",
+          reason: "awaiting_safe_reissue",
+          receiptNumber,
+          factsVersion,
+        },
+        storageKey: null,
+        sha256: null,
+      };
+    }
     return {
       state: { state: "ready", receiptNumber, factsVersion, byteSize },
       storageKey,

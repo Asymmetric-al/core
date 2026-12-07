@@ -13,6 +13,12 @@ import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import {
+  SiteChromeProvider,
+  SiteFooterBrandSlot,
+  SiteNavbar,
+  SyncSiteChrome,
+} from "../../../../packages/ui/components/public/navbar";
 import { NavbarClient } from "../../../../packages/ui/components/public/navbar-client";
 
 const navigation = vi.hoisted(() => ({ pathname: "/", reads: 0 }));
@@ -52,11 +58,9 @@ function publicNavbar() {
         { label: "Mission", href: "/about" },
         { label: "Deployments", href: "/workers" },
       ]}
-      cta={{ label: "Give Now", href: "/workers" }}
       homeHref="/"
       siteName="Give Hope"
       shortName="GH"
-      variant="solid"
     />
   );
 }
@@ -70,10 +74,8 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   render(
     <NavbarClient
       navLinks={[{ label: "Workers", href: "/workers" }]}
-      cta={{ label: "Give", href: "/give" }}
       siteName="Give Hope"
       shortName="GH"
-      variant="solid"
     />,
   );
   expect(document.getElementById("mobile-menu")).toBeNull();
@@ -86,15 +88,69 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("shows the name alone, with no link, no menu and no navigation landmark, when it has no home, links or call to action", () => {
-  render(<NavbarClient siteName="Give Hope" shortName="GH" variant="solid" />);
+it("shows the name alone, with no link, no menu, no navigation landmark and no listener, when it has no home or links", () => {
+  const matchMedia = vi.fn(() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal("matchMedia", matchMedia);
+  const scroll = vi.spyOn(window, "addEventListener");
+  render(<NavbarClient siteName="Give Hope" shortName="GH" />);
 
   expect(screen.queryAllByRole("navigation")).toEqual([]);
-  expect(screen.getByRole("banner").textContent).toContain("GIVE");
+  expect(screen.getByRole("banner").textContent).toContain("Give Hope");
   expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
   expect(
     screen.getAllByRole("link").map((link) => link.getAttribute("href")),
   ).toEqual(["#main-content"]);
+  expect(matchMedia).not.toHaveBeenCalled();
+  expect(scroll.mock.calls.map(([type]) => type)).not.toContain("scroll");
+});
+
+it("shows an organization's Site by its own name and initials, links the name home and draws its menu", () => {
+  render(
+    <SiteNavbar
+      site={{
+        name: "Harbor Light Mission",
+        menu: [{ label: "About us", href: "/about-us" }],
+      }}
+    />,
+  );
+  const banner = screen.getByRole("banner");
+  expect(banner.textContent).toContain("Harbor Light Mission");
+  expect(banner.textContent).toContain("HL");
+  expect(banner.textContent).not.toMatch(/give ?hope/i);
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  expect(
+    within(nav)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")),
+  ).toEqual(["/", "/about-us"]);
+});
+
+it("shows neither Core's name nor any other while the Site is not known, and no menu", () => {
+  render(<SiteNavbar site={null} />);
+  const banner = screen.getByRole("banner");
+  expect(banner.textContent).toBe("Skip to main content");
+  expect(screen.queryAllByRole("navigation")).toEqual([]);
+  expect(
+    screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual(["#main-content"]);
+});
+
+it("keeps a Site's menu and links no name home when the name cannot be shown", () => {
+  render(
+    <SiteNavbar
+      site={{ name: null, menu: [{ label: "About us", href: "/about-us" }] }}
+    />,
+  );
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  expect(
+    within(nav)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")),
+  ).toEqual(["/about-us"]);
 });
 
 it("links the name home only when it is given a home address", () => {
@@ -104,7 +160,7 @@ it("links the name home only when it is given a home address", () => {
     within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
-  ).toEqual(["/", "/about", "/workers", "/workers"]);
+  ).toEqual(["/", "/about", "/workers"]);
 });
 
 it("marks the open section in the desktop links and the phone menu", async () => {
@@ -122,12 +178,6 @@ it("marks the open section in the desktop links and the phone menu", async () =>
   expect(
     within(nav)
       .getByRole("link", { name: "Mission" })
-      .hasAttribute("aria-current"),
-  ).toBe(false);
-  // The call to action shares the section's address but is not a page link.
-  expect(
-    within(nav)
-      .getByRole("link", { name: "Give Now" })
       .hasAttribute("aria-current"),
   ).toBe(false);
 
@@ -209,4 +259,91 @@ it("reads no URL on the server and marks the current page once hydrated", async 
   const link = within(container).getByRole("link", { name: "Deployments" });
   expect(link).toBe(serverLink);
   expect(link.getAttribute("aria-current")).toBe("page");
+});
+
+it("gives a 12-link mobile menu a vertically scrollable container so all links stay reachable on short screens", async () => {
+  const navLinks = Array.from({ length: 12 }, (_, index) => ({
+    label: `Page ${index + 1}`,
+    href: `/page-${index + 1}`,
+  }));
+  render(
+    <NavbarClient
+      navLinks={navLinks}
+      homeHref="/"
+      siteName="Harbor Light Mission"
+      shortName="HL"
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  const dialog = await screen.findByRole("dialog", { name: "Main navigation" });
+  expect(within(dialog).getAllByRole("link")).toHaveLength(12);
+  const lastLink = within(dialog).getByRole("link", { name: "Page 12" });
+  const scrollRegion = lastLink.closest(".overflow-y-auto");
+  expect(scrollRegion).not.toBeNull();
+  expect(scrollRegion?.className).toContain("min-h-0");
+});
+
+it("updates mounted header menu and footer brand immediately when a navigated page syncs fresh Site chrome", async () => {
+  const initial = {
+    name: "Harbor Light Mission",
+    menu: [
+      { label: "Where we serve", href: "/about-us" },
+      { label: "Worker Restricted", href: "/worker-restricted" },
+    ],
+  };
+  const { rerender } = render(
+    <SiteChromeProvider>
+      <SiteNavbar site={initial} />
+      <SyncSiteChrome site={initial} />
+      <footer>
+        <SiteFooterBrandSlot initialName={initial.name} />
+      </footer>
+    </SiteChromeProvider>,
+  );
+
+  expect(screen.getByRole("banner").textContent).toContain("Worker Restricted");
+  expect(screen.getByRole("contentinfo").textContent).toContain(
+    "Harbor Light Mission",
+  );
+
+  rerender(
+    <SiteChromeProvider>
+      <SiteNavbar site={initial} />
+      <SyncSiteChrome site={{ name: "Harbor Light Mission", menu: [] }} />
+      <footer>
+        <SiteFooterBrandSlot initialName={initial.name} />
+      </footer>
+    </SiteChromeProvider>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByRole("banner").textContent).not.toContain(
+      "Worker Restricted",
+    ),
+  );
+  expect(screen.getByRole("banner").textContent).toContain(
+    "Harbor Light Mission",
+  );
+  expect(screen.getByRole("contentinfo").textContent).toContain(
+    "Harbor Light Mission",
+  );
+
+  rerender(
+    <SiteChromeProvider>
+      <SiteNavbar site={initial} />
+      <SyncSiteChrome site={null} />
+      <footer>
+        <SiteFooterBrandSlot initialName={initial.name} />
+      </footer>
+    </SiteChromeProvider>,
+  );
+
+  await waitFor(() =>
+    expect(screen.getByRole("banner").textContent).not.toContain(
+      "Harbor Light Mission",
+    ),
+  );
+  expect(screen.getByRole("contentinfo").textContent).not.toContain(
+    "Harbor Light Mission",
+  );
 });

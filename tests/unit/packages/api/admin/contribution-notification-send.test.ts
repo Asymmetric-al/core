@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { logSystemAuditEventMock } = vi.hoisted(() => ({
   logSystemAuditEventMock: vi.fn().mockResolvedValue(undefined),
@@ -78,13 +78,67 @@ const baseInput = {
     gift_date: "May 1, 2026",
     donation_amount: "$100.00",
     refund_amount: "$100.00",
-    donor_portal_link: "https://example.com/history",
+    donor_portal_link: "https://donor.asymmetric.al/donor-dashboard/history",
     support_contact_link: "https://example.com/support",
   },
   personalNote: "Thank you for your patience.",
 };
 
 describe("sendContributionCorrectionNotification", () => {
+  beforeEach(() =>
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al"),
+  );
+  afterEach(() => vi.unstubAllEnvs());
+  it.each(["donor_portal_link", "receipt_link", "statement_link"])(
+    "blocks a forged %s before delivery",
+    async (key) => {
+      const gateway = mailGateway();
+      const sendEmail = vi
+        .fn()
+        .mockResolvedValue({ success: true, messageId: "recording" });
+      const logNotificationEvent = vi
+        .fn()
+        .mockResolvedValue({ eventId: "event_1" });
+      const result = await sendContributionCorrectionNotification({
+        ...baseInput,
+        template: activeRefundTemplate,
+        settings: connectedSettings,
+        mergeValues: {
+          ...baseInput.mergeValues,
+          [key]: "https://org.example/donor-dashboard/history",
+        },
+        dependencies: { sendEmail, logNotificationEvent, mail: gateway.mail },
+      });
+      expect(result.decision).toBe("blocked");
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(gateway.world.logs).toHaveLength(0);
+      expect(logNotificationEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ decision: "blocked" }),
+      );
+    },
+  );
+
+  it("records a blocked notification and follow-up without mail if the donor origin is missing", async () => {
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", undefined);
+    vi.stubEnv("DONOR_APP_URL", undefined);
+    const sendEmail = vi.fn();
+    const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
+    const gateway = mailGateway();
+    const result = await sendContributionCorrectionNotification({
+      ...baseInput,
+      template: activeRefundTemplate,
+      settings: connectedSettings,
+      dependencies: { sendEmail, createFollowUpTask, mail: gateway.mail },
+    });
+    expect(result).toMatchObject({
+      decision: "blocked",
+      taskIds: ["task_1"],
+      error: { code: "invalid_donor_history_link" },
+    });
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(gateway.world.logs).toHaveLength(0);
+  });
+
   it("sends active correction templates through Resend and logs the decision", async () => {
     const sendEmail = vi.fn().mockResolvedValue({
       success: true,
@@ -140,6 +194,10 @@ describe("sendContributionCorrectionNotification", () => {
     });
     expect(JSON.stringify(gateway.world.logs[0])).not.toContain("@");
     const options = sendEmail.mock.calls[0]![1];
+    expect(options.to).toEqual({
+      email: baseInput.recipient.email,
+      name: baseInput.recipient.name,
+    });
     expect(options.tags).toEqual([{ name: "asym_record", value: "1" }]);
     expect(options.customArgs).toBeUndefined();
     const logged = logNotificationEvent.mock.calls[0]![0];

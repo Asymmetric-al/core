@@ -4255,6 +4255,16 @@ describe.skipIf(!ADMIN_URL)(
         }
         const before = await snapshot();
         const expectedAfterUp = structuredClone(before);
+        const claimCheckAt = addedFns.indexOf(
+          "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
+        );
+        expect(claimCheckAt).toBeGreaterThanOrEqual(0);
+        const claimCheck = expectedAfterUp.added[claimCheckAt];
+        const laterMailWorkerGrant = "tenant_guard:EXECUTE:false:postgres";
+        expect(claimCheck.acl).toContain(laterMailWorkerGrant);
+        claimCheck.acl = claimCheck.acl.filter(
+          (grant: string) => grant !== laterMailWorkerGrant,
+        );
         for (const name of [
           "claim_correction_receipt_snapshot",
           "apply_contribution_adjustment_locked",
