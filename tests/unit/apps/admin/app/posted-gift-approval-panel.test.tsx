@@ -88,16 +88,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([{}, { ...gift, currency: "invalid" }])(
-  "shows the read error for an unexpected successful answer",
-  async (body) => {
-    show(vi.fn(), body);
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Could not load gift requests.",
-    );
-    expect(screen.queryByText("Request recorded.")).toBeNull();
+it.each([
+  {},
+  { ...gift, currency: "invalid" },
+  { ...gift, giftId: giftId.replaceAll("-", "") },
+  {
+    ...gift,
+    requests: [{ ...gift.requests[0], id: requestId.replaceAll("-", "") }],
   },
-);
+  { ...gift, funds: [{ id: nextId.replaceAll("-", ""), name: "Field work" }] },
+])("shows the read error for an unexpected successful answer", async (body) => {
+  show(vi.fn(), body);
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Could not load gift requests.",
+  );
+  expect(screen.queryByText("Request recorded.")).toBeNull();
+});
+
+it("renders a hyphenless proposal fund ID as Selected fund alongside the other requests", async () => {
+  const fundId = "10000000-0000-4000-8000-000000000004";
+  show(vi.fn(), {
+    ...gift,
+    funds: [{ id: fundId, name: "Field work" }],
+    requests: [
+      ...gift.requests,
+      {
+        ...gift.requests[0],
+        id: nextId,
+        action: "fund_correction",
+        proposal: { fundId: fundId.replaceAll("-", "") },
+        reason: "Correct the fund",
+      },
+    ],
+  });
+  expect(await screen.findByText("Change fund · Selected fund")).toBeTruthy();
+  expect(screen.getByText("Check this amount")).toBeTruthy();
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+});
 
 it.each(["request", "decision"])(
   "shows an error for a malformed successful %s answer",
@@ -115,6 +142,50 @@ it.each(["request", "decision"])(
         "value",
         "Check amount",
       );
+  },
+);
+
+it.each([
+  [200, "Could not confirm whether the request was saved."],
+  [502, "Could not save the request."],
+] as const)(
+  "refreshes the saved request and keeps the draft after a %i unconfirmed POST",
+  async (status, message) => {
+    const refresh = delayed();
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...gift, requests: [] }))
+      .mockImplementation(refresh.write);
+    vi.stubGlobal("fetch", (_url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "POST"
+        ? Promise.resolve(Response.json({}, { status }))
+        : read(),
+    );
+    render(panel(giftId));
+    const submit = await fillRequest();
+    fireEvent.click(submit);
+    await waitFor(() => expect(refresh.write).toHaveBeenCalledTimes(1));
+    expect(submit).toHaveProperty("disabled", true);
+    await act(async () =>
+      refresh.finish(
+        Response.json({
+          ...gift,
+          requests: [{ ...gift.requests[0], reason: "Check amount" }],
+        }),
+      ),
+    );
+    expect((await screen.findByRole("listitem")).textContent).toContain(
+      "Check amount",
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(message);
+    expect(screen.getByLabelText("Request reason")).toHaveProperty(
+      "value",
+      "Check amount",
+    );
+    expect(screen.getByLabelText("Amount in cents")).toHaveProperty(
+      "value",
+      "250",
+    );
   },
 );
 
