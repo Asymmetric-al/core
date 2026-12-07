@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import { useEffect } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const signalOf = (person: string) => `session-of-${person}`;
@@ -399,6 +402,343 @@ describe("the bounded reload", () => {
       expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and SessionDocument hydrates without mismatch", () => {
+  it("clears scoped storage keys on scope retirement while keeping guest checkout keys and the refused-reload loop guard", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "saved-filters-donors::user-a::tenant-a",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "data-table-column-sizing-donors::user-a::tenant-a",
+      JSON.stringify({ name: 200 }),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+    window.localStorage.setItem("asym-staff-activity-sent", "1");
+    window.localStorage.setItem("asym-staff-activity-sending", "1");
+    window.localStorage.setItem("asym-staff-end-acknowledged", "1");
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:signed",
+      JSON.stringify({
+        key: "k-signed",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:guest",
+      JSON.stringify({
+        key: "k-guest",
+        at: Date.now(),
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "guest",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym.checkout.gift-payment.v2",
+      JSON.stringify({
+        key: "k-signed",
+        clientSecret: "cs_signed",
+        account: "acct_1",
+        publishableKey: "pk_test",
+        target: null,
+        mode: "signed_in",
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload",
+      JSON.stringify({ [window.location.href]: Date.now() }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    await renderCarePage(mod);
+
+    signInBrowserAs(null);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(
+      window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(
+        "data-table-column-sizing-donors::user-a::tenant-a",
+      ),
+    ).toBeNull();
+    expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    expect(window.localStorage.getItem("asym-staff-activity-sent")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-activity-sending"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym-staff-end-acknowledged"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:signed"),
+    ).toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+    ).toBeNull();
+    expect(window.sessionStorage.getItem("asym:document-reload")).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:guest"),
+    ).not.toBeNull();
+    expect(
+      window.sessionStorage.getItem("asym:document-reload-refused"),
+    ).not.toBeNull();
+  });
+
+  it("Carry 9: hydrates SessionDocument after peer sign-out with zero React hydration mismatch, then shows ScopeReloadNotice and clears scoped storage", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    window.localStorage.setItem(
+      "saved-filters-donors::user-a::tenant-a",
+      JSON.stringify([{ id: "f1" }]),
+    );
+    window.localStorage.setItem(
+      "_payloadClipboard",
+      JSON.stringify({ block: 1 }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const serverMod = await load();
+    const serverMarkup = renderToString(
+      <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
+        <main>choose organization</main>
+      </serverMod.SessionDocument>,
+    );
+    expect(serverMarkup).toContain("<main>choose organization</main>");
+
+    signInBrowserAs(null);
+    const clientMod = await load();
+    const container = document.createElement("div");
+    container.innerHTML = serverMarkup;
+    document.body.appendChild(container);
+
+    const onRecoverableError = vi.fn();
+    const errorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <clientMod.SessionDocument signal={signalOf(PERSON_A)}>
+            <main>choose organization</main>
+          </clientMod.SessionDocument>,
+          { onRecoverableError },
+        );
+      });
+
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      const hydrationErrors = errorSpy.mock.calls.filter((args) =>
+        args.some((arg) => typeof arg === "string" && /hydrat/i.test(arg)),
+      );
+      expect(hydrationErrors).toEqual([]);
+
+      expect(container.querySelector("main")).toBeNull();
+      expect(container.querySelector('[role="status"]')).not.toBeNull();
+      expect(reloadDocument).toHaveBeenCalledTimes(1);
+      expect(
+        window.localStorage.getItem("saved-filters-donors::user-a::tenant-a"),
+      ).toBeNull();
+      expect(window.localStorage.getItem("_payloadClipboard")).toBeNull();
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("B3 & Note 1: late retirement of an old tab clears only the retiring owner's keys, protects the new donor's active checkout guard, and discards unrelated prior refused URLs", async () => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    const sigA = signalOf(PERSON_A);
+    const sigB = signalOf(PERSON_B);
+
+    window.localStorage.setItem(
+      `saved-filters-a::${PERSON_A}::tenant-a`,
+      "[1]",
+    );
+    window.localStorage.setItem(
+      `saved-filters-b::${PERSON_B}::tenant-b`,
+      "[2]",
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:old-a",
+      JSON.stringify({
+        key: "gift-a",
+        at: 1,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: sigA,
+      }),
+    );
+    window.localStorage.setItem(
+      "asym.checkout.gift-key.v3:live-b",
+      JSON.stringify({
+        key: "gift-b",
+        at: 2,
+        handedOut: true,
+        known: false,
+        target: "fund:1",
+        mode: "signed_in",
+        owner: sigB,
+      }),
+    );
+    window.sessionStorage.setItem(
+      "asym:document-reload-refused",
+      JSON.stringify({
+        "https://secret.example/org-a/private-donor-123": Date.now(),
+      }),
+    );
+
+    signInBrowserAs(PERSON_A);
+    const mod = await load();
+    await renderCarePage(mod);
+
+    signInBrowserAs(PERSON_B);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    expect(
+      window.localStorage.getItem(`saved-filters-a::${PERSON_A}::tenant-a`),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem(`saved-filters-b::${PERSON_B}::tenant-b`),
+    ).toBe("[2]");
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:old-a"),
+    ).toBeNull();
+    expect(
+      window.localStorage.getItem("asym.checkout.gift-key.v3:live-b"),
+    ).not.toBeNull();
+    const refusedRaw =
+      window.sessionStorage.getItem("asym:document-reload-refused") ?? "";
+    expect(refusedRaw).not.toContain("private-donor-123");
+    expect(refusedRaw).not.toContain("http://");
+    expect(refusedRaw).not.toContain("https://");
+  });
+
+  it("B5: hydrating SessionDocument after peer sign-out or session replacement produces zero hydration mismatch AND synchronously blocks child effects from sending outbound reads", async () => {
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const serverMod = await load();
+    function EffectfulChild({
+      path,
+      fetcher,
+    }: {
+      path: string;
+      fetcher: typeof serverMod.ownApiFetch;
+    }) {
+      useEffect(() => {
+        void fetcher(path, { method: "GET" });
+      }, [fetcher, path]);
+      return <main>Protected</main>;
+    }
+
+    const htmlLost = renderToString(
+      <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
+        <EffectfulChild
+          path="/api/checkout/config"
+          fetcher={serverMod.ownApiFetch}
+        />
+      </serverMod.SessionDocument>,
+    );
+    signInBrowserAs(null);
+    const clientLost = await load();
+    const containerLost = document.createElement("div");
+    containerLost.innerHTML = htmlLost;
+    document.body.appendChild(containerLost);
+    const onRecoverableLost = vi.fn();
+    let rootLost: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        rootLost = hydrateRoot(
+          containerLost,
+          <clientLost.SessionDocument signal={signalOf(PERSON_A)}>
+            <EffectfulChild
+              path="/api/checkout/config"
+              fetcher={clientLost.ownApiFetch}
+            />
+          </clientLost.SessionDocument>,
+          { onRecoverableError: onRecoverableLost },
+        );
+      });
+      expect(onRecoverableLost).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(containerLost.querySelector('[role="status"]')).not.toBeNull();
+    } finally {
+      act(() => rootLost?.unmount());
+      containerLost.remove();
+    }
+
+    fetchSpy.mockClear();
+    const serverReplaced = await load();
+    const htmlReplaced = renderToString(
+      <serverReplaced.BrowserSessionDocument>
+        <serverReplaced.SessionDocument signal={signalOf(PERSON_A)}>
+          <EffectfulChild
+            path="/api/operator/mfa"
+            fetcher={serverReplaced.ownApiFetch}
+          />
+        </serverReplaced.SessionDocument>
+      </serverReplaced.BrowserSessionDocument>,
+    );
+    signInBrowserAs(PERSON_B);
+    const clientReplaced = await load();
+    const containerReplaced = document.createElement("div");
+    containerReplaced.innerHTML = htmlReplaced;
+    document.body.appendChild(containerReplaced);
+    const onRecoverableReplaced = vi.fn();
+    let rootReplaced: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        rootReplaced = hydrateRoot(
+          containerReplaced,
+          <clientReplaced.BrowserSessionDocument>
+            <clientReplaced.SessionDocument signal={signalOf(PERSON_A)}>
+              <EffectfulChild
+                path="/api/operator/mfa"
+                fetcher={clientReplaced.ownApiFetch}
+              />
+            </clientReplaced.SessionDocument>
+          </clientReplaced.BrowserSessionDocument>,
+          { onRecoverableError: onRecoverableReplaced },
+        );
+      });
+      expect(onRecoverableReplaced).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(containerReplaced.querySelector('[role="status"]')).not.toBeNull();
+    } finally {
+      act(() => rootReplaced?.unmount());
+      containerReplaced.remove();
     }
   });
 });

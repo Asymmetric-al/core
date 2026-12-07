@@ -35,6 +35,7 @@
     "./auth/invitation-delivery": "./src/auth/invitation-delivery.ts",
     "./auth/recovery": "./src/auth/recovery-request.ts",
     "./auth/registration": "./src/auth/registration-request.ts",
+    "./auth/donor-portal-admission": "./src/auth/donor-portal-admission.ts",
     "./auth/account-claim": "./src/auth/account-claim-request.ts",
     "./auth/website-hand-off": "./src/auth/website-hand-off.ts",
     "./auth/cleanup-demo-users": "./src/auth/cleanup-demo-users.ts",
