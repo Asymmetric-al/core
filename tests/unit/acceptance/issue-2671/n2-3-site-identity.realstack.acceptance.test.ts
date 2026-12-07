@@ -7,6 +7,7 @@ import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
+import { assessEnvironmentMarker } from "../../../../scripts/lib/environment-marker.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { claimSql } from "../issue-2676/site-fixture";
 import {
@@ -23,6 +24,40 @@ function assertSafeReplayAdminUrl(adminUrl: string): void {
       "Refusing to run rollback and migration SQL against a non-loopback TENANT_GUARD_IT_ADMIN_DATABASE_URL.",
     );
   }
+}
+
+function readPgError(err: unknown): {
+  code?: string;
+  message?: string;
+  hint?: string;
+} {
+  if (typeof err !== "object" || err === null) return {};
+  const record: Record<string, unknown> = Object.fromEntries(
+    Object.entries(err),
+  );
+  const out: { code?: string; message?: string; hint?: string } = {};
+  if (typeof record.code === "string") out.code = record.code;
+  if (typeof record.message === "string") out.message = record.message;
+  else if (err instanceof Error) out.message = err.message;
+  if (typeof record.hint === "string") out.hint = record.hint;
+  return out;
+}
+
+async function waitForLockWait(
+  admin: pg.Client,
+  pid: number,
+  timeoutMs = 5000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await admin.query<{ waiting: boolean }>(
+      "select wait_event_type = 'Lock' as waiting from pg_stat_activity where pid = $1",
+      [pid],
+    );
+    if (res.rows[0]?.waiting) return;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  throw new Error(`Timed out waiting for backend ${pid} to block on a lock`);
 }
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -129,7 +164,12 @@ describe.skipIf(!ADMIN_URL)(
       caller: Caller | null,
       sql: string,
       params: unknown[] = [],
-    ): Promise<{ rows: T[]; code: string | null; message: string }> {
+    ): Promise<{
+      rows: T[];
+      code: string | null;
+      message: string;
+      hint: string | null;
+    }> {
       const sessionId =
         role === "authenticated" && caller
           ? await fixtureSessionId(db, role, caller.userId, caller.tenantId)
@@ -165,15 +205,16 @@ describe.skipIf(!ADMIN_URL)(
         const res = await db.query<T>(sql, params);
         await db.query("reset role");
         await db.query("rollback to savepoint sp_n23");
-        return { rows: res.rows, code: null, message: "" };
+        return { rows: res.rows, code: null, message: "", hint: null };
       } catch (err) {
-        const pgErr = err as { code?: string; message?: string };
+        const pgErr = readPgError(err);
         await db.query("reset role").catch(() => undefined);
         await db.query("rollback to savepoint sp_n23");
         return {
           rows: [],
           code: pgErr.code ?? "UNKNOWN",
           message: pgErr.message ?? String(err),
+          hint: pgErr.hint ?? null,
         };
       }
     }
@@ -217,6 +258,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     beforeAll(async () => {
+      assertSafeReplayAdminUrl(ADMIN_URL);
       await db.connect();
       await db.query("begin");
       await db.query(
@@ -573,7 +615,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0]!.n;
       await db.query("savepoint sp_expired_proof");
-      let expiredCode: string | null = null;
+      let expiredErr: { code?: string; message?: string; hint?: string } = {};
       try {
         await db.query("set local role authenticated");
         await db.query("select set_config('request.jwt.claims', $1, true)", [
@@ -599,11 +641,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("reset role");
         await db.query("release savepoint sp_expired_proof");
       } catch (err) {
-        expiredCode = (err as { code?: string }).code ?? "UNKNOWN";
+        expiredErr = readPgError(err);
         await db.query("reset role").catch(() => undefined);
         await db.query("rollback to savepoint sp_expired_proof");
       }
-      expect(expiredCode).toBe("42501");
+      expect(expiredErr.code).toBe("42501");
+      expect(expiredErr.hint).toBe("FRESH_PROOF_REQUIRED");
       const siteAfterExpired = (
         await db.query<{ name: string; footer_credit: boolean }>(
           "select name, footer_credit from public.sites where id = $1",
@@ -642,6 +685,16 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.siteA1, bad, true],
         );
         expect(badName.code, JSON.stringify(bad)).toBe("23514");
+
+        const badCreate = await asRole(
+          "authenticated",
+          adminA,
+          "select public.create_site($1, $2) as result",
+          [id.TA, bad],
+        );
+        expect(badCreate.code, `create_site ${JSON.stringify(bad)}`).toBe(
+          "23514",
+        );
       }
 
       const settingsB = await asRole<{
@@ -751,7 +804,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("applies only supplied fields in set_site_identity and preserves concurrent changes to the omitted field (N7)", async () => {
+    it("applies only supplied fields in set_site_identity across sequential partial patches (N7)", async () => {
       const bothNull = await asRole(
         "authenticated",
         adminA,
@@ -1021,6 +1074,322 @@ describe.skipIf(!ADMIN_URL)(
 );
 
 it.skipIf(!ADMIN_URL)(
+  "rejects a contended set_site_identity when staff proof lapses while waiting on FOR UPDATE (T4)",
+  async () => {
+    assertSafeReplayAdminUrl(ADMIN_URL);
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const conn1 = new pg.Client({ connectionString: ADMIN_URL });
+    const conn2 = new pg.Client({ connectionString: ADMIN_URL });
+    const tenantId = randomUUID();
+    const userId = randomUUID();
+    const membershipId = randomUUID();
+    const siteId = randomUUID();
+    const tag = randomUUID().slice(0, 8);
+    let sessionId: string | null = null;
+    await admin.connect();
+    await conn1.connect();
+    await conn2.connect();
+    try {
+      await admin.query("begin");
+      await admin.query(
+        "insert into public.tenants (id, name, slug, status) values ($1, 'T4 Org', $2, 'active')",
+        [tenantId, `n23-t4-${tag}`],
+      );
+      await admin.query("insert into auth.users (id, email) values ($1, $2)", [
+        userId,
+        `n23-t4-${tag}@example.org`,
+      ]);
+      await admin.query(
+        `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
+         values ($1, $2, $3, 'staff', 'development', true, true)`,
+        [membershipId, userId, tenantId],
+      );
+      await admin.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status, footer_credit)
+         values ($1, $2, 'Contended Site', true, 'active', false)`,
+        [siteId, tenantId],
+      );
+      sessionId = await createProviderSession(admin, userId, tenantId);
+      await admin.query("commit");
+
+      const conn2Pid = (
+        await conn2.query<{ pid: number }>("select pg_backend_pid() as pid")
+      ).rows[0]!.pid;
+
+      await conn1.query("begin");
+      await conn1.query(
+        "select id from public.sites where id = $1 for update",
+        [siteId],
+      );
+
+      await conn2.query("begin");
+      await conn2.query("set local role authenticated");
+      await conn2.query(
+        `select set_config('request.jwt.claims', $1, true),
+                set_config('request.jwt.claim.sub', '', true),
+                set_config('request.headers', $2, true)`,
+        [
+          JSON.stringify({
+            sub: userId,
+            role: "authenticated",
+            session_id: sessionId,
+          }),
+          JSON.stringify({
+            "x-asym-tenant": tenantId,
+            "x-asym-assignment": membershipId,
+            "x-asym-role-class": "staff",
+          }),
+        ],
+      );
+
+      const pendingUpdate = conn2
+        .query("select public.set_site_identity($1, $2, $3, $4)", [
+          tenantId,
+          siteId,
+          "Lapsed Proof Rename",
+          true,
+        ])
+        .then(
+          () => ({ ok: true as const, err: null }),
+          (err: unknown) => ({ ok: false as const, err: readPgError(err) }),
+        );
+
+      await waitForLockWait(admin, conn2Pid);
+
+      await admin.query(
+        "update private.staff_session_proofs set proved_at = clock_timestamp() - interval '2 hours' where session_id = $1",
+        [sessionId],
+      );
+
+      await conn1.query("commit");
+
+      const outcome = await pendingUpdate;
+      await conn2.query("rollback").catch(() => undefined);
+
+      expect(outcome.ok).toBe(false);
+      expect(outcome.err?.code).toBe("42501");
+      expect(outcome.err?.hint).toBe("FRESH_PROOF_REQUIRED");
+
+      const siteAfter = (
+        await admin.query<{ name: string; footer_credit: boolean }>(
+          "select name, footer_credit from public.sites where id = $1",
+          [siteId],
+        )
+      ).rows[0]!;
+      expect(siteAfter).toEqual({
+        name: "Contended Site",
+        footer_credit: false,
+      });
+
+      const auditCount = (
+        await admin.query<{ n: number }>(
+          "select count(*)::int as n from public.audit_logs where tenant_id = $1 and resource_type = 'site' and resource_id = $2 and action = 'site_identity_updated'",
+          [tenantId, siteId],
+        )
+      ).rows[0]!.n;
+      expect(auditCount).toBe(0);
+    } finally {
+      await conn1.query("rollback").catch(() => undefined);
+      await conn2.query("rollback").catch(() => undefined);
+      await admin.query("rollback").catch(() => undefined);
+      if (sessionId) {
+        await admin
+          .query(
+            "delete from private.staff_session_proofs where session_id = $1",
+            [sessionId],
+          )
+          .catch(() => undefined);
+        await admin
+          .query("delete from auth.sessions where id = $1", [sessionId])
+          .catch(() => undefined);
+      }
+      await admin
+        .query("delete from public.audit_logs where tenant_id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from public.sites where tenant_id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from authz.memberships where tenant_id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from public.tenants where id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from auth.users where id = $1", [userId])
+        .catch(() => undefined);
+      await conn1.end().catch(() => undefined);
+      await conn2.end().catch(() => undefined);
+      await admin.end().catch(() => undefined);
+    }
+  },
+);
+
+it.skipIf(!ADMIN_URL)(
+  "preserves both edits and records the first committed state in the second audit entry across two concurrent set_site_identity sessions (T7)",
+  async () => {
+    assertSafeReplayAdminUrl(ADMIN_URL);
+    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const conn1 = new pg.Client({ connectionString: ADMIN_URL });
+    const conn2 = new pg.Client({ connectionString: ADMIN_URL });
+    const tenantId = randomUUID();
+    const userId = randomUUID();
+    const membershipId = randomUUID();
+    const siteId = randomUUID();
+    const tag = randomUUID().slice(0, 8);
+    let sessionId: string | null = null;
+    await admin.connect();
+    await conn1.connect();
+    await conn2.connect();
+    try {
+      await admin.query("begin");
+      await admin.query(
+        "insert into public.tenants (id, name, slug, status) values ($1, 'T7 Org', $2, 'active')",
+        [tenantId, `n23-t7-${tag}`],
+      );
+      await admin.query("insert into auth.users (id, email) values ($1, $2)", [
+        userId,
+        `n23-t7-${tag}@example.org`,
+      ]);
+      await admin.query(
+        `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
+         values ($1, $2, $3, 'staff', 'development', true, true)`,
+        [membershipId, userId, tenantId],
+      );
+      await admin.query(
+        `insert into public.sites (id, tenant_id, name, is_default, status, footer_credit)
+         values ($1, $2, 'Concurrent Start', true, 'active', false)`,
+        [siteId, tenantId],
+      );
+      sessionId = await createProviderSession(admin, userId, tenantId);
+      await admin.query("commit");
+
+      const setupSession = async (client: pg.Client) => {
+        await client.query("begin");
+        await client.query("set local role authenticated");
+        await client.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              sub: userId,
+              role: "authenticated",
+              session_id: sessionId,
+            }),
+            JSON.stringify({
+              "x-asym-tenant": tenantId,
+              "x-asym-assignment": membershipId,
+              "x-asym-role-class": "staff",
+            }),
+          ],
+        );
+      };
+
+      const conn2Pid = (
+        await conn2.query<{ pid: number }>("select pg_backend_pid() as pid")
+      ).rows[0]!.pid;
+
+      await setupSession(conn1);
+      await conn1.query("select public.set_site_identity($1, $2, $3, null)", [
+        tenantId,
+        siteId,
+        "Concurrent Name",
+      ]);
+
+      await setupSession(conn2);
+      const pendingCredit = conn2.query<{ result: Record<string, unknown> }>(
+        "select public.set_site_identity($1, $2, null, true) as result",
+        [tenantId, siteId],
+      );
+
+      await waitForLockWait(admin, conn2Pid);
+
+      await conn1.query("commit");
+      const secondRes = await pendingCredit;
+      await conn2.query("commit");
+
+      expect(secondRes.rows[0]!.result).toMatchObject({
+        id: siteId,
+        name: "Concurrent Name",
+        footer_credit: true,
+      });
+
+      const siteAfter = (
+        await admin.query<{ name: string; footer_credit: boolean }>(
+          "select name, footer_credit from public.sites where id = $1",
+          [siteId],
+        )
+      ).rows[0]!;
+      expect(siteAfter).toEqual({
+        name: "Concurrent Name",
+        footer_credit: true,
+      });
+
+      const audits = (
+        await admin.query<{
+          details: {
+            from: { name: string; footer_credit: boolean };
+            to: { name: string; footer_credit: boolean };
+          };
+        }>(
+          `select details
+             from public.audit_logs
+            where tenant_id = $1
+              and resource_type = 'site'
+              and resource_id = $2
+              and action = 'site_identity_updated'
+            order by created_at asc, id asc`,
+          [tenantId, siteId],
+        )
+      ).rows;
+      expect(audits).toHaveLength(2);
+      expect(audits[0]!.details).toMatchObject({
+        from: { name: "Concurrent Start", footer_credit: false },
+        to: { name: "Concurrent Name", footer_credit: false },
+      });
+      expect(audits[1]!.details).toMatchObject({
+        from: { name: "Concurrent Name", footer_credit: false },
+        to: { name: "Concurrent Name", footer_credit: true },
+      });
+    } finally {
+      await conn1.query("rollback").catch(() => undefined);
+      await conn2.query("rollback").catch(() => undefined);
+      await admin.query("rollback").catch(() => undefined);
+      if (sessionId) {
+        await admin
+          .query(
+            "delete from private.staff_session_proofs where session_id = $1",
+            [sessionId],
+          )
+          .catch(() => undefined);
+        await admin
+          .query("delete from auth.sessions where id = $1", [sessionId])
+          .catch(() => undefined);
+      }
+      await admin
+        .query("delete from public.audit_logs where tenant_id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from public.sites where tenant_id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from authz.memberships where tenant_id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from public.tenants where id = $1", [tenantId])
+        .catch(() => undefined);
+      await admin
+        .query("delete from auth.users where id = $1", [userId])
+        .catch(() => undefined);
+      await conn1.end().catch(() => undefined);
+      await conn2.end().catch(() => undefined);
+      await admin.end().catch(() => undefined);
+    }
+  },
+);
+
+it.skipIf(!ADMIN_URL)(
   "defaults footer_credit to false on a Site seeded before migration 20270116010000 runs (N11)",
   async () => {
     assertSafeReplayAdminUrl(ADMIN_URL);
@@ -1031,9 +1400,10 @@ it.skipIf(!ADMIN_URL)(
         "select case when to_regprocedure('platform.environment_kind()') is not null then platform.environment_kind() else null end as kind",
       );
       const envKind = marker.rows[0]?.kind ?? null;
-      if (envKind !== null && envKind !== "disposable") {
+      const verdict = assessEnvironmentMarker(envKind);
+      if (!verdict.ok) {
         throw new Error(
-          `Refusing to run rollback and migration SQL against a database marked '${envKind}'.`,
+          `Refusing to run rollback and migration SQL: the database ${verdict.reason}`,
         );
       }
       await preUpDb.query("begin");
