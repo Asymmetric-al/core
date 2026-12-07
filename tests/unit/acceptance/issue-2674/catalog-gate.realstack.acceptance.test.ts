@@ -517,7 +517,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     },
   );
 
-  it("an allowlisted read function that is STABLE with an empty search path passes (D-18: AL-2676: the repository's allowlist holds two entries since WP3b part 2; AL-2681 PR 2a's config read makes three, its public fund list four, and AL-2671 N5 part 2's website hand-off check five, and AL-2680 WP7 4c's public admission read six, and WP7 4d's public body read seven, and WP7 4e part 1's two frames nine, and WP7 4e part 2's Site read ten, so the fixture's makes eleven)", async () => {
+  it("an allowlisted read function that is STABLE with an empty search path passes (D-18: AL-2676: the repository's allowlist holds two entries since WP3b part 2; AL-2681 PR 2a's config read makes three, its public fund list four, and AL-2671 N5 part 2's website hand-off check five, and AL-2680 WP7 4c's public admission read six, and WP7 4d's public body read seven, and WP7 4e part 1's two frames nine, and WP7 4e part 2's Site read ten, and WP7 4f part 1's media admission eleven, so the fixture's makes twelve)", async () => {
     const r = await judge(
       `create function public.acc2674_ok() returns int language sql stable security definer set search_path = '' as 'select 1';
        ${REVOKE("public.acc2674_ok()")} grant execute on function public.acc2674_ok() to anon;`,
@@ -530,6 +530,6 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       },
     );
     expect(r.failures).toEqual([]);
-    expect(r.counts.anonAllowed).toBe(11);
+    expect(r.counts.anonAllowed).toBe(12);
   });
 });

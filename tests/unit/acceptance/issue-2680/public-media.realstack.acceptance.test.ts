@@ -85,10 +85,10 @@ describe.skipIf(!ADMIN_URL)(
         `insert into public.media_assets
            (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
             content_hash, master_key, byte_size, width, height, created_by)
-         values ($1, $2, 'ready', 1000, 'image/png', 'image/png',
-                 encode(sha256($1::text::bytea), 'hex'), 'cms/' || $1::text,
+         values ($1::uuid, $2, 'ready', 1000, 'image/png', 'image/png',
+                 encode(sha256(convert_to($4::text, 'UTF8')), 'hex'), 'cms/' || $4::text,
                  1000, 10, 10, $3)`,
-        [asset, tenant, id.user],
+        [asset, tenant, id.user, asset],
       );
 
     const releaseUse = (tenant: string, asset: string, release: string) =>
@@ -328,7 +328,11 @@ describe.skipIf(!ADMIN_URL)(
         async (status) => {
           await within(async () => {
             await replica(
-              "update public.media_assets set status = $2 where id = any($1::uuid[])",
+              `update public.media_assets
+                  set status = $2::text,
+                      deleted_at = case when $2::text = 'deleted' then now() end,
+                      purge_after = case when $2::text = 'deleted' then now() + interval '35 days' end
+                where id = any($1::uuid[])`,
               [[assets.about, assets.photo, assets.update], status],
             );
             for (const asset of [assets.about, assets.photo, assets.update])

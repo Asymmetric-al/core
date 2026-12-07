@@ -33,8 +33,13 @@
 -- 3. A check, not a change: anon, and every role anon is a member of, holds
 --    no privilege on the tables these reads use.
 --
--- Locks: CREATE FUNCTION and DROP FUNCTION take catalog locks only (no table
--- lock); the check reads the catalog. The reads are callable by anyone with
+-- Locks: CREATE FUNCTION and DROP FUNCTION take catalog and function object
+-- locks; validating the two SQL bodies takes ACCESS SHARE on public.tenants,
+-- public.sites, public.site_domains, public.site_release_heads,
+-- public.site_releases, public.media_assets, public.media_uses,
+-- public.posts, public.missionaries and public.parties (no row is read or
+-- written, and ACCESS SHARE conflicts only with ACCESS EXCLUSIVE); the check
+-- reads the catalog. The reads are callable by anyone with
 -- the publishable key from the moment this migration commits, whatever
 -- PUBLIC_RELEASES_ENABLED says; the reload after COMMIT makes the Data API
 -- see them at once. The previous donor build reads the frame's first five
