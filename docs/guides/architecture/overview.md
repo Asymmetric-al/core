@@ -74,8 +74,7 @@ with `403` (`no-store`) except on its own explicit decoded path allowlist:
   `/api/cms/public/*`).
 - Missionary (`apps/missionary`): `/api/health/migrations`.
 
-The legacy `/api/webhooks/stripe` left both lists, and the donor list below,
-when AL-2681 part C-2b retired it.
+AL-2681 part C-2b retired the legacy `/api/webhooks/stripe` endpoint.
 
 Paths outside the dashboard proxy matchers still answer without a stamp while
 the switch is on: `/_next/*` (including `/_next/image`, ruling Q2; through the

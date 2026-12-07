@@ -608,6 +608,8 @@ switch state even on the donor project, whose health URL never changes.
 
 Keep `CORE_SERVE_UNDER_PATHS` off. On each environment, compare the approved donor-account, staff and missionary Core hosts to the three surface mappings. Check the server-only `SUPABASE_SECRET_KEY` is present on all three Vercel projects by name only. Recovery, registration and invitations need it with the switch off. The readiness check is `vercel-production-readiness.mjs`. Keep the provider's “Password changed” notification off and verify the protected doorway headers on hosting.
 
+With the routing switch off, the owner still enables Supabase Auth’s `security_sb_forwarded_for_enabled` in each hosted project so the provider counts sign-ins by the forwarded visitor address. See [sign-in limits](../security/sign-in-limits.md). For local HTTP links on loopback or `*.localhost`, set `CORE_LOCAL_NAME_PORT` to the local app port when the host has no explicit port. An explicit port takes precedence.
+
 Use the [Release 11 domain preflight and read-back](release-job.md#release-11-domain-preflight-and-read-back) for the project domain inventory, provisioning order and release evidence. Use the [operator runbook](platform-operators.md#recovery) for incident recovery.
 
 ### 5.9 The operator area's operations address (`OPERATIONS_NAMES`)
