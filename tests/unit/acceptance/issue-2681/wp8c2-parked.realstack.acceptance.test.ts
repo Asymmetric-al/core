@@ -702,16 +702,18 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       expect(
         (await resolve(db, f, op.id, "adopt", args)).rows[0]?.r.replayed,
       ).toBe(true);
-      expect
-        .soft(
-          (
-            await resolve(db, f, op.id, "adopt", {
-              ...args,
-              lines: [{ missionary_id: w, amount: 7800 }],
-            })
-          ).code,
-        )
-        .toBe("55000");
+      for (const destination of [w, "invalid-uuid"]) {
+        const conflict = await resolve(db, f, op.id, "adopt", {
+          ...args,
+          lines: [{ missionary_id: destination, amount: 7800 }],
+        });
+        expect.soft(conflict).toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "Item already decided",
+          hint: "PARKED_GENERATION_CHANGED",
+        });
+      }
       await db.query("set local session_replication_role=replica");
       expect(
         (
@@ -1299,7 +1301,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       } finally {
         await db.query("commit");
       }
-      expect((await loser).code).toBe("55000");
+      expect(await loser).toMatchObject({
+        ok: false,
+        code: "55000",
+        message: "Item already decided",
+        hint: "PARKED_GENERATION_CHANGED",
+      });
       await other.query("commit");
       expect((await rowOf(db, id)).status).toBe("retry_wait");
     } finally {

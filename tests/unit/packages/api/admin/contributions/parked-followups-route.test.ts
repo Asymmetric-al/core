@@ -39,12 +39,16 @@ it("passes the decision and bounded directory candidates through the staff sessi
     p_candidates: [id],
   });
 });
-it.each(["PARKED_GENERATION_CHANGED", "unrelated"])(
-  "only identifies actual stale decisions on the wire (%s)",
-  async (hint) => {
+it.each([
+  ["PARKED_GENERATION_CHANGED", "Item changed"],
+  ["PARKED_GENERATION_CHANGED", "Item already decided"],
+  ["unrelated", "private database detail"],
+])(
+  "only identifies actual stale decisions on the wire (%s, %s)",
+  async (hint, message) => {
     rpc.mockResolvedValueOnce({
       data: null,
-      error: { code: "55000", hint, message: "private database detail" },
+      error: { code: "55000", hint, message },
     });
     const res = await parkedPOST(
       new NextRequest(endpoint, {
@@ -65,6 +69,6 @@ it.each(["PARKED_GENERATION_CHANGED", "unrelated"])(
     expect(answer.code).toBe(
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
-    expect(JSON.stringify(answer)).not.toContain("private database detail");
+    expect(JSON.stringify(answer)).not.toContain(message);
   },
 );

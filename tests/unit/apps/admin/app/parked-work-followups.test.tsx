@@ -109,9 +109,10 @@ it("shows only eligible directory options for this parked collection", async () 
   expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
 });
 
-it.each([true, false])(
-  "requires fresh review only for a stale-generation refusal (stale: %s)",
-  async (stale) => {
+it.each(["generation drift", "already decided", "evidence refusal"])(
+  "refreshes a stale form and preserves an editable evidence refusal (%s)",
+  async (scenario) => {
+    const stale = scenario !== "evidence refusal";
     let generation = 1,
       reads = 0;
     vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
@@ -129,7 +130,10 @@ it.each([true, false])(
       }
       reads++;
       return Response.json({
-        items: [{ ...operation, generation }],
+        items:
+          scenario === "already decided" && reads > 1
+            ? []
+            : [{ ...operation, generation }],
         next: null,
       });
     });
@@ -146,6 +150,11 @@ it.each([true, false])(
     fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
     if (stale) {
       await waitFor(() => expect(reads).toBe(2));
+      if (scenario === "already decided") {
+        await ui.findByText("No parked payments.");
+        expect(ui.queryByLabelText("Decision reason")).toBeNull();
+        return;
+      }
       await ui.findByText(/Attempt 2/);
       expect(ui.queryByLabelText("Decision reason")).toBeNull();
       fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));

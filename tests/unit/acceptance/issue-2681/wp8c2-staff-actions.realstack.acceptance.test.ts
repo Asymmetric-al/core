@@ -1570,6 +1570,92 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         (await item(f.admin, f.gift, key2, "refund", { amountCents: 200 })).ok,
       ).toBe(false);
     }));
+  it.each([
+    ["restricted", "unknown", "parked"],
+    ["restricted", "not_performed", "dead_letter"],
+    ["disconnected", "unknown", "parked"],
+  ] as const)(
+    "matches the manual refund retry offer and write on a %s binding (%s)",
+    (binding, result, state) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        await enable(f.A.tenant);
+        await setPolicy(f.admin, "one_approver");
+        const requested = await refund(f.admin, f.gift, 1000);
+        expect(requested.ok, requested.message).toBe(true);
+        const id = requested.rows[0].r.id;
+        await replica(
+          db,
+          "update public.donation_saga_outbox set max_attempts=1 where id=$1",
+          [id],
+        );
+        const sent = await claim(db, id, 900);
+        expect(sent.outcome).toBe("claimed");
+        expect(
+          await report(db, id, Number(sent.attempt), {
+            result,
+            retry_delay_seconds: 30,
+          }),
+        ).toMatchObject({ outcome: state });
+        const changed = await db.query(
+          `update public.payment_account_bindings set status=$3,
+         restricted_at=case when $3='restricted' then now() end,
+         disconnected_at=case when $3='disconnected' then now() end
+         where tenant_id=$1 and id=$2`,
+          [f.A.tenant, f.A.binding, binding],
+        );
+        expect(changed.rowCount).toBe(1);
+        const queue = await asCaller(
+          db,
+          f.admin,
+          "select public.parked_provider_work(null,null,50) r",
+          [],
+        );
+        expect(queue.ok, queue.message).toBe(true);
+        const entry = queue.rows[0].r.items.find(
+          (row: { id: string }) => row.id === id,
+        );
+        expect(entry).toMatchObject({ requestKind: "refund", state });
+        const allowed = binding === "restricted";
+        expect.soft(entry.refundCanRetry).toBe(allowed);
+        const decision = await asCaller(
+          db,
+          f.admin,
+          "select public.resolve_parked_provider_work('operation',$1,$2,'retry','Reviewed the parked refund',true,null,null) r",
+          [id, entry.generation],
+        );
+        if (allowed) {
+          expect(decision.ok, decision.message).toBe(true);
+          expect(decision.rows[0].r).toMatchObject({
+            outcome: "retried",
+            replayed: false,
+          });
+        } else {
+          expect(decision).toMatchObject({
+            ok: false,
+            code: "55000",
+            hint: "PARKED_BINDING_INACTIVE",
+          });
+        }
+        expect(
+          (
+            await db.query(
+              `select o.status,r.state as reservation,
+        (select count(*)::int from public.payment_repair_cases c where c.tenant_id=o.tenant_id and c.operation_id=o.id and c.resolved_at is null) as open_cases
+        from public.donation_saga_outbox o join private.posted_refund_reservations r on r.tenant_id=o.tenant_id and r.operation_id=o.id
+        where o.tenant_id=$1 and o.id=$2`,
+              [f.A.tenant, id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            status: allowed ? "retry_wait" : state,
+            reservation: "held",
+            open_cases: allowed ? 0 : 1,
+          },
+        ]);
+      }),
+  );
   it("retains an unknown refund past the provider window and releases an unperformed one", () =>
     inTx(db, async () => {
       const f = await fixture();

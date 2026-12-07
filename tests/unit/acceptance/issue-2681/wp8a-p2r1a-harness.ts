@@ -12,6 +12,7 @@ export type Attempt = {
   code?: string;
   message?: string;
   constraint?: string;
+  hint?: string;
 };
 
 export const account = () =>
@@ -86,13 +87,14 @@ export async function attempt(
     return { ok: true, rows: result.rows as Row[] };
   } catch (error) {
     await db.query("ROLLBACK TO SAVEPOINT r1a_attempt");
-    const e = error as { code?: string; message?: string; constraint?: string };
+    const e = error as pg.DatabaseError;
     return {
       ok: false,
       rows: [],
       code: e.code,
       message: e.message,
       constraint: e.constraint,
+      hint: e.hint,
     };
   }
 }
