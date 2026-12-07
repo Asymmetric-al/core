@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -308,6 +309,82 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
+    it("keeps tenant_site_settings, create_site, and set_site_status compatible with the previous build's strict schemas while exposing footer_credit via tenant_site_settings_v2", async () => {
+      const baseSiteFields = {
+        id: z.guid(),
+        name: z.string(),
+        is_default: z.boolean(),
+        status: z.enum(["active", "inactive"]),
+        primary_domain: z.string().nullable(),
+      };
+      const baseSiteSettingsRpcSchema = z.strictObject({
+        sites: z.array(z.strictObject(baseSiteFields)),
+        brand: z.strictObject({ display_name: z.string() }).nullable(),
+      });
+      const baseSiteCommandRowSchema = z.strictObject({
+        ...baseSiteFields,
+        tenant_id: z.guid(),
+      });
+
+      const oldSettings = await asRole<{ result: unknown }>(
+        "authenticated",
+        adminA,
+        "select public.tenant_site_settings($1) as result",
+        [id.TA],
+      );
+      expect(oldSettings.code, oldSettings.message).toBeNull();
+      expect(
+        baseSiteSettingsRpcSchema.safeParse(oldSettings.rows[0]!.result)
+          .success,
+      ).toBe(true);
+
+      const oldCreate = await asRole<{ result: unknown }>(
+        "authenticated",
+        adminA,
+        "select public.create_site($1, $2) as result",
+        [id.TA, "Previous Build Site"],
+      );
+      expect(oldCreate.code, oldCreate.message).toBeNull();
+      expect(
+        baseSiteCommandRowSchema.safeParse(oldCreate.rows[0]!.result).success,
+      ).toBe(true);
+
+      const oldStatus = await asRole<{ result: unknown }>(
+        "authenticated",
+        adminA,
+        "select public.set_site_status($1, $2, $3) as result",
+        [id.TA, id.siteA2, "inactive"],
+      );
+      expect(oldStatus.code, oldStatus.message).toBeNull();
+      expect(
+        baseSiteCommandRowSchema.safeParse(oldStatus.rows[0]!.result).success,
+      ).toBe(true);
+
+      const v2Settings = await asRole<{
+        result: { sites: Array<Record<string, unknown>> };
+      }>(
+        "authenticated",
+        adminA,
+        "select public.tenant_site_settings_v2($1) as result",
+        [id.TA],
+      );
+      expect(v2Settings.code, v2Settings.message).toBeNull();
+      expect(v2Settings.rows[0]!.result.sites).toHaveLength(2);
+      expect(
+        v2Settings.rows[0]!.result.sites.every(
+          (site) => site.footer_credit === false,
+        ),
+      ).toBe(true);
+
+      const v2Foreign = await asRole(
+        "authenticated",
+        adminB,
+        "select public.tenant_site_settings_v2($1) as result",
+        [id.TA],
+      );
+      expect(v2Foreign.code).toBe("42501");
+    });
+
     it("defaults footer_credit to false on existing and newly created Sites and classifies sites.name and sites.footer_credit as public", async () => {
       const existing = await db.query<{ id: string; footer_credit: boolean }>(
         `select id::text, footer_credit from public.sites where id in ($1, $2, $3) order by id`,
@@ -315,14 +392,18 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(existing.rows.every((r) => r.footer_credit === false)).toBe(true);
 
-      const created = await asRole<{ result: Record<string, unknown> }>(
+      const created = await asRole<{
+        result: Record<string, unknown>;
+        footer_credit: boolean;
+      }>(
         "authenticated",
         adminA,
-        "select public.create_site($1, $2) as result",
+        "with created as (select public.create_site($1, $2) as result), settings as (select public.tenant_site_settings_v2($1) as s) select created.result, (select (item->>'footer_credit')::boolean from jsonb_array_elements(settings.s->'sites') as item where item->>'id' = created.result->>'id') as footer_credit from created, settings",
         [id.TA, "Fresh Default Off Site"],
       );
       expect(created.code, created.message).toBeNull();
-      expect(created.rows[0]!.result.footer_credit).toBe(false);
+      expect("footer_credit" in created.rows[0]!.result).toBe(false);
+      expect(created.rows[0]!.footer_credit).toBe(false);
 
       const policies = await db.query<{
         field_key: string;
@@ -498,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
       }>(
         "authenticated",
         adminA,
-        "select public.tenant_site_settings($1) as result",
+        "select public.tenant_site_settings_v2($1) as result",
         [id.TA],
       );
       expect(settingsA.code, settingsA.message).toBeNull();

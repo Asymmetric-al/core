@@ -195,7 +195,7 @@ const ROUTES: Route[] = [
     operation: "admin.sites.read",
     handler: settingsGET as Handler,
     request: getRequest,
-    rpcName: "tenant_site_settings",
+    rpcName: "tenant_site_settings_v2",
   },
   ...WRITES,
 ];
@@ -308,7 +308,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     expectNoStore(response, "read");
     expect(await bodyOf(response)).toEqual(answer);
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("tenant_site_settings", {
+    expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
   });
@@ -339,7 +339,6 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         is_default: false,
         status: "active",
         primary_domain: null,
-        footer_credit: false,
       },
     });
     expect(rpc).toHaveBeenCalledTimes(1);
@@ -370,7 +369,6 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         is_default: false,
         status: "inactive",
         primary_domain: null,
-        footer_credit: false,
       },
     });
     expect(rpc).toHaveBeenCalledWith("set_site_status", {
@@ -800,7 +798,6 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         is_default: false,
         status: "active",
         primary_domain: null,
-        footer_credit: false,
       },
     });
     expect(step).toHaveBeenCalledTimes(1);
@@ -810,10 +807,10 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     expect(seen).toEqual([{ id: SITE, tenantId: TENANT }, null]);
     expect(rpc.mock.calls.map(([fn]) => fn)).toEqual([
       "create_site",
-      "tenant_site_settings",
-      "tenant_site_settings",
+      "tenant_site_settings_v2",
+      "tenant_site_settings_v2",
     ]);
-    expect(rpc).toHaveBeenLastCalledWith("tenant_site_settings", {
+    expect(rpc).toHaveBeenLastCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
