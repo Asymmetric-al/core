@@ -442,6 +442,40 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     }
   });
 
+  it("pins a pending proposal under the gift lock when staff supply a revision", async () => {
+    const right = new pg.Client({ connectionString: ADMIN_URL });
+    await right.connect();
+    try {
+      await db.query("begin");
+      const f = await fixture();
+      expect((await setPolicy(f.admin, "separation_of_duties")).ok).toBe(true);
+      await db.query("commit");
+      const seen = await revision(f);
+      await db.query("begin");
+      await db.query(
+        "select pg_advisory_xact_lock(hashtextextended($1,2681))",
+        [f.gift],
+      );
+      await right.query("begin");
+      const pid = await pidOf(right);
+      const pending = asCaller(
+        right,
+        f.other,
+        "select public.apply_posted_gift_item($1,$2,'amount_correction',$3,$4,'Reviewed amount',true) r",
+        [f.gift, randomUUID(), { amountCents: 12000 }, seen],
+      );
+      const waiting = await blockedBy(db, pid);
+      await db.query("commit");
+      const result = await pending;
+      expect(result.ok, result.message).toBe(true);
+      expect(result.rows[0].r.status).toBe("pending");
+      expect(waiting).toBe(true);
+    } finally {
+      await db.query("rollback");
+      await right.query("rollback");
+      await right.end();
+    }
+  }, 15000);
   async function machine(sql: string, args: unknown[]) {
     await role(db, null);
     await db.query("select set_config('app.current_tenant_id','',true)");
