@@ -10,12 +10,15 @@ import {
   supportNotificationPreferencesListAnswer,
   supportSavedViewsAnswer,
 } from "@asym/api/admin/support-hub/answers";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
 import {
   RefusedWrite,
   UnknownOutcomeError,
 } from "../../../../../../apps/admin/features/mission-control/route-answer";
+import { withSupportHubAccess } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
 import {
   isSupportNotFoundError,
   SupportApiError,
@@ -25,7 +28,17 @@ import {
   supportWriteFailure,
 } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 
-afterEach(() => vi.unstubAllGlobals());
+const getAuthContextMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/auth/context")>()),
+  getAuthContext: getAuthContextMock,
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  getAuthContextMock.mockReset();
+});
 
 // WP2b, AL-2675: the client calls the app's own API through the own-API
 // wrapper, which refuses any other path before a request; the stubbed path
@@ -126,11 +139,19 @@ const storedMessage = {
   updatedAt: AT,
 };
 
-function answerWith(status: number, body: unknown) {
+function answerWith(
+  status: number,
+  body: unknown,
+  { byRoute = true }: { byRoute?: boolean } = {},
+) {
   const fetchMock = vi.fn(
     async (_path: string, _init?: RequestInit) =>
       new Response(body === undefined ? null : JSON.stringify(body), {
         status,
+        headers:
+          byRoute && status >= 400 && status < 500
+            ? { [ROUTE_REFUSAL_HEADER]: "1" }
+            : {},
       }),
   );
   vi.stubGlobal("fetch", fetchMock);
@@ -382,6 +403,77 @@ describe("Support Hub writes", () => {
       ).rejects.toMatchObject({ name: "UnknownOutcomeError" });
     },
   );
+
+  it("treats a JSON 4xx with words that the route did not mark, as a gateway sends, as a change that may have been made (red: a refusal, so nothing was held)", async () => {
+    const gateway = { error: "Too many requests", source: "gateway" };
+    answerWith(429, gateway, { byRoute: false });
+    await expect(assign()).rejects.toMatchObject({
+      name: "UnknownOutcomeError",
+      message: UNKNOWN_CHANGE,
+    });
+    answerWith(429, gateway, { byRoute: false });
+    await expect(
+      supportApiWriteNoContent("/api/admin/support/labels/label-1", "DELETE"),
+    ).rejects.toMatchObject({ name: "UnknownOutcomeError" });
+  });
+
+  const staffCaller = {
+    isAuthenticated: true,
+    userId: "user-1",
+    email: "user-1@example.com",
+    tenantId: "tenant-1",
+    role: "staff",
+    memberships: membershipsForRole("staff", "tenant-1"),
+  };
+  const routeRequest = () =>
+    new Request(
+      "https://admin.example.test/api/admin/support/conversations/conversation-1/assign",
+      { method: "PATCH" },
+    );
+
+  it("marks every refusal the Support Hub's access wrapper answers, its own and its route's, and never a success (red: no mark)", async () => {
+    getAuthContextMock.mockResolvedValue({
+      isAuthenticated: false,
+      userId: null,
+      tenantId: null,
+    });
+    const unsigned = await withSupportHubAccess(routeRequest(), async () =>
+      Response.json({ conversation: storedConversation }),
+    );
+    expect(unsigned.status).toBe(401);
+    expect(unsigned.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
+
+    getAuthContextMock.mockResolvedValue(staffCaller);
+    const closed = await withSupportHubAccess(routeRequest(), async () =>
+      Response.json({ error: "This conversation is closed." }, { status: 409 }),
+    );
+    expect(closed.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
+    const done = await withSupportHubAccess(routeRequest(), async () =>
+      Response.json({ conversation: storedConversation }),
+    );
+    expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+    const failed = await withSupportHubAccess(routeRequest(), async () =>
+      Response.json({ error: "Database unavailable." }, { status: 500 }),
+    );
+    expect(failed.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+  });
+
+  it("takes a refusal the Support Hub route answers through its access wrapper as a refusal in its words", async () => {
+    getAuthContextMock.mockResolvedValue(staffCaller);
+    const answered = await withSupportHubAccess(routeRequest(), async () =>
+      Response.json({ error: "This conversation is closed." }, { status: 409 }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answered),
+    );
+    const error = await assign().catch((failure: unknown) => failure);
+    expect(error).toMatchObject({
+      name: "RefusedWrite",
+      status: 409,
+      message: "This conversation is closed.",
+    });
+  });
 
   it("shows the route's own words for a refusal, the may-have-been-made words for an unknown outcome, and the screen's words otherwise (red: the route's words were replaced)", () => {
     const fallback = "Couldn’t move the conversation. Try again.";

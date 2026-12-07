@@ -1,18 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { UnknownOutcomeError } from "../../../../../../apps/admin/features/mission-control/route-answer";
+import { SupportWriteHeld } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 import {
   describeBulkReport,
   runBulkMutations,
 } from "../../../../../../apps/admin/features/support-hub/lib/bulk-mutations";
 
 const MAY_HAVE_BEEN_MADE = "The change may have been made.";
+const HELD = "An earlier change here may have been made.";
 const FAILURE = "Could not mark every conversation resolved.";
 const SUCCESS = "Marked 3 conversations resolved.";
 
-function outcomes(...results: Array<"made" | "unknown" | "refused">) {
+function outcomes(...results: Array<"made" | "unknown" | "refused" | "held">) {
   return runBulkMutations(results, async (result) => {
     if (result === "unknown") throw new UnknownOutcomeError(MAY_HAVE_BEEN_MADE);
+    if (result === "held") throw new SupportWriteHeld(HELD);
     if (result === "refused")
       throw new Error("The Support Hub refused this change.");
     return result;
@@ -45,6 +48,16 @@ describe("runBulkMutations", () => {
       unknown: 1,
     });
   });
+
+  it("counts a row never sent because an earlier change to it is held apart from the changes that may have been made (red: it was counted as a change that may have been made)", async () => {
+    expect(await outcomes("made", "unknown", "held", "refused")).toMatchObject({
+      total: 4,
+      succeeded: 1,
+      failed: 3,
+      unknown: 1,
+      held: 1,
+    });
+  });
 });
 
 describe("what a bulk change says when some outcomes are unknown (red: it said the change could not be made to every conversation)", () => {
@@ -73,6 +86,27 @@ describe("what a bulk change says when some outcomes are unknown (red: it said t
       tone: "warning",
       message:
         "The change may have been made to 2 conversations: what is stored is being read again, so check before you try again.",
+    });
+  });
+
+  it("says a row held for an earlier change was not sent, never that this change may have been made to it (red: it said the change may have been made to it)", async () => {
+    expect(
+      describeBulkReport(await outcomes("held", "held"), SUCCESS, FAILURE),
+    ).toEqual({
+      tone: "warning",
+      message:
+        "It was not sent for 2 conversations: an earlier change there may have been made and is being read again, so check before you try again.",
+    });
+    expect(
+      describeBulkReport(
+        await outcomes("made", "unknown", "held", "refused"),
+        SUCCESS,
+        FAILURE,
+      ),
+    ).toEqual({
+      tone: "warning",
+      message:
+        "The change may have been made to 1 conversation: what is stored is being read again, so check before you try again. It was not sent for 1 conversation: an earlier change there may have been made and is being read again, so check before you try again. It was made to 1 conversation. It could not be made to 1 conversation.",
     });
   });
 

@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import { setPlatform } from "@ui-sdk/core/testing";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -505,6 +506,70 @@ describe("Support composer focus through a send", () => {
     expect(await thread.findByText(REPLY)).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(requests.sends()).toHaveLength(2));
+  });
+
+  it("keeps a failed note's Retry when it is pressed while another send is still in flight, until a send actually succeeds (red: the banner closed though nothing was retried)", async () => {
+    const requests = planRequests(
+      [],
+      [
+        () =>
+          new Response(
+            JSON.stringify({ error: "This conversation is closed." }),
+            {
+              status: 409,
+              headers: {
+                "content-type": "application/json",
+                [ROUTE_REFUSAL_HEADER]: "1",
+              },
+            },
+          ),
+        "wait",
+      ],
+    );
+    renderComposer();
+    fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
+      detail: 1,
+    });
+    await focusedEditorWith("Internal note", "<p>Called the donor.</p>");
+    const send = screen.getByRole("button", {
+      name: "Add internal note",
+      exact: true,
+    });
+    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("This conversation is closed."),
+    );
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.getByText("Internal note failed")).toBeTruthy();
+
+    await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(requests.sends()).toHaveLength(2));
+
+    fireEvent.click(retry);
+    await act(async () => undefined);
+    await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
+    expect(screen.getByText("Internal note failed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+    expect(requests.sends()).toHaveLength(2);
+
+    await requests.answerWaiting(
+      0,
+      answer(200, {
+        message: {
+          id: "message-1",
+          conversationId: conversation.id,
+          deliveryState: "delivered",
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Internal note added."),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
   });
 
   it.each(cases)(

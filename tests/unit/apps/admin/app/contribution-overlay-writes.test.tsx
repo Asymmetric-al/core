@@ -188,6 +188,36 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     },
   );
 
+  it("holds a receipt send on a gift opened from a link that spells its id in capitals, so Send receipt stays unavailable until the gift is read again (red: the hold sat under the stored spelling, and Send receipt came back while the read was pending)", async () => {
+    const routes = stubRoutes(async () =>
+      Response.json(
+        { error: "Internal error", requestId: "req-5xx" },
+        { status: 500 },
+      ),
+    );
+    const view = render(overlayOf(DONATION_ID.toUpperCase()));
+
+    fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Receipt may have been sent", {
+        description: UNKNOWN,
+      }),
+    );
+    await waitFor(() => expect(routes.detailReads()).toBeGreaterThan(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(view.getByRole("button", { name: /send receipt/i })).toHaveProperty(
+      "disabled",
+      true,
+    );
+
+    routes.reread.open();
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: /send receipt/i }),
+      ).toHaveProperty("disabled", false),
+    );
+  });
+
   it("keeps saying a receipt send is unconfirmed when the read after it fails, and Read again confirms it", async () => {
     let readsFail = true;
     let detailReads = 0;

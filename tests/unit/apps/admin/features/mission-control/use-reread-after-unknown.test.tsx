@@ -138,6 +138,83 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     expect(result.current.readFailed).toBe(false);
   });
 
+  it("shows a failed read beside the hold it failed for: a newer hold still being read never takes the older hold's failure (red: the newer write's title shown with the older hold's failure)", async () => {
+    const read = reads();
+    const { result } = mount("own-failure", read.refetch);
+    act(() =>
+      result.current.afterWriteError(
+        new UnknownOutcomeError("The receipt may have been sent."),
+        "resend_receipt",
+      ),
+    );
+    await read.answer(0, false);
+    expect(result.current.readFailed).toBe(true);
+
+    act(() =>
+      result.current.afterWriteError(
+        new UnknownOutcomeError("The gift may have been approved."),
+        "approve_staged_gift",
+      ),
+    );
+    expect(result.current.write).toMatchObject({
+      thing: "resend_receipt",
+      message: "The receipt may have been sent.",
+    });
+    expect(result.current.readFailed).toBe(true);
+
+    await read.answer(1, true);
+    expect(result.current.unavailable).toBe(false);
+    expect(result.current.write).toBeUndefined();
+  });
+
+  it("starts the read on a view already open when a hold on it is recorded from another screen, so it never sits held without a read (red: no read until the view was opened again)", async () => {
+    const open = reads();
+    const view = mount("late-hold", open.refetch);
+    const closed = reads();
+    const elsewhere = mount("closed-view", closed.refetch);
+    expect(open.refetch).not.toHaveBeenCalled();
+
+    act(() =>
+      elsewhere.result.current.afterWriteErrorOn(
+        ["rule-a", "late-hold"],
+        UNKNOWN,
+        "gift-a",
+      ),
+    );
+
+    await waitFor(() => expect(open.refetch).toHaveBeenCalledTimes(1));
+    expect(closed.refetch).not.toHaveBeenCalled();
+    expect(view.result.current.held("gift-a")).toBe(true);
+    await open.answer(0, true);
+    expect(view.result.current.unavailable).toBe(false);
+  });
+
+  it("starts one read between the open views of one key when a hold arrives from elsewhere (red: none)", async () => {
+    const first = reads();
+    mount("shared-late-hold", first.refetch);
+    const second = reads();
+    mount("shared-late-hold", second.refetch);
+    const elsewhere = mount("shared-elsewhere", reads().refetch);
+
+    act(() =>
+      elsewhere.result.current.afterWriteErrorOn(
+        ["rule-a", "shared-late-hold"],
+        UNKNOWN,
+        "gift-b",
+      ),
+    );
+
+    await waitFor(() =>
+      expect(
+        first.refetch.mock.calls.length + second.refetch.mock.calls.length,
+      ).toBe(1),
+    );
+    await act(async () => undefined);
+    expect(
+      first.refetch.mock.calls.length + second.refetch.mock.calls.length,
+    ).toBe(1);
+  });
+
   it("holds nothing for a definite refusal", () => {
     const read = reads();
     const { result } = mount("refused", read.refetch);

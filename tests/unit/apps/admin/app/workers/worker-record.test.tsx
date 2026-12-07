@@ -1284,20 +1284,28 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       purpose: "member_invite",
       delivery_mode: "email",
       status: "issued",
-      expires_at: "2026-12-05T09:00:00+00:00",
+      expires_at: "2099-12-05T09:00:00+00:00",
       created_at: "2026-11-28T09:00:00+00:00",
     };
 
-    async function inviteWithUnknownOutcome(invitations: unknown[]) {
+    async function inviteWithUnknownOutcome(
+      invitations: unknown[],
+      before: unknown[] = [],
+    ) {
       const dialog = await issueInvitation();
+      let sent = false;
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         const path = String(url);
         if (init?.method === "POST") {
+          sent = true;
           posts.push({ path, body: JSON.parse(String(init.body)) });
           return respond({ status: 502, body: null });
         }
         if (path.startsWith(INVITATIONS)) {
-          return respond({ status: 200, body: { invitations } });
+          return respond({
+            status: 200,
+            body: { invitations: sent ? invitations : before },
+          });
         }
         return respond({ status: 200, body: { worker: current } });
       });
@@ -1327,6 +1335,41 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
         1,
       );
+    });
+
+    async function expectStillHeld(dialog: HTMLElement) {
+      await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
+      expect(
+        await within(dialog).findByRole("button", { name: "Read again" }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByText("Invitation may have been created"),
+      ).toBeTruthy();
+      expect(
+        (
+          within(dialog).getByRole("button", {
+            name: "Create invitation",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        within(dialog).queryByText(/is already waiting to be accepted/i),
+      ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
+    }
+
+    it("an expired invitation for that address, whose stored status still says issued, keeps the hold (red: released as waiting, and Create offered again once Done)", async () => {
+      const dialog = await inviteWithUnknownOutcome([
+        { ...pending, expires_at: "2020-01-01T00:00:00+00:00" },
+      ]);
+      await expectStillHeld(dialog);
+    });
+
+    it("a live invitation for that address that was already waiting before Create, as for another worker sharing it, keeps the hold (red: released as this worker's invitation)", async () => {
+      const dialog = await inviteWithUnknownOutcome([pending], [pending]);
+      await expectStillHeld(dialog);
     });
 
     it("a read that shows only another address's invitation keeps the hold: Create stays unavailable and the invitation is still said to be unconfirmed (red: released, and Create offered again)", async () => {
