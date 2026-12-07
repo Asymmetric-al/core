@@ -128,6 +128,7 @@ export async function loadInboundEmailForWorkflow(
     .from(INBOUND_TABLE)
     .select(INBOUND_COLUMNS)
     .eq("id", input.inboundEmailRowId)
+    .eq("tenant_id", input.tenantId)
     .maybeSingle();
 
   if (error) {
