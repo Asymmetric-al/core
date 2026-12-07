@@ -351,6 +351,104 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
         await attempt(db, factsCopy, [original.id, "worker_restricted", 1000]),
       ).toMatchObject({ ok: false, code: "23514" });
     }));
+  it("withholds a pre-P1 worker fund snapshot without a missionary_id", () =>
+    inTx(db, async () => {
+      const legacy = factsCopy.replace(
+        "jsonb_set(lines_snapshot,'{0,label}',",
+        "jsonb_set(jsonb_set(lines_snapshot,'{0,fund_id}',to_jsonb($4::uuid)),'{0,label}',",
+      );
+      expect(
+        (await attempt(db, legacy, [original.id, "correction", 1000, newFund]))
+          .ok,
+      ).toBe(true);
+      expect(
+        (
+          await db.query(
+            "update public.parties p set security_level='restricted',public_alias='Restricted alias' from public.missionaries m where m.tenant_id=$1 and m.id=$2 and p.tenant_id=m.tenant_id and p.id=m.party_id",
+            [fx.A.tenant, workerId],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await db.query(
+            "select private.posted_receipt_claim_current(tenant_id,id) admitted from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1",
+            [original.id],
+          )
+        ).rows[0].admitted,
+      ).toBe(false);
+    }));
+  it("keeps anonymity-only changes out of receipt history", () =>
+    inTx(db, async () => {
+      const result = await write("anonymity_correction", { anonymous: true });
+      expect(result.ok, result.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select facts_version from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([{ facts_version: 1 }]);
+    }));
+  it("rejects a malformed target fund as a proposal error", () =>
+    inTx(db, async () => {
+      expect(
+        (
+          await write("fund_correction", {
+            fundId: "not-a-fund",
+            lineId: original.line,
+          })
+        ).code,
+      ).toBe("22023");
+    }));
+  it("keeps a positive historic gift-level residual on its original designated line", () =>
+    inTx(db, async () => {
+      await db.query(
+        "insert into public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,source_key,posted_gift_line_id,amount_delta_cents) values ($1,$2,$3,'usd','correction_delta','historic-adjustment',NULL,200),($1,$2,$3,'usd','refund_reversal','historic-refund',$4,-1000)",
+        [fx.A.tenant, original.id, fx.A.entity, original.line],
+      );
+      expect(
+        (
+          await db.query(
+            "select effective_amount_cents::int cents from private.posted_gift_current_lines where posted_gift_id=$1",
+            [original.id],
+          )
+        ).rows,
+      ).toEqual([{ cents: 200 }]);
+    }));
+  it("distributes the final cent using the exact quotient", () =>
+    inTx(db, async () => {
+      const id = randomUUID();
+      await db.query("set constraints all deferred");
+      await db.query(
+        `insert into public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,amount,currency,gift_date,
+      recorded_outside_asym,import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
+      values($1,$2,$1::uuid::text,'import',$3,$4,1000000000001,'usd',current_date,true,$5,'recorded_outside_asym','recorded_outside_asym','import')`,
+        [id, fx.A.tenant, imported.donor, fx.A.entity, randomUUID()],
+      );
+      await db.query(
+        `insert into public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
+      select $1,$2,$3,'usd',n,$4,amount from (values(1,999999999999::bigint),(2,1),(3,1)) l(n,amount)`,
+        [fx.A.tenant, id, fx.A.entity, fx.A.fund],
+      );
+      const result = await write(
+        "amount_correction",
+        { amountCents: 500000000001 },
+        0,
+        randomUUID(),
+        id,
+      );
+      expect(result.ok, result.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select effective_amount_cents::text cents from private.posted_gift_current_lines where posted_gift_id=$1 order by line_number",
+            [id],
+          )
+        ).rows.map((r) => r.cents),
+      ).toEqual(["500000000000", "1", "0"]);
+    }));
   it("voids an imported gift once without originating an intake or an official receipt", () =>
     inTx(db, async () => {
       expect(
@@ -364,7 +462,22 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           " ",
         ),
       ).toMatchObject({ ok: false, code: "22023" });
-      const r = await write("imported_void", {}, 0, randomUUID(), imported.id);
+      const key = randomUUID();
+      const r = await write("imported_void", {}, 0, key, imported.id);
+      expect(
+        (await write("imported_void", {}, 0, key, imported.id)).rows,
+      ).toEqual(r.rows);
+      expect(
+        (await write("imported_void", {}, 1, randomUUID(), imported.id)).code,
+      ).toBe("55000");
+      expect(
+        (
+          await db.query(
+            "select count(*)::int n from public.posted_gift_successors where posted_gift_id=$1",
+            [imported.id],
+          )
+        ).rows[0].n,
+      ).toBe(1);
       expect(r.ok, r.message).toBe(true);
       expect(
         (
@@ -389,6 +502,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     }));
   it("allows a zero receipt total only on void facts", () =>
     inTx(db, async () => {
+      expect(
+        await attempt(db, factsCopy, [original.id, "void", 1000]),
+      ).toMatchObject({ ok: false, code: "23514" });
       expect(
         await attempt(db, factsCopy, [original.id, "correction", 0]),
       ).toMatchObject({ ok: false, code: "23514" });
@@ -520,7 +636,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(change.rowCount).toBe(1);
       expect(await current()).toBe(false);
       const delivery = await db.query(
-        "select to_regprocedure('public.mail_receipt_donation_refunded(uuid)') is not null as installed",
+        "select exists(select from pg_proc p where p.oid=to_regprocedure('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)') and p.prosrc like '%check_correction_receipt_claim_current%') as installed",
       );
       if (delivery.rows[0].installed) {
         const log = await db.query(
@@ -571,7 +687,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       expect(
         await attempt(db, factsCopy, [original.id, "void", 0]),
       ).toMatchObject({ ok: true });
-      expect(await summarize()).toEqual([{ posted_cents: "0" }]);
+      expect(await summarize()).toEqual([{ posted_cents: "1000" }]);
     }));
   it("moves the worker's full net to the second worker and limits successor history to the selected finance tenant", () =>
     inTx(db, async () => {

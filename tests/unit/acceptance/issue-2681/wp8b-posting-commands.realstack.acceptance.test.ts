@@ -9,7 +9,6 @@ import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 import {
   ADMIN_URL,
-  GUARD_TEST_GRANTS,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
@@ -82,13 +81,12 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const amount = options.lines.reduce((sum, l) => sum + l.amount, 0);
       const donationId = randomUUID();
-      await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", side.tenant);
       await db.query(
         `INSERT INTO public.donations
            (id, tenant_id, legal_entity_id, payment_account_binding_id, provider_account_ref, livemode,
-            amount, currency, status, is_anonymous, site_id, entry_surface, source_code_id, unlisted_source_code)
-         VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', 'pending', false, $7, $8, $9, $10)`,
+            amount, currency, is_anonymous, site_id, entry_surface, source_code_id, unlisted_source_code)
+         VALUES ($1, $2, $3, $4, $5, false, $6, 'usd', false, $7, $8, $9, $10)`,
         [
           donationId,
           side.tenant,

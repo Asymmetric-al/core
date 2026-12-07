@@ -500,7 +500,7 @@ export async function runMoneySchedule(
   parts.push(
     await part(
       "worker",
-      ["operation"],
+      ["operation", "refund_operation"],
       async (row) => {
         const run = await runOperation({
           rpc: operationRpc,

@@ -401,20 +401,28 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         "select id from public.donations where id=$1 for no key update",
         [f.donation],
       );
-      await inTx(right, async () => {
-        await right.query("set local lock_timeout='500ms'");
-        const finalized = await command(
-          right,
-          "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
-          [key, { status: "pending" }, "re_testfinalize"],
-        );
-        expect(finalized).toMatchObject({ applied: true, state: "finalized" });
-      });
+      await right.query("BEGIN");
+      await right.query("set local lock_timeout='500ms'");
+      const finalized = await command(
+        right,
+        "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+        [key, { status: "pending" }, "re_testfinalize"],
+      );
+      expect(finalized).toMatchObject({ applied: true, state: "finalized" });
+      await right.query("COMMIT");
     } finally {
       await db.query("rollback");
       await right.end();
     }
     await inTx(db, async () => {
+      expect(
+        (
+          await db.query(
+            "select state,requested_amount::int cents from public.contribution_refund_attempts where tenant_id=$1 and idempotency_key=$2",
+            [f.A.tenant, key],
+          )
+        ).rows,
+      ).toEqual([{ state: "finalized", cents: 3500 }]);
       const increase = await attempt(
         db,
         "update public.contribution_refund_attempts set requested_amount=3501 where tenant_id=$1 and idempotency_key=$2",
@@ -494,6 +502,94 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       }),
   );
 
+  it("releases an unposted winning dispute without adding a loss-review hold", () =>
+    inTx(db, async () => {
+      const f = await gift(false, false),
+        id = disputeId();
+      for (const status of ["needs_response", "won"])
+        expect(
+          await drain(db, (await defer(f.A, f.pi, id, status, 2000)).id),
+        ).toMatchObject({ outcome: "applied" });
+      expect(
+        (
+          await db.query(
+            "select reserved_cents::int cents from public.gift_disputes where dispute_id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ cents: 0 }]);
+      expect(
+        (
+          await db.query(
+            "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='dispute_review' and resolved_at is null",
+            [f.stage],
+          )
+        ).rowCount,
+      ).toBe(0);
+    }));
+  it("credits only the already-recorded local refund before settling alongside a dispute", () =>
+    inTx(db, async () => {
+      const f = await gift(false, false),
+        key = randomUUID(),
+        reference = "re_" + randomUUID().replaceAll("-", "");
+      await command(
+        db,
+        "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,4500,$3) a",
+        [f.A.tenant, f.donation, key],
+      );
+      await command(
+        db,
+        "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
+        [
+          key,
+          { status: "local_update_failed", referenceId: reference },
+          reference,
+        ],
+      );
+      expect(
+        (
+          await db.query(
+            "update public.donations set stripe_refund_ids=array[$2::text],refund_amount=4500 where id=$1",
+            [f.donation, reference],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const id = disputeId();
+      await drain(db, (await defer(f.A, f.pi, id, "needs_response", 2000)).id);
+      const event = await defer(
+        f.A,
+        f.pi,
+        reference,
+        "succeeded",
+        4500,
+        "refund.updated",
+      );
+      expect(await drain(db, event.id, "refund")).toMatchObject({
+        outcome: "awaiting_staff_posting",
+      });
+      await drain(db, (await defer(f.A, f.pi, id, "prevented", 2000)).id);
+      const revision = (
+        await db.query(
+          "select updated_at::text rev from public.staged_gifts where id=$1",
+          [f.stage],
+        )
+      ).rows[0].rev;
+      const post = await asCaller(
+        db,
+        f.finance,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+        [f.A.tenant, f.stage, revision, randomUUID(), "Reviewed signed refund"],
+      );
+      expect(post.ok, post.message).toBe(true);
+      expect(
+        (
+          await db.query(
+            "select refund_amount::int cents from public.donations where id=$1",
+            [f.donation],
+          )
+        ).rows,
+      ).toEqual([{ cents: 4500 }]);
+    }));
   it("escalates a closed inquiry when the chargeback has the same provider second", () =>
     inTx(db, async () => {
       const f = await gift(),
@@ -728,7 +824,15 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           )
         ).rows,
       ).toEqual([]);
-      expect(JSON.stringify(donor.rows)).not.toContain(id);
+      const full = await db.query(
+        "select * from public.posted_gift_effective_lines_for_tenant($1,$2,true)",
+        [f.A.tenant, f.donor],
+      );
+      expect(full.rowCount).toBe(2);
+      expect(JSON.stringify(full.rows)).not.toContain(id);
+      expect(
+        Object.keys(full.rows[0]).some((key) => key.includes("dispute")),
+      ).toBe(false);
     }));
   it("does not post on an inquiry close or release a chargeback on an older closure", () =>
     inTx(db, async () => {

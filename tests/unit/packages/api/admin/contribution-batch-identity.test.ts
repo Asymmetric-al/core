@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   contributionBatchIdFromToken,
+  executePostedBatchItem,
   isUniqueViolation,
   replayContributionBatch,
 } from "../../../../../packages/api/src/admin/contribution-batches/batch-identity";
@@ -166,4 +167,84 @@ describe("contribution batch identity", () => {
       replay([storedBatch({ tenant_id: "tenant-2" })]),
     ).resolves.toBeNull();
   });
+});
+it("rejects a replay whose posted refund amount or confirmed reason changes", async () => {
+  const record = { id: SEEDED_GIFT, payload: { amount: 3500 } };
+  const base = {
+    supabaseAdmin: batchesTable([
+      storedBatch({
+        operation: "refund",
+        reason: "Verified gift",
+        selection_snapshot: { records: [record] },
+      }),
+    ]),
+    tenantId: TENANT,
+    batchId: BATCH_ID,
+    actorProfileId: ACTOR,
+    actionType: "refund",
+    recordIds: [SEEDED_GIFT],
+    records: [record],
+    reason: "Verified gift",
+  };
+  expect(await replayContributionBatch(base)).not.toBeNull();
+  await expect(
+    replayContributionBatch({
+      ...base,
+      records: [{ ...record, payload: { amount: 3501 } }],
+    }),
+  ).rejects.toThrow(/different batch/);
+  await expect(
+    replayContributionBatch({ ...base, reason: "Another reason" }),
+  ).rejects.toThrow(/different batch/);
+});
+it("calls the selected staff session once per posted batch item with the same key on retry", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const send = async (
+    input: Parameters<typeof executePostedBatchItem>[0],
+    guess: string | null = BATCH_ID,
+  ) =>
+    executePostedBatchItem(
+      input,
+      BATCH_ID,
+      async () => guess,
+      async () => ({
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          expect(name).toBe("apply_posted_gift_item");
+          calls.push(args);
+          return { data: { id: BATCH_ID, status: "queued" }, error: null };
+        },
+      }),
+    );
+  const input = {
+    tenantId: TENANT,
+    actorProfileId: ACTOR,
+    sourceSurface: "bulk_action" as const,
+    contributionId: SEEDED_GIFT,
+    actionType: "refund" as const,
+    confirmationToken: BATCH_ID,
+    reason: "Reviewed gift",
+    payload: { amount: 5000 },
+  };
+  expect(await send(input)).toBe(true);
+  expect(await send(input)).toBe(true);
+  expect(await send({ ...input, contributionId: BATCH_ID })).toBe(true);
+  expect(calls[0]).toMatchObject({
+    p_action: "refund",
+    p_proposal: { amountCents: 5000 },
+    p_confirmed: true,
+  });
+  expect(calls[1]).toEqual(calls[0]);
+  expect(calls[2]!.p_command).not.toBe(calls[0]!.p_command);
+  expect(await send(input, null)).toBe(false);
+  expect(calls).toHaveLength(3);
+  await expect(
+    executePostedBatchItem(
+      input,
+      BATCH_ID,
+      async () => SEEDED_GIFT,
+      async () => {
+        throw Error("Select a staff assignment");
+      },
+    ),
+  ).rejects.toThrow("Select a staff assignment");
 });

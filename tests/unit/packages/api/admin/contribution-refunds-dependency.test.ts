@@ -52,6 +52,7 @@ interface SupabaseStubOptions {
   stagedGift?: Row;
   tenant?: Row | null;
   donationUpdateError?: string | null;
+  claimError?: { code: string; message: string };
   refundAttempts?: Row[];
   corrections?: Row[];
 }
@@ -281,6 +282,8 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   const client = {
     async rpc(name: string, args: Record<string, unknown> = {}) {
       if (name === "claim_contribution_refund_attempt_locked") {
+        if (options.claimError)
+          return { data: null, error: options.claimError };
         const existing = refundAttempts.find(
           (row) =>
             row.tenant_id === args.p_tenant_id &&
@@ -840,6 +843,26 @@ describe("contribution refundContribution dependency", () => {
   });
 
   describe("blocked reasons (server-enforced before any provider call)", () => {
+    it("returns 409 before contacting Stripe when the claim exceeds the unreserved balance", async () => {
+      const stub = createSupabaseStub({
+        donation: donationRow(),
+        claimError: {
+          code: "23514",
+          message: "Refund exceeds the unreserved balance.",
+        },
+      });
+      const createStripe = vi.fn();
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({ supabaseAdmin: stub.client, createStripe }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: "Refund exceeds the unreserved balance.",
+      });
+      expect(createStripe).not.toHaveBeenCalled();
+    });
+
     it("rejects gifts without a provider charge with 409 and never calls Stripe", async () => {
       const stub = createSupabaseStub({
         donation: donationRow({

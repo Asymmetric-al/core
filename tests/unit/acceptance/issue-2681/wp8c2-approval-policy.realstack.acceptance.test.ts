@@ -463,6 +463,47 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
       }));
+    it("binds the selected non-fee allocation before a reviewer sees the proposal", () =>
+      inTx(db, async () => {
+        const line = (
+          await db.query(
+            "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
+            [gift.id],
+          )
+        ).rows[0].id;
+        const key = randomUUID();
+        const submit = (lineId: string) =>
+          asCaller(db, asker, requestSql, [
+            gift.id,
+            "designation_correction",
+            { lineId, designation: "Community" },
+            "Check allocation",
+            true,
+            key,
+            false,
+          ]);
+        const saved = answer(await submit(line));
+        expect(
+          (
+            await db.query(
+              "select payload from public.contribution_correction_requests where id=$1",
+              [saved.id],
+            )
+          ).rows[0].payload,
+        ).toEqual({ lineId: line, designation: "Community" });
+        expect(answer(await submit(line))).toEqual(saved);
+        expect((await submit(randomUUID())).code).toBe("23505");
+        const wrong = await asCaller(db, asker, requestSql, [
+          gift.id,
+          "designation_correction",
+          { lineId: randomUUID(), designation: "Community" },
+          "Check allocation",
+          true,
+          randomUUID(),
+          false,
+        ]);
+        expect(wrong.code).toBe("22023");
+      }));
     it("validates and stores the Unicode-trimmed designation", () =>
       inTx(db, async () => {
         const proposed = (designation: string) =>
@@ -622,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(changed.rowCount).toBe(0);
       }));
-    it("stores only the first concurrent decision and never applies a gift or receipt effect", async () => {
+    it("executes the first approval once and returns a conflict to the losing approver", async () => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();
       try {
@@ -652,10 +693,15 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(await blockedBy(db, rivalPid)).toBe(true);
         await db.query("COMMIT");
-        const returned = answer(await rival);
+        const returned = await rival;
         await right.query("COMMIT");
-        expect(returned).toEqual(first);
-        expect(await counts()).toEqual(before);
+        expect(returned.code).toBe("40001");
+        const after = await counts();
+        expect(Number(after.entries)).toBe(Number(before.entries) + 1);
+        expect(after.operations).toBe(before.operations);
+        await db.query("BEGIN");
+        expect(answer(await decision(admin, r.id)).status).toBe("approved");
+        expect(await counts()).toEqual(after);
         expect(
           (
             await db.query(

@@ -10,6 +10,7 @@ export const LOWER_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const CONNECTED_ACCOUNT = /^acct_[A-Za-z0-9]+$/;
 export const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9]+$/;
+export const REFUND_ID = /^re_[A-Za-z0-9]+$/;
 export const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 const CENTS = /^(0|[1-9][0-9]*)$/;
 
@@ -74,6 +75,16 @@ export const cancelRequestSchema = z.strictObject({
 
 export type CancelRequest = z.infer<typeof cancelRequestSchema>;
 
+export const refundRequestSchema = z.strictObject({
+  payment_intent: z.string().regex(PAYMENT_INTENT_ID),
+  amount: positiveInteger,
+  metadata: z.strictObject({
+    asym_operation: z.string().regex(LOWER_UUID),
+    asym_intake: z.string().regex(LOWER_UUID),
+  }),
+});
+export type RefundRequest = z.infer<typeof refundRequestSchema>;
+
 export const claimedSchema = z.strictObject({
   outcome: z.literal("claimed"),
   operation_id: z.string().regex(LOWER_UUID),
@@ -83,7 +94,11 @@ export const claimedSchema = z.strictObject({
   send_deadline: z.string(),
   request_kind: z.string(),
   idempotency_key: z.string(),
-  request: z.union([providerRequestSchema, cancelRequestSchema]),
+  request: z.union([
+    providerRequestSchema,
+    cancelRequestSchema,
+    refundRequestSchema,
+  ]),
   request_digest: z.string(),
   provider_account: z.string(),
   livemode: z.boolean(),
@@ -94,7 +109,10 @@ export type ClaimedOperation = z.infer<typeof claimedSchema>;
 export const providerResultSchema = z.union([
   z.strictObject({
     result: z.literal("succeeded"),
-    provider_object_id: z.string().regex(PAYMENT_INTENT_ID),
+    provider_object_id: z.union([
+      z.string().regex(PAYMENT_INTENT_ID),
+      z.string().regex(REFUND_ID),
+    ]),
   }),
   z.strictObject({
     result: z.literal("refused"),

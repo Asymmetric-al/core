@@ -290,7 +290,7 @@ const FAMILIES: Family[] = [
   ],
   [
     "posted gift change request",
-    "requires contributions.request_corrections",
+    "requires admin.gifts.manage",
     () =>
       postedChangesPOST(
         post("/api/admin/contribution-operations/posted-changes", {
