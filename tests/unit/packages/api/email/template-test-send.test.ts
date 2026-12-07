@@ -480,15 +480,12 @@ describe("api/email/templates/test-send", () => {
     expect(offlineSent.text).not.toContain("/donate");
   });
 
-  it("emits zero givehope.org samples across organization and link merge tags in merge-tags.ts", () => {
-    for (const [categoryKey, category] of Object.entries(
-      DEFAULT_MERGE_TAG_REGISTRY,
-    )) {
-      if (categoryKey === "contribution_correction") continue;
+  it("keeps givehope.org out of every default merge-tag sample", () => {
+    for (const category of Object.values(DEFAULT_MERGE_TAG_REGISTRY)) {
       for (const tag of category.tags) {
-        expect(tag.sample, `sample for ${tag.key}`).not.toContain(
-          "givehope.org",
-        );
+        expect
+          .soft(tag.sample, `sample for ${tag.key}`)
+          .not.toContain("givehope.org");
       }
     }
   });
