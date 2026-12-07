@@ -550,7 +550,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ]);
     }));
 
-  it("projects exactly five public fields of the claimed-name record and derives only is_home (D-18: AL-2676: since WP3b part 2 the one other field shown off Mission Control is donor_portal_hosts.primary_domain on the public surface, ruling Q1; D-18: AL-2680: since WP7 4e part 2 one more, never editable or exportable: sites.name on the public surface, the Site's own name in its public header)", async () => {
+  it("projects exactly five public claimed-name fields, derives only is_home, and limits off-Mission-Control visibility to the three reviewed fields (D-18, AL-2676, AL-2680)", async () => {
     const fields = await db.query(
       "select field_key from public.field_policies where record_type='site_domains' and surface='public' and visible order by 1",
     );
@@ -574,18 +574,34 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       "state",
       "is_home",
     ]);
-    const invisible = await db.query(
-      "select count(*)::int as n from public.field_policies where record_type in ('sites','donor_portal_hosts','donor_account_brands') and surface<>'mission_control' and (visible or editable or exportable)",
+    const recordTypes = [
+      "donor_account_brands",
+      "donor_portal_hosts",
+      "organization_website_hosts",
+      "sites",
+    ];
+    const shownCount = await db.query(
+      "select count(*)::int as n from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable)",
+      [recordTypes],
     );
-    expect(invisible.rows[0]!.n).toBe(4);
+    expect(shownCount.rows[0]!.n).toBe(4);
     const shown = await db.query(
-      "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type in ('sites','donor_portal_hosts','donor_account_brands') and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
+      "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
+      [recordTypes],
     );
     expect(shown.rows).toEqual([
       {
         record_type: "donor_portal_hosts",
         field_key: "primary_domain",
         surface: "public",
+        visible: true,
+        editable: false,
+        exportable: false,
+      },
+      {
+        record_type: "organization_website_hosts",
+        field_key: "host",
+        surface: "donor",
         visible: true,
         editable: false,
         exportable: false,
@@ -606,15 +622,11 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         editable: false,
         exportable: false,
       },
-      {
-        record_type: "sites",
-        field_key: "primary_domain",
-        surface: "donor",
-        visible: true,
-        editable: false,
-        exportable: false,
-      },
     ]);
+    const sourceDomain = await db.query(
+      "select visible from public.field_policies where tenant_id is null and record_type='sites' and field_key='primary_domain' and surface='donor'",
+    );
+    expect(sourceDomain.rows).toEqual([{ visible: false }]);
   });
 
   it("seeds each organization's own active home name, its default Site, and a second Site without a name", async () => {

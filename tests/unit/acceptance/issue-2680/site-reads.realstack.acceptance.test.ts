@@ -444,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the field policies", () => {
-      it("makes sites.name visible on the public surface, its five rows otherwise as they were, and keeps sites.primary_domain on Mission Control alone", async () => {
+      it("makes sites.name visible on the public surface, its five rows otherwise as they were, and keeps sites.primary_domain internal and on Mission Control alone", async () => {
         const { rows } = await db.query<{
           field_key: string;
           surface: string;
@@ -470,19 +470,19 @@ describe.skipIf(!ADMIN_URL)(
           "name public": "public v--",
           "name export": "public ---",
           "primary_domain mission_control": "internal v--",
-          "primary_domain donor": "internal v--",
+          "primary_domain donor": "internal ---",
           "primary_domain missionary": "internal ---",
           "primary_domain public": "internal ---",
           "primary_domain export": "internal ---",
         });
       });
 
-      it("shows nothing else of a Site off Mission Control, and no name of it: site_domains.host stays on Mission Control alone", async () => {
+      it("shows nothing else of a Site off Mission Control but its name on the public surface and, since WP7 4e-2 Cut 3, the derived website host on the donor surface: sites.primary_domain and site_domains.host stay on Mission Control alone", async () => {
         const { rows } = await db.query(
           `select record_type, field_key, surface
              from public.field_policies
             where tenant_id is null
-              and (record_type = 'sites' or (record_type = 'site_domains' and field_key = 'host'))
+              and (record_type in ('sites', 'organization_website_hosts') or (record_type = 'site_domains' and field_key = 'host'))
               and surface <> 'mission_control'
               and (visible or editable or exportable)`,
         );
@@ -491,9 +491,9 @@ describe.skipIf(!ADMIN_URL)(
             .map((r) => `${r.record_type}.${r.field_key} ${r.surface}`)
             .sort(),
         ).toEqual([
+          "organization_website_hosts.host donor",
           "sites.footer_credit public",
           "sites.name public",
-          "sites.primary_domain donor",
         ]);
       });
 
@@ -622,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(["private.normalize_site_page_path"]);
       });
 
-      it("its way back undoes it, and applying it again raises nothing and counts the live pages it frees and those it still refuses", async () => {
+      it("its way back undoes it, leaving no field of a Site shown off Mission Control, and applying it again raises nothing and counts the live pages it frees and those it still refuses", async () => {
         await db.query("savepoint again");
         try {
           const drops = Array.from(
