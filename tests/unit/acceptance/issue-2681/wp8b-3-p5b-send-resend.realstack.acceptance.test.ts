@@ -1474,14 +1474,28 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     } finally {
       await db.query("ROLLBACK");
     }
-    const opened = await store.rpc("mail_delivery_open_anchored", args);
-    expect(opened.error).toBeNull();
-    expect(opened.data).toMatchObject({
-      status: "pending",
-      created: true,
-      resend_of: parent.sendLogId,
+    const delivered = await sendUpdatedReceiptSnapshotEmail({
+      ...send,
+      resendOf: parent.sendLogId!,
+      reconciled: true,
     });
-    const child = (opened.data as { id: string }).id;
+    expect(delivered.status).toBe("sent");
+    const child = delivered.sendLogId;
+    expect(
+      (
+        await db.query(
+          "select purpose,resend_of,source_id,status from public.email_send_logs where tenant_id=$1 and id=$2",
+          [tenantId, child],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        purpose: "updated_receipt",
+        resend_of: parent.sendLogId,
+        source_id: snapshotId,
+        status: "sent",
+      },
+    ]);
     expect(
       (
         await db.query(
@@ -1490,6 +1504,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rows,
     ).toEqual([{ child_id: child }]);
-    expect(sink.calls).toHaveLength(1);
+    expect(sink.calls).toHaveLength(2);
+    expect(sink.calls[1]!.options.html).toEqual(sink.calls[0]!.options.html);
   });
 });
