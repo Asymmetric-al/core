@@ -987,6 +987,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     "earlier canceled",
     "pending member",
     "unmatched total",
+    "pending with other cash",
+    "truncated with other cash",
+    "unmatched total with other cash",
   ] as const)(
     "settles only an older charge snapshot whose listed refund history accounts for the total: %s",
     (mode) =>
@@ -1015,15 +1018,28 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           status:
             mode === "earlier canceled"
               ? "canceled"
-              : mode === "pending member"
+              : mode === "pending member" || mode === "pending with other cash"
                 ? "pending"
                 : "failed",
         };
+        const otherCash = mode.endsWith("with other cash");
+        if (otherCash)
+          await deliver(
+            f,
+            "refund.updated",
+            {
+              ...base,
+              id: "re_" + randomUUID().replaceAll("-", ""),
+              amount: 2500,
+            },
+            1700000200,
+          );
         const mixed =
           mode === "earlier failed" ||
           mode === "earlier canceled" ||
           mode === "pending member" ||
-          mode === "unmatched total";
+          mode === "unmatched total" ||
+          otherCash;
         if (mixed) await deliver(f, "refund.updated", prior, 1699999990);
         const complete =
           mode === "complete" ||
@@ -1037,6 +1053,24 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               : mixed
                 ? [prior, base]
                 : [base];
+        if (otherCash)
+          expect(
+            (
+              await db.query(
+                "select sum(amount)::int as cents from private.gift_refunds where tenant_id=$1 and donation_id=$2 and state='confirmed'",
+                [f.A.tenant, f.id],
+              )
+            ).rows,
+          ).toEqual([{ cents: 2500 }]);
+        const readCash = async () =>
+          (
+            await db.query(
+              "select refund_amount::int cents from public.donations where tenant_id=$1 and id=$2",
+              [f.A.tenant, f.id],
+            )
+          ).rows;
+        const cashBefore = await readCash();
+        if (!otherCash) expect(cashBefore).toEqual([{ cents: 0 }]);
         const old = await deliver(
           f,
           "charge.refunded",
@@ -1046,10 +1080,14 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             amount_refunded:
               mode === "duplicate ID"
                 ? 2000
-                : mode === "unmatched total"
+                : mode.startsWith("unmatched total")
                   ? 1400
                   : 1000,
-            refunds: { has_more: mode === "truncated", data },
+            refunds: {
+              has_more:
+                mode === "truncated" || mode === "truncated with other cash",
+              data,
+            },
           },
           mode === "later snapshot" ? 1700000200 : 1700000050,
         );
@@ -1070,14 +1108,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             )
           ).rows,
         ).toEqual([{ n: 0 }]);
-        expect(
-          (
-            await db.query(
-              "select refund_amount::int cents from public.donations where tenant_id=$1 and id=$2",
-              [f.A.tenant, f.id],
-            )
-          ).rows,
-        ).toEqual([{ cents: 0 }]);
+        expect(await readCash()).toEqual(cashBefore);
       }),
   );
 });
