@@ -13,7 +13,9 @@ import {
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { recoverInboundReplies } from "../../../../packages/api/src/email/inbound-recovery";
+import { upsertTenantEmailSettings } from "../../../../packages/api/src/email/settings-store";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
+import { recordInboundProcessingFailure } from "../../../../packages/api/src/workflows/adapters/inbound-email";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../packages/api/src/workflows/events";
 import { inboundEmailProcessing } from "../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
@@ -28,6 +30,7 @@ const wire = vi.hoisted(() => ({
   list: vi.fn(),
   route: vi.fn(),
   decide: vi.fn(),
+  settings: vi.fn(),
 }));
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: wire.client, error: null }),
@@ -51,6 +54,21 @@ vi.mock("@asym/env", async (original) => {
     }),
   };
 });
+vi.mock(
+  "../../../../packages/api/src/email/settings-store",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../packages/api/src/email/settings-store")
+    >()),
+    readTenantEmailSettings: wire.settings,
+  }),
+);
+vi.mock("../../../../packages/api/src/email/crypto", async (original) => ({
+  ...(await original<
+    typeof import("../../../../packages/api/src/email/crypto")
+  >()),
+  decryptResendApiKey: () => "local-fixture",
+}));
 vi.mock(
   "../../../../packages/api/src/workflows/dispatch",
   async (original) => ({
@@ -142,6 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         inboxId: randomUUID(),
         source: "fixture",
       });
+      wire.settings.mockReset().mockResolvedValue(connection);
     });
     afterAll(async () => {
       try {
@@ -150,6 +169,10 @@ describe.skipIf(!ADMIN_URL)(
         await replay?.close();
       }
     });
+    const connection = {
+      is_connected: true,
+      resend_api_key_encrypted: "local-fixture",
+    };
     const status = (tenant: string, value: string) =>
       db.query("UPDATE public.tenants SET status = $2 WHERE id = $1", [
         tenant,
@@ -351,6 +374,317 @@ describe.skipIf(!ADMIN_URL)(
       expect(wire.body).toHaveBeenCalledTimes(1);
       expect(wire.route).toHaveBeenCalledTimes(1);
       for (const mail of older) expect(await link(mail.id)).toBeNull();
+    });
+
+    const outage = { dispatched: false, eventIds: [], error: "fixture outage" };
+    const held_ = async (mail: Awaited<ReturnType<typeof store>>) => {
+      await webhook(mail);
+      const envelope = sent().at(-1)!;
+      await status(mail.owner, "suspended");
+      await work(envelope);
+      await status(mail.owner, "active");
+      return envelope;
+    };
+    const resumeKeys = async (id: string) =>
+      (await ledger(id))
+        .map((r) => r.idempotency_key as string)
+        .filter((key) => key.startsWith("inbound-email-resume/"));
+
+    it("the organization joins of the ledger and email settings scans are unambiguous", async () => {
+      const keys = await db.query(
+        `SELECT conrelid::regclass::text AS t, count(*)::int AS n FROM pg_constraint
+          WHERE contype = 'f' AND confrelid = 'public.tenants'::regclass
+            AND conrelid IN ('public.workflow_dispatch_requests'::regclass, 'public.tenant_email_settings'::regclass)
+          GROUP BY 1 ORDER BY 1`,
+      );
+      expect(keys.rows).toEqual([
+        { t: "tenant_email_settings", n: 1 },
+        { t: "workflow_dispatch_requests", n: 1 },
+      ]);
+    });
+
+    it("the ledger scan neither retries nor dead-letters a suspended organization's failed handoffs, and they do not fill its limit", async () => {
+      const older = [await store(held), await store(held)];
+      wire.dispatch.mockResolvedValue(outage);
+      for (const mail of older) await webhook(mail);
+      const mine = await store(active);
+      await webhook(mine);
+      await db.query(
+        `UPDATE public.workflow_dispatch_requests
+            SET next_attempt_at = now() - CASE WHEN tenant_id = $1 THEN interval '2 hours' ELSE interval '1 hour' END,
+                dispatch_attempts = CASE WHEN subject_id = $2 THEN 10 ELSE 1 END`,
+        [held, older[0]!.id],
+      );
+      await status(held, "suspended");
+      wire.dispatch.mockReset().mockResolvedValue({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
+      for (let pass = 0; pass < 2; pass++) await scan(1);
+      expect(subjects()).toEqual([[active, mine.id]]);
+      for (const mail of older) {
+        expect((await ledger(mail.id)).map((r) => r.status)).toEqual([
+          "failed",
+        ]);
+        expect(await link(mail.id)).not.toBeNull();
+      }
+      await status(held, "active");
+      await scan();
+      expect(
+        subjects()
+          .slice(1)
+          .map(([, id]) => id),
+      ).toEqual([older[1]!.id]);
+    });
+
+    for (const step of ["body", "attachments"] as const) {
+      it(`a suspension during the connection key lookup for the ${step} makes no provider call`, async () => {
+        const mail = await store(held);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET received_via_connection = true WHERE id = $1",
+          [mail.id],
+        );
+        await webhook(mail);
+        const [envelope] = sent();
+        if (step === "attachments")
+          wire.settings.mockResolvedValueOnce(connection);
+        wire.settings.mockImplementationOnce(async () => {
+          await status(held, "suspended");
+          return connection;
+        });
+        const { result } = await work(envelope!);
+        expect(result).toEqual({ held: true });
+        expect(wire.body).toHaveBeenCalledTimes(step === "body" ? 0 : 1);
+        expect(wire.attachments).not.toHaveBeenCalled();
+        expect(wire.route).not.toHaveBeenCalled();
+        expect(await link(mail.id)).toBeNull();
+      });
+    }
+
+    it("a suspension during the route decision writes nothing to Support Hub", async () => {
+      const mail = await store(held);
+      await webhook(mail);
+      const [envelope] = sent();
+      wire.decide.mockImplementationOnce(async () => {
+        await status(held, "suspended");
+        return { kind: "inbox", inboxId: randomUUID(), source: "fixture" };
+      });
+      const { result } = await work(envelope!);
+      expect(result).toEqual({ held: true });
+      expect(wire.route).not.toHaveBeenCalled();
+      expect(await link(mail.id)).toBeNull();
+    });
+
+    it("a closure during the Support Hub inbox and thread lookups writes no conversation and no message", async () => {
+      const inbox = "inbox-" + held;
+      await db.query(
+        "INSERT INTO public.support_inboxes(tenant_id,id,name,inbound_address,from_address,from_name) VALUES($1,$2,'Support',$3,$4,'Team') ON CONFLICT DO NOTHING",
+        [
+          held,
+          inbox,
+          "reply@" + held + ".example",
+          "team@" + held + ".example",
+        ],
+      );
+      const mail = await store(held);
+      await webhook(mail);
+      const [envelope] = sent();
+      wire.decide.mockResolvedValueOnce({
+        kind: "inbox",
+        inboxId: inbox,
+        source: "fixture",
+      });
+      const router = await vi.importActual<
+        typeof import("../../../../packages/api/src/admin/support-hub/inbound-router")
+      >("../../../../packages/api/src/admin/support-hub/inbound-router");
+      wire.route.mockImplementationOnce(async (message) => {
+        await status(held, "closed");
+        return router.routeInboundToSupportHub(message);
+      });
+      const { result } = await work(envelope!);
+      expect(result).toEqual({ held: true });
+      const written = await db.query(
+        `SELECT (SELECT count(*)::int FROM public.support_messages WHERE tenant_id = $1) AS messages,
+                (SELECT count(*)::int FROM public.support_conversations WHERE tenant_id = $1) AS conversations`,
+        [held],
+      );
+      expect(written.rows).toEqual([{ messages: 0, conversations: 0 }]);
+      expect(await link(mail.id)).toBeNull();
+    });
+
+    it("a resume request left unlinked by an interrupted handoff is reused and dispatched once while a webhook races the scan, and a losing request does nothing", async () => {
+      const mail = await store(held);
+      await held_(mail);
+      const orphan = await db.query(
+        `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
+         VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id`,
+        [
+          held,
+          EMAIL_INBOUND_PROCESS_EVENT,
+          mail.id,
+          `inbound-email-resume/${mail.id}/1`,
+        ],
+      );
+      const resumeId = orphan.rows[0]!.id as string;
+      wire.dispatch.mockClear();
+      await Promise.all([scan(), webhook(mail)]);
+      await scan();
+      expect(await resumeKeys(mail.id)).toEqual([
+        `inbound-email-resume/${mail.id}/1`,
+      ]);
+      expect(await link(mail.id)).toBe(resumeId);
+      expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
+
+      const loser = await db.query(
+        `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
+         VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id`,
+        [
+          held,
+          EMAIL_INBOUND_PROCESS_EVENT,
+          mail.id,
+          `inbound-email-resume/${mail.id}/9`,
+        ],
+      );
+      const stale = await work({
+        ...sent()[0]!,
+        dispatchRequestId: loser.rows[0]!.id as string,
+      });
+      expect(stale.result).toEqual({ superseded: true });
+      expect(wire.body).not.toHaveBeenCalled();
+      expect(wire.route).not.toHaveBeenCalled();
+
+      const { result } = await work(sent()[0]!);
+      expect(result).toMatchObject({ routing: { status: "skipped" } });
+      expect(wire.body).toHaveBeenCalledTimes(1);
+      expect(wire.route).toHaveBeenCalledTimes(1);
+      expect(await link(mail.id)).toBe(resumeId);
+    });
+
+    it("a repeat webhook retries a failed linked resume instead of reporting the original handoff", async () => {
+      const mail = await store(held);
+      await held_(mail);
+      wire.dispatch.mockClear().mockResolvedValueOnce(outage);
+      await scan();
+      const [resume] = (await ledger(mail.id)).filter((r) =>
+        String(r.idempotency_key).startsWith("inbound-email-resume/"),
+      );
+      expect(resume).toMatchObject({ status: "failed" });
+      expect(await link(mail.id)).toBe(resume!.id);
+      const answer = await webhook(mail);
+      expect(answer.body).toMatchObject({ dispatch: "dispatched" });
+      expect(sent().map((e) => e.dispatchRequestId)).toEqual([
+        resume!.id,
+        resume!.id,
+      ]);
+    });
+
+    it("an empty attachment list already fetched is not fetched again when held mail resumes", async () => {
+      const mail = await store(held);
+      await webhook(mail);
+      const [envelope] = sent();
+      wire.decide.mockImplementationOnce(async () => {
+        await status(held, "suspended");
+        return { kind: "inbox", inboxId: randomUUID(), source: "fixture" };
+      });
+      expect((await work(envelope!)).result).toEqual({ held: true });
+      await status(held, "active");
+      await scan();
+      const { result } = await work(sent().at(-1)!);
+      expect(result).toMatchObject({ routing: { status: "skipped" } });
+      expect(wire.attachments).toHaveBeenCalledTimes(1);
+      expect(wire.body).toHaveBeenCalledTimes(1);
+    });
+
+    it("a lifecycle read that outlasts the worker's retries leaves the message for the scan, while a provider failure still marks the body failed", async () => {
+      const [lost, failed] = [await store(held), await store(held)];
+      await webhook(lost);
+      await webhook(failed);
+      const [one, two] = sent();
+      await recordInboundProcessingFailure(
+        client as never,
+        {
+          tenantId: held,
+          inboundEmailRowId: lost.id,
+          dispatchRequestId: one!.dispatchRequestId,
+        },
+        "inbound_tenant_status_failed: fixture",
+      );
+      await recordInboundProcessingFailure(
+        client as never,
+        {
+          tenantId: held,
+          inboundEmailRowId: failed.id,
+          dispatchRequestId: two!.dispatchRequestId,
+        },
+        "inbound_body_retrieval_failed: fixture",
+      );
+      const rows = await db.query(
+        "SELECT id, body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = ANY($1)",
+        [[lost.id, failed.id]],
+      );
+      const byId = Object.fromEntries(rows.rows.map((r) => [r.id, r]));
+      expect(byId[lost.id]).toMatchObject({ body: "pending", link: null });
+      expect(byId[failed.id]).toMatchObject({
+        body: "failed",
+        link: two!.dispatchRequestId,
+      });
+      await scan();
+      expect(subjects().slice(2)).toEqual([[held, lost.id]]);
+    });
+
+    it("a reconnect while suspended keeps the recovery pending, and the scan recovers the missed reply after reactivation", async () => {
+      await status(held, "suspended");
+      const saved = await upsertTenantEmailSettings({
+        tenantId: held,
+        defaultFromEmail: "team@" + held + ".example",
+        defaultFromName: "Team",
+        encryptedApiKey: "local-fixture",
+        apiKeyHint: "fixture",
+        domainAuthenticated: true,
+        dkimVerified: true,
+        spfVerified: true,
+        deliverabilityScore: 100,
+        validationSnapshot: {} as never,
+        inboundDomainProven: held + ".example",
+      });
+      expect(saved.last_error).toBe("inbound_recovery_pending");
+      expect(wire.list).not.toHaveBeenCalled();
+      await scan();
+      expect(wire.list).not.toHaveBeenCalled();
+
+      await status(held, "active");
+      await db.query(
+        "UPDATE public.tenant_email_settings SET updated_at = now() - interval '1 hour' WHERE tenant_id = $1",
+        [held],
+      );
+      const missed = randomUUID();
+      wire.list.mockResolvedValue([
+        {
+          id: missed,
+          from: "donor@example.org",
+          subject: "Reply",
+          to: ["reply@" + held + ".example"],
+          cc: [],
+          bcc: [],
+          created_at: new Date().toISOString(),
+        },
+      ]);
+      await scan();
+      expect(wire.list).toHaveBeenCalledTimes(1);
+      const marker = await db.query(
+        "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
+        [held],
+      );
+      expect(marker.rows).toEqual([{ last_error: null }]);
+      const recovered = await db.query(
+        "SELECT id FROM public.email_inbound_messages WHERE tenant_id = $1 AND resend_email_id = $2",
+        [held, missed],
+      );
+      expect(recovered.rows).toHaveLength(1);
+      expect(subjects()).toEqual([[held, recovered.rows[0]!.id]]);
+      await scan();
+      expect(wire.list).toHaveBeenCalledTimes(1);
     });
   },
 );
