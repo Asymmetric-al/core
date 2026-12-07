@@ -85,6 +85,19 @@ function headerDown() {
   return { text, body: body![1]! };
 }
 
+function reissueDown() {
+  const text = readFileSync(
+    join(
+      process.cwd(),
+      "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
+    ),
+    "utf8",
+  );
+  const body = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
+  if (!body) throw new Error("Missing receipt reissue Down");
+  return body[1]!.replace(/^-- /gm, "");
+}
+
 function operatorReset(fileId: string) {
   const text = readFileSync(MIGRATION, "utf8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
@@ -1180,6 +1193,28 @@ describe.skipIf(!ADMIN_URL)(
         expect(await filesOf(id)).toHaveLength(2);
       }));
 
+    it("the rollback drains file and facts writers before deciding whether retained work permits any DDL", async () => {
+      const writer = new pg.Client({ connectionString: ADMIN_URL });
+      await writer.connect();
+      try {
+        await inTx(db, async () => {
+          const guard = reissueDown().split("DO $guard$")[0]!;
+          await db.query(guard);
+          await writer.query("BEGIN");
+          for (const table of ["gift_receipt_files", "gift_receipt_facts"]) {
+            const write = await attempt(
+              writer,
+              "LOCK TABLE public." + table + " IN ROW EXCLUSIVE MODE NOWAIT",
+            );
+            expect(write).toMatchObject({ ok: false, code: "55P03" });
+          }
+        });
+      } finally {
+        await writer.query("ROLLBACK");
+        await writer.end();
+      }
+    });
+
     it("the rollout cursor reaches a preexisting stale worker-fund receipt in one-row pages and retains its evidence on Down", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
@@ -1231,18 +1266,10 @@ describe.skipIf(!ADMIN_URL)(
         expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
           { successor_facts_id: facts[1]!.id },
         ]);
-        const text = readFileSync(
-          join(
-            process.cwd(),
-            "supabase/migrations/20270112010000_wp8b_3_p6_receipt_reissue.sql",
-          ),
-          "utf8",
-        );
-        const down = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
-        expect(down).not.toBeNull();
-        expect(
-          await attempt(db, down![1]!.replace(/^-- /gm, "")),
-        ).toMatchObject({ ok: false, code: "55000" });
+        expect(await attempt(db, reissueDown())).toMatchObject({
+          ok: false,
+          code: "55000",
+        });
         expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
           { successor_facts_id: facts[1]!.id },
         ]);
