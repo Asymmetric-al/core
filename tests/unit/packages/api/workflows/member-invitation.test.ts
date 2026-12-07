@@ -48,7 +48,11 @@ describe("member invitation dispatch", () => {
       verifier: "v".repeat(43),
       expires_at: "2030-01-01T00:00:00Z",
     });
-    h.prepare.mockResolvedValue({ attempt: 1, stopped: false });
+    h.prepare.mockResolvedValue({
+      attempt: 1,
+      stopped: false,
+      inviterUserId: issuer,
+    });
     h.issuer.mockResolvedValue(issuer);
     h.profile.mockResolvedValue(profile);
     h.sender.mockResolvedValue({ fromName: "Tenant sender" });
@@ -63,6 +67,17 @@ describe("member invitation dispatch", () => {
         dispatch: { id: event.dispatchRequestId, host: "staff.asymmetric.al" },
       }),
     );
+  });
+  it("withholds mail when the minted issuer differs from the dispatch issuer", async () => {
+    h.prepare.mockResolvedValue({
+      attempt: 1,
+      stopped: false,
+      inviterUserId: randomUUID(),
+    });
+    expect(await processMemberInvitation(event, eventId)).toBe(
+      "reissue_required",
+    );
+    expect(h.mail).not.toHaveBeenCalled();
   });
   it.each(["uncertain", "reissue_required", "sent"])(
     "reads only the original submission after mint: %s",

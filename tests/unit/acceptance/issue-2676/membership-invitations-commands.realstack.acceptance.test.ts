@@ -375,6 +375,60 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.code).toBe("55000");
       }));
 
+    it("reads only the issuer of the dispatch's own invitation and tenant before minting", () =>
+      tx(async (i) => {
+        await sender(i);
+        const first = await opened(i, randomUUID());
+        const other = await prepare(
+          i,
+          randomUUID(),
+          "email",
+          i.adminA2,
+          i.mAdminA2,
+        );
+        expect(other.code, other.message ?? "").toBeNull();
+        const second = other.rows[0]!.r as Record<string, string>;
+        const sql = "select public.read_member_invitation_dispatch($1,$2,$3) r";
+        const read = async (
+          tenant: string,
+          dispatch: string,
+          invitation: string,
+        ) => {
+          const result = await worker(sql, [tenant, dispatch, invitation]);
+          expect(result.code, result.message ?? "").toBeNull();
+          return result.rows[0]!.r;
+        };
+        expect(
+          await read(i.tenantA, first.dispatch_id!, first.invitation_id!),
+        ).toMatchObject({ inviter_user_id: i.adminA });
+        expect(
+          await read(i.tenantA, second.dispatch_id!, second.invitation_id!),
+        ).toMatchObject({ inviter_user_id: i.adminA2 });
+        expect(
+          await read(i.tenantB, first.dispatch_id!, first.invitation_id!),
+        ).toBeNull();
+        expect(
+          await read(i.tenantA, first.dispatch_id!, second.invitation_id!),
+        ).toBeNull();
+        expect(
+          (
+            await db.query(
+              "select minted_at from public.membership_invitations where id = any($1::uuid[])",
+              [[first.invitation_id, second.invitation_id]],
+            )
+          ).rows,
+        ).toEqual([{ minted_at: null }, { minted_at: null }]);
+        for (const role of ["authenticated", "anon"]) {
+          expect(
+            (
+              await runAs(db, role, null, sql, {
+                params: [i.tenantA, first.dispatch_id, first.invitation_id],
+              })
+            ).code,
+          ).toBe("42501");
+        }
+      }));
+
     it("lists only bounded delivery outcomes from the matching tenant, invitation and dispatch", () =>
       tx(async (i) => {
         await sender(i);
