@@ -3538,7 +3538,6 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       <CheckoutPageClient
         {...props({
           surface: "donor_account",
-          isHome: true,
           signedInEmail: "b@example.test",
         })}
       />,
@@ -3564,7 +3563,6 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       <CheckoutPageClient
         {...props({
           surface: "donor_account",
-          isHome: true,
           signedInEmail: "b@example.test",
         })}
       />,
@@ -3575,6 +3573,49 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
 
     document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
     vi.unstubAllEnvs();
+  });
+
+  it("keeps this session's held signed-in payment when the sign-in lookup fails, and forgets it once the browser holds no session or another one", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    const policy = browserSessionCookiePolicy()!;
+    const stored = JSON.stringify({
+      key: "donor-a-k",
+      clientSecret: "pi_a_secret",
+      account: "acct_1",
+      publishableKey: "pk_test_1",
+      target: { kind: "fund", id: FUND },
+      mode: "signed_in",
+      owner: "sig-donor-a",
+    });
+    const reload = async () => {
+      const view = render(
+        <CheckoutPageClient
+          {...props({ surface: "donor_account", signedInEmail: null })}
+        />,
+      );
+      await new Promise((r) => setTimeout(r, 40));
+      view.unmount();
+      return window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE);
+    };
+
+    try {
+      window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, stored);
+      document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+      expect(await reload()).toBe(stored);
+      expect(stripe.retrieved).toEqual([]);
+
+      document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+      expect(await reload()).toBeNull();
+
+      window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, stored);
+      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      expect(await reload()).toBeNull();
+    } finally {
+      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -3875,6 +3916,9 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
   it("H3: signed out after a signed-in gift, the next load forgets the tab's payment before any read and shows nothing of it", async () => {
     nextLoad(await giveOnCore("succeed"));
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    document.cookie = `${browserSessionCookiePolicy()!.signalName}=; Path=/; Max-Age=0`;
     render(<CheckoutPageClient {...core({ signedInEmail: null })} />);
     expect(
       await screen.findByRole("link", {
