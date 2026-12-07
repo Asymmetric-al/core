@@ -13,6 +13,8 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import * as React from "react";
 
+import { supportWriteFailure } from "../../lib/api-client";
+
 export type ConfirmOptions = {
   title: string;
   description?: string;
@@ -117,7 +119,7 @@ function findOpener(click: MouseEvent | null): HTMLElement | null {
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   const [request, setRequest] = React.useState<PendingRequest | null>(null);
   const [pending, setPending] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failure, setFailure] = React.useState<string | null>(null);
   const busy = React.useRef(false);
   const lastClick = React.useRef<MouseEvent | null>(null);
   const focusReturn = React.useRef<FocusReturn>({
@@ -153,7 +155,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           ],
           confirmed: false,
         };
-        setFailed(false);
+        setFailure(null);
         setRequest({ ...options, resolve });
       }),
     [],
@@ -187,14 +189,19 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     }
     busy.current = true;
     setPending(true);
-    setFailed(false);
+    setFailure(null);
     try {
       await request.action();
       focusReturn.current.confirmed = true;
       request.resolve(true);
       setRequest(null);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(
+        supportWriteFailure(
+          error,
+          "The deletion did not complete. Try again or cancel.",
+        ),
+      );
     } finally {
       busy.current = false;
       setPending(false);
@@ -219,9 +226,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               </AlertDialogDescription>
             ) : null}
           </AlertDialogHeader>
-          {failed ? (
+          {failure ? (
             <p role="alert" className="text-sm text-destructive">
-              The deletion did not complete. Try again or cancel.
+              {failure}
             </p>
           ) : null}
           <AlertDialogFooter>
