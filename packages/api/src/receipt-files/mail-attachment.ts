@@ -1,4 +1,4 @@
-import { receiptFileMayBeReleased } from "./publication";
+import { receiptFilePublication } from "./publication";
 import { readReceiptAttempt } from "../giving/receipt-attempt";
 import { ApiHttpError } from "../shared/http-errors";
 import {
@@ -20,7 +20,7 @@ function receiptFileUnavailable() {
   );
 }
 
-function correctedReceiptFileUnavailable() {
+export function correctedReceiptFileUnavailable() {
   return new ApiHttpError(
     409,
     "The correction was applied. Its updated receipt is waiting for a PDF linked to this correction.",
@@ -29,7 +29,7 @@ function correctedReceiptFileUnavailable() {
   );
 }
 
-function needsCorrectedReceiptFile(
+export function needsCorrectedReceiptFile(
   adjustments: readonly ContributionAdjustmentRecord[] = [],
 ) {
   return adjustments.some(
@@ -84,22 +84,26 @@ async function currentReceiptAttachment(
     .maybeSingle();
   if (file.error) throw new Error("Failed to read the current receipt file.");
   const row = file.data;
+  const byteSize = Number(row?.byte_size);
   if (
     row?.status !== "ready" ||
     !row.sha256 ||
     row.storage_key !== `${gift.tenantId}/${row.id}.pdf` ||
-    row.byte_size <= 0 ||
-    row.byte_size > RECEIPT_FILE_MAX_BYTES
+    !Number.isSafeInteger(byteSize) ||
+    byteSize <= 0 ||
+    byteSize > RECEIPT_FILE_MAX_BYTES
   )
     throw receiptFileUnavailable();
-  if (
-    !(await receiptFileMayBeReleased(
-      client,
-      gift.tenantId,
-      row.storage_key,
-      facts.data.lines_snapshot,
-    ))
-  ) {
+  const publication = await receiptFilePublication(
+    client,
+    gift.tenantId,
+    row.storage_key,
+    facts.data.lines_snapshot,
+  );
+  if (publication === "unavailable")
+    throw new Error("Could not read receipt storage metadata.");
+  if (publication === "missing") throw receiptFileUnavailable();
+  if (publication === "withheld") {
     throw new ApiHttpError(
       409,
       "The receipt is waiting for a safe replacement PDF. No email was sent.",
@@ -110,7 +114,7 @@ async function currentReceiptAttachment(
   const bytes = await readReceiptFile(client, row.storage_key);
   if (
     !bytes ||
-    bytes.length !== row.byte_size ||
+    bytes.length !== byteSize ||
     receiptFileSha256(bytes) !== row.sha256
   )
     throw receiptFileUnavailable();
@@ -133,7 +137,11 @@ export async function receiptMailPayload(
     client,
     gift.tenantId,
     gift.id,
-    submission.followUp ? undefined : submission.submissionKey,
+    submission.resendOf
+      ? submission.submissionKey + "/resend/" + submission.resendOf
+      : submission.followUp
+        ? undefined
+        : submission.submissionKey,
   );
   if (submission.takeUp && !existing) {
     throw new Error("The swept delivery could not be found for this receipt.");
@@ -145,10 +153,15 @@ export async function receiptMailPayload(
       typeof existing.metadata === "object" &&
       existing.metadata !== null &&
       "receipt_attachment_version" in existing.metadata;
+    if (active && fileRequired && needsCorrectedReceiptFile(gift.corrections))
+      return {
+        existingKey: existing.idempotency_key,
+        loadClaimedAttachment: () => currentReceiptAttachment(client, gift),
+      };
     const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
       existing.status,
     );
-    if ((submission.takeUp || !nextAttempt) && !(active && fileRequired)) {
+    if ((!submission.followUp || !nextAttempt) && !(active && fileRequired)) {
       return { existingKey: existing.idempotency_key };
     }
   }

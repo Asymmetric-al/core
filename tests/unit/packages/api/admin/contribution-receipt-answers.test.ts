@@ -30,7 +30,10 @@ import {
   TABLE_RULES,
   TENANT_ID,
 } from "./contribution-receipt-stub";
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import {
+  applyContributionCorrection,
+  deliverCurrentLegacyReceipt,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 
 import type { Row, State } from "./contribution-receipt-stub";
@@ -185,7 +188,156 @@ beforeEach(() => {
   auditMock.mockClear();
 });
 
+describe("current corrected receipt availability", () => {
+  it("offers email and PDF from the current legacy facts when a replacement failed and payment completed again", async () => {
+    const state = freshState(false);
+    await failedFirstSend(state, "earlier-failed");
+    for (const [id, paymentStatus, day] of [
+      ["processing", "processing", 2],
+      ["completed", "completed", 3],
+    ]) {
+      state.adjustments.push({
+        ...state.adjustments[0],
+        id,
+        adjustment_type: "payment_state_correction",
+        effective_values: { paymentStatus },
+        receipt_decision: "not_due",
+        created_at: "2027-01-0" + day + "T00:00:00Z",
+      });
+    }
+    const count = state.adjustments.length;
+    const request = {
+      supabaseAdmin: stub(state),
+      tenantId: TENANT_ID,
+      contributionId: DONATION_ID,
+      stagedGiftId: "staged-1",
+      adjustmentId: "completed",
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    await expect(
+      deliverCurrentLegacyReceipt({
+        ...request,
+        choice: "pdf",
+        adjustmentId: "processing",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    const pdf = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "pdf",
+    });
+    expect(pdf.status).toBe("pdf_generated");
+    expect(
+      state.snapshots.find((row) => row.id === pdf.snapshotId)?.adjustment_id,
+    ).toBe("completed");
+    sendEmailMock.mockResolvedValueOnce(delivered);
+    const result = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "email",
+      resendOf: String(state.emailSendLogs[0]!.id),
+    });
+    expect(result.status).toBe("emailed");
+    expect(sendEmailMock.mock.calls.at(-1)?.[1].text).toContain("$200.00");
+    expect(
+      state.snapshots.find((row) => row.id === result.snapshotId)
+        ?.adjustment_id,
+    ).toBe("completed");
+    const earlier = String(state.emailSendLogs.at(-1)!.id);
+    sendEmailMock.mockResolvedValueOnce(delivered);
+    const linked = await deliverCurrentLegacyReceipt({
+      ...request,
+      choice: "email",
+      resendOf: earlier,
+    });
+    expect(linked.status).toBe("emailed");
+    expect(Object.keys(linked).sort()).toEqual([
+      "affectedFields",
+      "confirmed",
+      "reason",
+      "requested",
+      "snapshotId",
+      "status",
+    ]);
+    expect(state.emailSendLogs.at(-1)).toMatchObject({ resend_of: earlier });
+    const calls = sendEmailMock.mock.calls.length;
+    expect(
+      (
+        await deliverCurrentLegacyReceipt({
+          ...request,
+          choice: "email",
+          resendOf: earlier,
+        })
+      ).status,
+    ).toBe("emailed");
+    expect(sendEmailMock).toHaveBeenCalledTimes(calls);
+    expect(state.adjustments).toHaveLength(count);
+  });
+  it("requires the reviewed delivery to belong to the current donor before opening a corrected resend", async () => {
+    const state = freshState(true);
+    await failedFirstSend(state, "reviewed-earlier-donor");
+    const reviewed = state.emailSendLogs.at(-1)!;
+    reviewed.recipient_id = "another-donor";
+    const calls = sendEmailMock.mock.calls.length;
+    const deliveries = state.emailSendLogs.length;
+    await expect(
+      deliverCurrentLegacyReceipt({
+        supabaseAdmin: stub(state),
+        tenantId: TENANT_ID,
+        contributionId: DONATION_ID,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments.at(-1)!.id),
+        choice: "email",
+        resendOf: String(reviewed.id),
+        actorCapabilities: ["contributions.manage_receipts"],
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(sendEmailMock).toHaveBeenCalledTimes(calls);
+    expect(state.emailSendLogs).toHaveLength(deliveries);
+  });
+
+  it("keeps the applied correction when no verified sender is configured", async () => {
+    const state = freshState(true);
+    readTenantEmailSettingsMock.mockResolvedValue(null);
+    const answer = await correctWith(state, { key: "applied-without-sender" });
+    expect(answer.receiptOutcome).toMatchObject({
+      status: "blocked",
+      reason: expect.stringMatching(/correction .*applied.*verified sender/i),
+    });
+    expect(state.adjustments).toHaveLength(1);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
+  it("passes a refunded line-based gift to the receipt command for its stored terminal outcome", async () => {
+    const sendReceipt = vi
+      .fn()
+      .mockResolvedValue({ status: "already_sent", sendLogId: "existing" });
+    const result = await executeContributionAction({
+      tenantId: TENANT_ID,
+      actorProfileId: "staff",
+      actorPermissions: ["finance:manage_contributions"],
+      sourceSurface: "contribution_hub",
+      contributionId: DONATION_ID,
+      actionType: "resend_receipt",
+      reason: "Review refund",
+      confirmationToken: "confirm",
+      payload: { stagedGiftId: "staged-1" },
+      dependencies: {
+        sendReceipt,
+        appendAuditEvent: vi.fn().mockResolvedValue("audit"),
+        loadContributionDetail: vi.fn().mockResolvedValue({
+          id: DONATION_ID,
+          isLineBasedGift: true,
+          stagedGift: { id: "staged-1", status: "refunded" },
+        }),
+      },
+    });
+    expect(result.providerOutcome).toMatchObject({
+      status: "already_sent",
+      referenceId: "existing",
+    });
+    expect(sendReceipt).toHaveBeenCalledOnce();
+  });
   it("P3 Q1: a re-send on a gift whose record reads sent answers already sent; nothing is called and the record and the gift still read sent", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];

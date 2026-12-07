@@ -283,6 +283,34 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([404, 503])(
+    "distinguishes storage metadata error %i from a withdrawn name",
+    async (status) => {
+      loadStagedGiftByIdMock.mockResolvedValue(gift);
+      readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+      const admin = buildAdmin();
+      const file = admin.storage.from("gift-files");
+      vi.spyOn(admin.storage, "from").mockReturnValue({
+        ...file,
+        info: async () => ({
+          data: null,
+          error: { statusCode: String(status) },
+        }),
+      } as never);
+      const send = sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+      if (status === 404)
+        await expect(send).rejects.toMatchObject({
+          status: 409,
+          code: "receipt_file_not_ready",
+        });
+      else await expect(send).rejects.toThrow(/storage metadata/i);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    },
+  );
   it("proceeds with a normal send when consent allows it", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
@@ -390,6 +418,51 @@ describe("sendStagedGiftReceipt consent gate", () => {
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
   });
 
+  it("recovers the opened PDF under its own digest when a later adjustment requires no replacement", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue({
+      ...gift,
+      status: "posted",
+      intakeFormat: "line_based",
+    });
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock
+      .mockResolvedValueOnce({
+        success: false,
+        correlationId: "lost",
+        recipientCount: 1,
+        errors: [{ code: "unknown", message: "No answer" }],
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        messageId: "accepted",
+        correlationId: "same",
+        recipientCount: 1,
+      });
+    const adjustments: Record<string, unknown>[] = [];
+    const admin = buildAdmin({ adjustments });
+    const send = () =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+    expect((await send()).status).toBe("in_progress");
+    const row = admin.logs[0]!;
+    row.claimed_at = new Date(Date.now() - 11 * 60_000).toISOString();
+    adjustments.push({
+      status: "applied",
+      effective_values: { amountCents: 1800 },
+      created_at: new Date(
+        Date.parse(String(row.requested_at)) + 100,
+      ).toISOString(),
+      receipt_decision: "not_due",
+    });
+    expect((await send()).status).toBe("sent");
+    expect(sendEmailMock.mock.calls[1]![1]).toEqual(
+      sendEmailMock.mock.calls[0]![1],
+    );
+    expect(admin.logs).toHaveLength(1);
+  });
   it("does not send the original PDF for a corrected designation when payment completes again", async () => {
     loadStagedGiftByIdMock.mockResolvedValue({
       ...gift,

@@ -115,9 +115,13 @@ export interface MailSubmission {
   refusalMessage?: (consent: EmailConsentRecord) => string | null;
   beforeOpen?: () => Promise<boolean>;
   requestedAt?: string;
-  receiptPayload?: (
-    submission: MailSubmission,
-  ) => Promise<{ attachment: MailAttachment } | { existingKey: string }>;
+  receiptPayload?: (submission: MailSubmission) => Promise<
+    | { attachment: MailAttachment }
+    | {
+        existingKey: string;
+        loadClaimedAttachment?: () => Promise<MailAttachment>;
+      }
+  >;
   content: (requestedAt: Date, timestamp?: string) => MailContent;
 }
 
@@ -468,6 +472,10 @@ export async function deliverMail(
     sender && consent.allowed
       ? await submission.receiptPayload?.(submission)
       : undefined;
+  const loadClaimedAttachment =
+    payload && "loadClaimedAttachment" in payload
+      ? payload.loadClaimedAttachment
+      : undefined;
   const attachment =
     payload && "attachment" in payload ? payload.attachment : null;
   const existingKey =
@@ -536,8 +544,8 @@ export async function deliverMail(
     p_source_id: submission.source.id,
     p_id: opened.id,
     p_request_digest:
-      submission.receiptPayload && !consent.allowed
-        ? (asString(opened.request_digest) ?? claimDigest)
+      loadClaimedAttachment || (submission.receiptPayload && !consent.allowed)
+        ? (asString(opened.request_digest) ?? "")
         : claimDigest,
     p_consent: consent,
     p_refusal_message: refusalMessage,
@@ -551,6 +559,22 @@ export async function deliverMail(
     return outcomeOf(claim, consent, { created, called: false });
   }
 
+  if (loadClaimedAttachment) {
+    content = { ...content, attachments: [await loadClaimedAttachment()] };
+    if (requestDigest(submission, sender, content) !== opened.request_digest) {
+      const settled = await call(client, "mail_delivery_settle_anchored", {
+        p_expected_tenant_id: submission.tenantId,
+        p_source_id: submission.source.id,
+        p_id: opened.id,
+        p_outcome: "unknown",
+        p_message_id: null,
+        p_error_code: "request_changed",
+        p_error_message: null,
+        p_claimed_at: asString(claim.claimed_at),
+      });
+      return outcomeOf(settled, consent, { created, called: false });
+    }
+  }
   const key = asString(claim.submission_key) ?? submission.submissionKey;
   let result: EmailSendResult;
   try {

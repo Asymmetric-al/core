@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -5,6 +6,7 @@ import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   seedTwoTenants,
+  worker,
   type Side,
 } from "./wp8a-rest2a-harness";
 import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
@@ -12,6 +14,7 @@ import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   accepted,
   mailDeps,
+  mailGift,
   noAnswer,
   provider,
   serviceClient,
@@ -19,6 +22,8 @@ import {
 import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
+  buildUpdatedDonationReceiptEmail,
+  sendUpdatedReceiptSnapshotEmail,
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
@@ -71,6 +76,32 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     storage: files.storage,
   });
   const posted = (side: Side) => files.posted(side);
+  async function currentDownload(gift: {
+    tenantId: string;
+    donationId: string;
+  }) {
+    const route = GET_RECEIPT_FILE_PDF as unknown as (
+      context: Partial<PlatformOperationContext>,
+    ) => Promise<Response>;
+    const download = await route({
+      supabaseAdmin: client() as never,
+      auth: {
+        isAuthenticated: true,
+        role: "admin",
+        tenantId: gift.tenantId,
+        userId: "finance",
+        profileId: "finance",
+        memberships: membershipsForRole("admin", gift.tenantId),
+      } as never,
+      requestId: "receipt-download",
+      routeContext: {
+        params: Promise.resolve({ contributionId: gift.donationId }),
+      },
+    });
+    expect(download.status).toBe(200);
+    expect(download.headers.get("content-type")).toBe("application/pdf");
+    return download;
+  }
   it("two simultaneous sends attach the exact current download bytes once; the other organization's distinct file never leaves", async () => {
     const a = await posted(world.A),
       b = await posted(world.B),
@@ -91,26 +122,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     expect(sink.calls).toHaveLength(1);
     const attachment = sink.calls[0]!.options.attachments?.[0];
     expect(attachment?.contentType).toBe("application/pdf");
-    const route = GET_RECEIPT_FILE_PDF as unknown as (
-      context: Partial<PlatformOperationContext>,
-    ) => Promise<Response>;
-    const download = await route({
-      supabaseAdmin: store as never,
-      auth: {
-        isAuthenticated: true,
-        role: "admin",
-        tenantId: a.tenantId,
-        userId: "finance",
-        profileId: "finance",
-        memberships: membershipsForRole("admin", a.tenantId),
-      } as never,
-      requestId: "receipt-download",
-      routeContext: {
-        params: Promise.resolve({ contributionId: a.donationId }),
-      },
-    });
-    expect(download.status).toBe(200);
-    expect(download.headers.get("content-type")).toBe("application/pdf");
+    const download = await currentDownload(a);
     const downloaded = new Uint8Array(await download.arrayBuffer());
     expect(sha(attachment!.content)).toBe(sha(downloaded));
     expect(download.headers.get("etag")).toBe(`"${sha(attachment!.content)}"`);
@@ -206,7 +218,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     files.objects.delete(key);
     await expect(send()).rejects.toMatchObject({
       status: 409,
-      code: "receipt_awaiting_safe_reissue",
+      code: "receipt_file_not_ready",
     });
     expect(await recover()).toMatchObject({ called: 0, sent: 0, failures: 1 });
     expect(sink.calls).toHaveLength(1);
@@ -321,4 +333,315 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       expect(retained.size).toBe(1);
     },
   );
+  it("links an explicit resend to the reviewed attempt, reads the current address and consent, and refuses unresolved or foreign attempts", async () => {
+    const gift = await posted(world.A);
+    const other = await posted(world.B);
+    const store = client();
+    const sink = provider();
+    const mail = mailDeps(replay.url, sink.send);
+    const send = (resendOf?: string) =>
+      sendStagedGiftReceipt({
+        ...gift,
+        supabaseAdmin: store as never,
+        mail,
+        resendOf,
+      });
+    const first = await send();
+    expect(first.status).toBe("sent");
+    const address = "changed-" + randomUUID() + "@example.test";
+    expect(
+      (
+        await db.query(
+          "UPDATE public.donors SET email=$2,do_not_email=true WHERE id=$1",
+          [gift.donorId, address],
+        )
+      ).rowCount,
+    ).toBe(1);
+    files.projections.set(
+      gift.key,
+      sha(new TextEncoder().encode('[[1,"Withdrawn"]]')),
+    );
+    await expect(send(first.sendLogId!)).rejects.toMatchObject({
+      code: "receipt_awaiting_safe_reissue",
+    });
+    expect(sink.calls).toHaveLength(1);
+    files.projections.delete(gift.key);
+    const [copy] = await Promise.all([
+      send(first.sendLogId!),
+      send(first.sendLogId!),
+    ]);
+    expect(sink.calls).toHaveLength(2);
+    const copyPdf = sink.calls[1]!.options.attachments?.[0];
+    expect(copyPdf?.contentType).toBe("application/pdf");
+    expect(sha(copyPdf!.content)).toBe(
+      sha(new Uint8Array(await (await currentDownload(gift)).arrayBuffer())),
+    );
+    expect(sink.calls[1]!.options.to).toMatchObject({ email: address });
+    expect(sink.calls[1]!.options.idempotencyKey).toBe(
+      sink.calls[0]!.options.idempotencyKey + "/resend/" + first.sendLogId,
+    );
+    expect(
+      (
+        await db.query(
+          "SELECT resend_of,status FROM public.email_send_logs WHERE id=$1",
+          [copy.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ resend_of: first.sendLogId, status: "sent" }]);
+    expect((await send(first.sendLogId!)).sendLogId).toBe(copy.sendLogId);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.donors SET do_not_contact=true WHERE id=$1",
+          [gift.donorId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await send(copy.sendLogId!)).status).toBe("suppressed");
+    expect(sink.calls).toHaveLength(2);
+    const b = await sendStagedGiftReceipt({
+      ...other,
+      supabaseAdmin: store as never,
+      mail,
+    });
+    await expect(send(b.sendLogId!)).rejects.toThrow();
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_send_logs SET status='unknown' WHERE id=$1",
+          [copy.sendLogId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await expect(send(copy.sendLogId!)).rejects.toThrow(/review/i);
+    expect(sink.calls).toHaveLength(3);
+    const bSend = (resendOf: string, overrides: Partial<typeof mail> = {}) =>
+      sendStagedGiftReceipt({
+        ...other,
+        resendOf,
+        supabaseAdmin: store as never,
+        mail: { ...mail, ...overrides },
+      });
+    const newer = await bSend(b.sendLogId!);
+    const terminal = await db.query(
+      "UPDATE public.email_send_logs SET status='unknown' WHERE tenant_id=$1 AND id=$2 RETURNING resend_message_id",
+      [other.tenantId, newer.sendLogId],
+    );
+    expect(terminal.rowCount).toBe(1);
+    const before = sink.calls.length;
+    await expect(bSend(b.sendLogId!)).rejects.toThrow(/review/i);
+    await expect(bSend(newer.sendLogId!)).rejects.toThrow(/review/i);
+    expect(sink.calls).toHaveLength(before);
+    await db.query("SELECT public.mail_delivery_apply_event($1::jsonb)", [
+      {
+        event_id: randomUUID(),
+        type: "email.delivered",
+        message_id: terminal.rows[0].resend_message_id,
+        occurred_at: new Date().toISOString(),
+      },
+    ]);
+    expect(
+      (
+        await db.query(
+          "SELECT status FROM public.email_send_logs WHERE id=$1",
+          [newer.sendLogId],
+        )
+      ).rows,
+    ).toEqual([{ status: "sent" }]);
+    await expect(
+      bSend(newer.sendLogId!, { readSender: async () => null }),
+    ).rejects.toMatchObject({ code: "receipt_sender_missing" });
+    expect(sink.calls).toHaveLength(before);
+    const refused = (
+      await db.query(
+        "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND resend_of=$2 AND status='not_sent'",
+        [other.tenantId, newer.sendLogId],
+      )
+    ).rows;
+    expect(refused).toHaveLength(1);
+    expect(
+      (
+        await db.query(
+          "INSERT INTO public.email_suppressions(tenant_id,email,suppression_type,source) SELECT tenant_id,email,'bounce','webhook' FROM public.donors WHERE tenant_id=$1 AND id=$2 RETURNING id",
+          [other.tenantId, other.donorId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await bSend(refused[0].id)).status).toBe("suppressed");
+    expect(sink.calls).toHaveLength(before);
+  });
+  it("withholds legacy correction mail when its saved fund name no longer has publication evidence", async () => {
+    const gift = await posted(world.A);
+    const store = client();
+    const sink = provider([noAnswer()]);
+    const mail = mailDeps(replay.url, sink.send);
+    const snapshotId = randomUUID();
+    const content = {
+      version: 1 as const,
+      donationId: gift.donationId,
+      donorName: "Donor",
+      giftDate: "2026-05-01",
+      currencyCode: "USD",
+      effective: {
+        amountCents: 2500,
+        fundId: world.A.fund,
+        missionaryId: null,
+        paymentStatus: "completed",
+      },
+      designationLines: [
+        {
+          id: "line",
+          amountCents: 2500,
+          fundId: world.A.fund,
+          fundName: "Former private fund name",
+          missionaryId: null,
+          missionaryName: null,
+          memo: null,
+        },
+      ],
+      affectedFields: ["designation"],
+      adjustmentId: null,
+      generatedAt: new Date().toISOString(),
+    };
+    expect(
+      (
+        await db.query(
+          "INSERT INTO public.contribution_receipt_snapshots(id,tenant_id,donation_id,kind,content) VALUES ($1,$2,$3,'email',$4)",
+          [snapshotId, gift.tenantId, gift.donationId, content],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await expect(
+      sendUpdatedReceiptSnapshotEmail({
+        ...gift,
+        snapshotId,
+        content,
+        supabaseAdmin: store as never,
+        mail,
+      }),
+    ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sink.calls).toHaveLength(0);
+    const { submission } = await rebuildStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: store as never,
+    });
+    const { idempotencyKey, html, text, subject } =
+      buildUpdatedDonationReceiptEmail({
+        tenantId: gift.tenantId,
+        snapshotId,
+        content,
+      });
+    const opened = await deliverMail(
+      store,
+      {
+        ...submission!,
+        purpose: "updated_receipt",
+        receiptPayload: undefined,
+        source: { kind: "receipt_snapshot", id: snapshotId },
+        metadata: {
+          donationId: gift.donationId,
+          receiptSnapshotId: snapshotId,
+        },
+        submissionKey: idempotencyKey,
+        content: () => ({ html, text, subject }),
+      },
+      mail,
+    );
+    expect(opened.status).toBe("submitting");
+    expect(
+      (
+        await db.query(
+          "UPDATE public.email_send_logs SET claimed_at=now()-interval '11 minutes' WHERE id=$1",
+          [opened.recordId],
+        )
+      ).rowCount,
+    ).toBe(1);
+    await expect(
+      sendUpdatedReceiptSnapshotEmail({
+        ...gift,
+        snapshotId,
+        content,
+        supabaseAdmin: store as never,
+        mail,
+      }),
+    ).rejects.toMatchObject({ code: "receipt_awaiting_safe_reissue" });
+    expect(sink.calls).toHaveLength(1);
+  });
+
+  it("sends a legacy-header HTML correction with current public names, preserving its financial snapshot", async () => {
+    const postedGift = await posted(world.A);
+    const legacy = await mailGift(db, {
+      tenant: world.A.tenant,
+      donor: postedGift.donorId,
+    });
+    const restricted = await worker(db, world.A, "restricted");
+    expect(
+      (
+        await db.query(
+          "UPDATE public.parties SET do_not_publish=true WHERE id=(SELECT party_id FROM public.missionaries WHERE id=$1 AND tenant_id=$2) RETURNING id",
+          [restricted, world.A.tenant],
+        )
+      ).rowCount,
+    ).toBe(1);
+    const snapshotId = randomUUID();
+    const content = {
+      version: 1 as const,
+      donationId: legacy.donation,
+      donorName: "Donor",
+      giftDate: "2026-05-01",
+      currencyCode: "USD",
+      effective: {
+        amountCents: 2500,
+        fundId: world.A.fund,
+        missionaryId: restricted,
+        paymentStatus: "completed",
+      },
+      designationLines: [
+        {
+          id: "line",
+          amountCents: 2500,
+          fundId: world.A.fund,
+          fundName: "Staff-only fund label",
+          missionaryId: restricted,
+          missionaryName: "Withdrawn name",
+          memo: null,
+        },
+      ],
+      affectedFields: ["designation"],
+      adjustmentId: null,
+      generatedAt: new Date().toISOString(),
+    };
+    await db.query(
+      "INSERT INTO public.contribution_receipt_snapshots(id,tenant_id,donation_id,kind,content) VALUES($1,$2,$3,'email',$4)",
+      [snapshotId, world.A.tenant, legacy.donation, content],
+    );
+    const sink = provider();
+    const sent = await sendUpdatedReceiptSnapshotEmail({
+      tenantId: world.A.tenant,
+      stagedGiftId: legacy.gift,
+      snapshotId,
+      content,
+      supabaseAdmin: client() as never,
+      mail: mailDeps(replay.url, sink.send),
+    });
+    expect(sent.status).toBe("sent");
+    expect(sink.calls).toHaveLength(1);
+    expect(sink.calls[0]!.options.attachments).toBeUndefined();
+    for (const body of [
+      sink.calls[0]!.options.html,
+      sink.calls[0]!.options.text,
+    ]) {
+      expect(body).toContain("$25.00");
+      expect(body).toContain("Project");
+      expect(body).not.toMatch(/Staff-only fund label|Withdrawn name/);
+    }
+    expect(
+      (
+        await db.query(
+          "SELECT content FROM public.contribution_receipt_snapshots WHERE tenant_id=$1 AND id=$2",
+          [world.A.tenant, snapshotId],
+        )
+      ).rows[0].content,
+    ).toEqual(content);
+  });
 });

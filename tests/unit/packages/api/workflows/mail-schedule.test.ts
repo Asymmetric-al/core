@@ -163,7 +163,7 @@ function recordingClient(
       id: FILE_ID,
       status: "ready",
       sha256: digest(PDF),
-      byte_size: PDF.length,
+      byte_size: overrides.file === "bigint" ? String(PDF.length) : PDF.length,
       storage_key:
         overrides.file === "foreign key"
           ? OTHER_DONOR + "/" + FILE_ID + ".pdf"
@@ -502,6 +502,48 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       abandoned: 1,
       failures: 0,
     });
+  });
+
+  it("uses the numeric value of the stored BIGINT byte length", async () => {
+    const { result } = await allowedRun("bigint");
+    expect(result).toMatchObject({ called: 1, sent: 1, failures: 0 });
+    expect(sendEmailMock.mock.calls[0]![1].attachments[0].content).toEqual(PDF);
+  });
+
+  it("lets the anchored claim end a superseded active PDF before any provider call", async () => {
+    const client = recordingClient([sweepRow({})], {
+      file: "ready",
+      tables: {
+        contribution_adjustments: [
+          {
+            id: "correction",
+            status: "applied",
+            created_at: "2026-12-04T00:00:00Z",
+            effective_values: { amountCents: 1000 },
+          },
+        ],
+      },
+      answers: {
+        mail_delivery_claim_anchored: {
+          id: RECORD,
+          claimed: false,
+          withheld: true,
+          status: "not_sent",
+          error_code: "receipt_superseded",
+        },
+      },
+    });
+    sendEmailMock.mockClear();
+    expect(await underAdmin(client)).toMatchObject({
+      called: 0,
+      withheld: 1,
+      failures: 0,
+    });
+    expect(
+      client.rpcs.filter(([n]) => n === "mail_delivery_claim_anchored"),
+    ).toHaveLength(1);
+    expect(client.objectReads).toEqual([]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization", async () => {

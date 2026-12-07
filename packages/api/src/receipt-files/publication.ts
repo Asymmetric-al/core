@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { loadWorkerReceiptNames } from "../admin/contribution-operations/worker-public-names";
-import { RECEIPT_FILE_BUCKET } from "../storage/receipt-file-store";
+import {
+  RECEIPT_FILE_BUCKET,
+  isNotStored,
+} from "../storage/receipt-file-store";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -24,22 +27,25 @@ const references = z
   )
   .nonempty();
 
-export async function receiptFileMayBeReleased(
+export async function receiptFilePublication(
   client: AdminSupabaseClient,
   tenantId: string,
   key: string,
   snapshot: unknown,
 ) {
   const parsed = references.safeParse(snapshot);
-  if (!parsed.success) return false;
+  if (!parsed.success) return "withheld";
   const lines = parsed.data;
   const { data, error } = await client.storage
     .from(RECEIPT_FILE_BUCKET)
     .info(key);
-  if (error || !data) return false;
+  if (error) return isNotStored(error) ? "missing" : "unavailable";
+  if (!data) return "missing";
   const printed = data.metadata?.receiptProjection;
   if (printed === undefined) {
-    return lines.every((line) => !line.missionary_id && !line.fund_id);
+    return lines.every((line) => !line.missionary_id && !line.fund_id)
+      ? "permitted"
+      : "withheld";
   }
   const fundIds = [
     ...new Set(
@@ -57,7 +63,7 @@ export async function receiptFileMayBeReleased(
       .in("id", fundIds);
     if (error) throw new Error("Could not verify receipt fund ownership.");
     for (const fund of data ?? []) owners.set(fund.id, fund.missionary_id);
-    if (owners.size !== fundIds.length) return false;
+    if (owners.size !== fundIds.length) return "withheld";
   }
   const workers = lines.flatMap((line) => {
     const id =
@@ -72,5 +78,11 @@ export async function receiptFileMayBeReleased(
   const expected = receiptProjectionDigest(
     workers.map((worker) => [worker.line, name(worker.id)]),
   );
-  return printed === expected;
+  return printed === expected ? "permitted" : "withheld";
+}
+
+export async function receiptFileMayBeReleased(
+  ...input: Parameters<typeof receiptFilePublication>
+) {
+  return (await receiptFilePublication(...input)) === "permitted";
 }

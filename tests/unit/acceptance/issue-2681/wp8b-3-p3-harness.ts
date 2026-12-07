@@ -215,7 +215,12 @@ export function serviceClient(url: string) {
             ? "*"
             : expr
                 .split(",")
-                .map((part) => ident(part.trim()))
+                .map((part) =>
+                  table === "missionaries" &&
+                  part.trim() === "worker_public_name"
+                    ? "public.worker_public_name(missionaries) AS worker_public_name"
+                    : ident(part.trim()),
+                )
                 .join(", ");
         return chain;
       },
