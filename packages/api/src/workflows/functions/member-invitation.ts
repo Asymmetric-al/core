@@ -6,7 +6,6 @@ import {
 } from "../../auth/invitation-link";
 import {
   readInvitationDispatch,
-  readInvitationIssuer,
   recordInvitationFailure,
   invitationInviterProfile,
   invitationSubmissionStatus,
@@ -54,7 +53,7 @@ export async function processMemberInvitation(
     );
     return "reissue_required";
   }
-  const issuer = await readInvitationIssuer(ref);
+  const issuer = work.inviterUserId;
   const inviterId = await invitationInviterProfile(issuer);
   const minted = await mintDispatchedInvitation(ref, work.attempt);
   if (!minted) return "inactive";

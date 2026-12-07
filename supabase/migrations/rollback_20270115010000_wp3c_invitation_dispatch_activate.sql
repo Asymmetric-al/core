@@ -1,4 +1,4 @@
--- Stop new issuance before reverting Members. Keep the existing worker and its queued deliveries until drained.
+-- Stop new issuance and drain queued deliveries with the current worker before removing its reader.
 -- Restore the previous Members list and the three PR 1 routines, then close the activation entry points. Existing credentials, dispatches and delivery records survive.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -37,8 +37,10 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION public.read_member_invitation_dispatch(uuid,uuid,uuid);
 DROP FUNCTION public.create_member_invitation(uuid,text,text,text,boolean,text,uuid);
 SET LOCAL ROLE tenant_guard;
+DROP FUNCTION tenant_guard.read_member_invitation_dispatch(uuid,uuid,uuid);
 DROP FUNCTION tenant_guard.create_member_invitation(uuid,text,text,text,boolean,text,uuid);
 RESET ROLE;
 DROP FUNCTION public.tenant_membership_invitations(uuid);

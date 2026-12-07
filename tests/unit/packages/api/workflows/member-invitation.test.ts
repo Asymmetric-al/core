@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   prepare: vi.fn(),
-  issuer: vi.fn(),
   record: vi.fn(),
   mint: vi.fn(),
   status: vi.fn(),
@@ -13,7 +12,6 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
   readInvitationDispatch: h.prepare,
-  readInvitationIssuer: h.issuer,
   recordInvitationFailure: h.record,
   mintDispatchedInvitation: h.mint,
   invitationSubmissionStatus: h.status,
@@ -53,7 +51,6 @@ describe("member invitation dispatch", () => {
       stopped: false,
       inviterUserId: issuer,
     });
-    h.issuer.mockResolvedValue(issuer);
     h.profile.mockResolvedValue(profile);
     h.sender.mockResolvedValue({ fromName: "Tenant sender" });
     h.mail.mockResolvedValue("sent");
