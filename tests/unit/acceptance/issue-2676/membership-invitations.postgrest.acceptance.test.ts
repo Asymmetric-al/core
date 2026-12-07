@@ -205,12 +205,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         await db!.query("begin");
         await db!.query(
-          "insert into public.workflow_dispatch_requests(id,tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status,dispatch_attempts,dispatched_at) values($1,$2,'identity','membership/invitation.requested','membership_invitation',$3,$3,'dispatched',1)",
+          "insert into public.workflow_dispatch_requests(id,tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status,dispatch_attempts,dispatched_at) values($1,$2,'identity','membership/invitation.requested','membership_invitation',$3,$3,'dispatched',1,now())",
           [dispatch, tenantId, invitation],
         );
         await db!.query(
           `insert into public.membership_invitations(id,tenant_id,email,role,staff_role,purpose,delivery_mode,selector,verifier_digest_version,invited_by,reason,expires_at,issuance_key,issuance_host,dispatch_id,recipient_digest)
-          values($1,$2,'intake@example.org','staff','finance','member_invite','email',replace($1::text,'-',''),0,$3,'HTTP fixture',now()+interval '1 day',$1,(select host from private.core_surface_hosts where surface='staff'),$4,sha256(convert_to('intake@example.org','UTF8')))`,
+          values($1,$2,'intake@example.org','staff','finance','member_invite','email',replace($1::uuid::text,'-',''),0,$3,'HTTP fixture',now()+interval '1 day',$1,(select host from private.core_surface_hosts where surface='staff'),$4,sha256(convert_to('intake@example.org','UTF8')))`,
           [invitation, tenantId, adminUserId, dispatch],
         );
         await db!.query("commit");
@@ -234,7 +234,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(typeof result.verifier).toBe("string");
         const again = await call(service!, service!);
         expect(again.status).toBe(200);
-        expect(await again.json()).toEqual({
+        const replay = await again.json();
+        expect(Object.keys(replay).sort()).toEqual([
+          "invitation_id",
+          "outcome",
+          "submission_id",
+          "tenant_id",
+        ]);
+        expect(replay).toEqual({
           tenant_id: tenantId,
           invitation_id: invitation,
           submission_id: dispatch,

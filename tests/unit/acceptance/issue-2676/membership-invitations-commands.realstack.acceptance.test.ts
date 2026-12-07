@@ -42,7 +42,7 @@ async function runAs(
     );
     const claims: Record<string, unknown> = {
       session_id: sessionId,
-      role,
+      role: role === "tenant_guard" ? "authenticated" : role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
@@ -239,6 +239,10 @@ async function cleanupCommittedFixture(
     [tenants],
   );
   await client.query(
+    "delete from public.workflow_dispatch_requests where tenant_id=any($1::uuid[])",
+    [tenants],
+  );
+  await client.query(
     "delete from public.audit_logs where tenant_id = any($1::uuid[])",
     [tenants],
   );
@@ -298,15 +302,8 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const queueSql =
-      "select public.prepare_member_invitation($1,$2,'staff','finance',false,'Join finance',$3,$4) r";
+      "select tenant_guard.prepare_member_invitation($1,$2,'staff','finance',false,'Join finance',$3,$4) r";
     const mintSql = "select public.mint_member_invitation($1,$2) r";
-    const activation = ["public", "tenant_guard"]
-      .map(
-        (schema) =>
-          schema +
-          ".prepare_member_invitation(uuid,text,text,text,boolean,text,uuid,text)",
-      )
-      .join(", ");
     type World = ReturnType<typeof makeIds>;
     const address = (i: World) =>
       "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
@@ -325,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
       assignment = i.mAdminA,
       target = i.tenantA,
     ) =>
-      runAs(db, "authenticated", user, queueSql, {
+      runAs(db, "tenant_guard", user, queueSql, {
         tenant: i.tenantA,
         headers: { "x-asym-assignment": assignment },
         params: [target, address(i), key, mode],
@@ -341,10 +338,14 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps the producer dormant and atomically creates one unredeemable invitation and dispatch for a proved administrator", () =>
       tx(async (i) => {
         const key = randomUUID();
-        expect((await prepare(i, key)).code).toBe("42501");
-        await db.query(
-          "grant execute on function " + activation + " to authenticated",
-        );
+        expect(
+          (
+            await runAs(db, "authenticated", i.adminA, queueSql, {
+              tenant: i.tenantA,
+              params: [i.tenantA, address(i), key, "email"],
+            })
+          ).code,
+        ).toBe("42501");
         await sender(i);
         expect((await prepare(i, key, "email", i.staffA, i.mStaffA)).code).toBe(
           "42501",
@@ -357,8 +358,16 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "queued",
           tenant_id: i.tenantA,
         });
-        expect(first).not.toHaveProperty("verifier");
-        expect(await opened(i, key)).toEqual(first);
+        expect(Object.hasOwn(first, "verifier")).toBe(false);
+        const duplicate = await opened(i, key);
+        expect(Object.keys(duplicate).sort()).toEqual([
+          "dispatch_id",
+          "invitation_id",
+          "outcome",
+          "tenant_id",
+        ]);
+        expect(duplicate.dispatch_id).toBe(first.dispatch_id);
+        expect(duplicate.invitation_id).toBe(first.invitation_id);
         const result = await db.query(
           "select i.verifier_digest is null as pending,i.verifier_digest_version as version,r.context,r.subject_id,r.tenant_id,i.id::text as id from public.membership_invitations i join public.workflow_dispatch_requests r on r.id=i.dispatch_id where i.issuance_key=$1",
           [key],
@@ -392,9 +401,6 @@ describe.skipIf(!ADMIN_URL)(
 
     it("fences the mint to its live attempt and original recipient, freezes the Core host, and never remints on replay", () =>
       tx(async (i) => {
-        await db.query(
-          "grant execute on function " + activation + " to authenticated",
-        );
         await sender(i);
         const invite = await opened(i, randomUUID());
         const args = [invite.dispatch_id, 1];
@@ -450,16 +456,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("hands over once only on a known unready sender; an issued email or a hard suppression never becomes a handoff", () =>
       tx(async (i) => {
-        await db.query(
-          "grant execute on function " + activation + " to authenticated",
-        );
         const key = randomUUID();
         const hand = await opened(i, key, "member_handoff");
         expect(hand.outcome).toBe("handoff");
         expect(typeof hand.verifier).toBe("string");
-        expect(await opened(i, key, "member_handoff")).not.toHaveProperty(
-          "verifier",
-        );
+        expect(
+          Object.hasOwn(await opened(i, key, "member_handoff"), "verifier"),
+        ).toBe(false);
         expect(
           (
             await db.query(
@@ -472,7 +475,47 @@ describe.skipIf(!ADMIN_URL)(
         expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
           "55000",
         );
-        await opened(i, randomUUID());
+        for (const change of [
+          "is_connected=false",
+          "domain_authenticated=false",
+          "resend_api_key_encrypted=null",
+          "default_from_email=null",
+          "default_from_name=' '",
+        ]) {
+          await db.query("savepoint sender_change");
+          expect(
+            (
+              await db.query(
+                "update public.tenant_email_settings set " +
+                  change +
+                  " where tenant_id=$1",
+                [i.tenantA],
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(
+            (await opened(i, randomUUID(), "member_handoff")).outcome,
+          ).toBe("handoff");
+          await db.query("rollback to savepoint sender_change");
+        }
+        await db.query("savepoint settings_outage");
+        await db.query(
+          "revoke execute on function private.member_invitation_sender_ready(uuid) from tenant_guard",
+        );
+        const outageKey = randomUUID();
+        expect((await prepare(i, outageKey, "member_handoff")).code).toBe(
+          "42501",
+        );
+        expect(
+          (
+            await db.query(
+              "select id from public.membership_invitations where issuance_key=$1",
+              [outageKey],
+            )
+          ).rowCount,
+        ).toBe(0);
+        await db.query("rollback to savepoint settings_outage");
+        const priorMail = await opened(i, randomUUID());
         await db.query(
           "update public.tenant_email_settings set default_from_name=null where tenant_id=$1",
           [i.tenantA],
@@ -480,6 +523,19 @@ describe.skipIf(!ADMIN_URL)(
         expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
           "55000",
         );
+        await db.query("savepoint prior_submission");
+        await db.query(
+          "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1",
+          [priorMail.invitation_id],
+        );
+        await db.query(
+          "insert into public.email_send_logs(tenant_id,idempotency_key,correlation_id,status,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest) values ($1,$2,$2,'unknown','auth_invitation','auth_request',$3,'typed',$4,'{}',repeat('a',64))",
+          [i.tenantA, randomUUID(), priorMail.invitation_id, i.adminA],
+        );
+        expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+          "55000",
+        );
+        await db.query("rollback to savepoint prior_submission");
         await db.query(
           "insert into public.email_suppressions(tenant_id,email,suppression_type) values ($1,$2,'bounce')",
           [i.tenantA, address(i)],
@@ -499,14 +555,27 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query("begin");
         await db.query(seedFixtureSql(i));
-        await db.query(
-          "grant execute on function " + activation + " to authenticated",
-        );
         await sender(i);
         const first = await opened(i, randomUUID());
+        const other = { ...i, tenantA: i.tenantB, mAdminA: randomUUID() };
         await db.query(
-          "revoke execute on function " + activation + " from authenticated",
+          "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) values ($1,$2,$3,'staff','finance',true,true)",
+          [other.mAdminA, other.adminA, other.tenantA],
         );
+        await sender(other);
+        await db.query("select set_config('app.current_tenant_id','',true)");
+        const second = await opened(other, randomUUID());
+        const hosts = await db.query(
+          "select count(*)::int as invitations, count(distinct issuance_host)::int as hosts from public.membership_invitations where id=any($1::uuid[])",
+          [[first.invitation_id, second.invitation_id]],
+        );
+        expect(hosts.rows).toEqual([{ invitations: 2, hosts: 1 }]);
+        const foreign = await worker(
+          "select tenant_guard.mint_member_invitation($1,$2,1) r",
+          [i.tenantB, first.dispatch_id],
+        );
+        expect(foreign.code).toBe("42501");
+        await db.query("select set_config('app.current_tenant_id','',true)");
         const claim = await worker(
           "select public.claim_workflow_dispatch_request($1,300) r",
           [first.dispatch_id],
@@ -548,9 +617,6 @@ describe.skipIf(!ADMIN_URL)(
     });
     it("a handoff admits only its verified invitee and remains bound to the mapped Core surface until acceptance", () =>
       tx(async (i) => {
-        await db.query(
-          "grant execute on function " + activation + " to authenticated",
-        );
         const hand = await opened(i, randomUUID(), "member_handoff");
         const accept = (user: string) =>
           runAs(

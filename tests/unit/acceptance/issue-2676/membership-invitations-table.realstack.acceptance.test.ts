@@ -417,6 +417,11 @@ describe.skipIf(!ADMIN_URL)(
           "selector",
           "verifier_digest",
           "verifier_digest_version",
+          "issuance_key",
+          "issuance_host",
+          "dispatch_id",
+          "recipient_digest",
+          "minted_at",
         ]) {
           const rows = policies.rows.filter((r) => r.field_key === secretCol);
           expect(rows).toHaveLength(5);
