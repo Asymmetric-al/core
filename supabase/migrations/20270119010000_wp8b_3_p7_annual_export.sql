@@ -9,6 +9,15 @@
 -- DROP FUNCTION public.donor_annual_activity(integer);
 -- COMMIT;
 -- SELECT pg_catalog.pg_notify('pgrst','reload schema');
+-- After Down, supabase_migrations.schema_migrations still records 20270119010000
+-- as applied. Keep releases paused until either: (a) while 20270119010000 is the
+-- newest version in the ledger (docs/ops/release-job.md, "Applying it again after
+-- a rollback", lines 1242-1287), mark it reverted with:
+--   SUPABASE_CLI_FORCE_PINNED=1 bun run supabase -- migration repair \
+--     --status reverted 20270119010000 --db-url "$DB" --yes
+-- before dispatching Release again; or (b) if a later migration is already
+-- recorded, leave the ledger untouched and restore the function via a forward
+-- migration.
 BEGIN;
 SET LOCAL ROLE postgres;
 SET LOCAL lock_timeout = '5s';
@@ -78,6 +87,11 @@ AS $function$
                 WHEN g.posting_kind='import' THEN 'import' ELSE 'posted' END
       FROM owner o JOIN public.posted_gifts g ON (g.tenant_id,g.donor_id)=(o.tenant_id,o.id)
      WHERE g.gift_date >= pg_catalog.make_date(p_year,1,1) AND g.gift_date < pg_catalog.make_date(p_year+1,1,1)
+       AND NOT EXISTS (
+         SELECT 1 FROM public.posted_gift_successors s
+          WHERE (s.tenant_id,s.posted_gift_id)=(g.tenant_id,g.id)
+            AND s.action='imported_void'
+       )
   ), numbered AS (
     SELECT (row_number() OVER (ORDER BY a.date,a.id)-1)/500+1 AS page,
            count(*) OVER () AS total, a.date, a.id, to_jsonb(a) AS gift
