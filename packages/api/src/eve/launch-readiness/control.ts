@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/api-http-error";
-import { createAdminEveAuditIdentity } from "../audit";
 import { loadEveGovernanceSnapshot } from "../governance";
 import { evaluateEveLaunchReadiness } from "./evaluator";
+import { launchRefusal } from "./launch-error";
 import { hashEveLaunchManifest } from "./manifest-hash";
 import { resolveEveLaunchRuntimeTarget } from "./runtime-target";
 import { normalizeEveLaunchManifest } from "./schema";
@@ -12,6 +12,7 @@ import {
   loadActiveEveModelPolicyBinding,
   loadEveLaunchManifest,
 } from "./store";
+import { commandClient } from "../../posts/command-client";
 
 import type {
   EveLaunchCanaryId,
@@ -20,6 +21,7 @@ import type {
   EveLaunchPermission,
   EveLaunchReview,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -41,87 +43,25 @@ const stateVersionResultSchema = z.object({
   stateVersion: z.number().int().positive(),
 });
 
-/**
- * The launch actor. A caller who passed the shared operator check acts as the
- * platform operator (`super_admin` to Eve's SQL, which judges it by the
- * operator list and a live row in the tenant); anyone else with their own role.
- */
-function requireAdminIdentity(
-  auth: AuthenticatedContext,
-  platformOperator = false,
-) {
-  const identity = createAdminEveAuditIdentity(auth, {
-    platformOperator,
-    tenantId: auth.tenantId,
-  });
-  if (!identity.actorProfileId || !identity.tenantId) {
-    throw new ApiHttpError(403, "Verified Eve launch identity is required.");
-  }
-  return identity;
-}
-
-function mapLaunchError(error: { message: string } | null): never {
-  const message = error?.message ?? "eve_launch_mutation_failed";
-  if (message.includes("permission_required")) {
-    throw new ApiHttpError(
-      403,
-      "A dedicated Eve launch permission is required.",
-    );
-  }
-  if (message.includes("profile_tenant_mismatch")) {
-    throw new ApiHttpError(403, "Eve launch tenant ownership was rejected.");
-  }
-  if (
-    message.includes("stale_eve_governance_state") ||
-    message.includes("stale_eve_launch_manifest")
-  ) {
-    throw new ApiHttpError(
-      409,
-      "Eve launch state changed. Refresh and review the target again.",
-    );
-  }
-  if (
-    message.includes("eve_launch_not_ready") ||
-    message.includes("eve_launch_reviewer_not_independent") ||
-    message.includes("eve_launch_target_mismatch") ||
-    message.includes("eve_launch_reviews_incomplete") ||
-    message.includes("eve_launch_blocked")
-  ) {
-    throw new ApiHttpError(409, "Eve launch readiness is not satisfied.");
-  }
-  if (message.includes("missing_eve_")) {
-    throw new ApiHttpError(404, "Required Eve launch state was not found.");
-  }
-  if (message.includes("invalid_eve_")) {
-    throw new ApiHttpError(400, "The Eve launch request is invalid.");
-  }
-  throw new Error(message);
+async function command(
+  sessionClient: RequestSessionClient,
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { data, error } = await commandClient(sessionClient).rpc(fn, args);
+  if (error) launchRefusal(error);
+  return data;
 }
 
 export async function createEveLaunchManifest(input: {
-  auth: AuthenticatedContext;
-  /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
-  platformOperator?: boolean;
   document: EveLaunchManifestDocument;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<EveLaunchManifestRecord> {
-  const identity = requireAdminIdentity(input.auth, input.platformOperator);
   const normalized = normalizeEveLaunchManifest(input.document);
-  const evaluation = evaluateEveLaunchReadiness({ document: normalized });
-  const contentHash = hashEveLaunchManifest(normalized);
-
   return createEveLaunchManifestRecord({
-    actorId: identity.actorId,
-    actorRole: identity.actorRole!,
-    auditId: crypto.randomUUID(),
-    contentHash,
+    contentHash: hashEveLaunchManifest(normalized),
     document: normalized,
-    evaluation,
-    initiatorId: identity.initiatorId,
-    initiatorType: identity.initiatorType,
-    profileId: identity.actorProfileId!,
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: identity.tenantId!,
+    sessionClient: input.sessionClient,
   });
 }
 
@@ -133,76 +73,51 @@ export async function grantEveLaunchPermission(input: {
   permission: EveLaunchPermission;
   profileId: string;
   reason: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<void> {
-  const identity = requireAdminIdentity(input.auth, input.platformOperator);
-  // A platform gate (WP2c): the shared operator check, not a role name.
   if (input.platformOperator !== true) {
     throw new ApiHttpError(
       403,
       "Only a platform owner may grant Eve launch permissions.",
     );
   }
-  const { error } = await input.supabaseAdmin.rpc(
-    "grant_eve_launch_permission",
-    {
-      p_actor_id: identity.actorId,
-      p_actor_profile_id: identity.actorProfileId,
-      p_actor_role: identity.actorRole,
-      p_audit_id: crypto.randomUUID(),
-      p_enabled: input.enabled,
-      p_initiator_id: identity.initiatorId,
-      p_initiator_type: identity.initiatorType,
-      p_permission: input.permission,
-      p_profile_id: input.profileId,
-      p_reason: input.reason,
-      p_tenant_id: identity.tenantId,
-    },
-  );
-  if (error) mapLaunchError(error);
+  await command(input.sessionClient, "grant_eve_launch_permission", {
+    p_profile_id: input.profileId,
+    p_permission: input.permission,
+    p_enabled: input.enabled,
+    p_reason: input.reason,
+  });
 }
 
 export async function reviewEveLaunchManifest(input: {
   auth: AuthenticatedContext;
-  /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
-  platformOperator?: boolean;
   decision: "approved" | "rejected";
   manifestId: string;
   reviewerRole: "release" | "security";
   summary: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<EveLaunchReview> {
-  const identity = requireAdminIdentity(input.auth, input.platformOperator);
-  const { data, error } = await input.supabaseAdmin.rpc(
+  const data = await command(
+    input.sessionClient,
     "review_eve_launch_manifest",
     {
-      p_actor_id: identity.actorId,
-      p_actor_profile_id: identity.actorProfileId,
-      p_actor_role: identity.actorRole,
-      p_audit_id: crypto.randomUUID(),
-      p_decision: input.decision,
-      p_initiator_id: identity.initiatorId,
-      p_initiator_type: identity.initiatorType,
       p_manifest_id: input.manifestId,
       p_reviewer_role: input.reviewerRole,
+      p_decision: input.decision,
       p_summary: input.summary,
-      p_tenant_id: identity.tenantId,
     },
   );
-  if (error || !data) mapLaunchError(error);
   return reviewResultSchema.parse(data);
 }
 
 export async function activateEveLaunchManifest(input: {
   auth: AuthenticatedContext;
-  /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
-  platformOperator?: boolean;
   expectedStateVersion: number;
   justification: string;
   manifestId: string;
+  sessionClient: RequestSessionClient;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<{ launchId: string; stateVersion: number }> {
-  const identity = requireAdminIdentity(input.auth, input.platformOperator);
   const governance = await loadEveGovernanceSnapshot({
     supabaseAdmin: input.supabaseAdmin,
   });
@@ -228,104 +143,86 @@ export async function activateEveLaunchManifest(input: {
   const manifest = await loadEveLaunchManifest({
     manifestId: input.manifestId,
     supabaseAdmin: input.supabaseAdmin,
-    tenantId: identity.tenantId!,
+    tenantId: input.auth.tenantId,
   });
   if (!manifest) throw new ApiHttpError(404, "Launch manifest was not found.");
   const evaluation = evaluateEveLaunchReadiness({
     document: manifest.document,
   });
-  const normalizedRuntime = JSON.stringify(runtimeTarget);
-  const normalizedManifest = JSON.stringify(manifest.document.target);
   if (
     !evaluation.ready ||
     manifest.status !== "ready" ||
     hashEveLaunchManifest(manifest.document) !== manifest.contentHash ||
-    normalizedRuntime !== normalizedManifest
+    JSON.stringify(runtimeTarget) !== JSON.stringify(manifest.document.target)
   ) {
     throw new ApiHttpError(
       409,
       "The exact deployed Eve target does not have current passing readiness.",
     );
   }
-  const { data, error } = await input.supabaseAdmin.rpc(
-    "activate_eve_launch_manifest",
+  const attestation = await input.supabaseAdmin.rpc(
+    "attest_eve_launch_runtime",
     {
-      p_actor_id: identity.actorId,
-      p_actor_profile_id: identity.actorProfileId,
-      p_actor_role: identity.actorRole,
-      p_audit_id: crypto.randomUUID(),
-      p_content_hash: manifest.contentHash,
-      p_deployment_id: runtimeTarget.deploymentId,
-      p_environment: runtimeTarget.environment,
-      p_eval_config_revision: runtimeTarget.evalConfigRevision,
-      p_expected_state_version: input.expectedStateVersion,
-      p_initiator_id: identity.initiatorId,
-      p_initiator_type: identity.initiatorType,
-      p_justification: input.justification,
+      p_tenant_id: input.auth.tenantId,
       p_manifest_id: input.manifestId,
-      p_migration_version: runtimeTarget.migrationVersion,
-      p_model_policy_revision: runtimeTarget.modelPolicyRevision,
-      p_policy_version: runtimeTarget.policyVersion,
-      p_revision: runtimeTarget.revision,
-      p_tenant_id: identity.tenantId,
+      p_operator_id: input.auth.userId,
+      p_target: runtimeTarget,
     },
   );
-  if (error || !data) mapLaunchError(error);
+  if (attestation.error || typeof attestation.data !== "string")
+    throw new Error("eve_launch_runtime_attestation_failed");
+  const data = await command(
+    input.sessionClient,
+    "activate_eve_launch_manifest",
+    {
+      p_manifest_id: input.manifestId,
+      p_content_hash: manifest.contentHash,
+      p_attestation_id: attestation.data,
+      p_expected_state_version: input.expectedStateVersion,
+      p_justification: input.justification,
+    },
+  );
   return activationResultSchema.parse(data);
 }
 
-export async function setEveReleaseSafetyControl(input: {
-  auth: AuthenticatedContext;
-  /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
-  platformOperator?: boolean;
+export async function engageEveEmergencyOff(input: {
   expectedStateVersion: number;
-  mode: "clear_emergency" | "disable" | "emergency_off";
   reason: string;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<{ stateVersion: number }> {
-  const identity = requireAdminIdentity(input.auth, input.platformOperator);
-  const { data, error } = await input.supabaseAdmin.rpc(
-    "set_eve_release_safety_control",
-    {
-      p_actor_id: identity.actorId,
-      p_actor_profile_id: identity.actorProfileId,
-      p_actor_role: identity.actorRole,
-      p_audit_id: crypto.randomUUID(),
-      p_expected_state_version: input.expectedStateVersion,
-      p_initiator_id: identity.initiatorId,
-      p_initiator_type: identity.initiatorType,
-      p_mode: input.mode,
-      p_reason: input.reason,
-      p_tenant_id: identity.tenantId,
-    },
-  );
-  if (error || !data) mapLaunchError(error);
+  const data = await command(input.sessionClient, "engage_eve_emergency_off", {
+    p_expected_state_version: input.expectedStateVersion,
+    p_reason: input.reason,
+  });
+  return stateVersionResultSchema.parse(data);
+}
+
+export async function setEveReleaseControl(input: {
+  expectedStateVersion: number;
+  mode: "clear_emergency" | "disable";
+  reason: string;
+  sessionClient: RequestSessionClient;
+}): Promise<{ stateVersion: number }> {
+  const data = await command(input.sessionClient, "set_eve_release_control", {
+    p_mode: input.mode,
+    p_expected_state_version: input.expectedStateVersion,
+    p_reason: input.reason,
+  });
   return stateVersionResultSchema.parse(data);
 }
 
 export async function closeEveLaunchCanary(input: {
   auth: AuthenticatedContext;
-  /** The shared operator check's result (`withOperation`'s `isPlatformOperator()`). */
-  platformOperator?: boolean;
   launchId: string;
   reason: string;
   results: Record<EveLaunchCanaryId, boolean>;
   status: "completed" | "failed";
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<void> {
-  const identity = requireAdminIdentity(input.auth, input.platformOperator);
-  const { error } = await input.supabaseAdmin.rpc("close_eve_launch_canary", {
-    p_actor_id: identity.actorId,
-    p_actor_profile_id: identity.actorProfileId,
-    p_actor_role: identity.actorRole,
-    p_audit_id: crypto.randomUUID(),
-    p_initiator_id: identity.initiatorId,
-    p_initiator_type: identity.initiatorType,
+  await command(input.sessionClient, "close_eve_launch_canary", {
     p_launch_id: input.launchId,
-    p_reason: input.reason,
-    p_results: input.results,
     p_status: input.status,
-    p_tenant_id: identity.tenantId,
+    p_results: input.results,
+    p_reason: input.reason,
   });
-  if (error) mapLaunchError(error);
 }

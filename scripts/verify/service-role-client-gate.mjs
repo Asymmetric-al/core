@@ -112,7 +112,6 @@ packages/api/src/donor-portal/index.ts admin_client 1
 packages/api/src/donor-portal/index.ts operation_admin_context 1
 packages/api/src/donor-portal/receipts.ts operation_admin_context 1
 packages/api/src/donor-portal/route-helpers.ts admin_client 1
-packages/api/src/donor-portal/statements.ts operation_admin_context 1
 packages/api/src/email/assets.ts admin_client 1
 packages/api/src/email/settings-store.ts admin_client 1
 packages/api/src/email/template-store.ts admin_client 1

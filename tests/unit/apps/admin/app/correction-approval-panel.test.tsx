@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { QueryProvider } from "@asym/database/providers";
+import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -250,6 +251,7 @@ describe("CorrectionApprovalPanel", () => {
               giftId: "10000000-0000-4000-8000-000000000021",
               currency: "usd",
               imported: false,
+              revision: 0,
               funds: [],
               canRequest: true,
               canRefund: false,
@@ -366,6 +368,114 @@ describe("CorrectionApprovalPanel", () => {
         />
       </QueryProvider>,
     );
+  it.each([false, true])(
+    "binds a Named confirmation to the reviewed revision (retry=%s)",
+    async (retry) => {
+      const gift = { ...postedView, directActions: ["anonymity_correction"] };
+      const client = getQueryClient();
+      client.removeQueries({ queryKey: ["posted-gift-requests"] });
+      const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json({ accepted: true })
+          : Response.json(gift),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const view = render(
+        <QueryProvider>
+          <CorrectionApprovalPanel
+            postedChangeIntakeId={"visibility-review-" + String(retry)}
+            correctionRequests={[]}
+          />
+        </QueryProvider>,
+      );
+      fireEvent.mouseDown(await view.findByLabelText("Donor visibility"));
+      const named = await view.findByRole("option", { name: "Named" });
+      fireEvent.pointerDown(named, { pointerType: "mouse", buttons: 1 });
+      fireEvent.click(named);
+      fireEvent.change(view.getByLabelText("Request reason"), {
+        target: { value: "Reviewed donor visibility" },
+      });
+      const checkbox = view.getByRole("checkbox", {
+        name: "Confirm this request",
+      });
+      const submit = view.getByRole("button", { name: "Apply correction" });
+      fireEvent.click(checkbox);
+      expect(submit).toHaveProperty("disabled", false);
+      if (retry) {
+        fireEvent.click(submit);
+        expect((await view.findByRole("alert")).textContent).toMatch(
+          /could not confirm/i,
+        );
+      }
+      await act(async () => {
+        client.setQueriesData(
+          { queryKey: ["posted-gift-requests"] },
+          {
+            ...gift,
+            revision: 2,
+            requests: [
+              {
+                id: postedGiftId,
+                action: "anonymity_correction",
+                proposal: { anonymous: true },
+                reason: "Intervening anonymity decision",
+                status: "approved",
+                canDecide: false,
+              },
+            ],
+          },
+        );
+      });
+      await view.findByText("Intervening anonymity decision");
+      const submissions = () =>
+        fetchMock.mock.calls
+          .filter(([, init]) => init?.method === "POST")
+          .map(([, init]) => JSON.parse(String(init?.body)));
+      if (retry) {
+        fireEvent.click(submit);
+        await waitFor(() => expect(submissions()).toHaveLength(2));
+        expect(submissions()[1]).toEqual(submissions()[0]);
+        expect(submissions()[1]).toMatchObject({
+          revision: 1,
+          proposal: { anonymous: false },
+        });
+      } else {
+        expect(checkbox.getAttribute("aria-checked")).toBe("false");
+        expect(submit).toHaveProperty("disabled", true);
+        fireEvent.submit(submit.closest("form")!);
+        expect(submissions()).toEqual([]);
+      }
+    },
+  );
+  it("refreshes the CRM contribution list after applying a posted correction", async () => {
+    const client = getQueryClient();
+    const list = ["admin", "crm", "records", "donations"];
+    client.setQueryData(list, []);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json({ id: postedGiftId, status: "applied" })
+          : Response.json({
+              ...postedView,
+              directActions: ["amount_correction"],
+            }),
+      ),
+    );
+    const view = renderPosted("shared-consumers");
+    fireEvent.change(await view.findByLabelText("Amount in cents"), {
+      target: { value: "1000" },
+    });
+    fireEvent.change(view.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "Confirm this request" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
+    await view.findByText("Correction applied.");
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  });
   it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
     const fetchMock = vi
       .fn()

@@ -2130,6 +2130,10 @@ stub of the same shape (`tests/unit/scripts/release/support/test-database.ts`).
   WP1.2's migration `*_cms_database_roles.sql` creates them without a
   password (connection limits 2 and 10); the job sets both passwords.
 
+### Resuming refund processing
+
+After `rollback_20261231030000_wp8c2_refund_events.sql` pauses refunds, run `scripts/sql/resume-refund-reduction.sql` as the migration runner. It restores the four service-role EXECUTE grants for claiming and reducing refunds in the public and tenant-guard schemas, then reloads the API schema cache. This supersedes the replay instruction in the original refund migration header. The current dispute reservations, scheduler and signed-event reducer stay in force.
+
 ## Switching it on
 
 Steps 1–7 describe the first switch-on. Each says how to check it and how to undo it. Steps 1–4 left the June deployments serving; steps 5–6 rebuilt development and changed settings. The production push in step 7 released the new apps. Do not repeat the first rebuild. Use the checkpoint and step 7 checks for later releases; a compatible rollback is not guaranteed.

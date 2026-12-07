@@ -141,6 +141,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
+  "public.donor_annual_activity(p_year integer)",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
   "public.organization_website_host()",
   "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
@@ -529,6 +530,15 @@ select jsonb_build_object(
     ))) from pg_class r join pg_namespace n on n.oid=r.relnamespace join pg_attribute a on a.attrelid=r.oid and a.attname='tenant_id' and not a.attisdropped
     where r.relkind in ('r','p') and r.relpersistence <> 't'), '[]'::jsonb),
   'payload_installed', to_regclass('cms.payload_migrations') is not null,
+  'receipt_reissue_exposures', coalesce((
+    select jsonb_agg(jsonb_build_object('table','private.'||c.relname,'grantee',g.name))
+      from pg_class c cross join (values ('anon'),('authenticated'),('service_role'),('tenant_guard')) g(name)
+     where c.relnamespace='private'::regnamespace
+       and c.relname in ('receipt_reissues','receipt_reissue_rollout','receipt_resend_authorizations')
+       and (not c.relrowsecurity or not c.relforcerowsecurity
+         or has_any_column_privilege(g.name,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+         or has_table_privilege(g.name,c.oid,'DELETE,TRUNCATE,TRIGGER'))
+  ),'[]'::jsonb),
   'tenant_update_violations', coalesce((select jsonb_agg(jsonb_build_object('table',n.nspname||'.'||r.relname,'constraint',c.conname)) from pg_constraint c join pg_class r on r.oid=c.conrelid join pg_namespace n on n.oid=r.relnamespace where c.contype='f' and c.confrelid='public.tenants'::regclass and c.confupdtype not in ('a','r')),'[]'::jsonb),
   'tenant_delete_violations', coalesce((
     select jsonb_agg(jsonb_build_object('table', n.nspname || '.' || r.relname, 'constraint', c.conname) order by n.nspname,r.relname,c.conname)
@@ -1618,6 +1628,8 @@ export function evaluateTenantRlsCatalog(
           name,
           "remove the obsolete CMS tenant-key exception",
         );
+  for (const exposure of snapshot.receipt_reissue_exposures ?? [])
+    fail("RECEIPT_REISSUE_EXPOSED", exposure.table, exposure.grantee);
   for (const edge of snapshot.tenant_update_violations ?? [])
     fail(
       "TENANT_UPDATE_ACTION",
@@ -2537,6 +2549,7 @@ const isText = (value) => typeof value === "string";
 function assertSnapshotShape(snapshot) {
   const lists = [
     "tenant_keys",
+    "receipt_reissue_exposures",
     "tenant_update_violations",
     "tenant_delete_violations",
     "tables",

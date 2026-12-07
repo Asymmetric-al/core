@@ -100,7 +100,9 @@ BEGIN
   -- internal floor of id, for a public page's Give link. AL-2680 (the
   -- coordinator's WP7 4e-2c ruling, 2026-12-07): the eighth is the derived
   -- organization_website_hosts.host, public over site_domains.host's internal
-  -- floor; sites.primary_domain stays internal. C6 is unchanged.
+  -- floor; sites.primary_domain stays internal. AL-2671 (N2 part 3): the ninth
+  -- is sites.name, public over the contact floor of name, while every other
+  -- name keeps the contact floor. C6 is unchanged.
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='tenant_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_domains' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='primary_domain'
@@ -113,7 +115,9 @@ BEGIN
     AND sensitivity_category::text <> CASE WHEN record_type='site_release_heads' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='host'
     AND sensitivity_category::text <> CASE WHEN record_type='organization_website_hosts' THEN 'public' ELSE 'internal' END)
-    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id','host')
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='name'
+    AND sensitivity_category::text <> CASE WHEN record_type='sites' THEN 'public' ELSE 'contact' END)
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id','host','name')
     GROUP BY field_key HAVING count(DISTINCT sensitivity_category)>1) THEN
     RAISE EXCEPTION 'C4: identical column names disagree by highest applicable category'; END IF;
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key IN ('title','status','type','notes')

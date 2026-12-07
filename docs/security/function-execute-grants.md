@@ -336,8 +336,8 @@ still open, from
 `assert_eve_launch_profile`, `assert_eve_model_policy_change_allowed`,
 `assert_eve_policy_actor_tenant`, `assert_eve_retention_actor`,
 `contains_eve_admin_memory_exclusion`, `enforce_eve_ai_settings_grant_tenant`,
-`enforce_eve_policy_permission_tenant`, `has_eve_launch_permission`,
-`has_eve_policy_permission`, `is_eve_launch_safe_text`,
+`enforce_eve_policy_permission_tenant`, `has_eve_policy_permission`,
+`is_eve_launch_safe_text`,
 `record_eve_policy_decision`, `validate_eve_notification_recipient`.
 
 Also noted and left unchanged: `authz.is_super_admin()` uses

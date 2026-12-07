@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+import { staffRefusalError } from "../../identity/staff-refusal";
+import { commandClient, type CommandRefusal } from "../../posts/command-client";
 import { ApiHttpError } from "../../shared/api-http-error";
 import {
   createAdminEveAuditIdentity,
@@ -9,6 +13,7 @@ import type {
   EvePolicyActionId,
   EvePolicyConsultResult,
 } from "./types";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveSessionIdentity } from "../session-ownership/types";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -39,8 +44,6 @@ const ALLOWANCE_IDENTITY_REUSED =
 
 function mapError(error: { message: string } | null): never {
   const message = error?.message ?? "eve_approval_budget_mutation_failed";
-  if (message.includes("eve_budget_override_identity_reused"))
-    throw new ApiHttpError(409, ALLOWANCE_IDENTITY_REUSED);
   if (message.includes("permission_required"))
     throw new ApiHttpError(
       403,
@@ -178,20 +181,41 @@ export async function decideEvePolicyApproval(input: {
   );
   if (error) mapError(error);
 }
+function overrideRefusal(error: CommandRefusal | null): never {
+  const staff = error ? staffRefusalError(error) : null;
+  if (staff) throw staff;
+  switch (error?.code) {
+    case "23505":
+      throw new ApiHttpError(409, ALLOWANCE_IDENTITY_REUSED);
+    case "42501":
+      throw new ApiHttpError(
+        403,
+        "A dedicated Eve policy permission is required.",
+      );
+    case "P0002":
+      throw new ApiHttpError(404, "Budget was not found.");
+    case "22023":
+      throw new ApiHttpError(400, "The approval or budget request is invalid.");
+    default:
+      throw new Error(error?.message ?? "eve_approval_budget_mutation_failed");
+  }
+}
+
+const overrideAnswerSchema = z.object({ overrideId: z.string().uuid() });
+
 export async function createEveBudgetEmergencyOverride(input: {
   additionalInputTokens: number;
   additionalOutputTokens: number;
   additionalRequests: number;
   additionalUsdMicros: number;
-  auth: AuthenticatedContext;
   expiresAt: string;
   overrideId: string;
   reason: string;
   scopeId: string;
   scopeType: EveBudgetScopeType;
-  supabaseAdmin: AdminSupabaseClient;
+  sessionClient: RequestSessionClient;
 }): Promise<string> {
-  const { data, error } = await input.supabaseAdmin.rpc(
+  const { data, error } = await commandClient(input.sessionClient).rpc(
     "apply_eve_budget_emergency_override",
     {
       p_override_id: input.overrideId,
@@ -203,10 +227,8 @@ export async function createEveBudgetEmergencyOverride(input: {
       p_additional_output_tokens: input.additionalOutputTokens,
       p_expires_at: input.expiresAt,
       p_reason: input.reason,
-      p_audit_id: crypto.randomUUID(),
-      ...identityParams(input.auth),
     },
   );
-  if (error || typeof data !== "string") return mapError(error);
-  return data;
+  if (error) overrideRefusal(error);
+  return overrideAnswerSchema.parse(data).overrideId;
 }

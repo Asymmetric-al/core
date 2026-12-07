@@ -644,6 +644,45 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        const reheldHolds = (await holdsOf(db, gift.id as string)).filter(
+          (h) => h.resolved_at === null,
+        );
+        expect(reheldHolds).toHaveLength(1);
+        expect(reheldHolds[0]).toMatchObject({
+          reason: "restricted_worker",
+          details: { missionary_ids: [restrictedWorker] },
+        });
+
+        const revReheld = await stagedUpdatedAt(gift.id as string);
+        const blockedByRehold = await asCaller(
+          db,
+          financeA,
+          "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS r",
+          [
+            fx.A.tenant,
+            gift.id,
+            revReheld,
+            randomUUID(),
+            "Attempting approve before clearing post-review restricted_worker hold",
+          ],
+        );
+        expect(blockedByRehold.ok).toBe(false);
+        expect(blockedByRehold.code).toBe("23514");
+        expect(blockedByRehold.message).toContain("staged_gift_held");
+
+        outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+            [
+              fx.A.tenant,
+              reheldHolds[0]!.id,
+              "Security cleared post-review restricted worker split",
+            ],
+          ),
+        );
+
         const revReady = await stagedUpdatedAt(gift.id as string);
         const idemKey = randomUUID();
         const posted = outcomeOf(

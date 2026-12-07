@@ -1,5 +1,43 @@
 export type Row = Record<string, unknown>;
 
+export function fixtureGiftPage(
+  donations: Row[],
+  postedLines: Row[],
+  args: Row,
+) {
+  const rows = new Map<
+    string,
+    {
+      gift_key: string;
+      donation: Row | null;
+      posted_lines: Row[];
+      intakes_complete: boolean;
+    }
+  >();
+  function row(key: string): NonNullable<ReturnType<typeof rows.get>> {
+    const existing = rows.get(key);
+    if (existing) return existing;
+    const next = {
+      gift_key: key,
+      donation: null,
+      posted_lines: [],
+      intakes_complete: donations.length <= 250,
+    };
+    rows.set(key, next);
+    return next;
+  }
+  for (const donation of donations.slice(0, 250))
+    row("i:" + donation.id).donation = donation;
+  for (const line of postedLines)
+    row(
+      line.donation_id ? "i:" + line.donation_id : "p:" + line.posted_gift_id,
+    ).posted_lines.push(line);
+  return [...rows.values()]
+    .filter((r) => r.gift_key > String(args.p_after))
+    .sort((a, b) => (a.gift_key < b.gift_key ? -1 : 1))
+    .slice(0, Number(args.p_limit));
+}
+
 export function fakeAdmin(input: {
   donations: Row[];
   postedLines: Row[];
@@ -11,16 +49,12 @@ export function fakeAdmin(input: {
     lists: Record<string, unknown[]>;
   }> = [];
   const client = {
-    rpc: (fn: string) => {
-      if (fn === "posted_gift_effective_lines_for_tenant") {
-        return {
-          range: (from: number, to: number) =>
-            Promise.resolve({
-              data: input.postedLines.slice(from, to + 1),
-              error: null,
-            }),
-        };
-      }
+    rpc: (fn: string, args: Row) => {
+      if (fn === "donor_portal_gift_page")
+        return Promise.resolve({
+          data: fixtureGiftPage(input.donations, input.postedLines, args),
+          error: null,
+        });
       return Promise.resolve({
         data:
           fn === "donor_portal_lifetime" || fn === "donor_portal_login_lifetime"

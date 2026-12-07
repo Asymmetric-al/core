@@ -6,8 +6,22 @@ import {
   withoutAddress,
   type MailDependencies,
 } from "./gateway";
-import { rebuildStagedGiftReceipt } from "../giving/receipts";
+import {
+  prepareStagedGiftReceipt,
+  rebuildStagedGiftReceipt,
+} from "../giving/receipts";
 import { asString, isRecord } from "../shared/json-coerce";
+
+import type { ReceiptReissueDue } from "@asym/database/types";
+
+function isReissueDue(value: unknown): value is ReceiptReissueDue {
+  return (
+    isRecord(value) &&
+    typeof value.tenant_id === "string" &&
+    typeof value.staged_gift_id === "string" &&
+    typeof value.facts_id === "string"
+  );
+}
 
 export const MAIL_PART_LIMIT = 25;
 
@@ -150,6 +164,40 @@ export async function runMailPart(input: {
           ),
         },
       );
+    }
+  }
+  for (const task of Array.isArray(data.reissues) ? data.reissues : []) {
+    if (!isReissueDue(task)) continue;
+    try {
+      const submission = await prepareStagedGiftReceipt({
+        supabaseAdmin: input.supabaseAdmin as never,
+        tenantId: task.tenant_id,
+        stagedGiftId: task.staged_gift_id,
+      });
+      const outcome = await deliverMail(
+        client,
+        {
+          ...submission,
+          submissionKey: "receipt-reissue/" + task.facts_id,
+          followUp: false,
+          metadata: {
+            ...submission.metadata,
+            restriction_reissue: task.facts_id,
+          },
+        },
+        input.deps,
+      );
+      result.listed++;
+      if (outcome.called) result.called++;
+      if (outcome.called && outcome.status === "sent") result.sent++;
+    } catch (error) {
+      result.failures++;
+      console.warn("Receipt reissue could not be opened", {
+        factsId: task.facts_id,
+        error: withoutAddress(
+          error instanceof Error ? error.message : String(error),
+        ),
+      });
     }
   }
   return result;

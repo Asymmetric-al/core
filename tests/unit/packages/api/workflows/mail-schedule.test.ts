@@ -100,7 +100,13 @@ const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
 const digest = (input: string | Uint8Array) =>
   createHash("sha256").update(input).digest("hex");
 type FileCase =
-  "ready" | "missing" | "private" | "foreign key" | "missing delivery";
+  | "ready"
+  | "bigint"
+  | "renamed"
+  | "missing"
+  | "private"
+  | "foreign key"
+  | "missing delivery";
 function recordingClient(
   rows: unknown[],
   overrides: {
@@ -157,11 +163,18 @@ function recordingClient(
       donor_id: DONOR,
       receipt_number: 1,
       facts_version: 1,
-      lines_snapshot: [{ line_number: 1, fund_id: FUND }],
+      lines_snapshot:
+        overrides.file === "renamed"
+          ? [{ line_number: 1, missionary_id: WORKER, label: "Public name" }]
+          : [{ line_number: 1, fund_id: FUND }],
     },
     gift_receipt_files: {
       id: FILE_ID,
       status: "ready",
+      receipt_file_frozen_projection:
+        overrides.file === "renamed"
+          ? digest(JSON.stringify([[1, "Public name"]]))
+          : null,
       sha256: digest(PDF),
       byte_size: overrides.file === "bigint" ? String(PDF.length) : PDF.length,
       storage_key:
@@ -171,7 +184,12 @@ function recordingClient(
     },
     funds: [{ id: FUND, missionary_id: WORKER }],
     missionaries: [
-      { id: WORKER, party_id: PARTY, worker_public_name: "Public name" },
+      {
+        id: WORKER,
+        party_id: PARTY,
+        worker_public_name:
+          overrides.file === "renamed" ? "Changed public name" : "Public name",
+      },
     ],
     parties: [{ id: PARTY, do_not_publish: overrides.file === "private" }],
     ...overrides.tables,
@@ -510,6 +528,42 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(sendEmailMock.mock.calls[0]![1].attachments[0].content).toEqual(PDF);
   });
 
+  it("returns a first claim to pending when its deferred PDF cannot be read before the provider call", async () => {
+    const client = recordingClient([sweepRow({})], {
+      file: "missing",
+      tables: {
+        contribution_adjustments: [
+          {
+            id: "change",
+            status: "applied",
+            created_at: "2026-12-04T00:00:00Z",
+            effective_values: { amountCents: 1000 },
+          },
+        ],
+      },
+      answers: {
+        mail_delivery_claim_anchored: {
+          id: RECORD,
+          claimed: true,
+          repeat: false,
+          claimed_at: "2026-12-05T00:00:00Z",
+          submission_key: KEY,
+        },
+      },
+    });
+    sendEmailMock.mockClear();
+    expect(await underAdmin(client)).toMatchObject({ called: 0, failures: 1 });
+    expect(client.rpcs).toContainEqual([
+      "mail_delivery_settle_anchored",
+      expect.objectContaining({
+        p_id: RECORD,
+        p_outcome: "preflight_failed",
+        p_claimed_at: "2026-12-05T00:00:00Z",
+      }),
+    ]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it("lets the anchored claim end a superseded active PDF before any provider call", async () => {
     const client = recordingClient([sweepRow({})], {
       file: "ready",
@@ -575,7 +629,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       gift_receipt_facts: [
         [
           "select",
-          ["id, donor_id, receipt_number, facts_version, lines_snapshot"],
+          [
+            "id, donor_id, receipt_number, facts_version, fact_reason, total_amount_cents, lines_snapshot",
+          ],
         ],
         ["eq", ["posted_gift_id", "posted"]],
         ["order", ["facts_version", { ascending: false }]],
@@ -583,7 +639,12 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         ["maybeSingle", []],
       ],
       gift_receipt_files: [
-        ["select", ["id, status, storage_key, sha256, byte_size"]],
+        [
+          "select",
+          [
+            "id, status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
+          ],
+        ],
         ["eq", ["facts_id", "facts"]],
         ["order", ["template_version", { ascending: false }]],
         ["limit", [1]],
@@ -622,10 +683,37 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(writesOf(client)).toEqual([]);
   });
 
+  it("takes up a renamed worker's PDF only after checking the stored file in the swept tenant", async () => {
+    const { client, result } = await allowedRun("renamed");
+    expect(result).toMatchObject({ called: 1, sent: 1 });
+    const frozen = client.reads.filter((read) =>
+      read.calls.some(
+        ([op, args]) =>
+          op === "select" && args[0] === "receipt_file_frozen_projection",
+      ),
+    );
+    expect(frozen).toEqual([
+      {
+        table: "gift_receipt_files",
+        calls: [
+          ["select", ["receipt_file_frozen_projection"]],
+          ["eq", ["tenant_id", TENANT]],
+          ["eq", ["storage_key", FILE_KEY]],
+          ["maybeSingle", []],
+        ],
+      },
+    ]);
+  });
+
   it.each(["missing", "private", "foreign key", "missing delivery"] as const)(
     "makes no provider call for a PDF attempt with %s evidence",
     async (problem) => {
       const { client, result } = await allowedRun(problem);
+      if (problem === "private")
+        expect(client.reads.flatMap((read) => read.calls)).not.toContainEqual([
+          "select",
+          ["receipt_file_frozen_projection"],
+        ]);
       expect(sendEmailMock).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(
@@ -854,5 +942,102 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
     expect(client.from).not.toHaveBeenCalled();
     expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("does not open or consume a restriction reissue when the sender is disconnected, while still recording consent denials", async () => {
+    const factsId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const allowedClient = recordingClient([], {
+      file: "ready",
+      tables: {
+        tenant_email_settings: null,
+        email_send_logs: null,
+      },
+      answers: {
+        mail_delivery_sweep: {
+          expired: 0,
+          rows: [],
+          reissues: [
+            { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
+          ],
+        },
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
+      },
+    });
+    const allowedResult = await runMailPart({
+      supabaseAdmin: allowedClient,
+      deps: {
+        sendEmail: vi.fn(),
+        readSender: vi.fn(async () => null),
+        evaluateConsent: vi.fn(async () => ({
+          allowed: true,
+          reason: "transactional_allowed",
+          ruleVersion: 1,
+          checkedAt: "2026-12-03T10:00:00.000Z",
+          messageType: "transactional",
+          suppressions: [],
+        })),
+      } as never,
+    });
+    expect(allowedResult).toMatchObject({
+      listed: 1,
+      called: 0,
+      sent: 0,
+      failures: 0,
+    });
+    expect(allowedClient.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_receipt_clock",
+    ]);
+
+    const deniedClient = recordingClient([], {
+      file: "ready",
+      tables: {
+        tenant_email_settings: null,
+        email_send_logs: null,
+      },
+      answers: {
+        mail_delivery_sweep: {
+          expired: 0,
+          rows: [],
+          reissues: [
+            { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: factsId },
+          ],
+        },
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z" as never,
+        mail_delivery_open_anchored: {
+          id: RECORD,
+          status: "suppressed",
+          created: true,
+          requested_at: "2026-12-03T10:00:00.000Z",
+        },
+      },
+    });
+    const deniedResult = await runMailPart({
+      supabaseAdmin: deniedClient,
+      deps: {
+        sendEmail: vi.fn(),
+        readSender: vi.fn(async () => null),
+        evaluateConsent: vi.fn(async () => ({
+          allowed: false,
+          reason: "do_not_contact",
+          ruleVersion: 1,
+          checkedAt: "2026-12-03T10:00:00.000Z",
+          messageType: "transactional",
+          suppressions: [],
+        })),
+        writeAudit: vi.fn(async () => undefined),
+      } as never,
+    });
+    expect(deniedResult).toMatchObject({
+      listed: 1,
+      called: 0,
+      sent: 0,
+      failures: 0,
+    });
+    expect(deniedClient.rpcs.map(([fn]) => fn)).toEqual([
+      "mail_delivery_sweep",
+      "mail_receipt_clock",
+      "mail_delivery_open_anchored",
+    ]);
   });
 });

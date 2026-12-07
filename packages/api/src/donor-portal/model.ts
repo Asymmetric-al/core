@@ -173,8 +173,10 @@ export type DonorPortalSnapshot = {
   };
 };
 
-type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
+export type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
   refundedAmountCents?: number;
+  fund_name?: string | null;
+  worker_public_name?: string | null;
 };
 
 export type DonorPortalDonation = {
@@ -508,10 +510,6 @@ export function buildDonorPortalSnapshot(input: {
   lifetime?: { givenCents: number; giftCount: number };
   donationsComplete?: boolean;
   postedGiftLines?: DonorPostedGiftLine[];
-  postedDesignations?: {
-    fundsById?: ReadonlyMap<string, string>;
-    workersById?: ReadonlyMap<string, string>;
-  };
   receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>;
 }): DonorPortalSnapshot {
   const now = input.now ?? new Date();
@@ -571,12 +569,10 @@ export function buildDonorPortalSnapshot(input: {
       ? first.gift_date
       : `${first.gift_date}T00:00:00.000Z`;
     const workerName = primaryLine.missionary_id
-      ? input.postedDesignations?.workersById?.get(primaryLine.missionary_id) ||
-        "Missionary support"
+      ? primaryLine.worker_public_name || "Missionary support"
       : null;
     const fundName = primaryLine.fund_id
-      ? input.postedDesignations?.fundsById?.get(primaryLine.fund_id) ||
-        "Designated fund"
+      ? primaryLine.fund_name || "Designated fund"
       : null;
     const designation: DonorPortalDonation["designation"] =
       primaryLine.missionary_id
@@ -623,7 +619,7 @@ export function buildDonorPortalSnapshot(input: {
         : "Saved payment method",
       receiptUrl: null,
       ...storedReceiptFile(input.receiptFiles, postedGiftId),
-      statementYear: null,
+      statementYear: new Date(date).getUTCFullYear(),
       designation,
       missionary: primaryLine.missionary_id
         ? { id: primaryLine.missionary_id, name: workerName!, avatarUrl: null }
@@ -672,7 +668,11 @@ export function buildDonorPortalSnapshot(input: {
         input.receiptFiles,
         postedGiftIdByDonationId.get(donation.id),
       ),
-      statementYear: receipted ? new Date(date).getUTCFullYear() : null,
+      statementYear:
+        postedGiftIdByDonationId.has(donation.id) ||
+        (receipted && (status === "Paid" || status === "Refunded"))
+          ? new Date(date).getUTCFullYear()
+          : null,
       designation: designationFromDonation(donation),
       missionary: lineMissionary(donation) ?? giftMissionary(donation),
       fund: lineFund(donation) ?? giftFund(donation),
@@ -756,9 +756,9 @@ export function buildDonorPortalSnapshot(input: {
   const activeRecurringGiftCount = recurringGifts.filter((gift) =>
     ["active", "processing", "trialing"].includes(gift.status.toLowerCase()),
   ).length;
-  const statementYears = [...new Set(settledLegacy.map(yearOf))].sort(
-    (a, b) => b - a,
-  );
+  const statementYears = [
+    ...new Set(donationModels.flatMap((gift) => gift.statementYear ?? [])),
+  ].sort((a, b) => b - a);
   const supportedDesignations = new Set<string>();
 
   settledDonations.forEach((donation) => {

@@ -35,6 +35,7 @@ import { mailClient, repairMailGift } from "../../email/gateway";
 import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import {
   receiptRecipientDonorId,
+  receiptTimestampKey,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
@@ -1683,7 +1684,9 @@ export function currentLegacyReceiptAdjustment(detail: ContributionDetail) {
   return (
     applied.sort(
       (a, b) =>
-        b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
+        receiptTimestampKey(b.createdAt).localeCompare(
+          receiptTimestampKey(a.createdAt),
+        ) || b.id.localeCompare(a.id),
     )[0] ?? null
   );
 }
@@ -1806,18 +1809,23 @@ export async function deliverCurrentLegacyReceipt(input: {
     ...input,
     kind: "email",
   });
-  if (
+  const reviewedCurrent =
     latest?.purpose === "updated_receipt" &&
-    currentSnapshot &&
-    currentSnapshot.id === latest.source_id &&
-    input.resendOf
-  ) {
+    latest.source_id === currentSnapshot?.id;
+  if (currentSnapshot && (!reviewedCurrent || input.resendOf)) {
+    if (!currentSnapshot.content)
+      throw new ApiHttpError(
+        409,
+        "The stored correction receipt is unavailable.",
+      );
     const sent = await sendUpdatedReceiptSnapshotEmail({
       ...input,
       snapshotId: currentSnapshot.id,
-      content: snapshotContent,
+      content: currentSnapshot.content,
+      resumeReservation: !reviewedCurrent,
+      resendOf: reviewedCurrent ? input.resendOf : undefined,
       existingSubmissionKey:
-        latest.resend_of === input.resendOf
+        reviewedCurrent && latest && latest.resend_of === input.resendOf
           ? latest.idempotency_key
           : undefined,
       beforeSend: () =>

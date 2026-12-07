@@ -29,7 +29,7 @@ const change = z.strictObject({
   key: z.guid(),
   direct: z.boolean().default(false),
   execute: z.boolean().default(false),
-  revision: z.number().int().nonnegative().optional(),
+  revision: z.number().int().nonnegative(),
   ...confirmation,
 });
 const decision = z.strictObject({
@@ -124,7 +124,7 @@ export const postedChangesPOST = withOperation(
             p_command: body.key,
             p_action: body.action,
             p_proposal: body.proposal,
-            p_revision: body.revision ?? null,
+            p_revision: body.revision,
             p_reason: body.reason,
             p_confirmed: body.confirmed,
           },
@@ -136,7 +136,7 @@ export const postedChangesPOST = withOperation(
         {
           p_gift_id: body.giftId,
           p_action: body.action,
-          p_proposal: body.proposal,
+          p_proposal: { ...body.proposal, reviewedRevision: body.revision },
           p_reason: body.reason,
           p_confirmed: body.confirmed,
           p_key: body.key,

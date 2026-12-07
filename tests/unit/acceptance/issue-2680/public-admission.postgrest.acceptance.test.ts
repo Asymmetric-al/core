@@ -36,6 +36,8 @@ describe.skipIf(!required && !(url && anon && database))(
     const tenants = [id.TA, id.TS, id.TB];
     let db: pg.Client | undefined;
     let seeded: Seeded;
+    let hostAGeneration: number;
+    let hostA3Generation: number;
 
     beforeAll(async () => {
       if (
@@ -51,6 +53,15 @@ describe.skipIf(!required && !(url && anon && database))(
       await db.query("begin");
       try {
         seeded = await seedAdmission(db, id);
+        const { rows } = await db.query<{ host: string; generation: string }>(
+          "select host, generation::text from public.site_domains where host = any($1::text[])",
+          [[id.hosts.a, id.hosts.a3]],
+        );
+        const byHost = new Map(
+          rows.map((row) => [row.host, Number(row.generation)]),
+        );
+        hostAGeneration = byHost.get(id.hosts.a)!;
+        hostA3Generation = byHost.get(id.hosts.a3)!;
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -105,6 +116,8 @@ describe.skipIf(!required && !(url && anon && database))(
               tenant_id: id.TA,
               release_id: seeded.releases["/about-us"],
               listed: true,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
             },
           ]);
           const linkOnly = await admit(id.hosts.a, "/w-restricted-link");
@@ -113,12 +126,33 @@ describe.skipIf(!required && !(url && anon && database))(
               tenant_id: id.TA,
               release_id: seeded.releases["/w-restricted-link"],
               listed: false,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
             },
           ]);
           const status = await admit(id.hosts.a, null);
           expect(status.data).toEqual([
-            { tenant_id: id.TA, release_id: null, listed: null },
+            {
+              tenant_id: id.TA,
+              release_id: null,
+              listed: null,
+              site_id: id.sites.a,
+              generation: hostAGeneration,
+            },
           ]);
+          const statusA3 = await admit(id.hosts.a3, null);
+          expect(statusA3.error).toBeNull();
+          expect(statusA3.data).toEqual([
+            {
+              tenant_id: id.TA,
+              release_id: null,
+              listed: null,
+              site_id: id.sites.a3,
+              generation: hostA3Generation,
+            },
+          ]);
+          expect(id.sites.a3).not.toBe(id.sites.a);
+          expect(hostA3Generation).not.toBe(hostAGeneration);
         });
 
         it.each<[string, () => string | null, string | null]>([

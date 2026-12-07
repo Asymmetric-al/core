@@ -434,8 +434,11 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     subsequent failure credits the same allocations. Both use the stored
     account, mode and refund ID, including for a suspended organization.
     An inquiry opens a finance task. An open dispute reserves the contested
-    amount and holds posting. A loss debits the gift. A win restores the
-    original allocations once. Mission Control reuses an open or in-progress
+    amount and holds posting. On a posted gift, a loss debits the allocations
+    and a subsequent win restores them once. Before posting, a loss puts
+    the gift in finance review. A later win leaves that review in place.
+    Reviewed posting books a loss once if the dispute is still lost.
+    Mission Control reuses an open or in-progress
     task for the same dispute on that gift and opens another after closure.
     Each potentially delivered receipt links to the corresponding facts
     revision. A pending provider response can still confirm the original

@@ -106,6 +106,7 @@ function run(
 ) {
   const snapshot = {
     tenant_keys: [],
+    receipt_reissue_exposures: [],
     tenant_update_violations: [],
     tenant_delete_violations: [],
     tables: TABLES,

@@ -33,7 +33,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
-  async function fixture(amounts = [6000, 4000], withFee = false) {
+  async function fixture(
+    amounts = [6000, 4000],
+    withFee = false,
+    distinctFunds = false,
+  ) {
     const { A, B } = await seedTwoTenants(db),
       admin = await staff(db, A, "admin"),
       other = await staff(db, A, "admin"),
@@ -43,11 +47,22 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       [A.entity],
     );
     const fee = withFee ? await feeFund(db, A) : undefined;
+    let otherFund: string | undefined;
+    if (distinctFunds) {
+      const fund = await asCaller(
+        db,
+        admin,
+        "select public.create_organization_fund($1,$2,$3,'unrestricted','listed',null) r",
+        [A.tenant, A.entity, "Second allocation"],
+      );
+      expect(fund.ok, fund.message).toBe(true);
+      otherFund = fund.rows[0].r.id;
+    }
     const intake = await giftIntake(db, A, {
       lines: amounts.map((amount, i) =>
         fee && i === amounts.length - 1
           ? { amount, fund: fee, fee: true }
-          : { amount },
+          : { amount, fund: i === 1 && otherFund ? otherFund : A.fund },
       ),
     });
     const { pi } = await pay(db, intake),
@@ -183,7 +198,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         db,
         f.admin,
         "select public.request_contribution_change($1,'anonymity_correction',$2,$3,true,$4,false) r",
-        [f.gift, { anonymous: true }, "Donor privacy", randomUUID()],
+        [
+          f.gift,
+          { anonymous: true, reviewedRevision: 0 },
+          "Donor privacy",
+          randomUUID(),
+        ],
       );
       expect(r.ok, r.message).toBe(true);
       const decide = (who: Staff, verdict: string) =>
@@ -232,7 +252,13 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       db,
       f.admin,
       "select public.request_contribution_change($1,$2,$3,$4,true,$5,false) r",
-      [f.gift, action, proposal, "Review gift change", randomUUID()],
+      [
+        f.gift,
+        action,
+        { ...proposal, reviewedRevision: await revision(f) },
+        "Review gift change",
+        randomUUID(),
+      ],
     );
     expect(r.ok, r.message).toBe(true);
     expect(r.rows[0].r.status).toBe("pending");
@@ -497,7 +523,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     currency = "usd",
   ) {
     const type =
-      kind === "dispute" ? "charge.dispute.updated" : "refund.updated";
+      kind === "dispute"
+        ? "charge.dispute.updated"
+        : status === "failed"
+          ? "refund.failed"
+          : "refund.updated";
     const e = await storeEvent(db, f.A, {
       type,
       payload: (base) => ({
@@ -639,7 +669,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           "select public.request_contribution_change($1,'refund',$2,$3,true,$4,false) r",
           [
             f.gift,
-            { amountCents: value, lines: { [f.ids[0]]: 100 } },
+            {
+              reviewedRevision: 0,
+              amountCents: value,
+              lines: { [f.ids[0]]: 100 },
+            },
             "Review refund",
             randomUUID(),
           ],
@@ -736,10 +770,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     "smaller event",
     "currency",
     "staff event first",
+    "failed first",
+    "confirmed floor",
+    "failure before staff finalization",
   ] as const)("reconciles signed evidence for an unposted gift: %s", (mode) =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
-      const intake = await giftIntake(db, A, { lines: [{ amount: 10000 }] });
+      const intake = await giftIntake(db, A, {
+        lines: [{ amount: mode === "confirmed floor" ? 20000 : 10000 }],
+      });
       const { pi } = await pay(db, intake);
       const gift = { id: intake.donationId };
       const first = "re_" + randomUUID().replaceAll("-", ""),
@@ -763,6 +802,12 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           )
         ).rowCount,
       ).toBe(1);
+      let deferredFailure: string | undefined;
+      if (mode === "failure before staff finalization") {
+        const event = await signed(identity, "refund", first, "failed", 6000);
+        expect(event.outcome).toBe("waiting_for_evidence");
+        deferredFailure = event.eventId;
+      }
       expect(
         await machine(
           "select to_jsonb(f) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) f where a.idempotency_key=$1",
@@ -776,6 +821,78 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             [A.tenant, gift.id],
           )
         ).rows[0];
+      if (deferredFailure) {
+        await replica(
+          db,
+          "update public.stripe_connect_events set next_attempt_at=clock_timestamp() where id=$1",
+          [deferredFailure],
+        );
+        const job = await machine("select public.claim_deferred_refund($1) r", [
+          deferredFailure,
+        ]);
+        await machine("select public.reduce_deferred_refund($1,$2) r", [
+          deferredFailure,
+          job.attempt,
+        ]);
+        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        return;
+      }
+      if (mode === "confirmed floor") {
+        const secondAmount = 7000;
+        expect(
+          (
+            await db.query(
+              "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_reference_id,provider_outcome,finalized_at) values($1,$2,$3,$4,'finalized',$5,$6,now())",
+              [
+                A.tenant,
+                gift.id,
+                randomUUID(),
+                secondAmount,
+                second,
+                { status: "succeeded", referenceId: second },
+              ],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          (
+            await db.query(
+              "update public.donations set refund_amount=$3,stripe_refund_ids=array[$4::text,$5::text] where tenant_id=$1 and id=$2",
+              [A.tenant, gift.id, secondAmount, first, second],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await signed(identity, "refund", second, "succeeded", secondAmount);
+        expect(
+          (
+            await db.query(
+              "select state from private.gift_refunds where tenant_id=$1 and donation_id=$2 and refund_id=$3",
+              [A.tenant, gift.id, second],
+            )
+          ).rows,
+        ).toEqual([{ state: "confirmed" }]);
+        expect(
+          (
+            await db.query(
+              "update public.donations set refund_amount=$3 where tenant_id=$1 and id=$2 and $4=any(stripe_refund_ids) and $5=any(stripe_refund_ids)",
+              [A.tenant, gift.id, secondAmount, first, second],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await signed(identity, "refund", first, "failed", 6000);
+        expect(await balance()).toEqual({
+          refunded: secondAmount,
+          available: 13000,
+        });
+        return;
+      }
+      if (mode === "failed first") {
+        await signed(identity, "refund", first, "failed", 6000);
+        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        await signed(identity, "refund", first, "failed", 6000);
+        expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+        return;
+      }
       if (mode === "staff event first") {
         expect(
           (await signed(identity, "refund", first, "succeeded", 6000)).outcome,
@@ -841,6 +958,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         ).rows,
       ).toEqual([{ count: 0 }]);
       if (mode === "incomplete snapshot") {
+        await replica(
+          db,
+          "update public.stripe_connect_events set next_attempt_at=clock_timestamp()+interval '1 day' where id=$1",
+          [evidence.eventId],
+        );
         expect(
           (
             await db.query(
@@ -849,11 +971,15 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             )
           ).rowCount,
         ).toBe(1);
-        await replica(
-          db,
-          "update public.stripe_connect_events set next_attempt_at=clock_timestamp()-interval '1 second' where id=$1",
-          [evidence.eventId],
-        );
+        expect(
+          (
+            await db.query(
+              "select next_attempt_at <= clock_timestamp() as due from public.stripe_connect_events where id=$1",
+              [evidence.eventId],
+            )
+          ).rows,
+        ).toEqual([{ due: true }]);
+
         const job = await machine("select public.claim_deferred_refund($1) r", [
           evidence.eventId,
         ]);
@@ -1213,7 +1339,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     type Gift = Awaited<ReturnType<typeof fixture>>;
 
     async function postedGift(lineCents: number) {
-      const f = await fixture([lineCents, lineCents]);
+      const f = await fixture([lineCents, lineCents], false, true);
       await enable(f.A.tenant);
       expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
       return f;
@@ -1257,7 +1383,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         params,
       );
       const effective = await db.query(
-        "select effective_amount_cents::int as cents from public.posted_gift_effective_lines where tenant_id=$1 and posted_gift_id=$2 order by effective_amount_cents",
+        "select fund_id, effective_amount_cents::int as cents from public.posted_gift_effective_lines where tenant_id=$1 and posted_gift_id=$2",
         params,
       );
       const refundable = await db.query(
@@ -1273,9 +1399,19 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         params,
       );
       expect(current.rows.map((r) => r.cents)).toEqual(cents);
-      expect(effective.rows.map((r) => r.cents)).toEqual(
-        [...cents].sort((a, b) => a - b),
+      const allocations = await db.query(
+        "select fund_id from public.posted_gift_lines where tenant_id=$1 and posted_gift_id=$2 and not is_fee_cover order by line_number",
+        params,
       );
+      const expected = allocations.rows.map((line, index) => ({
+        fund_id: line.fund_id,
+        cents: cents[index],
+      }));
+      expect(new Set(expected.map((line) => line.fund_id)).size).toBe(
+        cents.length,
+      );
+      expect(effective.rows).toHaveLength(expected.length);
+      expect(effective.rows).toEqual(expect.arrayContaining(expected));
       expect(refundable.rows.map((r) => r.cents)).toEqual(cents);
       expect(receipt.rows).toEqual([
         {
@@ -1509,7 +1645,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     asCaller(
       db,
       who,
-      "select public.apply_posted_gift_item($1,$2,$3,$4,null,$5,true) r",
+      "select public.apply_posted_gift_item($1,$2,$3,$4,0,$5,true) r",
       [gift, key, action, proposal, "Confirmed batch item"],
     );
   it("gives each batch item one effect across retries, authority changes and independent approval", () =>
@@ -1574,6 +1710,103 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         (await item(f.admin, f.gift, key2, "refund", { amountCents: 200 })).ok,
       ).toBe(false);
     }));
+  it.each([
+    ["restricted", "parked", "held"],
+    ["restricted", "dead_letter", "held"],
+    ["restricted", "dead_letter", "released"],
+    ["disconnected", "parked", "held"],
+  ] as const)(
+    "matches the manual refund retry offer and write on a %s binding (%s, %s reservation)",
+    (binding, state, reservation) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        await enable(f.A.tenant);
+        await setPolicy(f.admin, "one_approver");
+        const requested = await refund(f.admin, f.gift, 1000);
+        expect(requested.ok, requested.message).toBe(true);
+        const id = requested.rows[0].r.id;
+        await replica(
+          db,
+          "update public.donation_saga_outbox set max_attempts=1 where id=$1",
+          [id],
+        );
+        const sent = await claim(db, id, 900);
+        expect(sent.outcome).toBe("claimed");
+        if (state === "dead_letter" && reservation === "held") {
+          await replica(
+            db,
+            "update public.donation_saga_outbox set status='dead_letter',lease_expires_at=null where tenant_id=$1 and id=$2 and status='sending'",
+            [f.A.tenant, id],
+          );
+        } else {
+          expect(
+            await report(db, id, Number(sent.attempt), {
+              result: state === "parked" ? "unknown" : "not_performed",
+              retry_delay_seconds: 30,
+            }),
+          ).toMatchObject({ outcome: state });
+        }
+        const changed = await db.query(
+          `update public.payment_account_bindings set status=$3,
+         restricted_at=case when $3='restricted' then now() end,
+         disconnected_at=case when $3='disconnected' then now() end
+         where tenant_id=$1 and id=$2`,
+          [f.A.tenant, f.A.binding, binding],
+        );
+        expect(changed.rowCount).toBe(1);
+        const queue = await asCaller(
+          db,
+          f.admin,
+          "select public.parked_provider_work(null,null,50) r",
+          [],
+        );
+        expect(queue.ok, queue.message).toBe(true);
+        const entry = queue.rows[0].r.items.find(
+          (row: { id: string }) => row.id === id,
+        );
+        expect(entry).toMatchObject({ requestKind: "refund", state });
+        const allowed = binding === "restricted" && reservation === "held";
+        expect.soft(entry.refundCanRetry).toBe(allowed);
+        const decision = await asCaller(
+          db,
+          f.admin,
+          "select public.resolve_parked_provider_work('operation',$1,$2,'retry','Reviewed the parked refund',true,null,null) r",
+          [id, entry.generation],
+        );
+        if (allowed) {
+          expect(decision.ok, decision.message).toBe(true);
+          expect(decision.rows[0].r).toMatchObject({
+            outcome: "retried",
+            replayed: false,
+          });
+        } else {
+          expect(decision).toMatchObject({
+            ok: false,
+            code: "55000",
+            ...(binding === "disconnected"
+              ? { hint: "PARKED_BINDING_INACTIVE" }
+              : { message: "Refund is no longer reserved for a send" }),
+          });
+        }
+        expect(
+          (
+            await db.query(
+              `select o.status,r.state as reservation,
+        (select count(*)::int from public.payment_repair_cases c where c.tenant_id=o.tenant_id and c.operation_id=o.id and c.resolved_at is null) as open_cases
+        from public.donation_saga_outbox o join private.posted_refund_reservations r on r.tenant_id=o.tenant_id and r.operation_id=o.id
+        where o.tenant_id=$1 and o.id=$2`,
+              [f.A.tenant, id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            status: allowed ? "retry_wait" : state,
+            reservation,
+            open_cases: !allowed && state === "parked" ? 1 : 0,
+          },
+        ]);
+      }),
+  );
   it("retains an unknown refund past the provider window and releases an unperformed one", () =>
     inTx(db, async () => {
       const f = await fixture();
@@ -1618,6 +1851,180 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       expect(parked.evidenceEventId).toBeUndefined();
       expect((await refund(f.other, f.gift, 1)).code).toBe("22023");
+    }));
+  it.each(["pending evidence", "claimed attempt"])(
+    "covers a dispute and a concurrent %s before reducing the gift",
+    (kind) =>
+      inTx(db, async () => {
+        const f = await fixture();
+        expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+        const ref = "re_" + randomUUID().replaceAll("-", "");
+        if (kind === "pending evidence") {
+          const increased = await asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed increase',true) r",
+            [f.gift, randomUUID(), { amountCents: 20000 }],
+          );
+          expect(increased.rows[0]?.r.status).toBe("applied");
+          await signed(f, "refund", ref, "pending", 2000);
+        } else {
+          expect(
+            (
+              await db.query(
+                "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state) values($1,$2,$3,2000,'claimed')",
+                [f.A.tenant, f.intake.donationId, randomUUID()],
+              )
+            ).rowCount,
+          ).toBe(1);
+        }
+        const dispute = "du_" + randomUUID().replaceAll("-", "");
+        await signed(f, "dispute", dispute, "needs_response", 6000);
+        const available = async () =>
+          Number(
+            (
+              await db.query(
+                "select private.available_dispute_cents($1,$2,null,null,null) cents",
+                [f.A.tenant, f.intake.donationId],
+              )
+            ).rows[0].cents,
+          );
+        expect(await available()).toBe(2000);
+        const correct = (total: number) =>
+          asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,$4,$2,'amount_correction',$3,'Reviewed balance',true) r",
+            [
+              f.gift,
+              randomUUID(),
+              { amountCents: total },
+              kind === "pending evidence" ? 1 : 0,
+            ],
+          );
+        expect((await correct(7999)).code).toBe("22023");
+        expect((await correct(8000)).rows[0]?.r.status).toBe("applied");
+        expect(await available()).toBe(0);
+        expect(
+          (await signed(f, "dispute", dispute, "lost", 6000)).outcome,
+        ).toBe("applied");
+      }),
+  );
+  it("includes deferred open-dispute evidence in the proposed posted balance when installed", async (ctx) => {
+    const installed = await db.query(
+      "select to_regprocedure('private.reviewed_open_dispute_events(uuid,uuid)') is not null as present",
+    );
+    if (!installed.rows[0].present)
+      return ctx.skip("Requires the reviewed-dispute migration");
+    await inTx(db, async () => {
+      const f = await fixture();
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+      expect(
+        (
+          await db.query(
+            "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state) values($1,$2,$3,3500,'claimed')",
+            [f.A.tenant, f.intake.donationId, randomUUID()],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await signed(
+            f,
+            "dispute",
+            "dp_" + randomUUID().replaceAll("-", ""),
+            "needs_response",
+            7000,
+          )
+        ).outcome,
+      ).toBe("needs_review");
+      expect(
+        (
+          await asCaller(
+            db,
+            f.admin,
+            "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed correction',true) r",
+            [f.gift, randomUUID(), { amountCents: 9000 }],
+          )
+        ).code,
+      ).toBe("22023");
+    });
+  });
+  it("releases the posted local-update-failed attempt after its signed failure", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const id = "re_" + randomUUID().replaceAll("-", "");
+      expect(
+        (
+          await db.query(
+            "insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_reference_id,provider_outcome,finalized_at) values($1,$2,$3,4000,'finalized',$4,$5,now())",
+            [
+              f.A.tenant,
+              f.intake.donationId,
+              randomUUID(),
+              id,
+              { status: "local_update_failed", referenceId: id },
+            ],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(
+        (
+          await db.query(
+            "update public.donations set refund_amount=4000,stripe_refund_ids=array[$2::text],refunded_at=now() where id=$1",
+            [f.intake.donationId, id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const balance = async () =>
+        (
+          await db.query(
+            "select refund_amount::int refunded,private.available_dispute_cents(tenant_id,id,null,null,null)::int available from public.donations where id=$1",
+            [f.intake.donationId],
+          )
+        ).rows[0];
+      expect(await balance()).toEqual({ refunded: 4000, available: 6000 });
+      await signed(f, "refund", id, "failed", 4000);
+      expect(await balance()).toEqual({ refunded: 0, available: 10000 });
+    }));
+  it("keeps the open dispute reservation covered by an amount correction", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+      await signed(
+        f,
+        "dispute",
+        "du_" + randomUUID().replaceAll("-", ""),
+        "needs_response",
+        6000,
+      );
+      const change = (total: number) =>
+        asCaller(
+          db,
+          f.admin,
+          "select public.correct_posted_gift($1,0,$2,'amount_correction',$3,'Reviewed amount',true) r",
+          [f.gift, randomUUID(), { amountCents: total }],
+        );
+      expect((await change(5000)).code).toBe("22023");
+      expect((await change(6000)).rows[0]?.r.status).toBe("applied");
+    }));
+  it("refuses a new live refund before any reservation or queued operation", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);
+      await replica(
+        db,
+        "update public.payment_account_bindings set livemode=true where id=$1",
+        [f.A.binding],
+      );
+      await replica(
+        db,
+        "update public.donations set livemode=true where id=$1",
+        [f.intake.donationId],
+      );
+      expect((await refund(f.admin, f.gift, 100)).code).toBe("55000");
+      expect(await refundWrites(f)).toEqual({ reserved: 0, queued: 0 });
     }));
   it("refuses an unpaid intake and an open dispute before reserving anything", () =>
     inTx(db, async () => {

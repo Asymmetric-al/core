@@ -138,7 +138,9 @@ async function loadCurrentReceiptFile({
 
   const file = await supabaseAdmin
     .from("gift_receipt_files")
-    .select("status, pending_reason, storage_key, sha256, byte_size")
+    .select(
+      "status, pending_reason, storage_key, sha256, byte_size, receipt_file_reissue_pending",
+    )
     .eq("tenant_id", tenantId)
     .eq("facts_id", factsId)
     .order("template_version", { ascending: false })
@@ -146,6 +148,17 @@ async function loadCurrentReceiptFile({
     .maybeSingle();
   assertRead(file.error, "Failed to load the receipt file.");
   const fileRow = isRecord(file.data) ? file.data : null;
+  if (fileRow?.receipt_file_reissue_pending === true)
+    return {
+      state: {
+        state: "pending",
+        reason: "awaiting_safe_reissue",
+        receiptNumber,
+        factsVersion,
+      },
+      storageKey: null,
+      sha256: null,
+    };
   const storageKey = fileRow ? asString(fileRow.storage_key) : null;
   const sha256 = fileRow ? asString(fileRow.sha256) : null;
   const byteSize = fileRow ? positiveNumber(fileRow.byte_size) : null;

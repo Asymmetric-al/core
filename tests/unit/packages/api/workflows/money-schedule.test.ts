@@ -1140,6 +1140,33 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     });
   });
 
+  it.each([
+    ["awaiting_staff_posting", 1, 0],
+    ["waiting_for_evidence", 0, 1],
+  ] as const)(
+    "counts a refund reduction answered %s",
+    async (outcome, handled, deferred) => {
+      const { rpc } = fakeRpc(
+        [{ kind: "refund_event", id: EVENT, tenant_id: TENANT, detail: null }],
+        {
+          claim_deferred_refund: {
+            data: { claimed: true, attempt: 7 },
+            error: null,
+          },
+          reduce_deferred_refund: { data: { outcome }, error: null },
+        },
+      );
+      const result = await runMoneySchedule(deps({}, rpc as never));
+      expect(result.parts.find((part) => part.part === "events")).toMatchObject(
+        {
+          handled,
+          deferred,
+          failures: 0,
+        },
+      );
+    },
+  );
+
   it.each(["refund", "dispute"])(
     "claims a deferred %s and passes its winning attempt to the reducer",
     async (kind) => {

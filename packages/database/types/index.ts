@@ -142,12 +142,15 @@ export type {
   Campaign,
   NotificationQueueItem,
   PledgeChargeAttempt,
+  ReceiptReissueDue,
   Fund,
   GivingTargetEntityLock,
   LegalEntity,
   PaymentAccountBinding,
   Follow,
   SiteFunctions,
+  DonorPortalGiftPageArgs,
+  DonorPortalGiftPageRow,
 } from "./database";
 
 export type {

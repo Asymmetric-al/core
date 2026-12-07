@@ -120,6 +120,23 @@ describe("bulk contribution preview and execution", () => {
     ).toBe("background");
   });
 
+  it("includes a reviewed line designation in the batch preview", () => {
+    const payload = {
+      designation: "Support",
+      lineId: "12345678-0000-4000-8000-123456789abc",
+      revision: 0,
+    };
+    const planned = createContributionBatchPreview({
+      actionType: "designation_correction",
+      records: [
+        { id: "gift", stagedGiftId: null, receiptStatus: null, payload },
+      ],
+    });
+    expect(planned.affectedRecords).toMatchObject([
+      { contributionId: "gift", payload },
+    ]);
+    expect(planned.skippedRecords).toEqual([]);
+  });
   it("uses the same planner for affected and skipped records", () => {
     const preview = createContributionBatchPreview({
       actionType: "resend_receipt",
@@ -328,7 +345,7 @@ describe("bulk contribution preview and execution", () => {
 
     const parsed = batchRequestSchema.parse({
       actionType: "refund",
-      confirmationToken: "confirm",
+      confirmationToken: "12345678-0000-4000-8000-123456789abc",
       reason: "Bulk refund review",
       previewSnapshot: {
         previewId: "preview_1",
@@ -342,6 +359,10 @@ describe("bulk contribution preview and execution", () => {
     });
 
     expect(parsed.records[0]?.payload).toEqual({ amount: 2500 });
+    expect(
+      batchRequestSchema.safeParse({ ...parsed, confirmationToken: "confirm" })
+        .success,
+    ).toBe(false);
   }, 30_000);
 
   it("rejects retired CRM repost batch inputs", async () => {

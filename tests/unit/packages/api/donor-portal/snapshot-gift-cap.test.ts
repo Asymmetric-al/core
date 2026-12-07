@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 
+import { fixtureGiftPage } from "./portal-admin-fake";
+
 type Row = Record<string, unknown>;
 
 /** Answers each table's query, honoring `.limit()` like PostgREST. */
@@ -15,6 +17,11 @@ function fakeAdmin(
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
+      if (fn === "donor_portal_gift_page")
+        return Promise.resolve({
+          data: fixtureGiftPage(donations, postedLines, args),
+          error: null,
+        });
       if (fn === "posted_gift_effective_lines_for_tenant") {
         return {
           range: (from: number, to: number) =>
@@ -34,7 +41,11 @@ function fakeAdmin(
     },
     from(table: string) {
       let limit: number | null = null;
+      let exactHeadCount = false;
       const answer = () => {
+        if (exactHeadCount) {
+          return { data: null, count: 0, error: null };
+        }
         if (table === "profiles") {
           return {
             data: { id: "p-1", display_name: "Dana", user_id: "u-1" },
@@ -62,9 +73,16 @@ function fakeAdmin(
         return { data: null, error: null };
       };
       const query: Row = {
-        select: () => query,
+        select: (
+          _columns?: string,
+          options?: { count?: string; head?: boolean },
+        ) => {
+          exactHeadCount = options?.head === true && options.count === "exact";
+          return query;
+        },
         eq: () => query,
         in: () => query,
+        is: () => query,
         or: () => query,
         order: () => query,
         range: () => query,
@@ -203,31 +221,29 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       donorId: string;
     }) => {
       const client = {
-        rpc: (fn: string) => {
-          if (fn === "posted_gift_effective_lines_for_tenant") {
-            return { range: () => Promise.resolve({ data: [], error: null }) };
-          }
-          if (fn === "line_based_gift_lines") {
-            const chain = {
-              order: () => chain,
-              range: () =>
-                Promise.resolve({
-                  data: [
-                    {
-                      donation_id: "gift-held-1",
-                      line_number: 1,
-                      fund_id: "fund-1",
-                      fund_name: "General Fund",
-                      missionary_id: null,
-                      worker_public_name: null,
-                      is_fee_cover: false,
-                      amount: 6500,
-                    },
-                  ],
-                  error: null,
-                }),
-            };
-            return chain;
+        rpc: (fn: string, args: Row) => {
+          if (fn === "donor_portal_gift_page") {
+            const visible =
+              args.p_login_id === caller.userId &&
+              args.p_donor_id === giftDonorId &&
+              holdResolvedAt !== null;
+            const donations = visible
+              ? [
+                  {
+                    id: "gift-held-1",
+                    amount: 6500,
+                    currency: "usd",
+                    status: "completed",
+                    intake_format: "line_based",
+                    gift_date: "2026-12-01",
+                    staged_gift: { status: "needs_review" },
+                  },
+                ]
+              : [];
+            return Promise.resolve({
+              data: fixtureGiftPage(donations, [], args),
+              error: null,
+            });
           }
           return Promise.resolve({
             data:
@@ -238,7 +254,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
           });
         },
         from(table: string) {
-          let isNullFilter: string | null = null;
           const answer = () => {
             if (table === "profiles") {
               return {
@@ -259,47 +274,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
                 error: null,
               };
             }
-            if (table === "donations") {
-              return {
-                data:
-                  giftDonorId === caller.donorId
-                    ? [
-                        {
-                          id: "gift-held-1",
-                          amount: 6500,
-                          currency: "usd",
-                          status: "completed",
-                          intake_format: "line_based",
-                          gift_date: "2026-12-01",
-                          created_at: "2026-12-01T00:00:00.000Z",
-                        },
-                      ]
-                    : [],
-                error: null,
-              };
-            }
-            if (table === "staged_gifts") {
-              return {
-                data: [{ donation_id: "gift-held-1", status: "needs_review" }],
-                error: null,
-              };
-            }
-            if (table === "staged_gift_holds") {
-              const open = holdResolvedAt === null;
-              return {
-                data:
-                  isNullFilter === "resolved_at" && !open
-                    ? []
-                    : [
-                        {
-                          donation_id: "gift-held-1",
-                          reason: "name_mismatch",
-                          resolved_at: holdResolvedAt,
-                        },
-                      ],
-                error: null,
-              };
-            }
             if (table === "donor_pledges") {
               return { data: [], error: null };
             }
@@ -309,10 +283,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
             select: () => query,
             eq: () => query,
             in: () => query,
-            is: (col: string) => {
-              isNullFilter = col;
-              return query;
-            },
             or: () => query,
             order: () => query,
             limit: () => query,
@@ -448,4 +418,144 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A8(a): capped history never appends olde
     expect(snapshot.donationsComplete).toBe(true);
     expect(snapshot.donations.map((gift) => gift.id)).toContain("pg-2025-old");
   });
+});
+
+describe("the donor gift detail snapshot", () => {
+  const caller = { profileId: "p-1", tenantId: "t-1" };
+  const header = {
+    ...gifts(1)[0],
+    id: "gift",
+    intake_format: "line_based",
+    amount: 10000,
+    refund_amount: 3000,
+  };
+  const posted = {
+    tenant_id: "t-1",
+    donor_id: "d-1",
+    posted_gift_id: "posted",
+    donation_id: "gift",
+    gift_date: "2026-03-01",
+    effective_amount_cents: 7000,
+    reversed_amount_cents: 0,
+    fee_cover_amount_cents: 0,
+    currency: "usd",
+    recorded_outside_asym: false,
+    posted_at: "2026-03-01",
+  };
+  function changingRead(rows: Row[], page: Row[]) {
+    const { client } = fakeAdmin(
+      rows,
+      [],
+      [{ ...posted, effective_amount_cents: 10000 }],
+    );
+    const db = client as { rpc: (name: string, args: Row) => unknown };
+    const original = db.rpc;
+    db.rpc = (name, args) => {
+      if (name === "donor_portal_gift_page") {
+        expect(args).toMatchObject({
+          p_tenant_id: "t-1",
+          p_login_id: "u-1",
+          p_donor_id: "d-1",
+        });
+        return Promise.resolve({ data: page, error: null });
+      }
+      if (name === "line_based_gift_lines") {
+        const chain = {
+          order: () => chain,
+          range: () => Promise.resolve({ data: [], error: null }),
+        };
+        return chain;
+      }
+      return original(name, args);
+    };
+    return getDonorPortalSnapshot({ ...caller, supabaseAdmin: client });
+  }
+  it("uses one financial version for a linked gift across a refund", async () => {
+    const snapshot = await changingRead(
+      [header],
+      [
+        {
+          gift_key: "i:gift",
+          donation: header,
+          posted_lines: [{ ...posted, refundedAmountCents: 3000 }],
+          intakes_complete: true,
+        },
+      ],
+    );
+    expect(snapshot.donations[0]).toMatchObject({
+      id: "gift",
+      amountCents: 10000,
+      refundedAmountCents: 3000,
+    });
+  });
+  it("drops a formerly owned staged header when the current donor read no longer returns it", async () => {
+    const snapshot = await changingRead([header], []);
+    expect(snapshot.donations).toEqual([]);
+  });
+});
+
+it("keeps both allocations and the gift-wide reversal together across a page boundary", async () => {
+  const { client } = fakeAdmin([]);
+  const rpcClient = client as { rpc: (name: string, args: Row) => unknown };
+  const original = rpcClient.rpc;
+  const line = (id: string, cents: number, reversed: number) => ({
+    tenant_id: "t-1",
+    donor_id: "d-1",
+    posted_gift_id: id,
+    donation_id: null,
+    gift_date: "2026-03-01",
+    effective_amount_cents: cents,
+    reversed_amount_cents: reversed,
+    fee_cover_amount_cents: 0,
+    currency: "usd",
+    recorded_outside_asym: false,
+    posted_at: "2026-03-01",
+  });
+  const first = Array.from({ length: 999 }, () => line("first", 1, 0));
+  const afterLoss = [line("split", 0, 200), line("split", 0, 200)];
+  const pages: string[] = [];
+  rpcClient.rpc = (name, args) => {
+    if (name === "posted_gift_effective_lines_for_tenant") {
+      return {
+        range: (from: number) =>
+          Promise.resolve({
+            data:
+              from === 0 ? [...first, line("split", 100, 0)] : [afterLoss[1]],
+            error: null,
+          }),
+      };
+    }
+    if (name === "donor_portal_gift_page") {
+      pages.push(String(args.p_after));
+      const data =
+        args.p_after === ""
+          ? Array.from({ length: 100 }, (_, i) => ({
+              gift_key: "p:" + String(i).padStart(3, "0"),
+              donation: null,
+              posted_lines: [line("prior-" + i, 1, 0)],
+              intakes_complete: true,
+            }))
+          : [
+              {
+                gift_key: "p:split",
+                donation: null,
+                posted_lines: afterLoss,
+                intakes_complete: true,
+              },
+            ];
+      return Promise.resolve({ data, error: null });
+    }
+    return original(name, args);
+  };
+  const snapshot = await getDonorPortalSnapshot({
+    supabaseAdmin: client,
+    profileId: "p-1",
+    tenantId: "t-1",
+  });
+  expect(snapshot.donations.find((g) => g.id === "split")).toMatchObject({
+    amountCents: 200,
+    reversedAmountCents: 200,
+    status: "Reversed",
+  });
+  expect(pages).toEqual(["", "p:099", "", "p:099"]);
 });

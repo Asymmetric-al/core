@@ -152,6 +152,70 @@ function postedLine(postedGiftId: string, donationId: string, date: string) {
   };
 }
 
+function giftPageRows(
+  donations: Row[],
+  postedLines: Row[],
+  args: Row,
+  linesByDonation: Record<string, Row[]>,
+  stagedByDonation: Record<string, Row>,
+) {
+  const visible = donations
+    .filter((row) => row.outside_page_filter !== true)
+    .sort(
+      (left, right) =>
+        String(right.gift_date ?? "").localeCompare(
+          String(left.gift_date ?? ""),
+        ) || String(left.id).localeCompare(String(right.id)),
+    );
+  const intakesComplete = visible.length <= 250;
+  const donationById = new Map(donations.map((row) => [String(row.id), row]));
+  const rows = new Map<
+    string,
+    {
+      gift_key: string;
+      donation: Row | null;
+      posted_lines: Row[];
+      intakes_complete: boolean;
+    }
+  >();
+  function slot(key: string) {
+    const existing = rows.get(key);
+    if (existing) return existing;
+    const next = {
+      gift_key: key,
+      donation: null as Row | null,
+      posted_lines: [] as Row[],
+      intakes_complete: intakesComplete,
+    };
+    rows.set(key, next);
+    return next;
+  }
+  for (const row of visible.slice(0, 250)) {
+    const id = String(row.id);
+    slot(`i:${id}`).donation = {
+      ...row,
+      ...(linesByDonation[id] ? { lines: linesByDonation[id] } : {}),
+      ...(stagedByDonation[id] ? { staged_gift: stagedByDonation[id] } : {}),
+    };
+  }
+  for (const line of postedLines) {
+    const donationId = line.donation_id ? String(line.donation_id) : null;
+    const key = donationId
+      ? `i:${donationId}`
+      : `p:${String(line.posted_gift_id)}`;
+    const intake = donationId ? donationById.get(donationId) : undefined;
+    slot(key).posted_lines.push({
+      ...line,
+      fund_name: "General Fund",
+      refundedAmountCents: Math.max(0, Number(intake?.refund_amount ?? 0)),
+    });
+  }
+  return [...rows.values()]
+    .filter((row) => row.gift_key > String(args.p_after))
+    .sort((left, right) => (left.gift_key < right.gift_key ? -1 : 1))
+    .slice(0, Number(args.p_limit));
+}
+
 function refundLandsAfterFirstPostedRead() {
   const recent = donation("don-recent", "2026-12-06", {
     intake_format: "line_based",
@@ -172,6 +236,21 @@ function refundLandsAfterFirstPostedRead() {
     effective_amount_cents: 8000,
   };
   const postedLines: Row[] = [recentLine, offPageLine];
+  const linesByDonation = {
+    "don-recent": [
+      {
+        donation_id: "don-recent",
+        line_number: 1,
+        fund_id: FUND,
+        fund_name: "General Fund",
+        missionary_id: null,
+        worker_public_name: null,
+        is_fee_cover: false,
+        amount: 10000,
+      },
+    ],
+  };
+  const stagedByDonation = { "don-recent": { status: "posted" } };
   let committed = false;
   const commitRefunds = () => {
     committed = true;
@@ -197,25 +276,17 @@ function refundLandsAfterFirstPostedRead() {
     donor_feed_preferences: [],
   };
   const client = {
-    rpc(fn: string) {
-      if (fn === "posted_gift_effective_lines_for_tenant") {
-        const answer = postedLines.map((line) => ({ ...line }));
+    rpc(fn: string, args: Row = {}) {
+      if (fn === "donor_portal_gift_page") {
+        const answer = giftPageRows(
+          donations,
+          postedLines,
+          args,
+          linesByDonation,
+          stagedByDonation,
+        );
         if (!committed) commitRefunds();
         return new FakeQuery(() => answer);
-      }
-      if (fn === "line_based_gift_lines") {
-        return new FakeQuery(() => [
-          {
-            donation_id: "don-recent",
-            line_number: 1,
-            fund_id: FUND,
-            fund_name: "General Fund",
-            missionary_id: null,
-            worker_public_name: null,
-            is_fee_cover: false,
-            amount: 10000,
-          },
-        ]);
       }
       if (
         fn === "donor_portal_lifetime" ||
@@ -298,27 +369,39 @@ function racingLedger(input: {
     donor_pledges: [],
     donor_feed_preferences: [],
   };
+  const linesByDonation = {
+    "don-raced": [
+      {
+        donation_id: "don-raced",
+        line_number: 1,
+        fund_id: FUND,
+        fund_name: "General Fund",
+        missionary_id: null,
+        worker_public_name: null,
+        is_fee_cover: false,
+        amount: 10000,
+      },
+    ],
+  };
+  const stagedByDonation = { "don-raced": { status: "posted" } };
   const client = {
-    rpc(fn: string) {
-      if (fn === "posted_gift_effective_lines_for_tenant") {
-        const answer = input.legacy ? [] : [{ ...line }];
-        calls.posted += 1;
-        input.afterPosted?.(calls.posted, ledger);
+    rpc(fn: string, args: Row = {}) {
+      if (fn === "donor_portal_gift_page") {
+        const answer = giftPageRows(
+          donations,
+          input.legacy ? [] : [{ ...line }],
+          args,
+          linesByDonation,
+          stagedByDonation,
+        );
+        if (answer.length < Number(args.p_limit ?? 100)) {
+          input.afterRecentRead?.(++calls.recent, ledger);
+          if (!input.legacy) {
+            calls.posted += 1;
+            input.afterPosted?.(calls.posted, ledger);
+          }
+        }
         return new FakeQuery(() => answer);
-      }
-      if (fn === "line_based_gift_lines") {
-        return new FakeQuery(() => [
-          {
-            donation_id: "don-raced",
-            line_number: 1,
-            fund_id: FUND,
-            fund_name: "General Fund",
-            missionary_id: null,
-            worker_public_name: null,
-            is_fee_cover: false,
-            amount: 10000,
-          },
-        ]);
       }
       if (
         fn === "donor_portal_lifetime" ||
@@ -336,13 +419,8 @@ function racingLedger(input: {
     from(table: string) {
       return new FakeQuery(
         () => tables[table] ?? [],
-        table === "donations"
-          ? (columns) => {
-              if (columns.replace(/\s/g, "").startsWith("id,amount,")) {
-                input.afterRecentRead?.(++calls.recent, ledger);
-              }
-              if (!columns.replace(/\s/g, "").startsWith("id,refund_amount"))
-                return;
+        table === "posted_gift_entries"
+          ? () => {
               calls.refundRead += 1;
               input.afterRefundRead?.(calls.refundRead, ledger);
             }
