@@ -243,4 +243,55 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       });
       expect(await state()).toEqual([{ status: "retry_wait", open: false }]);
     }));
+  it("identifies the parked create that owns a case decision and leaves an independent case actionable", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        pi = paymentIntent();
+      await recordReference(db, f.donationId, pi);
+      const paid = await success(f, pi);
+      const independent = await storeEvent(db, f.A, {
+        pi: paymentIntent(),
+        metadata: {},
+      });
+      await enterAs(db, "tenant_guard", f.A.tenant);
+      const linked = (
+        await db.query(
+          `insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object)
+        values($1,'amount_mismatch','reconciliation',$2,$3,$4,false,$5,jsonb_build_object('id',$5::text,'status','succeeded','amount_received',7800,'currency','usd')) returning id`,
+          [f.A.tenant, f.donationId, f.A.entity, f.A.account, pi],
+        )
+      ).rows[0].id;
+      const separate = (
+        await db.query(
+          `insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id)
+        select e.tenant_id,'unmatched_payment',e.id,e.raw_payload#>>'{data,object,id}' from public.stripe_connect_events e
+        where e.tenant_id=$1 and e.id=$2 returning id`,
+          [f.A.tenant, independent.id],
+        )
+      ).rows[0].id;
+      await role(db, null);
+      const rows = await items(f.admin);
+      expect(rows.find((row) => row.id === linked)).toMatchObject({
+        decisionOperationId: f.id,
+        evidenceEventId: paid.id,
+      });
+      expect(
+        rows.find((row) => row.id === separate)?.decisionOperationId,
+      ).toBeUndefined();
+      expect(
+        (await decide(f, "adopt", paid.id, 7800, "event_case", linked)).code,
+      ).toBe("55000");
+      expect(
+        (
+          await decide(
+            f,
+            "adopt",
+            independent.id,
+            10300,
+            "event_case",
+            separate,
+          )
+        ).ok,
+      ).toBe(true);
+    }));
 });
