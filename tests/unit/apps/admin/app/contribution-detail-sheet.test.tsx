@@ -941,12 +941,21 @@ describe("ContributionDetailSheet pending action focus", () => {
           receiptSent: false,
         }}
         onClose={vi.fn()}
-        receiptAttempt={{ id: "reissue", status: "not_sent" }}
+        receiptAttempt={{
+          id: "reissue",
+          status: "not_sent",
+          refusal: "corrected_receipt_file_unavailable",
+        }}
         receiptFileVisible={false}
         correctedReceiptPending
       />,
     );
     expect(view.getByText("Not sent")).toBeTruthy();
+    expect(
+      view.getByText(
+        "The corrected receipt has no verified PDF. No email was sent.",
+      ),
+    ).toBeTruthy();
     expect(
       view.getByText("The corrected receipt is waiting for its verified PDF."),
     ).toBeTruthy();

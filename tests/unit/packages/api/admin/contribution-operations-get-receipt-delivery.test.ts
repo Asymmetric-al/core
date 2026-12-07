@@ -11,6 +11,10 @@ import type * as ProviderDashboard from "../../../../../packages/api/src/admin/c
 import type * as AuthContext from "@asym/auth/context";
 import type { NextRequest } from "next/server";
 
+const recordedDelivery = vi.hoisted(() => ({
+  status: "complained",
+  error_code: null as string | null,
+}));
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -68,7 +72,8 @@ vi.mock("@asym/database/supabase/admin", () => ({
             tenant_id: "tenant-1",
             staged_gift_id: "staged-1",
             purpose: "receipt",
-            status: "complained",
+            ...recordedDelivery,
+            recipient_id: "donor-1",
             requested_at: "2026-01-01",
           };
           return strictTableClient({
@@ -248,6 +253,7 @@ async function receiptDeliveryOf(input: Parameters<typeof detail>[0]) {
 describe("admin/contribution-operations GET: the receipt delivery block", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    Object.assign(recordedDelivery, { status: "complained", error_code: null });
     getAuthContextMock.mockResolvedValue({
       userId: "user-1",
       email: "finance@example.test",
@@ -268,6 +274,32 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       resolveCorrectionApprovalPolicy(null),
     );
     resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
+  });
+
+  it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {
+    Object.assign(recordedDelivery, {
+      status: "not_sent",
+      error_code: "corrected_receipt_file_unavailable",
+    });
+    const contribution = await contributionOf({ receiptStatus: "sent" });
+    const answer = contributionDetailAnswerSchema.parse({
+      requestId: "read",
+      contribution,
+    });
+    expect(answer.contribution.receiptAttempt).toMatchObject({
+      refusal: "corrected_receipt_file_unavailable",
+    });
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      memberships: auth.memberships.map((m: object) => ({
+        ...m,
+        staffRole: "communications",
+      })),
+    });
+    expect(await contributionOf({ receiptStatus: "sent" })).toMatchObject({
+      receiptAttempt: null,
+    });
   });
 
   it("the detail parser retains the authorized receipt download and reviewed delivery reference", async () => {

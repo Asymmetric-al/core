@@ -1,3 +1,4 @@
+import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
@@ -1062,4 +1063,32 @@ it("does not resume an approved correction whose stored decision is not_due when
   });
   expect(result.idempotentReplay).toBe(true);
   expect(dependencies.applyCorrection).not.toHaveBeenCalled();
+});
+
+it("keeps approval pending when the locked correction sees acceptance after the receipt preview", async () => {
+  const state: StubState = { request: pendingRequest(), auditInserts: [] };
+  const deps = approverDependencies(state);
+  deps.applyCorrection.mockRejectedValueOnce(
+    new ApiHttpError(
+      409,
+      "The receipt changed while applying this correction.",
+    ),
+  );
+  await expect(
+    decideContributionCorrectionRequest({
+      supabaseAdmin: createStub(state),
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies: deps,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+  expect(state.request.status).toBe("pending");
+  expect(state.request.applied_adjustment_id).toBeNull();
+  expect(state.auditInserts).toEqual([]);
 });
