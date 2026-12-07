@@ -20,10 +20,14 @@ import {
   type Answer,
   type Caller,
 } from "./eve-human-commands-harness";
+import { waitsOn } from "../issue-2678/harness";
 import { Replay } from "../issue-2674/privileges-harness";
 import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
-import { eveLaunchManifestDocumentSchema } from "../../../../packages/api/src/eve/launch-readiness/schema";
+import {
+  eveLaunchManifestDocumentSchema,
+  eveLaunchStoredManifestDocumentSchema,
+} from "../../../../packages/api/src/eve/launch-readiness/schema";
 import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
@@ -905,12 +909,13 @@ describe.skipIf(!ADMIN_URL)(
               [id, JSON.stringify(doc), versions, hashEveLaunchManifest(doc)],
             );
           for (const value of [
-            '{"governanceStateVersion":1.5}',
-            '{"policyVersion":1.5}',
+            '{"governanceStateVersion":1.4}',
+            '{"policyVersion":1.4}',
           ]) {
             expect(await submit(randomUUID(), value)).toMatchObject({
               ok: false,
               code: "22023",
+              message: "invalid_eve_launch_manifest",
             });
           }
           const id = randomUUID();
@@ -986,7 +991,8 @@ describe.skipIf(!ADMIN_URL)(
             await createManifest(adminA, target, { doc: atLimit }),
           );
           expect(
-            eveLaunchManifestDocumentSchema.safeParse(stored.document).success,
+            eveLaunchStoredManifestDocumentSchema.safeParse(stored.document)
+              .success,
           ).toBe(true);
           const before = await launchState(A);
           const wideSummary = document(target);
@@ -1006,6 +1012,32 @@ describe.skipIf(!ADMIN_URL)(
                 doc,
                 hash: "a".repeat(64),
               }),
+            ).toMatchObject({
+              ok: false,
+              code: "22023",
+              message: "invalid_eve_launch_manifest",
+            });
+          }
+          expect(await launchState(A)).toEqual(before);
+        }));
+
+      it("refuses blank runbook paths even when the supplied hash matches the document", () =>
+        inTx(db, async () => {
+          const { A, adminA } = await world();
+          const target = await readyGovernance();
+          const before = await launchState(A);
+          for (const path of ["\t", "\u00a0", " \t\u2003\ufeff"]) {
+            const doc = document(target);
+            doc.runbooks[0]!.path = path;
+            expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
+              false,
+            );
+            const { rows } = await db.query(
+              "SELECT encode(sha256(convert_to(private.eve_launch_canonical('manifest', $1::jsonb), 'UTF8')), 'hex') AS hash",
+              [JSON.stringify(doc)],
+            );
+            expect(
+              await createManifest(adminA, target, { doc, hash: rows[0].hash }),
             ).toMatchObject({
               ok: false,
               code: "22023",
@@ -1119,6 +1151,71 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ consumed: true }]);
         }));
+
+      it(
+        "refuses an attestation that expires while activation waits for governance",
+        () =>
+          inTx(db, async () => {
+            const w = await world();
+            const { manifest, target } = await readyManifest(w);
+            const id = await attest(w.opA, manifest.id, launchTarget(target));
+            const before = await launchState(w.A);
+            const governed = await governance();
+            const waiter = (await db.query("SELECT pg_backend_pid() AS pid"))
+              .rows[0].pid;
+            const locker = new pg.Client({ connectionString: ADMIN_URL });
+            await locker.connect();
+            let pending: Promise<Answer> | undefined;
+            try {
+              await locker.query("BEGIN");
+              await locker.query("SET LOCAL lock_timeout = '5s'");
+              const held = await locker.query(
+                "SELECT pg_backend_pid() AS pid FROM public.eve_governance_state WHERE id='global' FOR KEY SHARE",
+              );
+              expect(held.rowCount).toBe(1);
+              const deadline = (
+                await db.query(
+                  `UPDATE private.eve_launch_runtime_attestations
+                 SET attested_at = clock_timestamp() - interval '5 minutes' + interval '12 seconds'
+               WHERE id=$1 RETURNING (attested_at + interval '5 minutes')::text AS expires`,
+                  [id],
+                )
+              ).rows[0].expires;
+              pending = activate(w.opA, manifest, target, { attestation: id });
+              await waitsOn(locker, waiter, held.rows[0].pid);
+              expect(
+                (
+                  await locker.query(
+                    "SELECT clock_timestamp() < $1::timestamptz AS fresh",
+                    [deadline],
+                  )
+                ).rows,
+              ).toEqual([{ fresh: true }]);
+              await locker.query("SELECT pg_sleep_until($1::timestamptz)", [
+                deadline,
+              ]);
+            } finally {
+              await locker.end();
+              if (pending) await pending;
+            }
+            expect(await pending).toMatchObject({
+              ok: false,
+              code: "55000",
+              message: "eve_launch_target_mismatch",
+            });
+            expect(
+              (
+                await db.query(
+                  "SELECT consumed_at FROM private.eve_launch_runtime_attestations WHERE id=$1",
+                  [id],
+                )
+              ).rows,
+            ).toEqual([{ consumed_at: null }]);
+            expect(await launchState(w.A)).toEqual(before);
+            expect(await governance()).toEqual(governed);
+          }),
+        30000,
+      );
 
       it("writes one current instant for a fresh activation and starts its full canary window there", () =>
         inTx(db, async () => {
