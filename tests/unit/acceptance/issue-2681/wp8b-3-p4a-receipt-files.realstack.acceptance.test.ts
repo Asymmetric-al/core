@@ -1458,7 +1458,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "SELECT private.receipt_version_obsolete($1,$2,$3) AS obsolete",
+              "SELECT authz.receipt_version_obsolete($1,$2,$3) AS obsolete",
               [fx.A.tenant, gift, safe!.id],
             )
           ).rows,

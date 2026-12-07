@@ -13,12 +13,12 @@
 | `private.publication_safe_receipt_lines(uuid,jsonb)`                      | INVOKER  | `postgres` (owner)                                 |
 | `private.queue_financial_receipt_reissue()`                               | DEFINER  | `postgres` (owner)                                 |
 | `private.receipt_facts_need_reissue(public.gift_receipt_facts)`           | INVOKER  | `postgres` (owner)                                 |
-| `private.receipt_version_obsolete(uuid,uuid,text)`                        | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
-| `private.reconciled_receipt_parent_accepted(uuid,uuid)`                   | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `authz.receipt_version_obsolete(uuid,uuid,text)`                          | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `authz.reconciled_receipt_parent_accepted(uuid,uuid)`                     | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `private.record_receipt_non_delivery(uuid,uuid,text,text,text,uuid,uuid)` | DEFINER  | `postgres` (owner), `tenant_guard`                 |
 | `private.register_reissued_receipt_delivery()`                            | DEFINER  | `postgres` (owner)                                 |
 | `private.reissue_delivery_disposition(uuid,uuid,uuid)`                    | INVOKER  | `postgres` (owner)                                 |
-| `private.reissued_receipt_still_due(uuid,uuid)`                           | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
+| `authz.reissued_receipt_still_due(uuid,uuid)`                             | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `public.authorize_receipt_resend(uuid,uuid,text,text,text)`               | INVOKER  | `postgres` (owner), `authenticated`                |
 | `public.receipt_donor_has_accepted(uuid,uuid,uuid)`                       | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 | `private.receipt_worker_label(uuid,uuid,text)`                            | INVOKER  | `postgres` (owner)                                 |
@@ -30,7 +30,7 @@
 | `private.serialize_receipt_fact_version()`                                | DEFINER  | `postgres` (owner)                                 |
 | `public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)`      | DEFINER  | `postgres` (owner), `service_role`, `tenant_guard` |
 
-Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants.
+Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants. Both mail claim roles already have schema USAGE on `authz`, where the three receipt-eligibility checks execute as `postgres`. The Data API does not expose that schema.
 
 Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check for the worker-restricted version. It requires the WP8c Piece 7a financial claim definition.
 
