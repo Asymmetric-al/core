@@ -1,6 +1,7 @@
 import { RESEND_ERROR_CODES } from "@asym/email";
 import { NextResponse } from "next/server";
 
+import { isBareMailbox } from "./address";
 import {
   consentDecisionOf,
   type EmailConsentDecision,
@@ -10,6 +11,7 @@ import {
   defaultMailDependencies,
   deliverMail,
   mailClient,
+  unaddressableMail,
   type MailContent,
   type MailOutcome,
   type MailSender,
@@ -17,6 +19,8 @@ import {
 } from "./gateway";
 import { type ResendTestSendAnswer } from "./resend-answers";
 import { reportOperationFailure } from "../shared/http-errors";
+import { isRecord } from "../shared/json-coerce";
+import { listTenantMembers } from "../shared/tenant-members";
 
 export function statusFromErrorCode(errorCode?: string | null): number {
   switch (errorCode) {
@@ -144,6 +148,7 @@ export async function deliverTestSend(input: {
   supabaseAdmin: EvaluateEmailConsentInput["supabaseAdmin"] | null;
   tenantId: string;
   askerId: string;
+  settingsId?: string | null;
   toEmail: string;
   sender: MailSender;
   keyPrefix: string;
@@ -155,11 +160,38 @@ export async function deliverTestSend(input: {
 }) {
   const client = input.supabaseAdmin;
   if (!client) return recordsUnavailable();
+  if (!isBareMailbox(input.toEmail))
+    return answerOf(unaddressableMail(), input.warnings);
   const request = crypto.randomUUID();
   const dependencies = defaultMailDependencies(client);
   let called = false;
   let outcome: MailOutcome;
   try {
+    const [admin] = await listTenantMembers(client, input.tenantId, {
+      profileIds: [input.askerId],
+      role: "staff",
+      tenantAdmin: true,
+    });
+    if (!admin) return recordsUnavailable();
+    let settingsId = input.settingsId;
+    if (settingsId === undefined) {
+      const { data, error } = await client
+        .from("tenant_email_settings")
+        .select("id")
+        .eq("tenant_id", input.tenantId)
+        .single();
+      if (error || typeof data?.id !== "string") return recordsUnavailable();
+      settingsId = data.id;
+    }
+    const prepared = await mailClient(client).rpc("mail_prepare_test_request", {
+      p_expected_tenant_id: input.tenantId,
+      p_membership_id: admin.membershipId,
+      p_settings_id: settingsId,
+      p_request_id: request,
+    });
+    if (prepared.error) throw new Error(prepared.error.message);
+    if (!isRecord(prepared.data) || prepared.data.id !== request)
+      return recordsUnavailable();
     outcome = await deliverMail(
       mailClient(client),
       {

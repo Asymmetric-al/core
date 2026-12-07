@@ -8,6 +8,10 @@ import {
   type Page,
 } from "@playwright/test";
 
+import {
+  seedDonorPortalFixture,
+  removeDonorPortalFixture,
+} from "./helpers/auth-mail";
 import { NAME, P_EMAIL, TA, proofReady, signIn, sql } from "./helpers/n2-on";
 import { requestsOffName } from "./helpers/n2-on-hosts";
 import {
@@ -148,7 +152,7 @@ async function register(
   await page.waitForURL(
     (address) => !address.pathname.startsWith("/auth/link/"),
   );
-  expect(new URL(page.url()).pathname).toMatch(/^\/donor-dashboard(\/|$)/);
+  await expect(page).toHaveURL((address) => address.pathname === "/auth/claim");
   expect(
     sessionEmail(await pressing.cookies()),
     "the browser that pressed is signed in as the person",
@@ -187,8 +191,9 @@ test("registration on the organization's name takes the address alone, mails one
     const email = `n2on-reg-${tag()}@donors.test`;
     const password = await register(fresh, email);
     const again = await (await fresh()).newPage();
-    expect(await signInWith(again, "/login", email, password)).toMatch(
-      /^\/donor-dashboard(\/|$)/,
+    await signInWith(again, "/login", email, password);
+    await expect(again).toHaveURL(
+      (address) => address.pathname === "/auth/claim",
     );
   } finally {
     for (const context of contexts) await context.close();
@@ -310,14 +315,26 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
     const page = await signedIn.newPage();
     await signInWith(page, "/login", email, password);
     await page.goto("/donor-dashboard/settings");
-    await page.getByRole("tab", { name: /security/i }).click();
-    const form = page.getByRole("form", { name: "Change sign-in e-mail" });
-    await form.getByLabel("New sign-in e-mail").fill(newEmail);
-    await form.getByLabel("Current password").fill(password);
-    await form.getByRole("button", { name: "Send confirmation links" }).click();
-    await expect(form.getByRole("status")).toHaveText(
-      "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+    await expect(page).toHaveURL(
+      (address) => address.pathname === "/auth/claim",
     );
+    const dbUrl = process.env.N2_ON_DB_URL!;
+    await seedDonorPortalFixture(dbUrl, userId, email);
+    try {
+      await page.goto("/donor-dashboard/settings");
+      await page.getByRole("tab", { name: /security/i }).click();
+      const form = page.getByRole("form", { name: "Change sign-in e-mail" });
+      await form.getByLabel("New sign-in e-mail").fill(newEmail);
+      await form.getByLabel("Current password").fill(password);
+      await form
+        .getByRole("button", { name: "Send confirmation links" })
+        .click();
+      await expect(form.getByRole("status")).toHaveText(
+        "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.",
+      );
+    } finally {
+      await removeDonorPortalFixture(dbUrl, userId);
+    }
 
     const toCurrent = await mailed(email, 2);
     expect(toCurrent.body.subject).toBe(
@@ -358,8 +375,9 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
     expect(notice.body.text).not.toMatch(/https?:\/\//);
 
     const check = await (await fresh()).newPage();
-    expect(await signInWith(check, "/login", newEmail, password)).toMatch(
-      /^\/donor-dashboard(\/|$)/,
+    await signInWith(check, "/login", newEmail, password);
+    await expect(check).toHaveURL(
+      (address) => address.pathname === "/auth/claim",
     );
     expect(
       [...hosts].some((host) => new URL(`http://${host}`).hostname === NAME),

@@ -180,7 +180,17 @@ export interface ContributionActionResult<TContribution = unknown> {
 }
 
 export interface ContributionActionDependencies<TContribution = unknown> {
+  deliverCurrentReceipt?: (input: {
+    tenantId: string;
+    contributionId: string;
+    stagedGiftId: string;
+    adjustmentId: string;
+    choice: "email" | "pdf";
+    resendOf?: string;
+    actorCapabilities: readonly string[];
+  }) => Promise<ReceiptDeliveryOutcome>;
   sendReceipt?: (input: {
+    resendOf?: string;
     tenantId: string;
     contributionId: string;
     stagedGiftId: string;
@@ -368,4 +378,39 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
   organizationSettings?: ContributionOperationOrganizationSettings;
   userPreferences?: ContributionOperationUserPreferences;
   dependencies?: ContributionActionDependencies<TContribution>;
+}
+
+export const POSTED_CHANGE_ACTIONS = [
+  "amount_correction",
+  "fund_correction",
+  "designation_correction",
+  "anonymity_correction",
+  "imported_void",
+  "refund",
+] as const;
+export type PostedChangeAction = (typeof POSTED_CHANGE_ACTIONS)[number];
+
+export interface PostedChangeView {
+  id: string;
+  action: PostedChangeAction;
+  proposal: {
+    amountCents?: number;
+    fundId?: string;
+    designation?: string;
+    anonymous?: boolean;
+  };
+  reason: string;
+  status: "pending" | "approved" | "refused";
+  decisionReason: string | null;
+  canDecide: boolean;
+}
+
+export interface PostedChangesView {
+  giftId: string;
+  currency: string;
+  imported: boolean;
+  funds: Array<{ id: string; name: string }>;
+  canRequest: boolean;
+  canRefund: boolean;
+  requests: PostedChangeView[];
 }

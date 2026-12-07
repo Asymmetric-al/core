@@ -1,0 +1,51 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { donorPortalLinkRedirect } from "../../../packages/api/src/auth/donor-portal-admission";
+
+const state = vi.hoisted(() => ({
+  lookup: vi.fn(),
+  client: vi.fn(),
+  operator: vi.fn(),
+}));
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: state.client,
+}));
+vi.mock("../../../packages/api/src/shared/queries", () => ({
+  findOwnDonor: state.lookup,
+}));
+
+const scope = {
+  userId: "giver",
+  tenantId: "org",
+  assignmentId: "assignment",
+  addressPrefix: "",
+};
+beforeEach(() => {
+  vi.resetAllMocks();
+  state.client.mockResolvedValue({ rpc: state.operator });
+  state.operator.mockResolvedValue({ data: false, error: null });
+});
+it.each([
+  ["found", null],
+  ["none", "/auth/claim"],
+  ["multiple", "/no-access"],
+])("routes the scoped portal lookup %s", async (status, expected) => {
+  state.lookup.mockResolvedValue({ status });
+  expect(await donorPortalLinkRedirect(scope)).toBe(expected);
+  expect(state.client).toHaveBeenCalledWith({
+    tenantId: scope.tenantId,
+    assignmentId: scope.assignmentId,
+  });
+  expect(state.lookup).toHaveBeenCalledWith(expect.anything(), {
+    userId: scope.userId,
+    tenantId: scope.tenantId,
+  });
+});
+it("refuses an unreadable donor record or an unlinked operator", async () => {
+  state.lookup
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue({ status: "none" });
+  state.operator.mockResolvedValue({ data: true, error: null });
+  expect(await donorPortalLinkRedirect(scope)).toBe("/no-access");
+  expect(await donorPortalLinkRedirect(scope)).toBe("/no-access");
+});

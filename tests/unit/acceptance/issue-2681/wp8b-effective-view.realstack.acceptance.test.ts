@@ -3907,20 +3907,7 @@ describe.skipIf(!ADMIN_URL)(
     const LATER_APPROVE_FILE =
       "supabase/migrations/20261206020000_wp8b_3_p1_item_zero.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681: later migrations replace approval, receipt snapshot claim and adjustment bodies. Up restores those three original bodies and preserves all other definitions, owners and grants.";
-    const receiptBody = (file: string, name: string) => {
-      const source = readFileSync(resolve(process.cwd(), file), "utf8");
-      const declaration = source.match(
-        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
-      );
-      if (!declaration || declaration.index === undefined)
-        throw new Error("Missing " + name + " in " + file);
-      const body = source
-        .slice(declaration.index)
-        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
-      if (!body) throw new Error("Missing body for " + name + " in " + file);
-      return body[1]!;
-    };
+      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and 20261221010100 later selects the leaf of the resend chain in the correction receipt claim. This rollback fixture also verifies the six AL-2681 financial-successor reader bodies before restoring their original declarations for the historical Down/Up round trip. Reapplying this Up preserves the corresponding definitions, owners and grants";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -3934,6 +3921,19 @@ describe.skipIf(!ADMIN_URL)(
     };
     const migrationPath = () => resolve(process.cwd(), MIGRATION_FILE);
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
+    const receiptBody = (file: string, name: string) => {
+      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      const declaration = source.match(
+        new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
+      );
+      if (!declaration || declaration.index === undefined)
+        throw new Error("Missing " + name + " in " + file);
+      const body = source
+        .slice(declaration.index)
+        .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
+      if (!body) throw new Error("Missing body for " + name + " in " + file);
+      return body[1]!;
+    };
     const upBody = () => {
       const s = readFileSync(migrationPath(), "utf8");
       return s.slice(
@@ -4039,7 +4039,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up re-applies cleanly (${LATER_APPROVE_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4182,8 +4182,57 @@ describe.skipIf(!ADMIN_URL)(
           ),
         });
 
+        const successors = readFileSync(
+          resolve(
+            process.cwd(),
+            "supabase/migrations/20261231020000_wp8c2_financial_successors.sql",
+          ),
+          "utf8",
+        );
+        const readers = Array.from(
+          successors.matchAll(
+            /^CREATE OR REPLACE FUNCTION (public\.\w+)\([\s\S]*?AS \$fn\$([\s\S]*?)\$fn\$;/gm,
+          ),
+        );
+        expect(readers).toHaveLength(6);
+        for (const [, qualifiedName, successorBody] of readers) {
+          const catalog = await db.query(
+            "SELECT prosrc FROM pg_proc WHERE oid=$1::regproc",
+            [qualifiedName],
+          );
+          expect(catalog.rows[0]?.prosrc).toBe(successorBody);
+          const original = upBody()
+            .split("\n")
+            .findIndex(
+              (line) =>
+                line === `CREATE FUNCTION ${qualifiedName}(` ||
+                line === `CREATE OR REPLACE FUNCTION ${qualifiedName}(`,
+            );
+          expect(original).toBeGreaterThanOrEqual(0);
+          const declaration = upBody()
+            .split("\n")
+            .slice(original)
+            .join("\n")
+            .split("\n$fn$;")[0];
+          await db.query(
+            declaration.replace(
+              /^CREATE FUNCTION /,
+              "CREATE OR REPLACE FUNCTION ",
+            ) + "\n$fn$;",
+          );
+        }
         const before = await snapshot();
         const expectedAfterUp = structuredClone(before);
+        const claimCheckAt = addedFns.indexOf(
+          "public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)",
+        );
+        expect(claimCheckAt).toBeGreaterThanOrEqual(0);
+        const claimCheck = expectedAfterUp.added[claimCheckAt];
+        const laterMailWorkerGrant = "tenant_guard:EXECUTE:false:postgres";
+        expect(claimCheck.acl).toContain(laterMailWorkerGrant);
+        claimCheck.acl = claimCheck.acl.filter(
+          (grant: string) => grant !== laterMailWorkerGrant,
+        );
         for (const name of [
           "claim_correction_receipt_snapshot",
           "apply_contribution_adjustment_locked",

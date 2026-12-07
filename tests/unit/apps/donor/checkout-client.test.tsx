@@ -825,6 +825,9 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
       stripe.intents.set(SECRET, { status });
       fireEvent.click(giveButton());
       expect(await screen.findByText(sentence)).toBeTruthy();
+      expect(Boolean(screen.queryByText(CHECKOUT_WORDS.claimOffer))).toBe(
+        status === "succeeded",
+      );
       expect(
         screen.queryByText(/already started with different details/),
       ).toBeNull();
@@ -1069,11 +1072,23 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
     expect(screen.queryByLabelText("Email")).toBeNull();
   });
 
-  it("the thank-you offers no claim of giving history", async () => {
-    render(<CheckoutPageClient {...props()} />);
+  it("the website thank-you offers the neutral giving-history invitation through its own entry Site", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          siteId: SITE,
+          accountOrigin: "https://give.asymmetric.al",
+        })}
+      />,
+    );
     await fillAndGive();
     await screen.findByText("Your gift was received.");
-    expect(screen.queryByText(/claim your giving history/)).toBeNull();
+    const link = screen.getByRole("link", {
+      name: "Verify your email to claim your giving history.",
+    });
+    expect(link.getAttribute("href")).toBe(
+      `https://give.asymmetric.al/auth/hand-off?site=${SITE}&to=claim`,
+    );
   });
 
   it("a cancelled card check says so, though Stripe reports it as a card error", async () => {
@@ -3500,6 +3515,108 @@ describe("N5 part 2 invariant 4 (AL-2671): on an organization's name the checkou
       view.unmount();
     }
   });
+
+  it("AL-2671 N6 3f B1 & B2: withholds pre-upgrade untagged payment and cross-owner signed-in payment from a different signed-in donor", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    const policy = browserSessionCookiePolicy()!;
+
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "legacy-k",
+        clientSecret: "pi_legacy_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: FUND },
+      }),
+    );
+    document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+
+    const first = render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "b@example.test",
+        })}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    expect(stripe.retrieved).toEqual([]);
+    first.unmount();
+
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({
+        key: "donor-a-k",
+        clientSecret: "pi_a_secret",
+        account: "acct_1",
+        publishableKey: "pk_test_1",
+        target: { kind: "fund", id: FUND },
+        mode: "signed_in",
+        owner: "sig-donor-a",
+      }),
+    );
+
+    const second = render(
+      <CheckoutPageClient
+        {...props({
+          surface: "donor_account",
+          signedInEmail: "b@example.test",
+        })}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 40));
+    expect(stripe.retrieved).toEqual([]);
+    second.unmount();
+
+    document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps this session's held signed-in payment when the sign-in lookup fails, and forgets it once the browser holds no session or another one", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    const policy = browserSessionCookiePolicy()!;
+    const stored = JSON.stringify({
+      key: "donor-a-k",
+      clientSecret: "pi_a_secret",
+      account: "acct_1",
+      publishableKey: "pk_test_1",
+      target: { kind: "fund", id: FUND },
+      mode: "signed_in",
+      owner: "sig-donor-a",
+    });
+    const reload = async () => {
+      const view = render(
+        <CheckoutPageClient
+          {...props({ surface: "donor_account", signedInEmail: null })}
+        />,
+      );
+      await new Promise((r) => setTimeout(r, 40));
+      view.unmount();
+      return window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE);
+    };
+
+    try {
+      window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, stored);
+      document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+      expect(await reload()).toBe(stored);
+      expect(stripe.retrieved).toEqual([]);
+
+      document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+      expect(await reload()).toBeNull();
+
+      window.sessionStorage.setItem(GIFT_PAYMENT_STORAGE, stored);
+      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      expect(await reload()).toBeNull();
+    } finally {
+      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no donor account there", () => {
@@ -3719,9 +3836,24 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
   });
 });
 
+function withCheckoutSessionSignal() {
+  beforeEach(async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    const { signalName } = browserSessionCookiePolicy()!;
+    document.cookie = `${signalName}=checkout-session-a; Path=/`;
+    return () => {
+      document.cookie = `${signalName}=; Path=/; Max-Age=0`;
+      vi.unstubAllEnvs();
+    };
+  });
+}
+
 describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's, and is read or confirmed only while that login may still give (H3, H4, A1, A2, N2, N17)", () => {
   const ORIGIN = "https://give.asymmetric.al";
   const WEBSITE = "www.hope-mission.org";
+  withCheckoutSessionSignal();
   const DANA = "dana@example.test";
   const NO_ACCOUNT_UNCONFIRMED =
     /isn't a donor account with this ministry.*could not confirm what happened to your earlier payment/;
@@ -3784,6 +3916,9 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
   it("H3: signed out after a signed-in gift, the next load forgets the tab's payment before any read and shows nothing of it", async () => {
     nextLoad(await giveOnCore("succeed"));
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    document.cookie = `${browserSessionCookiePolicy()!.signalName}=; Path=/; Max-Age=0`;
     render(<CheckoutPageClient {...core({ signedInEmail: null })} />);
     expect(
       await screen.findByRole("link", {
@@ -4022,6 +4157,7 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
 describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keeps every guest way and the hand-off closed, in this tab and the next, and a held payment is kept until its own login can be checked", () => {
   const ORIGIN = "https://give.asymmetric.al";
   const WEBSITE = "www.hope-mission.org";
+  withCheckoutSessionSignal();
   const DANA = "dana@example.test";
   const NO_ACCOUNT_UNCONFIRMED =
     /isn't a donor account with this ministry.*could not confirm what happened to your earlier payment/;

@@ -40,7 +40,6 @@ const BASE_SEGMENTS = ["/admin", "/missionary"] as const;
 
 const FORWARDED_SUBTREES: ReadonlyArray<readonly [from: string, to: string]> = [
   ["/mc", ""],
-  ["/api/media/file", "/web-studio/api/media/file"],
 ];
 
 const DOORWAY_ROOT = "/invite";

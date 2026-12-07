@@ -7,6 +7,7 @@ const {
   listReceivedEmailAttachmentsMock,
   getAdminClientMock,
   fromMock,
+  lifecycle,
   upsertEmailEventsMock,
   insertEmailEventsMock,
   upsertSuppressionsMock,
@@ -62,7 +63,31 @@ const {
     RESEND_WEBHOOK_SECRET: "whsec_test",
   };
 
+  const lifecycle = { status: "active" };
+  const read = (result: () => unknown) => {
+    const query: Record<string, unknown> = {};
+    for (const step of ["select", "eq", "is", "order"])
+      query[step] = vi.fn(() => query);
+    query.maybeSingle = vi.fn(async () => result());
+    query.then = (
+      resolve: (value: unknown) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) => Promise.resolve(result()).then(resolve, reject);
+    return query;
+  };
   const from = vi.fn((table: string) => {
+    if (table === "tenants") {
+      return read(() => ({ data: { status: lifecycle.status }, error: null }));
+    }
+    if (table === "workflow_dispatch_requests") {
+      return read(() => ({ data: [], count: 0, error: null }));
+    }
+    if (table === "email_inbound_messages") {
+      return read(() => ({
+        data: { initial_dispatch_request_id: null },
+        error: null,
+      }));
+    }
     if (table === "email_events") {
       return {
         upsert: upsertEmailEvents,
@@ -89,6 +114,7 @@ const {
     listReceivedEmailAttachmentsMock: vi.fn(),
     getAdminClientMock: vi.fn(),
     fromMock: from,
+    lifecycle,
     upsertEmailEventsMock: upsertEmailEvents,
     insertEmailEventsMock: insertEmailEvents,
     upsertSuppressionsMock: upsertSuppressions,
@@ -160,6 +186,7 @@ function createWebhookRequest(payload: unknown): NextRequest {
 describe("api/email/webhooks/resend", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    lifecycle.status = "active";
     verifyResendWebhookSignatureMock.mockReset();
     requestWorkflowDispatchMock.mockReset();
     applyEventMock.mockReset();
@@ -718,7 +745,11 @@ describe("api/email/webhooks/resend", () => {
     expect(response.status).toBe(200);
     expect(body.tenantId).toBe("tenant_inbound");
     expect(body.resolutionSource).toBe("inbound_recipients");
-    expect(tableCalls()).toEqual([]);
+    expect(tableCalls()).toEqual([
+      "tenants",
+      "email_inbound_messages",
+      "workflow_dispatch_requests",
+    ]);
     expect(storeInboundMock).toHaveBeenCalledTimes(1);
     const firstUpsertCall = storeInboundMock.mock.calls[0];
     expect(firstUpsertCall?.[0]).not.toHaveProperty("tenant_id");
@@ -1050,6 +1081,34 @@ describe("api/email/webhooks/resend", () => {
     expect(response.status).toBe(200);
     expect(body.accepted).toBe(true);
     expect(body.dispatch).toBe("failed");
+  });
+
+  it("stores a suspended organization's inbound event without a handoff and answers as a pending handoff", async () => {
+    lifecycle.status = "suspended";
+    verifyResendWebhookSignatureMock.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.received",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          resend_event_id: "evt_inbound_quiet",
+          email_id: "inbound_quiet_1",
+          from: "sender@example.com",
+          to: ["user@one.org"],
+          subject: "quiet",
+        },
+      },
+    });
+
+    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.accepted).toBe(true);
+    expect(body.dispatch).toBe("pending");
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(body)).not.toMatch(/suspend|held/i);
   });
 
   it("lets the provider retry when the workflow handoff cannot be recorded (#293)", async () => {

@@ -4,6 +4,7 @@ import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/
 import { mailSchedule } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import { mediaPurge } from "../../../../../packages/api/src/workflows/functions/media-purge";
 import { moneySchedule } from "../../../../../packages/api/src/workflows/functions/money-schedule";
+import { receiptFileSchedule } from "../../../../../packages/api/src/workflows/functions/receipt-file-schedule";
 
 const INNGEST_FREE_MONTHLY_EXECUTIONS = 50_000;
 const MINUTES_IN_31_DAYS = 31 * 24 * 60;
@@ -68,22 +69,28 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       expectedCron: "0 4 * * *",
       stepsPerRun: 0,
     },
+    {
+      name: "receipt-file-schedule",
+      fn: receiptFileSchedule,
+      expectedCron: "*/30 * * * *",
+      stepsPerRun: 0,
+    },
   ] as const;
 
-  it("uses the pinned cadence on every scheduled function (30-minute recovery/money/mail scans and daily media purge)", () => {
+  it("runs recovery, money, mail and receipt-file schedules every 30 minutes and the media purge daily at 04:00 UTC", () => {
     for (const scan of scans) {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
       expect(cron, scan.name).toBe(scan.expectedCron);
     }
   });
 
-  it("keeps the combined 31-day scheduled baseline well below Inngest's 50,000 free-plan cap (5,983 executions with daily media-purge)", () => {
+  it("keeps the 31-day total including receipt-file scheduling and daily media purge at 7,471 executions, below the free-plan cap", () => {
     const totalExecutions = scans.reduce((sum, scan) => {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
       return sum + runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }, 0);
 
-    expect(totalExecutions).toBe(5_983);
+    expect(totalExecutions).toBe(7_471);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);
     expect(totalExecutions).toBeLessThan(INNGEST_FREE_MONTHLY_EXECUTIONS);
   });

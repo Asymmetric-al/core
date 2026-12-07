@@ -4,6 +4,7 @@ import {
   scopeRefusedHeaders,
   isTenantAdministrator,
 } from "@asym/auth/context";
+import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { ZodError, type ZodType } from "zod";
 
 import { supportHubAdapter } from "./adapter";
@@ -80,9 +81,11 @@ export async function withSupportHubAccess(
   handler: (context: SupportHubContext) => Promise<Response>,
 ): Promise<Response> {
   const auth = await requireSupportHubAccess(request);
-  if (!auth.ok) return auth.response;
-  return runWithSupportHubTenant(auth.context.tenantId, () =>
-    handler(auth.context),
+  if (!auth.ok) return markRouteRefusal(auth.response);
+  return markRouteRefusal(
+    await runWithSupportHubTenant(auth.context.tenantId, () =>
+      handler(auth.context),
+    ),
   );
 }
 

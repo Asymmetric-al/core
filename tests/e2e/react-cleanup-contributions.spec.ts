@@ -299,3 +299,71 @@ for (const surface of ["Hub", "CRM"])
       }
     });
   }
+
+test("posted approval shows the stored decision even when another approver won", async ({
+  page,
+}) => {
+  const requestId = "10000000-0000-4000-8000-000000000099";
+  let status = "pending";
+  await page.route("**/*", async (route) => {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname === "/react-cleanup-fixture")
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
+      });
+    if (pathname === "/api/admin/contribution-operations/posted-changes") {
+      if (route.request().method() === "PATCH") {
+        expect(route.request().postDataJSON()).toMatchObject({
+          requestId,
+          decision: "approve",
+          confirmed: true,
+        });
+        status = "refused";
+        return route.fulfill({ json: { id: requestId, status } });
+      }
+      return route.fulfill({
+        json: {
+          giftId: id,
+          canRequest: false,
+          canRefund: false,
+          requests: [
+            {
+              id: requestId,
+              status,
+              action: "amount_correction",
+              proposal: { amountCents: 1200 },
+              reason: "Review amount",
+              canDecide: status === "pending",
+            },
+          ],
+        },
+      });
+    }
+    if (pathname.startsWith("/api/admin/contribution-operations/"))
+      return route.fulfill({
+        json: {
+          contribution: {
+            ...makeDetailPayload(id, "Fixture donor").contribution,
+            canReviewPostedChanges: true,
+          },
+        },
+      });
+    return route.abort();
+  });
+  await page.goto("http://localhost:48329/react-cleanup-fixture");
+  await page.addStyleTag({ content: css });
+  await page.addScriptTag({ content: javascript });
+  await page.getByRole("button", { name: "Open Hub gift" }).click();
+  const section = page.getByRole("region", { name: "Posted gift requests" });
+  await expect(section.getByText("Awaiting a decision.")).toBeVisible();
+  await section.getByLabel("Decision reason").fill("Checked this request");
+  await section
+    .getByRole("checkbox", { name: "Confirm this decision" })
+    .check();
+  await section.getByRole("button", { name: "Approve request" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    section.getByText("Request refused. Gift unchanged."),
+  ).toBeVisible();
+});

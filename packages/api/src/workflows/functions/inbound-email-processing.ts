@@ -5,9 +5,11 @@ import { NonRetriableError } from "inngest";
 import { decryptResendApiKey } from "../../email/crypto";
 import { readTenantEmailSettings } from "../../email/settings-store";
 import {
+  claimInboundRun,
+  holdInboundForInactiveTenant,
   listInboundAttachments,
   loadInboundEmailForWorkflow,
-  markInboundBodyRetrievalFailed,
+  recordInboundProcessingFailure,
   retrieveInboundBody,
   routeReadyInboundEmail,
   type InboundProviderClient,
@@ -59,15 +61,28 @@ export const inboundEmailProcessing = inngest.createFunction(
     retries: 4,
     concurrency: [{ key: "event.data.tenantId", limit: 3 }],
     throttle: { limit: 8, period: "1s" },
-    onFailure: async ({ event }) => {
+    onFailure: async ({ event, error }) => {
       const original = event.data.event?.data as
-        { tenantId?: string; subject?: { id?: string } } | undefined;
+        | {
+            tenantId?: string;
+            subject?: { id?: string };
+            dispatchRequestId?: string;
+          }
+        | undefined;
       const inboundEmailRowId = original?.subject?.id;
 
       if (!inboundEmailRowId) return;
 
       const client = getWorkflowAdminClient();
-      await markInboundBodyRetrievalFailed(client, { inboundEmailRowId });
+      await recordInboundProcessingFailure(
+        client,
+        {
+          tenantId: original?.tenantId,
+          inboundEmailRowId,
+          dispatchRequestId: original?.dispatchRequestId,
+        },
+        error?.message,
+      );
     },
   },
   async ({ event, step }) => {
@@ -80,6 +95,13 @@ export const inboundEmailProcessing = inngest.createFunction(
     const placeholder = await step.run("load-inbound-placeholder", async () => {
       try {
         const client = getWorkflowAdminClient();
+        if (
+          !(await claimInboundRun(client, {
+            ...target,
+            dispatchRequestId: envelope.dispatchRequestId,
+          }))
+        )
+          return { superseded: true as const };
         const row = await loadInboundEmailForWorkflow(client, target);
         return {
           receivedViaConnection: row.received_via_connection,
@@ -95,29 +117,42 @@ export const inboundEmailProcessing = inngest.createFunction(
         throw error;
       }
     });
+    if ("superseded" in placeholder) return { superseded: true };
 
     const body = await step.run("retrieve-inbound-body", async () => {
       const client = getWorkflowAdminClient();
-      return await retrieveInboundBody(
+      if (await holdInboundForInactiveTenant(client, target))
+        return { held: true as const };
+      const result = await retrieveInboundBody(
         client,
         getProviderClient(placeholder.receivedViaConnection),
         target,
       );
+      return result.status === "held" ? { held: true as const } : result;
     });
+    if ("held" in body) return { held: true };
 
     const attachments = await step.run("list-inbound-attachments", async () => {
       const client = getWorkflowAdminClient();
-      return await listInboundAttachments(
+      if (await holdInboundForInactiveTenant(client, target))
+        return { held: true as const };
+      const result = await listInboundAttachments(
         client,
         getProviderClient(placeholder.receivedViaConnection),
         target,
       );
+      return result.status === "held" ? { held: true as const } : result;
     });
+    if ("held" in attachments) return { held: true };
 
     const routing = await step.run("route-to-support-hub", async () => {
       const client = getWorkflowAdminClient();
-      return await routeReadyInboundEmail(client, target);
+      if (await holdInboundForInactiveTenant(client, target))
+        return { held: true as const };
+      const result = await routeReadyInboundEmail(client, target);
+      return result.status === "held" ? { held: true as const } : result;
     });
+    if ("held" in routing) return { held: true };
 
     return {
       alreadyRouted: Boolean(placeholder.supportMessageId),
