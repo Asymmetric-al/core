@@ -81,7 +81,8 @@
 --    create_eve_launch_manifest(tenant, manifest, document, content hash)
 --    refuses (22023) a document the manifest check does not accept and a
 --    content hash that is not the document's, derives the evaluation and
---    the manifest's status in the database, and writes the
+--    the manifest's status in the database, stores both positive integral
+--    versions regardless of JSON decimal spelling, and writes the
 --    launch.manifest_created audit row and the manifest as the old
 --    function did, the caller as actor with the role 'admin'; engage_eve_emergency_off(tenant, expected version, reason)
 --    calls private.eve_release_stop; apply_eve_budget_emergency_override(
@@ -1293,8 +1294,8 @@ BEGIN
     p_document -> 'target' ->> 'revision',
     p_document -> 'target' ->> 'deploymentId',
     p_document -> 'target' ->> 'migrationVersion',
-    (p_document -> 'target' ->> 'governanceStateVersion')::BIGINT,
-    (p_document -> 'target' ->> 'policyVersion')::BIGINT,
+    (p_document -> 'target' ->> 'governanceStateVersion')::NUMERIC::BIGINT,
+    (p_document -> 'target' ->> 'policyVersion')::NUMERIC::BIGINT,
     p_document -> 'target' ->> 'modelPolicyRevision',
     p_document -> 'target' ->> 'evalConfigRevision',
     (p_document ->> 'generatedAt')::TIMESTAMPTZ,
