@@ -131,6 +131,7 @@ async function openAndSend(
         recipient: { kind: "login", id: asked.userId, email: issued.email },
       },
       accountClaimMail(sender.fromName, url),
+      { selector },
       () => {
         providerCalled = true;
       },

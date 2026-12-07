@@ -337,7 +337,8 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     await settle();
     const issued = h.issue.mock.calls[0]![0];
     expect(issued.selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const [request, mail] = h.deliver.mock.calls[0]!;
+    const [request, mail, anchor] = h.deliver.mock.calls[0]!;
+    expect(anchor).toEqual({ selector: issued.selector });
     expect(request).toEqual({
       tenantId: TENANT,
       purpose: "auth_account_claim",
@@ -393,7 +394,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     "ends the issued link on a mail exception only before provider submission (attempted: %s)",
     async (attempted) => {
       h.deliver.mockImplementationOnce(
-        async (_request, _mail, onProviderCall) => {
+        async (_request, _mail, _anchor, onProviderCall) => {
           if (attempted) onProviderCall();
           throw new Error("mail unavailable");
         },
@@ -408,10 +409,12 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   it.each([false, true])(
     "keeps a link with an uncertain delivery record only if the provider was called (%s)",
     async (calledProvider) => {
-      h.deliver.mockImplementationOnce(async (_request, _mail, beforeCall) => {
-        if (calledProvider) beforeCall();
-        return { status: "unknown", called: true };
-      });
+      h.deliver.mockImplementationOnce(
+        async (_request, _mail, _anchor, beforeCall) => {
+          if (calledProvider) beforeCall();
+          return { status: "unknown", called: true };
+        },
+      );
       await ask();
       await settle();
       expect(h.end).toHaveBeenCalledTimes(calledProvider ? 0 : 1);

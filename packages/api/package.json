@@ -169,6 +169,7 @@
     "./missionary-portal/tasks": "./src/missionary-portal/tasks.ts",
     "./missionary-portal/task": "./src/missionary-portal/task.ts",
     "./reads/dashboard-stats": "./src/reads/dashboard-stats.ts",
+    "./receipt-files/donor-route": "./src/receipt-files/donor-route.ts",
     "./receipt-files/staff-route": "./src/receipt-files/staff-route.ts",
     "./receipt-files/staff-state": "./src/receipt-files/staff-state.ts",
     "./shared/http-errors": "./src/shared/http-errors.ts",

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -203,6 +204,26 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
     resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
   });
+
+  it.each([true, false, undefined])(
+    "preserves the no-contact flag (%s) when the client reads a contribution",
+    async (doNotContact) => {
+      const contribution = await contributionOf({ receiptStatus: "sent" });
+      const donor = {
+        email: "donor@example.test",
+        doNotEmail: false,
+        ...(doNotContact === undefined ? {} : { doNotContact }),
+      };
+      const body = contributionDetailAnswerSchema.parse({
+        requestId: "req-contact",
+        contribution: {
+          ...contribution,
+          receiptDelivery: { ...contribution.receiptDelivery, donor },
+        },
+      });
+      expect(body.contribution.receiptDelivery?.donor).toEqual(donor);
+    },
+  );
 
   it.each(["pending", "failed"])(
     "while the first receipt reads %s, GET answers a block that requires email or PDF and refuses deferring",

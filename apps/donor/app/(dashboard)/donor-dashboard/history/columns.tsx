@@ -81,7 +81,15 @@ function receiptLabel(tx: Transaction) {
  */
 export function ReceiptLink({ tx }: { tx: Transaction }) {
   const { download, buttonProps } = useOwnApiDownload();
-  const receiptUrl = tx.receiptUrl;
+  const storedFile = tx.status === "Paid" ? tx.receiptFile : undefined;
+  if (storedFile?.state === "pending") {
+    return (
+      <span className="text-sm text-muted-foreground">
+        Receipt not ready yet
+      </span>
+    );
+  }
+  const receiptUrl = storedFile?.url ?? tx.receiptUrl;
   if (tx.status !== "Paid" || !receiptUrl) {
     return <span className="sr-only">No receipt</span>;
   }

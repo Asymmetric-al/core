@@ -17,6 +17,8 @@ type ReceiptFileFieldState =
   ReceiptFileState | { state: "none" } | { state: "forbidden" };
 
 const PENDING_LINES: Readonly<Record<ReceiptFilePendingReason, string>> = {
+  awaiting_safe_reissue:
+    "Waiting for a replacement PDF with the current public names.",
   awaiting_render:
     "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
   renderer_not_configured: "Not made: PDF rendering is not turned on yet.",
