@@ -365,7 +365,21 @@ A replacement by email or PDF withholds an unsubmitted original. Before submitti
 
 A worker-publication restriction queues a new receipt version when frozen designations or the permission recorded on a private file are stale. Staff and donor downloads remain held until the safe file is ready. The file schedule waits 30 minutes between render failures and parks the third failure. Rendering and download do not send mail.
 
-The mail schedule may submit one safe reissue for a gift with no prior acceptance or uncertain attempt. A previously accepted receipt needs a reviewed linked resend. A receipt manager with an active staff assignment can authorize one resend of an unknown delivery after personally inspecting a provider case that confirms non-delivery at the exact message ID or submission key. The database checks stored provider events itself. It records the manager, timestamp and reference privately. Silence, elapsed time or a donor report alone leave the outcome unknown. The original delivery history remains intact; later acceptance before the new claim cancels the copy.
+An ordinary public rename preserves the name approved for the receipt. The mail schedule may submit one safe reissue for a gift with no prior acceptance or uncertain attempt. If an applied correction has no verified PDF, the schedule records one “Not sent” delivery and gift detail explains that the corrected PDF is pending. A previously accepted receipt needs a reviewed linked resend. A receipt manager with an active staff assignment can authorize one resend of an unknown delivery after personally inspecting a provider case that confirms non-delivery at the exact message ID or submission key. The database checks stored provider events itself. It records the manager, timestamp and reference privately. Silence, elapsed time or a donor report alone leave the outcome unknown. The original delivery history remains intact; later acceptance before the new claim cancels the copy.
+
+The receipt-file schedule checks older facts every 30 minutes, including when the renderer is offline. It spends up to 3.5 seconds discovering affected versions, then processes up to ten queued reissues on a scheduled run. In a local PostgreSQL 17 measurement with 24,000 ready worker PDFs, half newly restricted, one run with the renderer enabled examined 3,661 versions in 3.915 seconds. With the renderer offline it examined 4,454 in 3.878 seconds. Both created ten safe versions. The remaining time within the five-second budget accommodates file work. Production throughput depends on the mix of gifts and database load.
+
+Run this as the migration owner to see how much historical discovery and file preparation remain:
+
+```sql
+SELECT
+  (SELECT count(*) FROM public.gift_receipt_facts f
+   WHERE NOT r.finished AND f.id <= r.ceiling
+     AND (r.last_id IS NULL OR f.id > r.last_id)) AS unexamined_versions,
+  (SELECT count(*) FROM private.receipt_reissues WHERE completed_at IS NULL) AS pending_reissues
+FROM private.receipt_reissue_rollout r
+WHERE r.singleton;
+```
 
 Before rolling back the receipt migration, redeploy or drain every application using the newer receipt functions. Restore the previous snapshot and latest-attempt function definitions together, including their original owners and EXECUTE grants. The previous snapshot reader still calls the helper. Deploy the reader that recognizes a withheld refund before enabling that database response on older application instances. A corrected receipt still goes to a donor who already received the original. For a first receipt or its replacement, a full refund on the donation is sufficient even while staging is catching up.
 

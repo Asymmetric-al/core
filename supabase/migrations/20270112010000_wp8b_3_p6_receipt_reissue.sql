@@ -2,6 +2,9 @@
 -- A restriction locks open staged gifts in UUID order, then worker Parties in UUID order.
 -- It queues the immutable predecessor without locking the posted gift. The file worker
 -- takes the posted-gift version lock separately and does not take Party row locks.
+-- The WP8c Piece 7a financial claim (20270109010000) must already be installed.
+-- Building the partial designation GIN index takes SHARE on gift_receipt_facts.
+-- The file schedule budgets 3.5 seconds per tick for historical discovery, independently of its render limit.
 -- Existing table locks: ACCESS EXCLUSIVE on gift_receipt_files (cooldown) and on
 -- gift_receipt_facts when extending its legacy reason CHECK, SHARE UPDATE EXCLUSIVE for
 -- CHECK validation. Trigger installation takes SHARE ROW EXCLUSIVE on public.parties,
@@ -343,6 +346,7 @@
 -- END $edit$;
 
 -- DROP FUNCTION private.process_receipt_reissues(integer);
+-- DROP FUNCTION private.scan_receipt_reissue_rollout(integer);
 
 -- DROP TRIGGER receipt_publication_change ON public.parties;
 -- DROP FUNCTION private.enqueue_worker_receipt_reissues();
@@ -1083,7 +1087,7 @@ BEGIN
   labels := private.receipt_projection_digest(fact.tenant_id,projected);
   IF labels IS NULL THEN RETURN false; END IF;
   RETURN projected IS DISTINCT FROM fact.lines_snapshot OR EXISTS (
-    SELECT 1 FROM public.gift_receipt_files r LEFT JOIN storage.objects o ON o.bucket_id='gift-files' AND o.name=r.storage_key
+    SELECT 1 FROM public.gift_receipt_files r LEFT JOIN storage.objects o ON o.bucket_id='gift-files' AND o.name COLLATE "C"=r.storage_key
     WHERE (r.tenant_id,r.facts_id)=(fact.tenant_id,fact.id) AND (r.status='ready' OR (r.status='rendering' AND o.id IS NOT NULL))
       AND COALESCE(to_jsonb(o)->'user_metadata'->>'receiptProjection', o.metadata->>'receiptProjection')
           IS DISTINCT FROM labels);
@@ -1142,18 +1146,19 @@ CREATE TRIGGER receipt_publication_change AFTER UPDATE OF security_level,do_not_
        (NEW.security_level,NEW.do_not_publish,NEW.public_alias))
  EXECUTE FUNCTION private.enqueue_worker_receipt_reissues();
 
-CREATE FUNCTION private.process_receipt_reissues(p_limit integer) RETURNS void
+CREATE FUNCTION private.scan_receipt_reissue_rollout(p_limit integer DEFAULT NULL) RETURNS void
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 DECLARE cursor_row private.receipt_reissue_rollout%ROWTYPE;
   fact public.gift_receipt_facts%ROWTYPE;
-  task private.receipt_reissues%ROWTYPE;
-  next_id uuid;
+  deadline timestamptz := clock_timestamp() + interval '3500 milliseconds';
+  timed_out boolean := false;
   n integer := 0;
 BEGIN
   SELECT * INTO cursor_row FROM private.receipt_reissue_rollout WHERE singleton AND NOT finished FOR UPDATE SKIP LOCKED;
   IF FOUND THEN
     FOR fact IN SELECT f.* FROM public.gift_receipt_facts f WHERE f.id<=cursor_row.ceiling
-       AND (cursor_row.last_id IS NULL OR f.id>cursor_row.last_id) ORDER BY f.id LIMIT p_limit LOOP
+       AND f.id>=COALESCE(cursor_row.last_id,'00000000-0000-0000-0000-000000000000'::uuid)
+       AND f.id IS DISTINCT FROM cursor_row.last_id ORDER BY f.id LIMIT p_limit LOOP
       IF NOT EXISTS(SELECT 1 FROM public.gift_receipt_facts newer WHERE
           (newer.tenant_id,newer.posted_gift_id)=(fact.tenant_id,fact.posted_gift_id) AND newer.facts_version>fact.facts_version)
         AND private.receipt_facts_need_reissue(fact) THEN
@@ -1162,9 +1167,24 @@ BEGIN
       END IF;
       cursor_row.last_id:=fact.id;
       n:=n+1;
+      IF clock_timestamp()>=deadline THEN
+        timed_out:=true;
+        EXIT;
+      END IF;
     END LOOP;
-    UPDATE private.receipt_reissue_rollout SET last_id=cursor_row.last_id,finished=(n<p_limit) WHERE singleton;
+    UPDATE private.receipt_reissue_rollout SET last_id=cursor_row.last_id,finished=(cursor_row.last_id IS NOT DISTINCT FROM cursor_row.ceiling OR (NOT timed_out AND (p_limit IS NULL OR n<p_limit))) WHERE singleton;
   END IF;
+END $$;
+REVOKE ALL ON FUNCTION private.scan_receipt_reissue_rollout(integer) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+
+CREATE FUNCTION private.process_receipt_reissues(p_limit integer) RETURNS void
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  fact public.gift_receipt_facts%ROWTYPE;
+  task private.receipt_reissues%ROWTYPE;
+  next_id uuid;
+BEGIN
+  PERFORM private.scan_receipt_reissue_rollout();
   FOR task IN SELECT q.* FROM private.receipt_reissues q WHERE q.completed_at IS NULL
        ORDER BY q.posted_gift_id,q.previous_facts_id LIMIT p_limit FOR UPDATE SKIP LOCKED LOOP
     PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(task.posted_gift_id::text,2681));

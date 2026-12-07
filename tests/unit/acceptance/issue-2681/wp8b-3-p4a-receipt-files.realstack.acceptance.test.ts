@@ -1353,7 +1353,7 @@ describe.skipIf(!ADMIN_URL)(
           [fact!.id, before[1]?.id ?? null],
         );
         for (let page = 0; page < 3; page++)
-          await db.query("SELECT private.process_receipt_reissues(1)");
+          await db.query("SELECT private.scan_receipt_reissue_rollout(1)");
         expect(
           (
             await db.query(

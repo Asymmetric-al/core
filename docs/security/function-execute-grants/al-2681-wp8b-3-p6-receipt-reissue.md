@@ -8,6 +8,7 @@
 | `private.enqueue_worker_receipt_reissues()`                               | DEFINER  | `postgres` (owner)                                 |
 | `private.hold_restricted_gift_lines(uuid,uuid,boolean)`                   | INVOKER  | `postgres` (owner), `tenant_guard`                 |
 | `private.open_gifts_for_worker_party(uuid,uuid)`                          | INVOKER  | `postgres` (owner), `tenant_guard`                 |
+| `private.scan_receipt_reissue_rollout(integer)`                           | INVOKER  | `postgres` (owner)                                 |
 | `private.process_receipt_reissues(integer)`                               | INVOKER  | `postgres` (owner)                                 |
 | `private.publication_safe_receipt_lines(uuid,jsonb)`                      | INVOKER  | `postgres` (owner)                                 |
 | `private.queue_financial_receipt_reissue()`                               | DEFINER  | `postgres` (owner)                                 |
