@@ -787,7 +787,11 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         await role(db, "service_role");
         expect(
           await attempt(db, claimSql, [A.tenant, gift.id, 3001, next]),
-        ).toMatchObject({ ok: false, code: "23514" });
+        ).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "Refund exceeds the unreserved balance.",
+        });
         return;
       }
       const amount =
