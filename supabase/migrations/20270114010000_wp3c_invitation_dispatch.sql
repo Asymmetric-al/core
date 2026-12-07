@@ -3,6 +3,8 @@
 -- for constraints/indexes and the foreign key. Field policies and grants take catalog locks.
 -- At runtime: tenant before assignment, dispatch before invitation; the settings/consent
 -- checks read the entered tenant. Acceptance share-locks its mapped host. No legacy invitation is enqueued or rewritten.
+-- Before activation, rollback_20270114010000_wp3c_invitation_dispatch.sql removes
+-- the dispatch schema and the guard's permission to parse bare mailboxes.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -52,7 +54,7 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_
   SELECT EXISTS(SELECT 1 FROM public.tenant_email_settings s
     WHERE s.tenant_id=p_tenant AND s.is_connected AND s.domain_authenticated
       AND nullif(btrim(s.resend_api_key_encrypted),'') IS NOT NULL
-      AND nullif(btrim(s.default_from_email),'') IS NOT NULL AND nullif(btrim(s.default_from_name),'') IS NOT NULL)
+      AND nullif(btrim(s.default_from_email),'') IS NOT NULL)
 $$;
 REVOKE ALL ON FUNCTION private.member_invitation_sender_ready(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION private.member_invitation_sender_ready(uuid) TO tenant_guard;
@@ -72,7 +74,7 @@ RETURNS boolean LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY DEFINER SET search_
     AND NOT EXISTS (SELECT 1 FROM public.membership_invitations i WHERE i.tenant_id=s.tenant AND i.email_normalized=s.email AND i.delivery_mode='email'
       AND ((i.status='issued' AND i.expires_at>statement_timestamp()) OR EXISTS (
         SELECT 1 FROM public.email_send_logs l WHERE l.tenant_id=s.tenant AND l.source_id=i.id AND l.purpose='auth_invitation'
-          AND l.status IN ('submitting','unknown'))))
+          AND l.status IN ('pending','submitting','unknown'))))
   FROM scope s
 $$;
 REVOKE ALL ON FUNCTION private.member_invitation_handoff_allowed(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
@@ -93,6 +95,7 @@ CREATE TRIGGER check_member_invitation_accept_host BEFORE UPDATE OF status ON pu
   FOR EACH ROW WHEN (NEW.issuance_key IS NOT NULL AND NEW.status='accepted' AND OLD.status<>'accepted')
   EXECUTE FUNCTION private.check_member_invitation_accept_host();
 
+GRANT EXECUTE ON FUNCTION private.mail_bare_address(text) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.prepare_member_invitation(p_tenant_id uuid,p_email text,p_role text,p_staff_role text,
   p_is_tenant_admin boolean,p_reason text,p_issuance_key uuid,p_delivery text)
@@ -119,7 +122,7 @@ BEGIN
   mailbox := public.normalize_email(p_email);
   reason_text := regexp_replace(p_reason,'^[[:space:]]+|[[:space:]]+$','','g');
   IF (p_issuance_key IS NOT NULL AND p_delivery IN ('email','member_handoff')
-      AND mailbox ~ '^[^[:space:]@<>,;]+@[^[:space:]@<>,;]+\.[^[:space:]@<>,;]+$' AND length(mailbox)<=320
+      AND private.mail_bare_address(mailbox)=mailbox AND length(mailbox)<=320
       AND length(reason_text) BETWEEN 1 AND 500
       AND ((p_role='staff' AND p_staff_role IN ('finance','mobilizer','development','hr','member_care'))
         OR (p_role='missionary' AND p_staff_role IS NULL AND NOT coalesce(p_is_tenant_admin,false)))) IS NOT TRUE THEN
