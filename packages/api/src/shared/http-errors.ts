@@ -221,7 +221,10 @@ function workspaceRefusal(error: unknown): ApiHttpError | null {
   return null;
 }
 
-export function errorResponseHeaders(status: number, headers?: HeadersInit) {
+export function errorResponseHeaders(
+  status: number,
+  headers?: Headers | Readonly<Record<string, string>>,
+) {
   if (status !== 401 && status !== 403) return headers;
   const result = new Headers(headers);
   for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS)) {
