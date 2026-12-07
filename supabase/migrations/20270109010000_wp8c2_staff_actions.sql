@@ -10,6 +10,8 @@
 -- Replacing the repair-case resolution checks takes ACCESS EXCLUSIVE on payment_repair_cases.
 -- Staff changes lock the policy, worker Parties, binding, intake, gift and operation as applicable.
 -- Reviewed refund revisions are checked after the intake and gift locks, including approvals.
+-- Unposted refund claims hold unidentified cash and reserve conflicting evidence at its larger amount.
+-- Updating refund membership requeues only snapshot reviews for the same intake and provider binding.
 -- Down closes direct execution and enqueue while preserving the worker, reservations, ledger and receipts.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -1013,12 +1015,82 @@ BEGIN
  SELECT r.posted_gift_line_id,r.base+(r.rank<=r.extras)::int FROM ranked r WHERE r.base>0 OR r.rank<=r.extras;
 END $function$;
 
+-- Join by refund ID before adding money. The absolute snapshot may include
+-- refunds whose IDs were omitted from the provider's embedded list.
+CREATE OR REPLACE FUNCTION private.unposted_refund_cash(p_tenant uuid,p_donation uuid,p_refund text,p_attempt uuid)
+RETURNS TABLE(confirmed bigint,unidentified bigint,exposed bigint,needs_review boolean)
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
+ WITH donation AS (
+   SELECT d.refund_amount,d.stripe_refund_ids,d.currency,d.provider_account_ref,d.livemode,d.stripe_payment_intent_id
+   FROM public.donations d WHERE d.tenant_id=p_tenant AND d.id=p_donation
+ ), attempts AS (
+   SELECT coalesce(a.provider_reference_id,a.id::text) AS id,
+     max(a.requested_amount) FILTER (WHERE a.state='finalized' AND (a.provider_outcome->>'status'='succeeded'
+       OR (a.provider_outcome->>'status'='local_update_failed' AND a.provider_reference_id=ANY(d.stripe_refund_ids)))) AS paid,
+     max(a.requested_amount) FILTER (WHERE a.state='claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed')) AS reserved
+   FROM public.contribution_refund_attempts a CROSS JOIN donation d
+   WHERE a.tenant_id=p_tenant AND a.donation_id=p_donation AND a.id IS DISTINCT FROM p_attempt
+   GROUP BY 1
+ ), ledger AS (
+   SELECT f.refund_id AS id,f.state,f.amount FROM private.gift_refunds f
+   WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation
+ ), archived AS (
+   SELECT f.refund_id AS id,f.amount FROM private.legacy_refund_effects f CROSS JOIN donation d
+   WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.currency=d.currency
+ ), review AS (
+   SELECT item->>'id' AS id,max((item->>'amount')::bigint) AS amount
+   FROM public.stripe_connect_events e CROSS JOIN donation d
+   CROSS JOIN LATERAL jsonb_array_elements(CASE
+     WHEN e.event_type='charge.refunded' AND jsonb_typeof(e.raw_payload#>'{data,object,refunds,data}')='array'
+     THEN e.raw_payload#>'{data,object,refunds,data}' ELSE jsonb_build_array(e.raw_payload#>'{data,object}') END) item
+   WHERE e.tenant_id=p_tenant AND e.processing_status='deferred' AND (e.processing_outcome->>'outcome'='needs_review' OR e.processing_outcome?'unidentified_refund')
+     AND e.processing_outcome->>'donation_id'=p_donation::text AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
+     AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+     AND item->>'object'='refund' AND item->>'id' ~ '^re_[A-Za-z0-9]+$' AND item->>'amount' ~ '^[1-9][0-9]{0,14}$'
+   GROUP BY 1
+ ), by_id AS (
+   SELECT id,CASE WHEN l.state='failed' THEN 0 ELSE greatest(a.paid,h.amount,CASE WHEN l.state='confirmed' THEN l.amount END,0) END AS paid,
+     CASE WHEN l.state='failed' THEN 0 ELSE greatest(a.reserved,CASE WHEN l.state='pending' THEN l.amount END,0) END AS held,
+     l.state='confirmed' OR id=ANY(d.stripe_refund_ids) AS reflected,r.amount AS review_amount,
+     l.state='confirmed' AND a.paid IS NOT NULL AND a.paid<>l.amount AS disputed_amount
+   FROM attempts a FULL JOIN ledger l USING(id) FULL JOIN archived h USING(id) FULL JOIN review r USING(id) CROSS JOIN donation d
+ ), totals AS (
+   SELECT coalesce(sum(paid),0)::bigint AS paid,coalesce(sum(paid) FILTER(WHERE reflected),0)::bigint AS reflected,
+     coalesce(sum(greatest(paid,held,review_amount)) FILTER(WHERE id IS DISTINCT FROM p_refund),0)::bigint AS exposure,
+     coalesce(bool_or(review_amount IS NOT NULL OR disputed_amount),false) AS review FROM by_id
+ )
+ SELECT t.paid,greatest(0,d.refund_amount-t.reflected),t.exposure,t.review FROM totals t CROSS JOIN donation d
+$$;
+REVOKE ALL ON FUNCTION private.unposted_refund_cash(uuid,uuid,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION private.unposted_refund_cash(uuid,uuid,text,uuid) TO tenant_guard;
+
+-- Only a change in refund membership can wake a snapshot held for missing IDs.
+-- The reducer still validates the event, currency, amount and available cash.
+CREATE OR REPLACE FUNCTION private.retry_identified_refunds() RETURNS trigger
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+ UPDATE public.stripe_connect_events e
+ SET processing_outcome=(e.processing_outcome-'refund_attempt')||'{"outcome":"deferred_to_wp8c"}'::jsonb,
+     next_attempt_at=pg_catalog.clock_timestamp()
+ WHERE e.tenant_id=NEW.tenant_id AND e.provider_account_id=NEW.provider_account_ref AND e.livemode=NEW.livemode
+   AND e.processing_status='deferred' AND e.processing_outcome->>'outcome'='needs_review'
+   AND e.processing_outcome->>'unidentified_refund' IS NOT NULL AND e.processing_outcome->>'donation_id'=NEW.id::text;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.retry_identified_refunds() FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+CREATE OR REPLACE TRIGGER retry_identified_refunds AFTER UPDATE OF stripe_refund_ids ON public.donations
+ FOR EACH ROW WHEN (OLD.stripe_refund_ids IS DISTINCT FROM NEW.stripe_refund_ids)
+ EXECUTE FUNCTION private.retry_identified_refunds();
+
 CREATE OR REPLACE FUNCTION private.available_dispute_cents(p_tenant uuid, p_donation uuid, p_dispute text, p_refund text, p_attempt uuid)
  RETURNS bigint
  LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER
  SET search_path TO ''
 AS $function$
- SELECT greatest(0,least(
+ SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=d.tenant_id AND g.donation_id=d.id)
+ THEN (SELECT greatest(0,d.amount-cash.unidentified-cash.exposed-coalesce(q.lost,0)-coalesce(q.reserved,0))
+       FROM private.unposted_refund_cash(p_tenant,p_donation,p_refund,p_attempt) cash)
+ ELSE greatest(0,least(
    d.amount-greatest(coalesce(d.refund_amount,0)-coalesce((SELECT max(a.requested_amount) FROM public.contribution_refund_attempts a
      WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.state='finalized' AND a.provider_outcome->>'status'='local_update_failed'
        AND a.provider_reference_id=p_refund AND p_refund=ANY(d.stripe_refund_ids) AND d.refund_amount>=a.requested_amount),0),coalesce(r.confirmed,0)+coalesce(a.recorded,0))-coalesce(q.lost,0),
@@ -1029,7 +1101,7 @@ AS $function$
     WHERE v.tenant_id=p_tenant AND v.donation_id=p_donation AND v.state='held'
       AND (p_refund IS NULL OR v.refund_id IS DISTINCT FROM p_refund)
       AND NOT EXISTS (SELECT 1 FROM private.gift_refunds f WHERE f.tenant_id=v.tenant_id AND f.donation_id=v.donation_id
-        AND f.refund_id=v.refund_id AND f.state='pending')),0))::bigint
+        AND f.refund_id=v.refund_id AND f.state='pending')),0))::bigint END
  FROM public.donations d
  CROSS JOIN LATERAL (SELECT sum(f.amount) FILTER(WHERE f.state='confirmed' OR seen.in_donation) AS confirmed,
      sum(f.amount) FILTER(WHERE f.state='pending' AND NOT seen.in_donation AND f.refund_id IS DISTINCT FROM p_refund) AS pending
@@ -1057,6 +1129,64 @@ AS $function$
         AND f.refund_id=ra.provider_reference_id AND f.state IN ('pending','confirmed'))) a
  WHERE d.tenant_id=p_tenant AND d.id=p_donation
 $function$;
+DO $upgrade$
+DECLARE body text:=pg_catalog.pg_get_functiondef('private.check_dispute_refund_claim()'::regprocedure);
+ before_text constant text:=$before$   PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id
+     AND d.intake_format='line_based' FOR NO KEY UPDATE NOWAIT;
+ ELSE
+   PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id
+     AND d.intake_format='line_based' FOR NO KEY UPDATE;
+ END IF;
+ IF FOUND AND EXISTS(SELECT 1 FROM public.gift_disputes c WHERE c.tenant_id=NEW.tenant_id AND c.donation_id=NEW.donation_id AND c.status IN ('open','lost'))
+   AND NEW.requested_amount>private.available_dispute_cents(NEW.tenant_id,NEW.donation_id,NULL,NEW.provider_reference_id,NEW.id) THEN
+   RAISE EXCEPTION 'Refund exceeds the unreserved balance.' USING ERRCODE='23514';
+ END IF;
+$before$;
+ after_text constant text:=$after$   PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id
+     FOR NO KEY UPDATE NOWAIT;
+ ELSE
+   PERFORM d.id FROM public.donations d WHERE d.tenant_id=NEW.tenant_id AND d.id=NEW.donation_id
+     FOR NO KEY UPDATE;
+ END IF;
+ IF FOUND AND NOT EXISTS(SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=NEW.tenant_id AND g.donation_id=NEW.donation_id)
+   AND EXISTS(SELECT 1 FROM private.unposted_refund_cash(NEW.tenant_id,NEW.donation_id,NULL,NEW.id) c WHERE c.unidentified>0 OR c.needs_review) THEN
+   RAISE EXCEPTION 'gift_refund_needs_review' USING ERRCODE='40001',
+     DETAIL='Reconcile the refund IDs, amounts and currencies with the charge before requesting another refund.';
+ END IF;
+ IF FOUND
+   AND NEW.requested_amount>private.available_dispute_cents(NEW.tenant_id,NEW.donation_id,NULL,NEW.provider_reference_id,NEW.id) THEN
+   RAISE EXCEPTION 'Refund exceeds the unreserved balance.' USING ERRCODE='23514';
+ END IF;
+$after$;
+BEGIN
+ IF strpos(body,after_text)>0 THEN RETURN; END IF;
+ IF strpos(body,before_text)=0 OR strpos(substr(body,strpos(body,before_text)+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.check_dispute_refund_claim()';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $upgrade$;
+DO $upgrade$
+DECLARE body text:=pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
+ before_text constant text:=$before$UPDATE public.donations d SET refund_amount=known,refunded_at=now()$before$;
+ after_text constant text:=$after$UPDATE public.donations d SET refund_amount=greatest(d.refund_amount,known),refunded_at=now()$after$;
+BEGIN
+ IF strpos(body,after_text)>0 THEN RETURN; END IF;
+ IF strpos(body,before_text)=0 OR strpos(substr(body,strpos(body,before_text)+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.reduce_deferred_refund(uuid,uuid,integer)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $upgrade$;
+DO $upgrade$
+DECLARE body text:=pg_catalog.pg_get_functiondef('private.finish_preposted_refunds()'::regprocedure);
+ before_text constant text:=$before$UPDATE public.donations d SET refund_amount=total,refunded_at=now()$before$;
+ after_text constant text:=$after$UPDATE public.donations d SET refund_amount=greatest(d.refund_amount,total),refunded_at=now()$after$;
+BEGIN
+ IF strpos(body,after_text)>0 THEN RETURN; END IF;
+ IF strpos(body,before_text)=0 OR strpos(substr(body,strpos(body,before_text)+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.finish_preposted_refunds()';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $upgrade$;
 CREATE OR REPLACE FUNCTION private.valid_refund_lines(p_tenant uuid,p_gift uuid,p_amount bigint,p_lines jsonb)
 RETURNS boolean LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 BEGIN
@@ -3455,11 +3585,11 @@ CREATE OR REPLACE FUNCTION private.apply_refund_evidence(p_tenant uuid, p_event 
 AS $function$
 DECLARE
  d RECORD; e RECORD; r private.gift_refunds%ROWTYPE; refund text:=p_object->>'id';
- status text:=p_object->>'status'; amount bigint; delta bigint; stage uuid; gift uuid; total bigint; prior_state text; recorded bigint;
+ status text:=p_object->>'status'; amount bigint; delta bigint; stage uuid; gift uuid; total bigint; prior_state text; recorded bigint; staff_amount bigint; cash record; listed boolean;
 BEGIN
  SELECT s.provider_account_id,s.livemode,s.event_created_at,s.event_type INTO STRICT e
  FROM public.stripe_connect_events s WHERE s.id=p_event AND s.tenant_id=p_tenant;
- SELECT v.amount,v.currency,v.status,v.refund_amount,v.intake_format INTO STRICT d FROM public.donations v
+ SELECT v.amount,v.currency,v.status,v.refund_amount,v.intake_format,v.stripe_refund_ids INTO STRICT d FROM public.donations v
  WHERE v.tenant_id=p_tenant AND v.id=p_donation AND v.provider_account_ref=e.provider_account_id AND v.livemode=e.livemode
  AND v.stripe_payment_intent_id=p_pi FOR NO KEY UPDATE;
  IF ((e.event_type<>'refund.failed' OR status='failed') AND p_object->>'object'='refund' AND refund ~ '^re_[A-Za-z0-9]+$' AND p_object->>'currency'=d.currency
@@ -3474,14 +3604,36 @@ BEGIN
  IF d.intake_format='line_based' AND stage IS NULL THEN RETURN 'waiting_for_payment'; END IF;
  SELECT f.* INTO r FROM private.gift_refunds f WHERE f.tenant_id=p_tenant AND f.account=e.provider_account_id AND f.livemode=e.livemode AND f.refund_id=refund FOR UPDATE;
  IF FOUND AND (r.donation_id<>p_donation OR r.currency<>d.currency OR r.amount<>amount) THEN RETURN 'needs_review'; END IF;
+ IF gift IS NULL THEN
+   -- The worker may see the signed refund before the staff call has its ID.
+   -- Wait for that identity instead of treating an anonymous claim as a second refund.
+   IF status='succeeded' AND EXISTS(SELECT 1 FROM public.contribution_refund_attempts a
+     WHERE a.tenant_id=p_tenant AND a.donation_id=p_donation AND a.state='claimed' AND a.provider_reference_id IS NULL) THEN
+     RETURN 'waiting_for_payment';
+   END IF;
+   SELECT max(a.requested_amount) INTO staff_amount FROM public.contribution_refund_attempts a
+   WHERE a.tenant_id=p_tenant AND a.donation_id=p_donation AND a.provider_reference_id=refund
+     AND a.state='finalized' AND a.provider_outcome->>'status' IN ('succeeded','local_update_failed');
+   IF staff_amount IS NOT NULL AND staff_amount<>amount THEN RETURN 'needs_review'; END IF;
+   SELECT * INTO STRICT cash FROM private.unposted_refund_cash(p_tenant,p_donation,NULL,NULL);
+   listed:=coalesce(refund=ANY(d.stripe_refund_ids),false);
+   IF cash.unidentified>0 AND NOT listed AND r.refund_id IS NULL AND status IN ('pending','requires_action','succeeded') THEN
+     UPDATE public.stripe_connect_events evidence SET processing_outcome=evidence.processing_outcome||jsonb_build_object('unidentified_refund',refund)
+       WHERE evidence.tenant_id=p_tenant AND evidence.id=p_event;
+     RETURN 'needs_review';
+   END IF;
+ END IF;
  IF r.state='failed' OR (r.state='confirmed' AND status NOT IN ('failed','canceled')) THEN RETURN 'already_recorded'; END IF;
  SELECT CASE WHEN status='succeeded' AND d.refund_amount>=amount AND EXISTS(
    SELECT 1 FROM public.contribution_refund_attempts a JOIN public.donations v ON v.tenant_id=a.tenant_id AND v.id=a.donation_id
    WHERE a.tenant_id=p_tenant AND a.donation_id=p_donation AND a.state='finalized' AND a.provider_outcome->>'status'='local_update_failed'
      AND a.provider_reference_id=refund AND a.requested_amount=(p_object->>'amount')::bigint AND refund=ANY(v.stripe_refund_ids)
  ) THEN amount ELSE 0 END INTO recorded;
+ IF gift IS NULL AND status='succeeded' AND listed THEN
+   recorded:=least(amount,coalesce(d.refund_amount,0),CASE WHEN staff_amount=amount THEN amount ELSE cash.unidentified END);
+ END IF;
  IF status IN ('pending','requires_action','succeeded')
-    AND amount>private.available_dispute_cents(p_tenant,p_donation,NULL,refund,NULL) THEN RETURN 'needs_review'; END IF;
+    AND amount>private.available_dispute_cents(p_tenant,p_donation,NULL,refund,NULL)+(CASE WHEN gift IS NULL AND staff_amount IS NULL THEN coalesce(recorded,0) ELSE 0 END) THEN RETURN 'needs_review'; END IF;
  prior_state:=r.state;
  IF r.refund_id IS NULL THEN
    INSERT INTO private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state,first_event_id,last_event_id,named_lines)
@@ -3512,7 +3664,8 @@ BEGIN
    WHERE v.tenant_id=p_tenant AND v.id=p_donation;
    UPDATE private.gift_refunds f SET posted=true WHERE f.tenant_id=p_tenant AND f.account=r.account AND f.livemode=r.livemode AND f.refund_id=refund;
  ELSE
-   SELECT COALESCE(sum(f.amount),0) INTO total FROM private.gift_refunds f WHERE f.tenant_id=p_tenant AND f.donation_id=p_donation AND f.state='confirmed';
+   SELECT greatest(0,coalesce(d.refund_amount,0)+delta-recorded,c.confirmed) INTO total
+   FROM private.unposted_refund_cash(p_tenant,p_donation,NULL,NULL) c;
    IF total=d.amount OR EXISTS(SELECT 1 FROM public.staged_gifts s WHERE s.id=stage AND s.tenant_id=p_tenant AND s.status='refunded') THEN
      UPDATE public.staged_gifts s SET status=CASE WHEN total=d.amount THEN 'refunded' ELSE 'needs_review' END,
        review_reason=CASE WHEN total<>d.amount THEN 'Refund failed after confirmation' ELSE s.review_reason END
