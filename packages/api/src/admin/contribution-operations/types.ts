@@ -419,7 +419,7 @@ export const postedChangeViewSchema = z.discriminatedUnion("action", [
   z.object({
     ...requestFields,
     action: z.literal("fund_correction"),
-    proposal: z.strictObject({ fundId: z.guid(), lineId: allocation }),
+    proposal: z.strictObject({ fundId: z.string().min(1), lineId: allocation }),
   }),
   z.object({
     ...requestFields,
@@ -440,7 +440,7 @@ export const postedChangeViewSchema = z.discriminatedUnion("action", [
 export type PostedChangeView = z.infer<typeof postedChangeViewSchema>;
 export const postedChangesViewSchema = z.object({
   giftId: z.guid(),
-  currency: z.string().regex(/^[a-z]{3}$/),
+  currency: z.string().regex(/^[a-z]{3}$/i),
   imported: z.boolean(),
   funds: z.array(z.object({ id: z.guid(), name: z.string() })),
   canRequest: z.boolean(),
