@@ -168,6 +168,11 @@ class TableQuery {
 
   private result(): { data: unknown; error: { message: string } | null } {
     if (this.upsertPayload) {
+      if (this.table === "staged_gift_audit_events") {
+        if (!this.rows.some((row) => row.id === this.upsertPayload?.id))
+          this.rows.push(this.upsertPayload);
+        return { data: null, error: null };
+      }
       const existing = this.rows.find(
         (row) =>
           row.tenant_id === this.upsertPayload?.tenant_id &&
@@ -1936,6 +1941,72 @@ describe("legacy charge refund evidence", () => {
     return { apply, donation, stripe, db, stagedGift };
   }
 
+  it("uses the creating organization's client for the refund list on the staff action", async () => {
+    const { donation, db, stripe } = setup();
+    const staff = createStripeStub(
+      () => stripeRefund({ id: a.id, charge: snapshot() }),
+      { liveCharge: snapshot({ amount_refunded: 0 }) },
+    );
+    const tenantClient = vi.fn((key: string) => {
+      expect(key).toBe(TENANT_STRIPE_KEY);
+      const client = staff.createStripe(key);
+      return {
+        ...client,
+        refunds: { ...client.refunds, list: stripe.refunds.list },
+      };
+    });
+    stripe.refunds.list.mockResolvedValue(page([a, b], false));
+    await refundContributionThroughStripe(
+      refundInput({ supabaseAdmin: db.client, createStripe: tenantClient }),
+    );
+    expect(tenantClient).toHaveBeenCalledOnce();
+    expect(stripe.refunds.list).toHaveBeenCalledOnce();
+    expect(donation.stripe_refund_ids).toEqual([a.id, b.id]);
+  });
+
+  it("discards a partial enumeration if the next page fails", async () => {
+    const { apply, donation, stripe } = setup();
+    stripe.refunds.list
+      .mockResolvedValueOnce(page([b], true))
+      .mockRejectedValueOnce(new Error("unavailable"));
+    await apply();
+    expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
+    expect(donation).toMatchObject({
+      refund_amount: 7000,
+      stripe_refund_ids: [a.id],
+    });
+  });
+
+  it.each([
+    { id: "ch_other" },
+    { payment_intent: "pi_other" },
+    { currency: "eur" },
+    { livemode: true },
+  ])("rejects a changed charge identity on refresh %o", async (override) => {
+    const { apply, donation, stripe } = setup();
+    stripe.refunds.list.mockResolvedValue(page([a], false));
+    stripe.charges.retrieve.mockResolvedValue(
+      snapshot({ amount_refunded: 6000, ...override }),
+    );
+    await apply();
+    expect(stripe.charges.retrieve).toHaveBeenCalledOnce();
+    expect(stripe.refunds.list).toHaveBeenCalledOnce();
+    expect(donation).toMatchObject({
+      refund_amount: 7000,
+      stripe_refund_ids: [a.id],
+    });
+  });
+
+  it("restores a missing staged audit on replay without rewriting the donation", async () => {
+    const { apply, db } = setup();
+    const charge = snapshot({ refunds: page([a, b], false) });
+    await apply(charge);
+    const [audit] = db.stagedGiftAuditEvents.splice(0);
+    await apply(charge);
+    expect(db.stagedGiftAuditEvents).toEqual([audit]);
+    expect(db.updates).toHaveLength(1);
+  });
+
   it.each(["truncated", "absent"])(
     "reads every page of a %s list on the supplied client",
     async (kind) => {
@@ -1988,6 +2059,16 @@ describe("legacy charge refund evidence", () => {
     });
   });
 
+  it("keeps the partial evidence when equally valued refunds replace known IDs between pages", async () => {
+    const { apply, donation, stripe } = setup();
+    stripe.refunds.list.mockResolvedValue(
+      page([refund("re_replacement", 6000), b], false),
+    );
+    stripe.charges.retrieve.mockResolvedValue(snapshot());
+    await apply();
+    expect(stripe.refunds.list).toHaveBeenCalledTimes(2);
+    expect(donation.stripe_refund_ids).toEqual([a.id]);
+  });
   it("reconciles a changed charge on the second read, discarding the first candidate set", async () => {
     const { apply, donation, stripe } = setup();
     stripe.refunds.list
