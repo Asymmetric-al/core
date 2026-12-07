@@ -139,13 +139,21 @@ export function deriveEffectiveContribution(input: {
     const originals = new Map(
       staged.map((line, index) => [line.line_number ?? index + 1, line]),
     );
+    const originalWorker = (
+      original: DesignationAllocationInput | undefined,
+      posted: LineBasedGiftLine | undefined,
+    ) =>
+      original?.missionary_id ??
+      (original?.fund_id && original.fund_id === posted?.fund_id
+        ? posted.missionary_id
+        : null);
     if (originals.size) {
       const originalTarget =
         designated.length === 1 && single
           ? originals.get(single.line_number)
           : undefined;
       comparison.fundId = originalTarget?.fund_id ?? null;
-      comparison.missionaryId = originalTarget?.missionary_id ?? null;
+      comparison.missionaryId = originalWorker(originalTarget, single);
     }
     designationsChanged =
       originals.size > 0 &&
@@ -156,7 +164,7 @@ export function deriveEffectiveContribution(input: {
             !previous ||
             previous.amount !== line.amount ||
             previous.fund_id !== line.fund_id ||
-            previous.missionary_id !== line.missionary_id
+            originalWorker(previous, line) !== line.missionary_id
           );
         }));
     effectiveDesignationLines = lines.map((line) => {

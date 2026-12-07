@@ -59,6 +59,7 @@ function getSkipReason(
 
   if (
     actionType === "designation_correction" &&
+    !hasNonEmptyString(payload.designation) &&
     !hasNonEmptyString(payload.fundId)
   ) {
     return "Missing payload.fundId for designation correction.";

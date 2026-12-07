@@ -243,6 +243,7 @@ describe("CorrectionApprovalPanel", () => {
           giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
+          revision: 0,
           funds: [],
           canRequest: true,
           canRefund: false,
