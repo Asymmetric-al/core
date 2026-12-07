@@ -335,6 +335,63 @@ describe.skipIf(!ADMIN_URL)(
     const worker = (sql: string, params: unknown[]) =>
       runAs(db, "service_role", null, sql, { params });
 
+    it("activates only the caller lane, selects delivery from stored readiness and gives the issuer one private handoff", () =>
+      tx(async (i) => {
+        const call = (
+          key: string,
+          user = i.adminA,
+          assignment = i.mAdminA,
+          tenant = i.tenantA,
+        ) =>
+          runAs(
+            db,
+            "authenticated",
+            user,
+            "select public.create_member_invitation($1,$2,'staff','finance',false,'Finance invite',$3) r",
+            {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": assignment },
+              params: [tenant, address(i), key],
+            },
+          );
+        expect((await call(randomUUID(), i.staffA, i.mStaffA)).code).toBe(
+          "42501",
+        );
+        expect(
+          (await call(randomUUID(), i.adminA, i.mAdminA, i.tenantB)).code,
+        ).toBe("42501");
+        const key = randomUUID(),
+          first = await call(key);
+        expect(first.code).toBeNull();
+        const hand = first.rows[0]?.r as Record<string, unknown>;
+        expect(hand.outcome).toBe("handoff");
+        expect(typeof hand.verifier).toBe("string");
+        await sender(i);
+        const repeated = await call(key);
+        expect(repeated.code).toBeNull();
+        expect(Object.keys(repeated.rows[0]!.r as object)).not.toContain(
+          "verifier",
+        );
+        expect((repeated.rows[0]!.r as Record<string, string>).outcome).toBe(
+          "already_issued",
+        );
+        const queued = await call(randomUUID());
+        expect(queued.code).toBeNull();
+        expect((queued.rows[0]!.r as Record<string, string>).outcome).toBe(
+          "queued",
+        );
+        expect(Object.keys(queued.rows[0]!.r as object)).not.toContain(
+          "verifier",
+        );
+        expect(
+          (
+            await db.query(
+              "select count(*)::int n from public.workflow_dispatch_requests where tenant_id=$1",
+              [i.tenantA],
+            )
+          ).rows,
+        ).toEqual([{ n: 1 }]);
+      }));
     it("keeps the producer dormant and atomically creates one unredeemable invitation and dispatch for a proved administrator", () =>
       tx(async (i) => {
         const key = randomUUID();
