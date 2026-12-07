@@ -3903,6 +3903,9 @@ describe("AL-2671 N5 part 2 PR 2 fix round: a held payment is its own account's,
   it("H3: signed out after a signed-in gift, the next load forgets the tab's payment before any read and shows nothing of it", async () => {
     nextLoad(await giveOnCore("succeed"));
     expect(window.sessionStorage.getItem(GIFT_PAYMENT_STORAGE)).not.toBeNull();
+    const { browserSessionCookiePolicy } =
+      await import("../../../../packages/database/session-cookie");
+    document.cookie = `${browserSessionCookiePolicy()!.signalName}=; Path=/; Max-Age=0`;
     render(<CheckoutPageClient {...core({ signedInEmail: null })} />);
     expect(
       await screen.findByRole("link", {

@@ -1115,11 +1115,16 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     const stored = rememberedPayment(tab);
     if (!stored) return;
     if (!ownsPayment(stored, mode, owner)) {
+      const unreadSameSession =
+        owner === null &&
+        stored.mode === "signed_in" &&
+        liveCheckoutOwner() === stored.owner;
       if (
-        stored.mode === "signed_in" ||
-        (stored.mode === undefined &&
-          typeof stored.owner === "string" &&
-          stored.owner.startsWith("login:"))
+        !unreadSameSession &&
+        (stored.mode === "signed_in" ||
+          (stored.mode === undefined &&
+            typeof stored.owner === "string" &&
+            stored.owner.startsWith("login:")))
       ) {
         forgetPayment(tab);
       }
