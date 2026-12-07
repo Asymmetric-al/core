@@ -221,7 +221,9 @@ export const supportNotificationPreferencesListAnswer = z.object({
 export const supportConversationWriteAnswer = supportConversationAnswer;
 
 export const supportMessageWriteAnswer = z.object({
-  message: messageRow.partial().extend({ id: writtenId }),
+  message: messageRow
+    .partial()
+    .extend({ id: writtenId, conversationId: writtenId }),
 });
 
 export const supportLabelWriteAnswer = z.object({ label: labelRow });
