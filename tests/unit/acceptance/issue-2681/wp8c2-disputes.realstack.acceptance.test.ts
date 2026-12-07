@@ -159,6 +159,30 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       claim.attempt,
     ]);
   }
+  async function expectDisputeLines(
+    tenant: string,
+    donation: string,
+    amounts: number[],
+  ) {
+    const { rows } = await db.query(
+      `SELECT CASE WHEN e.entry_kind = 'dispute_reinstatement' AND l.line_number IN (1,2)
+                   THEN 3 - l.line_number ELSE l.line_number END AS line_number,
+              e.entry_kind, e.amount_delta_cents::int AS cents
+         FROM public.posted_gift_entries e
+         JOIN public.posted_gift_lines l ON l.tenant_id = e.tenant_id AND l.id = e.posted_gift_line_id
+         JOIN public.posted_gifts g ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
+        WHERE e.tenant_id = $1 AND g.donation_id = $2
+          AND e.entry_kind IN ('dispute_reversal', 'dispute_reinstatement')
+        ORDER BY line_number, e.entry_kind`,
+      [tenant, donation],
+    );
+    expect(rows).toEqual(
+      amounts.flatMap((cents, i) => [
+        { line_number: i + 1, entry_kind: "dispute_reinstatement", cents },
+        { line_number: i + 1, entry_kind: "dispute_reversal", cents: -cents },
+      ]),
+    );
+  }
   const read =
     "select status,amount_cents::int, reserved_cents::int from public.gift_disputes where donation_id=$1";
   it("keeps inquiry evidence finance-only, reserves on upgrade, and reuses only active tasks", () =>
@@ -247,6 +271,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         { entry_kind: "dispute_reinstatement", cents: 10000, n: 3 },
         { entry_kind: "dispute_reversal", cents: -10000, n: 3 },
       ]);
+      await expectDisputeLines(f.A.tenant, f.donation, [6000, 3900, 100]);
       expect(
         (
           await db.query(
