@@ -1086,15 +1086,31 @@ export async function finalizeMediaUpload(
   }, input.signal);
 }
 
+interface ReadVariantInput {
+  assetId: string;
+  variant?: string | null;
+  ifNoneMatch?: string | null;
+}
+
 export async function readMediaVariant(
   auth: AuthenticatedContext,
-  input: {
-    assetId: string;
-    variant?: string | null;
-    ifNoneMatch?: string | null;
-  },
+  input: ReadVariantInput,
 ): Promise<ReadMediaVariantResult> {
-  const tenantId = requireAdmittedTenantId(auth);
+  return readVariantBytes(requireAdmittedTenantId(auth), input, "exact");
+}
+
+export async function readPublicMediaVariant(
+  tenantId: string,
+  input: ReadVariantInput,
+): Promise<ReadMediaVariantResult> {
+  return readVariantBytes(requireValidUuid(tenantId), input, "at-most");
+}
+
+async function readVariantBytes(
+  tenantId: string,
+  input: ReadVariantInput,
+  selection: "exact" | "at-most",
+): Promise<ReadMediaVariantResult> {
   const assetId = requireValidUuid(input.assetId);
 
   let requestedVariant: MediaVariantName | null = null;
@@ -1119,21 +1135,21 @@ export async function readMediaVariant(
   let selectedName: MediaVariantName | null = null;
   let selectedEntry: MediaVariantMetadata | null = null;
 
+  let candidates: readonly MediaVariantName[] = MEDIA_VARIANT_DESCENDING_ORDER;
   if (requestedVariant) {
-    const entry = variants[requestedVariant];
-    if (!entry) {
-      throw new ApiHttpError(404, "Media variant not found");
-    }
-    selectedName = requestedVariant;
-    selectedEntry = entry;
-  } else {
-    for (const candidate of MEDIA_VARIANT_DESCENDING_ORDER) {
-      const entry = variants[candidate];
-      if (entry) {
-        selectedName = candidate;
-        selectedEntry = entry;
-        break;
-      }
+    candidates =
+      selection === "exact"
+        ? [requestedVariant]
+        : MEDIA_VARIANT_DESCENDING_ORDER.slice(
+            MEDIA_VARIANT_DESCENDING_ORDER.indexOf(requestedVariant),
+          );
+  }
+  for (const candidate of candidates) {
+    const entry = variants[candidate];
+    if (entry) {
+      selectedName = candidate;
+      selectedEntry = entry;
+      break;
     }
   }
 

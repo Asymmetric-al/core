@@ -6,7 +6,7 @@ import { POST as startMediaPost } from "@asym/api/cms/media/start";
 import { GET as mediaGet } from "@asym/api/media/route";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthContext, AuthenticatedContext } from "@asym/auth/context";
 
@@ -16,6 +16,10 @@ const mocks = vi.hoisted(() => ({
   issueSignedUpload: vi.fn(),
   finalizeMediaUpload: vi.fn(),
   readMediaVariant: vi.fn(),
+  readPublicMediaVariant: vi.fn(),
+  createAnonymousClient: vi.fn(),
+  anonymousRpc: vi.fn(),
+  anonymousAbort: vi.fn(),
   sessionGetUser: vi.fn(),
   sessionRpc: vi.fn(),
   requestScopeOf: vi.fn(),
@@ -24,6 +28,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
+vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
+  createAnonymousClient: mocks.createAnonymousClient,
+}));
 
 vi.mock("@asym/database/supabase/config", async (importOriginal) => {
   const original =
@@ -72,6 +81,7 @@ vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: mocks.issueSignedUpload,
   finalizeMediaUpload: mocks.finalizeMediaUpload,
   readMediaVariant: mocks.readMediaVariant,
+  readPublicMediaVariant: mocks.readPublicMediaVariant,
 }));
 
 const assignmentCapabilities = new Map<string, readonly string[]>();
@@ -1246,5 +1256,269 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
     }
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
     expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name serves a public image to anyone, with no session", () => {
+  const tenant = randomUUID();
+  const assetId = randomUUID();
+  const host = "hope.example.org";
+
+  const orgRequest = (
+    id: string = assetId,
+    query = "",
+    headers: Record<string, string> = {},
+  ) =>
+    new NextRequest(`https://${host}/api/media/${id}${query}`, {
+      headers: { host, ...headers },
+    });
+
+  const get = (request: NextRequest, id: string = assetId) =>
+    mediaGet(request, { params: Promise.resolve({ assetId: id }) });
+
+  const admits = (rows: unknown, error: unknown = null) => {
+    mocks.anonymousAbort.mockResolvedValue({ data: rows, error });
+  };
+
+  const expectNoSession = () => {
+    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(mocks.sessionGetUser).not.toHaveBeenCalled();
+    expect(mocks.sessionRpc).not.toHaveBeenCalled();
+    expect(mocks.getAuthContext).not.toHaveBeenCalled();
+    expect(mocks.readMediaVariant).not.toHaveBeenCalled();
+  };
+
+  const expectRefusal = async (response: Response, cache: string) => {
+    expect(response.headers.get("cache-control")).toBe(cache);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("vary")).toBe("Host");
+    expect(response.headers.get("etag")).toBeNull();
+    expect((await response.arrayBuffer()).byteLength).toBe(0);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+    mocks.createRequestSessionClient.mockResolvedValue({
+      auth: { getUser: mocks.sessionGetUser },
+      rpc: mocks.sessionRpc,
+    });
+    mocks.anonymousRpc.mockReturnValue({ abortSignal: mocks.anonymousAbort });
+    mocks.createAnonymousClient.mockReturnValue({ rpc: mocks.anonymousRpc });
+    admits([{ tenant_id: tenant }]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("asks admit_public_media with the name and asset, then streams the bytes as private, revalidated, sniff-proof and varying by Host", async () => {
+    const bytes = Buffer.from([9, 8, 7]);
+    mocks.readPublicMediaVariant.mockResolvedValue({
+      notModified: false,
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(bytes));
+          controller.close();
+        },
+      }),
+      byteSize: bytes.byteLength,
+      etag: '"hash-w960"',
+      mimeType: "image/webp",
+      variant: "w960",
+    });
+
+    const response = await get(
+      orgRequest(assetId, "?variant=w960", {
+        cookie: "asym-session=abc",
+        authorization: "Bearer someone",
+      }),
+    );
+
+    expect(mocks.anonymousRpc).toHaveBeenCalledWith("admit_public_media", {
+      p_host: host,
+      p_asset_id: assetId,
+    });
+    expect(mocks.anonymousAbort).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expect(mocks.readPublicMediaVariant).toHaveBeenCalledWith(tenant, {
+      assetId,
+      variant: "w960",
+      ifNoneMatch: null,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(response.headers.get("content-length")).toBe("3");
+    expect(response.headers.get("cache-control")).toBe("private, no-cache");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("vary")).toBe("Host");
+    expect(response.headers.get("etag")).toBe('"hash-w960"');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    expectNoSession();
+  });
+
+  it("answers 304 on a matching If-None-Match only after admission", async () => {
+    mocks.readPublicMediaVariant.mockResolvedValue({
+      notModified: true,
+      etag: '"hash-w320"',
+      mimeType: "image/webp",
+      variant: "w320",
+    });
+
+    const response = await get(
+      orgRequest(assetId, "?variant=w320", { "if-none-match": '"hash-w320"' }),
+    );
+
+    expect(mocks.anonymousRpc).toHaveBeenCalledTimes(1);
+    expect(mocks.readPublicMediaVariant).toHaveBeenCalledWith(tenant, {
+      assetId,
+      variant: "w320",
+      ifNoneMatch: '"hash-w320"',
+    });
+    expect(response.status).toBe(304);
+    expect(response.headers.get("etag")).toBe('"hash-w320"');
+    expect(response.headers.get("cache-control")).toBe("private, no-cache");
+    expect(response.headers.get("vary")).toBe("Host");
+    expectNoSession();
+  });
+
+  it("answers a uniform 404 with no bytes when admission refuses, even with a matching If-None-Match", async () => {
+    admits([]);
+
+    const response = await get(
+      orgRequest(assetId, "", { "if-none-match": '"hash-w960"' }),
+    );
+
+    expect(response.status).toBe(404);
+    await expectRefusal(response, "no-store");
+    expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
+    expectNoSession();
+  });
+
+  it("answers the same 404 when the store finds no servable variant, as for a contained image", async () => {
+    mocks.readPublicMediaVariant.mockRejectedValue(
+      new ApiHttpError(404, "Media not found"),
+    );
+
+    const response = await get(orgRequest());
+
+    expect(response.status).toBe(404);
+    await expectRefusal(response, "no-store");
+    expectNoSession();
+  });
+
+  it.each([
+    ["off", "false"],
+    ["unset", undefined],
+  ])(
+    "answers 404 no-store with no read at all while public releases are %s",
+    async (_label, value) => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", value);
+
+      const response = await get(orgRequest());
+
+      expect(response.status).toBe(404);
+      await expectRefusal(response, "no-store");
+      expect(mocks.createAnonymousClient).not.toHaveBeenCalled();
+      expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
+      expectNoSession();
+    },
+  );
+
+  it.each([
+    ["a malformed ID", "not-a-uuid", ""],
+    ["an unknown variant", randomUUID(), "?variant=w4000"],
+    ["the original", randomUUID(), "?variant=original"],
+  ])("answers 404 for %s without asking admission", async (_label, id, q) => {
+    const response = await get(orgRequest(id, q), id);
+
+    expect(response.status).toBe(404);
+    await expectRefusal(response, "no-store");
+    expect(mocks.anonymousRpc).not.toHaveBeenCalled();
+    expectNoSession();
+  });
+
+  it("answers 503 no-store when admission errors, has no client, or passes its deadline", async () => {
+    admits(null, { message: "boom" });
+    const errored = await get(orgRequest());
+    expect(errored.status).toBe(503);
+    await expectRefusal(errored, "no-store");
+
+    mocks.createAnonymousClient.mockReturnValueOnce(null);
+    const noClient = await get(orgRequest());
+    expect(noClient.status).toBe(503);
+    await expectRefusal(noClient, "no-store");
+
+    vi.useFakeTimers();
+    try {
+      mocks.anonymousAbort.mockReturnValueOnce(new Promise(() => undefined));
+      const pending = get(orgRequest());
+      await vi.advanceTimersByTimeAsync(30_000);
+      const late = await pending;
+      expect(late.status).toBe(503);
+      await expectRefusal(late, "no-store");
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
+    expectNoSession();
+  });
+
+  it.each(["client initialization", "RPC construction", "rejected admission"])(
+    "answers the empty 503 no-store after %s fails",
+    async (stage) => {
+      const failure = new Error(stage);
+      if (stage === "rejected admission")
+        mocks.anonymousAbort.mockRejectedValueOnce(failure);
+      else
+        (stage === "client initialization"
+          ? mocks.createAnonymousClient
+          : mocks.anonymousRpc
+        ).mockImplementationOnce(() => {
+          throw failure;
+        });
+      const result = await get(orgRequest());
+      expect(result.status).toBe(503);
+      await expectRefusal(result, "no-store");
+      expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
+      expectNoSession();
+    },
+  );
+
+  it("asks admission with the lower-case ID when the address spells it in capitals", async () => {
+    mocks.readPublicMediaVariant.mockResolvedValue({
+      notModified: true,
+      etag: '"hash-w960"',
+      mimeType: "image/webp",
+      variant: "w960",
+    });
+    const upper = assetId.toUpperCase();
+
+    await get(orgRequest(upper), upper);
+
+    expect(mocks.anonymousRpc).toHaveBeenCalledWith("admit_public_media", {
+      p_host: host,
+      p_asset_id: assetId,
+    });
+    expect(mocks.readPublicMediaVariant).toHaveBeenCalledWith(
+      tenant,
+      expect.objectContaining({ assetId }),
+    );
+  });
+
+  it("keeps a Core name on the signed-in flow: no anonymous admission, and 401 without a session", async () => {
+    mocks.sessionGetUser.mockResolvedValue({
+      data: { user: null },
+      error: null,
+    });
+
+    const response = await get(
+      new NextRequest(`http://localhost:3000/api/media/${assetId}`),
+    );
+
+    expect(response.status).toBe(401);
+    expect(mocks.sessionGetUser).toHaveBeenCalledTimes(1);
+    expect(mocks.createAnonymousClient).not.toHaveBeenCalled();
+    expect(mocks.readPublicMediaVariant).not.toHaveBeenCalled();
   });
 });
