@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { GET as mediaGet } from "@asym/api/media/route";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildMediaMasterKey,
@@ -22,9 +22,15 @@ const state = vi.hoisted(() => ({
   requestScopeOf: vi.fn(),
   requireCapability: vi.fn(),
   createRequestSessionClient: vi.fn(),
+  anonymousRpc: vi.fn(),
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
+vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
+  createAnonymousClient: () => ({ rpc: state.anonymousRpc }),
+}));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
@@ -197,5 +203,67 @@ describe("AL-2680 R6: GET /api/media/[assetId] with real media-store on a contai
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     }
     expect(state.streamDownloads).toEqual([]);
+  });
+});
+
+describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's name, with the real media store", () => {
+  const tenantA = randomUUID();
+  const assetId = randomUUID();
+  const host = "hope.example.org";
+
+  const orgGet = (suffix = "", headers: Record<string, string> = {}) =>
+    mediaGet(
+      new NextRequest(`https://${host}/api/media/${assetId}${suffix}`, {
+        headers: { host, ...headers },
+      }),
+      { params: Promise.resolve({ assetId }) },
+    );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+    state.streamDownloads = [];
+    state.anonymousRpc.mockReturnValue({
+      abortSignal: () =>
+        Promise.resolve({ data: [{ tenant_id: tenantA }], error: null }),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("answers 404 no-store with zero bytes and no download for an admitted asset whose custody is contained, and never reads a session", async () => {
+    state.row = makeContainedRow(tenantA, assetId);
+    for (const suffix of [
+      "",
+      ...MEDIA_VARIANT_NAMES.map((variant) => `?variant=${variant}`),
+    ]) {
+      const response = await orgGet(suffix);
+      expect(response.status, suffix || "default").toBe(404);
+      expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("vary")).toBe("Host");
+    }
+    expect(state.streamDownloads).toEqual([]);
+    expect(state.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(state.sessionGetUser).not.toHaveBeenCalled();
+    expect(state.getAuthContext).not.toHaveBeenCalled();
+  });
+
+  it("answers 304 with the content-hash and variant ETag for a ready asset on a matching If-None-Match, without a download", async () => {
+    const row = makeContainedRow(tenantA, assetId);
+    state.row = { ...row, status: "ready" };
+    const etag = `"${row.content_hash}-w960"`;
+
+    const response = await orgGet("?variant=w960", { "if-none-match": etag });
+
+    expect(response.status).toBe(304);
+    expect(response.headers.get("etag")).toBe(etag);
+    expect(response.headers.get("cache-control")).toBe("private, no-cache");
+    expect(response.headers.get("vary")).toBe("Host");
+    expect(state.streamDownloads).toEqual([]);
+    expect(state.sessionGetUser).not.toHaveBeenCalled();
   });
 });
