@@ -234,8 +234,27 @@
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.gift_receipt_file_hold()'::regprocedure);
 --   before_text constant text := $old$  PERFORM private.process_receipt_reissues(10);
---   UPDATE public.gift_receipt_files$old$;
---   after_text constant text := $new$  UPDATE public.gift_receipt_files$new$;
+--   UPDATE public.gift_receipt_files AS r
+--      SET pending_reason = 'renderer_not_configured',
+--          updated_at = pg_catalog.now()
+--    WHERE r.status = 'pending'
+--      AND r.pending_reason = 'awaiting_render'
+--      AND NOT EXISTS (
+--        SELECT 1 FROM private.receipt_reissues q
+--         WHERE q.previous_facts_id = r.facts_id
+--      )
+--      AND NOT EXISTS (
+--        SELECT 1 FROM public.gift_receipt_facts cur
+--        JOIN public.gift_receipt_facts newer
+--          ON (newer.tenant_id, newer.posted_gift_id) = (cur.tenant_id, cur.posted_gift_id)
+--         AND newer.facts_version > cur.facts_version
+--         WHERE (cur.tenant_id, cur.id) = (r.tenant_id, r.facts_id)
+--      );$old$;
+--   after_text constant text := $new$  UPDATE public.gift_receipt_files AS r
+--      SET pending_reason = 'renderer_not_configured',
+--          updated_at = pg_catalog.now()
+--    WHERE r.status = 'pending'
+--      AND r.pending_reason = 'awaiting_render';$new$;
 -- BEGIN
 --   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
 --     RAISE EXCEPTION 'Unexpected definition of public.gift_receipt_file_hold()';
@@ -1730,9 +1749,28 @@ CREATE TRIGGER check_reissue_open BEFORE INSERT ON public.email_send_logs FOR EA
 DO $edit$
 DECLARE
   source text := pg_catalog.pg_get_functiondef('public.gift_receipt_file_hold()'::regprocedure);
-  before_text constant text := $old$  UPDATE public.gift_receipt_files$old$;
+  before_text constant text := $old$  UPDATE public.gift_receipt_files AS r
+     SET pending_reason = 'renderer_not_configured',
+         updated_at = pg_catalog.now()
+   WHERE r.status = 'pending'
+     AND r.pending_reason = 'awaiting_render';$old$;
   after_text constant text := $new$  PERFORM private.process_receipt_reissues(10);
-  UPDATE public.gift_receipt_files$new$;
+  UPDATE public.gift_receipt_files AS r
+     SET pending_reason = 'renderer_not_configured',
+         updated_at = pg_catalog.now()
+   WHERE r.status = 'pending'
+     AND r.pending_reason = 'awaiting_render'
+     AND NOT EXISTS (
+       SELECT 1 FROM private.receipt_reissues q
+        WHERE q.previous_facts_id = r.facts_id
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM public.gift_receipt_facts cur
+       JOIN public.gift_receipt_facts newer
+         ON (newer.tenant_id, newer.posted_gift_id) = (cur.tenant_id, cur.posted_gift_id)
+        AND newer.facts_version > cur.facts_version
+        WHERE (cur.tenant_id, cur.id) = (r.tenant_id, r.facts_id)
+     );$new$;
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of public.gift_receipt_file_hold()';
