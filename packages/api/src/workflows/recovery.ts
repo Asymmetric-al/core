@@ -117,11 +117,13 @@ export async function runDispatchRecoveryScan(
     dueQuery("*")
       .neq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
       .order("next_attempt_at", { ascending: true })
+      .order("id", { ascending: true })
       .limit(limit),
     dueQuery("*, tenants!inner(status)")
       .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
       .eq("tenants.status", "active")
       .order("next_attempt_at", { ascending: true })
+      .order("id", { ascending: true })
       .limit(limit),
   ]);
 

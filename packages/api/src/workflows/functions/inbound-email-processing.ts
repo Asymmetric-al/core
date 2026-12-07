@@ -117,6 +117,8 @@ export const inboundEmailProcessing = inngest.createFunction(
 
     const body = await step.run("retrieve-inbound-body", async () => {
       const client = getWorkflowAdminClient();
+      if (!(await claimInboundRun(client, target)))
+        return { superseded: true as const };
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
       const result = await retrieveInboundBody(
@@ -126,10 +128,12 @@ export const inboundEmailProcessing = inngest.createFunction(
       );
       return result.status === "held" ? { held: true as const } : result;
     });
-    if ("held" in body) return { held: true };
+    if ("superseded" in body || "held" in body) return body;
 
     const attachments = await step.run("list-inbound-attachments", async () => {
       const client = getWorkflowAdminClient();
+      if (!(await claimInboundRun(client, target)))
+        return { superseded: true as const };
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
       const result = await listInboundAttachments(
@@ -139,16 +143,19 @@ export const inboundEmailProcessing = inngest.createFunction(
       );
       return result.status === "held" ? { held: true as const } : result;
     });
-    if ("held" in attachments) return { held: true };
+    if ("superseded" in attachments || "held" in attachments)
+      return attachments;
 
     const routing = await step.run("route-to-support-hub", async () => {
       const client = getWorkflowAdminClient();
+      if (!(await claimInboundRun(client, target)))
+        return { superseded: true as const };
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
       const result = await routeReadyInboundEmail(client, target);
       return result.status === "held" ? { held: true as const } : result;
     });
-    if ("held" in routing) return { held: true };
+    if ("superseded" in routing || "held" in routing) return routing;
 
     return {
       alreadyRouted: Boolean(placeholder.supportMessageId),
