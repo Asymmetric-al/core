@@ -1,0 +1,171 @@
+import { receiptFilePublication } from "./publication";
+import { readReceiptAttempt } from "../giving/receipt-attempt";
+import { ApiHttpError } from "../shared/http-errors";
+import {
+  readReceiptFile,
+  receiptFileSha256,
+  RECEIPT_FILE_MAX_BYTES,
+} from "../storage/receipt-file-store";
+
+import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
+import type { MailAttachment, MailSubmission } from "../email/gateway";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+function receiptFileUnavailable() {
+  return new ApiHttpError(
+    409,
+    "The current receipt PDF is not ready. No email was sent.",
+    undefined,
+    "receipt_file_not_ready",
+  );
+}
+
+export function correctedReceiptFileUnavailable() {
+  return new ApiHttpError(
+    409,
+    "The correction was applied. Its updated receipt is waiting for a PDF linked to this correction.",
+    undefined,
+    "corrected_receipt_file_unavailable",
+  );
+}
+
+export function needsCorrectedReceiptFile(
+  adjustments: readonly ContributionAdjustmentRecord[] = [],
+) {
+  return adjustments.some(
+    ({ status, effectiveValues }) =>
+      status === "applied" &&
+      (effectiveValues.amountCents !== undefined ||
+        effectiveValues.designationLines !== undefined ||
+        effectiveValues.fundId !== undefined ||
+        effectiveValues.missionaryId !== undefined),
+  );
+}
+
+type ReceiptSource = {
+  corrections?: ContributionAdjustmentRecord[];
+  tenantId: string;
+  id: string;
+  donationId: string;
+  donorId: string | null;
+};
+
+async function currentReceiptAttachment(
+  client: AdminSupabaseClient,
+  gift: ReceiptSource,
+) {
+  const posted = await client
+    .from("posted_gifts")
+    .select("id")
+    .eq("tenant_id", gift.tenantId)
+    .eq("donation_id", gift.donationId)
+    .eq("staged_gift_id", gift.id)
+    .maybeSingle();
+  if (posted.error) throw new Error("Failed to read the posted gift.");
+  if (!posted.data?.id) throw receiptFileUnavailable();
+  const facts = await client
+    .from("gift_receipt_facts")
+    .select("id, donor_id, receipt_number, facts_version, lines_snapshot")
+    .eq("tenant_id", gift.tenantId)
+    .eq("posted_gift_id", posted.data.id)
+    .order("facts_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (facts.error) throw new Error("Failed to read the current receipt facts.");
+  if (!facts.data?.id || facts.data.donor_id !== gift.donorId)
+    throw receiptFileUnavailable();
+  const file = await client
+    .from("gift_receipt_files")
+    .select("id, status, storage_key, sha256, byte_size")
+    .eq("tenant_id", gift.tenantId)
+    .eq("facts_id", facts.data.id)
+    .order("template_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (file.error) throw new Error("Failed to read the current receipt file.");
+  const row = file.data;
+  const byteSize = Number(row?.byte_size);
+  if (
+    row?.status !== "ready" ||
+    !row.sha256 ||
+    row.storage_key !== `${gift.tenantId}/${row.id}.pdf` ||
+    !Number.isSafeInteger(byteSize) ||
+    byteSize <= 0 ||
+    byteSize > RECEIPT_FILE_MAX_BYTES
+  )
+    throw receiptFileUnavailable();
+  const publication = await receiptFilePublication(
+    client,
+    gift.tenantId,
+    row.storage_key,
+    facts.data.lines_snapshot,
+  );
+  if (publication === "unavailable")
+    throw new Error("Could not read receipt storage metadata.");
+  if (publication === "missing") throw receiptFileUnavailable();
+  if (publication === "withheld") {
+    throw new ApiHttpError(
+      409,
+      "The receipt is waiting for a safe replacement PDF. No email was sent.",
+      undefined,
+      "receipt_awaiting_safe_reissue",
+    );
+  }
+  const bytes = await readReceiptFile(client, row.storage_key);
+  if (
+    !bytes ||
+    bytes.length !== byteSize ||
+    receiptFileSha256(bytes) !== row.sha256
+  )
+    throw receiptFileUnavailable();
+  const version =
+    facts.data.facts_version > 1 ? `-v${facts.data.facts_version}` : "";
+  const attachment: MailAttachment = {
+    filename: `receipt-${facts.data.receipt_number}${version}.pdf`,
+    contentType: "application/pdf",
+    content: bytes,
+  };
+  return attachment;
+}
+
+export async function receiptMailPayload(
+  client: AdminSupabaseClient,
+  gift: ReceiptSource,
+  submission: MailSubmission,
+) {
+  const existing = await readReceiptAttempt(
+    client,
+    gift.tenantId,
+    gift.id,
+    submission.resendOf
+      ? submission.submissionKey + "/resend/" + submission.resendOf
+      : submission.followUp
+        ? undefined
+        : submission.submissionKey,
+  );
+  if (submission.takeUp && !existing) {
+    throw new Error("The swept delivery could not be found for this receipt.");
+  }
+  if (existing) {
+    const active =
+      existing.status === "pending" || existing.status === "submitting";
+    const fileRequired =
+      typeof existing.metadata === "object" &&
+      existing.metadata !== null &&
+      "receipt_attachment_version" in existing.metadata;
+    if (active && fileRequired && needsCorrectedReceiptFile(gift.corrections))
+      return {
+        existingKey: existing.idempotency_key,
+        loadClaimedAttachment: () => currentReceiptAttachment(client, gift),
+      };
+    const nextAttempt = ["failed", "not_sent", "suppressed"].includes(
+      existing.status,
+    );
+    if ((!submission.followUp || !nextAttempt) && !(active && fileRequired)) {
+      return { existingKey: existing.idempotency_key };
+    }
+  }
+  if (needsCorrectedReceiptFile(gift.corrections))
+    throw correctedReceiptFileUnavailable();
+  return { attachment: await currentReceiptAttachment(client, gift) };
+}

@@ -9,6 +9,7 @@ import {
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
 import { ownApiFetch } from "@asym/database/own-api";
+import { useOwnApiDownload } from "@asym/ui/hooks";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ import {
   type ContributionDetailPendingAction,
 } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
+import { receiptSnapshotPdfUrl } from "./receipt-delivery-model";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
@@ -313,10 +315,20 @@ function useContributionDetailOverlayActions({
       onActionSuccess?.();
     },
   });
+  const { download } = useOwnApiDownload();
   const receiptMutation = useMutation({
-    mutationFn: (input: { contributionId: string; stagedGiftId: string }) =>
+    mutationFn: (input: {
+      contributionId: string;
+      stagedGiftId: string;
+      resendOf?: string;
+      currentReceipt?: { adjustmentId: string; choice: "email" | "pdf" };
+    }) =>
       postContributionOperation({
         ...input,
+        payload: {
+          resendOf: input.resendOf,
+          currentReceipt: input.currentReceipt,
+        },
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
         sourceSurface,
@@ -324,8 +336,12 @@ function useContributionDetailOverlayActions({
     onError(error) {
       reportWriteError(error, "resend_receipt", "Could not send receipt.");
     },
-    async onSuccess() {
-      toast.success("Receipt send recorded.");
+    async onSuccess(answer) {
+      const result = answer.result.receiptOutcome;
+      if (result?.status === "pdf_generated" && result.snapshotId) {
+        await download(receiptSnapshotPdfUrl(result.snapshotId));
+      } else if (result?.reason) toast.info(result.reason);
+      else toast.success("Receipt send recorded.");
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },
@@ -409,7 +425,12 @@ export function ContributionDetailOverlay({
         detailRevision={detailQuery.data?.revision ?? null}
         stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
         receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
+        legacyReceipt={detailQuery.data?.legacyReceipt}
+        receiptAttempt={detailQuery.data?.receiptAttempt ?? null}
         receiptFileVisible={detailQuery.data?.receiptFileVisible === true}
+        correctedReceiptPending={
+          detailQuery.data?.correctedReceiptPending === true
+        }
         writeHold={detailReread}
         onDecided={onActionSuccess}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
@@ -425,8 +446,22 @@ export function ContributionDetailOverlay({
         onRetryCrmPost={(scope, stagedGiftId, contributionId) =>
           retryMutation.mutate({ contributionId, stagedGiftId, scope })
         }
-        onSendReceipt={(stagedGiftId, contributionId) =>
-          receiptMutation.mutate({ contributionId, stagedGiftId })
+        onPrepareLegacyPdf={(stagedGiftId, contributionId, adjustmentId) =>
+          receiptMutation.mutate({
+            stagedGiftId,
+            contributionId,
+            currentReceipt: { adjustmentId, choice: "pdf" },
+          })
+        }
+        onSendReceipt={(stagedGiftId, contributionId, resendOf, adjustmentId) =>
+          receiptMutation.mutate({
+            contributionId,
+            stagedGiftId,
+            resendOf,
+            currentReceipt: adjustmentId
+              ? { adjustmentId, choice: "email" }
+              : undefined,
+          })
         }
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         isActionPending={
