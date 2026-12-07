@@ -2,7 +2,10 @@ import { readPublicRelease } from "@asym/api/cms/public";
 import { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
 import { RELEASE_ID_HEADER } from "@asym/auth/request-headers";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
+import {
+  renderPublicCmsPageContent,
+  renderReleaseImage,
+} from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { headers } from "next/headers";
@@ -33,7 +36,8 @@ const CANONICAL_ID =
 const SUPPORT_ANCHOR = "support-our-ministry";
 
 const releaseSurface: PublicBlockSurface = {
-  renderMedia: () => null,
+  renderMedia: ({ releaseImage, slot }) =>
+    renderReleaseImage(releaseImage, slot),
   renderAction: ({ label, href, emphasis, openInNewTab }) => (
     <Link
       href={href}

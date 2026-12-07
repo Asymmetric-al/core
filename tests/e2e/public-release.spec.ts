@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { instant } from "@next/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
+import sharp from "sharp";
 
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
@@ -199,10 +200,13 @@ test("a public release image revalidates on its organization host and stops serv
   )
     throw new Error("The image fixture needs loopback Storage.");
   const headers = { apikey: credential, Authorization: `Bearer ${credential}` };
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jzQAAAABJRU5ErkJggg==",
-    "base64",
-  );
+  const width = 960;
+  const height = 540;
+  const png = await sharp({
+    create: { width, height, channels: 3, background: "#275b7b" },
+  })
+    .png()
+    .toBuffer();
   const uploaded = await fetch(`${storage.href}/${objectKey}`, {
     method: "POST",
     redirect: "error",
@@ -213,15 +217,15 @@ test("a public release image revalidates on its organization host and stops serv
   try {
     const variant = {
       key: objectKey,
-      width: 1,
-      height: 1,
+      width,
+      height,
       byte_size: png.length,
       mime_type: "image/png",
     };
     await db.query(
       `INSERT INTO public.media_assets
       (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,variants,created_by)
-      VALUES ($1,$2,'ready',$3,'image/png','image/png',$4,$5,$3,1,1,$6::jsonb,$7)`,
+      VALUES ($1,$2,'ready',$3,'image/png','image/png',$4,$5,$3,$8,$9,$6::jsonb,$7)`,
       [
         asset,
         world.tenant,
@@ -230,6 +234,8 @@ test("a public release image revalidates on its organization host and stops serv
         objectKey,
         JSON.stringify({ w960: variant }),
         world.user,
+        width,
+        height,
       ],
     );
     async function publish(path: string) {
@@ -267,7 +273,7 @@ test("a public release image revalidates on its organization host and stops serv
     await image.scrollIntoViewIfNeeded();
     await expect
       .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
-      .toBe(1);
+      .toBe(width);
     const live = await rawGet(world.host, src);
     expect(live.status).toBe(200);
     expect(live.headers["cache-control"]).toBe("private, no-cache");

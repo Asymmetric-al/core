@@ -1,10 +1,19 @@
+import { custodyImagePath } from "@asym/database/media-address";
 import { Fragment } from "react";
 
+import {
+  isReleaseAssetId,
+  readReleaseImage,
+  type ReleaseImage,
+} from "./release-image";
 import { readPublicLinkAddress } from "../payments/checkout-designations";
 
 import type { ReactNode } from "react";
 
 type LexicalNode = {
+  mediaId?: unknown;
+  relationTo?: unknown;
+  alt?: unknown;
   checked?: unknown;
   children?: unknown;
   listType?: unknown;
@@ -17,6 +26,33 @@ type LexicalNode = {
   type?: unknown;
   url?: unknown;
 };
+
+export function renderReleaseImage(
+  image: ReleaseImage | null,
+  slot: "banner" | "feature" | "photo",
+) {
+  if (!image || !isReleaseAssetId(image.assetId)) return null;
+  const width = slot === "banner" ? 1600 : slot === "photo" ? 320 : 960;
+  const src = custodyImagePath(`/api/media/${image.assetId}?variant=w${width}`);
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={image.alt}
+      width={width}
+      height={slot === "photo" ? 320 : (width * 9) / 16}
+      loading={slot === "banner" ? "eager" : "lazy"}
+      decoding="async"
+      className={
+        slot === "photo"
+          ? "aspect-square w-32 rounded-md object-cover"
+          : slot === "banner"
+            ? "aspect-video w-full object-cover"
+            : "aspect-video w-full rounded-md object-contain"
+      }
+    />
+  );
+}
 
 export function renderPublicCmsPageContent(
   content: unknown,
@@ -69,6 +105,15 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
   switch (node.type) {
     case "text":
       return renderInlineText(node, key);
+    case "upload": {
+      const image =
+        node.relationTo === "media"
+          ? readReleaseImage(node.mediaId, node.alt)
+          : null;
+      return image ? (
+        <figure key={key}>{renderReleaseImage(image, "feature")}</figure>
+      ) : null;
+    }
     case "linebreak":
       return <br key={key} />;
     case "tab":

@@ -245,6 +245,7 @@ describe("readPublicWorkerFrame", () => {
         position: 1,
         title: "Undated",
         paragraphs: ["Still here."],
+        images: [],
         createdAt: null,
       },
     ]);

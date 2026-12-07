@@ -207,10 +207,23 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
     state.worker = {
       ...FRAME,
       updates: [
-        { position: 0, title: "First", paragraphs: ["One."], createdAt: at },
-        { position: 1, title: "Second", paragraphs: ["Two."], createdAt: at },
+        {
+          position: 0,
+          images: [],
+          title: "First",
+          paragraphs: ["One."],
+          createdAt: at,
+        },
+        {
+          position: 1,
+          images: [],
+          title: "Second",
+          paragraphs: ["Two."],
+          createdAt: at,
+        },
         {
           position: 2,
+          images: [],
           title: "Undated",
           paragraphs: ["Three."],
           createdAt: null,

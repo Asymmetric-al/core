@@ -3,6 +3,7 @@ import {
   readPublicWorkerFrame,
 } from "@asym/api/cms/public";
 import { acceptedGivingTargets } from "@asym/api/donate/guest/giving-accepted";
+import { renderReleaseImage } from "@asym/lib/cms/public-page-renderer";
 import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { cn } from "@asym/ui/lib/utils";
@@ -98,6 +99,11 @@ function WorkerUpdates({
                 {paragraph}
               </p>
             ))}
+            {update.images.map((image, index) => (
+              <figure key={index}>
+                {renderReleaseImage(image, "feature")}
+              </figure>
+            ))}
           </li>
         ))}
       </ol>
@@ -119,6 +125,9 @@ export async function WorkerFrame({
 
   return (
     <FrameShell heading={frame.name ?? "Support this work"}>
+      {frame.photoAssetId
+        ? renderReleaseImage({ assetId: frame.photoAssetId, alt: "" }, "photo")
+        : null}
       {frame.tagline ? (
         <p className="text-pretty text-lg text-muted-foreground break-words">
           {frame.tagline}
