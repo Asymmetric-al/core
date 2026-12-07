@@ -317,6 +317,7 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
   .omit({ correctionRequests: true })
   .extend({
     canReviewPostedChanges: z.boolean().optional(),
+    receiptFileVisible: z.boolean().optional(),
     providerProof: providerProofSchema.nullable(),
     correctionRequests: z.array(
       correctionRequestSchema.extend({
