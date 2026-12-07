@@ -114,28 +114,31 @@ SET LOCAL ROLE tenant_guard;
 DO $patch$
 DECLARE
  definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
- old_text constant text := $old$     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$old$;
- new_text constant text := $new$     -- Count historical refunds only when this complete snapshot names each
-     -- ID once. A later failure can explain a formerly successful member;
-     -- failed or canceled members contribute nothing to the charge total.
-     IF obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known<(obj->>'amount_refunded')::bigint
-        AND (NOT (obj->'refunds'?'has_more') OR obj#>'{refunds,has_more}'='false'::jsonb) THEN
-       SELECT CASE WHEN count(*)=count(DISTINCT member->>'id')
-          AND bool_and((member->>'object'='refund'
+ old_text constant text := $old$     SELECT COALESCE(sum(f.amount),0) INTO known FROM private.gift_refunds f WHERE f.tenant_id=p_tenant_id
+       AND f.donation_id=intake AND f.state='confirmed';
+     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$old$;
+ new_text constant text := $new$     -- A charge is complete only when its own terminal members explain its total.
+     -- Later failure can reinstate an earlier success. Failed members add no cash.
+     IF jsonb_typeof(obj#>'{refunds,data}')='array'
+        AND (NOT (obj->'refunds'?'has_more') OR obj#>'{refunds,has_more}'='false'::jsonb)
+        AND obj->>'amount_refunded' ~ '^[0-9]{1,15}$' THEN
+       SELECT wait_again OR count(*)<>count(DISTINCT member->>'id')
+          OR NOT coalesce(bool_and((member->>'object'='refund'
             AND f.currency=member->>'currency' AND to_jsonb(f.amount)=member->'amount'
             AND CASE WHEN member->>'status' IN ('failed','canceled') THEN f.state='failed'
                      WHEN member->>'status'='succeeded' THEN f.state='confirmed'
                        OR (f.state='failed' AND terminal.event_created_at>e.event_created_at)
-                     ELSE false END) IS TRUE)
-          AND sum(f.amount) FILTER (WHERE member->>'status'='succeeded')=(obj->>'amount_refunded')::bigint
-         THEN (obj->>'amount_refunded')::bigint ELSE known END INTO known
+                     ELSE false END) IS TRUE),true)
+          OR coalesce(sum(f.amount) FILTER (WHERE member->>'status'='succeeded'),0)<>(obj->>'amount_refunded')::bigint
+         INTO wait_again
        FROM jsonb_array_elements(items) member
        LEFT JOIN private.gift_refunds f ON f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.account=e.provider_account_id
          AND f.livemode=e.livemode AND f.refund_id=member->>'id'
        LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id
          AND terminal.provider_account_id=f.account AND terminal.livemode=f.livemode;
-     END IF;
-     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$new$;
+     ELSE
+       wait_again:=true;
+     END IF;$new$;
 BEGIN
  IF strpos(definition,new_text)>0 THEN
    IF strpos(substr(definition,strpos(definition,new_text)+length(new_text)),new_text)>0 OR strpos(replace(definition,new_text,''),old_text)>0 THEN
