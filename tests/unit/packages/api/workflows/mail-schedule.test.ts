@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
@@ -90,15 +91,27 @@ function deps(): MailDependencies & { sendEmail: ReturnType<typeof vi.fn> } {
   } as never;
 }
 
+const FUND = "720b11ba-4287-cd78-10b8-4470f0de5ef4";
+const WORKER = "21000000-0000-0000-0000-000000000001";
+const PARTY = "21000000-0000-0000-0000-000000000002";
+const FILE_ID = "81000000-0000-0000-0000-000000000001";
+const FILE_KEY = TENANT + "/" + FILE_ID + ".pdf";
+const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
+const digest = (input: string | Uint8Array) =>
+  createHash("sha256").update(input).digest("hex");
+type FileCase =
+  "ready" | "missing" | "private" | "foreign key" | "missing delivery";
 function recordingClient(
   rows: unknown[],
   overrides: {
+    file?: FileCase;
     tables?: Record<string, unknown>;
     answers?: Record<string, Record<string, unknown>>;
   } = {},
 ) {
   const rpcs: Array<[string, Record<string, unknown>]> = [];
   const reads: Array<{ table: string; calls: Array<[string, unknown[]]> }> = [];
+  const objectReads: Array<[string, string, string]> = [];
   const tableRows: Record<string, unknown> = {
     tenant_email_settings: {
       tenant_id: TENANT,
@@ -115,8 +128,8 @@ function recordingClient(
       donor_id: DONOR,
       amount: 2500,
       currency: "usd",
-      intake_format: "legacy_header",
-      status: "received",
+      intake_format: overrides.file ? "line_based" : "legacy_header",
+      status: overrides.file ? "posted" : "received",
     },
     donors: {
       id: DONOR,
@@ -129,6 +142,38 @@ function recordingClient(
     profiles: { email: "giver@example.test", display_name: "Giver" },
     email_suppressions: [],
     contribution_adjustments: [],
+    email_send_logs:
+      overrides.file === "missing delivery"
+        ? null
+        : {
+            id: RECORD,
+            status: "pending",
+            idempotency_key: KEY,
+            metadata: overrides.file ? { receipt_attachment_version: 1 } : {},
+          },
+    posted_gifts: { id: "posted" },
+    gift_receipt_facts: {
+      id: "facts",
+      donor_id: DONOR,
+      receipt_number: 1,
+      facts_version: 1,
+      lines_snapshot: [{ line_number: 1, fund_id: FUND }],
+    },
+    gift_receipt_files: {
+      id: FILE_ID,
+      status: "ready",
+      sha256: digest(PDF),
+      byte_size: PDF.length,
+      storage_key:
+        overrides.file === "foreign key"
+          ? OTHER_DONOR + "/" + FILE_ID + ".pdf"
+          : FILE_KEY,
+    },
+    funds: [{ id: FUND, missionary_id: WORKER }],
+    missionaries: [
+      { id: WORKER, party_id: PARTY, worker_public_name: "Public name" },
+    ],
+    parties: [{ id: PARTY, do_not_publish: overrides.file === "private" }],
     ...overrides.tables,
   };
   const answers: Record<string, Record<string, unknown>> = {
@@ -153,6 +198,30 @@ function recordingClient(
     ...overrides.answers,
   };
   return {
+    objectReads,
+    storage: {
+      from: (bucket: string) => ({
+        info: async (key: string) => {
+          objectReads.push(["info", bucket, key]);
+          return overrides.file === "missing"
+            ? { data: null, error: { statusCode: "404" } }
+            : {
+                data: {
+                  metadata: {
+                    receiptProjection: digest(
+                      JSON.stringify([[1, "Public name"]]),
+                    ),
+                  },
+                },
+                error: null,
+              };
+        },
+        download: async (key: string) => {
+          objectReads.push(["download", bucket, key]);
+          return { data: new Blob([PDF]), error: null };
+        },
+      }),
+    },
     rpcs,
     reads,
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
@@ -193,6 +262,7 @@ const unique = (values: unknown[]) => [...new Set(values)].sort();
 const READ_TABLES = [
   "contribution_adjustments",
   "donors",
+  "email_send_logs",
   "email_suppressions",
   "profiles",
   "staged_gifts",
@@ -220,25 +290,28 @@ async function underAdmin(client: Recording) {
   }
 }
 
-async function allowedRun() {
-  const client = recordingClient([
-    sweepRow({}),
-    sweepRow({ id: MOVED, recipient_id: OTHER_DONOR }),
-    sweepRow({
-      id: NOTICE,
-      purpose: "correction_notice",
-      source_kind: "operation_audit_event",
-      staged_gift_id: null,
-      recipient_kind: "profile",
-    }),
-    sweepRow({
-      id: UPDATED,
-      purpose: "updated_receipt",
-      source_kind: "receipt_snapshot",
-    }),
-    sweepRow({ id: WRONG_PURPOSE, purpose: "updated_receipt" }),
-    sweepRow({ id: WRONG_SOURCE, source_kind: "receipt_snapshot" }),
-  ]);
+async function allowedRun(file?: FileCase) {
+  const client = recordingClient(
+    [
+      sweepRow({}),
+      sweepRow({ id: MOVED, recipient_id: OTHER_DONOR }),
+      sweepRow({
+        id: NOTICE,
+        purpose: "correction_notice",
+        source_kind: "operation_audit_event",
+        staged_gift_id: null,
+        recipient_kind: "profile",
+      }),
+      sweepRow({
+        id: UPDATED,
+        purpose: "updated_receipt",
+        source_kind: "receipt_snapshot",
+      }),
+      sweepRow({ id: WRONG_PURPOSE, purpose: "updated_receipt" }),
+      sweepRow({ id: WRONG_SOURCE, source_kind: "receipt_snapshot" }),
+    ],
+    { file },
+  );
   sendEmailMock.mockReset();
   sendEmailMock.mockResolvedValueOnce({
     success: true,
@@ -324,9 +397,22 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
   });
 
-  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle and the address key public.mail_suppression_key, writes nothing, and only reads staged_gifts, donors, profiles, email_suppressions and the sender settings, under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing", async () => {
+  it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing", async () => {
     const { client, result } = await allowedRun();
 
+    expect(client.objectReads).toEqual([]);
+    expect(
+      client.reads.find((r) => r.table === "email_send_logs")?.calls,
+    ).toEqual(
+      expect.arrayContaining([
+        ["eq", ["tenant_id", TENANT]],
+        ["eq", ["staged_gift_id", GIFT]],
+        ["eq", ["source_kind", "staged_gift"]],
+        ["eq", ["source_id", GIFT]],
+        ["eq", ["purpose", "receipt"]],
+        ["eq", ["idempotency_key", KEY]],
+      ]),
+    );
     expect(writesOf(client)).toEqual([]);
     expect(client.rpcs[0]).toEqual([
       "mail_delivery_sweep",
@@ -418,6 +504,97 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
   });
 
+  it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization", async () => {
+    const { client, result } = await allowedRun("ready");
+    expect(result).toMatchObject({ sent: 1, failures: 0 });
+    expect(sendEmailMock.mock.calls[0]![1]).toMatchObject({
+      idempotencyKey: KEY,
+      attachments: [{ content: PDF, contentType: "application/pdf" }],
+    });
+    const projected: Record<string, [string, unknown[]][]> = {
+      email_send_logs: [
+        ["select", ["id,status,idempotency_key,metadata"]],
+        ["eq", ["purpose", "receipt"]],
+        ["eq", ["staged_gift_id", GIFT]],
+        ["eq", ["source_kind", "staged_gift"]],
+        ["eq", ["source_id", GIFT]],
+        ["eq", ["idempotency_key", KEY]],
+        ["order", ["requested_at", { ascending: false }]],
+        ["order", ["id", { ascending: false }]],
+        ["limit", [1]],
+        ["maybeSingle", []],
+      ],
+      posted_gifts: [
+        ["select", ["id"]],
+        ["eq", ["donation_id", "d"]],
+        ["eq", ["staged_gift_id", GIFT]],
+        ["maybeSingle", []],
+      ],
+      gift_receipt_facts: [
+        [
+          "select",
+          ["id, donor_id, receipt_number, facts_version, lines_snapshot"],
+        ],
+        ["eq", ["posted_gift_id", "posted"]],
+        ["order", ["facts_version", { ascending: false }]],
+        ["limit", [1]],
+        ["maybeSingle", []],
+      ],
+      gift_receipt_files: [
+        ["select", ["id, status, storage_key, sha256, byte_size"]],
+        ["eq", ["facts_id", "facts"]],
+        ["order", ["template_version", { ascending: false }]],
+        ["limit", [1]],
+        ["maybeSingle", []],
+      ],
+      funds: [
+        ["select", ["id, missionary_id"]],
+        ["in", ["id", [FUND]]],
+      ],
+      missionaries: [
+        ["select", ["id, party_id, worker_public_name"]],
+        ["in", ["id", [WORKER]]],
+      ],
+      parties: [
+        ["select", ["id, do_not_publish"]],
+        ["in", ["id", [PARTY]]],
+      ],
+    };
+    expect(unique(client.reads.map((r) => r.table))).toEqual(
+      unique([...READ_TABLES, ...Object.keys(projected)]),
+    );
+    for (const [table, predicates] of Object.entries(projected)) {
+      const reads = client.reads.filter((r) => r.table === table);
+      expect(reads).toHaveLength(1);
+      const [select, ...filters] = predicates;
+      expect(reads[0]!.calls).toEqual([
+        select,
+        ["eq", ["tenant_id", TENANT]],
+        ...filters,
+      ]);
+    }
+    expect(client.objectReads).toEqual([
+      ["info", "gift-files", FILE_KEY],
+      ["download", "gift-files", FILE_KEY],
+    ]);
+    expect(writesOf(client)).toEqual([]);
+  });
+
+  it.each(["missing", "private", "foreign key", "missing delivery"] as const)(
+    "makes no provider call for a PDF attempt with %s evidence",
+    async (problem) => {
+      const { client, result } = await allowedRun(problem);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ called: 0, sent: 0 });
+      expect(client.objectReads).toEqual(
+        problem === "missing" || problem === "private"
+          ? [["info", "gift-files", FILE_KEY]]
+          : [],
+      );
+      expect(writesOf(client)).toEqual([]);
+    },
+  );
+
   it("W8-R42a pin: a refusal at take-up makes no call and writes one audit_logs row through the system audit logger, under the swept record's organization; it reads only what an allowed run reads", async () => {
     const { client, result } = await refusedRun();
 
@@ -460,7 +637,11 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   });
 
   it("W8-R42a: the allowlist entry's reason names every function the mail schedule calls and every table it reads or writes", async () => {
-    const runs = [(await allowedRun()).client, (await refusedRun()).client];
+    const runs = [
+      (await allowedRun()).client,
+      (await allowedRun("ready")).client,
+      (await refusedRun()).client,
+    ];
     const names = unique([
       ...runs.flatMap((c) => c.rpcs.map(([fn]) => `public.${fn}`)),
       ...runs.flatMap((c) => c.reads.map((read) => read.table)),

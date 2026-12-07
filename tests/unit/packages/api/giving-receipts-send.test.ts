@@ -1,3 +1,4 @@
+import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -68,6 +69,7 @@ const cleanDonor = {
  * and the gate's consent lookup (`.limit().maybeSingle()`) from one row.
  */
 function buildAdmin(options?: {
+  adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
 }) {
@@ -103,6 +105,7 @@ function buildAdmin(options?: {
     return answer ?? { data: null, error: { code: "42883", message: name } };
   });
 
+  const { tables: receiptTables, storage } = readyMailFile(gift, logs);
   const from = vi.fn((table: string) => {
     if (table === "donors") {
       const chain: Record<string, unknown> = {};
@@ -138,14 +141,17 @@ function buildAdmin(options?: {
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn(() => chain);
-      chain.order = vi.fn(() => settle({ data: [], error: null }));
+      chain.order = vi.fn(() =>
+        settle({ data: options?.adjustments ?? [], error: null }),
+      );
       return chain;
     }
-    throw new Error(`Unexpected table: ${table}`);
+    return receiptTables.from(table);
   });
 
   return {
-    client: { from, rpc } as never,
+    client: { from, rpc, storage } as never,
+    storage,
     logs,
     gift: giftRow,
   };
@@ -250,6 +256,31 @@ describe("sendStagedGiftReceipt consent gate", () => {
       }),
     );
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
+  });
+
+  it("replays a confirmed delivery without depending on the PDF store", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue(gift);
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "recorded",
+      correlationId: "recorded",
+      recipientCount: 1,
+    });
+    const admin = buildAdmin();
+    const send = () =>
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+    expect((await send()).status).toBe("sent");
+    const storage = vi.spyOn(admin.storage, "from").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    expect((await send()).status).toBe("already_sent");
+    expect(storage).not.toHaveBeenCalled();
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
   });
 
   it("proceeds with a normal send when consent allows it", async () => {
@@ -357,6 +388,43 @@ describe("sendStagedGiftReceipt consent gate", () => {
     );
     expect(JSON.stringify(admin.logs)).not.toContain("ada@example.com");
     expect(result).toEqual({ sendLogId: "mail-1", status: "suppressed" });
+  });
+
+  it("does not send the original PDF for a corrected designation when payment completes again", async () => {
+    loadStagedGiftByIdMock.mockResolvedValue({
+      ...gift,
+      status: "posted",
+      intakeFormat: "line_based",
+    });
+    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "wrong-file",
+      correlationId: "recorded",
+      recipientCount: 1,
+    });
+    const admin = buildAdmin({
+      adjustments: [
+        {
+          status: "applied",
+          effective_values: { fundId: "replacement-fund" },
+          created_at: "2026-05-01T00:00:00Z",
+        },
+        {
+          status: "applied",
+          effective_values: { paymentStatus: "completed" },
+          created_at: "2026-05-02T00:00:00Z",
+        },
+      ],
+    });
+    await expect(
+      sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      }),
+    ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {

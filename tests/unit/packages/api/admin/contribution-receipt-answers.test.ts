@@ -1,3 +1,4 @@
+import { readyMailFile } from "../receipt-files/ready-mail-file-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
@@ -36,6 +37,26 @@ import type { Row, State } from "./contribution-receipt-stub";
 import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const RECEIPT_KEY = `donation-receipt/${TENANT_ID}/${DONATION_ID}/staged-1`;
+
+function postedReceiptClient(state: State) {
+  const original = stub(state);
+  const { tables, storage } = readyMailFile({
+    tenantId: TENANT_ID,
+    donationId: DONATION_ID,
+    id: "staged-1",
+    donorId: "donor-1",
+  });
+  return {
+    ...original,
+    storage,
+    from: (table: string) =>
+      ["posted_gifts", "gift_receipt_facts", "gift_receipt_files"].includes(
+        table,
+      )
+        ? tables.from(table)
+        : original.from(table as never),
+  } as unknown as typeof original;
+}
 
 const providerDown = {
   success: false,
@@ -219,7 +240,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
     ];
     state.stagedGift.receipt_status = "failed";
     const answer = await sendStagedGiftReceipt({
-      supabaseAdmin: stub(state),
+      supabaseAdmin: postedReceiptClient(state),
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
@@ -938,7 +959,7 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
       dependencies: {
         sendReceipt: ({ tenantId, stagedGiftId }) =>
           sendStagedGiftReceipt({
-            supabaseAdmin: stub(state),
+            supabaseAdmin: postedReceiptClient(state),
             tenantId,
             stagedGiftId,
           }),

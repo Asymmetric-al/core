@@ -13,6 +13,7 @@ import {
   type MailOutcome,
   type MailSubmission,
 } from "../email/gateway";
+import { receiptMailPayload } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
@@ -278,7 +279,7 @@ const SENDER_MISSING_REASON =
 const RECEIPT_SUPERSEDED_REASON =
   "This gift was corrected before its first receipt went out, so that receipt is not sent: the corrected receipt replaces it.";
 
-function receiptAnswer(
+export function receiptAnswer(
   outcome: MailOutcome,
   answer: "attempt" | "row",
 ): ReceiptSendResult {
@@ -461,13 +462,11 @@ export function receiptWithheld(gift: {
   return null;
 }
 
-export async function sendStagedGiftReceipt(input: {
+export async function prepareStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
-  mail?: MailDependencies;
-}): Promise<ReceiptSendResult> {
-  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+}): Promise<MailSubmission> {
   const clock = await mailClient(input.supabaseAdmin).rpc(
     "mail_receipt_clock",
     {},
@@ -480,18 +479,35 @@ export async function sendStagedGiftReceipt(input: {
     throw new Error("Receipt request time is unavailable.");
   }
   const gift = await loadReceiptGift(input);
-  if (gift.intakeFormat === "line_based" && receiptWithheld(gift) !== null) {
+  if (
+    gift.intakeFormat === "line_based" &&
+    receiptWithheld(gift) === "gift_not_posted"
+  ) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
+  const submission = receiptSubmission(
+    gift,
+    await receiptRecipient(input.supabaseAdmin, gift),
+  );
+  return {
+    ...submission,
+    receiptPayload: (request) =>
+      receiptMailPayload(input.supabaseAdmin, gift, request),
+    requestedAt: clock.data,
+  };
+}
+
+export async function sendStagedGiftReceipt(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  mail?: MailDependencies;
+}): Promise<ReceiptSendResult> {
+  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+  const submission = await prepareStagedGiftReceipt(input);
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
-    {
-      ...receiptSubmission(
-        gift,
-        await receiptRecipient(input.supabaseAdmin, gift),
-      ),
-      requestedAt: clock.data,
-    },
+    submission,
     deps,
   );
   return receiptAnswer(outcome, "attempt");
@@ -510,10 +526,14 @@ export async function rebuildStagedGiftReceipt(input: {
   if (withheld !== null) return { withheld, submission: null };
   return {
     withheld: null,
-    submission: receiptSubmission(
-      gift,
-      await receiptRecipient(input.supabaseAdmin, gift),
-    ),
+    submission: {
+      ...receiptSubmission(
+        gift,
+        await receiptRecipient(input.supabaseAdmin, gift),
+      ),
+      receiptPayload: (request) =>
+        receiptMailPayload(input.supabaseAdmin, gift, request),
+    },
   };
 }
 

@@ -591,6 +591,12 @@ from private.mail_event_holds
 order by received_at;
 ```
 
+## Stored PDFs on ordinary gift receipts
+
+A new ordinary receipt email attaches the current ready PDF for the posted gift and its donor. The sender checks the organization, publication permission, byte length and SHA-256 of the stored file. An unavailable file or a withdrawn worker name holds the email before it reaches the provider. A changed amount or designation also holds a new attachment until the corrected receipt version can be identified.
+
+A retry uses the delivery record's original provider key and payload. A receipt opened before PDF attachments were introduced can therefore finish as an attachment-free email. An accepted delivery stays accepted if staff repeat the send or the file store is unavailable. Delivery uncertainty continues to require review.
+
 ## Webhook Events for Delivery Records
 
 Receipts and updated receipts go through the mail gateway
