@@ -710,6 +710,38 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).toEqual([{ id: snapshot }]);
     }));
 
+  it("withholds a fresh email snapshot without a recorded correction after a label-only reissue", () =>
+    inTx(db, async () => {
+      const { A, beneficiary, intake, postedId } = await postWorkerGift();
+      expect(
+        (
+          await db.query(
+            `update public.parties p set do_not_publish=true from public.missionaries m
+          where p.tenant_id=m.tenant_id and p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
+            [A.tenant, beneficiary],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await db.query("select public.gift_receipt_file_claim(25)");
+      const sealed = await db.query<{ id: string }>(
+        `insert into public.contribution_receipt_snapshots(tenant_id,donation_id,kind,created_at)
+         values($1,$2,'email',clock_timestamp()) returning id`,
+        [A.tenant, intake.donationId],
+      );
+      expect(sealed.rowCount).toBe(1);
+      const proof = await db.query(
+        `select s.adjustment_id, s.created_at > r.completed_at as fresh,
+                public.check_correction_receipt_claim_current(s.tenant_id,s.donation_id,s.adjustment_id,s.id) as current
+           from public.contribution_receipt_snapshots s
+           join private.receipt_reissues r on r.tenant_id=s.tenant_id and r.posted_gift_id=$3
+           join public.gift_receipt_facts f on f.tenant_id=r.tenant_id and f.id=r.successor_facts_id
+          where s.tenant_id=$1 and s.id=$2 and f.fact_reason='worker_restricted'`,
+        [A.tenant, sealed.rows[0]!.id, postedId],
+      );
+      expect(proof.rows).toEqual([
+        { adjustment_id: null, fresh: true, current: false },
+      ]);
+    }));
   it("admits a later correction after a label-only reissue and still withholds a financially superseded claim", () =>
     inTx(db, async () => {
       const { A, actor, beneficiary, intake, postedId } =
@@ -772,6 +804,19 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ]);
       expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
       expect(await seal(earlier)).toEqual(originalSnapshot);
+      expect(
+        (
+          await db.query(
+            `select a.created_at < r.completed_at as earlier_correction,
+                s.created_at > r.completed_at as retried_after_reissue
+           from public.contribution_receipt_snapshots s
+           join public.contribution_adjustments a on a.tenant_id=s.tenant_id and a.id=s.adjustment_id
+           join private.receipt_reissues r on r.tenant_id=s.tenant_id and r.posted_gift_id=$3
+          where s.tenant_id=$1 and s.id=$2`,
+            [A.tenant, originalSnapshot.snapshot_id, postedId],
+          )
+        ).rows,
+      ).toEqual([{ earlier_correction: true, retried_after_reissue: true }]);
       expect(await current(earlier, originalSnapshot.snapshot_id)).toBe(false);
 
       const later = await makeCorrection("0 seconds");
