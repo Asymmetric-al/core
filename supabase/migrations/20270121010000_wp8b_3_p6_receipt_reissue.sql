@@ -289,7 +289,7 @@
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_sweep(integer,text,text)'::regprocedure);
 --   before_text constant text := $old$'expired', v_expired, 'purged', v_purged, 'rows', v_rows,
 --     'reissues', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
---        THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)-jsonb_array_length(v_rows)))
+--        THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)))
 --        ELSE '[]'::jsonb END$old$;
 --   after_text constant text := $new$'expired', v_expired, 'purged', v_purged, 'rows', v_rows$new$;
 -- BEGIN
@@ -1574,8 +1574,9 @@ BEGIN
   FOR task IN SELECT q.previous_facts_id,q.tenant_id,q.successor_facts_id,g.staged_gift_id,f.donor_id
       FROM private.receipt_reissues q JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(q.tenant_id,q.posted_gift_id)
       JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(q.tenant_id,q.successor_facts_id)
-      WHERE q.mail_disposition IS NULL AND EXISTS(SELECT 1 FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(f.tenant_id,f.id) AND r.status='ready')
-      ORDER BY q.requested_at,q.previous_facts_id LIMIT p_limit FOR UPDATE OF q SKIP LOCKED LOOP
+      WHERE (q.mail_disposition IS NULL OR q.mail_disposition='uncertain')
+        AND EXISTS(SELECT 1 FROM public.gift_receipt_files r WHERE (r.tenant_id,r.facts_id)=(f.tenant_id,f.id) AND r.status='ready')
+      ORDER BY (q.mail_disposition IS NOT DISTINCT FROM 'uncertain'),q.requested_at,q.previous_facts_id LIMIT p_limit FOR UPDATE OF q SKIP LOCKED LOOP
     IF authz.receipt_version_obsolete(task.tenant_id,task.staged_gift_id,task.successor_facts_id::text) THEN
       decision:='ineligible';
     ELSE
@@ -1583,7 +1584,9 @@ BEGIN
     END IF;
     IF decision='automatic' THEN
       due:=due||jsonb_build_object('tenant_id',task.tenant_id,'staged_gift_id',task.staged_gift_id,'facts_id',task.successor_facts_id);
-      UPDATE private.receipt_reissues SET requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
+      UPDATE private.receipt_reissues SET mail_disposition=NULL,requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
+    ELSIF decision='uncertain' THEN
+      UPDATE private.receipt_reissues SET mail_disposition='uncertain',requested_at=clock_timestamp() WHERE previous_facts_id=task.previous_facts_id;
     ELSE
       UPDATE private.receipt_reissues SET mail_disposition=COALESCE(decision,'ineligible') WHERE previous_facts_id=task.previous_facts_id;
     END IF;
@@ -1632,7 +1635,7 @@ DECLARE
   before_text constant text := $old$'expired', v_expired, 'purged', v_purged, 'rows', v_rows$old$;
   after_text constant text := $new$'expired', v_expired, 'purged', v_purged, 'rows', v_rows,
     'reissues', CASE WHEN p_purpose='receipt' AND p_source_kind='staged_gift'
-       THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)-jsonb_array_length(v_rows)))
+       THEN private.due_receipt_reissues(GREATEST(0,LEAST(p_limit,200)))
        ELSE '[]'::jsonb END$new$;
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
