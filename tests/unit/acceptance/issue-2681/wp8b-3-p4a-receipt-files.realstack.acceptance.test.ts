@@ -1267,6 +1267,16 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ previous_facts_id: (await factsOf(id))[0]!.id }]);
+        const restrictedScans = await scans();
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET do_not_publish=false,public_alias='Project' WHERE id=$1 RETURNING id",
+              [party],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await scans()).toBe(restrictedScans);
       }));
 
     it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
