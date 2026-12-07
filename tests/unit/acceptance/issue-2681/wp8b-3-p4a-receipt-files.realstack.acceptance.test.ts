@@ -1203,6 +1203,72 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("unrelated Party edits never read receipt facts and restrictions find the affected snapshots through the designation index", () =>
+      inTx(db, async () => {
+        const { fx, financeA, w, own } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await role(db, null);
+        const party = await partyOf(w);
+        const donor = (
+          await db.query(
+            "INSERT INTO public.parties(tenant_id,display_name) VALUES ($1,'Donor contact') RETURNING id",
+            [fx.A.tenant],
+          )
+        ).rows[0].id;
+        expect(donor).toBeTruthy();
+        await db.query("SET LOCAL enable_seqscan=off");
+        const scans = async () =>
+          Number(
+            (
+              await db.query(
+                `SELECT pg_stat_get_xact_numscans('public.gift_receipt_facts'::regclass)
+            + COALESCE(sum(pg_stat_get_xact_numscans(indexrelid)),0) AS reads
+           FROM pg_index WHERE indrelid='public.gift_receipt_facts'::regclass`,
+              )
+            ).rows[0].reads,
+          );
+        const before = await scans();
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET do_not_publish=true WHERE id=$1 RETURNING id",
+              [donor],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await scans()).toBe(before);
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET public_alias='Another public name' WHERE id=$1 RETURNING id",
+              [party],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await scans()).toBe(before);
+        await withhold(party, "Restricted alias", true);
+        expect(
+          Number(
+            (
+              await db.query(
+                "SELECT pg_stat_get_xact_numscans('public.receipt_worker_designations'::regclass) AS scans",
+              )
+            ).rows[0].scans,
+          ),
+        ).toBeGreaterThan(0);
+        expect(
+          (
+            await db.query(
+              "SELECT previous_facts_id FROM private.receipt_reissues WHERE tenant_id=$1",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).toEqual([{ previous_facts_id: (await factsOf(id))[0]!.id }]);
+      }));
+
     it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
       inTx(db, async () => {
         const { fx, financeA, own, w } = await world();
