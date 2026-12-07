@@ -47,6 +47,6 @@
 | `tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)`  | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 | `tenant_guard.run_local_giving_reconciliation(uuid,uuid)`                                         | DEFINER  | `authenticated`, `tenant_guard` (owner)            |
 
-Migration `20270109010000_wp8c2_staff_actions.sql` authorizes each command against the selected staff assignment. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
+Migration `20270120010000_wp8c2_staff_actions.sql` authorizes each command against the selected staff assignment. The existing provider worker uses the frozen connected account and records the provider ID. Signed refund evidence settles its reserved lines. Down closes enqueue and approval execution while preserving these records for the worker.
 
 The unposted cash reader groups signed and staff evidence by refund ID. An incomplete snapshot holds further claims until its refund IDs and amounts reconcile. The owner-only trigger retries the affected snapshot review when refund membership changes on the same donation.

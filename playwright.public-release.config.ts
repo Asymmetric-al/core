@@ -21,6 +21,8 @@ const releaseEnv: Record<string, string | undefined> = {
   EVE_BASE_URL: process.env.EVE_BASE_URL || "http://127.0.0.1:9",
   CORE_SERVE_UNDER_PATHS: undefined,
   PUBLIC_RELEASES_ENABLED: "true",
+  EXPOSE_TESTING_API: "1",
+  VERCEL_ENV: "preview",
   FRONT_STAMP_KEY:
     process.env.FRONT_STAMP_KEY || randomBytes(32).toString("hex"),
   NEXT_PUBLIC_DONOR_URL: `http://localhost:${PUBLIC_RELEASE_PORT}`,

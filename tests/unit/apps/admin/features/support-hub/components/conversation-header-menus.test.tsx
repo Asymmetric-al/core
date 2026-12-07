@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => ({
   setStatus: vi.fn(),
   setPriority: vi.fn(),
   assign: vi.fn(),
+  assignHeld: false,
+  readAgain: vi.fn(),
   roundRobin: vi.fn().mockResolvedValue(null),
   toggleLabel: vi.fn(),
   currentAgentId: "agent-1" as string | null,
@@ -45,7 +47,11 @@ vi.mock(
   () => ({
     useSetSupportConversationStatus: () => ({ mutate: mocks.setStatus }),
     useSetSupportConversationPriority: () => ({ mutate: mocks.setPriority }),
-    useAssignSupportConversation: () => ({ mutate: mocks.assign }),
+    useAssignSupportConversation: () => ({
+      mutate: mocks.assign,
+      heldFor: () => mocks.assignHeld,
+      readAgain: mocks.readAgain,
+    }),
     useApplyRoundRobinAssignment: () => ({
       mutateAsync: mocks.roundRobin,
       isPending: false,
@@ -108,6 +114,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   mocks.currentAgentId = "agent-1";
+  mocks.assignHeld = false;
 });
 afterEach(() => {
   cleanup();
@@ -196,6 +203,9 @@ describe("conversation assignee menu", () => {
     for (const name of ["Assign to me", "Unassign", "Round-robin assign"])
       expect(within(menu).getByRole("menuitem", { name })).toBeTruthy();
     expect(
+      within(menu).queryByRole("menuitem", { name: "Read again" }),
+    ).toBeNull();
+    expect(
       within(menu)
         .getByRole("menuitemradio", { name: "Ben Agent" })
         .getAttribute("aria-checked"),
@@ -230,6 +240,19 @@ describe("conversation assignee menu", () => {
     expect(
       within(menu).queryByRole("menuitem", { name: "Assign to me" }),
     ).toBeNull();
+  });
+
+  it("offers Read again while a lost assignment is held, and reads the conversation again without assigning (red: assigning again was the only way to read it again)", async () => {
+    mocks.assignHeld = true;
+    render(<ConversationAssigneeMenu conversation={conversation} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Assigned to Ben Agent" }),
+    );
+    const menu = await screen.findByRole("menu");
+
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Read again" }));
+    expect(mocks.readAgain).toHaveBeenCalledOnce();
+    expect(mocks.assign).not.toHaveBeenCalled();
   });
 });
 

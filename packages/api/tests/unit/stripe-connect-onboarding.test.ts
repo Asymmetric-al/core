@@ -415,6 +415,15 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       );
     }
   });
+  it("refuses a loopback callback when only a Vercel custom target is set", () => {
+    expect(() =>
+      resolveAdminConfiguredOrigin({
+        NEXT_PUBLIC_APP_URL: "http://localhost:3030",
+        VERCEL_TARGET_ENV: "staging",
+      }),
+    ).toThrow();
+  });
+
   it("admits a preview URL only for the exact deployment of the admin project", () => {
     const address = "https://admin-preview-asymmetric-al.vercel.app";
     const env = {
