@@ -4,7 +4,7 @@ import { POST as retryInbound } from "../../../../../packages/api/src/admin/supp
 import {
   listInboundAttachments,
   loadInboundEmailForWorkflow,
-  markInboundBodyRetrievalFailed,
+  recordInboundProcessingFailure,
   requestInboundEmailRetryDispatch,
   retrieveInboundBody,
   routeReadyInboundEmail,
@@ -106,16 +106,41 @@ function createInboundClientMock(
       }
       return read();
     });
-    const updateIn = vi.fn().mockResolvedValue({ data: null, error: null });
-    const updateEqResult = Object.assign(
-      Promise.resolve({ data: null, error: options.updateError ?? null }),
-      { in: updateIn },
-    );
-    const updateEq = vi.fn(() => updateEqResult);
-    const update = vi.fn((values: Record<string, unknown>) => {
-      updates.push({ values });
-      return { eq: updateEq };
-    });
+    const update = (values: Record<string, unknown>) => {
+      const write = {
+        eq(column: string, value: unknown) {
+          query.eq(column, value);
+          return write;
+        },
+        in(column: string, values: readonly unknown[]) {
+          query.in(column, values);
+          return write;
+        },
+        then(
+          resolve: (value: {
+            data: null;
+            error: { message: string } | null;
+          }) => unknown,
+          reject: (error: unknown) => unknown,
+        ) {
+          if (
+            !filters.mock.calls.some(
+              ([column, value]) =>
+                column === "tenant_id" && value === TENANT_ID,
+            )
+          ) {
+            throw new Error("inbound update requires the requesting tenant");
+          }
+          return Promise.resolve(query)
+            .then(({ data }) => {
+              if (Array.isArray(data) && data.length) updates.push({ values });
+              return { data: null, error: options.updateError ?? null };
+            })
+            .then(resolve, reject);
+        },
+      };
+      return write;
+    };
 
     return { select: query.select.bind(query), update };
   });
@@ -293,13 +318,43 @@ describe("inbound email workflow adapter (#294)", () => {
   it("marks exhausted body retrieval failed while keeping the placeholder visible", async () => {
     const mock = createInboundClientMock(inboundRow());
 
-    await markInboundBodyRetrievalFailed(mock.client, {
-      inboundEmailRowId: ROW_ID,
-    });
+    await recordInboundProcessingFailure(
+      mock.client,
+      { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+      "inbound_body_retrieval_failed",
+    );
 
     expect(mock.updates[0]?.values).toEqual({
       body_retrieval_status: "failed",
     });
+  });
+
+  it("keeps an exhausted failure in the requesting organization", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    await recordInboundProcessingFailure(
+      mock.client,
+      { tenantId: TENANT_ID, inboundEmailRowId: FOREIGN_ROW_ID },
+      "inbound_body_retrieval_failed",
+    );
+    expect(mock.updates).toEqual([]);
+  });
+
+  it("logs an exhausted failure with no organization and makes no database request", async () => {
+    const mock = createInboundClientMock(inboundRow());
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await recordInboundProcessingFailure(
+        mock.client,
+        { inboundEmailRowId: ROW_ID },
+        "inbound_body_retrieval_failed",
+      );
+      expect(mock.from).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        "[workflows] inbound_processing_failure_missing_tenant",
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("records attachment failures without blocking the workflow", async () => {
