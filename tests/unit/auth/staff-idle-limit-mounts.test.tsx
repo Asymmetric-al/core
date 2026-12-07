@@ -20,6 +20,9 @@ const DEADLINES = {
 
 const state = vi.hoisted(() => ({ headers: new Headers() }));
 
+vi.mock("@asym/api/auth/donor-portal-admission", () => ({
+  donorPortalLinkRedirect: async () => null,
+}));
 vi.mock("next/headers", () => ({ headers: async () => state.headers }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),

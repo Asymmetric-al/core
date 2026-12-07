@@ -1,13 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const held = vi.hoisted(() => ({ roles: [] as string[] }));
+const held = vi.hoisted(() => ({
+  roles: [] as string[],
+  operator: false,
+  link: vi.fn(),
+}));
+
+vi.mock("../../../packages/api/src/auth/donor-portal-admission", () => ({
+  donorPortalLinkRedirect: held.link,
+}));
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: held.operator, error: null }),
     auth: {
       exchangeCodeForSession: async () => ({ error: null }),
       getUser: async () => ({
-        data: { user: { id: "44444444-4444-4444-4444-444444444444" } },
+        data: { user: { id: "44444444-4444-4444-8444-444444444444" } },
       }),
     },
   }),
@@ -17,6 +26,8 @@ vi.mock("@asym/auth/principal", () => ({
   createRpcAssignmentReader: () => ({
     listActiveAssignments: async () =>
       held.roles.map((role) => ({
+        id: "00000000-0000-4000-8000-000000000002",
+        user_id: "44444444-4444-4444-8444-444444444444",
         tenant_id: "00000000-0000-0000-0000-000000000001",
         role,
       })),
@@ -33,14 +44,23 @@ function callback(path: string): Request {
 
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+  held.link.mockReset().mockResolvedValue(null);
   held.roles = [];
+  held.operator = false;
 });
 
 describe("the donor app's sign-in callback landing", () => {
-  it("a person with no live membership lands on /no-access", async () => {
+  it("an unassigned giver lands on the claim page", async () => {
     const response = await GET(callback("/auth/callback?code=abc"));
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("/no-access");
+    expect(response.headers.get("location")).toBe("/auth/claim");
+  });
+
+  it("keeps an unassigned operator outside the claim redirect", async () => {
+    held.operator = true;
+    expect(
+      (await GET(callback("/auth/callback?code=abc"))).headers.get("location"),
+    ).toBe("/no-access");
   });
 
   it.each([["staff"], ["missionary"]])(
@@ -52,6 +72,22 @@ describe("the donor app's sign-in callback landing", () => {
     },
   );
 
+  it("sends one unlinked donor to claim and refuses two donor assignments", async () => {
+    held.link.mockResolvedValue("/auth/claim");
+    held.roles = ["donor"];
+    expect(
+      (
+        await GET(callback("/auth/callback?code=abc&next=/donor-dashboard"))
+      ).headers.get("location"),
+    ).toBe("/auth/claim");
+    held.roles = ["donor", "donor"];
+    expect(
+      (
+        await GET(callback("/auth/callback?code=abc&next=/donor-dashboard"))
+      ).headers.get("location"),
+    ).toBe("/no-access");
+    expect(held.link).toHaveBeenCalledTimes(1);
+  });
   it("a donor lands on the dashboard (guard)", async () => {
     held.roles = ["donor"];
     const response = await GET(callback("/auth/callback?code=abc"));
