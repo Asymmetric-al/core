@@ -84,5 +84,26 @@ BEGIN
 END $patch$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+DO $patch$
+DECLARE
+ definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
+ old_text constant text := $old$IF partial AND EXISTS(SELECT 1 FROM public.staged_gifts$old$;
+ new_text constant text := $new$IF (partial OR private.preposted_refund_matches(p_tenant_id,intake)) AND EXISTS(SELECT 1 FROM public.staged_gifts$new$;
+BEGIN
+ IF strpos(definition,new_text)>0 THEN
+   IF strpos(substr(definition,strpos(definition,new_text)+length(new_text)),new_text)>0 OR strpos(replace(definition,new_text,''),old_text)>0 THEN
+     RAISE EXCEPTION 'Repeated installed definition in tenant_guard.reduce_deferred_refund(uuid,uuid,integer)';
+   END IF;
+   RETURN;
+ END IF;
+ IF strpos(definition,old_text)=0 OR strpos(substr(definition,strpos(definition,old_text)+length(old_text)),old_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.reduce_deferred_refund(uuid,uuid,integer)';
+ END IF;
+ EXECUTE replace(definition,old_text,new_text);
+END $patch$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 NOTIFY pgrst,'reload schema';
 COMMIT;
