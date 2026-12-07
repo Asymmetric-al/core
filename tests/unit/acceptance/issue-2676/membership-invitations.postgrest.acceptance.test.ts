@@ -195,6 +195,63 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
     });
 
+    it("exposes only the anchored service mint and returns a verifier once through PostgREST", async () => {
+      const invitation = randomUUID(),
+        dispatch = randomUUID();
+      const body = { p_dispatch_id: dispatch, p_attempt: 1 };
+      const path = "rest/v1/rpc/mint_member_invitation";
+      const call = (key: string, token: string, args: object = body) =>
+        api(path, key, token, { body: args });
+      try {
+        await db!.query("begin");
+        await db!.query(
+          "insert into public.workflow_dispatch_requests(id,tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key,status,dispatch_attempts,dispatched_at) values($1,$2,'identity','membership/invitation.requested','membership_invitation',$3,$3,'dispatched',1)",
+          [dispatch, tenantId, invitation],
+        );
+        await db!.query(
+          `insert into public.membership_invitations(id,tenant_id,email,role,staff_role,purpose,delivery_mode,selector,verifier_digest_version,invited_by,reason,expires_at,issuance_key,issuance_host,dispatch_id,recipient_digest)
+          values($1,$2,'intake@example.org','staff','finance','member_invite','email',replace($1::text,'-',''),0,$3,'HTTP fixture',now()+interval '1 day',$1,(select host from private.core_surface_hosts where surface='staff'),$4,sha256(convert_to('intake@example.org','UTF8')))`,
+          [invitation, tenantId, adminUserId, dispatch],
+        );
+        await db!.query("commit");
+        for (const token of [anon!, staffToken, adminToken]) {
+          expect([401, 403, 404]).toContain((await call(anon!, token)).status);
+        }
+        expect(
+          (
+            await call(service!, service!, {
+              ...body,
+              p_tenant_id: randomUUID(),
+            })
+          ).status,
+        ).toBe(404);
+        const stale = await call(service!, service!, { ...body, p_attempt: 2 });
+        expect((await stale.json()).code).toBe("55000");
+        const minted = await call(service!, service!);
+        expect(minted.status).toBe(200);
+        const result = await minted.json();
+        expect(result.invitation_id).toBe(invitation);
+        expect(typeof result.verifier).toBe("string");
+        const again = await call(service!, service!);
+        expect(again.status).toBe(200);
+        expect(await again.json()).toEqual({
+          tenant_id: tenantId,
+          invitation_id: invitation,
+          submission_id: dispatch,
+          outcome: "already_minted",
+        });
+      } finally {
+        await db!.query("rollback");
+        await db!.query(
+          "delete from public.membership_invitations where id=$1",
+          [invitation],
+        );
+        await db!.query(
+          "delete from public.workflow_dispatch_requests where id=$1",
+          [dispatch],
+        );
+      }
+    });
     it("invites, lists without verifier_hash, revokes, refuses non-admin staff, and refuses revoked acceptance", async () => {
       const staffDenied = await api(
         "rest/v1/rpc/invite_member",
