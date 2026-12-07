@@ -55,17 +55,55 @@ describe("The contribution detail reads its route's answer through its schema", 
     },
   );
 
-  it("reads a whole detail", async () => {
+  it("reads a whole detail when both viewer flags are absent", async () => {
     const contribution = fullContributionDetail(DONATION_ID);
     fetchMock.mockResolvedValue(
       Response.json({ contribution, requestId: "req-1" }),
     );
     const { result } = renderDetailHook();
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.data).toEqual(contribution);
+    expect(result.current.data).toStrictEqual(contribution);
   });
 
   it.each([
+    { canReviewPostedChanges: true },
+    { canReviewPostedChanges: false },
+    { receiptFileVisible: true },
+    { receiptFileVisible: false },
+  ])("preserves %j from the detail response", async (viewerFlag) => {
+    const contribution = {
+      ...fullContributionDetail(DONATION_ID),
+      ...viewerFlag,
+    };
+    fetchMock.mockResolvedValue(
+      Response.json({ contribution, requestId: "req-1" }),
+    );
+    const { result } = renderDetailHook();
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toStrictEqual(contribution);
+  });
+
+  it.each([
+    [
+      "with a non-boolean posted-change review flag",
+      {
+        contribution: {
+          ...fullContributionDetail(DONATION_ID),
+          canReviewPostedChanges: "false",
+        },
+        requestId: "req-1",
+      },
+    ],
+    [
+      "with a non-boolean receipt file visibility flag",
+      {
+        contribution: {
+          ...fullContributionDetail(DONATION_ID),
+          receiptFileVisible: "false",
+        },
+        requestId: "req-1",
+      },
+    ],
     ["of the wrong shape", { contribution: { id: DONATION_ID } }],
     [
       "with a payment status the screen does not know",

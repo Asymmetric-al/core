@@ -237,6 +237,25 @@ function hasOpenItems(summary: BatchItemSummary) {
   return summary.pending > 0 || summary.running > 0;
 }
 
+function unwrittenItemCount(summary: BatchItemSummary, totalCount: unknown) {
+  const written = summary.processed + summary.pending + summary.running;
+  return Math.max(0, Number(totalCount ?? 0) - written);
+}
+
+function withUnwrittenItemsFailed(
+  summary: BatchItemSummary,
+  totalCount: unknown,
+): BatchItemSummary {
+  const unwritten = unwrittenItemCount(summary, totalCount);
+  return unwritten === 0
+    ? summary
+    : {
+        ...summary,
+        processed: summary.processed + unwritten,
+        failed: summary.failed + unwritten,
+      };
+}
+
 function isBatchStale(row: JsonRecord, nowMs = Date.now()) {
   const createdAt = asString(row.created_at);
   if (!createdAt) {
@@ -546,7 +565,7 @@ export async function processPersistedContributionBatch(input: {
   const { data: batchRow, error: batchError } = await input.supabaseAdmin
     .from("contribution_operation_batches")
     .select(
-      "id, operation, source_surface, reason, confirmation_snapshot, status, execution_mode, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count, created_by_profile_id, created_at",
+      "id, operation, source_surface, reason, confirmation_snapshot, status, execution_mode, total_count, processed_count, succeeded_count, skipped_count, failed_count, follow_up_task_count, created_by_profile_id, created_at",
     )
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId)
@@ -598,11 +617,14 @@ export async function processPersistedContributionBatch(input: {
       reason: retiredReason,
     });
 
-    const summary = await readBatchItemSummary({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      batchId: input.batchId,
-    });
+    const summary = withUnwrittenItemsFailed(
+      await readBatchItemSummary({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        batchId: input.batchId,
+      }),
+      batchRow.total_count,
+    );
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -635,11 +657,14 @@ export async function processPersistedContributionBatch(input: {
       });
     }
 
-    const summary = await readBatchItemSummary({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      batchId: input.batchId,
-    });
+    const summary = withUnwrittenItemsFailed(
+      await readBatchItemSummary({
+        supabaseAdmin: input.supabaseAdmin,
+        tenantId: input.tenantId,
+        batchId: input.batchId,
+      }),
+      batchRow.total_count,
+    );
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -673,7 +698,9 @@ export async function processPersistedContributionBatch(input: {
       tenantId: input.tenantId,
       batchId: input.batchId,
     });
-    const finalize = !hasOpenItems(summary);
+    const finalize =
+      !hasOpenItems(summary) &&
+      unwrittenItemCount(summary, batchRow.total_count) === 0;
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -755,7 +782,9 @@ export async function processPersistedContributionBatch(input: {
     tenantId: input.tenantId,
     batchId: input.batchId,
   });
-  const finalize = !hasOpenItems(summary);
+  const finalize =
+    !hasOpenItems(summary) &&
+    unwrittenItemCount(summary, batchRow.total_count) === 0;
   const status = await updateBatchProgress({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
