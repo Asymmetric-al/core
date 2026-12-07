@@ -282,7 +282,7 @@ export function LinkedReceiptResendForm({
                 value={identifier}
                 required
                 maxLength={256}
-                onInput={(event) => setIdentifier(event.currentTarget.value)}
+                onChange={(event) => setIdentifier(event.target.value)}
               />
             </div>
             <fieldset className="grid gap-2">
@@ -314,7 +314,7 @@ export function LinkedReceiptResendForm({
                 value={reference}
                 required
                 maxLength={160}
-                onInput={(event) => setReference(event.currentTarget.value)}
+                onChange={(event) => setReference(event.target.value)}
               />
             </div>
             {mutation.isError && <p role="alert">{mutation.error.message}</p>}
