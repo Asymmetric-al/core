@@ -61,13 +61,12 @@ const runbookSchema = z
   .object({
     evidence: evidenceSchema,
     owner: eveLaunchSafeTextSchema,
-    path: runbookPathSchema.refine(
-      (value) => !sensitiveTextPattern.test(value),
-      {
+    path: runbookPathSchema
+      .refine((value) => value.trim().length > 0, "A runbook path is required.")
+      .refine((value) => !sensitiveTextPattern.test(value), {
         message:
           "Launch evidence must contain only safe summaries and references.",
-      },
-    ),
+      }),
     runbookId: z.enum(
       Object.keys(EVE_LAUNCH_RUNBOOKS) as [
         keyof typeof EVE_LAUNCH_RUNBOOKS,
@@ -127,7 +126,7 @@ export const eveLaunchStoredManifestDocumentSchema =
     runbooks: z.array(
       runbookSchema.extend({
         path: runbookPathSchema.transform((value) =>
-          sensitiveTextPattern.test(value)
+          value.trim().length === 0 || sensitiveTextPattern.test(value)
             ? EVE_LAUNCH_WITHHELD_RUNBOOK_PATH
             : value,
         ),
