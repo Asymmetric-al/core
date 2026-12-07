@@ -25,6 +25,17 @@ BEGIN
        $old$ OR binding NOT IN ('active','restricted')$old$,
        $new$ OR intake.livemode IS DISTINCT FROM false OR binding NOT IN ('active','restricted')$new$),
       (3, 'private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)'::regprocedure,
+       $old$ IF gift IS NULL THEN
+   -- The worker may see the signed refund before the staff call has its ID.$old$,
+       $new$ IF status IN ('failed','canceled') AND r.state IS DISTINCT FROM 'confirmed' AND r.state IS DISTINCT FROM 'failed'
+    AND EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
+      WHERE a.tenant_id=p_tenant AND a.donation_id=p_donation AND a.state='claimed'
+        AND a.provider_reference_id IS NULL AND a.requested_amount=amount) THEN
+   RETURN 'waiting_for_payment';
+ END IF;
+ IF gift IS NULL THEN
+   -- The worker may see the signed refund before the staff call has its ID.$new$),
+      (4, 'private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)'::regprocedure,
        $old$ IF delta=0 THEN RETURN 'failed'; END IF;$old$,
        $new$ IF delta=0 THEN
    -- A first failure has no ledger debit to reverse. Only undo a header amount
