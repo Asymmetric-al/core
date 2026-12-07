@@ -13,15 +13,13 @@ export async function invitationRecorder() {
     res.setHeader("content-type", "application/json");
     if (req.method === "POST" && req.url === "/emails") {
       uncertainKeys.push(String(req.headers["idempotency-key"]));
-      res
-        .writeHead(409)
-        .end(
-          JSON.stringify({
-            statusCode: 409,
-            name: "invalid_idempotent_request",
-            message: "Submission outcome unknown.",
-          }),
-        );
+      res.writeHead(409).end(
+        JSON.stringify({
+          statusCode: 409,
+          name: "invalid_idempotent_request",
+          message: "Submission outcome unknown.",
+        }),
+      );
       return;
     }
     if (req.method !== "POST" || req.url !== "/e/local-invitation-events") {
