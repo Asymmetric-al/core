@@ -199,4 +199,48 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
       expect(item?.evidenceEventId).toBe(good.id);
       expect((await decide(f, "adopt", good.id, 7800)).ok).toBe(true);
     }));
+  it("retains the parked operation and repair case until the original binding can retry", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      const state = async () =>
+        (
+          await db.query(
+            `select o.status,c.resolved_at is null as open
+    from public.donation_saga_outbox o join public.payment_repair_cases c on c.tenant_id=o.tenant_id and c.operation_id=o.id
+    where o.tenant_id=$1 and o.id=$2`,
+            [f.A.tenant, f.id],
+          )
+        ).rows;
+      expect(await state()).toEqual([{ status: "parked", open: true }]);
+      expect(
+        (
+          await db.query(
+            "update public.payment_account_bindings set status='restricted',restricted_at=now() where tenant_id=$1 and id=$2",
+            [f.A.tenant, f.A.binding],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect(await decide(f, "retry")).toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      expect(await state()).toEqual([{ status: "parked", open: true }]);
+      expect(
+        (
+          await db.query(
+            "update public.payment_account_bindings set status='active',restricted_at=null where tenant_id=$1 and id=$2",
+            [f.A.tenant, f.A.binding],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect((await decide(f, "retry")).rows[0]?.r).toMatchObject({
+        outcome: "retried",
+        replayed: false,
+      });
+      expect((await decide(f, "retry")).rows[0]?.r).toMatchObject({
+        outcome: "retried",
+        replayed: true,
+      });
+      expect(await state()).toEqual([{ status: "retry_wait", open: false }]);
+    }));
 });
