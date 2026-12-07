@@ -1589,6 +1589,96 @@ describe("bulk contribution preview and execution", () => {
     ).toBe(false);
   });
 
+  it.each([
+    ["a batch over 30 minutes old", "resend_receipt", 60],
+    ["a batch whose action is retired", "stripe_replay", 0],
+  ])(
+    "finalizes %s whose items were never written as failed, counting every gift, as when its first request stopped before the items and a replay of the same token reaches the process step (red: complete with nothing sent, which released the retry hold)",
+    async (_, operation, ageMinutes) => {
+      const batchUpdates: Array<Record<string, unknown>> = [];
+      const supabaseAdmin = {
+        from(table: string) {
+          const builder = {
+            select() {
+              return builder;
+            },
+            eq() {
+              return builder;
+            },
+            in() {
+              return builder;
+            },
+            order() {
+              return builder;
+            },
+            limit() {
+              return Promise.resolve({ data: [], error: null }) as never;
+            },
+            single: async () => ({
+              data: {
+                id: "batch_1",
+                operation,
+                source_surface: "bulk_action",
+                status: "running",
+                execution_mode: "background",
+                total_count: 2,
+                reason: "Bulk receipt resend requested from Contribution Hub.",
+                confirmation_snapshot: { confirmationToken: "confirm_1" },
+                created_at: new Date(
+                  Date.now() - ageMinutes * 60 * 1000,
+                ).toISOString(),
+              },
+              error: null,
+            }),
+            update(payload: Record<string, unknown>) {
+              if (table === "contribution_operation_batches") {
+                batchUpdates.push(payload);
+              }
+              return builder;
+            },
+            then<TResult>(
+              onfulfilled: (value: {
+                data?: Array<Record<string, unknown>>;
+                error: null;
+              }) => TResult,
+            ): Promise<TResult> {
+              const value =
+                table === "contribution_operation_batch_items"
+                  ? { data: [], error: null }
+                  : { error: null };
+              return Promise.resolve(value).then(onfulfilled);
+            },
+          };
+
+          return builder;
+        },
+      };
+      const executeContributionAction = vi.fn();
+
+      const result = await processPersistedContributionBatch({
+        supabaseAdmin: supabaseAdmin as never,
+        tenantId: "tenant_1",
+        batchId: "batch_1",
+        actorProfileId: "actor_1",
+        executeContributionAction,
+      });
+
+      expect(executeContributionAction).not.toHaveBeenCalled();
+      expect(result.status).toBe("failed");
+      expect(result.summary).toEqual(
+        expect.objectContaining({ processed: 2, succeeded: 0, failed: 2 }),
+      );
+      expect(batchUpdates.at(-1)).toEqual(
+        expect.objectContaining({
+          status: "failed",
+          processed_count: 2,
+          failed_count: 2,
+          finished_at: expect.any(String),
+        }),
+      );
+    },
+  );
+
   it("fails stale running rows before finalizing an otherwise empty claim", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];
     const itemUpdates: Array<Record<string, unknown>> = [];

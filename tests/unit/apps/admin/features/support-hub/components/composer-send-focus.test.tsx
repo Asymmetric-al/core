@@ -918,4 +918,34 @@ describe("Support Hub holds over more than one view", () => {
     fireEvent.click(assign);
     await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
   });
+
+  it("releases a lost write on the list's answer read after it when the open conversation closes before its own reread answers (red: the closed conversation's cancelled read kept the write held until the list was read again)", async () => {
+    const requests = holdByRequest();
+    const { setOpen } = renderClosable(true);
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
+    await waitFor(() => expect(requests.count(LIST)).toBe(1));
+    const shown = { conversations: [storedConversation] };
+    await requests.answerLatest(LIST, 200, shown);
+    await requests.answerLatest(DETAIL, 200, {
+      conversation: storedConversation,
+    });
+    const assign = screen.getByRole("button", {
+      name: "Assign by round robin",
+    });
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(1));
+    await requests.answerLatest(ASSIGN, 502, { error: "Unavailable." });
+    await waitFor(() => expect(requests.count(DETAIL)).toBe(2));
+    expect(requests.count(LIST)).toBe(2);
+    await requests.answerLatest(LIST, 200, shown);
+    await settle();
+    setOpen(false);
+    await settle();
+    await settle();
+    expect(requests.signalOf(DETAIL)?.aborted).toBe(true);
+
+    fireEvent.click(assign);
+    await waitFor(() => expect(requests.count(ASSIGN)).toBe(2));
+  });
 });

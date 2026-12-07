@@ -1269,6 +1269,148 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     );
   });
 
+  describe("an earlier batch held while other gifts are selected", () => {
+    const gift = (
+      n: number,
+      donorName: string,
+      overrides: Partial<Contribution> = {},
+    ) =>
+      makeContribution({
+        id: `00000000-0000-4000-8000-00000000000${n}`,
+        donorName,
+        stagedGiftId: `00000000-0000-4000-8000-00000000010${n}`,
+        ...overrides,
+      });
+
+    function lostThenSent(count: number) {
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Connection lost."))
+        .mockResolvedValueOnce(
+          okBatchResponse({ processed: count, succeeded: count }),
+        );
+      Object.defineProperty(globalThis, "fetch", {
+        configurable: true,
+        value: fetchMock,
+      });
+      return fetchMock;
+    }
+
+    async function holdBatchFor(rows: Contribution[]) {
+      const view = renderMainBody(rows);
+      fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+      fireEvent.click(
+        await view.findByRole("button", { name: "Send receipts" }),
+      );
+      await waitFor(() => {
+        expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+      });
+      fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+      view.unmount();
+    }
+
+    it("tells staff only what happens to the selected gifts the earlier batch does not hold, and keeps only those selected after it is resumed (red: a gift in the earlier batch was said not to be sent)", async () => {
+      lostThenSent(2);
+      await holdBatchFor([gift(1, "Ada Lovelace"), gift(2, "Grace Hopper")]);
+
+      const later = renderMainBody([
+        gift(2, "Grace Hopper"),
+        gift(3, "Katherine Johnson"),
+      ]);
+      fireEvent.click(
+        later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
+      );
+      const dialog = await later.findByRole("alertdialog");
+      expect(dialog.textContent).toContain(
+        "An earlier receipt batch for 2 gifts may not have finished. Resume it first. Of the 2 gifts selected now, 1 isn’t part of it and won’t be sent.",
+      );
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Resume earlier batch" }),
+      );
+      await waitFor(() => {
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 2 receipts.");
+      });
+      await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
+      fireEvent.click(
+        later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
+      );
+      expect((await later.findByRole("alertdialog")).textContent).toContain(
+        "Sends a receipt for each ready gift among 1 selected contribution.",
+      );
+    });
+
+    it("lists and counts only the gifts the earlier batch sends, not those it skips (red: skipped gifts filled the list and hid the one being sent)", async () => {
+      lostThenSent(1);
+      await holdBatchFor([
+        ...[2, 3, 4, 5, 6].map((n) =>
+          gift(n, `Pending donor ${n}`, { status: "pending" }),
+        ),
+        gift(7, "Grace Hopper"),
+      ]);
+
+      const later = renderMainBody([gift(8, "Katherine Johnson")]);
+      fireEvent.click(
+        later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
+      );
+      const dialog = await later.findByRole("alertdialog");
+      expect(dialog.textContent).toContain(
+        "An earlier receipt batch for 1 gift may not have finished.",
+      );
+      const gifts = within(dialog).getByRole("list", {
+        name: "Gifts in the earlier batch",
+      });
+      expect(
+        within(gifts)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(["Grace Hopper · $100.00"]);
+    });
+
+    it("keeps a gift selected behind a filter when the earlier batch is resumed, and says it is not part of that batch (red: the filtered selection read as the earlier batch, and resuming it cleared the hidden gift)", async () => {
+      lostThenSent(1);
+      await holdBatchFor([gift(1, "Ada Lovelace")]);
+
+      const later = renderMainBody([
+        gift(1, "Ada Lovelace"),
+        gift(2, "Grace Hopper"),
+      ]);
+      const search = later.getByRole("searchbox", {
+        name: "Search contributions",
+      });
+      fireEvent.change(search, { target: { value: gift(1, "").id } });
+      await waitFor(() =>
+        expect(later.queryAllByText("Grace Hopper")).toHaveLength(0),
+      );
+      fireEvent.click(
+        later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
+      );
+      const dialog = await later.findByRole("alertdialog");
+      expect(dialog.textContent).toContain(
+        "Of the 2 gifts selected now, 1 isn’t part of it and won’t be sent.",
+      );
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Resume earlier batch" }),
+      );
+      await waitFor(() => {
+        expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+      });
+      await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
+      fireEvent.change(search, { target: { value: "" } });
+      await waitFor(() =>
+        expect(later.queryAllByText("Grace Hopper").length).toBeGreaterThan(0),
+      );
+      fireEvent.click(
+        later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
+      );
+      expect((await later.findByRole("alertdialog")).textContent).toContain(
+        "Sends a receipt for each ready gift among 1 selected contribution.",
+      );
+    });
+  });
+
   it("refuses more than 1,000 receipts before anything is sent or held, and keeps exactly 1,000 sendable (red: 1,001 were offered for sending)", async () => {
     const fetchMock = stubBatchFetch();
     const gifts = (count: number) =>
