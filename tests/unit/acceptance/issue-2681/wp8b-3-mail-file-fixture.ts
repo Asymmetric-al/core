@@ -44,6 +44,29 @@ export function receiptFiles(db: pg.Client) {
       },
     }),
   };
+  async function readyFile(tenantId: string, stagedGiftId: string) {
+    const file = (
+      await db.query(
+        `SELECT r.id,r.storage_key,f.donor_id FROM public.gift_receipt_files r
+        JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+        JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(f.tenant_id,f.posted_gift_id)
+        WHERE g.tenant_id=$1 AND g.staged_gift_id=$2`,
+        [tenantId, stagedGiftId],
+      )
+    ).rows[0];
+    expect(file).toBeDefined();
+    const bytes = new TextEncoder().encode("%PDF-1.7\n" + file.id + "\n%%EOF");
+    objects.set("gift-files/" + file.storage_key, bytes);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1 RETURNING id",
+          [file.id, sha(bytes), bytes.length],
+        )
+      ).rowCount,
+    ).toBe(1);
+    return file;
+  }
   async function posted(side: Side, email?: string) {
     await db.query("BEGIN");
     try {
@@ -80,28 +103,7 @@ export function receiptFiles(db: pg.Client) {
       );
       expect(approved.message).toBeUndefined();
       expect(approved.ok).toBe(true);
-      const file = (
-        await db.query(
-          `SELECT r.id,r.storage_key,f.donor_id FROM public.gift_receipt_files r
-        JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
-        JOIN public.posted_gifts g ON (g.tenant_id,g.id)=(f.tenant_id,f.posted_gift_id)
-        WHERE g.tenant_id=$1 AND g.staged_gift_id=$2`,
-          [side.tenant, staged.id],
-        )
-      ).rows[0];
-      expect(file).toBeDefined();
-      const bytes = new TextEncoder().encode(
-        "%PDF-1.7\n" + file.id + "\n%%EOF",
-      );
-      objects.set("gift-files/" + file.storage_key, bytes);
-      expect(
-        (
-          await db.query(
-            "UPDATE public.gift_receipt_files SET status='ready',pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1 RETURNING id",
-            [file.id, sha(bytes), bytes.length],
-          )
-        ).rowCount,
-      ).toBe(1);
+      const file = await readyFile(side.tenant, String(staged.id));
       await db.query("COMMIT");
       return {
         tenantId: side.tenant,
@@ -150,5 +152,5 @@ export function receiptFiles(db: pg.Client) {
     expect(result.donorId).toBe(first.donor);
     return { gift: result.stagedGiftId, donation: result.donationId };
   }
-  return { objects, projections, storage, side, nextGift, posted };
+  return { objects, projections, storage, side, nextGift, posted, readyFile };
 }
