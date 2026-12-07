@@ -2,6 +2,44 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Tell the queue where a linked decision must be made.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)'::regprocedure);
+ before_text constant text := $before$   'decisionOperationId',CASE WHEN c.id IS NOT NULL THEN private.parked_decision_operation(p_tenant,
+      coalesce(c.provider_account_ref,e.provider_account_id),coalesce(c.livemode,e.livemode),c.donation_id,verified.obj) END,
+   'evidenceStatus',verified.obj->>'status',$before$;
+ after_text constant text := $after$   'evidenceStatus',verified.obj->>'status',$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of private.parked_work_page(uuid,timestamp with time zone,uuid,integer)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+-- Use the same decision owner when resolving a case and displaying it.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure);
+ before_text constant text := $before$   IF p_kind='event_case' AND private.parked_decision_operation(p_tenant_id,v_account,v_mode,v_source,obj) IS NOT NULL THEN$before$;
+ after_text constant text := $after$   IF p_kind='event_case' AND EXISTS(SELECT 1 FROM public.donation_saga_outbox o WHERE o.tenant_id=p_tenant_id
+    AND o.provider_account_ref=v_account AND o.livemode=v_mode AND o.request_kind='create_payment'
+    AND (o.id::text=obj#>>'{metadata,asym_operation}' OR o.donation_id=v_source) AND o.status IN ('parked','dead_letter')) THEN$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+DROP FUNCTION private.parked_decision_operation(uuid,text,boolean,uuid,jsonb);
+
 -- Offer the same manual refund retry the resolver will accept.
 DO $edit$
 DECLARE body text := pg_catalog.pg_get_functiondef('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)'::regprocedure);

@@ -424,6 +424,7 @@ export interface ParkedProviderWorkItem {
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;
   donationId?: string;
+  decisionOperationId?: string;
   evidenceEventId?: string;
   evidenceStatus?: "succeeded" | "canceled";
   requiresLines?: boolean;

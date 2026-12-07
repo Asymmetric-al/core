@@ -232,6 +232,7 @@ function ParkedItem({
     actions.push(item.evidenceStatus === "canceled" ? "adopt" : "abandon");
   } else if (
     item.kind !== "event" &&
+    !item.decisionOperationId &&
     item.evidenceStatus === "succeeded" &&
     item.evidenceEventId
   ) {
@@ -268,9 +269,11 @@ function ParkedItem({
       )}
       {actions.length === 0 && (
         <p>
-          {item.requestKind === "refund"
-            ? "Waiting for signed refund evidence."
-            : "Waiting for verified payment evidence."}
+          {item.decisionOperationId
+            ? "Resolve this case on its linked payment operation."
+            : item.requestKind === "refund"
+              ? "Waiting for signed refund evidence."
+              : "Waiting for verified payment evidence."}
         </p>
       )}
       {action ? (
