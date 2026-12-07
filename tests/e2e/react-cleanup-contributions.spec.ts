@@ -7,6 +7,7 @@ import { expect, test } from "@playwright/test";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 import AxeBuilder from "@axe-core/playwright";
+import { fullContributionDetail } from "../unit/apps/admin/app/contribution-detail-fixture";
 import { makeDetailPayload } from "./fixtures/react-cleanup-detail-data";
 
 const root = process.cwd();
@@ -325,6 +326,9 @@ test("posted approval shows the stored decision even when another approver won",
       return route.fulfill({
         json: {
           giftId: id,
+          currency: "USD",
+          imported: false,
+          funds: [],
           canRequest: false,
           canRefund: false,
           requests: [
@@ -334,6 +338,7 @@ test("posted approval shows the stored decision even when another approver won",
               action: "amount_correction",
               proposal: { amountCents: 1200 },
               reason: "Review amount",
+              decisionReason: null,
               canDecide: status === "pending",
             },
           ],
@@ -343,8 +348,10 @@ test("posted approval shows the stored decision even when another approver won",
     if (pathname.startsWith("/api/admin/contribution-operations/"))
       return route.fulfill({
         json: {
+          requestId: "req-posted-detail",
           contribution: {
-            ...makeDetailPayload(id, "Fixture donor").contribution,
+            ...fullContributionDetail(id),
+            isPostedLineBasedGift: true,
             canReviewPostedChanges: true,
           },
         },

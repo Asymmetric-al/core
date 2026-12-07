@@ -39,6 +39,22 @@ function renderDetailHook() {
 }
 
 describe("The contribution detail reads its route's answer through its schema", () => {
+  it.each([true, false])(
+    "preserves posted-change review permission %s",
+    async (allowed) => {
+      const contribution = {
+        ...fullContributionDetail(DONATION_ID),
+        canReviewPostedChanges: allowed,
+      };
+      fetchMock.mockResolvedValue(
+        Response.json({ contribution, requestId: "req-access" }),
+      );
+      const { result } = renderDetailHook();
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(result.current.data?.canReviewPostedChanges).toBe(allowed);
+    },
+  );
+
   it("reads a whole detail", async () => {
     const contribution = fullContributionDetail(DONATION_ID);
     fetchMock.mockResolvedValue(

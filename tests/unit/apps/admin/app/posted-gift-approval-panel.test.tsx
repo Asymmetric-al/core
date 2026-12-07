@@ -1,0 +1,214 @@
+/** @vitest-environment jsdom */
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { PostedGiftApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/posted-gift-approval-panel";
+
+const giftId = "10000000-0000-4000-8000-000000000001";
+const requestId = "10000000-0000-4000-8000-000000000002";
+const gift = {
+  giftId,
+  currency: "USD",
+  imported: false,
+  funds: [],
+  canRequest: true,
+  canRefund: true,
+  requests: [
+    {
+      id: requestId,
+      action: "amount_correction",
+      proposal: { amountCents: 250 },
+      reason: "Check this amount",
+      status: "pending",
+      decisionReason: null,
+      canDecide: true,
+    },
+  ],
+};
+
+function show(write: () => Promise<Response>, read: unknown = gift) {
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "POST" || init?.method === "PATCH"
+      ? write()
+      : Response.json(read),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  render(
+    <QueryProvider>
+      <PostedGiftApprovalPanel donationId={giftId} />
+    </QueryProvider>,
+  );
+  return fetcher;
+}
+
+function delayed() {
+  let finish!: (value: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  return { write: vi.fn(() => response), finish };
+}
+
+async function fillRequest() {
+  const amount = await screen.findByLabelText("Amount in cents");
+  fireEvent.change(amount, { target: { value: "250" } });
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Check amount" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+  );
+  return screen.getByRole("button", { name: "Submit for approval" });
+}
+
+async function fillDecision() {
+  fireEvent.change(await screen.findByLabelText("Decision reason"), {
+    target: { value: "Checked the amount" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this decision" }),
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+});
+
+it.each([{}, { ...gift, currency: "invalid" }])(
+  "shows the read error for an unexpected successful answer",
+  async (body) => {
+    show(vi.fn(), body);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not load gift requests.",
+    );
+    expect(screen.queryByText("Request recorded.")).toBeNull();
+  },
+);
+
+it.each(["request", "decision"])(
+  "shows an error for a malformed successful %s answer",
+  async (kind) => {
+    show(async () => Response.json({}));
+    if (kind === "request") fireEvent.click(await fillRequest());
+    else {
+      await fillDecision();
+      fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
+    }
+    expect((await screen.findByRole("alert")).textContent).toBeTruthy();
+    expect(screen.queryByText("Request recorded.")).toBeNull();
+    if (kind === "request")
+      expect(screen.getByLabelText("Request reason")).toHaveProperty(
+        "value",
+        "Check amount",
+      );
+  },
+);
+
+it("locks the draft and sends only once until the request settles", async () => {
+  const gate = delayed();
+  show(gate.write);
+  const submit = await fillRequest();
+  const form = submit.closest("form")!;
+  fireEvent.submit(form);
+  await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+  const reason = screen.getByLabelText("Request reason");
+  for (const field of [
+    reason,
+    screen.getByLabelText("Amount in cents"),
+    screen.getByRole("checkbox", { name: "Confirm this request" }),
+    screen.getByRole("combobox", { name: "Proposed change" }),
+  ]) {
+    expect(
+      field.matches(":disabled") ||
+        field.getAttribute("aria-disabled") === "true",
+    ).toBe(true);
+  }
+  fireEvent.change(reason, { target: { value: "Different draft" } });
+  expect(reason).toHaveProperty("value", "Check amount");
+  fireEvent.submit(form);
+  expect(gate.write).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    gate.finish(Response.json({ id: requestId, status: "pending" })),
+  );
+  expect(await screen.findByText("Request recorded.")).toBeTruthy();
+});
+
+it.each(["submit", "approve", "refuse"])(
+  "announces a pending %s and labels the pressed button",
+  async (kind) => {
+    const gate = delayed();
+    show(gate.write);
+    let button;
+    if (kind === "submit") button = await fillRequest();
+    else {
+      await fillDecision();
+      button = screen.getByRole("button", {
+        name: kind === "approve" ? "Approve request" : "Refuse request",
+      });
+    }
+    fireEvent.click(button);
+    const pending =
+      kind === "submit"
+        ? /submitting/i
+        : kind === "approve"
+          ? /approving/i
+          : /refusing/i;
+    await waitFor(() => expect(button.textContent).toMatch(pending));
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((line) => pending.test(line.textContent ?? "")),
+    ).toBe(true);
+    await act(async () =>
+      gate.finish(
+        Response.json({
+          id: requestId,
+          status: kind === "submit" ? "pending" : "refused",
+        }),
+      ),
+    );
+  },
+);
+
+it("preserves the newly opened gift's draft when a previous gift's send finishes", async () => {
+  const nextId = "10000000-0000-4000-8000-000000000003";
+  const gate = delayed();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "POST"
+        ? gate.write()
+        : Response.json({
+            ...gift,
+            giftId: String(url).includes(nextId) ? nextId : giftId,
+          }),
+    ),
+  );
+  const panel = (id: string) => (
+    <QueryProvider>
+      <PostedGiftApprovalPanel donationId={id} />
+    </QueryProvider>
+  );
+  const view = render(panel(nextId));
+  await screen.findByLabelText("Amount in cents");
+  view.rerender(panel(giftId));
+  fireEvent.click(await fillRequest());
+  await waitFor(() => expect(gate.write).toHaveBeenCalledTimes(1));
+  view.rerender(panel(nextId));
+  const reason = await screen.findByLabelText("Request reason");
+  fireEvent.change(reason, { target: { value: "Review the second gift" } });
+  await act(async () =>
+    gate.finish(Response.json({ id: requestId, status: "pending" })),
+  );
+  expect(reason).toHaveProperty("value", "Review the second gift");
+  expect(screen.queryByText("Request recorded.")).toBeNull();
+});

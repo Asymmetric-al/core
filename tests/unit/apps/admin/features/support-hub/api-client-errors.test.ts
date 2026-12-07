@@ -10,7 +10,10 @@ import {
   supportNotificationPreferencesListAnswer,
   supportSavedViewsAnswer,
 } from "@asym/api/admin/support-hub/answers";
-import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
+import {
+  ROUTE_REFUSAL_HEADER,
+  retiredScopeResponse,
+} from "@asym/database/request-scope-headers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 
@@ -492,6 +495,27 @@ describe("Support Hub writes", () => {
       supportWriteFailure(new Error("Unknown support macro: m-1"), fallback),
     ).toBe(fallback);
   });
+
+  it.each(["JSON", "no content"])(
+    "recognizes a retired document before a %s write is sent",
+    async (kind) => {
+      const send =
+        kind === "JSON"
+          ? assign
+          : () =>
+              supportApiWriteNoContent(
+                "/api/admin/support/labels/label-1",
+                "DELETE",
+              );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => retiredScopeResponse({ error: "Unauthorized" })),
+      );
+      await expect(send()).rejects.toBeInstanceOf(RefusedWrite);
+      answerWith(401, { error: "Unauthorized" }, { byRoute: false });
+      await expect(send()).rejects.toBeInstanceOf(UnknownOutcomeError);
+    },
+  );
 
   it("takes only 204 as a finished delete, and any other success as unknown", async () => {
     const remove = () =>

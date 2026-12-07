@@ -580,3 +580,48 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     expect(toast.error).not.toHaveBeenCalled();
   });
 });
+
+describe("Posted changes in the contribution detail", () => {
+  it.each([true, false, undefined])(
+    "honors the route's review permission %s",
+    async (allowed) => {
+      const detail = detailAnswer();
+      const readPosted = vi.fn(() =>
+        Response.json({
+          giftId: DONATION_ID,
+          currency: "USD",
+          funds: [],
+          imported: false,
+          requests: [],
+          canRequest: false,
+          canRefund: false,
+        }),
+      );
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) =>
+          String(input).includes("posted-changes")
+            ? readPosted()
+            : Response.json({
+                ...detail,
+                contribution: {
+                  ...detail.contribution,
+                  isPostedLineBasedGift: true,
+                  canReviewPostedChanges: allowed,
+                },
+              }),
+        ),
+      );
+      const view = renderOverlay();
+      await view.findByRole("button", { name: /send receipt/i });
+      if (allowed) {
+        expect(await view.findByText("No change requests.")).toBeTruthy();
+      } else {
+        expect(
+          view.queryByRole("region", { name: "Posted gift requests" }),
+        ).toBeNull();
+        expect(readPosted).not.toHaveBeenCalled();
+      }
+    },
+  );
+});
