@@ -23,7 +23,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 
@@ -85,7 +85,7 @@ async function send(body: object, method: "POST" | "PATCH") {
       : postedExecutionResult.safeParse(data);
   if (!parsed.success)
     throw new IndeterminatePostedChange(
-      "Could not confirm whether the change was saved. Retry this same decision.",
+      "Could not confirm whether the request was saved. Retry this same decision.",
     );
   return parsed.data;
 }
@@ -96,12 +96,14 @@ function ReasonFields({
   confirmed,
   setConfirmed,
   decision = false,
+  disabled,
 }: {
   reason: string;
   setReason: (v: string) => void;
   confirmed: boolean;
   setConfirmed: (v: boolean) => void;
   decision?: boolean;
+  disabled: boolean;
 }) {
   const id = useId();
   return (
@@ -112,6 +114,7 @@ function ReasonFields({
         </FieldLabel>
         <Textarea
           id={id}
+          disabled={disabled}
           value={reason}
           required
           onChange={(e) => setReason(e.target.value)}
@@ -120,6 +123,7 @@ function ReasonFields({
       <Field orientation="horizontal">
         <Checkbox
           id={id + "-confirm"}
+          disabled={disabled}
           checked={confirmed}
           onCheckedChange={setConfirmed}
         />
@@ -159,6 +163,7 @@ function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
       return null;
   }
 }
+
 function ChangeRow({
   request,
   gift,
@@ -170,6 +175,7 @@ function ChangeRow({
 }) {
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const sending = useRef(false);
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject") =>
       send({ requestId: request.id, decision, reason, confirmed }, "PATCH"),
@@ -177,10 +183,20 @@ function ChangeRow({
     onError: (error) => {
       if (error instanceof PostedDecisionConflict) onSaved();
     },
+    onSettled: () => {
+      sending.current = false;
+    },
   });
+  const submitDecision = (decision: "approve" | "reject") => {
+    if (sending.current) return;
+    sending.current = true;
+    decide.mutate(decision);
+  };
   const proposed = proposalLabel(request, gift);
   const status = postedDecisionResult.safeParse(decide.data);
   const shown = status.success ? status.data.status : request.status;
+  const pendingLabel =
+    decide.variables === "approve" ? "Approving request…" : "Refusing request…";
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <p className="font-medium">
@@ -197,7 +213,7 @@ function ChangeRow({
           </p>
         )}
       <p>{request.reason}</p>
-      <p role="status">{statusText[shown]}</p>
+      <p role="status">{decide.isPending ? pendingLabel : statusText[shown]}</p>
       {request.decisionReason && (
         <p className="text-muted-foreground">{request.decisionReason}</p>
       )}
@@ -209,6 +225,7 @@ function ChangeRow({
             confirmed={confirmed}
             setConfirmed={setConfirmed}
             decision
+            disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
             {(["approve", "reject"] as const).map((d) => (
@@ -219,9 +236,13 @@ function ChangeRow({
                 disabled={
                   !confirmed || !validReason(reason) || decide.isPending
                 }
-                onClick={() => decide.mutate(d)}
+                onClick={() => submitDecision(d)}
               >
-                {d === "approve" ? "Approve request" : "Refuse request"}
+                {decide.isPending && decide.variables === d
+                  ? pendingLabel
+                  : d === "approve"
+                    ? "Approve request"
+                    : "Refuse request"}
               </Button>
             ))}
           </div>
@@ -238,10 +259,10 @@ function ChangeRow({
 
 function RequestForm({
   gift,
-  onSaved,
+  refreshRequests,
 }: {
   gift: PostedChangesView;
-  onSaved: () => void;
+  refreshRequests: () => Promise<void>;
 }) {
   const id = useId();
   const choices = POSTED_CHANGE_ACTIONS.filter(
@@ -254,9 +275,15 @@ function RequestForm({
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
-  const [reviewedRevision, setReviewedRevision] = useState<number | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    checked: boolean;
+    revision: number | undefined;
+  }>({ checked: false, revision: undefined });
   const [lineId, setLineId] = useState("");
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const key = useRef<{ action: PostedChangeAction; value: string } | null>(
+    null,
+  );
+  const sending = useRef(false);
   const direct = gift.directActions.includes(action);
   const lineAction =
     action === "fund_correction" || action === "designation_correction";
@@ -281,29 +308,65 @@ function RequestForm({
     mutationFn: (body: Record<string, unknown>) => send(body, "POST"),
     onError: (error) => {
       if (error instanceof PostedRequestConflict) {
-        setReviewedRevision(null);
-        onSaved();
+        setConfirmation({ checked: false, revision: undefined });
       }
     },
-    onSuccess: () => {
-      setKey(crypto.randomUUID());
-      setReason("");
-      setValue("");
-      setReviewedRevision(null);
-      onSaved();
-    },
+    onSettled: refreshRequests,
   });
   const retryBody =
     make.error instanceof IndeterminatePostedChange ? make.variables : null;
   const confirmed =
-    reviewedRevision !== null && reviewedRevision === gift.revision;
-  if (!confirmed && reviewedRevision !== null) setReviewedRevision(null);
+    confirmation.checked && confirmation.revision === gift.revision;
+  if (confirmation.checked && !confirmed)
+    setConfirmation({ checked: false, revision: undefined });
+  const submit = () => {
+    if (sending.current || make.isPending) return;
+    let body: Record<string, unknown>;
+    if (retryBody) {
+      body = retryBody;
+    } else {
+      if (!valid || !confirmed || !validReason(reason)) return;
+      if (key.current?.action !== action) {
+        key.current = { action, value: crypto.randomUUID() };
+      }
+      body = {
+        giftId: gift.giftId,
+        action,
+        proposal,
+        key: key.current.value,
+        reason,
+        confirmed,
+        ...(confirmation.revision !== undefined
+          ? { revision: confirmation.revision }
+          : {}),
+        ...(direct ? { execute: true } : {}),
+      };
+    }
+    sending.current = true;
+    make.mutate(body, {
+      onSuccess: (_answer, submitted) => {
+        if (key.current?.value !== submitted.key) return;
+        key.current = null;
+        setReason("");
+        setValue("");
+        setLineId("");
+        setConfirmation({ checked: false, revision: undefined });
+      },
+      onSettled: () => {
+        sending.current = false;
+      },
+    });
+  };
   const edit = (update: () => void) => {
-    if (make.isPending || make.error instanceof IndeterminatePostedChange)
+    if (
+      sending.current ||
+      make.isPending ||
+      make.error instanceof IndeterminatePostedChange
+    )
       return;
     update();
-    setKey(crypto.randomUUID());
-    setReviewedRevision(null);
+    key.current = null;
+    setConfirmation({ checked: false, revision: undefined });
     make.reset();
   };
   if (choices.length === 0) return null;
@@ -313,31 +376,26 @@ function RequestForm({
     !choices.some(([allowed]) => allowed === action)
   ) {
     setAction(firstAction);
-    setReviewedRevision(null);
+    setConfirmation({ checked: false, revision: undefined });
     setLineId("");
     setValue("");
-    setKey(() => crypto.randomUUID());
   }
+  const idleLabel = direct
+    ? action === "refund"
+      ? "Queue refund"
+      : "Apply correction"
+    : "Submit for approval";
+  const pendingLabel = direct
+    ? action === "refund"
+      ? "Queueing refund…"
+      : "Applying correction…"
+    : "Submitting request…";
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (make.isPending) return;
-        if (retryBody) {
-          make.mutate(retryBody);
-        } else if (valid && confirmed && validReason(reason)) {
-          make.mutate({
-            giftId: gift.giftId,
-            action,
-            proposal,
-            key,
-            reason,
-            confirmed,
-            revision: reviewedRevision,
-            ...(direct ? { execute: true } : {}),
-          });
-        }
+        submit();
       }}
     >
       <fieldset
@@ -347,6 +405,7 @@ function RequestForm({
         <Field>
           <FieldLabel htmlFor={id}>Proposed change</FieldLabel>
           <Select
+            disabled={make.isPending}
             value={action}
             items={Object.fromEntries(choices)}
             onValueChange={(next) => {
@@ -383,6 +442,7 @@ function RequestForm({
             {action === "fund_correction" ||
             action === "anonymity_correction" ? (
               <Select
+                disabled={make.isPending}
                 value={value || null}
                 items={Object.fromEntries(
                   action === "fund_correction"
@@ -414,6 +474,7 @@ function RequestForm({
             ) : (
               <Input
                 id={id + "-value"}
+                disabled={make.isPending}
                 inputMode={numeric ? "numeric" : "text"}
                 value={value}
                 onChange={(e) => edit(() => setValue(e.target.value))}
@@ -425,6 +486,7 @@ function RequestForm({
           <Field>
             <FieldLabel htmlFor={id + "-line"}>Allocation</FieldLabel>
             <Select
+              disabled={make.isPending}
               value={lineId || null}
               onValueChange={(v) => edit(() => setLineId(v ?? ""))}
             >
@@ -443,11 +505,16 @@ function RequestForm({
         )}
         <ReasonFields
           reason={reason}
+          disabled={make.isPending}
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
           setConfirmed={(checked) => {
             if (!retryBody)
-              setReviewedRevision(checked ? (gift.revision ?? null) : null);
+              setConfirmation(
+                checked
+                  ? { checked: true, revision: gift.revision }
+                  : { checked: false, revision: undefined },
+              );
           }}
         />
         <Button
@@ -457,22 +524,20 @@ function RequestForm({
             (!retryBody && (!valid || !confirmed || !validReason(reason)))
           }
         >
-          {direct
-            ? action === "refund"
-              ? "Queue refund"
-              : "Apply correction"
-            : "Submit for approval"}
+          {make.isPending ? pendingLabel : idleLabel}
         </Button>
       </fieldset>
-      {make.isSuccess && (
-        <p role="status">
-          {make.data.status === "applied"
-            ? "Correction applied."
-            : make.data.status === "queued"
-              ? "Refund queued."
-              : "Request recorded."}
-        </p>
-      )}
+      <p role="status">
+        {make.isPending
+          ? pendingLabel
+          : make.isSuccess
+            ? make.data.status === "applied"
+              ? "Correction applied."
+              : make.data.status === "queued"
+                ? "Refund queued."
+                : "Request recorded."
+            : null}
+      </p>
       {make.isError && (
         <Alert role="alert">
           <AlertDescription>{make.error.message}</AlertDescription>
@@ -489,15 +554,22 @@ export function PostedGiftApprovalPanel({
 }) {
   const scope = useDocumentScope();
   const heading = useId();
-  const client = useQueryClient();
+  const queryClient = useQueryClient();
+  const queryKey = [
+    "posted-gift-requests",
+    scope?.tenantId,
+    scope?.userId,
+    scope?.assignmentId,
+    donationId,
+  ];
+  const refreshGift = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      invalidateContributionOperationQueries(queryClient),
+    ]);
+  };
   const query = useQuery({
-    queryKey: [
-      "posted-gift-requests",
-      scope?.tenantId,
-      scope?.userId,
-      scope?.assignmentId,
-      donationId,
-    ],
+    queryKey,
     retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
@@ -509,10 +581,6 @@ export function PostedGiftApprovalPanel({
       return postedChangesViewSchema.parse(await response.json());
     },
   });
-  const refreshGift = () => {
-    void query.refetch();
-    void invalidateContributionOperationQueries(client);
-  };
   const gift = query.data;
   if (gift === null) return null;
   return (
@@ -542,13 +610,17 @@ export function PostedGiftApprovalPanel({
                   key={r.id}
                   request={r}
                   gift={gift}
-                  onSaved={refreshGift}
+                  onSaved={() => void refreshGift()}
                 />
               ))}
             </ul>
           )}
           {(gift.canRequest || gift.directActions.length > 0) && (
-            <RequestForm gift={gift} onSaved={refreshGift} />
+            <RequestForm
+              key={gift.giftId}
+              gift={gift}
+              refreshRequests={refreshGift}
+            />
           )}
         </>
       )}

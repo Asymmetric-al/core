@@ -290,6 +290,73 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     },
   };
 
+  it.each(["pending", "aged"])(
+    "uses only the owning account's existing client for %s recovery",
+    async (kind) => {
+      const db = donationsDb();
+      const attempt = {
+        ...pending,
+        state: "claimed" as const,
+        idempotencyKey: "claimed",
+        requestedAmount: 1000,
+        correctionId: null,
+        providerOutcome: null,
+        providerReferenceId: "re_a",
+        finalizedAt: null,
+        claimedAt: "2026-12-01T00:00:00Z",
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      };
+      h.loadAttempt.mockResolvedValue(pending);
+      h.finalizeAttempt.mockResolvedValue({ applied: true, attempt });
+      const a = {
+        id: "re_a",
+        charge: "ch_1",
+        amount: 2000,
+        currency: "usd",
+        status: "succeeded",
+      };
+      const b = { ...a, id: "re_b", amount: 1000 };
+      const refund = {
+        ...a,
+        charge: charge("pi_shared", {
+          amount_refunded: 3000,
+          currency: "usd",
+          livemode: false,
+          refunds: undefined,
+        }),
+      } as never;
+      const stripe = {
+        charges: { retrieve: vi.fn() },
+        refunds: {
+          retrieve: vi.fn().mockResolvedValue(refund),
+          list: vi.fn().mockResolvedValue({ has_more: false, data: [a, b] }),
+        },
+      };
+      if (kind === "pending") {
+        await reconcileStripeRefundLifecycle({
+          supabaseAdmin: db.client,
+          tenantId: TENANT_B,
+          stripe,
+          refund,
+        });
+      } else {
+        await reconcileAgedClaimedContributionRefundAttempt({
+          supabaseAdmin: db.client,
+          attempt,
+          stripe,
+        });
+      }
+      expect(stripe.refunds.list).toHaveBeenCalledOnce();
+      expect(h.resolveTenantStripe).not.toHaveBeenCalled();
+      expect(db.updates).toMatchObject([
+        {
+          filters: { tenant_id: TENANT_B, id: "don_b" },
+          values: { stripe_refund_ids: ["re_a", "re_b"], refund_amount: 3000 },
+        },
+      ]);
+    },
+  );
   it("converges a succeeded provider refund onto the owning organization's gift only", async () => {
     h.loadAttempt.mockResolvedValue(pending);
     h.resolveTenantStripe.mockResolvedValueOnce({

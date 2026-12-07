@@ -129,6 +129,50 @@ describe("public block registry", () => {
     },
   );
 
+  it("passes published hero and feature asset IDs and their alt text to the surface", () => {
+    const assetId = "00000000-0000-4000-8000-0000000000af";
+    const slots: unknown[] = [];
+    render(
+      <>
+        {renderPublicBlocks(
+          [
+            {
+              blockType: "hero",
+              backgroundImageId: assetId,
+              backgroundImageAlt: "On the hill",
+            },
+            {
+              blockType: "media-feature",
+              mediaId: assetId,
+              mediaAlt: "The village",
+            },
+            { blockType: "hero", backgroundImageId: assetId.toUpperCase() },
+            {
+              blockType: "media-feature",
+              mediaId: "https://example.org/photo",
+            },
+          ],
+          {
+            keyPrefix: "release",
+            surface: {
+              ...surface,
+              renderMedia: ({ releaseImage, slot }) => {
+                slots.push([slot, releaseImage]);
+                return null;
+              },
+            },
+          },
+        )}
+      </>,
+    );
+    expect(slots).toEqual([
+      ["banner", { assetId, alt: "On the hill" }],
+      ["feature", { assetId, alt: "The village" }],
+      ["banner", null],
+      ["feature", null],
+    ]);
+  });
+
   it("hands media and calls to action to the surface", () => {
     render(
       <div>

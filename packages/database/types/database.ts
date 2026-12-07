@@ -183,7 +183,12 @@ export interface SiteFunctions {
       tagline: string | null;
       story: string | null;
       updates: unknown;
+      photo_asset_id: string | null;
     }[];
+  };
+  admit_public_media: {
+    Args: { p_host: string; p_asset_id: string };
+    Returns: { tenant_id: string }[];
   };
   read_public_project_frame: {
     Args: { p_host: string; p_path: string; p_release_id: string };

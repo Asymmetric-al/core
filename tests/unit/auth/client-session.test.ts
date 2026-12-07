@@ -830,6 +830,74 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 });
 
 describe("AL-2671 N6 part 3f notes: a later subscription answered for another person retires the earlier person's records", () => {
+  it("discards a late answer after a second subscription has applied the live login", async () => {
+    const { subscribeToClientAuthState } =
+      await import("../../../packages/auth/client-session");
+    const late = deferred<Response>();
+    const personB = { id: "user-b" };
+    const liveState = { user: personB, profile: null, loading: false };
+    const read = vi
+      .fn(async () => Response.json({ user: personB }))
+      .mockImplementationOnce(() => late.promise);
+    vi.stubGlobal("fetch", read);
+    const first = vi.fn();
+    const second = vi.fn();
+    await setSignal("user-a");
+    const stopFirst = subscribeToClientAuthState(first);
+    await setSignal(personB.id);
+    const stopSecond = subscribeToClientAuthState(second);
+    const checkout = {
+      key: "gift-b",
+      mode: "signed_in",
+      owner: signalOf(personB.id),
+    };
+    const giftKey = "asym.checkout.gift-key.v3:owner-b";
+    const paymentKey = "asym.checkout.gift-payment.v2";
+    const gift = JSON.stringify({
+      ...checkout,
+      handedOut: true,
+      known: false,
+      target: "fund:1",
+      at: 1,
+    });
+    const payment = JSON.stringify({
+      ...checkout,
+      account: "account-b",
+      target: "fund:1",
+    });
+    const sharedKeys = [
+      "_payloadClipboard",
+      "asym-staff-activity-sent",
+      "asym-staff-activity-sending",
+      "asym-staff-end-acknowledged",
+    ];
+
+    try {
+      await vi.waitFor(() => expect(second).toHaveBeenCalledWith(liveState));
+      window.localStorage.setItem(giftKey, gift);
+      window.sessionStorage.setItem(paymentKey, payment);
+      for (const key of sharedKeys) window.localStorage.setItem(key, "b");
+
+      late.resolve(Response.json({ user: { id: "user-a" } }));
+      await vi.waitFor(() => expect(first).toHaveBeenCalled());
+
+      expect(window.localStorage.getItem(giftKey)).toBe(gift);
+      expect(window.sessionStorage.getItem(paymentKey)).toBe(payment);
+      for (const key of sharedKeys)
+        expect(window.localStorage.getItem(key)).toBe("b");
+      expect(clearQueryClientMock).not.toHaveBeenCalled();
+      expect(first.mock.calls).toEqual([[liveState]]);
+      expect(second.mock.calls).toEqual([[liveState]]);
+      expect(read).toHaveBeenCalledTimes(3);
+    } finally {
+      stopFirst();
+      stopSecond();
+      window.sessionStorage.removeItem(paymentKey);
+      window.localStorage.removeItem(giftKey);
+      for (const key of sharedKeys) window.localStorage.removeItem(key);
+    }
+  });
+
   it("passes the earlier person's session as the owner, so the live person's saved state and gift key stay", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
     const policy = (
@@ -889,6 +957,14 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         "asym.checkout.gift-key.v3:owner-b",
         giftKey("sig-donor-b"),
       );
+      window.sessionStorage.setItem(
+        "asym.checkout.gift-payment.v2",
+        JSON.stringify({
+          key: "gift-sig-donor-a",
+          mode: "signed_in",
+          owner: "sig-donor-a",
+        }),
+      );
       document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
 
       const second = vi.fn();
@@ -904,6 +980,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       );
       stopFirst();
       stopSecond();
+      expect(clearQueryClientMock).toHaveBeenCalledOnce();
+      expect(
+        window.sessionStorage.getItem("asym.checkout.gift-payment.v2"),
+      ).toBeNull();
 
       expect(
         window.localStorage.getItem("saved-filters-donors::user-a::tenant-1"),
