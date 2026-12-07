@@ -37,6 +37,12 @@ vi.mock(
     sendStagedGiftReceipt: command.send,
   }),
 );
+const replayFixture = vi.hoisted(() => ({
+  key: "",
+  gift: "80000000-0000-4000-8000-000000000003",
+  parent: "80000000-0000-4000-8000-000000000004",
+  audit: vi.fn(),
+}));
 const recordedDelivery = vi.hoisted(() => ({
   status: "complained",
   purpose: "receipt",
@@ -119,6 +125,19 @@ vi.mock("@asym/database/supabase/admin", () => ({
             ],
           }).from(table);
         }
+        if (table === "contribution_operation_audit_events") {
+          const query = {
+            select: () => query,
+            eq: () => query,
+            order: () => query,
+            limit: () => query,
+            maybeSingle: async () => ({
+              data: replayFixture.key ? { id: "original-audit" } : null,
+              error: null,
+            }),
+          };
+          return query;
+        }
         if (table === "email_send_logs") {
           const current = {
             id: "80000000-0000-4000-8000-000000000001",
@@ -131,6 +150,21 @@ vi.mock("@asym/database/supabase/admin", () => ({
           return strictTableClient({
             email_send_logs: [
               current,
+              ...(replayFixture.key
+                ? [
+                    {
+                      ...current,
+                      id: "child",
+                      staged_gift_id: replayFixture.gift,
+                      resend_of: replayFixture.parent,
+                      metadata: {
+                        receipt_resend_request_key: replayFixture.key,
+                      },
+                      status: "sent",
+                      requested_at: "2027-01-01",
+                    },
+                  ]
+                : []),
               {
                 ...current,
                 id: "other",
@@ -180,7 +214,10 @@ vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
-  () => ({ loadContributionDetailFromSupabase: loadContributionDetailMock }),
+  () => ({
+    loadContributionDetailFromSupabase: loadContributionDetailMock,
+    appendContributionOperationAuditEvent: replayFixture.audit,
+  }),
 );
 
 vi.mock(
@@ -307,6 +344,7 @@ async function receiptDeliveryOf(input: Parameters<typeof detail>[0]) {
 describe("admin/contribution-operations GET: the receipt delivery block", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    replayFixture.key = "";
     Object.assign(recordedDelivery, {
       status: "complained",
       purpose: "receipt",
@@ -539,6 +577,58 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(command.send).not.toHaveBeenCalled();
     },
   );
+
+  it("returns the same linked action after the original send and audit changed the detail revision", async () => {
+    replayFixture.key = "80000000-0000-4000-8000-000000000009";
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      assignment: { tenantId: "tenant-1", assignmentId: "active" },
+    });
+    const current = detail({ receiptStatus: "sent" });
+    loadContributionDetailMock.mockResolvedValue({
+      ...current,
+      stagedGift: { ...current.stagedGift, id: replayFixture.gift },
+      revision: "after-send",
+    });
+    command.session.mockResolvedValue({ rpc: command.authorize });
+    command.send.mockImplementation(async (input) => {
+      input.authorization.onReplay();
+      return { status: "sent", sendLogId: "child" };
+    });
+    const send = (key: string) =>
+      POST(
+        new Request(
+          "http://localhost/api/admin/contribution-operations/actions",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType: "resend_receipt",
+              contributionId: CONTRIBUTION_ID,
+              stagedGiftId: replayFixture.gift,
+              expectedRevision: "before-send",
+              payload: { resendOf: replayFixture.parent },
+              idempotencyKey: key,
+              receiptEvidence: {
+                kind: "provider_case",
+                reference: "case-abc",
+                identifier: "exact",
+              },
+            }),
+          },
+        ) as NextRequest,
+      );
+    expect((await send(replayFixture.parent)).status).toBe(409);
+    expect(command.send).not.toHaveBeenCalled();
+    const response = await send(replayFixture.key);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      result: { idempotentReplay: true, auditEventId: "original-audit" },
+    });
+    expect(command.authorize).not.toHaveBeenCalled();
+    expect(replayFixture.audit).not.toHaveBeenCalled();
+  });
 
   it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {
     const id = "80000000-0000-4000-8000-000000000001";
