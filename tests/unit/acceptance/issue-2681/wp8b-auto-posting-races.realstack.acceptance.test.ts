@@ -338,6 +338,67 @@ describe.skipIf(!ADMIN_URL)(
         }));
     }
 
+    for (const form of ["direct_line", "fund_line"] as const) {
+      for (const first of ["restriction", "split"] as const) {
+        it(`a ${form} re-split racing restriction records one current hold when ${first} commits first`, () =>
+          withTwoSessions(async (a, b, fx) => {
+            const admin = await staff(db, fx.A, "admin");
+            const manager = await staff(db, fx.A, "finance");
+            const w = await worker(db, fx.A, "standard");
+            const party = (
+              await db.query(
+                "SELECT party_id FROM public.missionaries WHERE id=$1",
+                [w],
+              )
+            ).rows[0].party_id;
+            const target =
+              form === "fund_line"
+                ? { fund_id: await workerFund(fx.A, w) }
+                : { missionary_id: w };
+            const gift = await committedPaidGift(fx.A, {
+              lines: [{ amount: 6000 }],
+            });
+            const split = async (c: pg.Client) => {
+              await prepareCallerTx(c, manager);
+              return launch(
+                c,
+                "SELECT public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,$5) AS r",
+                [
+                  fx.A.tenant,
+                  gift.id,
+                  JSON.stringify([{ ...target, amount: 6000 }]),
+                  gift.rev,
+                  "Reviewed allocation",
+                ],
+              );
+            };
+            const restrict = async (c: pg.Client) => {
+              await prepareCallerTx(c, admin);
+              return launch(
+                c,
+                "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,NULL,'Risk changed') AS r",
+                [fx.A.tenant, party],
+              );
+            };
+            const lead = first === "restriction" ? restrict : split;
+            const follow = first === "restriction" ? split : restrict;
+            const result = await race(
+              a,
+              b,
+              async () => {
+                const done = await lead(a);
+                expect(done.ok, done.message).toBe(true);
+              },
+              () => follow(b),
+            );
+            expect(result.waited).toBe(true);
+            expect(result.followed.ok, result.followed.message).toBe(true);
+            expect(await holdReasons(gift.id)).toEqual(["restricted_worker"]);
+            expect(await postedOf(gift.id)).toEqual([]);
+          }));
+      }
+    }
+
     for (const order of ["worker_first", "review_first"] as const) {
       it(`worker vs. review and re-split (${order}): one post; a review committed first is what the worker posts, a review after the post is refused 23514`, () =>
         withTwoSessions(async (s1, s2, fx) => {
