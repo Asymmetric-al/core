@@ -208,13 +208,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           [originalTenant, "origin-" + originalTenant],
         );
         await db.query(
-          "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true),($3,$4,'staff','hr',true)",
-          [
-            staffInvitee!.userId,
-            originalTenant,
-            enrollmentAdmin.userId,
-            tenantId,
-          ],
+          "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true)",
+          [staffInvitee!.userId, originalTenant],
         );
         await db.query("commit");
       } catch (error) {
@@ -1041,6 +1036,12 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       "requires local auth and mail",
     );
     const stack = env!;
+    await withOwner(stack, (db) =>
+      db.query(
+        "insert into authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) values($1,$2,'staff','hr',true)",
+        [enrollmentAdmin.userId, tenantId],
+      ),
+    );
     await signInOnOrigin(
       page,
       ADMIN_ORIGIN,
