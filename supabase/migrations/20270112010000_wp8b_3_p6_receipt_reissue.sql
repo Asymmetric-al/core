@@ -4,9 +4,12 @@
 -- takes the posted-gift version lock separately and does not take Party row locks.
 -- Existing table locks: ACCESS EXCLUSIVE on gift_receipt_files (cooldown) and on
 -- gift_receipt_facts when extending its legacy reason CHECK, SHARE UPDATE EXCLUSIVE for
--- CHECK validation, SHARE ROW EXCLUSIVE on parties/email_send_logs for triggers and on
--- referenced tables for FKs. Staged-gift backfill takes ROW EXCLUSIVE and ROW SHARE
--- plus ordered tuple locks. Catalog definitions retain all function marks, owners and grants.
+-- CHECK validation. Trigger installation takes SHARE ROW EXCLUSIVE on public.parties,
+-- email_send_logs and gift_receipt_facts. Foreign keys also take SHARE ROW EXCLUSIVE on
+-- public.tenants, gift_receipt_facts and email_send_logs. Backfill takes ROW SHARE on
+-- staged_gifts and parties for ordered tuple locks, and ROW EXCLUSIVE on staged_gift_holds
+-- and staged_gifts when recording a hold. Rollback drains the two work/evidence tables
+-- under ACCESS EXCLUSIVE before DDL. Routine replacements retain catalog marks and ACLs.
 -- One local receipt manager may attest to a verified provider case. Stored events are
 -- verified in SQL. A later acceptance cancels an unsubmitted authorized resend.
 -- A rollback with work, evidence or issued versions pauses the new workers and keeps
