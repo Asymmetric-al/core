@@ -12,10 +12,14 @@ import {
 } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { dispatchInboundMessage } from "../../../../packages/api/src/email/inbound-delivery";
 import { recoverInboundReplies } from "../../../../packages/api/src/email/inbound-recovery";
 import { upsertTenantEmailSettings } from "../../../../packages/api/src/email/settings-store";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
-import { recordInboundProcessingFailure } from "../../../../packages/api/src/workflows/adapters/inbound-email";
+import {
+  holdInboundForInactiveTenant,
+  recordInboundProcessingFailure,
+} from "../../../../packages/api/src/workflows/adapters/inbound-email";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../packages/api/src/workflows/events";
 import { inboundEmailProcessing } from "../../../../packages/api/src/workflows/functions/inbound-email-processing";
 import { runDispatchRecoveryScan } from "../../../../packages/api/src/workflows/recovery";
@@ -647,6 +651,200 @@ describe.skipIf(!ADMIN_URL)(
         wire.client = real;
         await clearSupport(held);
       }
+    });
+
+    it.each(["failed", "unrecorded"])(
+      "replaces a held resume after a %s handoff outcome",
+      async (outcome) => {
+        const mail = await store(held);
+        await held_(mail);
+        wire.dispatch.mockClear();
+        if (outcome === "failed") wire.dispatch.mockResolvedValueOnce(outage);
+        else
+          wire.dispatch.mockRejectedValueOnce(new Error("handoff answer lost"));
+        await webhook(mail);
+        const [old] = sent();
+        await status(held, "suspended");
+        expect((await work(old!)).result).toEqual({ held: true });
+        expect(await link(mail.id)).toBeNull();
+        await status(held, "active");
+        await scan();
+        await scan();
+        const ids = sent().map((e) => e.dispatchRequestId);
+        expect(ids).toHaveLength(2);
+        expect(ids[1]).not.toBe(ids[0]);
+        expect(await link(mail.id)).toBe(ids[1]);
+        expect((await work(old!)).result).toEqual({ superseded: true });
+        await work(sent()[1]!);
+        expect(wire.body).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("an accepted initial handoff whose answer was lost cannot also run after its replacement", async () => {
+      const mail = await store(held);
+      wire.dispatch.mockResolvedValueOnce(outage);
+      await webhook(mail);
+      const [initial] = sent();
+      await status(held, "suspended");
+      expect((await work(initial!)).result).toEqual({ held: true });
+      await status(held, "active");
+      await scan(undefined, new Date(Date.now() + 120_000));
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]!.dispatchRequestId).not.toBe(initial!.dispatchRequestId);
+      expect((await work(initial!)).result).toEqual({ superseded: true });
+      expect(provider()).toBe(0);
+      await work(sent()[1]!);
+      expect(wire.body).toHaveBeenCalledTimes(1);
+    });
+
+    it("a stale reader cannot relink a resume after the winning worker holds it", async () => {
+      const mail = await store(held);
+      await held_(mail);
+      const orphan = await db.query(
+        "INSERT INTO public.workflow_dispatch_requests(tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key) VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id",
+        [
+          held,
+          EMAIL_INBOUND_PROCESS_EVENT,
+          mail.id,
+          `inbound-email-resume/${mail.id}/1`,
+        ],
+      );
+      const priorId = orphan.rows[0]!.id;
+      wire.dispatch.mockClear();
+      let interleaved = false;
+      const staleClient = {
+        ...client,
+        from(table: string) {
+          const q = client.from(table);
+          if (table !== "workflow_dispatch_requests") return q;
+          const read = q.maybeSingle;
+          q.maybeSingle = async () => {
+            const previous = await read();
+            if (
+              !interleaved &&
+              previous.data &&
+              typeof previous.data === "object" &&
+              "id" in previous.data &&
+              previous.data.id === priorId
+            ) {
+              interleaved = true;
+              await webhook(mail);
+              await status(held, "suspended");
+              expect((await work(sent()[0]!)).result).toEqual({ held: true });
+              expect(await link(mail.id)).toBeNull();
+            }
+            return previous;
+          };
+          return q;
+        },
+      };
+      await dispatchInboundMessage(
+        staleClient as never,
+        held,
+        mail.id,
+        mail.email,
+      );
+      expect(interleaved).toBe(true);
+      expect(await link(mail.id)).toBeNull();
+      expect(sent().map((e) => e.dispatchRequestId)).toEqual([priorId]);
+    });
+
+    it("a losing resume caller leaves the link empty for the claim owner", async () => {
+      const mail = await store(held);
+      await held_(mail);
+      wire.dispatch.mockClear();
+      const params = {
+        p_tenant_id: held,
+        p_subject_type: "email_inbound_message",
+        p_subject_id: mail.id,
+        p_claimed_by: "other-caller",
+        p_ttl_seconds: 300,
+      };
+      const claim = await client.rpc("acquire_workflow_work_claim", params);
+      expect(claim.data.acquired).toBe(true);
+      await webhook(mail);
+      expect(await link(mail.id)).toBeNull();
+      expect(sent()).toHaveLength(0);
+      await client.rpc("release_workflow_work_claim", {
+        p_tenant_id: held,
+        p_claim_id: claim.data.claim_id,
+        p_status: "released",
+      });
+      await webhook(mail);
+      const [winner] = sent();
+      await status(held, "suspended");
+      expect((await work(winner!)).result).toEqual({ held: true });
+      expect(await link(mail.id)).toBeNull();
+      expect(sent()).toHaveLength(1);
+    });
+
+    it.each(["inbound_email_run_claim_failed", "inbound_email_hold_failed"])(
+      "releases the owning link on exhausted %s before any body read",
+      async (code) => {
+        const mail = await store(held);
+        await webhook(mail);
+        const [run] = sent();
+        await recordInboundProcessingFailure(
+          client as never,
+          {
+            tenantId: held,
+            inboundEmailRowId: mail.id,
+            dispatchRequestId: run!.dispatchRequestId,
+          },
+          code + ": fixture",
+        );
+        const state = await db.query(
+          "SELECT body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = $1",
+          [mail.id],
+        );
+        expect(state.rows).toEqual([{ body: "pending", link: null }]);
+      },
+    );
+
+    it("a stale or unidentified hold preserves the replacement handoff", async () => {
+      const mail = await store(held);
+      const old = await held_(mail);
+      await webhook(mail);
+      const current = await link(mail.id);
+      expect(current).toBeTruthy();
+      expect(current).not.toBe(old.dispatchRequestId);
+      await status(held, "suspended");
+      for (const dispatchRequestId of [old.dispatchRequestId, undefined]) {
+        const target = {
+          tenantId: held,
+          inboundEmailRowId: mail.id,
+          dispatchRequestId,
+        };
+        expect(
+          await holdInboundForInactiveTenant(client as never, target),
+        ).toBe(true);
+        expect(await link(mail.id)).toBe(current);
+      }
+    });
+
+    it("a suspension during resume claim acquisition prevents handoff", async () => {
+      const mail = await store(held);
+      await held_(mail);
+      wire.dispatch.mockClear();
+      const rpc = client.rpc;
+      const intercept = vi
+        .spyOn(client, "rpc")
+        .mockImplementation(async (name, args) => {
+          const result = await rpc(name, args);
+          if (name === "acquire_workflow_work_claim")
+            await status(held, "suspended");
+          return result;
+        });
+      try {
+        await webhook(mail);
+        expect(sent()).toHaveLength(0);
+        expect(await link(mail.id)).toBeNull();
+      } finally {
+        intercept.mockRestore();
+      }
+      await status(held, "active");
+      await scan();
+      expect(sent()).toHaveLength(1);
     });
 
     it("a resume request left unlinked by an interrupted handoff is reused and dispatched once while a webhook races the scan, and a losing request does nothing", async () => {
