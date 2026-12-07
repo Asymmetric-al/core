@@ -888,6 +888,27 @@ describe.skipIf(!ADMIN_URL)(
               (r) => r.cents === 1700 && r.fact_reason === "worker_restricted",
             ),
           ).toHaveLength(1);
+          if (
+            (
+              await db.query(
+                "SELECT to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)') IS NOT NULL AS installed",
+              )
+            ).rows[0].installed
+          ) {
+            const proof = await db.query(
+              `SELECT f.fact_reason,private.posted_receipt_claim_current($1,f.id) AS allowed,
+              private.posted_receipt_claim_current($3,f.id) AS foreign_allowed
+              FROM public.gift_receipt_facts f WHERE f.tenant_id=$1 AND f.posted_gift_id=$2 ORDER BY f.facts_version`,
+              [fx.A.tenant, receipt.posted, fx.B.tenant],
+            );
+            expect(proof.rows.slice(0, -1).every((f) => !f.allowed)).toBe(true);
+            expect(proof.rows.at(-1)).toEqual({
+              fact_reason: "worker_restricted",
+              allowed: true,
+              foreign_allowed: false,
+            });
+            expect(proof.rows.every((f) => !f.foreign_allowed)).toBe(true);
+          }
         }));
     }
 
