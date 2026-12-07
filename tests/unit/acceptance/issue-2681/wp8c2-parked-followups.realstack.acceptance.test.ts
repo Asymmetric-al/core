@@ -1,0 +1,185 @@
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  apply,
+  asCaller,
+  attempt,
+  claim,
+  claimEvent,
+  enqueue,
+  enterAs,
+  giftIntake,
+  inTx,
+  paymentIntent,
+  recordReference,
+  replica,
+  report,
+  role,
+  seedTwoTenants,
+  staff,
+  storeEvent,
+  type Side,
+  type Staff,
+} from "./wp8a-rest2a-harness";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the parked follow-up database",
+  () => expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  beforeAll(() => db.connect());
+  afterAll(() => db.end());
+  async function fixture(unknown = true) {
+    const { A, B } = await seedTwoTenants(db);
+    const admin = await staff(db, A, "admin");
+    const { donationId } = await giftIntake(db, A);
+    const queued = await enqueue(db, A, donationId);
+    expect(queued.ok, queued.message).toBe(true);
+    const id = queued.rows[0].id as string;
+    await replica(
+      db,
+      "UPDATE public.donation_saga_outbox SET max_attempts=1 WHERE id=$1",
+      [id],
+    );
+    const sent = await claim(db, id, 900);
+    expect(sent.outcome).toBe("claimed");
+    const result = await report(db, id, Number(sent.attempt), {
+      result: unknown ? "unknown" : "not_performed",
+      retry_delay_seconds: 30,
+    });
+    expect(result.outcome).toBe(unknown ? "parked" : "dead_letter");
+    return { A, B, admin, donationId, id };
+  }
+  type Work = Awaited<ReturnType<typeof fixture>>;
+  const decide = (
+    f: Work,
+    action: "adopt" | "retry" | "abandon",
+    event: string | null = null,
+    amount?: number,
+    kind = "operation",
+    id = f.id,
+    generation = kind === "operation" ? 1 : 0,
+  ) =>
+    asCaller(
+      db,
+      f.admin,
+      "select public.resolve_parked_provider_work($1,$2,$3,$4,'Reviewed payment evidence',true,$5,$6) r",
+      [
+        kind,
+        id,
+        generation,
+        action,
+        event,
+        amount === undefined
+          ? null
+          : JSON.stringify([{ fund_id: f.A.fund, amount }]),
+      ],
+    );
+  const success = (f: Work, pi: string, received = 7800) =>
+    storeEvent(db, f.A, {
+      pi,
+      amount: 10300,
+      received,
+      metadata: { asym_operation: f.id, asym_intake: f.donationId },
+    });
+  async function items(who: Staff) {
+    const result = await asCaller(
+      db,
+      who,
+      "select public.parked_provider_work(null,null,50) r",
+    );
+    expect(result.ok, result.message).toBe(true);
+    return result.rows[0].r.items as {
+      id: string;
+      generation: number;
+      evidenceEventId?: string;
+      decisionOperationId?: string;
+    }[];
+  }
+  async function balance(side: Side) {
+    const result = await db.query(
+      `select
+   (select count(*)::int from public.donations where tenant_id=$1) intakes,
+   (select count(*)::int from public.staged_gifts where tenant_id=$1) staged,
+   (select count(*)::int from public.parked_provider_resolutions where tenant_id=$1) decisions`,
+      [side.tenant],
+    );
+    return result.rows[0];
+  }
+  async function workerCommand(sql: string, args: unknown[]) {
+    await role(db, "service_role");
+    const result = await attempt(db, sql, args);
+    await role(db, null);
+    expect(result.ok, result.message).toBe(true);
+    return result.rows[0].r;
+  }
+  it("refuses a transfer that would underfund an open dispute and keeps every source protection", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        pi = paymentIntent();
+      await recordReference(db, f.donationId, pi);
+      const dispute = "du_" + randomUUID().replaceAll("-", "");
+      const event = await storeEvent(db, f.A, {
+        pi,
+        type: "charge.dispute.created",
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              object: "dispute",
+              id: dispute,
+              status: "needs_response",
+              amount: 8500,
+              currency: "usd",
+              payment_intent: pi,
+              livemode: false,
+            },
+          },
+        }),
+      });
+      const lease = await claimEvent(db, event.id);
+      await workerCommand("select public.defer_payment_event($1,$2) r", [
+        event.id,
+        lease.attempt,
+      ]);
+      const claim = await workerCommand(
+        "select public.claim_deferred_dispute($1) r",
+        [event.id],
+      );
+      expect(
+        await workerCommand("select public.reduce_deferred_dispute($1,$2) r", [
+          event.id,
+          claim.attempt,
+        ]),
+      ).toMatchObject({ outcome: "applied" });
+      const paid = await success(f, pi);
+      const before = await balance(f.A);
+      expect(await decide(f, "adopt", paid.id, 7800)).toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      expect(await balance(f.A)).toEqual(before);
+      expect(
+        (
+          await db.query(
+            `select d.stripe_payment_intent_id, o.status, q.reserved_cents::int
+     from public.donations d join public.donation_saga_outbox o on o.tenant_id=d.tenant_id and o.donation_id=d.id
+     join public.gift_disputes q on q.tenant_id=d.tenant_id and q.donation_id=d.id
+     where d.tenant_id=$1 and d.id=$2 and o.id=$3 and q.dispute_id=$4`,
+            [f.A.tenant, f.donationId, f.id, dispute],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          stripe_payment_intent_id: pi,
+          status: "parked",
+          reserved_cents: 8500,
+        },
+      ]);
+    }));
+});
