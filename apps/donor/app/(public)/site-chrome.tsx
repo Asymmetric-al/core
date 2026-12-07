@@ -45,10 +45,12 @@ function parsePositiveInteger(value: string | null): number | null {
 }
 
 export const servedSite = cache(async (): Promise<ServedSite> => {
-  if (!isPublicReleaseAdmissionOn()) return { kind: "core" };
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
   if (!host || isCoreName(host)) return { kind: "core" };
+  if (!isPublicReleaseAdmissionOn()) {
+    return { kind: "organization", host, site: null };
+  }
   const pathname = requestHeaders.get(PATHNAME_HEADER);
   const stamp = requestHeaders.get(SITE_CHROME_STAMP_HEADER);
   const verifiedSiteId = requestHeaders.get(SITE_ID_HEADER);
