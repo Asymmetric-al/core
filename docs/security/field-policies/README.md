@@ -248,18 +248,18 @@ other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
 
-One flag changes with no category change (WP7 piece 4e part 2, AL-2680), so
-it is not a floor exception: `sites.name` (category `contact`) is visible on
-the public surface; it is not editable or exportable on any surface, and
-Mission Control keeps `v--`. Its one anonymous reader is
-`public.read_public_site(p_host text)`, which returns it for the Site whose
-home page admission answers on that name: a visitor sees the name staff gave
-that Site in the header and footer of its own pages, and nothing else of the
-Site. `sites.primary_domain` stays `internal` and visible on Mission Control
-alone: it is the floor of `donor_portal_hosts.primary_domain`'s exception, and
-an `internal` column is never visible off Mission Control.
-`site_domains.host` stays internal and invisible off Mission Control, and no
-other column follows.
+An eighth reviewed exception (N2 part 3, AL-2671) moves `sites.name` from
+`contact` to `public` (`mission_control: ve-`, `public: v--`, all other
+surfaces `---`) while keeping the `contact` floor for every other `name`
+column, and adds `sites.footer_credit` as `public` (`mission_control: ve-`,
+`public: v--`, all other surfaces `---`, default `false`). Their one anonymous
+reader is `public.read_public_site(p_host text)`, which returns them for the
+Site whose home page admission answers on that name alongside its servable
+navigation, Site ID, and binding generation. `sites.primary_domain` stays
+`internal` and visible on Mission Control alone: it is the floor of
+`donor_portal_hosts.primary_domain`'s exception, and an `internal` column is
+never visible off Mission Control. `site_domains.host` stays internal and
+invisible off Mission Control, and no other column follows.
 
 Structural identifiers, timestamps and workflow metadata are explicitly internal,
 not implicit fallbacks. Gift/pledge money and processor identifiers are financial;

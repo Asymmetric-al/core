@@ -652,11 +652,30 @@ describe.skipIf(!ADMIN_URL)(
           expect(await shape(SITE_READ)).toEqual([]);
           expect(await pagePath("give")).toBeNull();
           expect(await pagePath("donate")).toBeNull();
-          const shown = await db.query(
-            `select count(*)::int as n from public.field_policies
-              where tenant_id is null and record_type = 'sites' and field_key = 'name' and surface <> 'mission_control' and visible`,
+          const shown = await db.query<{
+            field_key: string;
+            surface: string;
+            visible: boolean;
+            editable: boolean;
+            exportable: boolean;
+          }>(
+            `select field_key, surface, visible, editable, exportable
+               from public.field_policies
+              where tenant_id is null
+                and record_type = 'sites'
+                and surface <> 'mission_control'
+                and (visible or editable or exportable)
+              order by field_key, surface`,
           );
-          expect(shown.rows[0]!.n).toBe(0);
+          expect(shown.rows).toEqual([
+            {
+              field_key: "footer_credit",
+              surface: "public",
+              visible: true,
+              editable: false,
+              exportable: false,
+            },
+          ]);
 
           const counted = (
             await db.query<{ freed: number; refused: number }>(

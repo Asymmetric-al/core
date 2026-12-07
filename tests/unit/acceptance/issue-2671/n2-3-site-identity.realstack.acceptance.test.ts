@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import pg from "pg";
 import { z } from "zod";
@@ -98,7 +100,6 @@ describe.skipIf(!ADMIN_URL)(
       caller: Caller | null,
       sql: string,
       params: unknown[] = [],
-      opts: { keepWrite?: boolean } = {},
     ): Promise<{ rows: T[]; code: string | null; message: string }> {
       const sessionId =
         role === "authenticated" && caller
@@ -108,28 +109,33 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(`set local role ${role}`);
         if (caller) {
-          await db.query("select set_config('request.jwt.claims', $1, true)", [
-            JSON.stringify({
-              sub: caller.userId,
-              role,
-              ...(sessionId ? { session_id: sessionId } : {}),
-            }),
-          ]);
-          await db.query("select set_config('request.headers', $1, true)", [
-            JSON.stringify({
-              "x-asym-tenant": caller.tenantId,
-              "x-asym-assignment": caller.membershipId,
-              "x-asym-role-class": caller.roleClass,
-            }),
-          ]);
+          await db.query(
+            `select set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true)`,
+            [
+              JSON.stringify({
+                sub: caller.userId,
+                role,
+                ...(sessionId ? { session_id: sessionId } : {}),
+              }),
+              JSON.stringify({
+                "x-asym-tenant": caller.tenantId,
+                "x-asym-assignment": caller.membershipId,
+                "x-asym-role-class": caller.roleClass,
+              }),
+            ],
+          );
+        } else {
+          await db.query(
+            `select set_config('request.jwt.claims', '', true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', '', true)`,
+          );
         }
         const res = await db.query<T>(sql, params);
         await db.query("reset role");
-        if (opts.keepWrite) {
-          await db.query("release savepoint sp_n23");
-        } else {
-          await db.query("rollback to savepoint sp_n23");
-        }
+        await db.query("rollback to savepoint sp_n23");
         return { rows: res.rows, code: null, message: "" };
       } catch (err) {
         const pgErr = err as { code?: string; message?: string };
@@ -569,46 +575,99 @@ describe.skipIf(!ADMIN_URL)(
       expect(settingsB.rows[0]!.result.sites).toHaveLength(1);
       expect(settingsB.rows[0]!.result.sites[0]!.id).toBe(id.siteB1);
 
-      const updated = await asRole<{ result: Record<string, unknown> }>(
-        "authenticated",
-        adminA,
-        "select public.set_site_identity($1, $2, $3, $4) as result",
-        [id.TA, id.siteA1, "Alpha Missions", true],
-        { keepWrite: true },
+      const editSessionId = await createProviderSession(
+        db,
+        adminA.userId,
+        id.TA,
       );
-      expect(updated.code, updated.message).toBeNull();
-      expect(updated.rows[0]!.result).toMatchObject({
-        id: id.siteA1,
-        tenant_id: id.TA,
-        name: "Alpha Missions",
-        footer_credit: true,
-      });
+      await db.query("savepoint sp_staff_edit");
+      try {
+        await db.query("set local role authenticated");
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              sub: adminA.userId,
+              role: "authenticated",
+              session_id: editSessionId,
+            }),
+            JSON.stringify({
+              "x-asym-tenant": adminA.tenantId,
+              "x-asym-assignment": adminA.membershipId,
+              "x-asym-role-class": adminA.roleClass,
+            }),
+          ],
+        );
+        const updated = await db.query<{ result: Record<string, unknown> }>(
+          "select public.set_site_identity($1, $2, $3, $4) as result",
+          [id.TA, id.siteA1, "Alpha Missions", true],
+        );
+        expect(updated.rows[0]!.result).toMatchObject({
+          id: id.siteA1,
+          tenant_id: id.TA,
+          name: "Alpha Missions",
+          footer_credit: true,
+        });
 
-      const settingsA = await asRole<{
-        result: { sites: Array<Record<string, unknown>> };
-      }>(
-        "authenticated",
-        adminA,
-        "select public.tenant_site_settings_v2($1) as result",
-        [id.TA],
-      );
-      expect(settingsA.code, settingsA.message).toBeNull();
-      expect(settingsA.rows[0]!.result.sites).toHaveLength(2);
-      expect(
-        settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA1),
-      ).toMatchObject({ name: "Alpha Missions", footer_credit: true });
-      expect(
-        settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA2),
-      ).toMatchObject({ name: "Alpha Campaigns", footer_credit: false });
+        const settingsA = await db.query<{
+          result: { sites: Array<Record<string, unknown>> };
+        }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
+        expect(settingsA.rows[0]!.result.sites).toHaveLength(2);
+        expect(
+          settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA1),
+        ).toMatchObject({ name: "Alpha Missions", footer_credit: true });
+        expect(
+          settingsA.rows[0]!.result.sites.find((s) => s.id === id.siteA2),
+        ).toMatchObject({ name: "Alpha Campaigns", footer_credit: false });
 
-      const betaRow = await db.query<{ name: string; footer_credit: boolean }>(
-        "select name, footer_credit from public.sites where id = $1",
-        [id.siteB1],
-      );
-      expect(betaRow.rows[0]).toEqual({
-        name: "Beta Private",
-        footer_credit: false,
-      });
+        await db.query("reset role");
+
+        const auditRows = await db.query<{
+          tenant_id: string;
+          user_id: string;
+          action: string;
+          resource_type: string;
+          resource_id: string;
+          details: Record<string, unknown>;
+        }>(
+          `select tenant_id, user_id, action, resource_type, resource_id, details
+             from public.audit_logs
+            where tenant_id = $1
+              and resource_type = 'site'
+              and resource_id = $2
+              and action = 'site_identity_updated'`,
+          [id.TA, id.siteA1],
+        );
+        expect(auditRows.rows).toHaveLength(1);
+        expect(auditRows.rows[0]).toEqual({
+          tenant_id: id.TA,
+          user_id: id.userAdminA,
+          action: "site_identity_updated",
+          resource_type: "site",
+          resource_id: id.siteA1,
+          details: {
+            assignment_id: id.memAdminA,
+            from: { name: "Alpha Primary", footer_credit: false },
+            to: { name: "Alpha Missions", footer_credit: true },
+          },
+        });
+
+        const betaRow = await db.query<{
+          name: string;
+          footer_credit: boolean;
+        }>("select name, footer_credit from public.sites where id = $1", [
+          id.siteB1,
+        ]);
+        expect(betaRow.rows[0]).toEqual({
+          name: "Beta Private",
+          footer_credit: false,
+        });
+      } finally {
+        await db.query("reset role").catch(() => undefined);
+        await db.query("rollback to savepoint sp_staff_edit");
+      }
     });
 
     it("applies only supplied fields in set_site_identity and preserves concurrent changes to the omitted field (N7)", async () => {
@@ -652,197 +711,249 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("returns public Site name, navigation, credit, site_id, and generation to anon, refuses suspended org and inactive Site, and satisfies Q4 expand-safe callers", async () => {
-      const genA1 = (
-        await db.query<{ generation: string }>(
-          "select generation::text from public.site_domains where host = $1",
+      await db.query("savepoint sp_public_case");
+      try {
+        await db.query(
+          "update public.sites set name = 'Alpha Missions', footer_credit = true where id = $1",
+          [id.siteA1],
+        );
+        const genA1 = (
+          await db.query<{ generation: string }>(
+            "select generation::text from public.site_domains where host = $1",
+            [hosts.a1],
+          )
+        ).rows[0]!.generation;
+
+        const fullSite = await asRole(
+          "anon",
+          null,
+          "select * from public.read_public_site($1)",
           [hosts.a1],
-        )
-      ).rows[0]!.generation;
+        );
+        expect(fullSite.code, fullSite.message).toBeNull();
+        expect(fullSite.rows).toEqual([
+          {
+            name: "Alpha Missions",
+            navigation: { items: [{ label: "Home", href: "/" }] },
+            footer_credit: true,
+            site_id: id.siteA1,
+            generation: genA1,
+          },
+        ]);
 
-      const fullSite = await asRole(
-        "anon",
-        null,
-        "select * from public.read_public_site($1)",
-        [hosts.a1],
-      );
-      expect(fullSite.code, fullSite.message).toBeNull();
-      expect(fullSite.rows).toEqual([
-        {
-          name: "Alpha Missions",
-          navigation: { items: [{ label: "Home", href: "/" }] },
-          footer_credit: true,
-          site_id: id.siteA1,
-          generation: genA1,
-        },
-      ]);
+        const fullSiteA2 = await asRole(
+          "anon",
+          null,
+          "select name, footer_credit, site_id from public.read_public_site($1)",
+          [hosts.a2],
+        );
+        expect(fullSiteA2.code, fullSiteA2.message).toBeNull();
+        expect(fullSiteA2.rows).toEqual([
+          { name: "Alpha Campaigns", footer_credit: false, site_id: id.siteA2 },
+        ]);
 
-      const fullSiteA2 = await asRole(
-        "anon",
-        null,
-        "select name, footer_credit, site_id from public.read_public_site($1)",
-        [hosts.a2],
-      );
-      expect(fullSiteA2.code, fullSiteA2.message).toBeNull();
-      expect(fullSiteA2.rows).toEqual([
-        { name: "Alpha Campaigns", footer_credit: false, site_id: id.siteA2 },
-      ]);
+        const legacySiteSelect = await asRole(
+          "anon",
+          null,
+          "select name, navigation from public.read_public_site($1)",
+          [hosts.a1],
+        );
+        expect(legacySiteSelect.code, legacySiteSelect.message).toBeNull();
+        expect(legacySiteSelect.rows).toEqual([
+          {
+            name: "Alpha Missions",
+            navigation: { items: [{ label: "Home", href: "/" }] },
+          },
+        ]);
 
-      const legacySiteSelect = await asRole(
-        "anon",
-        null,
-        "select name, navigation from public.read_public_site($1)",
-        [hosts.a1],
-      );
-      expect(legacySiteSelect.code, legacySiteSelect.message).toBeNull();
-      expect(legacySiteSelect.rows).toEqual([
-        {
-          name: "Alpha Missions",
-          navigation: { items: [{ label: "Home", href: "/" }] },
-        },
-      ]);
+        const legacyAdmitNull = await asRole(
+          "anon",
+          null,
+          "select tenant_id, release_id, listed from public.admit_public_request($1, null)",
+          [hosts.a1],
+        );
+        expect(legacyAdmitNull.code, legacyAdmitNull.message).toBeNull();
+        expect(legacyAdmitNull.rows).toEqual([
+          { tenant_id: id.TA, release_id: null, listed: null },
+        ]);
 
-      const legacyAdmitNull = await asRole(
-        "anon",
-        null,
-        "select tenant_id, release_id, listed from public.admit_public_request($1, null)",
-        [hosts.a1],
-      );
-      expect(legacyAdmitNull.code, legacyAdmitNull.message).toBeNull();
-      expect(legacyAdmitNull.rows).toEqual([
-        { tenant_id: id.TA, release_id: null, listed: null },
-      ]);
+        const legacyAdmitHome = await asRole(
+          "anon",
+          null,
+          "select tenant_id, release_id, listed from public.admit_public_request($1, '/')",
+          [hosts.a1],
+        );
+        expect(legacyAdmitHome.code, legacyAdmitHome.message).toBeNull();
+        expect(legacyAdmitHome.rows).toEqual([
+          { tenant_id: id.TA, release_id: id.relHomeA1, listed: true },
+        ]);
 
-      const legacyAdmitHome = await asRole(
-        "anon",
-        null,
-        "select tenant_id, release_id, listed from public.admit_public_request($1, '/')",
-        [hosts.a1],
-      );
-      expect(legacyAdmitHome.code, legacyAdmitHome.message).toBeNull();
-      expect(legacyAdmitHome.rows).toEqual([
-        { tenant_id: id.TA, release_id: id.relHomeA1, listed: true },
-      ]);
+        const fullAdmit = await asRole(
+          "anon",
+          null,
+          "select tenant_id, release_id, listed, site_id, generation::text as generation from public.admit_public_request($1, '/')",
+          [hosts.a1],
+        );
+        expect(fullAdmit.code, fullAdmit.message).toBeNull();
+        expect(fullAdmit.rows).toEqual([
+          {
+            tenant_id: id.TA,
+            release_id: id.relHomeA1,
+            listed: true,
+            site_id: id.siteA1,
+            generation: genA1,
+          },
+        ]);
 
-      const fullAdmit = await asRole(
-        "anon",
-        null,
-        "select tenant_id, release_id, listed, site_id, generation::text as generation from public.admit_public_request($1, '/')",
-        [hosts.a1],
-      );
-      expect(fullAdmit.code, fullAdmit.message).toBeNull();
-      expect(fullAdmit.rows).toEqual([
-        {
-          tenant_id: id.TA,
-          release_id: id.relHomeA1,
-          listed: true,
-          site_id: id.siteA1,
-          generation: genA1,
-        },
-      ]);
+        const releaseRead = await asRole(
+          "anon",
+          null,
+          "select body from public.read_public_release($1, '/', $2)",
+          [hosts.a1, id.relHomeA1],
+        );
+        expect(releaseRead.code, releaseRead.message).toBeNull();
+        expect(releaseRead.rows).toEqual([
+          { body: { kind: "home", title: "Alpha Home" } },
+        ]);
 
-      const releaseRead = await asRole(
-        "anon",
-        null,
-        "select body from public.read_public_release($1, '/', $2)",
-        [hosts.a1, id.relHomeA1],
-      );
-      expect(releaseRead.code, releaseRead.message).toBeNull();
-      expect(releaseRead.rows).toEqual([
-        { body: { kind: "home", title: "Alpha Home" } },
-      ]);
+        const workerFrame = await asRole(
+          "anon",
+          null,
+          "select worker_id, name from public.read_public_worker_frame($1, '/w-alpha', $2)",
+          [hosts.a1, id.relWorkerA1],
+        );
+        expect(workerFrame.code, workerFrame.message).toBeNull();
+        expect(workerFrame.rows).toEqual([
+          { worker_id: id.missionaryA, name: "Alpha Worker" },
+        ]);
 
-      const workerFrame = await asRole(
-        "anon",
-        null,
-        "select worker_id, name from public.read_public_worker_frame($1, '/w-alpha', $2)",
-        [hosts.a1, id.relWorkerA1],
-      );
-      expect(workerFrame.code, workerFrame.message).toBeNull();
-      expect(workerFrame.rows).toEqual([
-        { worker_id: id.missionaryA, name: "Alpha Worker" },
-      ]);
+        const projectFrame = await asRole(
+          "anon",
+          null,
+          "select fund_id, name from public.read_public_project_frame($1, '/f-general', $2)",
+          [hosts.a1, id.relFundA1],
+        );
+        expect(projectFrame.code, projectFrame.message).toBeNull();
+        expect(projectFrame.rows).toEqual([
+          { fund_id: id.fundA, name: "General Alpha Fund" },
+        ]);
 
-      const projectFrame = await asRole(
-        "anon",
-        null,
-        "select fund_id, name from public.read_public_project_frame($1, '/f-general', $2)",
-        [hosts.a1, id.relFundA1],
-      );
-      expect(projectFrame.code, projectFrame.message).toBeNull();
-      expect(projectFrame.rows).toEqual([
-        { fund_id: id.fundA, name: "General Alpha Fund" },
-      ]);
+        const liveHost = await asRole(
+          "authenticated",
+          adminA,
+          "select host from public.web_studio_site_live_host($1, $2)",
+          [id.TA, id.siteA1],
+        );
+        expect(liveHost.code, liveHost.message).toBeNull();
+        expect(liveHost.rows).toEqual([{ host: hosts.a1 }]);
 
-      const liveHost = await asRole(
-        "authenticated",
-        adminA,
-        "select host from public.web_studio_site_live_host($1, $2)",
-        [id.TA, id.siteA1],
-      );
-      expect(liveHost.code, liveHost.message).toBeNull();
-      expect(liveHost.rows).toEqual([{ host: hosts.a1 }]);
+        const orgHost = await asRole(
+          "authenticated",
+          donorA,
+          "select host from public.organization_website_host()",
+        );
+        expect(orgHost.code, orgHost.message).toBeNull();
+        expect(orgHost.rows).toEqual([{ host: hosts.a1 }]);
 
-      const orgHost = await asRole(
-        "authenticated",
-        donorA,
-        "select host from public.organization_website_host()",
-      );
-      expect(orgHost.code, orgHost.message).toBeNull();
-      expect(orgHost.rows).toEqual([{ host: hosts.a1 }]);
+        await db.query("savepoint sp_inactive");
+        await db.query(
+          "update public.sites set status = 'inactive' where id = $1",
+          [id.siteA2],
+        );
+        const inactiveSite = await asRole(
+          "anon",
+          null,
+          "select * from public.read_public_site($1)",
+          [hosts.a2],
+        );
+        expect(inactiveSite.code, inactiveSite.message).toBeNull();
+        expect(inactiveSite.rows).toEqual([]);
+        const inactiveAdmit = await asRole(
+          "anon",
+          null,
+          "select * from public.admit_public_request($1, '/')",
+          [hosts.a2],
+        );
+        expect(inactiveAdmit.code, inactiveAdmit.message).toBeNull();
+        expect(inactiveAdmit.rows).toEqual([]);
+        await db.query("rollback to savepoint sp_inactive");
 
-      await db.query("savepoint sp_inactive");
-      await db.query(
-        "update public.sites set status = 'inactive' where id = $1",
-        [id.siteA2],
-      );
-      expect(
-        (
-          await asRole(
-            "anon",
-            null,
-            "select * from public.read_public_site($1)",
-            [hosts.a2],
-          )
-        ).rows,
-      ).toEqual([]);
-      expect(
-        (
-          await asRole(
-            "anon",
-            null,
-            "select * from public.admit_public_request($1, '/')",
-            [hosts.a2],
-          )
-        ).rows,
-      ).toEqual([]);
-      await db.query("rollback to savepoint sp_inactive");
-
-      await db.query("savepoint sp_suspended");
-      await db.query(
-        "update public.tenants set status = 'suspended' where id = $1",
-        [id.TB],
-      );
-      expect(
-        (
-          await asRole(
-            "anon",
-            null,
-            "select * from public.read_public_site($1)",
-            [hosts.b1],
-          )
-        ).rows,
-      ).toEqual([]);
-      expect(
-        (
-          await asRole(
-            "anon",
-            null,
-            "select * from public.admit_public_request($1, '/')",
-            [hosts.b1],
-          )
-        ).rows,
-      ).toEqual([]);
-      await db.query("rollback to savepoint sp_suspended");
+        await db.query("savepoint sp_suspended");
+        await db.query(
+          "update public.tenants set status = 'suspended' where id = $1",
+          [id.TB],
+        );
+        const suspendedSite = await asRole(
+          "anon",
+          null,
+          "select * from public.read_public_site($1)",
+          [hosts.b1],
+        );
+        expect(suspendedSite.code, suspendedSite.message).toBeNull();
+        expect(suspendedSite.rows).toEqual([]);
+        const suspendedAdmit = await asRole(
+          "anon",
+          null,
+          "select * from public.admit_public_request($1, '/')",
+          [hosts.b1],
+        );
+        expect(suspendedAdmit.code, suspendedAdmit.message).toBeNull();
+        expect(suspendedAdmit.rows).toEqual([]);
+        await db.query("rollback to savepoint sp_suspended");
+      } finally {
+        await db.query("rollback to savepoint sp_public_case");
+      }
     });
+  },
+);
+
+it.skipIf(!ADMIN_URL)(
+  "defaults footer_credit to false on a Site seeded before migration 20270116010000 runs (N11)",
+  async () => {
+    const preUpDb = new pg.Client({ connectionString: ADMIN_URL });
+    await preUpDb.connect();
+    try {
+      await preUpDb.query("begin");
+      const stripTxn = (sql: string) =>
+        sql
+          .replace(/^BEGIN;$/gm, "")
+          .replace(/^COMMIT;$/gm, "")
+          .replace(/^SELECT pg_catalog\.pg_notify\([^;]+\);$/gm, "");
+      const downSql = readFileSync(
+        resolve(
+          process.cwd(),
+          "supabase/migrations/rollback_20270116010000_n2_3_public_site_identity.sql",
+        ),
+        "utf8",
+      );
+      const upSql = readFileSync(
+        resolve(
+          process.cwd(),
+          "supabase/migrations/20270116010000_n2_3_public_site_identity.sql",
+        ),
+        "utf8",
+      );
+      await preUpDb.query(stripTxn(downSql));
+      const preTenantId = randomUUID();
+      const preExistingSiteId = randomUUID();
+      await preUpDb.query(
+        "insert into public.tenants (id, name, slug, status) values ($1, 'Pre-Up Org', $2, 'active')",
+        [preTenantId, `n23-pre-${randomUUID().slice(0, 8)}`],
+      );
+      await preUpDb.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Pre-Migration Site', true, 'active')",
+        [preExistingSiteId, preTenantId],
+      );
+      await preUpDb.query("set constraints all immediate");
+      await preUpDb.query(stripTxn(upSql));
+      const afterUp = await preUpDb.query<{ footer_credit: boolean }>(
+        "select footer_credit from public.sites where id = $1",
+        [preExistingSiteId],
+      );
+      expect(afterUp.rows).toEqual([{ footer_credit: false }]);
+    } finally {
+      await preUpDb.query("rollback").catch(() => undefined);
+      await preUpDb.end();
+    }
   },
 );

@@ -96,7 +96,9 @@ BEGIN
   -- and fifth are site_releases.id and site_release_heads.release_id, public
   -- over the internal floors of id and release_id. AL-2680 (the WP7 4e go):
   -- the sixth and seventh are missionaries.id and funds.id, public over the
-  -- internal floor of id, for a public page's Give link. C6 is unchanged.
+  -- internal floor of id, for a public page's Give link. AL-2671 (N2 part 3):
+  -- the eighth is sites.name, public over the contact floor of name, while
+  -- every other name keeps the contact floor. C6 is unchanged.
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='tenant_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_domains' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='primary_domain'
@@ -107,7 +109,9 @@ BEGIN
     AND sensitivity_category::text <> CASE WHEN record_type IN ('site_releases','missionaries','funds') THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='release_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_release_heads' THEN 'public' ELSE 'internal' END)
-    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id')
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='name'
+    AND sensitivity_category::text <> CASE WHEN record_type='sites' THEN 'public' ELSE 'contact' END)
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id','name')
     GROUP BY field_key HAVING count(DISTINCT sensitivity_category)>1) THEN
     RAISE EXCEPTION 'C4: identical column names disagree by highest applicable category'; END IF;
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key IN ('title','status','type','notes')
