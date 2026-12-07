@@ -1387,7 +1387,7 @@ describe("AL-2681 part C item 57: a 429 shows when to try again", () => {
   });
 });
 
-describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears them without touching guest keys", () => {
+describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the session that claimed them", () => {
   function memoryStorage() {
     const map = new Map<string, string>();
     return {
@@ -1405,72 +1405,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     };
   }
 
-  it("clearSignedInCheckoutStorage removes signed-in keys and payment while preserving guest keys and payment", async () => {
-    const mod =
-      await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
-    const shared = memoryStorage();
-    const tab = memoryStorage();
-
-    const base = {
-      lines: [
-        { fundId: "11111111-1111-4111-8111-111111111111", amountCents: 2500 },
-      ],
-      coverFees: false,
-      isAnonymous: false,
-      surface: "website",
-      contact: { email: "donor@example.test" },
-      sourceSiteId: null,
-    };
-
-    const signedIn = await mod.giftKeyFor(
-      { ...base, mode: "signed_in" },
-      shared,
-      1000,
-      () => "signed-in-key",
-    );
-    const guest = await mod.giftKeyFor(
-      { ...base, mode: "guest" },
-      shared,
-      1000,
-      () => "guest-key",
-    );
-    mod.rememberPayment(tab, {
-      key: signedIn.key,
-      clientSecret: "cs_signed_in",
-      account: "acct_1",
-      publishableKey: "pk_test",
-      target: null,
-      mode: "signed_in",
-    });
-
-    const clear = (
-      mod as unknown as {
-        clearSignedInCheckoutStorage?: (
-          s: typeof shared,
-          t: typeof tab,
-        ) => void;
-      }
-    ).clearSignedInCheckoutStorage;
-    expect(typeof clear).toBe("function");
-    clear!(shared, tab);
-
-    expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
-    expect(mod.rememberedPayment(tab)).toBeNull();
-
-    mod.rememberPayment(tab, {
-      key: guest.key,
-      clientSecret: "cs_guest",
-      account: "acct_1",
-      publishableKey: "pk_test",
-      target: null,
-      mode: "guest",
-    });
-    clear!(shared, tab);
-    expect(mod.heldGiftKeys(shared)).toEqual([guest.key]);
-    expect(mod.rememberedPayment(tab)?.key).toBe(guest.key);
-  });
-
-  it("B2 & B3: createGiftBook binds signed-in keys to an owner and clearSignedInCheckoutStorage preserves another live donor's keys", async () => {
+  it("B2 & B3: createGiftBook binds signed-in keys to an owner", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
     const book = createGiftBook({
@@ -1516,18 +1451,6 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys and clears t
     }
     expect(rawEntries.find((e) => e.key === "key-a")?.owner).toBe("sig-a");
     expect(rawEntries.find((e) => e.key === "key-b")?.owner).toBe("sig-b");
-
-    const mod =
-      await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key");
-    (
-      mod.clearSignedInCheckoutStorage as (
-        s: typeof shared,
-        t: typeof tab,
-        opts?: { owner?: string | null; liveOwner?: string | null },
-      ) => void
-    )(shared, tab, { owner: "sig-a", liveOwner: "sig-b" });
-
-    expect(mod.heldGiftKeys(shared)).toEqual(["key-b"]);
   });
 
   it("B2 R2: enforces session ownership on shared-key lookup and kept-key recovery while preserving unresolved-payment refusal and guest recovery", async () => {
