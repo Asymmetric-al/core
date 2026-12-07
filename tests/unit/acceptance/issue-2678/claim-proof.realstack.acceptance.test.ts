@@ -966,6 +966,7 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(stepRequest(request).lines),
           ],
         );
+        await db.query("select pg_sleep(3)");
         const result = stepIn(caller, anchor, "checked_begin", {
           ...request,
           repeatCheck: "confirmed_unchecked",

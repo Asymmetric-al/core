@@ -718,28 +718,43 @@ describe("AL-2681 B fix round X3: what the element is told never to collect, the
     });
   });
 
-  it("a signed-in gift confirms with the e-mail the page shows, and is received", async () => {
-    render(
-      <CheckoutPageClient
-        {...props({
-          surface: "donor_account",
-          signedInEmail: "dana@example.test",
-        })}
-      />,
-    );
-    expect(await screen.findByText("Giving as dana@example.test")).toBeTruthy();
-    await screen.findByTestId("payment-element");
-    await waitFor(() =>
-      expect(giveButton()).not.toHaveProperty("disabled", true),
-    );
-    fireEvent.click(giveButton());
-    await screen.findByText("Your gift was received.");
-    expect(stripe.refused).toEqual([]);
-    expect(donates()[0]!.body).toMatchObject({
-      mode: "signed_in",
-      contact: { email: "dana@example.test" },
-    });
-  });
+  it.each([null, SITE])(
+    "a signed-in gift is received and offers a claim only for a bound entry site (%s)",
+    async (siteId) => {
+      render(
+        <CheckoutPageClient
+          {...props({
+            surface: "donor_account",
+            siteId,
+            signedInEmail: "dana@example.test",
+          })}
+        />,
+      );
+      expect(
+        await screen.findByText("Giving as dana@example.test"),
+      ).toBeTruthy();
+      await screen.findByTestId("payment-element");
+      await waitFor(() =>
+        expect(giveButton()).not.toHaveProperty("disabled", true),
+      );
+      fireEvent.click(giveButton());
+      await screen.findByText("Your gift was received.");
+      if (siteId) {
+        expect(
+          screen
+            .getByRole("link", { name: CHECKOUT_WORDS.claimOffer })
+            .getAttribute("href"),
+        ).toBe("/auth/claim");
+      } else {
+        expect(screen.queryByText(CHECKOUT_WORDS.claimOffer)).toBeNull();
+      }
+      expect(stripe.refused).toEqual([]);
+      expect(donates()[0]!.body).toMatchObject({
+        mode: "signed_in",
+        contact: { email: "dana@example.test" },
+      });
+    },
+  );
 
   it("a guest who leaves both names empty can give", async () => {
     render(<CheckoutPageClient {...props()} />);
@@ -819,7 +834,14 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
         created(),
         { status: 409, body: { error: "idempotency_key_reused" } },
       ];
-      render(<CheckoutPageClient {...props()} />);
+      render(
+        <CheckoutPageClient
+          {...props({
+            siteId: SITE,
+            accountOrigin: "https://give.asymmetric.al",
+          })}
+        />,
+      );
       await fillAndGive();
       await screen.findByText(/We lost the connection/);
       stripe.intents.set(SECRET, { status });
