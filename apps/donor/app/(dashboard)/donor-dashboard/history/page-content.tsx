@@ -125,6 +125,7 @@ const STATUS_OPTIONS = [
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
+  { value: "Voided", label: "Voided" },
 ];
 
 export function unsettledNote(
@@ -137,6 +138,7 @@ export function unsettledNote(
     ["processing", count("Processing")],
     ["failed", count("Failed")],
     ["refunded", count("Refunded")],
+    ["voided", count("Voided")],
   ]
     .filter(([, n]) => Number(n) > 0)
     .map(([label, n]) => `${n} ${label}`);

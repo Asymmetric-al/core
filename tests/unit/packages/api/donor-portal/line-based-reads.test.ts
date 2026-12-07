@@ -358,6 +358,98 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
   });
 
+  it("keeps an imported void visible and reports posted refund amounts exactly once", () => {
+    const posted = {
+      tenant_id: donor.tenant_id,
+      donor_id: donor.id,
+      legal_entity_id: "issuer",
+      fund_id: "fund",
+      missionary_id: null,
+      gift_date: "2026-11-27",
+      currency: "usd",
+      is_anonymous: false,
+      posted_at: "2026-11-27T00:00:00Z",
+    };
+    const built = buildDonorPortalSnapshot({
+      donor,
+      profile,
+      feedPreferences: null,
+      pledges: [],
+      now: new Date("2026-11-27T12:00:00Z"),
+      donations: [4000, 10000].map((refund, i) =>
+        row({
+          id: "intake-" + i,
+          amount: 10000,
+          refund_amount: refund,
+          intake_format: "line_based",
+          staged_gift: { status: "posted" },
+          stripe_payment_intent_id: "pi_privateReference",
+        }),
+      ),
+      postedGiftLines: [
+        {
+          ...posted,
+          donation_id: "outside-page",
+          refundedAmountCents: 10000,
+          posted_gift_id: "older-refund",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+        },
+        {
+          ...posted,
+          donation_id: null,
+          posted_gift_id: "import",
+          effective_amount_cents: 0,
+          recorded_outside_asym: true,
+        },
+        {
+          ...posted,
+          donation_id: "intake-0",
+          posted_gift_id: "partial",
+          effective_amount_cents: 5950,
+          fee_cover_amount_cents: 50,
+          recorded_outside_asym: false,
+        },
+        {
+          ...posted,
+          donation_id: "intake-1",
+          posted_gift_id: "full",
+          effective_amount_cents: 0,
+          recorded_outside_asym: false,
+        },
+      ],
+    });
+    const byId = Object.fromEntries(
+      built.donations.map((gift) => [gift.id, gift]),
+    );
+    expect.soft(byId["older-refund"]).toMatchObject({
+      status: "Refunded",
+      amountCents: 10000,
+      refundedAmountCents: 10000,
+    });
+    expect.soft(byId.import).toMatchObject({
+      status: "Voided",
+      amountCents: 0,
+      refundedAmountCents: 0,
+    });
+    expect.soft(byId["intake-0"]).toMatchObject({
+      status: "Paid",
+      amountCents: 10000,
+      refundedAmountCents: 4000,
+    });
+    expect.soft(byId["intake-1"]).toMatchObject({
+      status: "Refunded",
+      amountCents: 10000,
+      refundedAmountCents: 10000,
+    });
+    expect(built.summary).toMatchObject({
+      yearToDateCents: 6000,
+      lifetimeGivenCents: 6000,
+      giftCount: 1,
+    });
+    expect(JSON.stringify(built)).not.toContain("pi_privateReference");
+  });
+
   it("issue 2857 item 8: lifetime given and the gift count come from the settled aggregate the service reads with the list's ownership filters, not from the newest 250 gifts", () => {
     const built = buildDonorPortalSnapshot({
       profile,

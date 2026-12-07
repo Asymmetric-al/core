@@ -25,6 +25,12 @@ export function refundedGiftUnits(gift: GiftAmounts) {
   );
 }
 
+export function historyGiftStatus(gift: GiftAmounts) {
+  return isSettledGift(gift.status) && refundedGiftUnits(gift) > 0
+    ? "Partially refunded"
+    : gift.status;
+}
+
 export function settledGiftCents(gift: GiftAmounts) {
   if (!isSettledGift(gift.status)) return 0;
   return Math.max(0, originalGiftUnits(gift) - refundedGiftUnits(gift));

@@ -427,13 +427,17 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     account in test mode only, stores the event, claims it and applies or
     defers it in its own request. It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
-53. **Connected refunds and disputes are kept for WP8c (ruling 2):** the
-    event is `deferred` (a terminal status the claim answers), one Mission
-    Control task per gift (or per event when no intake is known) carries
-    every such event's link, and no money row changes. The deferral locks
-    as the apply does (the event, the account, the gift) and refuses
-    `55000 lease_lost` unless the event's lease is live and the account's
-    sync lease names the event (fix round F2).
+53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
+    the signed event under its event and account lease. The money schedule
+    claims deferred refunds separately and checks the winning attempt again
+    before writing. A confirmed refund debits the gift’s lines and fee. A
+    subsequent failure credits the same allocations. Both use the stored
+    account, mode and refund ID, including for a suspended organization.
+    Disputes keep their deferred evidence. Mission Control reuses an open or
+    in-progress task for the intake and opens another after staff close it.
+    Each potentially delivered receipt links to the corresponding facts
+    revision. A pending provider response can still confirm the original
+    delivery after the refund commits.
 54. **One scheduled function (W8-R40).** `money-schedule` runs every thirty
     minutes with no step, no retry and one at a time: worker, sweep, events
     and reconciliation, each leaving at once with nothing due and failing

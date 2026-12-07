@@ -523,6 +523,40 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("replays the saved fund selection after closure but denies a new request", () =>
+      inTx(db, async () => {
+        const key = randomUUID();
+        const submit = (command: string, fund: string) =>
+          asCaller(db, asker, requestSql, [
+            gift.id,
+            "fund_correction",
+            { fundId: fund },
+            "Move to this fund",
+            true,
+            command,
+            false,
+          ]);
+        const saved = answer(await submit(key, fx.A.fund));
+        await db.query(
+          "update public.funds set is_active=false where tenant_id=$1 and id=$2",
+          [fx.A.tenant, fx.A.fund],
+        );
+        expect(answer(await submit(key, fx.A.fund))).toEqual(saved);
+        expect((await submit(key, fx.B.fund)).code).toBe("23505");
+        expect((await submit(randomUUID(), fx.A.fund)).code).toBe("22023");
+      }));
+    it("requires the selected assignment for a reconciliation", () =>
+      inTx(db, async () => {
+        const r = await asCaller(
+          db,
+          admin,
+          "select public.run_local_giving_reconciliation(null) as answer",
+          [],
+          { "x-asym-tenant": fx.A.tenant },
+        );
+        expect(r.code).toBe("42501");
+      }));
+
     it("keeps a donation-keyed request visible to the old caller without exposing a posted request to its pending sweep", () =>
       inTx(db, async () => {
         const legacy = await db.query(
@@ -530,14 +564,14 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, gift.intake],
         );
         const r = answer(await request(asker));
-        expect(
-          (
-            await db.query(
-              "SELECT id FROM public.contribution_correction_requests WHERE tenant_id=$1 AND status='pending'",
-              [fx.A.tenant],
-            )
-          ).rows,
-        ).toEqual(legacy.rows);
+        const visible = await asCaller(
+          db,
+          admin,
+          "SELECT status FROM public.contribution_correction_requests WHERE tenant_id=$1",
+          [fx.A.tenant],
+        );
+        expect(visible.ok, visible.message).toBe(true);
+        expect(visible.rows).toEqual([{ status: "pending" }]);
         expect((await decision(admin, legacy.rows[0]!.id)).code).toBe("P0002");
         await role(db, "service_role");
         const changed = await db.query(

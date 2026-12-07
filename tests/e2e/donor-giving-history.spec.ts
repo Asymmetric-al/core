@@ -29,12 +29,40 @@ test.describe("Donor giving history (live query)", () => {
     };
     await page.route("**/api/donor/portal", (route) =>
       route.fulfill({
-        json: { portal: { donations: [gift], donationsComplete: true } },
+        json: {
+          portal: {
+            donations: [
+              gift,
+              {
+                ...gift,
+                id: "void-import",
+                amount: 0,
+                amountCents: 0,
+                refundedAmountCents: 0,
+                designation: { ...gift.designation, name: "Imported gift" },
+                method: "Recorded outside Asym",
+                status: "Voided",
+                receiptUrl: null,
+                statementYear: null,
+              },
+            ],
+            donationsComplete: true,
+          },
+        },
       }),
     );
     await page.goto("/donor-dashboard/history");
     const card = page.getByRole("article", { name: `Gift to ${recipient}` });
     await expect(card).toBeVisible();
+    await expect(
+      card.getByText("Partially refunded", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText("$12.00 refunded", { exact: true }),
+    ).toBeVisible();
+    const voided = page.getByRole("article", { name: "Gift to Imported gift" });
+    await expect(voided.getByText("Voided", { exact: true })).toBeVisible();
+    await expect(voided.getByText("$0.00", { exact: true })).toBeVisible();
     const amounts = page.getByRole("button", { name: "Monthly amounts" });
     await amounts.focus();
     await page.keyboard.press("Enter");

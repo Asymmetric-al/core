@@ -11,6 +11,7 @@ export const STATUS_VARIANTS: Record<
   Processing: "info",
   Failed: "destructive",
   Refunded: "secondary",
+  Voided: "secondary",
 };
 
 export const GIFT_TYPE_LABELS: Record<Transaction["type"], string> = {
