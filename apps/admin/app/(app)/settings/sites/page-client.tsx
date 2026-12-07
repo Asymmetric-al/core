@@ -59,7 +59,7 @@ import {
 } from "@asym/ui/components/shadcn/table";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { DomainOnboardingSection } from "./domain-onboarding-section";
@@ -387,6 +387,7 @@ function EditSiteIdentityDialog({
   const creditDescriptionId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const inFlightRef = useRef(false);
+  const focusInputAfterInvalidRef = useRef(false);
   const [draftSiteId, setDraftSiteId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [footerCredit, setFooterCredit] = useState(false);
@@ -402,6 +403,17 @@ function EditSiteIdentityDialog({
     setDraftSiteId(null);
   }
 
+  useEffect(() => {
+    if (target === null) {
+      focusInputAfterInvalidRef.current = false;
+      return;
+    }
+    if (!pending && focusInputAfterInvalidRef.current) {
+      focusInputAfterInvalidRef.current = false;
+      inputRef.current?.focus();
+    }
+  }, [pending, target]);
+
   const invalid = isInvalidNameError(error);
   const unchanged =
     target !== null &&
@@ -410,6 +422,7 @@ function EditSiteIdentityDialog({
 
   const handleOpenChange = (next: boolean) => {
     if (next || inFlightRef.current) return;
+    focusInputAfterInvalidRef.current = false;
     setError(null);
     onClose();
   };
@@ -438,7 +451,9 @@ function EditSiteIdentityDialog({
       toast.success(`${updated.name} identity saved.`);
     } catch (caught) {
       setError(caught);
-      if (isInvalidNameError(caught)) inputRef.current?.focus();
+      if (isInvalidNameError(caught)) {
+        focusInputAfterInvalidRef.current = true;
+      }
     } finally {
       await onSettled();
       inFlightRef.current = false;

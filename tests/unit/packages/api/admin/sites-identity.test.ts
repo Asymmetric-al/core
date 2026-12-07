@@ -175,6 +175,21 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     expect(badName.status).toBe(400);
     expect(await badName.json()).toMatchObject({ code: "INVALID_NAME" });
 
+    for (const interiorBadName of [
+      "North\u202ESite",
+      "North\u2028Site",
+      "North\u2029Site",
+      "North\u200BSite",
+    ]) {
+      const interiorRefusal = await identityPOST(
+        postIdentity({ siteId: SITE, name: interiorBadName }),
+      );
+      expect(interiorRefusal.status, interiorBadName).toBe(400);
+      expect(await interiorRefusal.json()).toMatchObject({
+        code: "INVALID_NAME",
+      });
+    }
+
     const badCredit = await identityPOST(
       postIdentity({ siteId: SITE, name: "Valid", footerCredit: "yes" }),
     );

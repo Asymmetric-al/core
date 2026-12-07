@@ -1310,7 +1310,7 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     );
   });
 
-  it("shows an inline INVALID_NAME error and keeps the Edit Site identity dialog open", async () => {
+  it("shows an inline INVALID_NAME error, keeps the Edit Site identity dialog open, and focuses the enabled Site name input", async () => {
     const view = await loaded();
     fireEvent.click(view.getByRole("button", { name: "Edit Spanish site" }));
     const dialog = await view.findByRole("dialog", {
@@ -1318,26 +1318,36 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
     });
     const nameInput = within(dialog).getByRole("textbox", {
       name: "Site name",
+    }) as HTMLInputElement;
+    fireEvent.change(nameInput, { target: { value: "North\u202ESite" } });
+    const saveButton = within(dialog).getByRole("button", {
+      name: "Save changes",
     });
-    fireEvent.change(nameInput, { target: { value: "" } });
-    server.posts[IDENTITY] = [
-      {
+    saveButton.focus();
+    expect(document.activeElement).toBe(saveButton);
+    const pendingReply = deferred<Reply>();
+    server.posts[IDENTITY] = [pendingReply.promise];
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(nameInput.disabled).toBe(true));
+    await act(async () => {
+      pendingReply.resolve({
         status: 400,
         body: {
           code: "INVALID_NAME",
           error:
             "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
         },
-      },
-    ];
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Save changes" }),
-    );
+      });
+    });
     expect(
       await within(dialog).findByText(
         "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
       ),
     ).toBeTruthy();
+    await waitFor(() => {
+      expect(nameInput.disabled).toBe(false);
+      expect(document.activeElement).toBe(nameInput);
+    });
     expect(
       view.getByRole("dialog", { name: "Edit Site identity" }),
     ).toBeTruthy();

@@ -6,6 +6,7 @@ import pg from "pg";
 import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { isLoopbackDatabaseUrl } from "../../../../packages/env/src/database-url.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { claimSql } from "../issue-2676/site-fixture";
 import {
@@ -16,10 +17,38 @@ import { insertRelease } from "../issue-2680/public-admission-fixture";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
+function assertSafeReplayAdminUrl(adminUrl: string): void {
+  if (!isLoopbackDatabaseUrl(adminUrl)) {
+    throw new Error(
+      "Refusing to run rollback and migration SQL against a non-loopback TENANT_GUARD_IT_ADMIN_DATABASE_URL.",
+    );
+  }
+}
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
+
+it("refuses non-loopback and routing-override URLs before running N11 rollback SQL", () => {
+  expect(() =>
+    assertSafeReplayAdminUrl("postgres://postgres:pw@db.example.com:5432/app"),
+  ).toThrow(/non-loopback/);
+  expect(() =>
+    assertSafeReplayAdminUrl(
+      "postgres://postgres:pw@127.0.0.1:5432/app?host=db.example.com",
+    ),
+  ).toThrow(/non-loopback/);
+  expect(() =>
+    assertSafeReplayAdminUrl("postgres://postgres:pw@127.0.0.1:5432/postgres"),
+  ).not.toThrow();
+  expect(() =>
+    assertSafeReplayAdminUrl("postgres://postgres:pw@localhost:5432/postgres"),
+  ).not.toThrow();
+  expect(() =>
+    assertSafeReplayAdminUrl("postgres://postgres:pw@[::1]:5432/postgres"),
+  ).not.toThrow();
+});
 
 type Caller = {
   userId: string;
@@ -146,6 +175,44 @@ describe.skipIf(!ADMIN_URL)(
           code: pgErr.code ?? "UNKNOWN",
           message: pgErr.message ?? String(err),
         };
+      }
+    }
+
+    async function inAuthenticatedSavepoint<T>(
+      savepoint: string,
+      caller: Caller,
+      run: () => Promise<T>,
+    ): Promise<T> {
+      const sessionId = await fixtureSessionId(
+        db,
+        "authenticated",
+        caller.userId,
+        caller.tenantId,
+      );
+      await db.query(`savepoint ${savepoint}`);
+      try {
+        await db.query("set local role authenticated");
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              sub: caller.userId,
+              role: "authenticated",
+              session_id: sessionId,
+            }),
+            JSON.stringify({
+              "x-asym-tenant": caller.tenantId,
+              "x-asym-assignment": caller.membershipId,
+              "x-asym-role-class": caller.roleClass,
+            }),
+          ],
+        );
+        return await run();
+      } finally {
+        await db.query("reset role").catch(() => undefined);
+        await db.query(`rollback to savepoint ${savepoint}`);
       }
     }
 
@@ -398,18 +465,28 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(existing.rows.every((r) => r.footer_credit === false)).toBe(true);
 
-      const created = await asRole<{
-        result: Record<string, unknown>;
-        footer_credit: boolean;
-      }>(
-        "authenticated",
+      const created = await inAuthenticatedSavepoint(
+        "sp_fresh_site_default",
         adminA,
-        "with created as (select public.create_site($1, $2) as result), settings as (select public.tenant_site_settings_v2($1) as s) select created.result, (select (item->>'footer_credit')::boolean from jsonb_array_elements(settings.s->'sites') as item where item->>'id' = created.result->>'id') as footer_credit from created, settings",
-        [id.TA, "Fresh Default Off Site"],
+        async () => {
+          const createRes = await db.query<{
+            result: Record<string, unknown>;
+          }>("select public.create_site($1, $2) as result", [
+            id.TA,
+            "Fresh Default Off Site",
+          ]);
+          const createdSite = createRes.rows[0]!.result;
+          const settingsRes = await db.query<{
+            result: { sites: Array<Record<string, unknown>> };
+          }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
+          const listed = settingsRes.rows[0]!.result.sites.find(
+            (site) => site.id === createdSite.id,
+          );
+          return { result: createdSite, listed };
+        },
       );
-      expect(created.code, created.message).toBeNull();
-      expect("footer_credit" in created.rows[0]!.result).toBe(false);
-      expect(created.rows[0]!.footer_credit).toBe(false);
+      expect("footer_credit" in created.result).toBe(false);
+      expect(created.listed?.footer_credit).toBe(false);
 
       const policies = await db.query<{
         field_key: string;
@@ -553,6 +630,10 @@ describe.skipIf(!ADMIN_URL)(
         "\u200BAlpha",
         "Alpha\uFEFF",
         "\u00A0Alpha",
+        "North\u202ESite",
+        "North\u2028Site",
+        "North\u2029Site",
+        "North\u200BSite",
       ]) {
         const badName = await asRole(
           "authenticated",
@@ -694,16 +775,48 @@ describe.skipIf(!ADMIN_URL)(
         footer_credit: true,
       });
 
-      const creditOnly = await asRole<{
-        result: Record<string, unknown>;
-      }>(
-        "authenticated",
+      const creditOnly = await inAuthenticatedSavepoint(
+        "sp_disable_credit",
         adminA,
-        "with renamed as (select public.set_site_identity($1, $2, $3, null) as first_step), flipped as (select public.set_site_identity($1, $2, null, false) as result from renamed) select result from flipped",
-        [id.TA, id.siteA2, "Concurrent Rename"],
+        async () => {
+          const enabled = await db.query<{ result: Record<string, unknown> }>(
+            "select public.set_site_identity($1, $2, null, true) as result",
+            [id.TA, id.siteA2],
+          );
+          expect(enabled.rows[0]!.result).toMatchObject({
+            id: id.siteA2,
+            footer_credit: true,
+          });
+          const renamed = await db.query<{ result: Record<string, unknown> }>(
+            "select public.set_site_identity($1, $2, $3, null) as result",
+            [id.TA, id.siteA2, "Concurrent Rename"],
+          );
+          expect(renamed.rows[0]!.result).toMatchObject({
+            id: id.siteA2,
+            name: "Concurrent Rename",
+            footer_credit: true,
+          });
+          const disabled = await db.query<{ result: Record<string, unknown> }>(
+            "select public.set_site_identity($1, $2, null, false) as result",
+            [id.TA, id.siteA2],
+          );
+          const reread = await db.query<{
+            result: { sites: Array<Record<string, unknown>> };
+          }>("select public.tenant_site_settings_v2($1) as result", [id.TA]);
+          return {
+            returned: disabled.rows[0]!.result,
+            stored: reread.rows[0]!.result.sites.find(
+              (site) => site.id === id.siteA2,
+            ),
+          };
+        },
       );
-      expect(creditOnly.code, creditOnly.message).toBeNull();
-      expect(creditOnly.rows[0]!.result).toMatchObject({
+      expect(creditOnly.returned).toMatchObject({
+        id: id.siteA2,
+        name: "Concurrent Rename",
+        footer_credit: false,
+      });
+      expect(creditOnly.stored).toMatchObject({
         id: id.siteA2,
         name: "Concurrent Rename",
         footer_credit: false,
@@ -910,9 +1023,19 @@ describe.skipIf(!ADMIN_URL)(
 it.skipIf(!ADMIN_URL)(
   "defaults footer_credit to false on a Site seeded before migration 20270116010000 runs (N11)",
   async () => {
+    assertSafeReplayAdminUrl(ADMIN_URL);
     const preUpDb = new pg.Client({ connectionString: ADMIN_URL });
     await preUpDb.connect();
     try {
+      const marker = await preUpDb.query<{ kind: string | null }>(
+        "select case when to_regprocedure('platform.environment_kind()') is not null then platform.environment_kind() else null end as kind",
+      );
+      const envKind = marker.rows[0]?.kind ?? null;
+      if (envKind !== null && envKind !== "disposable") {
+        throw new Error(
+          `Refusing to run rollback and migration SQL against a database marked '${envKind}'.`,
+        );
+      }
       await preUpDb.query("begin");
       const stripTxn = (sql: string) =>
         sql
