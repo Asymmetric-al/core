@@ -248,4 +248,73 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect(await due()).toEqual(["dispute_event", "refund_event"]);
       expect(await available(f)).toBe(7500);
     }));
+  it.each(["matching", "different ID", "different amount"] as const)(
+    "credits only a proven staff refund against an open dispute: %s",
+    (mode) =>
+      inTx(db, async () => {
+        const f = await gift(true),
+          dp = "dp_" + randomUUID().replaceAll("-", ""),
+          ref = "re_" + randomUUID().replaceAll("-", ""),
+          key = randomUUID();
+        expect((await dispute(f, dp, "needs_response", 2500)).outcome).toBe(
+          "applied",
+        );
+        await machine(
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,7500,$3) a",
+          [f.A.tenant, f.id, key],
+        );
+        expect(
+          (
+            await db.query(
+              "update public.donations set refund_amount=7500,refunded_at=now(),stripe_refund_ids=array[$3::text] where tenant_id=$1 and id=$2 returning id",
+              [f.A.tenant, f.id, ref],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(
+          await machine(
+            "select to_jsonb(v) r from public.contribution_refund_attempts a cross join lateral public.finalize_contribution_refund_attempt_locked(a.tenant_id,a.idempotency_key,a.updated_at,$2::jsonb,$3) v where a.idempotency_key=$1",
+            [key, { status: "succeeded", referenceId: ref }, ref],
+          ),
+        ).toMatchObject({ applied: true });
+        const incoming = () =>
+          deliver(f, "refund.updated", {
+            object: "refund",
+            id:
+              mode === "different ID"
+                ? "re_" + randomUUID().replaceAll("-", "")
+                : ref,
+            status: "succeeded",
+            amount: mode === "different amount" ? 7499 : 7500,
+          });
+        if (mode !== "matching") {
+          expect((await incoming()).outcome).toBe("needs_review");
+          expect(await available(f)).toBe(0);
+          return;
+        }
+        expect((await incoming()).outcome).toBe("awaiting_staff_posting");
+        expect((await incoming()).outcome).toBe("applied");
+        expect(
+          (
+            await db.query(
+              "select state,amount::int from private.gift_refunds where tenant_id=$1 and donation_id=$2",
+              [f.A.tenant, f.id],
+            )
+          ).rows,
+        ).toEqual([{ state: "confirmed", amount: 7500 }]);
+        expect(await available(f)).toBe(0);
+        expect((await dispute(f, dp, "prevented", 2500)).outcome).toBe(
+          "applied",
+        );
+        expect((await giftOf(db, f.id))?.status).toBe("posted");
+        expect(
+          (
+            await db.query(
+              "select count(*)::int entries,sum(e.amount_delta_cents)::int delta from public.posted_gift_entries e join public.posted_gifts g on g.tenant_id=e.tenant_id and g.id=e.posted_gift_id where g.tenant_id=$1 and g.donation_id=$2 and e.entry_kind='refund_reversal'",
+              [f.A.tenant, f.id],
+            )
+          ).rows,
+        ).toEqual([{ entries: 1, delta: -7500 }]);
+      }),
+  );
 });
