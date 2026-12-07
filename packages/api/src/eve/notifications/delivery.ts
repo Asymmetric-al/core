@@ -68,14 +68,15 @@ function boundedDelaySeconds(seconds: number) {
 
 type DeliveryWindow = NonNullable<EveNotificationRecord["deliveryWindow"]>;
 
-function deliveryMsLeft(window: DeliveryWindow) {
-  return (
-    window.secondsLeft * 1_000 - (performance.now() - window.measuredFromMs)
-  );
+function deliveryMsLeft(window: DeliveryWindow, nowMs = performance.now()) {
+  return window.secondsLeft * 1_000 - (nowMs - window.measuredFromMs);
 }
 
-function msUntilSurelyClosed(window: DeliveryWindow) {
-  return window.secondsLeft * 1_000 - (performance.now() - window.answeredAtMs);
+function msUntilSurelyClosed(
+  window: DeliveryWindow,
+  nowMs = performance.now(),
+) {
+  return window.secondsLeft * 1_000 - (nowMs - window.answeredAtMs);
 }
 
 export class EveNotificationDeliveredUnrecorded extends Error {
@@ -83,6 +84,21 @@ export class EveNotificationDeliveredUnrecorded extends Error {
     super(
       "The provider accepted the notification; its delivery is unrecorded.",
     );
+  }
+}
+
+export class EveNotificationDeferralUnrecorded extends Error {
+  constructor() {
+    super("The notification deferral was not recorded.");
+  }
+}
+
+async function recordDeferred(defer: () => Promise<void>) {
+  try {
+    await defer();
+  } catch (error) {
+    if (error instanceof EveNotificationReportRefusal) throw error;
+    throw new EveNotificationDeferralUnrecorded();
   }
 }
 
@@ -615,12 +631,14 @@ export async function deliverEveNotificationRecord(input: {
     });
   };
   const deferForDeadlineRecheck = async () => {
-    await deferEveNotificationAttempt({
-      delaySeconds: DEADLINE_RECHECK_SECONDS,
-      providerResponseClass: "deadline_unconfirmed",
-      record: input.record,
-      supabaseAdmin: input.supabaseAdmin,
-    });
+    await recordDeferred(() =>
+      deferEveNotificationAttempt({
+        delaySeconds: DEADLINE_RECHECK_SECONDS,
+        providerResponseClass: "deadline_unconfirmed",
+        record: input.record,
+        supabaseAdmin: input.supabaseAdmin,
+      }),
+    );
     await auditNotification({
       action: "notification.delivery_deferred",
       evidence: {
@@ -634,10 +652,13 @@ export async function deliverEveNotificationRecord(input: {
       supabaseAdmin: input.supabaseAdmin,
     });
   };
-  const gateNowMs = performance.timeOrigin + performance.now();
+  const gateSampleMs = performance.now();
+  const gateNowMs = performance.timeOrigin + gateSampleMs;
   const gate = evaluateEveNotificationGate({
     config: input.config,
-    expiresAt: new Date(gateNowMs + deliveryMsLeft(window)).toISOString(),
+    expiresAt: new Date(
+      gateNowMs + deliveryMsLeft(window, gateSampleMs),
+    ).toISOString(),
     governance: input.governance,
     now: new Date(gateNowMs).toISOString(),
     severity: input.record.envelope.severity,
@@ -646,7 +667,7 @@ export async function deliverEveNotificationRecord(input: {
   if (
     !gate.allowed &&
     gate.reason === "notification_expired" &&
-    msUntilSurelyClosed(window) > 0
+    msUntilSurelyClosed(window, gateSampleMs) > 0
   ) {
     await deferForDeadlineRecheck();
     return;
@@ -686,12 +707,15 @@ export async function deliverEveNotificationRecord(input: {
     typeof policy.retryAfterSeconds === "number" &&
     Number.isFinite(policy.retryAfterSeconds)
   ) {
-    await deferEveNotificationAttempt({
-      delaySeconds: boundedDelaySeconds(policy.retryAfterSeconds),
-      providerResponseClass: "budget_exhausted",
-      record: input.record,
-      supabaseAdmin: input.supabaseAdmin,
-    });
+    const retryAfterSeconds = policy.retryAfterSeconds;
+    await recordDeferred(() =>
+      deferEveNotificationAttempt({
+        delaySeconds: boundedDelaySeconds(retryAfterSeconds),
+        providerResponseClass: "budget_exhausted",
+        record: input.record,
+        supabaseAdmin: input.supabaseAdmin,
+      }),
+    );
     return;
   }
   if (policy.decision !== "allow") {
@@ -716,11 +740,12 @@ export async function deliverEveNotificationRecord(input: {
     result: "started",
     supabaseAdmin: input.supabaseAdmin,
   });
-  if (deliveryMsLeft(window) <= 0 && msUntilSurelyClosed(window) > 0) {
-    await deferForDeadlineRecheck();
-    return;
-  }
-  if (deliveryMsLeft(window) <= 0) {
+  const deadlineCheckNowMs = performance.now();
+  if (deliveryMsLeft(window, deadlineCheckNowMs) <= 0) {
+    if (msUntilSurelyClosed(window, deadlineCheckNowMs) > 0) {
+      await deferForDeadlineRecheck();
+      return;
+    }
     await endSuppressed("notification_expired");
     return;
   }
@@ -774,12 +799,14 @@ export async function deliverEveNotificationRecord(input: {
     return;
   }
   if (outcome.deferred) {
-    await deferEveNotificationAttempt({
-      delaySeconds: boundedDelaySeconds(outcome.waitSeconds ?? 0),
-      providerResponseClass: outcome.responseClass,
-      record: input.record,
-      supabaseAdmin: input.supabaseAdmin,
-    });
+    await recordDeferred(() =>
+      deferEveNotificationAttempt({
+        delaySeconds: boundedDelaySeconds(outcome.waitSeconds ?? 0),
+        providerResponseClass: outcome.responseClass,
+        record: input.record,
+        supabaseAdmin: input.supabaseAdmin,
+      }),
+    );
     await auditNotification({
       action: "notification.delivery_deferred",
       evidence: {
