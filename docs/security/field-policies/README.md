@@ -176,10 +176,11 @@ Thus `notes`, `status`, `title`, and `type` are **care** across this baseline,
 including financial status and donor workflow/job-title columns. This deliberate
 restriction avoids weakening care meanings; it may reduce future positive
 projections until an owner reviews the underlying model. Email/phone remain
-contact and avatar URLs public consistently across records. The seven reviewed
+contact and avatar URLs public consistently across records. The eight reviewed
 exceptions are `site_domains.tenant_id`, `donor_portal_hosts.primary_domain`,
 `currency_metadata.code`, `site_releases.id`,
-`site_release_heads.release_id`, `missionaries.id` and `funds.id`.
+`site_release_heads.release_id`, `missionaries.id`, `funds.id` and the
+derived `organization_website_hosts.host`.
 The first: the anonymous verified-host resolver
 returns this public identifier (plan §5.4, coordinator ruling 2026-11-21).
 Other `tenant_id` columns stay internal. The census rejects stale exceptions.
@@ -247,6 +248,26 @@ holds no grant on either table; (4) the floor stays `internal`: every other `id`
 other column follows without its own review; (5) the reviewer is the
 coordinator's WP7 4e go for its first pull request, 2026-12-06; (6) the census
 (`HOST_PROJECTION_FLOORS`) refuses either exception once it is stale.
+
+The eighth is the derived field `organization_website_hosts.host` (WP7 piece
+4e-2 Cut 3, AL-2680): (1) it is what `public.organization_website_host()`
+returns, the host name of the organization's live public website, recorded as a
+derived field with no table of its own; it is category `public`, visible on
+Mission Control and the donor surface, not visible on the missionary, public or
+export surface, and never editable or exportable; (2) its one reader is
+`public.organization_website_host()`, granted to `authenticated` alone, which
+answers only for the caller's selected `donor` or `staff` assignment in the
+caller's own organization, and only while that organization's default Site is
+active, its `primary_domain` is a website name bound to that Site, and
+`public.admit_public_request` admits that name; nothing else reads it; (3) it is
+public because it is the address of the organization's public website, already
+in DNS and on every page of that website, shown here to a signed-in donor or
+staff member of that same organization; (4) the floor stays `internal`:
+`sites.primary_domain` and `site_domains.host` stay internal, and no other
+column follows without its own review; (5) the reviewer is the coordinator's
+ruling of 7 December 2026 on WP7 4e-2c under D-16; (6) the census
+(`HOST_PROJECTION_FLOORS`, which checks a derived field's entry as it checks a
+physical one) refuses the exception once it is stale.
 
 One flag changes with no category change (WP7 piece 4e part 2, AL-2680), so
 it is not a floor exception: `sites.name` (category `contact`) is visible on
