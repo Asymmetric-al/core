@@ -1165,6 +1165,8 @@ BEGIN
  END IF;
  EXECUTE replace(body,before_text,after_text);
 END $upgrade$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 DO $upgrade$
 DECLARE body text:=pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
  before_text constant text:=$before$UPDATE public.donations d SET refund_amount=known,refunded_at=now()$before$;
@@ -1176,6 +1178,8 @@ BEGIN
  END IF;
  EXECUTE replace(body,before_text,after_text);
 END $upgrade$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 DO $upgrade$
 DECLARE body text:=pg_catalog.pg_get_functiondef('private.finish_preposted_refunds()'::regprocedure);
  before_text constant text:=$before$UPDATE public.donations d SET refund_amount=total,refunded_at=now()$before$;
