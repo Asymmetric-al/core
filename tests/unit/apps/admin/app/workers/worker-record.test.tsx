@@ -1272,7 +1272,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(within(open).getByText("Invitation sent")).toBeTruthy();
   });
 
-  describe("an invitation whose outcome is unknown is released only by a read of the organization's invitations, never by the worker's record, which looks the same either way (AL-2674 note 12)", () => {
+  describe("an invitation whose outcome is unknown stays held: neither the worker's record nor the organization's invitations, which cannot show whose an invitation is, release it (AL-2674 note 12)", () => {
     const INVITATIONS = "/api/admin/members/invitations";
     const pending = {
       id: "00000000-0000-4000-8000-00000000e0e1",
@@ -1320,23 +1320,6 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         String(url).startsWith(INVITATIONS),
       ).length;
 
-    it("a pending invitation for that address is shown, and no second Create is offered", async () => {
-      const dialog = await inviteWithUnknownOutcome([pending]);
-
-      expect(
-        await within(dialog).findByText(
-          /an invitation to heron@example\.org is already waiting to be accepted/i,
-        ),
-      ).toBeTruthy();
-      expect(invitationReads()).toBeGreaterThan(0);
-      expect(
-        within(dialog).queryByRole("button", { name: "Create invitation" }),
-      ).toBeNull();
-      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
-        1,
-      );
-    });
-
     async function expectStillHeld(dialog: HTMLElement) {
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
       expect(
@@ -1359,6 +1342,36 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         1,
       );
     }
+
+    it("a live invitation for that address that appears after Create, as another worker's invitation sent at the same time would, keeps the hold through Cancel and reopening (red: released as waiting, and Create offered again once Done)", async () => {
+      const dialog = await inviteWithUnknownOutcome([pending]);
+      await expectStillHeld(dialog);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Invite to sign in: Worker Kestrel",
+        }),
+      );
+      const reopened = await screen.findByRole("dialog");
+      expect(
+        within(reopened).getByText("Invitation may have been created"),
+      ).toBeTruthy();
+      expect(
+        (
+          within(reopened).getByRole("button", {
+            name: "Create invitation",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        within(reopened).queryByText(/is already waiting to be accepted/i),
+      ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
+    });
 
     it("an expired invitation for that address, whose stored status still says issued, keeps the hold (red: released as waiting, and Create offered again once Done)", async () => {
       const dialog = await inviteWithUnknownOutcome([
