@@ -257,11 +257,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the due work the schedule reads (one function, nothing to do leaves at once)", () => {
-      async function due() {
+      async function due(limit = 50) {
         await role(db, "service_role");
         const rows = (
           await db.query(
-            "SELECT kind, id, detail FROM public.money_due_work(50) ORDER BY kind, id",
+            "SELECT kind, id, detail FROM public.money_due_work($1) ORDER BY kind, id",
+            [limit],
           )
         ).rows as Array<{ kind: string; id: string; detail: string | null }>;
         await role(db, null);
@@ -346,7 +347,14 @@ describe.skipIf(!ADMIN_URL)(
             accountEvent,
             mapped,
           ];
-          const mine = (await due()).filter((r) => watched.includes(r.id));
+          // Other suites also commit accounts. Include every account in this tick.
+          const {
+            rows: [accounts],
+          } = await db.query(
+            "SELECT count(*)::integer AS count FROM public.payment_provider_accounts",
+          );
+          const limit = Math.max(50, accounts.count);
+          const mine = (await due(limit)).filter((r) => watched.includes(r.id));
           const expected = [
             { kind: "account", id: mapped, detail: w.A.account },
             {
@@ -385,7 +393,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.payment_account_bindings SET status = 'disconnected', disconnected_at = now() WHERE id = $1",
             [w.A.binding],
           );
-          const after = (await due()).map((r) => r.id);
+          const after = (await due(limit)).map((r) => r.id);
           expect(after).not.toContain(stale.id);
           expect(after).not.toContain(mapped);
         }));
