@@ -460,65 +460,105 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     },
   );
 
-  it("only the mail sweep sends one ready restriction reissue for a previously undelivered gift", async () => {
-    const { side, fund, party } = await workerFundForDelivery();
-    const waiting = await files.posted({ ...side, fund });
-    const delivered = await files.posted({ ...side, fund });
-    files.projections.set(
-      delivered.key,
-      sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
-    );
-    const sink = provider();
-    const mail = mailDeps(replay.url, sink.send);
-    await sendStagedGiftReceipt({
-      ...delivered,
-      supabaseAdmin: client() as never,
-      mail,
-    });
-    expect(sink.calls).toHaveLength(1);
-    expect(
-      (
-        await db.query(
-          "UPDATE public.parties SET do_not_publish=true WHERE id=$1 RETURNING id",
-          [party],
-        )
-      ).rowCount,
-    ).toBe(1);
-    files.projections.set(
-      waiting.key,
-      sha(new TextEncoder().encode('[[1,"Project"]]')),
-    );
-    expect((await downloadResponse(waiting)).status).toBe(409);
-    await db.query("SELECT public.gift_receipt_file_claim(25)");
-    const successors = await db.query(
-      `SELECT r.id,r.storage_key FROM public.gift_receipt_files r JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
-      JOIN public.posted_gifts p ON (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
-      WHERE f.fact_reason='worker_restricted' AND p.staged_gift_id=ANY($1::uuid[])`,
-      [[waiting.stagedGiftId, delivered.stagedGiftId]],
-    );
-    expect(successors.rowCount).toBe(2);
-    for (const row of successors.rows) {
-      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
-      files.objects.set("gift-files/" + row.storage_key, bytes);
+  it.each([false, true])(
+    "only the mail sweep sends one ready restriction reissue or records a terminal reason for an unproved correction (corrected %s)",
+    async (corrected) => {
+      const { side, fund, party } = await workerFundForDelivery();
+      const waiting = await files.posted({ ...side, fund });
+      if (corrected) {
+        expect(
+          (
+            await db.query(
+              `INSERT INTO public.contribution_adjustments
+          (tenant_id,donation_id,adjustment_type,status,effective_values,reason,source_surface)
+         VALUES ($1,$2,'amount_correction','applied','{"amountCents":1700}','Corrected gift amount','contribution_hub') RETURNING id`,
+              [side.tenant, waiting.donationId],
+            )
+          ).rowCount,
+        ).toBe(1);
+      }
+      const delivered = await files.posted({ ...side, fund });
       files.projections.set(
-        row.storage_key,
+        delivered.key,
+        sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
+      );
+      const sink = provider();
+      const mail = mailDeps(replay.url, sink.send);
+      await sendStagedGiftReceipt({
+        ...delivered,
+        supabaseAdmin: client() as never,
+        mail,
+      });
+      expect(sink.calls).toHaveLength(1);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.parties SET do_not_publish=true WHERE id=$1 RETURNING id",
+            [party],
+          )
+        ).rowCount,
+      ).toBe(1);
+      files.projections.set(
+        waiting.key,
         sha(new TextEncoder().encode('[[1,"Project"]]')),
       );
-      await db.query(
-        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
-        [row.id, sha(bytes), bytes.length],
+      expect((await downloadResponse(waiting)).status).toBe(409);
+      await db.query("SELECT public.gift_receipt_file_claim(25)");
+      const successors = await db.query(
+        `SELECT r.id,r.storage_key FROM public.gift_receipt_files r JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+      JOIN public.posted_gifts p ON (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
+      WHERE f.fact_reason='worker_restricted' AND p.staged_gift_id=ANY($1::uuid[])`,
+        [[waiting.stagedGiftId, delivered.stagedGiftId]],
       );
-    }
-    const download = await currentDownload(waiting);
-    expect(sink.calls).toHaveLength(1);
-    const run = () => runMailPart({ supabaseAdmin: client(), deps: mail });
-    await run();
-    await run();
-    expect(sink.calls).toHaveLength(2);
-    expect(
-      sha(sink.calls[1]!.options.attachments![0]!.content as Uint8Array),
-    ).toBe(sha(new Uint8Array(await download.arrayBuffer())));
-  });
+      expect(successors.rowCount).toBe(2);
+      for (const row of successors.rows) {
+        const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
+        files.objects.set("gift-files/" + row.storage_key, bytes);
+        files.projections.set(
+          row.storage_key,
+          sha(new TextEncoder().encode('[[1,"Project"]]')),
+        );
+        await db.query(
+          "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+          [row.id, sha(bytes), bytes.length],
+        );
+      }
+      const download = await currentDownload(waiting);
+      expect(sink.calls).toHaveLength(1);
+      const run = () => runMailPart({ supabaseAdmin: client(), deps: mail });
+      await run();
+      await run();
+      if (corrected) {
+        expect(sink.calls).toHaveLength(1);
+        expect(
+          (
+            await db.query(
+              `SELECT status,error_code,error_message FROM public.email_send_logs
+         WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+              [side.tenant, waiting.stagedGiftId],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            status: "not_sent",
+            error_code: "corrected_receipt_file_unavailable",
+            error_message: expect.stringMatching(/corrected receipt/i),
+          },
+        ]);
+        expect(
+          (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+            .rows[0].due,
+        ).not.toContainEqual(
+          expect.objectContaining({ staged_gift_id: waiting.stagedGiftId }),
+        );
+        return;
+      }
+      expect(sink.calls).toHaveLength(2);
+      expect(
+        sha(sink.calls[1]!.options.attachments![0]!.content as Uint8Array),
+      ).toBe(sha(new Uint8Array(await download.arrayBuffer())));
+    },
+  );
 
   it("keeps a deferred PDF failure pending only when the current claim has never reached the provider", async () => {
     const gift = await posted(world.B);
