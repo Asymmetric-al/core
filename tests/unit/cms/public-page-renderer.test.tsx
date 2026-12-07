@@ -29,6 +29,55 @@ function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
 }
 
 describe("renderPublicCmsPageContent", () => {
+  const assetId = "00000000-0000-4000-8000-0000000000af";
+  function upload(mediaId: unknown, alt?: unknown, relationTo = "media") {
+    return renderToStaticMarkup(
+      <>
+        {renderPublicCmsPageContent(
+          {
+            root: {
+              children: [
+                { type: "upload", relationTo, mediaId, alt },
+                {
+                  type: "paragraph",
+                  children: [{ type: "text", text: "Next paragraph" }],
+                },
+              ],
+            },
+          },
+          "release",
+        )}
+      </>,
+    );
+  }
+  it("renders the published upload as a lazy same-origin image with text alternatives", () => {
+    const markup = upload(assetId, "<a>Landscape</a>");
+    expect(markup).toContain("<figure><img");
+    expect(markup).toContain(`src="/api/media/${assetId}?variant=w960"`);
+    expect(markup).toContain('alt="&lt;a&gt;Landscape&lt;/a&gt;"');
+    expect(markup).toContain('loading="lazy"');
+    expect(markup).toContain('decoding="async"');
+    expect(upload(assetId)).toContain('alt=""');
+    expect(upload(assetId, null, "documents")).toBe("<p>Next paragraph</p>");
+  });
+  it.each([
+    null,
+    "",
+    assetId.toUpperCase(),
+    `{${assetId}}`,
+    `${assetId}\n`,
+    `/api/media/${assetId}`,
+    `https://example.org/${assetId}`,
+    `%2F${assetId}`,
+    "data:image/png,content",
+    { id: assetId },
+  ])(
+    "drops a noncanonical upload and keeps the surrounding text (%j)",
+    (value) => {
+      expect(upload(value)).toBe("<p>Next paragraph</p>");
+    },
+  );
+
   it("renders the supported Lexical subset on the server", () => {
     const content = {
       root: {

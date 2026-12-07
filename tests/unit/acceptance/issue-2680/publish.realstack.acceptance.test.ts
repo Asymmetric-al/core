@@ -1317,7 +1317,30 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::text c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets'",
         ))!.c,
       );
-      expect(mediaColCount).toBe(17);
+      expect(mediaColCount).toBe(24);
+      const purgeColumns = await scalar<string>(
+        "select string_agg(column_name::text, ',' order by column_name) c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets' and column_name = any($1::text[])",
+        [
+          [
+            "generation",
+            "upload_token_expires_at",
+            "failed_at",
+            "purged_at",
+            "staging_swept_at",
+            "purge_failure_code",
+            "purge_failed_at",
+          ],
+        ],
+      );
+      expect(purgeColumns?.c?.split(",")).toEqual([
+        "failed_at",
+        "generation",
+        "purge_failed_at",
+        "purge_failure_code",
+        "purged_at",
+        "staging_swept_at",
+        "upload_token_expires_at",
+      ]);
 
       const staffReadContained = await runAs(
         dev,
