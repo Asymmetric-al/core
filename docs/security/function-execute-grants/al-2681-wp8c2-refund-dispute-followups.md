@@ -1,4 +1,4 @@
-## Functions changed by AL-2681 (refund and dispute follow-ups)
+## AL-2681 WP8c2 refund and dispute follow-ups
 
 | Function                                                    | Security | EXECUTE grantees (exact)               |
 | ----------------------------------------------------------- | -------- | -------------------------------------- |
