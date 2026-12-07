@@ -9,14 +9,18 @@ DO $patch$
 DECLARE
  definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
  old_text constant text := $old$     -- Count historical refunds only when this complete snapshot names each
-     -- ID once and its later signed failure explains why today's total is lower.
+     -- ID once. A later failure can explain a formerly successful member;
+     -- failed or canceled members contribute nothing to the charge total.
      IF obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known<(obj->>'amount_refunded')::bigint
         AND (NOT (obj->'refunds'?'has_more') OR obj#>'{refunds,has_more}'='false'::jsonb) THEN
        SELECT CASE WHEN count(*)=count(DISTINCT member->>'id')
-          AND bool_and((member->>'status'='succeeded' AND member->>'object'='refund'
+          AND bool_and((member->>'object'='refund'
             AND f.currency=member->>'currency' AND to_jsonb(f.amount)=member->'amount'
-            AND (f.state='confirmed' OR (f.state='failed' AND terminal.event_created_at>e.event_created_at))) IS TRUE)
-          AND sum(f.amount)=(obj->>'amount_refunded')::bigint
+            AND CASE WHEN member->>'status' IN ('failed','canceled') THEN f.state='failed'
+                     WHEN member->>'status'='succeeded' THEN f.state='confirmed'
+                       OR (f.state='failed' AND terminal.event_created_at>e.event_created_at)
+                     ELSE false END) IS TRUE)
+          AND sum(f.amount) FILTER (WHERE member->>'status'='succeeded')=(obj->>'amount_refunded')::bigint
          THEN (obj->>'amount_refunded')::bigint ELSE known END INTO known
        FROM jsonb_array_elements(items) member
        LEFT JOIN private.gift_refunds f ON f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.account=e.provider_account_id
@@ -83,7 +87,8 @@ DECLARE
        processed_at=clock_timestamp(),updated_at=clock_timestamp()
      FROM private.reviewed_open_dispute_events(p_tenant_id,intake.id) reviewed
      WHERE prior.tenant_id=p_tenant_id AND prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id
-       AND c.donation_id=intake.id AND reviewed.cents=c.amount_cents AND reviewed.observed_at<=c.observed_at;
+       AND c.donation_id=intake.id AND reviewed.cents=c.amount_cents AND reviewed.observed_at<=c.observed_at
+       AND (NOT reviewed.is_lost OR c.status IN ('lost','won'));
    END IF;
    UPDATE public.mission_control_tasks t SET issue_type='payment_dispute'$old$;
  new_text constant text := $new$ IF decision='applied' THEN
@@ -107,13 +112,14 @@ DECLARE
  definition text := pg_catalog.pg_get_functiondef('private.available_dispute_cents(uuid,uuid,text,text,uuid)'::regprocedure);
  old_text constant text := $old$coalesce(sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute),0) +
      (SELECT coalesce(sum(held.cents),0) FROM (
-        SELECT r.dispute_id,max(greatest(0,r.cents-coalesce(booked.reserved_cents,0))) AS cents
+        SELECT r.dispute_id,max(greatest(0,r.cents-coalesce(CASE WHEN booked.status='lost' THEN booked.amount_cents ELSE booked.reserved_cents END,0))) AS cents
         FROM private.reviewed_open_dispute_events(p_tenant,p_donation) r
         LEFT JOIN public.gift_disputes booked ON booked.tenant_id=d.tenant_id AND booked.donation_id=d.id
           AND booked.dispute_id=r.dispute_id AND booked.provider_account_ref=d.provider_account_ref AND booked.livemode=d.livemode
         WHERE r.dispute_id IS DISTINCT FROM p_dispute
           AND (booked.id IS NULL OR NOT (booked.amount_cents=r.cents AND
-             (booked.status IN ('open','lost','won') OR (booked.status='closed' AND booked.observed_at>=r.observed_at))))
+             (booked.status IN ('lost','won') OR (NOT r.is_lost AND
+               (booked.status='open' OR (booked.status='closed' AND booked.observed_at>=r.observed_at))))))
         GROUP BY r.dispute_id
       ) held) AS reserved$old$;
  new_text constant text := $new$sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved$new$;

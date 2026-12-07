@@ -1,4 +1,4 @@
--- Reviewed open disputes reserve cash on the original tenant and charge binding.
+-- Reviewed open and lost disputes reserve cash on the original tenant and charge binding.
 -- Way back: pause refund and dispute processing, drain review, then use the companion rollback.
 -- Before rollback, take the dependent donor reads out of service. Resume them only
 -- on a version that enforces current ownership and worker publication settings.
@@ -7,9 +7,9 @@ SET LOCAL lock_timeout='5s';
 -- A terminal review can predate this migration. Read its signed observation
 -- on the original charge binding; never infer an exposure from a task label.
 CREATE OR REPLACE FUNCTION private.reviewed_open_dispute_events(p_tenant uuid,p_donation uuid)
-RETURNS TABLE(event_id uuid,dispute_id text,cents bigint,observed_at timestamptz)
+RETURNS TABLE(event_id uuid,dispute_id text,cents bigint,observed_at timestamptz,is_lost boolean)
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $body$
- SELECT e.id,obj->>'id',amount.cents,e.event_created_at
+ SELECT e.id,obj->>'id',amount.cents,e.event_created_at,obj->>'status'='lost'
  FROM public.donations d JOIN public.stripe_connect_events e ON e.tenant_id=d.tenant_id
    AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
  CROSS JOIN LATERAL (SELECT e.raw_payload#>'{data,object}' AS obj) payload
@@ -20,7 +20,7 @@ LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $body
    AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type
    AND e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=to_jsonb(e.livemode)
    AND obj->>'object'='dispute' AND obj->>'id' ~ '^(dp|du)_[A-Za-z0-9]+$'
-   AND obj->>'status' IN ('needs_response','under_review') AND obj->>'payment_intent'=d.stripe_payment_intent_id
+   AND obj->>'status' IN ('needs_response','under_review','lost') AND obj->>'payment_intent'=d.stripe_payment_intent_id
    AND obj->>'currency'=d.currency AND (NOT obj?'livemode' OR obj->'livemode'=to_jsonb(e.livemode))
    AND amount.cents<=d.amount
 $body$;
@@ -32,13 +32,14 @@ DECLARE
  old_text constant text := $old$sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute) AS reserved$old$;
  new_text constant text := $new$coalesce(sum(c.reserved_cents) FILTER(WHERE c.dispute_id IS DISTINCT FROM p_dispute),0) +
      (SELECT coalesce(sum(held.cents),0) FROM (
-        SELECT r.dispute_id,max(greatest(0,r.cents-coalesce(booked.reserved_cents,0))) AS cents
+        SELECT r.dispute_id,max(greatest(0,r.cents-coalesce(CASE WHEN booked.status='lost' THEN booked.amount_cents ELSE booked.reserved_cents END,0))) AS cents
         FROM private.reviewed_open_dispute_events(p_tenant,p_donation) r
         LEFT JOIN public.gift_disputes booked ON booked.tenant_id=d.tenant_id AND booked.donation_id=d.id
           AND booked.dispute_id=r.dispute_id AND booked.provider_account_ref=d.provider_account_ref AND booked.livemode=d.livemode
         WHERE r.dispute_id IS DISTINCT FROM p_dispute
           AND (booked.id IS NULL OR NOT (booked.amount_cents=r.cents AND
-             (booked.status IN ('open','lost','won') OR (booked.status='closed' AND booked.observed_at>=r.observed_at))))
+             (booked.status IN ('lost','won') OR (NOT r.is_lost AND
+               (booked.status='open' OR (booked.status='closed' AND booked.observed_at>=r.observed_at))))))
         GROUP BY r.dispute_id
       ) held) AS reserved$new$;
 BEGIN
@@ -69,7 +70,8 @@ DECLARE
        processed_at=clock_timestamp(),updated_at=clock_timestamp()
      FROM private.reviewed_open_dispute_events(p_tenant_id,intake.id) reviewed
      WHERE prior.tenant_id=p_tenant_id AND prior.id=reviewed.event_id AND reviewed.dispute_id=c.dispute_id
-       AND c.donation_id=intake.id AND reviewed.cents=c.amount_cents AND reviewed.observed_at<=c.observed_at;
+       AND c.donation_id=intake.id AND reviewed.cents=c.amount_cents AND reviewed.observed_at<=c.observed_at
+       AND (NOT reviewed.is_lost OR c.status IN ('lost','won'));
    END IF;
    UPDATE public.mission_control_tasks t SET issue_type='payment_dispute'$new$;
 BEGIN
@@ -114,14 +116,18 @@ DECLARE
  definition text := pg_catalog.pg_get_functiondef('tenant_guard.reduce_deferred_refund(uuid,uuid,integer)'::regprocedure);
  old_text constant text := $old$     wait_again:=wait_again OR (obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known>=(obj->>'amount_refunded')::bigint) IS NOT TRUE;$old$;
  new_text constant text := $new$     -- Count historical refunds only when this complete snapshot names each
-     -- ID once and its later signed failure explains why today's total is lower.
+     -- ID once. A later failure can explain a formerly successful member;
+     -- failed or canceled members contribute nothing to the charge total.
      IF obj->>'amount_refunded' ~ '^[0-9]{1,15}$' AND known<(obj->>'amount_refunded')::bigint
         AND (NOT (obj->'refunds'?'has_more') OR obj#>'{refunds,has_more}'='false'::jsonb) THEN
        SELECT CASE WHEN count(*)=count(DISTINCT member->>'id')
-          AND bool_and((member->>'status'='succeeded' AND member->>'object'='refund'
+          AND bool_and((member->>'object'='refund'
             AND f.currency=member->>'currency' AND to_jsonb(f.amount)=member->'amount'
-            AND (f.state='confirmed' OR (f.state='failed' AND terminal.event_created_at>e.event_created_at))) IS TRUE)
-          AND sum(f.amount)=(obj->>'amount_refunded')::bigint
+            AND CASE WHEN member->>'status' IN ('failed','canceled') THEN f.state='failed'
+                     WHEN member->>'status'='succeeded' THEN f.state='confirmed'
+                       OR (f.state='failed' AND terminal.event_created_at>e.event_created_at)
+                     ELSE false END) IS TRUE)
+          AND sum(f.amount) FILTER (WHERE member->>'status'='succeeded')=(obj->>'amount_refunded')::bigint
          THEN (obj->>'amount_refunded')::bigint ELSE known END INTO known
        FROM jsonb_array_elements(items) member
        LEFT JOIN private.gift_refunds f ON f.tenant_id=p_tenant_id AND f.donation_id=intake AND f.account=e.provider_account_id
@@ -211,30 +217,48 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   ), page AS MATERIALIZED (
     SELECT * FROM gift_keys WHERE key COLLATE "C" > p_after COLLATE "C"
     ORDER BY key COLLATE "C" LIMIT greatest(0,least(p_limit,100))
-  ), posted_labels AS (
-    SELECT l.tenant_id,l.posted_gift_id,l.id,l.line_number,
+  ), balances AS MATERIALIZED (
+    SELECT p.posted_id,st.is_void,
+      CASE WHEN st.is_void THEN 0 ELSE private.refund_fee_balance(g.tenant_id,g.id) END AS fee_cover_amount_cents,
+      coalesce((SELECT sum(c.amount_cents) FROM public.gift_disputes c
+        WHERE c.tenant_id=g.tenant_id AND c.donation_id=g.donation_id AND c.loss_posted AND c.status='lost'),0)::bigint AS reversed_amount_cents
+    FROM page p JOIN public.posted_gifts g ON g.tenant_id=p_tenant_id AND g.id=p.posted_id
+    CROSS JOIN LATERAL (SELECT s.is_void FROM private.posted_gift_revision_state s
+      WHERE s.tenant_id=g.tenant_id AND s.posted_gift_id=g.id LIMIT 1) st
+  ), effective_lines AS MATERIALIZED (
+    SELECT current_line.* FROM balances bal
+    CROSS JOIN LATERAL (SELECT l.* FROM private.posted_gift_current_lines l
+      WHERE l.tenant_id=p_tenant_id AND l.posted_gift_id=bal.posted_id OFFSET 0) current_line
+  ), posted_labels AS MATERIALIZED (
+    SELECT l.tenant_id,l.posted_gift_id,l.id,l.line_number,l.fund_id,l.missionary_id,l.is_fee_cover,l.amount,
       CASE WHEN coalesce(l.missionary_id,f.missionary_id) IS NULL THEN coalesce(l.designation,f.name)
            ELSE private.donor_worker_designation(l.tenant_id,coalesce(l.missionary_id,f.missionary_id),l.designation) END AS label
-    FROM page p JOIN private.posted_gift_line_targets l ON l.tenant_id=p_tenant_id AND l.posted_gift_id=p.posted_id
+    FROM balances bal CROSS JOIN LATERAL (SELECT t.* FROM private.posted_gift_line_targets t
+      WHERE t.tenant_id=p_tenant_id AND t.posted_gift_id=bal.posted_id OFFSET 0) l
     LEFT JOIN public.funds f ON (f.tenant_id,f.id)=(l.tenant_id,l.fund_id)
-  ), details AS (
-    SELECT l.donation_id,jsonb_agg(to_jsonb(l)||jsonb_build_object(
-      'fund_name',safe.label,'worker_public_name',CASE WHEN l.missionary_id IS NOT NULL THEN safe.label END)
-      ORDER BY l.line_number) AS lines
+  ), detail_lines AS (
+    SELECT l.donation_id,l.line_number,l.fund_id,safe.label AS fund_name,l.missionary_id,
+      CASE WHEN l.missionary_id IS NOT NULL THEN safe.label END AS worker_public_name,l.is_fee_cover,l.amount
     FROM public.line_based_gift_lines(p_tenant_id,ARRAY(
       SELECT p.header_id FROM page p JOIN public.donations d ON d.tenant_id=p_tenant_id
-      AND d.id=p.header_id WHERE d.intake_format='line_based')) l
-    JOIN page p ON p.header_id=l.donation_id
-    LEFT JOIN posted_labels pl ON pl.posted_gift_id=p.posted_id AND pl.line_number=l.line_number
+      AND d.id=p.header_id WHERE p.posted_id IS NULL AND d.intake_format='line_based')) l
     LEFT JOIN public.funds f ON f.tenant_id=p_tenant_id AND f.id=l.fund_id
-    CROSS JOIN LATERAL (SELECT CASE WHEN pl.id IS NOT NULL THEN pl.label
-      WHEN l.missionary_id IS NOT NULL THEN private.donor_worker_designation(p_tenant_id,l.missionary_id,NULL)
+    CROSS JOIN LATERAL (SELECT CASE WHEN l.missionary_id IS NOT NULL THEN private.donor_worker_designation(p_tenant_id,l.missionary_id,NULL)
       ELSE public.donor_fund_label(f) END AS label) safe
-    GROUP BY l.donation_id
-  ), balances AS (
-    SELECT DISTINCT l.posted_gift_id,l.fee_cover_amount_cents,l.reversed_amount_cents
-    FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id,p_donor_id,true) l
-    JOIN page p ON p.posted_id=l.posted_gift_id
+    UNION ALL
+    SELECT p.header_id,l.line_number,l.fund_id,l.label,l.missionary_id,
+      CASE WHEN l.missionary_id IS NOT NULL THEN l.label END,l.is_fee_cover,
+      CASE WHEN bal.is_void THEN 0::bigint WHEN l.is_fee_cover THEN greatest(0,l.amount+coalesce((
+        SELECT sum(e.amount_delta_cents) FROM public.posted_gift_entries e
+        WHERE e.tenant_id=l.tenant_id AND e.posted_gift_line_id=l.id),0))::bigint
+        ELSE eff.effective_amount_cents END
+    FROM posted_labels l JOIN page p ON p.posted_id=l.posted_gift_id
+    JOIN public.donations d ON d.tenant_id=p_tenant_id AND d.id=p.header_id AND d.intake_format='line_based'
+    JOIN balances bal ON bal.posted_id=l.posted_gift_id
+    LEFT JOIN effective_lines eff ON eff.posted_gift_line_id=l.id
+  ), details AS (
+    SELECT l.donation_id,jsonb_agg(to_jsonb(l) ORDER BY l.line_number) AS lines
+    FROM detail_lines l GROUP BY l.donation_id
   ), financial AS (
     SELECT g.id AS posted_gift_id,jsonb_agg(jsonb_build_object(
       'posted_gift_id',g.id,'tenant_id',g.tenant_id,'donation_id',g.donation_id,'donor_id',g.donor_id,
@@ -245,8 +269,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
       'fund_id',l.fund_id,'fund_name',pl.label,'missionary_id',l.missionary_id,
       'worker_public_name',CASE WHEN l.missionary_id IS NOT NULL THEN pl.label END)
       ORDER BY l.line_number) AS lines
-    FROM balances bal JOIN public.posted_gifts g ON g.tenant_id=p_tenant_id AND g.id=bal.posted_gift_id
-    JOIN private.posted_gift_current_lines l ON (l.tenant_id,l.posted_gift_id)=(g.tenant_id,g.id)
+    FROM effective_lines l JOIN public.posted_gifts g ON g.tenant_id=l.tenant_id AND g.id=l.posted_gift_id
+    JOIN balances bal ON bal.posted_id=g.id
     JOIN posted_labels pl ON (pl.tenant_id,pl.id)=(l.tenant_id,l.posted_gift_line_id)
     LEFT JOIN public.donations d ON (d.tenant_id,d.id)=(g.tenant_id,g.donation_id)
     GROUP BY g.id

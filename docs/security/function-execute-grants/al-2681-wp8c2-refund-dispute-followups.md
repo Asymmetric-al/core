@@ -11,8 +11,8 @@
 | `tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)`   | DEFINER  | `service_role`, `tenant_guard` (owner) |
 | `tenant_guard.reduce_deferred_refund(uuid,uuid,integer)`    | DEFINER  | `service_role`, `tenant_guard` (owner) |
 
-Migration `20270123010000_wp8c2_refund_dispute_followups.sql` counts signed open disputes awaiting review against their original payment. An accepted case reconciles matching observations of the same amount without changing the signed payload.
+Migration `20270123010000_wp8c2_refund_dispute_followups.sql` counts signed open disputes and losses awaiting review against their original payment. A matching loss or win settles reviewed loss evidence. A warning closure leaves the loss reserved.
 
 The portal reads complete gifts for the donor linked to the login in the organization. A gift and its refund, reversal, attribution hold and allocations share a statement snapshot.
 
-The service-only gift page reads posted correction targets under its owner. Worker labels use the current Party publication setting and safe receipt designation. The computed fund and worker labels run with the caller’s privileges for recurring gifts and legacy documents.
+The service-only gift page reads posted correction targets under its owner. Worker labels use the current Party publication setting and safe receipt designation. The computed fund and worker labels run with the callerâ€™s privileges for recurring gifts and legacy documents.
