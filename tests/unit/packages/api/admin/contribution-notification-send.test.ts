@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { logSystemAuditEventMock } = vi.hoisted(() => ({
   logSystemAuditEventMock: vi.fn().mockResolvedValue(undefined),
@@ -78,13 +78,46 @@ const baseInput = {
     gift_date: "May 1, 2026",
     donation_amount: "$100.00",
     refund_amount: "$100.00",
-    donor_portal_link: "https://example.com/history",
+    donor_portal_link: "https://donor.asymmetric.al/donor-dashboard/history",
     support_contact_link: "https://example.com/support",
   },
   personalNote: "Thank you for your patience.",
 };
 
 describe("sendContributionCorrectionNotification", () => {
+  beforeEach(() =>
+    vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://donor.asymmetric.al"),
+  );
+  afterEach(() => vi.unstubAllEnvs());
+  it.each(["donor_portal_link", "receipt_link", "statement_link"])(
+    "blocks a forged %s before delivery",
+    async (key) => {
+      const gateway = mailGateway();
+      const sendEmail = vi
+        .fn()
+        .mockResolvedValue({ success: true, messageId: "recording" });
+      const logNotificationEvent = vi
+        .fn()
+        .mockResolvedValue({ eventId: "event_1" });
+      const result = await sendContributionCorrectionNotification({
+        ...baseInput,
+        template: activeRefundTemplate,
+        settings: connectedSettings,
+        mergeValues: {
+          ...baseInput.mergeValues,
+          [key]: "https://org.example/donor-dashboard/history",
+        },
+        dependencies: { sendEmail, logNotificationEvent, mail: gateway.mail },
+      });
+      expect(result.decision).toBe("blocked");
+      expect(sendEmail).not.toHaveBeenCalled();
+      expect(gateway.world.logs).toHaveLength(0);
+      expect(logNotificationEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ decision: "blocked" }),
+      );
+    },
+  );
+
   it("sends active correction templates through Resend and logs the decision", async () => {
     const sendEmail = vi.fn().mockResolvedValue({
       success: true,
