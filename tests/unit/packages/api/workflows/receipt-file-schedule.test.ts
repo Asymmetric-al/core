@@ -1,11 +1,7 @@
 import { InngestTestEngine } from "@inngest/test";
 
-import { describe, expect, it, vi } from "vitest";
-
-const { served } = vi.hoisted(() => ({
-  served: vi.fn(() => ({ GET: vi.fn(), POST: vi.fn(), PUT: vi.fn() })),
-}));
-vi.mock("inngest/next", () => ({ serve: served }));
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const adminClient = vi.hoisted(() => ({
   rpc: vi.fn(async (fn: string) =>
@@ -54,7 +50,7 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
   });
 
   it("with the PDF provider off, holds the waiting files and builds no provider client", async () => {
-    vi.stubEnv("RECEIPT_FILE_RENDER_ENABLED", "false");
+    vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "false");
     const engine = new InngestTestEngine({ function: receiptFileSchedule });
     const { result } = await engine.execute({
       events: [{ name: "inngest/scheduled.timer", data: {} }],
@@ -69,11 +65,40 @@ describe("AL-2681 WP8b P4a: the receipt-file schedule", () => {
   });
 
   it("registers the receipt scheduler in the served function list", async () => {
-    await import("../../../../../packages/api/src/workflows/serve");
-    expect(served).toHaveBeenCalledWith(
+    vi.resetModules();
+    vi.stubEnv("INNGEST_SIGNING_KEY", "signkey-test-" + "0f".repeat(32));
+    vi.stubEnv("INNGEST_EVENT_KEY", "made-up-event-key");
+    vi.stubEnv("INNGEST_SERVE_ORIGIN", "http://localhost:3000");
+    vi.stubEnv("VERCEL_AUTOMATION_BYPASS_SECRET", "local-test-proof");
+    const captured: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        captured.push(JSON.parse(String(init?.body)));
+        return Response.json({ ok: true, modified: true });
+      }),
+    );
+    const { PUT } =
+      await import("../../../../../packages/api/src/workflows/serve");
+    const response = await PUT(
+      new NextRequest("http://localhost:3000/api/inngest", {
+        method: "PUT",
+        headers: { "x-vercel-protection-bypass": "local-test-proof" },
+      }),
+    );
+    expect(response.status, await response.text()).toBe(200);
+    expect(captured).toContainEqual(
       expect.objectContaining({
-        functions: expect.arrayContaining([receiptFileSchedule]),
+        functions: expect.arrayContaining([
+          expect.objectContaining({
+            id: expect.stringMatching(/receipt-file-schedule$/),
+          }),
+        ]),
       }),
     );
   });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });

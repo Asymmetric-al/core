@@ -191,10 +191,17 @@ export async function deliverAuthMail(
 ): Promise<MailOutcome> {
   if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
   const client = adminClient();
+  let source: MailRefusal;
+  try {
+    source = await refusalOf(client, request, anchor);
+  } catch (error) {
+    if (!anchor || !("selector" in anchor)) throw error;
+    return { ...unaddressableMail(), errorCode: "mail_source_unavailable" };
+  }
   return deliverMail(
     mailClient(client),
     {
-      ...(await refusalOf(client, request, anchor)),
+      ...source,
       followUp: request.purpose === "auth_address_changed",
       content: () => ({
         subject: mail.subject,
