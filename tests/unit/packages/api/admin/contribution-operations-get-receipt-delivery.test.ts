@@ -496,11 +496,13 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
   it.each([
     ["40001", 409, "The delivery changed."],
     ["42501", 403, "Your active assignment"],
+    ["42501", 401, "Sign in again.", "SESSION_EXPIRED"],
+    ["42501", 403, "Confirm your identity", "FRESH_PROOF_REQUIRED"],
     ["P0002", 404, "No unknown receipt delivery"],
     ["22023", 400, "The provider evidence"],
   ])(
     "returns a safe staff refusal for %s without calling mail",
-    async (code, status, message) => {
+    async (code, status, message, hint) => {
       const auth = await getAuthContextMock();
       getAuthContextMock.mockResolvedValue({
         ...auth,
@@ -516,7 +518,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       command.session.mockResolvedValue({ rpc: command.authorize });
       command.authorize.mockResolvedValue({
         data: null,
-        error: { code, message: "case-private-123" },
+        error: { code, hint, message: "case-private-123" },
       });
       command.send.mockImplementation(async (input) => {
         await input.authorization.authorize(input.tenantId, input.resendOf);
@@ -547,6 +549,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       const body = await response.text();
       expect(response.status, body).toBe(status);
       expect(body).toContain(message);
+      if (hint) expect(JSON.parse(body).code).toBe(hint);
       expect(body).not.toContain("case-private-123");
       expect(command.authorize).toHaveBeenCalledWith(
         "authorize_receipt_resend",
