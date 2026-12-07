@@ -81,7 +81,10 @@ import {
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
 import { effectiveContributionStatus } from "./hub-model";
-import { ReceiptFileField } from "./receipt-file-field";
+import {
+  ReceiptFileField,
+  LinkedReceiptResendForm,
+} from "./receipt-file-field";
 import { ReceiptSnapshotDownload } from "./receipt-snapshot-download";
 import {
   correctionDecisionThing,
@@ -309,6 +312,9 @@ interface ContributionDetailSheetProps {
     adjustmentId: string,
   ) => void;
   receiptAttempt?: {
+    reconciliation?:
+      { kind: "ordinary" } | { kind: "corrected"; adjustmentId: string };
+    postedFileUnlinked?: boolean;
     id: string;
     status: string;
     refusal?:
@@ -735,6 +741,7 @@ export function ContributionDetailSheet({
           legacyReceipt={legacyReceipt}
           receiptAttempt={receiptAttempt}
           correctedReceiptPending={correctedReceiptPending}
+          receiptRevision={detailRevision}
           receiptActionPending={receiptActionPending}
           stagedGiftId={stagedGiftId}
           isActionPending={isActionPending}
@@ -1619,6 +1626,7 @@ function ContributionActionsSection({
   handleCopyTxn,
   canSendReceipt,
   receiptAttempt,
+  receiptRevision,
   receiptActionPending,
   stagedGiftId,
   isActionPending,
@@ -1640,6 +1648,7 @@ function ContributionActionsSection({
   missingStagedGiftWorkflow: boolean;
   handleCopyTxn: () => Promise<void>;
   canSendReceipt: boolean;
+  receiptRevision?: string | null;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
   correctedReceiptPending: boolean;
   legacyReceipt: ContributionDetailSheetProps["legacyReceipt"];
@@ -1674,6 +1683,31 @@ function ContributionActionsSection({
           <Copy aria-hidden="true" />
           {contribution.transactionId ? "Copy transaction ID" : "Copy gift ID"}
         </Button>
+        {receiptAttempt?.postedFileUnlinked && (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1 text-muted-foreground"
+          >
+            <Info aria-hidden className="size-4" />
+            There is no verified file linked to this correction. A linked email
+            resend is unavailable.
+          </span>
+        )}
+        {stagedGiftId && receiptAttempt?.reconciliation && (
+          <LinkedReceiptResendForm
+            key={receiptAttempt.id}
+            parentId={receiptAttempt.id}
+            adjustmentId={
+              receiptAttempt.reconciliation.kind === "corrected"
+                ? receiptAttempt.reconciliation.adjustmentId
+                : undefined
+            }
+            contributionId={contribution.id}
+            stagedGiftId={stagedGiftId}
+            revision={receiptRevision}
+            disabled={receiptUnavailable}
+          />
+        )}
         {canSendReceipt && (
           <ReceiptAction
             alreadySent={Boolean(receiptAttempt) || contribution.receiptSent}

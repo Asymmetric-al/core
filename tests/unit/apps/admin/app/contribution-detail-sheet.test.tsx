@@ -1004,14 +1004,15 @@ describe("ContributionDetailSheet pending action focus", () => {
       });
       expect(confirm).toHaveProperty("disabled", true);
       expect(view.getByText(/one email will go to the donor/i)).toBeTruthy();
-      fireEvent.change(
+      fireEvent.input(
         view.getByLabelText("Provider message ID or submission key"),
         { target: { value: "exact-submission" } },
       );
-      fireEvent.change(view.getByLabelText("Evidence reference"), {
+      fireEvent.input(view.getByLabelText("Evidence reference"), {
         target: { value: "case-327" },
       });
       expect(calls).toEqual([]);
+      expect(confirm).toHaveProperty("disabled", false);
       fireEvent.click(confirm);
       await view.findByRole("alert");
       await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
