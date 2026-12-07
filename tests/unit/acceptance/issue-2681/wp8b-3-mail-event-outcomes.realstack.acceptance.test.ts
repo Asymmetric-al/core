@@ -18,7 +18,7 @@ import {
   recordsOf,
   releaseMailPart,
   removeMailSides,
-  receiptClockClient,
+  historicalReceiptClient,
   serviceClient,
   type MailSide,
 } from "./wp8b-3-p3-harness";
@@ -48,12 +48,7 @@ function outcomeFixtures(db: pg.Client, url: string) {
     sendStagedGiftReceipt({
       supabaseAdmin: (url === ADMIN_URL
         ? serviceClient(url)
-        : receiptClockClient(
-            url,
-            async () =>
-              (await db.query("SELECT clock_timestamp()::text AS at")).rows[0]
-                .at,
-          )) as never,
+        : historicalReceiptClient(url, db)) as never,
       tenantId: s.tenant,
       stagedGiftId: s.gift,
       mail: mailDeps(url, p.send),
@@ -419,7 +414,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       if (path === "open") await send(s, transport);
       else
         await db.query(
-          "SELECT public.mail_delivery_repair($1,'receipt','staged_gift',$2)",
+          "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
           [s.tenant, s.gift],
         );
       expect(transport.calls).toHaveLength(0);

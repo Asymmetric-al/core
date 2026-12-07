@@ -81,6 +81,12 @@ name, and reply-to email for the next reconnect flow.
 `POST /api/email/test-send` can use either the explicit key sent by the client
 or the tenant's stored encrypted key. It also re-checks that the chosen sender
 address still matches a verified domain before attempting the provider send.
+Before opening the delivery, the gateway prepares a test request for the active
+organization administrator who asked. A supplied settings ID must belong to
+that organization. A settings test can use a sender supplied for this call
+before any settings have been saved. Template tests require a saved connection.
+Each intentional test gets its own provider key.
+
 Every test send then goes through the mail gateway
 (`packages/api/src/email/gateway.ts`): it opens one `email_send_logs` record of
 purpose `test_send` before the provider is called, so a test email is never
@@ -121,11 +127,17 @@ Sign-in links and their notices go through the same gateway, by
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_invitation`,
 `auth_address_change_current`, `auth_address_change_new` and
-`auth_account_claim` (the link that adds an organization's giving history to
-the account) come from one auth request (source kind `auth_request`), and
-`auth_address_changed`, the notice to the old address, from the change itself
-(source kind `address_change`). Recovery, registration, the account claim,
-the current address of a change and the notice name the login. An invitation names the inviting staff member,
+`auth_account_claim` use source kind `auth_request`. The account-claim link
+adds the organization's giving history to the account. An invitation names
+the stored invitation as its source. Recovery, registration and the two
+address-change links name their respective issued links. A refusal before
+an address-change link is issued names the requesting membership. Each call
+keeps its own nonce in the provider key, so two intentional mailings of one
+invitation remain separate. The notice to the former address,
+`auth_address_changed`, uses the applied change as both its source and the
+stored part of its key. Recovery, registration, the account claim, the
+current address of a change and the notice name the login. An invitation
+names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
 holds it. The mail schedule never takes up an auth record.

@@ -1142,7 +1142,7 @@ export async function loadReceiptDeliveryContext(input: {
     input.donorId
       ? input.supabaseAdmin
           .from("donors")
-          .select("email, do_not_email")
+          .select("email, do_not_email, do_not_contact")
           .eq("tenant_id", input.tenantId)
           .eq("id", input.donorId)
           .maybeSingle()
@@ -1155,6 +1155,7 @@ export async function loadReceiptDeliveryContext(input: {
   const donorRow = donorResult.data as {
     email?: string | null;
     do_not_email?: boolean | null;
+    do_not_contact?: boolean | null;
   } | null;
 
   return {
@@ -1164,6 +1165,7 @@ export async function loadReceiptDeliveryContext(input: {
     donor: {
       email: donorRow?.email ?? null,
       doNotEmail: donorRow?.do_not_email === true,
+      doNotContact: donorRow?.do_not_contact === true,
     },
   };
 }
@@ -1425,11 +1427,12 @@ async function deliverClaimedEmailReceipt(input: {
       claim.lastSendStatus === "complained"
         ? "bounced"
         : (claim.lastSendStatus ?? "sent");
-    if (status === "sent" || status === "bounced") {
+    if (input.stagedGiftId && (status === "sent" || status === "bounced")) {
       await repairMailGift(mailClient(input.supabaseAdmin), {
         tenantId: input.tenantId,
         purpose: "updated_receipt",
-        source: { kind: "receipt_snapshot", id: claim.snapshot.id },
+        stagedGiftId: input.stagedGiftId,
+        sourceId: claim.snapshot.id,
       });
     }
     return emailReceiptOutcome(base, status, claim.snapshot.id);

@@ -309,7 +309,11 @@ const receiptDeliveryViewSchema = z.object({
   defaultChoice: receiptDeliveryChoiceSchema.nullable(),
   deferReasonRequired: z.boolean(),
   requireDeliveryAction: z.boolean(),
-  donor: z.object({ email: nullableString, doNotEmail: z.boolean() }),
+  donor: z.object({
+    email: nullableString,
+    doNotEmail: z.boolean(),
+    doNotContact: z.boolean().optional(),
+  }),
   approverChoosesFor: z.array(contributionActionTypeSchema).optional(),
 }) satisfies z.ZodType<ContributionReceiptDeliveryView>;
 

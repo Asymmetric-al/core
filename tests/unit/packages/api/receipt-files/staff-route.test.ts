@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,7 @@ const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 stored receipt");
 type Row = Record<string, unknown>;
 
 function fakeClient(input: {
+  printedWorker?: string | null;
   tables: Record<string, Row[]>;
   objects?: Record<string, Uint8Array>;
 }) {
@@ -50,6 +52,25 @@ function fakeClient(input: {
     storage: {
       from(bucket: string) {
         return {
+          info: async () => ({
+            data: {
+              metadata:
+                input.printedWorker !== undefined
+                  ? {
+                      receiptProjection: createHash("sha256")
+                        .update(
+                          JSON.stringify(
+                            input.printedWorker === null
+                              ? []
+                              : [[1, input.printedWorker]],
+                          ),
+                        )
+                        .digest("hex"),
+                    }
+                  : {},
+            },
+            error: null,
+          }),
           download(key: string) {
             return {
               asStream: async () => {
@@ -119,6 +140,7 @@ function baseTables(files: Row[], pdfCapability: string | null = null) {
       {
         id: FACTS_V1,
         tenant_id: TENANT_A,
+        lines_snapshot: [{ line_number: 1, label: "General fund" }],
         posted_gift_id: GIFT,
         facts_version: 1,
         receipt_number: 1042,
@@ -126,6 +148,7 @@ function baseTables(files: Row[], pdfCapability: string | null = null) {
       {
         id: FACTS_B,
         tenant_id: TENANT_B,
+        lines_snapshot: [{ line_number: 1, label: "General fund" }],
         posted_gift_id: GIFT_B,
         facts_version: 1,
         receipt_number: 7,
@@ -151,6 +174,7 @@ function withVersionTwo(tables: ReturnType<typeof baseTables>) {
   tables.gift_receipt_facts.push({
     id: FACTS_V2,
     tenant_id: TENANT_A,
+    lines_snapshot: [{ line_number: 1, label: "General fund" }],
     posted_gift_id: GIFT,
     facts_version: 2,
     receipt_number: 1042,
@@ -208,6 +232,161 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     expect(resolveContributionCapabilities(staffAuth() as never)).toContain(
       "contributions.manage_receipts",
     );
+  });
+
+  it.each([
+    ["fund_id", "720b11ba-4287-cd78-10b8-4470f0de5ef4", 200],
+    ["missionary_id", "21000000-0000-0000-0000-000000000001", 200],
+    ["fund_id", "malformed-fund", 409],
+    ["missionary_id", "malformed-worker", 409],
+  ] as const)(
+    "checks the stored PDF for %s %s and returns %i",
+    async (field, id, status) => {
+      const { GET_RECEIPT_FILE_PDF } = await routes();
+      const tables: Record<string, Row[]> = baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+      ]);
+      tables.gift_receipt_facts![0]!.lines_snapshot = [
+        { line_number: 1, [field]: id },
+      ];
+      tables.funds = [{ tenant_id: TENANT_A, id, missionary_id: null }];
+      tables.missionaries = [
+        { tenant_id: TENANT_A, id, party_id: null, worker_public_name: null },
+      ];
+      const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+      const client = fakeClient({
+        tables,
+        objects: { [key]: PDF_BYTES },
+        printedWorker: field === "fund_id" ? null : "Project",
+      });
+      const response = await call(GET_RECEIPT_FILE_PDF, {
+        client,
+        contributionId: DONATION,
+      });
+      expect(response.status).toBe(status);
+      expect(client.downloads).toEqual(status === 200 ? [key] : []);
+    },
+  );
+
+  it("withholds an older worker-fund PDF when its rendered name cannot be proved safe", async () => {
+    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+    const worker = "00000000-0000-4000-8000-000000000777";
+    const fund = "00000000-0000-4000-8000-000000000778";
+    const party = "00000000-0000-4000-8000-000000000779";
+    const tables: Record<string, Row[]> = baseTables([
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    ]);
+    tables.gift_receipt_facts![0]!.lines_snapshot = [
+      { line_number: 1, fund_id: fund, label: "Historical private name" },
+    ];
+    tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
+    tables.missionaries = [
+      {
+        tenant_id: TENANT_A,
+        id: worker,
+        party_id: party,
+        worker_public_name: "Old alias",
+      },
+    ];
+    tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
+    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
+    expect(
+      await (
+        await call(GET_RECEIPT_FILE_STATE, { client, contributionId: DONATION })
+      ).json(),
+    ).toMatchObject({ state: "pending", reason: "awaiting_safe_reissue" });
+    expect(
+      (await call(GET_RECEIPT_FILE_PDF, { client, contributionId: DONATION }))
+        .status,
+    ).toBe(409);
+    expect(client.downloads).toEqual([]);
+  });
+
+  it.each([undefined, "Former worker"])(
+    "holds a PDF when ownership at render cannot be established from the fund today (recorded name %s)",
+    async (printedWorker) => {
+      const { GET_RECEIPT_FILE_PDF } = await routes();
+      const fund = "00000000-0000-4000-8000-000000000778";
+      const tables: Record<string, Row[]> = baseTables([
+        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+      ]);
+      tables.gift_receipt_facts![0]!.lines_snapshot = [
+        { line_number: 1, fund_id: fund, restriction_class: "unrestricted" },
+      ];
+      tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: null }];
+      const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+      const client = fakeClient({
+        tables,
+        objects: { [key]: PDF_BYTES },
+        printedWorker,
+      });
+      expect(
+        (await call(GET_RECEIPT_FILE_PDF, { client, contributionId: DONATION }))
+          .status,
+      ).toBe(409);
+      expect(client.downloads).toEqual([]);
+    },
+  );
+
+  it("releases a file rendered with the permitted worker alias, then withholds exactly those bytes after publication is withdrawn", async () => {
+    const { GET_RECEIPT_FILE_PDF } = await routes();
+    const worker = "00000000-0000-4000-8000-000000000777",
+      party = "00000000-0000-4000-8000-000000000779";
+    const tables: Record<string, Row[]> = baseTables([
+      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    ]);
+    tables.gift_receipt_facts![0]!.lines_snapshot = [
+      { line_number: 1, missionary_id: worker },
+    ];
+    tables.missionaries = [
+      {
+        tenant_id: TENANT_A,
+        id: worker,
+        party_id: party,
+        worker_public_name: "Field worker",
+      },
+    ];
+    tables.parties = [
+      { tenant_id: TENANT_A, id: party, do_not_publish: false },
+    ];
+    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
+    const opts = {
+      tables,
+      objects: { [key]: PDF_BYTES },
+      printedWorker: "Field worker",
+    };
+    expect(
+      (
+        await call(GET_RECEIPT_FILE_PDF, {
+          client: fakeClient(opts),
+          contributionId: DONATION,
+        })
+      ).status,
+    ).toBe(200);
+    tables.parties![0]!.do_not_publish = true;
+    const denied = fakeClient(opts);
+    expect(
+      (
+        await call(GET_RECEIPT_FILE_PDF, {
+          client: denied,
+          contributionId: DONATION,
+        })
+      ).status,
+    ).toBe(409);
+    expect(denied.downloads).toEqual([]);
+    expect(denied.reads.slice(-2)).toEqual([
+      { table: "missionaries", filters: { tenant_id: TENANT_A } },
+      { table: "parties", filters: { tenant_id: TENANT_A } },
+    ]);
+    expect(
+      (
+        await call(GET_RECEIPT_FILE_PDF, {
+          client: fakeClient({ ...opts, printedWorker: "Project" }),
+          contributionId: DONATION,
+        })
+      ).status,
+    ).toBe(200);
   });
 
   it("states a ready file and streams the stored bytes with private headers", async () => {
@@ -434,7 +613,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     }
   });
 
-  it("pins the route's reach: four tables, the gift-files bucket, no function and no write", async () => {
+  it("pins the route's reach for a gift without a worker or fund: four tables, the gift-files bucket, no function and no write", async () => {
     const { GET_RECEIPT_FILE_PDF } = await routes();
     const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
     const client = fakeClient({
