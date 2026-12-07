@@ -623,7 +623,10 @@ describe("Eve retention controls", () => {
 
   async function runWith(
     rpc: ReturnType<typeof runRpc>,
-    remove = vi.fn(async () => ({ data: [], error: null })),
+    remove: (paths: string[]) => Promise<{
+      data: unknown;
+      error: { message: string; status?: number; statusCode?: string } | null;
+    }> = vi.fn(async () => ({ data: [], error: null })),
     limit = 100,
   ) {
     const { runEveRetentionExpiry } =
@@ -1059,7 +1062,7 @@ describe("Eve retention controls", () => {
         }),
       });
 
-      const result = await runWith(rpc, remove as never);
+      const result = await runWith(rpc, remove);
 
       expect(result).toMatchObject({
         claimedArtifacts: 1,
@@ -1711,5 +1714,102 @@ describe("Eve retention controls", () => {
       ).rejects.toMatchObject({ status: 403 });
     }
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("AL-2681 carry 11: retries a busy first-attempt release with the same deletion_started_at within the step budget and stops cleanly when budget expires", async () => {
+    const remove = vi.fn(async () => ({ data: null, error: STORAGE_REFUSED }));
+
+    let busyLeft = 2;
+    const releaseStarts: unknown[] = [];
+    const rpcWithin = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+      claim_eve_replay_artifact_expiry: claimedArtifact,
+      release_eve_replay_artifact_deletion: ({
+        p_artifact_id: id,
+        p_deletion_started_at: startedAt,
+      }) => {
+        releaseStarts.push(startedAt);
+        if (busyLeft > 0) {
+          busyLeft -= 1;
+          return { tenant_id: T, artifact_id: id, released: false, busy: true };
+        }
+        return { tenant_id: T, artifact_id: id, released: true };
+      },
+    });
+    const released = await runWith(rpcWithin, remove);
+    expect(released.releasedArtifacts).toBe(1);
+    expect(releaseStarts).toEqual([STARTED, STARTED, STARTED]);
+
+    let now = 1_000;
+    const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const budgetStarts: unknown[] = [];
+    const rpcExpired = runRpc({
+      ...quiet,
+      expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+      claim_eve_replay_artifact_expiry: claimedArtifact,
+      release_eve_replay_artifact_deletion: ({
+        p_artifact_id: id,
+        p_deletion_started_at: startedAt,
+      }) => {
+        budgetStarts.push(startedAt);
+        now += 15_000;
+        return { tenant_id: T, artifact_id: id, released: false, busy: true };
+      },
+    });
+    try {
+      const leftPending = await runWith(rpcExpired, remove);
+      expect(leftPending.releasedArtifacts).toBe(0);
+      expect(leftPending.artifacts?.remaining).toBe(true);
+      expect(budgetStarts.length).toBeGreaterThanOrEqual(2);
+      expect(budgetStarts.every((s) => s === STARTED)).toBe(true);
+    } finally {
+      perfSpy.mockRestore();
+    }
+  });
+
+  it("AL-2681 carry 11 Fix R1: rejects an intermediate busy release reply with mismatched tenant or artifact IDs before retrying", async () => {
+    const remove = vi.fn(async () => ({ data: null, error: STORAGE_REFUSED }));
+
+    for (const mismatched of [
+      { tenant_id: "other-tenant", artifact_id: "a" },
+      { tenant_id: T, artifact_id: "other-artifact" },
+    ]) {
+      let releaseCalls = 0;
+      const rpc = runRpc({
+        ...quiet,
+        expired_eve_replay_artifacts: () => [{ id: "a", tenant_id: T }],
+        claim_eve_replay_artifact_expiry: claimedArtifact,
+        release_eve_replay_artifact_deletion: ({ p_artifact_id: id }) => {
+          releaseCalls += 1;
+          if (releaseCalls === 1) {
+            return {
+              ...mismatched,
+              released: false,
+              busy: true,
+            };
+          }
+          return { tenant_id: T, artifact_id: id, released: true };
+        },
+      });
+      const result = await runWith(rpc, remove);
+      expect(releaseCalls).toBe(1);
+      expect(result.releasedArtifacts).toBe(0);
+      expect(result.failedSteps).toEqual(["artifacts"]);
+      expect(result.stepErrors.artifacts).toBe(
+        "Retention artifact report answered for another organization.",
+      );
+      expect(result.artifacts?.failures).toEqual([
+        {
+          artifactId: "a",
+          reason: "Storage did not remove the artifact's object.",
+        },
+        {
+          artifactId: "a",
+          reason:
+            "Retention artifact report answered for another organization.",
+        },
+      ]);
+    }
   });
 });

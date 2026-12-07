@@ -827,6 +827,111 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(onSendReceipt).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["bounced", "Bounced"],
+    ["complained", "Reported as spam"],
+    [
+      "unknown",
+      "Delivery unknown. Resend is unavailable until the mail provider confirms the outcome.",
+    ],
+  ])(
+    "shows the stored %s outcome and holds an unresolved resend",
+    (status, line) => {
+      const contribution = {
+        ...boneyardContributionsFixture[0]!,
+        stagedGiftId: "staged-sent",
+        receiptSent: true,
+      };
+      const view = render(
+        <ContributionDetailSheet
+          contribution={contribution}
+          onClose={vi.fn()}
+          actionAvailability={[receiptEntry]}
+          onSendReceipt={vi.fn()}
+          receiptAttempt={{ id: "reviewed", status }}
+        />,
+      );
+      expect(view.getByText(line)).toBeTruthy();
+      expect(
+        view.getByRole("button", { name: "Resend receipt" }),
+      ).toHaveProperty("disabled", status === "unknown");
+    },
+  );
+
+  it("keeps current corrected email and PDF available on a re-completed legacy gift", async () => {
+    const send = vi.fn(),
+      pdf = vi.fn();
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged",
+      receiptSent: false,
+    };
+    const view = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={send}
+        onPrepareLegacyPdf={pdf}
+        receiptFileVisible
+        legacyReceipt={{
+          adjustmentId: "current",
+          snapshotId: null,
+          emailAllowed: true,
+          hasCurrentDelivery: false,
+          canPreparePdf: true,
+        }}
+        receiptAttempt={{ id: "earlier", status: "failed" }}
+      />,
+    );
+    expect(
+      view.getByText(
+        "No email delivery is recorded for the current correction.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("button", { name: "Download current receipt PDF" }),
+    );
+    expect(pdf).toHaveBeenCalledWith("staged", contribution.id, "current");
+    fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
+    fireEvent.click(
+      within(await view.findByRole("alertdialog")).getByRole("button", {
+        name: "Resend receipt",
+      }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      "staged",
+      contribution.id,
+      "earlier",
+      "current",
+    );
+  });
+  it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
+    const contribution = {
+      ...boneyardContributionsFixture[0]!,
+      stagedGiftId: "staged-recompleted",
+      receiptSent: false,
+    };
+    const view = render(
+      <ContributionDetailSheet
+        contribution={contribution}
+        onClose={vi.fn()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={vi.fn()}
+        receiptFileVisible
+        correctedReceiptPending
+      />,
+    );
+    expect(
+      view.getByText("The corrected receipt is waiting for its verified PDF."),
+    ).toBeTruthy();
+    expect(view.getByRole("button", { name: "Send receipt" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
+  });
+
   it("names a repeat send Resend receipt and confirms before resending", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -840,6 +945,7 @@ describe("ContributionDetailSheet pending action focus", () => {
         onClose={vi.fn()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={onSendReceipt}
+        receiptAttempt={{ id: "reviewed", status: "sent" }}
       />,
     );
 
@@ -861,6 +967,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(onSendReceipt).toHaveBeenCalledExactlyOnceWith(
       "staged-sent",
       contribution.id,
+      "reviewed",
     );
   });
 

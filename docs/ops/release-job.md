@@ -7,7 +7,22 @@ and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
 **State.** Steps 1–7 are complete. On 23 November 2026 the second production release, Release 45136837286, promoted `c2c8e9173` to all three production domains (`production` = `develop` = `c2c8e9173`), following the first production release on 22 November 2026 (Release 45043933598, `e7045ac55`). Later releases through release 10 on 1 December 2026 (`992a0536e`, run 46505170775; following release 9 on 30 November 2026, `e422ba8cc`, run 46424949834; D-328 to D-331, D-365 to D-369) are listed in the [implementation record](../audits/core-crm-cms-database-implementation-record.md). Production reads disposable development until WP11; use ordinary releases only. For step 8, GitHub environment `release-preview` was wired on 29 November 2026 with its six names and open branch/reviewer rules and has been rehearsed five times (runs 46233708821, 46372091966, 46382422731, 46405406271, and 46459276540); the Vercel `preview-database` custom environment remains deferred on cost (D-38) behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`, so `preview-database` runs green as a database rehearsal without Vercel while that variable is unset or not set to `true` (any letter case) in both the repository and `release-preview`. Step 9 registration is on.
 
-> **Tenant-owned domains (2026-11-24).** The three production domains are Asym's operations hosts. Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`) no tenant is served on them, and package N8 adds a release check through a test tenant domain beside the three project health checks.
+The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
+
+## Release 11 domain preflight and read-back
+
+1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table. On a production release, `.github/workflows/release.yml` starts `release-deploy` automatically when `release-database` succeeds. There is no built-in pause or surface-mapping check between them. If the table already exists in the target environment, the authorized operator must provision and verify the approved mappings before starting the release. If the release will create the table, hold the production push or dispatch until the candidate includes a reviewed database step that populates and verifies the environment-specific mappings before deployment. Use this read-only check in each target environment:
+
+   ```sql
+   SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
+   ```
+
+   Require exactly one approved Core host mapping for each of `donor_account`, `staff` and `missionary` in that environment. A missing or mismatched pair fails the check.
+
+3. **Immediately after the build containing #2927 has been promoted on all three apps**, the release owner performs the global sign-out. This revokes pre-release sessions, including those issued while the old cookie behavior was still serving traffic.
+4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
+5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
 ## What it does
 
@@ -208,7 +223,7 @@ file applied and not recorded, and the next run applies it again (see
 
 ### Serving under paths
 
-The build switch is unset by default. With it on, use `/admin` and
+Keep the build switch unset for Release 11. For an isolated switched-build rehearsal, use `/admin` and
 `/missionary` before each dashboard's health path on its project address. The
 donor prefix is empty in either mode. Supply the same switch to the release
 `check --app <app> --url <deployment-url>` and

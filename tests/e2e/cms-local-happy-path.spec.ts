@@ -203,12 +203,17 @@ test.describe("@cms-local strict local CMS happy path", () => {
       return {
         status: response.status,
         id: post?.id as string,
-        reviewState: post?.review_state as string,
+        reviewState:
+          typeof post?.review_state === "string" ? post.review_state : null,
       };
     });
     expect(post.status).toBe(201);
     expect(post.id).toBeTruthy();
     try {
+      expect(
+        ["submitted", "approved"],
+        "a new update is either waiting for a second staff member or approved",
+      ).toContain(post.reviewState);
       if (post.reviewState === "submitted") {
         const reviewer = await browser.newPage();
         try {
