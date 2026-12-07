@@ -344,6 +344,21 @@ describe.skipIf(!READY)(
         staff_role: "development",
       });
       firstInviteId = String(first.json!.invitation_id);
+      expect(
+        (
+          await db.query(
+            "select i.delivery_mode, i.dispatch_id, exists(select 1 from public.workflow_dispatch_requests r where r.tenant_id=i.tenant_id and r.subject_id=i.id::text) as dispatched, exists(select 1 from public.email_send_logs l where l.tenant_id=i.tenant_id and l.source_id=i.id) as mailed from public.membership_invitations i where i.id=$1",
+            [firstInviteId],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          delivery_mode: "operator_handoff",
+          dispatch_id: null,
+          dispatched: false,
+          mailed: false,
+        },
+      ]);
 
       await db.query(
         "update public.membership_invitations set created_at = now() - interval '2 days', expires_at = now() - interval '1 day' where id = $1",

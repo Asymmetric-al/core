@@ -337,7 +337,7 @@ export async function refundContributionThroughStripe(
         // The expanded charge's embedded refund list can be absent or
         // truncated; the refund this action just created is always part of
         // the convergent stripe_refund_ids set.
-        { tenantId: input.tenantId, knownRefundIds: [refund.id] },
+        { tenantId: input.tenantId, knownRefundIds: [refund.id], stripe },
       );
     } catch (error) {
       // The provider refund succeeded but the local record did not converge.

@@ -15,7 +15,9 @@ import {
   finalizeMediaUpload,
   issueSignedUpload,
   readMediaVariant,
+  readPublicMediaVariant,
 } from "@asym/api/storage/media-store";
+import { getAdminClient } from "@asym/database/supabase/admin";
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: vi.fn(() => ({
@@ -52,5 +54,30 @@ describe("@asym/api/storage/media-store package surface", () => {
     await expect(readMediaVariant(unauth, { assetId })).rejects.toMatchObject({
       status: 401,
     });
+  });
+});
+
+describe("AL-2680 WP7 4f part 1: readPublicMediaVariant reads by the tenant admission answered", () => {
+  it("refuses a malformed tenant or asset ID with 404 before it acquires the admin client", async () => {
+    vi.mocked(getAdminClient).mockClear();
+    await expect(
+      readPublicMediaVariant("not-a-tenant", { assetId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      readPublicMediaVariant(randomUUID(), { assetId: "not-an-asset" }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      readPublicMediaVariant(randomUUID(), {
+        assetId: randomUUID(),
+        variant: "original",
+      }),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(getAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when media storage is unavailable", async () => {
+    await expect(
+      readPublicMediaVariant(randomUUID(), { assetId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 503 });
   });
 });

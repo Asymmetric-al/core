@@ -157,7 +157,11 @@ describe("readPublicSite", () => {
   });
 
   it("shows a name of up to 160 characters, the limit the Site itself keeps (red: names over 120 were dropped)", async () => {
-    for (const name of ["x".repeat(121), "é".repeat(160)]) {
+    for (const name of [
+      "x".repeat(121),
+      "é".repeat(160),
+      "a".repeat(159) + "🌍",
+    ]) {
       state.answer = { data: [{ name, navigation: null }], error: null };
       await expect(readPublicSite(HOST)).resolves.toEqual({ name, menu: [] });
     }
