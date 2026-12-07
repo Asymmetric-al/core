@@ -201,5 +201,38 @@ BEGIN
  EXECUTE replace(body,before_text,after_text);
 END $edit$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+-- An abandoned create can leave several signed collections on one contradiction case.
+DO $edit$
+DECLARE body text := pg_catalog.pg_get_functiondef('tenant_guard.run_local_giving_reconciliation(uuid,uuid)'::regprocedure);
+ before_text constant text := $before$       ) OR EXISTS (
+         SELECT 1 FROM public.payment_repair_cases c$before$;
+ after_text constant text := $after$       ) OR EXISTS (
+         SELECT 1 FROM public.payment_event_cases c
+         JOIN public.stripe_connect_events e ON e.tenant_id=c.tenant_id
+          AND e.provider_account_id=p.provider_account_ref AND e.livemode=p.livemode
+          AND e.processing_status='dead_letter' AND e.event_type='payment_intent.succeeded'
+          AND e.processing_outcome->>'outcome'='operation_contradiction' AND e.processing_outcome->>'case_id'=c.id::text
+         WHERE c.tenant_id=p.tenant_id AND c.donation_id=p.id AND c.kind='operation_contradiction'
+           AND (private.parked_payment_proof(p.tenant_id,e.id,p.provider_account_ref,p.livemode)->>'amount_received')::bigint>0
+           AND NOT EXISTS (SELECT 1 FROM public.parked_provider_resolutions r
+             WHERE r.tenant_id=p.tenant_id AND r.source_donation_id=p.id AND r.source_donation_id<>r.donation_id
+               AND r.outcome='adopted' AND r.provider_account_ref=e.provider_account_id AND r.livemode=e.livemode
+               AND r.payment_object_id=e.raw_payload#>>'{data,object,id}')
+       ) OR EXISTS (
+         SELECT 1 FROM public.payment_repair_cases c$after$;
+ at_pos integer := strpos(body,before_text);
+BEGIN
+ IF at_pos=0 OR strpos(substr(body,at_pos+length(before_text)),before_text)>0 THEN
+   RAISE EXCEPTION 'Unexpected definition of tenant_guard.run_local_giving_reconciliation(uuid,uuid)';
+ END IF;
+ EXECUTE replace(body,before_text,after_text);
+END $edit$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;
