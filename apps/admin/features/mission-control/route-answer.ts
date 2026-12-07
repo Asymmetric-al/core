@@ -1,7 +1,6 @@
 import {
-  RETIRED_SCOPE_REASON,
   ROUTE_REFUSAL_HEADER,
-  SCOPE_REFUSED_HEADER,
+  isRetiredScopeResponse,
 } from "@asym/database/request-scope-headers";
 
 import type { z } from "zod";
@@ -67,12 +66,8 @@ function markedByRoute(answer: RouteAnswerLike) {
   return answer.headers?.get(ROUTE_REFUSAL_HEADER) === "1";
 }
 
-function markedWriteRefusal(answer: RouteAnswerLike) {
-  return (
-    markedByRoute(answer) ||
-    (answer.status === 401 &&
-      answer.headers?.get(SCOPE_REFUSED_HEADER) === RETIRED_SCOPE_REASON)
-  );
+function markedWriteRefusal(answer: Response) {
+  return markedByRoute(answer) || isRetiredScopeResponse(answer);
 }
 
 export function routeRefusal(
