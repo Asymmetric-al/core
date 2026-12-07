@@ -20,8 +20,6 @@ import {
   type Answer,
   type Caller,
 } from "./eve-human-commands-harness";
-import { waitsOn } from "../issue-2678/harness";
-import { Replay } from "../issue-2674/privileges-harness";
 import { evaluateEveLaunchReadiness } from "../../../../packages/api/src/eve/launch-readiness/evaluator";
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
@@ -34,6 +32,8 @@ import {
   EVE_LAUNCH_RUNBOOKS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
+import { Replay } from "../issue-2674/privileges-harness";
+import { waitsOn } from "../issue-2678/harness";
 
 import type { EveLaunchManifestDocument } from "../../../../packages/api/src/eve/launch-readiness/types";
 
