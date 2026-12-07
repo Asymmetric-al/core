@@ -897,7 +897,6 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           });
         };
         if (competing) {
-          // A linked attempt reads its reconciliation evidence after locking the attempt and before locking the donation.
           await db.query("BEGIN");
           await db.query(
             "LOCK TABLE private.receipt_resend_authorizations IN ACCESS EXCLUSIVE MODE",

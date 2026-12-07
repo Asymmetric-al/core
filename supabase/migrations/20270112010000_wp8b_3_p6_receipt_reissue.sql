@@ -1,4 +1,5 @@
 -- AL-2681 WP8b P6a: release restriction-aware receipt readers and workers after this file.
+-- Before locking the donation, a receipt follow-up takes KEY SHARE on the latest childless attempt if it qualifies as a parent.
 -- A restriction locks open staged gifts in UUID order, then worker Parties in UUID order.
 -- It queues the immutable predecessor without locking the posted gift. The file worker
 -- takes the posted-gift version lock separately and does not take Party row locks.
@@ -32,6 +33,35 @@
 --     RAISE EXCEPTION 'Receipt reissue work or evidence is retained. Keep the schema and pause its workers.' USING ERRCODE='55000';
 --   END IF;
 -- END $guard$;
+-- DO $edit$
+-- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('private.require_mail_source(uuid,uuid,jsonb)'::regprocedure);
+--   before_text constant text := $old$  IF v_parent IS NULL AND v_purpose IN ('receipt','updated_receipt')
+--      AND (p_request->>'follow_up')::boolean THEN
+--     PERFORM 1 FROM public.email_send_logs parent
+--       WHERE parent.tenant_id=p_tenant_id AND parent.status IN ('failed','not_sent','suppressed')
+--         AND parent.id=(
+--           SELECT leaf.id FROM public.email_send_logs leaf
+--            WHERE (leaf.tenant_id,leaf.purpose,leaf.source_kind,leaf.source_id)=(p_tenant_id,v_purpose,v_kind,p_id)
+--              AND NOT EXISTS (SELECT 1 FROM public.email_send_logs child
+--                WHERE (child.tenant_id,child.resend_of)=(leaf.tenant_id,leaf.id))
+--            ORDER BY leaf.requested_at DESC,leaf.id DESC LIMIT 1
+--         )
+--       FOR KEY SHARE OF parent;
+--   END IF;
+--   -- Lock the donation before taking shared locks on the staged gift and donor.
+--   IF v_gift IS NOT NULL THEN
+--     SELECT d.id INTO v_donation$old$;
+--   after_text constant text := $new$  -- Delivery operations can update the gift after reading it. Serialize on its
+--   -- donation first so that two readers never have to upgrade shared gift locks.
+--   IF v_gift IS NOT NULL THEN
+--     SELECT d.id INTO v_donation$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of private.require_mail_source(uuid,uuid,jsonb)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
 -- DO $edit$
 -- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('public.mail_delivery_open(uuid,jsonb)'::regprocedure);
@@ -1739,6 +1769,36 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of public.mail_delivery_open(uuid,jsonb)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('private.require_mail_source(uuid,uuid,jsonb)'::regprocedure);
+  before_text constant text := $old$  -- Delivery operations can update the gift after reading it. Serialize on its
+  -- donation first so that two readers never have to upgrade shared gift locks.
+  IF v_gift IS NOT NULL THEN
+    SELECT d.id INTO v_donation$old$;
+  after_text constant text := $new$  IF v_parent IS NULL AND v_purpose IN ('receipt','updated_receipt')
+     AND (p_request->>'follow_up')::boolean THEN
+    PERFORM 1 FROM public.email_send_logs parent
+      WHERE parent.tenant_id=p_tenant_id AND parent.status IN ('failed','not_sent','suppressed')
+        AND parent.id=(
+          SELECT leaf.id FROM public.email_send_logs leaf
+           WHERE (leaf.tenant_id,leaf.purpose,leaf.source_kind,leaf.source_id)=(p_tenant_id,v_purpose,v_kind,p_id)
+             AND NOT EXISTS (SELECT 1 FROM public.email_send_logs child
+               WHERE (child.tenant_id,child.resend_of)=(leaf.tenant_id,leaf.id))
+           ORDER BY leaf.requested_at DESC,leaf.id DESC LIMIT 1
+        )
+      FOR KEY SHARE OF parent;
+  END IF;
+  -- Lock the donation before taking shared locks on the staged gift and donor.
+  IF v_gift IS NOT NULL THEN
+    SELECT d.id INTO v_donation$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of private.require_mail_source(uuid,uuid,jsonb)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;

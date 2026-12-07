@@ -31,3 +31,5 @@
 Migration `20270112010000_wp8b_3_p6_receipt_reissue.sql` installs the caller-authenticated command. It verifies an active receipt manager and privately records the evidence against the exact delivery. The service role reads authorization and file state through the stored tenant, donor, gift and delivery. File and mail workers use their existing scheduled entry points. Private tables have no Data API grants.
 
 Existing function definitions retain their owners, execution grants, security modes, search paths, volatility and parallel marks. The migration also extends the posted financial claim check for the worker-restricted version. It requires the WP8c Piece 7a financial claim definition.
+
+For an implicit receipt follow-up, `private.require_mail_source(uuid,uuid,jsonb)` checks the newest childless attempt. If its status is failed, not sent or suppressed at that lookup, the guard takes a key-share lock on it before locking the donation. Its EXECUTE grants are recorded in the gateway anchors fragment.
