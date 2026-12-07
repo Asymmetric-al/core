@@ -669,34 +669,41 @@ async function finishLegacyRefundReviewAudit(
   marked: MarkedLegacyRefund,
   reason: string,
 ): Promise<boolean> {
-  const existing = await supabaseAdmin
+  const eventKind = "legacy_refund_review_handoff";
+  const inserted = await supabaseAdmin
     .from("contribution_operation_audit_events")
-    .select("id")
-    .eq("tenant_id", marked.tenant_id)
-    .eq("donation_id", marked.donation_id)
-    .eq("operation", "refund")
-    .eq("source_surface", "automation")
-    .eq("downstream_effects->>refundAttemptId", marked.id)
-    .limit(1);
-  if (existing.error)
-    throw new Error("Could not record the legacy refund review.");
-  if (!existing.data?.length) {
-    try {
-      await appendContributionOperationAuditEvent({
-        supabaseAdmin,
-        event: {
-          tenantId: marked.tenant_id,
-          actorProfileId: null,
-          contributionId: marked.donation_id,
-          actionType: "refund",
-          sourceSurface: "automation",
-          reason,
-          downstreamEffects: { refundAttemptId: marked.id, needsPerson: true },
-        },
-      });
-    } catch {
+    .insert({
+      id: marked.id,
+      tenant_id: marked.tenant_id,
+      donation_id: marked.donation_id,
+      resource_id: marked.donation_id,
+      resource_type: "donation",
+      operation: "refund",
+      source_surface: "automation",
+      actor_profile_id: null,
+      reason,
+      downstream_effects: {
+        eventKind,
+        refundAttemptId: marked.id,
+        needsPerson: true,
+      },
+    });
+  if (inserted.error) {
+    if (inserted.error.code !== "23505")
       throw new Error("Could not record the legacy refund review.");
-    }
+    const existing = await supabaseAdmin
+      .from("contribution_operation_audit_events")
+      .select("id")
+      .eq("id", marked.id)
+      .eq("tenant_id", marked.tenant_id)
+      .eq("donation_id", marked.donation_id)
+      .eq("operation", "refund")
+      .eq("source_surface", "automation")
+      .eq("downstream_effects->>eventKind", eventKind)
+      .eq("downstream_effects->>refundAttemptId", marked.id)
+      .maybeSingle();
+    if (existing.error || !existing.data)
+      throw new Error("Could not verify the legacy refund review.");
   }
   const context = Object.fromEntries(
     Object.entries(marked.recovery_context ?? {}).filter(
