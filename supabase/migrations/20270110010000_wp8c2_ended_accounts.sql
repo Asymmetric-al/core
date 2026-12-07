@@ -571,6 +571,14 @@ BEGIN
    LIMIT 1;
 
   IF FOUND THEN
+    IF v_target='disconnected' AND NOT EXISTS (
+      SELECT 1 FROM public.mission_control_task_links l WHERE l.tenant_id=p_tenant_id AND l.task_id=v_task
+        AND l.record_type='payment_account_binding' AND l.record_id=v_binding.id::text AND l.metadata->>'access_lost'='true'
+    ) THEN
+      INSERT INTO public.mission_control_task_links(tenant_id,task_id,record_type,record_id,relationship,metadata)
+      VALUES(p_tenant_id,v_task,'payment_account_binding',v_binding.id::text,'payment_account_access_lost',
+        jsonb_build_object('access_lost',true,'provider_account_id',v_account.provider_account_id));
+    END IF;
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'already_flagged',
       'task_id', v_task,
@@ -616,7 +624,7 @@ BEGIN
       'observed', v_target,
       'binding_status', v_binding.status, 'binding_id', v_binding.id, 'compare_payments', v_can_compare,
       'provider_account_id', v_account.provider_account_id,
-      'access_lost', (p_snapshot -> 'access_lost') = 'true'::JSONB
+      'access_lost', v_target='disconnected'
     )
   );
 
