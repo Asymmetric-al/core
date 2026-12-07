@@ -5,8 +5,10 @@ import {
   verifySiteChromeProof,
 } from "@asym/auth/release-admission";
 import {
+  NAME_GENERATION_HEADER,
   PATHNAME_HEADER,
   SITE_CHROME_STAMP_HEADER,
+  SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
 import { FooterBrand, FooterCredit } from "@asym/ui/components/public/footer";
@@ -32,6 +34,16 @@ type ServedSite =
   | { kind: "core" }
   | { kind: "organization"; host: string; site: PublicSite | null };
 
+const CANONICAL_SITE_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
+
+function parsePositiveInteger(value: string | null): number | null {
+  if (value === null || !POSITIVE_INTEGER.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
 export const servedSite = cache(async (): Promise<ServedSite> => {
   if (!isPublicReleaseAdmissionOn()) return { kind: "core" };
   const requestHeaders = await headers();
@@ -39,14 +51,29 @@ export const servedSite = cache(async (): Promise<ServedSite> => {
   if (!host || isCoreName(host)) return { kind: "core" };
   const pathname = requestHeaders.get(PATHNAME_HEADER);
   const stamp = requestHeaders.get(SITE_CHROME_STAMP_HEADER);
+  const verifiedSiteId = requestHeaders.get(SITE_ID_HEADER);
+  const verifiedGeneration = parsePositiveInteger(
+    requestHeaders.get(NAME_GENERATION_HEADER),
+  );
   if (
     !pathname ||
     isProxySkippedPath(pathname) ||
+    !verifiedSiteId ||
+    !CANONICAL_SITE_ID.test(verifiedSiteId) ||
+    verifiedGeneration === null ||
     !(await verifySiteChromeProof(host, pathname, stamp))
   ) {
     return { kind: "organization", host, site: null };
   }
-  return { kind: "organization", host, site: await readPublicSite(host) };
+  const site = await readPublicSite(host);
+  if (
+    !site ||
+    site.siteId !== verifiedSiteId ||
+    site.generation !== verifiedGeneration
+  ) {
+    return { kind: "organization", host, site: null };
+  }
+  return { kind: "organization", host, site };
 });
 
 export async function SiteHeader() {
