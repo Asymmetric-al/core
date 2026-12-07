@@ -27,6 +27,7 @@ import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+import { PostedGiftApprovalPanel } from "./posted-gift-approval-panel";
 import {
   ReceiptDeliveryChoiceField,
   type ContributionReceiptDeliveryContext,
@@ -197,21 +198,37 @@ export interface CorrectionChangeLine {
   to: string;
 }
 
-export function CorrectionApprovalPanel({
-  correctionRequests,
-  detailRevision,
-  stagedGiftUpdatedAt,
-  receiptDelivery,
-  writeHold,
-  onDecided,
-}: {
+type LegacyPanelProps = {
   correctionRequests: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   receiptDelivery?: ContributionReceiptDeliveryContext | null;
   writeHold?: GiftWriteHold;
   onDecided?: () => void;
-}) {
+};
+
+export function CorrectionApprovalPanel({
+  postedChangeIntakeId,
+  ...props
+}: LegacyPanelProps & { postedChangeIntakeId?: string | null }) {
+  if (postedChangeIntakeId)
+    return (
+      <PostedGiftApprovalPanel
+        key={postedChangeIntakeId}
+        donationId={postedChangeIntakeId}
+      />
+    );
+  return <LegacyApprovalPanel {...props} />;
+}
+
+function LegacyApprovalPanel({
+  correctionRequests,
+  detailRevision,
+  stagedGiftUpdatedAt,
+  receiptDelivery,
+  writeHold,
+  onDecided,
+}: LegacyPanelProps) {
   // Decisions made in this session stay visible (with their receipt outcome
   // and PDF link) even after the refetched detail drops the pending entry.
   const [decidedOutcomes, setDecidedOutcomes] = useState<

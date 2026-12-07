@@ -198,7 +198,11 @@ export type DonorPortalDonation = {
   missionary: DonorPortalGiftMissionary | null;
   /** The fund it was designated to, when it has one. */
   fund: DonorPortalGiftFund | null;
+  receiptFile?: DonorPortalReceiptFile;
 };
+
+export type DonorPortalReceiptFile =
+  { state: "ready"; url: string } | { state: "pending" };
 
 export type DonorPortalGiftMissionary = {
   id: string;
@@ -451,6 +455,32 @@ function paymentLabel(value: string | null | undefined): string {
   return PAYMENT_LABELS[trimmed.toLowerCase()] ?? trimmed;
 }
 
+function storedReceiptFile(
+  files: ReadonlyMap<string, DonorPortalReceiptFile> | undefined,
+  postedGiftId: string | undefined,
+): { receiptFile?: DonorPortalReceiptFile } {
+  const receiptFile = postedGiftId ? files?.get(postedGiftId) : undefined;
+  return receiptFile ? { receiptFile } : {};
+}
+
+export function postedGiftIdsShown(
+  donations: readonly DonorPortalDonation[],
+  postedGiftLines: readonly PostedEffectiveLineForTenant[],
+): string[] {
+  const shown = new Set(donations.map((donation) => donation.id));
+  return [
+    ...new Set(
+      postedGiftLines
+        .filter(
+          (line) =>
+            shown.has(line.posted_gift_id) ||
+            Boolean(line.donation_id && shown.has(line.donation_id)),
+        )
+        .map((line) => line.posted_gift_id),
+    ),
+  ];
+}
+
 export function buildDonorPortalSnapshot(input: {
   profile: DonorPortalProfileRow;
   donor: DonorPortalDonorRow;
@@ -465,6 +495,7 @@ export function buildDonorPortalSnapshot(input: {
     fundsById?: ReadonlyMap<string, string>;
     workersById?: ReadonlyMap<string, string>;
   };
+  receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>;
 }): DonorPortalSnapshot {
   const now = input.now ?? new Date();
   const currentYear = now.getUTCFullYear();
@@ -480,6 +511,7 @@ export function buildDonorPortalSnapshot(input: {
     postedByGiftId.set(line.posted_gift_id, existing);
   }
   const postedEffectiveByDonationId = new Map<string, number>();
+  const postedGiftIdByDonationId = new Map<string, string>();
   const importedPostedDonations: DonorPortalDonation[] = [];
   const importedPostedIds = new Set<string>();
   const existingDonationIds = new Set(
@@ -496,6 +528,7 @@ export function buildDonorPortalSnapshot(input: {
       designatedCents > 0 ? designatedCents + feeCoverCents : 0;
     if (first.donation_id && existingDonationIds.has(first.donation_id)) {
       postedEffectiveByDonationId.set(first.donation_id, effectiveCents);
+      postedGiftIdByDonationId.set(first.donation_id, postedGiftId);
       continue;
     }
     if (effectiveCents <= 0) continue;
@@ -548,6 +581,7 @@ export function buildDonorPortalSnapshot(input: {
         ? "Recorded outside Asym"
         : "Saved payment method",
       receiptUrl: null,
+      ...storedReceiptFile(input.receiptFiles, postedGiftId),
       statementYear: null,
       designation,
       missionary: primaryLine.missionary_id
@@ -591,6 +625,10 @@ export function buildDonorPortalSnapshot(input: {
       type: donationType(donation),
       method: paymentLabel(donation.payment_method),
       receiptUrl: receipted ? `/api/donor/receipts/${donation.id}` : null,
+      ...storedReceiptFile(
+        input.receiptFiles,
+        postedGiftIdByDonationId.get(donation.id),
+      ),
       statementYear: receipted ? new Date(date).getUTCFullYear() : null,
       designation: designationFromDonation(donation),
       missionary: lineMissionary(donation) ?? giftMissionary(donation),

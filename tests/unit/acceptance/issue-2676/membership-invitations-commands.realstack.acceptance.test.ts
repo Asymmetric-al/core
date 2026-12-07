@@ -308,10 +308,10 @@ describe.skipIf(!ADMIN_URL)(
     const address = (i: World) =>
       "invitee-staff-" + i.tenantA.slice(0, 8) + "@example.org";
 
-    async function sender(i: World) {
+    async function sender(i: World, name: string | null = "Finance") {
       await db.query(
-        "insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email,default_from_name) values($1,true,true,'fixture','staff@example.org','Finance')",
-        [i.tenantA],
+        "insert into public.tenant_email_settings(tenant_id,is_connected,domain_authenticated,resend_api_key_encrypted,default_from_email,default_from_name) values($1,true,true,'fixture','staff@example.org',$2)",
+        [i.tenantA, name],
       );
     }
     const prepare = (
@@ -579,10 +579,15 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("savepoint inject_failure");
         await db.query(
-          "alter table public.workflow_dispatch_requests add constraint fixture_refuse_invitation check (workflow_name <> 'membership/invitation.requested') not valid",
+          "alter table public.audit_logs add constraint fixture_refuse_invitation check (action <> 'membership_invitation_issued') not valid",
         );
         const other = randomUUID();
-        expect((await prepare(i, other)).code).toBe("23514");
+        expect(await prepare(i, other)).toMatchObject({
+          code: "23514",
+          message: expect.stringContaining(
+            'relation "audit_logs" violates check constraint "fixture_refuse_invitation"',
+          ),
+        });
         expect(
           (
             await db.query(
@@ -591,6 +596,14 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(0);
+        expect(
+          (
+            await db.query(
+              "select id from public.workflow_dispatch_requests where tenant_id=$1 and workflow_name='membership/invitation.requested'",
+              [i.tenantA],
+            )
+          ).rows,
+        ).toEqual([{ id: first.dispatch_id }]);
         await db.query("rollback to savepoint inject_failure");
       }));
 
@@ -649,6 +662,100 @@ describe.skipIf(!ADMIN_URL)(
         expect(leaked.rows).toEqual([{ leaked: false }]);
       }));
 
+    it.each([null, " "])(
+      "queues email and refuses handoff for a ready sender with display name %j",
+      (name) =>
+        tx(async (i) => {
+          await sender(i, name);
+          await db.query("savepoint email_check");
+          expect((await opened(i, randomUUID())).outcome).toBe("queued");
+          await db.query("rollback to savepoint email_check");
+          expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(
+            "55000",
+          );
+        }),
+    );
+
+    it.each([
+      ["revoked", "pending", false],
+      ["expired", "pending", false],
+      ["revoked", "failed", true],
+      ["expired", "not_sent", true],
+    ] as const)(
+      "checks handoff for a %s email invitation with a %s send log",
+      (state, logStatus, allowed) =>
+        tx(async (i) => {
+          await sender(i);
+          const prior = await opened(i, randomUUID());
+          expect(
+            (
+              await db.query(
+                "update public.tenant_email_settings set is_connected=false where tenant_id=$1",
+                [i.tenantA],
+              )
+            ).rowCount,
+          ).toBe(1);
+          const change =
+            state === "revoked"
+              ? "update public.membership_invitations set status='revoked',revoked_at=now() where id=$1"
+              : "update public.membership_invitations set created_at=now()-interval '2 days',expires_at=now()-interval '1 day' where id=$1";
+          expect((await db.query(change, [prior.invitation_id])).rowCount).toBe(
+            1,
+          );
+          expect(
+            (
+              await db.query(
+                "insert into public.email_send_logs(tenant_id,idempotency_key,correlation_id,status,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest) values ($1,$2,$2,$3,'auth_invitation','auth_request',$4,'typed',$5,'{}',repeat('a',64))",
+                [
+                  i.tenantA,
+                  randomUUID(),
+                  logStatus,
+                  prior.invitation_id,
+                  i.adminA,
+                ],
+              )
+            ).rowCount,
+          ).toBe(1);
+          const decision = await db.query(
+            "select private.member_invitation_handoff_allowed($1,$2) as allowed",
+            [i.tenantA, address(i)],
+          );
+          expect(decision.rows).toEqual([{ allowed }]);
+          const result = await prepare(i, randomUUID(), "member_handoff");
+          if (allowed) {
+            expect(result.code).toBeNull();
+            expect(result.rows[0]?.r).toMatchObject({ outcome: "handoff" });
+          } else {
+            expect(result.code).toBe("55000");
+          }
+        }),
+    );
+
+    it.each(["email", "member_handoff"] as const)(
+      "requires one addressable bare mailbox before preparing %s",
+      (mode) =>
+        tx(async (i) => {
+          if (mode === "email") await sender(i);
+          const prepareAddress = (email: string) =>
+            runAs(db, "tenant_guard", i.adminA, queueSql, {
+              tenant: i.tenantA,
+              headers: { "x-asym-assignment": i.mAdminA },
+              params: [i.tenantA, email, randomUUID(), mode],
+            });
+          for (const email of [
+            "person@bad_domain.example",
+            "Finance <person@example.org>",
+          ]) {
+            expect((await prepareAddress(email)).code).toBe("22023");
+          }
+          const valid = await prepareAddress("person@example.org");
+          expect(valid.code).toBeNull();
+          expect(valid.rows[0]?.r).toMatchObject({
+            outcome: mode === "email" ? "queued" : "handoff",
+          });
+        }),
+    );
+
     it("hands over once only on a known unready sender; an issued email or a hard suppression never becomes a handoff", () =>
       tx(async (i) => {
         const key = randomUUID();
@@ -675,7 +782,6 @@ describe.skipIf(!ADMIN_URL)(
           "domain_authenticated=false",
           "resend_api_key_encrypted=null",
           "default_from_email=null",
-          "default_from_name=' '",
         ]) {
           await db.query("savepoint sender_change");
           expect(
@@ -712,7 +818,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint settings_outage");
         const priorMail = await opened(i, randomUUID());
         await db.query(
-          "update public.tenant_email_settings set default_from_name=null where tenant_id=$1",
+          "update public.tenant_email_settings set is_connected=false where tenant_id=$1",
           [i.tenantA],
         );
         expect((await prepare(i, randomUUID(), "member_handoff")).code).toBe(

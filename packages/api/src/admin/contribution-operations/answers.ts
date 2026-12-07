@@ -309,13 +309,18 @@ const receiptDeliveryViewSchema = z.object({
   defaultChoice: receiptDeliveryChoiceSchema.nullable(),
   deferReasonRequired: z.boolean(),
   requireDeliveryAction: z.boolean(),
-  donor: z.object({ email: nullableString, doNotEmail: z.boolean() }),
+  donor: z.object({
+    email: nullableString,
+    doNotEmail: z.boolean(),
+    doNotContact: z.boolean().optional(),
+  }),
   approverChoosesFor: z.array(contributionActionTypeSchema).optional(),
 }) satisfies z.ZodType<ContributionReceiptDeliveryView>;
 
 export const viewerProjectedContributionDetailSchema = contributionDetailSchema
   .omit({ correctionRequests: true })
   .extend({
+    canReviewPostedChanges: z.boolean().optional(),
     providerProof: providerProofSchema.nullable(),
     correctionRequests: z.array(
       correctionRequestSchema.extend({
@@ -323,6 +328,18 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
       }),
     ),
     receiptDelivery: receiptDeliveryViewSchema.nullish(),
+    receiptFileVisible: z.boolean().optional(),
+    correctedReceiptPending: z.boolean().optional(),
+    legacyReceipt: z
+      .object({
+        adjustmentId: z.guid(),
+        snapshotId: z.guid().nullable(),
+        emailAllowed: z.boolean(),
+        hasCurrentDelivery: z.boolean().optional(),
+        canPreparePdf: z.boolean(),
+      })
+      .nullish(),
+    receiptAttempt: z.object({ id: z.guid(), status: z.string() }).nullish(),
   }) satisfies z.ZodType<ViewerProjectedContributionDetail>;
 
 export const contributionDetailAnswerSchema = z.object({

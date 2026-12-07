@@ -35,6 +35,12 @@ const donorHistoryTransactionSchema = z.object({
   method: z.string().min(1),
   status: z.enum(["Paid", "Received", "Processing", "Failed", "Refunded"]),
   receiptUrl: z.string().min(1).nullable(),
+  receiptFile: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("ready"), url: z.string().min(1) }),
+      z.object({ state: z.literal("pending") }),
+    ])
+    .optional(),
 });
 
 export type DonorHistoryTransaction = z.infer<
@@ -108,6 +114,7 @@ export type DonorPortalHistoryGift = {
   method: string;
   status: DonorHistoryTransaction["status"];
   receiptUrl: string | null;
+  receiptFile?: DonorHistoryTransaction["receiptFile"];
 };
 
 type DonorPortalHistory = {
@@ -145,6 +152,7 @@ export function toDonorHistoryTransaction(
     method: donation.method,
     status: donation.status,
     receiptUrl: donation.receiptUrl,
+    ...(donation.receiptFile ? { receiptFile: donation.receiptFile } : {}),
   };
 }
 

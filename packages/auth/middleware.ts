@@ -51,6 +51,7 @@ import {
   API_SCOPE_CLAIM_HEADERS,
   ASSIGNMENT_HEADER,
   PAGE_SCOPE_HEADERS,
+  PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   setCoreNameHeader,
   setVerifiedNameHeaders,
@@ -58,6 +59,7 @@ import {
   TENANT_REWRITE_HEADER,
   type VerifiedNameFacts,
 } from "./request-headers";
+import { isUnassignedGiver } from "./resolve-user-role";
 import {
   isListedRouteMatch,
   matchesListedRoute,
@@ -110,6 +112,7 @@ export interface AuthMiddlewareOptions {
   loginPath?: string;
   redirectAuthenticatedTo?: string;
   unauthorizedRedirectTo?: string;
+  unassignedDonorRedirectTo?: string;
   allowedRoles?: readonly UserRole[];
   roleClass?: RoleClass;
   allowApi?: boolean;
@@ -155,13 +158,13 @@ function forwardedRequestHeaders(
   name: VerifiedNameFacts,
 ) {
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-asym-pathname", pathname);
   if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
   else requestHeaders.delete(ROLE_CLASS_HEADER);
   for (const header of PAGE_SCOPE_HEADERS) {
     if (isApiRequest && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
     requestHeaders.delete(header);
   }
+  requestHeaders.set(PATHNAME_HEADER, pathname);
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
   if (!name.nameTenantId && !isOrganizationNameRequest(request))
@@ -202,7 +205,7 @@ export async function anonymousPassThrough(
     request: {
       headers: forwardedRequestHeaders(
         anonymousRequest(request),
-        request.nextUrl.pathname,
+        pathname,
         roleClass,
         pathname.startsWith("/api/"),
         name,
@@ -682,6 +685,21 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       }
     }
 
+    const deniedRolePath = async () => {
+      if (
+        options.unassignedDonorRedirectTo &&
+        roleClass === "donor" &&
+        !nameTenantId &&
+        (atRoot ||
+          isAuthRoute ||
+          pathname === "/donor-dashboard" ||
+          pathname.startsWith("/donor-dashboard/")) &&
+        (await isUnassignedGiver(supabase))
+      )
+        return options.unassignedDonorRedirectTo;
+      return unauthorizedRedirectTo;
+    };
+
     if (options.rootRedirect && atRoot) {
       if (!user) {
         return rootRedirectResponse(
@@ -707,9 +725,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         (roleSnapshot !== null && hasAnyRole(roleSnapshot, allowedRoles));
       return rootRedirectResponse(
         request,
-        allowed
-          ? (redirectAuthenticatedTo ?? "/")
-          : (unauthorizedRedirectTo ?? "/"),
+        allowed ? (redirectAuthenticatedTo ?? "/") : await deniedRolePath(),
         supabaseResponse,
       );
     }
@@ -736,7 +752,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
               reportAccessDiagnostic("role_denied");
             }
             return redirectWithCookies(
-              buildRedirectUrl(request, unauthorizedRedirectTo),
+              buildRedirectUrl(request, await deniedRolePath()),
               supabaseResponse,
             );
           }
@@ -976,7 +992,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           reportAccessDiagnostic("role_denied");
         }
         return redirectWithCookies(
-          buildRedirectUrl(request, unauthorizedRedirectTo),
+          buildRedirectUrl(request, await deniedRolePath()),
           supabaseResponse,
         );
       }

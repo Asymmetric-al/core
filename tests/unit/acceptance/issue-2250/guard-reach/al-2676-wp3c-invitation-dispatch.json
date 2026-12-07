@@ -1,8 +1,9 @@
 {
   "reasons": [
-    "AL-2676: the entered tenant checks sender readiness and handoff eligibility without exposing encryption material or donor records."
+    "AL-2676: the entered tenant checks sender readiness and handoff eligibility without exposing encryption material or donor records. The mail gateway parser validates the supplied mailbox without reading stored data."
   ],
   "entries": [
+    "private.mail_bare_address(text) EXECUTE",
     "private.member_invitation_handoff_allowed(uuid,text) EXECUTE",
     "private.member_invitation_sender_ready(uuid) EXECUTE",
     "tenant_guard.prepare_member_invitation(uuid,text,text,text,boolean,text,uuid,text) EXECUTE"

@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 
+import { QueryProvider } from "@asym/database/providers";
 import {
   dataTableFeatures,
   flexRender,
@@ -109,7 +110,9 @@ type Surface = (typeof surfaces)[number];
 function show(surface: Surface, row: Contribution) {
   if (surface === "detail sheet") {
     return render(
-      <ContributionDetailSheet contribution={row} onClose={vi.fn()} />,
+      <QueryProvider>
+        <ContributionDetailSheet contribution={row} onClose={vi.fn()} />
+      </QueryProvider>,
     );
   }
   if (surface === "mobile card") {

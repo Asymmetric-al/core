@@ -326,14 +326,100 @@ export async function dispatchLedgerRequest(
   };
 }
 
-function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+function isInboundRequest(request: CreateDispatchRequestInput): boolean {
   return (
     request.productArea === "email" &&
     request.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
-    request.subject.type === "email_inbound_message" &&
+    request.subject.type === "email_inbound_message"
+  );
+}
+
+function isInitialInbound(request: CreateDispatchRequestInput): boolean {
+  return (
+    isInboundRequest(request) &&
     (request.idempotencyKey.startsWith("inbound-email/") ||
       request.idempotencyKey === `inbound-email-row/${request.subject.id}`)
   );
+}
+
+export function isInboundResumeKey(rowId: string, key: string): boolean {
+  return key.startsWith(`inbound-email-resume/${rowId}/`);
+}
+
+function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
+  return (
+    isInitialInbound(request) ||
+    request.workflowName === MEMBER_INVITATION_EVENT ||
+    (isInboundRequest(request) &&
+      isInboundResumeKey(request.subject.id, request.idempotencyKey))
+  );
+}
+
+function isInboundResume(request: WorkflowDispatchRequest): boolean {
+  return (
+    isInboundRequest(request) &&
+    isInboundResumeKey(request.subject.id, request.idempotencyKey)
+  );
+}
+
+async function linkInboundResume(
+  client: WorkflowLedgerClient,
+  request: WorkflowDispatchRequest,
+): Promise<boolean> {
+  const claimed = await client
+    .from("email_inbound_messages")
+    .update({ initial_dispatch_request_id: request.id })
+    .eq("id", request.subject.id)
+    .eq("tenant_id", request.tenantId)
+    .is("initial_dispatch_request_id", null)
+    .select("id");
+  if (claimed.error)
+    throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
+  if ((claimed.data ?? []).length > 0) return true;
+  const current = await client
+    .from("email_inbound_messages")
+    .select("initial_dispatch_request_id")
+    .eq("id", request.subject.id)
+    .eq("tenant_id", request.tenantId)
+    .maybeSingle();
+  if (current.error)
+    throw new Error("inbound_dispatch_link_failed: " + current.error.message);
+  return (
+    (current.data as { initial_dispatch_request_id?: string | null } | null)
+      ?.initial_dispatch_request_id === request.id
+  );
+}
+
+async function retireSupersededResume(
+  client: WorkflowLedgerClient,
+  request: WorkflowDispatchRequest,
+): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
+  const retired = await client
+    .from(LEDGER_TABLE)
+    .update({
+      status: "dispatched",
+      dispatched_at: new Date().toISOString(),
+      last_error_code: "inbound_resume_superseded",
+      last_error_message: null,
+    })
+    .eq("tenant_id", request.tenantId)
+    .eq("id", request.id)
+    .in("status", ["pending", "failed"])
+    .select()
+    .maybeSingle();
+  if (retired.error)
+    throw new Error(
+      "workflow_dispatch_request_update_failed: " + retired.error.message,
+    );
+  return {
+    outcome: "already_dispatched",
+    request: retired.data
+      ? mapWorkflowDispatchRequestRow(
+          retired.data as WorkflowDispatchRequestRow,
+        )
+      : request,
+    error: null,
+  };
 }
 
 export async function dispatchWithWorkClaim(
@@ -349,10 +435,7 @@ export async function dispatchWithWorkClaim(
   if (!claim.acquired || !claim.claimId)
     return { outcome: "pending", request, error: null };
   try {
-    if (
-      isInitialInbound(request) ||
-      request.workflowName === MEMBER_INVITATION_EVENT
-    ) {
+    if (rereadsBeforeDispatch(request)) {
       const { data, error } = await deps.client
         .from(LEDGER_TABLE)
         .select("*")
@@ -378,6 +461,11 @@ export async function dispatchWithWorkClaim(
           request: current,
           error: current.lastErrorMessage,
         };
+      if (
+        isInboundResume(current) &&
+        !(await linkInboundResume(deps.client, current))
+      )
+        return await retireSupersededResume(deps.client, current);
       return await dispatchLedgerRequest(deps, current);
     }
     return await dispatchLedgerRequest(deps, request);

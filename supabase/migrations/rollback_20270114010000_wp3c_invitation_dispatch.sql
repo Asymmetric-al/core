@@ -13,6 +13,7 @@ END;
 $$;
 DROP FUNCTION public.mint_member_invitation(uuid,integer);
 DROP FUNCTION tenant_guard.prepare_member_invitation(uuid,text,text,text,boolean,text,uuid,text);
+REVOKE EXECUTE ON FUNCTION private.mail_bare_address(text) FROM tenant_guard;
 SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.mint_member_invitation(uuid,uuid,integer);
 RESET ROLE;
