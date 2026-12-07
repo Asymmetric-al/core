@@ -148,7 +148,7 @@ describe("CorrectionApprovalPanel", () => {
       .fn()
       .mockResolvedValueOnce(
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
           funds: [],
@@ -156,7 +156,7 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "posted",
+              id: "10000000-0000-4000-8000-000000000002",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Check donation",
@@ -177,7 +177,7 @@ describe("CorrectionApprovalPanel", () => {
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="test-intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000003"
           correctionRequests={[]}
           receiptDelivery={null}
         />
@@ -193,6 +193,12 @@ describe("CorrectionApprovalPanel", () => {
     expect((await view.findByRole("alert")).textContent).toContain(
       "Could not save the request.",
     );
+    expect(
+      within(view.getByRole("listitem")).getByText("Check donation"),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "PATCH"]);
   });
 
   it("renders nothing when no pending request is decidable by the viewer", () => {
