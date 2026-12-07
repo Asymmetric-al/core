@@ -9,6 +9,7 @@ import {
   staff,
   asCaller,
   blockedBy,
+  pidOf,
   worker,
   type Side,
 } from "./wp8a-rest2a-harness";
@@ -16,6 +17,7 @@ import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   accepted,
+  refused,
   mailDeps,
   mailGift,
   noAnswer,
@@ -846,6 +848,165 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         )
       ).rows,
     ).toEqual([{ status: "unknown" }]);
+  });
+
+  it.each([false, true])(
+    "opens one implicit follow-up on a failed receipt, competing stale claim %s",
+    async (competing) => {
+      const gift = await posted(world.A);
+      const sink = provider([refused(), refused(), accepted()]);
+      const store = client();
+      const send = (rpc = store.rpc) =>
+        sendStagedGiftReceipt({
+          ...gift,
+          supabaseAdmin: { ...store, rpc } as never,
+          mail: mailDeps(replay.url, sink.send),
+        });
+      const first = await send();
+      const parent = await send();
+      expect([first.status, parent.status]).toEqual(["failed", "failed"]);
+      expect(
+        (
+          await db.query(
+            "SELECT resend_of FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2",
+            [gift.tenantId, parent.sendLogId],
+          )
+        ).rows,
+      ).toEqual([{ resend_of: first.sendLogId }]);
+
+      const claiming = new pg.Client({ connectionString: replay.url });
+      const opening = new pg.Client({ connectionString: replay.url });
+      await Promise.all([claiming.connect(), opening.connect()]);
+      try {
+        for (const session of [claiming, opening])
+          await session.query(
+            "SET ROLE service_role; SET statement_timeout='15s'",
+          );
+        const openPid = await pidOf(opening);
+        const claimPid = await pidOf(claiming);
+        const claim = async () => {
+          const result = await claiming.query(
+            `SELECT public.mail_delivery_claim_anchored(tenant_id,id,source_id,request_digest,consent,NULL,NULL,false) AS answer
+           FROM public.email_send_logs WHERE tenant_id=$1 AND id=$2`,
+            [gift.tenantId, parent.sendLogId],
+          );
+          expect(result.rows[0].answer).toMatchObject({
+            id: parent.sendLogId,
+            claimed: false,
+            status: "failed",
+          });
+        };
+        if (competing) {
+          await db.query("BEGIN");
+          await db.query(
+            "LOCK TABLE private.receipt_resend_authorizations IN ACCESS EXCLUSIVE MODE",
+          );
+        }
+        const stale = Promise.allSettled(competing ? [claim()] : []);
+        if (competing) expect(await blockedBy(db, claimPid)).toBe(true);
+        const followUp = Promise.allSettled([
+          send(async (name, args = {}) => {
+            if (name !== "mail_delivery_open_anchored")
+              return store.rpc(name, args);
+            expect(args.p_request).toMatchObject({
+              follow_up: true,
+              resend_of: null,
+            });
+            const result = await opening.query(
+              "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS answer",
+              [args.p_expected_tenant_id, args.p_source_id, args.p_request],
+            );
+            return { data: result.rows[0].answer, error: null };
+          }),
+        ]);
+        if (competing) {
+          expect(await blockedBy(db, openPid)).toBe(true);
+          expect(
+            (
+              await db.query("SELECT pg_blocking_pids($1) AS blockers", [
+                openPid,
+              ])
+            ).rows[0].blockers,
+          ).toContain(claimPid);
+          await db.query("COMMIT");
+        }
+        const outcomes = [...(await stale), ...(await followUp)];
+        const errors = outcomes.flatMap((result) =>
+          result.status === "rejected"
+            ? [result.reason.code ?? result.reason.message]
+            : [],
+        );
+        expect(errors).toEqual([]);
+        const children = (
+          await db.query(
+            "SELECT id,status FROM public.email_send_logs WHERE tenant_id=$1 AND resend_of=$2",
+            [gift.tenantId, parent.sendLogId],
+          )
+        ).rows;
+        expect(children).toEqual([{ id: expect.any(String), status: "sent" }]);
+        expect((await send()).sendLogId).toBe(children[0].id);
+        const keys = sink.calls.map(({ options }) => options.idempotencyKey);
+        expect(keys).toEqual([
+          keys[0],
+          keys[0] + "/after/" + first.sendLogId,
+          keys[0] + "/after/" + parent.sendLogId,
+        ]);
+      } finally {
+        if (competing) await db.query("ROLLBACK");
+        await Promise.all([claiming.end(), opening.end()]);
+      }
+    },
+  );
+
+  it("leaves both an older failed leaf and a newer pending leaf unlocked when the follow-up reuses the pending attempt", async () => {
+    const gift = await posted(world.B);
+    const store = client();
+    let request: Record<string, unknown> = {};
+    const first = await sendStagedGiftReceipt({
+      ...gift,
+      supabaseAdmin: {
+        ...store,
+        rpc: async (name: string, args: Record<string, unknown>) => {
+          if (name === "mail_delivery_open_anchored")
+            request = args.p_request as Record<string, unknown>;
+          return store.rpc(name, args);
+        },
+      } as never,
+      mail: mailDeps(replay.url, provider([refused()]).send),
+    });
+    expect(first.status).toBe("failed");
+    const open = (payload: Record<string, unknown>) =>
+      db.query(
+        "SELECT public.mail_delivery_open_anchored($1,$2,$3) AS answer",
+        [gift.tenantId, gift.stagedGiftId, payload],
+      );
+    const separate = (
+      await open({
+        ...request,
+        follow_up: false,
+        submission_key: randomUUID(),
+        requested_at: undefined,
+      })
+    ).rows[0].answer;
+    expect(separate).toMatchObject({ created: true, status: "pending" });
+    const probe = new pg.Client({ connectionString: replay.url });
+    await probe.connect();
+    try {
+      await db.query("BEGIN");
+      await db.query("SET LOCAL ROLE service_role");
+      expect((await open(request)).rows[0].answer).toMatchObject({
+        id: separate.id,
+        created: false,
+      });
+      const available = await probe.query(
+        "SELECT id FROM public.email_send_logs WHERE tenant_id=$1 AND id=ANY($2::uuid[]) FOR UPDATE NOWAIT",
+        [gift.tenantId, [first.sendLogId, separate.id]],
+      );
+      expect(available.rowCount).toBe(2);
+    } finally {
+      await db.query("ROLLBACK");
+      await probe.end();
+    }
   });
 
   it("reopens the same linked receipt while its settle is waiting for the gift", async () => {
