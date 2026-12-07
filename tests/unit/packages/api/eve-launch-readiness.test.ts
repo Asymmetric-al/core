@@ -4,6 +4,7 @@ import {
   EVE_LAUNCH_RUNBOOKS,
   EVE_LAUNCH_SLICE_IDS,
   eveLaunchManifestDocumentSchema,
+  eveLaunchStoredManifestDocumentSchema,
   evaluateEveLaunchReadiness,
   createEveLaunchManifestRecord,
   expireEveLaunchCanaries,
@@ -417,6 +418,27 @@ describe("Eve final launch readiness", () => {
       eveLaunchManifestDocumentSchema.safeParse(unsafeDocument).success,
     ).toBe(false);
   });
+
+  it.each([" ", "\t\n", "\u00a0"])(
+    "rejects a whitespace-only runbook path at submission (%j)",
+    (path) => {
+      const document = validManifest();
+      document.runbooks[0]!.path = path;
+      const result = eveLaunchManifestDocumentSchema.safeParse(document);
+      expect(result.success).toBe(false);
+      if (!result.success)
+        expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
+          "runbooks",
+          0,
+          "path",
+        ]);
+      const projected = eveLaunchStoredManifestDocumentSchema.parse(document);
+      expect(projected.runbooks[0]?.path).toBe("withheld");
+      expect(eveLaunchManifestDocumentSchema.safeParse(projected).success).toBe(
+        true,
+      );
+    },
+  );
 
   it("rejects a runbook path that carries a compact token", () => {
     const tokenPath = validManifest();
