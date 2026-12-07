@@ -182,4 +182,21 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         },
       ]);
     }));
+  it("selects the newest usable signed proof before limiting the operation candidates", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        pi = paymentIntent();
+      await recordReference(db, f.donationId, pi);
+      const metadata = { asym_operation: f.id, asym_intake: f.donationId };
+      await storeEvent(db, f.A, { pi: paymentIntent(), metadata });
+      expect(
+        (await items(f.admin)).find((row) => row.id === f.id)?.evidenceEventId,
+      ).toBeUndefined();
+      const good = await success(f, pi);
+      await success(f, paymentIntent());
+      await storeEvent(db, f.A, { pi, metadata, objectLivemode: true });
+      const item = (await items(f.admin)).find((row) => row.id === f.id);
+      expect(item?.evidenceEventId).toBe(good.id);
+      expect((await decide(f, "adopt", good.id, 7800)).ok).toBe(true);
+    }));
 });
