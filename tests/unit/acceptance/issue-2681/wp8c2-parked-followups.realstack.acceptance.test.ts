@@ -11,6 +11,8 @@ import {
   claimEvent,
   enqueue,
   enterAs,
+  feeFund,
+  worker,
   giftIntake,
   inTx,
   paymentIntent,
@@ -343,4 +345,74 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
         });
       }),
   );
+  it("offers only allocations eligible for this signed collection and rechecks the destination on adoption", () =>
+    inTx(db, async () => {
+      const f = await fixture(),
+        e = await success(f, paymentIntent());
+      const other = await db.query(
+        `insert into public.funds(tenant_id,legal_entity_id,name,public_visibility,is_active,currency)
+      values ($1,$2,'Closed','direct_link_only',false,'usd'),($1,$2,'Hidden','hidden',true,'usd'),
+             ($1,$2,'Euros','direct_link_only',true,'eur'),($1,$3,'Other entity','direct_link_only',true,'usd') returning id`,
+        [f.A.tenant, f.A.entity, f.A.otherEntity],
+      );
+      expect(other.rowCount).toBe(4);
+      const eligible = (
+        who: Staff,
+        target: string,
+        candidates: string[],
+        event = e.id,
+      ) =>
+        asCaller(
+          db,
+          who,
+          "select public.parked_allocation_destinations('operation',$1,1,$2,$3,$4::uuid[]) ids",
+          [f.id, event, target, candidates],
+        );
+      const candidates = [
+        f.A.fund,
+        f.B.fund,
+        await feeFund(db, f.A),
+        ...other.rows.map((row) => row.id),
+      ];
+      const funds = await eligible(f.admin, "fund", candidates);
+      expect(funds.ok, funds.message).toBe(true);
+      expect(funds.rows[0].ids).toEqual([f.A.fund]);
+      const ownWorker = await worker(db, f.A, "standard"),
+        otherWorker = await worker(
+          db,
+          { ...f.A, entity: f.A.otherEntity },
+          "standard",
+        );
+      expect(
+        (
+          await eligible(f.admin, "missionary", [
+            ownWorker,
+            otherWorker,
+            await worker(db, f.B, "standard"),
+          ])
+        ).rows[0].ids,
+      ).toEqual([ownWorker]);
+      expect(
+        (await eligible(await staff(db, f.B, "admin"), "fund", candidates))
+          .code,
+      ).toBe("P0002");
+      expect(
+        (await eligible(f.admin, "fund", candidates, randomUUID())).code,
+      ).toBe("P0002");
+      expect(
+        (
+          await db.query(
+            "update public.funds set is_active=false where tenant_id=$1 and id=$2",
+            [f.A.tenant, f.A.fund],
+          )
+        ).rowCount,
+      ).toBe(1);
+      expect((await eligible(f.admin, "fund", candidates)).rows[0].ids).toEqual(
+        [],
+      );
+      expect(await decide(f, "adopt", e.id, 7800)).toMatchObject({
+        ok: false,
+        code: "22023",
+      });
+    }));
 });

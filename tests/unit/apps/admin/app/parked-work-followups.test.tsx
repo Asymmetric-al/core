@@ -72,3 +72,39 @@ it("offers adoption on the owning operation and independent case only", async ()
     within(rows[2]!).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
 });
+
+it("shows only eligible directory options for this parked collection", async () => {
+  const held = {
+    ...operation,
+    requiresLines: true,
+    collectedCurrency: "usd",
+    collectedAmount: 7800,
+  };
+  vi.mocked(ownApiFetch).mockImplementation(async (url) => {
+    const path = new URL(String(url), "http://localhost");
+    if (path.pathname === "/api/admin/funds")
+      return Response.json({
+        funds: [
+          { id: "ok", name: "Field education" },
+          { id: "closed", name: "Closed fund" },
+        ],
+      });
+    if (path.searchParams.has("target")) {
+      expect(Object.fromEntries(path.searchParams)).toMatchObject({
+        id: held.id,
+        kind: "operation",
+        generation: "1",
+        event: held.evidenceEventId,
+        target: "fund",
+        candidates: "ok,closed",
+      });
+      return Response.json(["ok"]);
+    }
+    return Response.json({ items: [held], next: null });
+  });
+  const ui = show();
+  fireEvent.click(await ui.findByRole("button", { name: "Adopt collection" }));
+  fireEvent.click(await ui.findByRole("combobox", { name: "Fund" }));
+  await ui.findByRole("option", { name: "Field education" });
+  expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
+});
