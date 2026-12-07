@@ -2126,6 +2126,9 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     fakeState.signedUploadCalls = [];
     fakeState.downloadCalls = [];
     fakeState.streamDownloadCalls = [];
+    fakeState.rpcCalls = [];
+    fakeState.existsOverride = null;
+    fakeState.customRpcHandler = null;
     fakeState.onBeforeCasUpdate = null;
     fakeState.onBeforeStagingDownload = null;
     fakeState.onAfterUpload = null;
@@ -2599,6 +2602,79 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
     });
     expect(finishCalls).toBe(2);
   });
+
+  it.each(["claim_media_staging_sweeps", "complete_media_purge_claim"])(
+    "reports a mid-run takeover first seen at %s when the failure finish confirms it",
+    async (firstRefusal) => {
+      const runId = randomUUID();
+      const token = randomUUID();
+      const assetId = randomUUID();
+      const staleToken = {
+        code: "40001",
+        message: "media_purge_run_token_stale",
+      };
+      let finishError = staleToken;
+      fakeState.customRpcHandler = async (fnName) => {
+        if (fnName === firstRefusal) return { data: null, error: staleToken };
+        switch (fnName) {
+          case "open_media_purge_run":
+            return {
+              data: { run_id: runId, fencing_token: token },
+              error: null,
+            };
+          case "fail_abandoned_media_uploads":
+            return { data: { abandoned_count: 2 }, error: null };
+          case "claim_media_generation_purges":
+            return { data: { claims: [] }, error: null };
+          case "claim_media_staging_sweeps":
+            return {
+              data: {
+                claims: [
+                  {
+                    claim_id: randomUUID(),
+                    tenant_id: tenantA,
+                    asset_id: assetId,
+                    storage_keys: [buildMediaStagingKey(tenantA, assetId)],
+                  },
+                ],
+              },
+              error: null,
+            };
+          case "finish_media_purge_run":
+            return { data: null, error: finishError };
+          default:
+            throw new Error(`Unexpected purge RPC: ${fnName}`);
+        }
+      };
+
+      const result = await runMediaPurgeAndSweep();
+      expect(result).toMatchObject({
+        runId,
+        superseded: true,
+        abandonedFailed: 2,
+        stagingSwept: 0,
+        failedStorageCalls: 0,
+      });
+      expect(fakeState.rpcCalls.map(({ fn }) => fn).slice(-2)).toEqual([
+        firstRefusal,
+        "finish_media_purge_run",
+      ]);
+      expect(
+        fakeState.rpcCalls.filter(({ fn }) => fn === "open_media_purge_run"),
+      ).toHaveLength(1);
+      expect(
+        fakeState.rpcCalls.filter(({ fn }) => fn === "finish_media_purge_run"),
+      ).toMatchObject([
+        { params: { p_fencing_token: token, p_status: "failed" } },
+      ]);
+
+      finishError = { code: "XX000", message: "failure finish unavailable" };
+      await expect(runMediaPurgeAndSweep()).rejects.toMatchObject({
+        status: 500,
+        message: staleToken.message,
+      });
+    },
+  );
 
   it("Fix round Note 1: finalizeMediaUpload passes p_expected_master_key to publish_media_finalize and refuses with 409 when overtaken by another attempt", async () => {
     const img = await createDirtyJpeg(420, 320);
