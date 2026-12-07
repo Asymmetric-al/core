@@ -6,6 +6,7 @@ import {
   isUniqueViolation,
   replayContributionBatch,
 } from "../../../../../packages/api/src/admin/contribution-batches/batch-identity";
+import { createContributionBatchPreview } from "../../../../../packages/api/src/admin/contribution-batches/preview";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 type Row = Record<string, unknown>;
@@ -223,13 +224,18 @@ it("calls the selected staff session once per posted batch item with the same ke
     actionType: "refund" as const,
     confirmationToken: BATCH_ID,
     reason: "Reviewed gift",
-    payload: { amount: 5000 },
+    payload: { amount: 5000, revision: 2 },
   };
+  await expect(send({ ...input, payload: { amount: 5000 } })).rejects.toThrow(
+    /revision/i,
+  );
+  expect(calls).toHaveLength(0);
   expect(await send(input)).toBe(true);
   expect(await send(input)).toBe(true);
   expect(await send({ ...input, contributionId: BATCH_ID })).toBe(true);
   expect(calls[0]).toMatchObject({
     p_action: "refund",
+    p_revision: 2,
     p_proposal: { amountCents: 5000 },
     p_confirmed: true,
   });
@@ -247,4 +253,39 @@ it("calls the selected staff session once per posted batch item with the same ke
       },
     ),
   ).rejects.toThrow("Select a staff assignment");
+});
+
+it("executes the previewed fund transfer when the designation is whitespace", async () => {
+  const payload = { designation: " \t ", fundId: BATCH_ID, revision: 0 };
+  const plan = createContributionBatchPreview({
+    actionType: "designation_correction",
+    records: [
+      { id: SEEDED_GIFT, stagedGiftId: null, receiptStatus: null, payload },
+    ],
+  });
+  expect(plan.affectedRecords).toHaveLength(1);
+  const sent: Record<string, unknown>[] = [];
+  await executePostedBatchItem(
+    {
+      tenantId: TENANT,
+      actorProfileId: ACTOR,
+      sourceSurface: "bulk_action",
+      contributionId: SEEDED_GIFT,
+      actionType: "designation_correction",
+      confirmationToken: BATCH_ID,
+      reason: "Reviewed transfer",
+      payload: plan.affectedRecords[0]!.payload,
+    },
+    BATCH_ID,
+    async () => SEEDED_GIFT,
+    async () => ({
+      rpc: async (_name, args) => {
+        sent.push(args);
+        return { data: { id: BATCH_ID, status: "applied" }, error: null };
+      },
+    }),
+  );
+  expect(sent).toMatchObject([
+    { p_action: "fund_correction", p_proposal: { fundId: BATCH_ID } },
+  ]);
 });

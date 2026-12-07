@@ -666,17 +666,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           )
         ).rows[0].current;
       expect(await current()).toBe(true);
-      const change = await db.query(
-        `update public.parties p set security_level='restricted',public_alias='Safe alias' from public.missionaries m
-      where p.tenant_id=m.tenant_id and p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
-        [A.tenant, beneficiary],
-      );
-      expect(change.rowCount).toBe(1);
-      expect(await current()).toBe(false);
-      const delivery = await db.query(
-        "select exists(select from pg_proc p where p.oid=to_regprocedure('public.mail_delivery_claim(uuid,uuid,text,jsonb,text,text,boolean)') and p.prosrc like '%check_correction_receipt_claim_current%') as installed",
-      );
-      if (delivery.rows[0].installed) {
+      const claimSnapshot = async () => {
         const log = await db.query(
           `insert into public.email_send_logs
           (tenant_id,idempotency_key,correlation_id,purpose,source_kind,source_id,staged_gift_id,recipient_kind,
@@ -692,14 +682,26 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
           "select public.mail_delivery_claim($1,$2,repeat('a',64)) as result",
           [A.tenant, log.rows[0].id],
         );
-        expect(claim.rows[0].result).toMatchObject({
-          claimed: false,
-          withheld: true,
-          status: "not_sent",
-          error_code: "receipt_superseded",
-        });
         await db.query("reset role");
-      }
+        return claim.rows[0].result;
+      };
+      expect(await claimSnapshot()).toMatchObject({
+        claimed: true,
+        status: "submitting",
+      });
+      const change = await db.query(
+        `update public.parties p set security_level='restricted',public_alias='Safe alias' from public.missionaries m
+      where p.tenant_id=m.tenant_id and p.id=m.party_id and m.tenant_id=$1 and m.id=$2`,
+        [A.tenant, beneficiary],
+      );
+      expect(change.rowCount).toBe(1);
+      expect(await current()).toBe(false);
+      expect(await claimSnapshot()).toMatchObject({
+        claimed: false,
+        withheld: true,
+        status: "not_sent",
+        error_code: "receipt_superseded",
+      });
       expect(
         (
           await db.query(

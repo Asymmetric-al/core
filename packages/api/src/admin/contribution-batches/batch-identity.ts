@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { z } from "zod";
 
+import { hasNonEmptyString } from "./preview";
 import { ApiHttpError } from "../../shared/http-errors";
 import { postedExecutionResult } from "../contribution-operations/types";
 
@@ -174,6 +175,15 @@ type Item = Parameters<
   ProcessContributionBatchInput["executeContributionAction"]
 >[0];
 
+export function isPostedBatchAction(action: string) {
+  return [
+    "refund",
+    "amount_correction",
+    "designation_correction",
+    "fund_correction",
+  ].includes(action);
+}
+
 export async function executePostedBatchItem(
   input: Item,
   batchIdentity: string,
@@ -181,19 +191,17 @@ export async function executePostedBatchItem(
   staffSession: () => Promise<StaffItemSession>,
 ): Promise<boolean> {
   const { actionType, payload } = input;
-  if (
-    ![
-      "refund",
-      "amount_correction",
-      "designation_correction",
-      "fund_correction",
-    ].includes(actionType)
-  )
-    return false;
+  if (!isPostedBatchAction(actionType)) return false;
   const giftId = await findGift(input.contributionId);
   if (!giftId) return false;
   if (!batchIdentity || !input.confirmationToken || !input.reason)
     throw new ApiHttpError(400, "Confirm this batch and give a reason.");
+  const revision = z.number().int().nonnegative().safeParse(payload.revision);
+  if (!revision.success)
+    throw new ApiHttpError(
+      400,
+      "Review the posted gift revision before continuing.",
+    );
   const session = await staffSession();
   const hash = createHash("sha256")
     .update(
@@ -213,7 +221,7 @@ export async function executePostedBatchItem(
   ].join("-");
   const action =
     actionType === "designation_correction" &&
-    typeof payload.designation !== "string"
+    !hasNonEmptyString(payload.designation)
       ? "fund_correction"
       : actionType;
   const line = payload.lineId === undefined ? {} : { lineId: payload.lineId };
@@ -233,7 +241,7 @@ export async function executePostedBatchItem(
     p_command: key,
     p_action: action,
     p_proposal: proposal,
-    p_revision: payload.revision ?? null,
+    p_revision: revision.data,
     p_reason: input.reason,
     p_confirmed: true,
   });

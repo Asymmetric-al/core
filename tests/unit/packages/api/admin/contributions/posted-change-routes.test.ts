@@ -135,6 +135,7 @@ it.each([
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             action,
+            revision: 0,
             execute,
             giftId: "10000000-0000-4000-8000-000000000001",
             key: "10000000-0000-4000-8000-000000000002",
@@ -151,5 +152,40 @@ it.each([
       expect(rpc.mock.calls[0]?.[0]).toBe(
         execute ? "apply_posted_gift_item" : "request_contribution_change",
       );
+  },
+);
+
+it.each([false, true])(
+  "refuses an unreviewed posted change before its RPC (execute=%s)",
+  async (execute) => {
+    rpc.mockResolvedValue({ data: {}, error: null });
+    const body = {
+      giftId: "10000000-0000-4000-8000-000000000001",
+      key: "10000000-0000-4000-8000-000000000002",
+      proposal: { anonymous: false },
+      action: "anonymity_correction",
+      execute,
+      reason: "Reviewed visibility",
+      confirmed: true,
+    };
+    const req = (fields: object) =>
+      new NextRequest(
+        "http://localhost/api/admin/contribution-operations/posted-changes",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(fields),
+        },
+      );
+    expect((await postedChangesPOST(req(body))).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(
+      (await postedChangesPOST(req({ ...body, revision: 3 }))).status,
+    ).toBe(200);
+    expect(rpc.mock.calls[0]?.[1]).toMatchObject(
+      execute
+        ? { p_revision: 3 }
+        : { p_proposal: { anonymous: false, reviewedRevision: 3 } },
+    );
   },
 );

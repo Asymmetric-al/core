@@ -9,6 +9,7 @@ import {
   contributionBatchIdFromToken,
   executePostedBatchItem,
   isUniqueViolation,
+  isPostedBatchAction,
   replayContributionBatch,
 } from "./batch-identity";
 import { chooseContributionBatchExecutionMode } from "./preview";
@@ -79,6 +80,16 @@ export const batchRequestSchema = z
     records: z.array(batchRecordSchema).min(1).max(1000),
   })
   .superRefine((body, ctx) => {
+    if (
+      isPostedBatchAction(body.actionType) &&
+      !contributionBatchIdFromToken(body.confirmationToken)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["confirmationToken"],
+        message: "Start a new confirmation for this batch.",
+      });
+    }
     const seenRecordIds = new Set<string>();
 
     for (const [index, record] of body.records.entries()) {

@@ -25,7 +25,7 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 
-import { contributionDetailQueryKey } from "./contribution-detail-query";
+import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 
 const endpoint = "/api/admin/contribution-operations/posted-changes";
 const titles: Record<PostedChangeAction, string> = {
@@ -275,7 +275,10 @@ function RequestForm({
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmation, setConfirmation] = useState<{
+    checked: boolean;
+    revision: number | undefined;
+  }>({ checked: false, revision: undefined });
   const [lineId, setLineId] = useState("");
   const key = useRef<{ action: PostedChangeAction; value: string } | null>(
     null,
@@ -302,48 +305,52 @@ function RequestForm({
       ? /^[1-9][0-9]{0,14}$/.test(value)
       : action === "imported_void" || Boolean(value.trim()));
   const make = useMutation({
-    mutationFn: (submittedKey: string) =>
-      send(
-        {
-          giftId: gift.giftId,
-          action,
-          proposal,
-          key: submittedKey,
-          reason,
-          confirmed,
-          ...(direct ? { execute: true, revision: gift.revision } : {}),
-        },
-        "POST",
-      ),
+    mutationFn: (body: Record<string, unknown>) => send(body, "POST"),
     onError: (error) => {
       if (error instanceof PostedRequestConflict) {
-        setConfirmed(false);
+        setConfirmation({ checked: false, revision: undefined });
       }
     },
     onSettled: refreshRequests,
   });
+  const retryBody =
+    make.error instanceof IndeterminatePostedChange ? make.variables : null;
+  const confirmed =
+    confirmation.checked && confirmation.revision === gift.revision;
+  if (confirmation.checked && !confirmed)
+    setConfirmation({ checked: false, revision: undefined });
   const submit = () => {
-    if (
-      sending.current ||
-      make.isPending ||
-      !valid ||
-      !confirmed ||
-      !validReason(reason)
-    )
-      return;
-    sending.current = true;
-    if (key.current?.action !== action) {
-      key.current = { action, value: crypto.randomUUID() };
+    if (sending.current || make.isPending) return;
+    let body: Record<string, unknown>;
+    if (retryBody) {
+      body = retryBody;
+    } else {
+      if (!valid || !confirmed || !validReason(reason)) return;
+      if (key.current?.action !== action) {
+        key.current = { action, value: crypto.randomUUID() };
+      }
+      body = {
+        giftId: gift.giftId,
+        action,
+        proposal,
+        key: key.current.value,
+        reason,
+        confirmed,
+        ...(confirmation.revision !== undefined
+          ? { revision: confirmation.revision }
+          : {}),
+        ...(direct ? { execute: true } : {}),
+      };
     }
-    const submittedKey = key.current.value;
-    make.mutate(submittedKey, {
-      onSuccess: (_answer, usedKey) => {
-        if (key.current?.value !== usedKey) return;
+    sending.current = true;
+    make.mutate(body, {
+      onSuccess: (_answer, submitted) => {
+        if (key.current?.value !== submitted.key) return;
         key.current = null;
         setReason("");
         setValue("");
         setLineId("");
-        setConfirmed(false);
+        setConfirmation({ checked: false, revision: undefined });
       },
       onSettled: () => {
         sending.current = false;
@@ -359,13 +366,17 @@ function RequestForm({
       return;
     update();
     key.current = null;
-    setConfirmed(false);
+    setConfirmation({ checked: false, revision: undefined });
     make.reset();
   };
   if (choices.length === 0) return null;
-  if (!choices.some(([allowed]) => allowed === action)) {
+  if (
+    !retryBody &&
+    !make.isPending &&
+    !choices.some(([allowed]) => allowed === action)
+  ) {
     setAction(firstAction);
-    setConfirmed(false);
+    setConfirmation({ checked: false, revision: undefined });
     setLineId("");
     setValue("");
   }
@@ -497,12 +508,20 @@ function RequestForm({
           disabled={make.isPending}
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
-          setConfirmed={setConfirmed}
+          setConfirmed={(checked) => {
+            if (!retryBody)
+              setConfirmation(
+                checked
+                  ? { checked: true, revision: gift.revision }
+                  : { checked: false, revision: undefined },
+              );
+          }}
         />
         <Button
           type="submit"
           disabled={
-            !valid || !confirmed || !validReason(reason) || make.isPending
+            make.isPending ||
+            (!retryBody && (!valid || !confirmed || !validReason(reason)))
           }
         >
           {make.isPending ? pendingLabel : idleLabel}
@@ -546,9 +565,7 @@ export function PostedGiftApprovalPanel({
   const refreshGift = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey }),
-      queryClient.invalidateQueries({
-        queryKey: contributionDetailQueryKey(donationId),
-      }),
+      invalidateContributionOperationQueries(queryClient),
     ]);
   };
   const query = useQuery({
