@@ -211,6 +211,16 @@ export interface SiteFunctions {
     Returns: {
       sites: Pick<
         Site,
+        "id" | "name" | "is_default" | "status" | "primary_domain"
+      >[];
+      brand: Pick<DonorAccountBrand, "display_name"> | null;
+    };
+  };
+  tenant_site_settings_v2: {
+    Args: { p_tenant_id: string };
+    Returns: {
+      sites: Pick<
+        Site,
         | "id"
         | "name"
         | "is_default"
@@ -223,11 +233,11 @@ export interface SiteFunctions {
   };
   create_site: {
     Args: { p_tenant_id: string; p_name: string };
-    Returns: Site;
+    Returns: Omit<Site, "footer_credit">;
   };
   set_site_status: {
     Args: { p_tenant_id: string; p_site_id: string; p_status: Site["status"] };
-    Returns: Site;
+    Returns: Omit<Site, "footer_credit">;
   };
   set_site_identity: {
     Args: {

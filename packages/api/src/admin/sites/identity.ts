@@ -4,7 +4,7 @@ import {
   SITES_CAPABILITY,
   commandRefusal,
   readBody,
-  siteFromCommand,
+  siteIdentityFromCommand,
   siteIdentityBodySchema,
   sitesFailure,
   withNoStore,
@@ -36,7 +36,7 @@ export const POST = withNoStore(
           requestId,
         );
       }
-      const site = siteFromCommand(data, auth.tenantId);
+      const site = siteIdentityFromCommand(data, auth.tenantId);
       if (!site) return sitesFailure("identity", null, requestId);
       return NextResponse.json({ site }, { status: 200 });
     },

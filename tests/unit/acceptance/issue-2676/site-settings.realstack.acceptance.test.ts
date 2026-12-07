@@ -16,14 +16,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const SITE_KEYS = [
-  "footer_credit",
-  "id",
-  "is_default",
-  "name",
-  "primary_domain",
-  "status",
-];
+const SITE_KEYS = ["id", "is_default", "name", "primary_domain", "status"];
 
 describe.skipIf(!ADMIN_URL)(
   "The staff read of an organization's Sites and brand (WP3b part 3, T1)",
@@ -146,7 +139,7 @@ describe.skipIf(!ADMIN_URL)(
     async function ownerSites(tenant: string) {
       return (
         await db.query(
-          "select id::text, name, is_default, status, primary_domain, footer_credit from public.sites where tenant_id=$1 order by is_default desc, name, id",
+          "select id::text, name, is_default, status, primary_domain from public.sites where tenant_id=$1 order by is_default desc, name, id",
           [tenant],
         )
       ).rows;

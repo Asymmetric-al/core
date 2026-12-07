@@ -147,7 +147,6 @@ function siteRow(overrides: Record<string, unknown> = {}) {
     is_default: false,
     status: "active",
     primary_domain: null,
-    footer_credit: false,
     ...overrides,
   };
 }

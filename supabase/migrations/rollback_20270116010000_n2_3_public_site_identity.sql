@@ -1,13 +1,20 @@
-\set ON_ERROR_STOP on
+-- Rollback for 20270116010000_n2_3_public_site_identity.sql (AL-2671 N2 part 3 PR A).
+-- Warning: dropping public.sites.footer_credit discards any footer-credit
+-- opt-in choices staff made after deployment.
+
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-DROP FUNCTION IF EXISTS public.read_public_site(text);
-DROP FUNCTION IF EXISTS public.admit_public_request(text, text);
+DROP FUNCTION public.read_public_site(text);
+DROP FUNCTION public.admit_public_request(text, text);
 
 CREATE FUNCTION public.admit_public_request(p_host text, p_path text)
 RETURNS TABLE (tenant_id uuid, release_id uuid, listed boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
   WITH admitted_name AS (
     SELECT d.tenant_id, d.site_id
       FROM public.site_domains AS d
@@ -48,6 +55,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
            r.reach
          );
 $$;
+
 ALTER FUNCTION public.admit_public_request(text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.admit_public_request(text, text)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -56,7 +64,11 @@ GRANT EXECUTE ON FUNCTION public.admit_public_request(text, text)
 
 CREATE FUNCTION public.read_public_site(p_host text)
 RETURNS TABLE (name text, navigation jsonb)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
   SELECT s.name,
          (SELECT nav.body
             FROM public.site_release_heads AS h
@@ -83,69 +95,180 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       ON s.tenant_id = r.tenant_id
      AND s.id = r.site_id;
 $$;
+
 ALTER FUNCTION public.read_public_site(text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_public_site(text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.read_public_site(text)
   TO anon, authenticated, service_role;
 
+DROP FUNCTION public.tenant_site_settings_v2(uuid);
+DROP FUNCTION public.set_site_identity(uuid, uuid, text, boolean);
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE OR REPLACE FUNCTION tenant_guard.tenant_site_settings(p_tenant_id uuid)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
+DROP FUNCTION tenant_guard.tenant_site_settings_v2(uuid);
+DROP FUNCTION tenant_guard.set_site_identity(uuid, uuid, text, boolean);
+
+CREATE OR REPLACE FUNCTION tenant_guard.create_site(p_tenant_id uuid, p_name text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_sites jsonb;
-  v_brand text;
+  v_request_tenant_id uuid;
+  v_tenant_status text;
+  v_assignment record;
+  v_assignment_found boolean;
+  v_site public.sites;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
 
-  SELECT COALESCE(
-           pg_catalog.jsonb_agg(
-             pg_catalog.jsonb_build_object(
-               'id', s.id,
-               'name', s.name,
-               'is_default', s.is_default,
-               'status', s.status,
-               'primary_domain', s.primary_domain
-             )
-             ORDER BY s.is_default DESC, s.name, s.id
-           ),
-           '[]'::jsonb
-         )
-    INTO v_sites
-    FROM public.sites AS s
-   WHERE s.tenant_id = v_ctx.tenant_id;
+  BEGIN
+    v_request_tenant_id := authz.request_tenant_id();
+  EXCEPTION WHEN invalid_text_representation THEN
+    v_request_tenant_id := NULL;
+  END;
+  IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
+    RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant'
+      USING ERRCODE = '42501';
+  END IF;
 
-  SELECT b.display_name
-    INTO v_brand
-    FROM public.donor_account_brands AS b
-   WHERE b.tenant_id = v_ctx.tenant_id;
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_assignment
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = v_ctx.assignment_id
+     FOR SHARE;
+  v_assignment_found := FOUND;
 
-  RETURN pg_catalog.jsonb_build_object(
-    'sites', v_sites,
-    'brand', CASE
-               WHEN v_brand IS NULL THEN NULL
-               ELSE pg_catalog.jsonb_build_object('display_name', v_brand)
-             END
+  IF v_tenant_status IS DISTINCT FROM 'active'
+     OR v_assignment_found IS NOT TRUE
+     OR v_assignment.user_id IS DISTINCT FROM v_ctx.actor_id
+     OR v_assignment.tenant_id IS DISTINCT FROM v_ctx.tenant_id
+     OR v_assignment.is_active IS NOT TRUE
+     OR v_assignment.revoked_at IS NOT NULL
+     OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- Defaults make it non-default and active; it has no domain until one of its
+  -- own claimed names is chosen.
+  INSERT INTO public.sites (tenant_id, name)
+  VALUES (v_ctx.tenant_id, p_name)
+  RETURNING * INTO v_site;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'site_created',
+    'site',
+    v_site.id::text,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'to', pg_catalog.jsonb_build_object(
+        'name', v_site.name,
+        'status', v_site.status,
+        'is_default', v_site.is_default
+      )
+    )
   );
+  RETURN to_jsonb(v_site);
 END;
-$$;
+$function$;
 
-REVOKE ALL ON FUNCTION tenant_guard.tenant_site_settings(uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.tenant_site_settings(uuid) TO authenticated;
+CREATE OR REPLACE FUNCTION tenant_guard.set_site_status(p_tenant_id uuid, p_site_id uuid, p_status text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_request_tenant_id uuid;
+  v_tenant_status text;
+  v_assignment record;
+  v_assignment_found boolean;
+  v_before public.sites;
+  v_site_found boolean;
+  v_site public.sites;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'sites.manage');
+  PERFORM private.require_fresh_staff_proof(v_ctx.tenant_id, v_ctx.actor_id);
+
+  BEGIN
+    v_request_tenant_id := authz.request_tenant_id();
+  EXCEPTION WHEN invalid_text_representation THEN
+    v_request_tenant_id := NULL;
+  END;
+  IF v_request_tenant_id IS NULL OR v_request_tenant_id IS DISTINCT FROM v_ctx.tenant_id THEN
+    RAISE EXCEPTION 'tenant_guard: request tenant scope is required and must match command tenant'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_tenant_status := private.share_lock_tenant(v_ctx.tenant_id);
+  SELECT m.user_id, m.tenant_id, m.is_active, m.revoked_at
+    INTO v_assignment
+    FROM authz.memberships AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = v_ctx.assignment_id
+     FOR SHARE;
+  v_assignment_found := FOUND;
+
+  SELECT * INTO v_before
+    FROM public.sites
+   WHERE tenant_id = v_ctx.tenant_id AND id = p_site_id
+     FOR UPDATE;
+  v_site_found := FOUND;
+
+  IF v_tenant_status IS DISTINCT FROM 'active'
+     OR v_assignment_found IS NOT TRUE
+     OR v_assignment.user_id IS DISTINCT FROM v_ctx.actor_id
+     OR v_assignment.tenant_id IS DISTINCT FROM v_ctx.tenant_id
+     OR v_assignment.is_active IS NOT TRUE
+     OR v_assignment.revoked_at IS NOT NULL
+     OR ('sites.manage' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: Site management is not active for this assignment'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- A Site of another tenant is not found, with no hint that it exists.
+  IF v_site_found IS NOT TRUE THEN
+    RAISE EXCEPTION 'set_site_status: Site not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  -- The default Site's check refuses inactive (23514).
+  UPDATE public.sites
+     SET status = p_status
+   WHERE tenant_id = v_ctx.tenant_id AND id = p_site_id
+  RETURNING * INTO STRICT v_site;
+
+  INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+  VALUES (
+    v_ctx.tenant_id,
+    v_ctx.actor_id,
+    'site_status_changed',
+    'site',
+    v_site.id::text,
+    pg_catalog.jsonb_build_object(
+      'assignment_id', v_ctx.assignment_id,
+      'from', pg_catalog.jsonb_build_object('status', v_before.status),
+      'to', pg_catalog.jsonb_build_object('status', v_site.status)
+    )
+  );
+  RETURN to_jsonb(v_site);
+END;
+$function$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-DROP FUNCTION IF EXISTS public.set_site_identity(uuid, uuid, text, boolean);
-DROP FUNCTION IF EXISTS tenant_guard.set_site_identity(uuid, uuid, text, boolean);
 
 REVOKE UPDATE (name, footer_credit) ON public.sites FROM tenant_guard;
 
@@ -161,7 +284,8 @@ UPDATE public.field_policies
    AND record_type = 'sites'
    AND field_key = 'name';
 
-ALTER TABLE public.sites DROP COLUMN IF EXISTS footer_credit;
+ALTER TABLE public.sites DROP COLUMN footer_credit;
 
 COMMIT;
+
 SELECT pg_catalog.pg_notify('pgrst', 'reload schema');

@@ -24,12 +24,15 @@ export type PublicationReachDefault = z.infer<
   typeof publicationReachDefaultSchema
 >;
 
-const siteSummarySchema = z.object({
+const siteCommandSummarySchema = z.object({
   id: z.string(),
   name: z.string(),
   is_default: z.boolean(),
   status: z.enum(["active", "inactive"]),
   primary_domain: z.string().nullable(),
+});
+
+const siteSummarySchema = siteCommandSummarySchema.extend({
   footer_credit: z.boolean(),
 });
 
@@ -40,9 +43,13 @@ const siteSettingsSchema = z.object({
   brand: donorAccountBrandSchema.nullable(),
 });
 
+const siteCommandAnswerSchema = z.object({ site: siteCommandSummarySchema });
+
 const siteAnswerSchema = z.object({ site: siteSummarySchema });
 
 const brandAnswerSchema = z.object({ brand: donorAccountBrandSchema });
+
+export type SiteCommandSummary = z.infer<typeof siteCommandSummarySchema>;
 
 export type SiteSummary = z.infer<typeof siteSummarySchema>;
 
@@ -132,8 +139,8 @@ export function loadSiteSettings(signal?: AbortSignal): Promise<SiteSettings> {
   });
 }
 
-export async function createSite(name: string): Promise<SiteSummary> {
-  const { site } = await send("/api/admin/sites", siteAnswerSchema, {
+export async function createSite(name: string): Promise<SiteCommandSummary> {
+  const { site } = await send("/api/admin/sites", siteCommandAnswerSchema, {
     method: "POST",
     body: { name },
   });
@@ -143,11 +150,15 @@ export async function createSite(name: string): Promise<SiteSummary> {
 export async function setSiteStatus(
   siteId: string,
   status: SiteStatus,
-): Promise<SiteSummary> {
-  const { site } = await send("/api/admin/sites/status", siteAnswerSchema, {
-    method: "POST",
-    body: { siteId, status },
-  });
+): Promise<SiteCommandSummary> {
+  const { site } = await send(
+    "/api/admin/sites/status",
+    siteCommandAnswerSchema,
+    {
+      method: "POST",
+      body: { siteId, status },
+    },
+  );
   return site;
 }
 

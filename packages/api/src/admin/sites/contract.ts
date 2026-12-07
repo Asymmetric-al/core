@@ -27,12 +27,16 @@ export function isAcceptableName(value: string): boolean {
 
 const SITE_STATUSES = ["active", "inactive"] as const;
 
-const siteFields = {
+const siteCommandFields = {
   id: z.guid(),
   name: z.string(),
   is_default: z.boolean(),
   status: z.enum(SITE_STATUSES),
   primary_domain: z.string().nullable(),
+};
+
+const siteFields = {
+  ...siteCommandFields,
   footer_credit: z.boolean(),
 };
 
@@ -42,6 +46,11 @@ export const siteSettingsRpcSchema = z.strictObject({
 });
 
 export const siteCommandRowSchema = z.strictObject({
+  ...siteCommandFields,
+  tenant_id: z.guid(),
+});
+
+export const siteIdentityCommandRowSchema = z.strictObject({
   ...siteFields,
   tenant_id: z.guid(),
 });
@@ -149,11 +158,25 @@ export function sameTenant(left: string, right: string): boolean {
   return left.toLowerCase() === right.toLowerCase();
 }
 
+export type SiteCommandSummary = Omit<SiteSummary, "footer_credit">;
+
 export function siteFromCommand(
   data: unknown,
   tenantId: string,
-): SiteSummary | null {
+): SiteCommandSummary | null {
   const parsed = siteCommandRowSchema.safeParse(data);
+  if (!parsed.success || !sameTenant(parsed.data.tenant_id, tenantId)) {
+    return null;
+  }
+  const { id, name, is_default, status, primary_domain } = parsed.data;
+  return { id, name, is_default, status, primary_domain };
+}
+
+export function siteIdentityFromCommand(
+  data: unknown,
+  tenantId: string,
+): SiteSummary | null {
+  const parsed = siteIdentityCommandRowSchema.safeParse(data);
   if (!parsed.success || !sameTenant(parsed.data.tenant_id, tenantId)) {
     return null;
   }
