@@ -64,6 +64,7 @@ import {
   sendStagedGiftReceipt,
   type LinkedReceiptAuthorization,
 } from "../../giving/receipts";
+import { staffRefusalError } from "../../identity/staff-refusal";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
@@ -409,7 +410,12 @@ async function resolveCallerSessionForAction(input: {
   return { ok: true, sessionClient };
 }
 
-function receiptAuthorizationError(code: string) {
+function receiptAuthorizationError(code: string, hint?: unknown) {
+  const refusal = staffRefusalError({
+    code,
+    hint: typeof hint === "string" ? hint : undefined,
+  });
+  if (refusal) return refusal;
   switch (code) {
     case "40001":
       return new ApiHttpError(
@@ -539,7 +545,7 @@ export const POST = withPlatformOperation(
                 p_reference: evidence.reference,
               },
             );
-            if (error) throw receiptAuthorizationError(error.code);
+            if (error) throw receiptAuthorizationError(error.code, error.hint);
             if (data !== true)
               throw new ApiHttpError(
                 409,
@@ -605,7 +611,7 @@ export const POST = withPlatformOperation(
         !(error instanceof ApiHttpError)
       )
         return toErrorResponse(
-          receiptAuthorizationError(error.code),
+          receiptAuthorizationError(error.code, error.hint),
           "Receipt resend refused.",
           requestId,
         );
