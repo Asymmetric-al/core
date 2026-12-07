@@ -436,6 +436,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
             "content-type": "application/json",
           },
           method: "POST",
+          signal: expect.any(AbortSignal),
         },
       );
     });
@@ -741,9 +742,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
     expect(toastSuccessMock).toHaveBeenCalledWith(
       "Sent 29 receipts; 1 failed.",
@@ -818,9 +821,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(2, persistedBatchProcessHref, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -909,6 +914,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -1187,8 +1193,124 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     });
     expect(fetchMock).toHaveBeenNthCalledWith(3, persistedBatchProcessHref, {
       method: "POST",
+      signal: expect.any(AbortSignal),
     });
     expect(sentTokens(fetchMock)).toHaveLength(1);
+  });
+
+  it("names the earlier batch's gifts and offers to resume it when a different selection is opened while that batch is held, sends only that batch, and keeps the new selection (red: the earlier gifts were shown as if they were the new selection)", async () => {
+    vi.mocked(globalThis.crypto.randomUUID)
+      .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
+      .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Connection lost."))
+      .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+    const view = renderMainBody([makeContribution()]);
+    fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    fireEvent.click(await view.findByRole("button", { name: "Send receipts" }));
+    await waitFor(() => {
+      expect(toastWarningMock).toHaveBeenCalledWith(CREATE_UNKNOWN);
+    });
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    view.unmount();
+
+    const later = renderMainBody([
+      makeContribution({
+        id: "00000000-0000-4000-8000-000000000002",
+        donorName: "Grace Hopper",
+        stagedGiftId: "00000000-0000-4000-8000-000000000102",
+      }),
+      makeContribution({
+        id: "00000000-0000-4000-8000-000000000003",
+        donorName: "Katherine Johnson",
+        stagedGiftId: "00000000-0000-4000-8000-000000000103",
+      }),
+    ]);
+    fireEvent.click(later.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const dialog = await later.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText("Resume the earlier receipt batch?"),
+    ).toBeTruthy();
+    expect(dialog.textContent).toContain(
+      "An earlier receipt batch for 1 gift may not have finished. Resume it first. The 2 gifts selected now aren’t part of it and won’t be sent.",
+    );
+    const gifts = within(dialog).getByRole("list", {
+      name: "Gifts in the earlier batch",
+    });
+    expect(
+      within(gifts)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Ada Lovelace · $100.00"]);
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resume earlier batch" }),
+    );
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalledWith("Sent 1 receipt.");
+    });
+    const sent = sentTokens(fetchMock);
+    expect(sent.map(({ confirmationToken }) => confirmationToken)).toEqual([
+      "11111111-1111-4111-8111-111111111111",
+      "11111111-1111-4111-8111-111111111111",
+    ]);
+    expect(sent[1]?.records).toEqual(sent[0]?.records);
+    await waitFor(() => expect(later.queryByRole("alertdialog")).toBeNull());
+
+    fireEvent.click(later.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    expect((await later.findByRole("alertdialog")).textContent).toContain(
+      "Sends a receipt for each ready gift among 2 selected contributions.",
+    );
+  });
+
+  it("refuses more than 1,000 receipts before anything is sent or held, and keeps exactly 1,000 sendable (red: 1,001 were offered for sending)", async () => {
+    const fetchMock = stubBatchFetch();
+    const gifts = (count: number) =>
+      Array.from({ length: count }, (_, index) => {
+        const suffix = String(index + 1).padStart(12, "0");
+        return makeContribution({
+          id: `00000000-0000-4000-8000-${suffix}`,
+          stagedGiftId: `00000000-0000-4000-9000-${suffix}`,
+        });
+      });
+
+    const over = renderMainBody(gifts(1001));
+    fireEvent.click(over.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const dialog = await over.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "A batch can send up to 1,000 receipts. Select fewer gifts and send the rest in another batch.",
+    );
+    const send = within(dialog).getByRole("button", { name: "Send receipts" });
+    expect(
+      (send as HTMLButtonElement).disabled ||
+        send.getAttribute("aria-disabled") === "true",
+    ).toBe(true);
+    fireEvent.click(send);
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(over.queryByRole("alertdialog")).toBeNull());
+    over.unmount();
+
+    const exact = renderMainBody(gifts(1000));
+    fireEvent.click(exact.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+    const exactDialog = await exact.findByRole("alertdialog");
+    expect(exactDialog.textContent).not.toContain("up to 1,000 receipts");
+    fireEvent.click(
+      within(exactDialog).getByRole("button", { name: "Send receipts" }),
+    );
+    await waitFor(() => {
+      expect(toastSuccessMock).toHaveBeenCalled();
+    });
+    expect(sentTokens(fetchMock).map(({ records }) => records.length)).toEqual([
+      1000,
+    ]);
   });
 
   it("shows processed progress while a later batch chunk is pending", async () => {

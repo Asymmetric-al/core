@@ -1514,6 +1514,81 @@ describe("bulk contribution preview and execution", () => {
     expect(batchUpdates[0]).not.toHaveProperty("finished_at");
   });
 
+  it("does not finalize a running batch whose items its first request is still writing, as when a replay of the same token reaches the process step first (red: finalized as complete with nothing sent)", async () => {
+    const batchUpdates: Array<Record<string, unknown>> = [];
+    const supabaseAdmin = {
+      from(table: string) {
+        const builder = {
+          select() {
+            return builder;
+          },
+          eq() {
+            return builder;
+          },
+          order() {
+            return builder;
+          },
+          limit() {
+            return Promise.resolve({ data: [], error: null }) as never;
+          },
+          single: async () => ({
+            data: {
+              id: "batch_1",
+              operation: "resend_receipt",
+              source_surface: "bulk_action",
+              status: "running",
+              execution_mode: "background",
+              total_count: 2,
+              reason: "Bulk receipt resend requested from Contribution Hub.",
+              confirmation_snapshot: { confirmationToken: "confirm_1" },
+              created_at: new Date().toISOString(),
+            },
+            error: null,
+          }),
+          update(payload: Record<string, unknown>) {
+            if (table === "contribution_operation_batches") {
+              batchUpdates.push(payload);
+            }
+            return builder;
+          },
+          then<TResult>(
+            onfulfilled: (value: {
+              data?: Array<Record<string, unknown>>;
+              error: null;
+            }) => TResult,
+          ): Promise<TResult> {
+            const value =
+              table === "contribution_operation_batch_items"
+                ? { data: [], error: null }
+                : { error: null };
+            return Promise.resolve(value).then(onfulfilled);
+          },
+        };
+
+        return builder;
+      },
+    };
+    const executeContributionAction = vi.fn();
+
+    const result = await processPersistedContributionBatch({
+      supabaseAdmin: supabaseAdmin as never,
+      tenantId: "tenant_1",
+      batchId: "batch_1",
+      actorProfileId: "actor_1",
+      executeContributionAction,
+    });
+
+    expect(executeContributionAction).not.toHaveBeenCalled();
+    expect(result.status).toBe("running");
+    expect(result.summary.processed).toBe(0);
+    expect(batchUpdates.every((update) => update.status === "running")).toBe(
+      true,
+    );
+    expect(
+      batchUpdates.some((update) => Object.hasOwn(update, "finished_at")),
+    ).toBe(false);
+  });
+
   it("fails stale running rows before finalizing an otherwise empty claim", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];
     const itemUpdates: Array<Record<string, unknown>> = [];
