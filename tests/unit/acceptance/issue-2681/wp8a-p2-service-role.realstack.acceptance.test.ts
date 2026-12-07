@@ -812,6 +812,10 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([
         "contribution_receipt_snapshots",
         "email_send_logs",
+        "eve_budget_emergency_overrides",
+        "eve_launch_manifests",
+        "eve_launch_records",
+        "eve_policy_decisions",
         "tenant_email_settings",
       ]);
       expect(later({ code: "NO_POLICY_UNLISTED", table: "donations" })).toBe(
