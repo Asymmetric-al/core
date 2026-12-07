@@ -205,8 +205,28 @@ function createScanClientMock(options: ScanClientOptions) {
     if (table === "email_inbound_messages" && options.inboxReadFails)
       throw new Error("inbox unavailable");
     const calls: Call[] = [];
-    otherReads[table] = calls;
-    return recordedQuery(calls, () => []);
+    const previous = otherReads[table] ?? [];
+    otherReads[table] = previous;
+    const query = recordedQuery(calls, (seen) => {
+      previous.push(...seen);
+      if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
+      return (options.inboundRows ?? [])
+        .filter(
+          (row) =>
+            seen.some(
+              ([method, column, value]) =>
+                method === "eq" && column === "id" && value === row.subject_id,
+            ) &&
+            seen.some(
+              ([method, column, value]) =>
+                method === "eq" &&
+                column === "tenant_id" &&
+                value === row.tenant_id,
+            ),
+        )
+        .map((row) => ({ initial_dispatch_request_id: row.id }));
+    });
+    return query;
   });
 
   const rpc = vi.fn();

@@ -90,17 +90,13 @@ export const inboundEmailProcessing = inngest.createFunction(
     const target = {
       tenantId: envelope.tenantId,
       inboundEmailRowId: envelope.subject.id,
+      dispatchRequestId: envelope.dispatchRequestId,
     };
 
     const placeholder = await step.run("load-inbound-placeholder", async () => {
       try {
         const client = getWorkflowAdminClient();
-        if (
-          !(await claimInboundRun(client, {
-            ...target,
-            dispatchRequestId: envelope.dispatchRequestId,
-          }))
-        )
+        if (!(await claimInboundRun(client, target)))
           return { superseded: true as const };
         const row = await loadInboundEmailForWorkflow(client, target);
         return {
