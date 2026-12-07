@@ -610,7 +610,7 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
 });
 
 describe("the three next.config.ts files in off and on modes", () => {
-  it("uses the app security headers, protected paths, donor asset rules, and only the /home donor redirect when serve-under-paths is off", async () => {
+  it("keeps security headers and asset rules and lets the donor proxy handle /home after admission when serve-under-paths is off", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
@@ -673,9 +673,8 @@ describe("the three next.config.ts files in off and on modes", () => {
       "/robots.txt",
       "/auth/link/:path*",
     ]);
-    expect((await donorCfg.redirects?.())?.map((r) => r.source)).toEqual([
-      "/home",
-    ]);
+    expect(donorCfg.redirects).toBeUndefined();
+    expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
     expect(donorCfg.images?.formats).toEqual(["image/avif", "image/webp"]);
     expect(donorCfg.rewrites).toBeUndefined();
   });
@@ -739,6 +738,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     const donorHeaders = await donorCfg.headers?.();
     expect(donorHeaders?.[0]?.source).not.toBe("/(.*)");
     expect(donorHeaders?.[2]?.source).not.toBe("/:all*(js|css)");
+    expect(donorCfg.skipTrailingSlashRedirect).toBe(true);
     expect(await donorCfg.rewrites?.()).toStrictEqual(EXPECTED_DONOR_REWRITES);
   });
 
