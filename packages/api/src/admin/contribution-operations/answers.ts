@@ -342,6 +342,13 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
       .object({
         id: z.guid(),
         status: z.string(),
+        reconciliation: z
+          .discriminatedUnion("kind", [
+            z.object({ kind: z.literal("ordinary") }),
+            z.object({ kind: z.literal("corrected"), adjustmentId: z.guid() }),
+          ])
+          .optional(),
+        postedFileUnlinked: z.boolean().optional(),
         refusal: z
           .enum([
             "corrected_receipt_file_unavailable",

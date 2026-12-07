@@ -35,6 +35,7 @@ import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import {
   receiptRecipientDonorId,
   receiptTimestampKey,
+  type LinkedReceiptAuthorization,
   reviewReceiptResend,
   sendUpdatedReceiptSnapshotEmail,
 } from "../../giving/receipts";
@@ -1693,6 +1694,7 @@ export async function deliverCurrentLegacyReceipt(input: {
   adjustmentId: string;
   choice: "email" | "pdf";
   resendOf?: string;
+  authorization?: LinkedReceiptAuthorization;
   actorCapabilities: readonly string[];
 }): Promise<ReceiptDeliveryOutcome> {
   const detail = await loadContributionOperationDetail({
@@ -1757,10 +1759,18 @@ export async function deliverCurrentLegacyReceipt(input: {
     input.tenantId,
     input.stagedGiftId,
   );
+  const currentSnapshot = await findReceiptSnapshot({
+    ...input,
+    kind: "email",
+  });
   const reviewed = input.resendOf
     ? await reviewReceiptResend({
         ...input,
         latest,
+        expectedSource: {
+          purpose: "updated_receipt",
+          id: currentSnapshot?.id ?? null,
+        },
         resendOf: input.resendOf,
         donorId: await receiptRecipientDonorId(input),
       })
@@ -1770,10 +1780,6 @@ export async function deliverCurrentLegacyReceipt(input: {
       409,
       "Review the current delivery and its provider outcome before sending another receipt.",
     );
-  const currentSnapshot = await findReceiptSnapshot({
-    ...input,
-    kind: "email",
-  });
   if (
     reviewed?.reconciled &&
     (reviewed.parent.purpose !== "updated_receipt" ||
@@ -1782,6 +1788,12 @@ export async function deliverCurrentLegacyReceipt(input: {
     throw new ApiHttpError(
       409,
       "The reviewed delivery does not belong to the current correction.",
+    );
+  if (reviewed?.replay && currentSnapshot)
+    return emailReceiptOutcome(
+      { affectedFields, requested: selection, confirmed: selection },
+      reviewed.replay,
+      currentSnapshot.id,
     );
   if (reviewed?.inProgress && currentSnapshot)
     return emailReceiptOutcome(
@@ -1805,6 +1817,7 @@ export async function deliverCurrentLegacyReceipt(input: {
       resumeReservation: !reviewedCurrent,
       resendOf: reviewedCurrent ? input.resendOf : undefined,
       reconciled: reviewed?.reconciled,
+      requestKey: input.authorization?.requestKey,
       existingSubmissionKey:
         reviewedCurrent && latest && latest.resend_of === input.resendOf
           ? latest.idempotency_key
