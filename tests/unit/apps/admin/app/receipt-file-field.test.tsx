@@ -114,6 +114,10 @@ describe("AL-2681 P4a staff receipt-file field", () => {
 
   it.each([
     [
+      "awaiting_safe_reissue",
+      "Waiting for a replacement PDF with the current public names.",
+    ],
+    [
       "awaiting_render",
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
     ],

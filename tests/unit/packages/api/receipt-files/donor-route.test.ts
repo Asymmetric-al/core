@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
@@ -139,6 +140,7 @@ function facts(input: {
     id: input.id,
     tenant_id: input.tenantId ?? TENANT_A,
     posted_gift_id: input.giftId ?? GIFT,
+    lines_snapshot: [{ line_number: 1, label: "General fund" }],
     facts_version: input.version,
     receipt_number: 1042,
     donor_id: input.donorId,
@@ -220,6 +222,7 @@ function objects(): Record<string, Uint8Array<ArrayBuffer>> {
 function fakeClient(input: {
   tables: Record<string, Row[]>;
   objects?: Record<string, Uint8Array<ArrayBuffer>>;
+  receiptProjection?: string;
 }) {
   const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const downloads: string[] = [];
@@ -242,6 +245,11 @@ function fakeClient(input: {
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           rows = rows.filter((row) => row[column] === value);
+          return builder;
+        },
+        in: (column: string, values: readonly string[]) => {
+          rows = rows.filter((row) => values.includes(String(row[column])));
+          filters[column] = values;
           return builder;
         },
         order: (column: string, options?: { ascending?: boolean }) => {
@@ -290,6 +298,10 @@ function fakeClient(input: {
     storage: {
       from(bucket: string) {
         return {
+          info: async () => ({
+            data: { metadata: { receiptProjection: input.receiptProjection } },
+            error: null,
+          }),
           download(key: string) {
             return {
               asStream: async () => {
@@ -341,8 +353,13 @@ async function download(input: {
   tables: Record<string, Row[]>;
   url?: string;
   auth?: unknown;
+  receiptProjection?: string;
 }) {
-  const client = fakeClient({ tables: input.tables, objects: objects() });
+  const client = fakeClient({
+    tables: input.tables,
+    objects: objects(),
+    receiptProjection: input.receiptProjection,
+  });
   h.getAdminClient.mockReturnValue({ client, error: null });
   h.getAuthContext.mockResolvedValue(
     input.auth ??
@@ -378,6 +395,45 @@ beforeEach(() => {
 });
 
 describe("AL-2681 P4b donor receipt-file route", () => {
+  it("holds a ready PDF for safe reissue if the worker on the old receipt is now private", async () => {
+    const tables = world();
+    const worker = "00000000-0000-4000-8000-000000000777";
+    const party = "00000000-0000-4000-8000-000000000779";
+    const fund = "00000000-0000-4000-8000-000000000778";
+    tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
+    tables.gift_receipt_facts![0]!.lines_snapshot = [
+      {
+        line_number: 1,
+        fund_id: fund,
+        label: "Historical private name",
+      },
+    ];
+    tables.missionaries = [
+      {
+        tenant_id: TENANT_A,
+        id: worker,
+        party_id: party,
+        worker_public_name: "Old alias",
+      },
+    ];
+    tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
+    const { response, client } = await download({
+      person: DONOR_A,
+      giftId: GIFT,
+      tables,
+      receiptProjection: createHash("sha256")
+        .update(JSON.stringify([[1, "Old alias"]]))
+        .digest("hex"),
+    });
+    expect(response.status).toBe(409);
+    expect(client.reads.slice(-3)).toEqual([
+      { table: "funds", filters: { tenant_id: TENANT_A, id: [fund] } },
+      { table: "missionaries", filters: { tenant_id: TENANT_A, id: [worker] } },
+      { table: "parties", filters: { tenant_id: TENANT_A, id: [party] } },
+    ]);
+    expect(client.downloads).toEqual([]);
+  });
+
   it("streams the donor's own current file with private headers, its hash as ETag and no signed address", async () => {
     const { response, client } = await download({
       person: DONOR_A,
@@ -649,7 +705,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     }
   });
 
-  it("pins the route's reach (W8-R45): five tables, the gift-files bucket at the row's key, no function and no write", async () => {
+  it("pins the route's reach for a gift without a worker or fund (W8-R45): five tables, the gift-files bucket at the row's key, no function and no write", async () => {
     const { response, client } = await download({
       person: DONOR_A,
       giftId: GIFT,

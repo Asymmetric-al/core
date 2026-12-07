@@ -33,7 +33,7 @@ function isAlreadyStored(error: unknown): boolean {
   );
 }
 
-function isNotStored(error: unknown): boolean {
+export function isNotStored(error: unknown): boolean {
   const e = errorFields(error);
   return (
     e !== null &&
@@ -48,10 +48,17 @@ export async function storeReceiptFileIfAbsent(
   client: ReceiptFileStoreClient,
   key: string,
   bytes: Uint8Array,
+  projection?: string,
 ): Promise<void> {
   const { error } = await client.storage
     .from(RECEIPT_FILE_BUCKET)
-    .upload(key, bytes, { contentType: "application/pdf", upsert: false });
+    .upload(key, bytes, {
+      contentType: "application/pdf",
+      upsert: false,
+      ...(projection === undefined
+        ? {}
+        : { metadata: { receiptProjection: projection } }),
+    });
   if (error && !isAlreadyStored(error)) {
     throw new Error("Failed to store the receipt file.");
   }
