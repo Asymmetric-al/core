@@ -2,8 +2,12 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+DROP FUNCTION public.parked_allocation_destinations(text,uuid,integer,uuid,text,uuid[]);
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DROP FUNCTION tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[]);
 
 -- An abandoned create can leave several signed collections on one contradiction case.
 DO $edit$

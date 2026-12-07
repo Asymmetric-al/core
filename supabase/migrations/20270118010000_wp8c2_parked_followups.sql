@@ -231,8 +231,49 @@ BEGIN
  EXECUTE replace(body,before_text,after_text);
 END $edit$;
 
+CREATE FUNCTION tenant_guard.parked_allocation_destinations(p_tenant uuid,p_kind text,p_id uuid,p_generation integer,p_event uuid,p_target text,p_candidates uuid[])
+RETURNS uuid[] LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path='' AS $choices$
+DECLARE ctx tenant_guard.command_context; choice record;
+BEGIN
+ ctx:=tenant_guard.begin_human_command(p_tenant,'contributions.use_provider_actions');
+ IF tenant_guard.request_assignment_id() IS NULL THEN RAISE EXCEPTION 'Select an assignment' USING ERRCODE='42501'; END IF;
+ PERFORM tenant_guard.lock_live_assignment(ctx,'contributions.use_provider_actions');
+ IF (p_kind IN ('operation','event_case') AND p_id IS NOT NULL AND p_event IS NOT NULL AND p_generation>=0
+   AND p_target IN ('fund','missionary') AND cardinality(p_candidates) BETWEEN 1 AND 100) IS NOT TRUE THEN
+   RAISE EXCEPTION 'Invalid allocation lookup' USING ERRCODE='22023';
+ END IF;
+ SELECT b.legal_entity_id,proof.obj->>'currency' AS currency INTO choice
+   FROM private.parked_item_evidence(ctx.tenant_id,p_kind,p_id) proof
+   JOIN public.payment_account_bindings b ON b.tenant_id=ctx.tenant_id AND b.id=proof.binding_id
+  WHERE proof.event_id=p_event AND proof.obj->>'status'='succeeded'
+    AND ARRAY['amount','currency'] <@ private.parked_visible_fields()
+    AND ((p_kind='operation' AND EXISTS (SELECT 1 FROM public.donation_saga_outbox o
+           WHERE o.tenant_id=ctx.tenant_id AND o.id=p_id AND o.request_kind='create_payment'
+             AND private.parked_operation_generation(ctx.tenant_id,o.id,o.attempt_count)=p_generation)
+          AND NOT private.parked_checkout_matches(ctx.tenant_id,proof.source_id,p_event,proof.obj))
+       OR (p_kind='event_case' AND p_generation=0 AND private.parked_decision_operation(ctx.tenant_id,
+            b.provider_account_ref,b.livemode,proof.source_id,proof.obj) IS NULL));
+ IF NOT FOUND THEN RAISE EXCEPTION 'Item or evidence unavailable' USING ERRCODE='P0002'; END IF;
+ IF p_target='fund' THEN
+   RETURN ARRAY(SELECT f.id FROM public.funds f WHERE f.tenant_id=ctx.tenant_id AND f.id=ANY(p_candidates)
+     AND f.legal_entity_id=choice.legal_entity_id AND f.is_active AND f.public_visibility<>'hidden'
+     AND NOT f.is_reserved_fee_cover AND f.currency=choice.currency);
+ END IF;
+ RETURN ARRAY(SELECT m.id FROM public.missionaries m WHERE m.tenant_id=ctx.tenant_id AND m.id=ANY(p_candidates)
+   AND m.legal_entity_id=choice.legal_entity_id);
+END $choices$;
+REVOKE ALL ON FUNCTION tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.parked_allocation_destinations(uuid,text,uuid,integer,uuid,text,uuid[]) TO authenticated;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.parked_allocation_destinations(p_kind text,p_id uuid,p_generation integer,p_event uuid,p_target text,p_candidates uuid[])
+RETURNS uuid[] LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $choices$
+ SELECT tenant_guard.parked_allocation_destinations(authz.request_tenant_id(),p_kind,p_id,p_generation,p_event,p_target,p_candidates)
+$choices$;
+REVOKE ALL ON FUNCTION public.parked_allocation_destinations(text,uuid,integer,uuid,text,uuid[]) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+GRANT EXECUTE ON FUNCTION public.parked_allocation_destinations(text,uuid,integer,uuid,text,uuid[]) TO authenticated;
 
 NOTIFY pgrst,'reload schema';
 COMMIT;

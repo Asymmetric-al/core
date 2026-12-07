@@ -20,6 +20,17 @@ const cursor = z
     ({ before, id }) => Boolean(before) === Boolean(id),
     "Supply both cursor fields.",
   );
+const destinationLookup = z.strictObject({
+  kind: z.enum(["operation", "event_case"]),
+  id: z.guid(),
+  generation: z.coerce.number().int().nonnegative(),
+  event: z.guid(),
+  target: z.enum(["fund", "missionary"]),
+  candidates: z
+    .string()
+    .transform((value) => value.split(","))
+    .pipe(z.array(z.guid()).min(1).max(100)),
+});
 const allocation = z.union([
   z.strictObject({ fund_id: z.guid(), amount: z.number().int().positive() }),
   z.strictObject({
@@ -87,9 +98,23 @@ function response(
 export const parkedGET = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
-      const page = cursor.parse(
-        Object.fromEntries(new URL(request.url).searchParams),
-      );
+      const query = Object.fromEntries(new URL(request.url).searchParams);
+      if ("target" in query) {
+        const pick = destinationLookup.parse(query);
+        const result = await sessionClient.rpc(
+          "parked_allocation_destinations",
+          {
+            p_kind: pick.kind,
+            p_id: pick.id,
+            p_generation: pick.generation,
+            p_event: pick.event,
+            p_target: pick.target,
+            p_candidates: pick.candidates,
+          },
+        );
+        return response(result.data, result.error);
+      }
+      const page = cursor.parse(query);
       const result = await sessionClient.rpc("parked_provider_work", {
         p_before: page.before ?? null,
         p_id: page.id ?? null,

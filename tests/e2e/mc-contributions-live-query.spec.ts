@@ -175,6 +175,13 @@ test("adopts only when staff allocations equal the verified partial capture", as
     }),
   );
   await page.route("**/api/admin/contribution-operations/parked*", (route) => {
+    const lookup = new URL(route.request().url()).searchParams;
+    if (lookup.get("target") === "fund") {
+      expect(lookup.get("id")).toBe(id);
+      expect(lookup.get("event")).toBe(eventId);
+      expect(lookup.get("candidates")).toBe(fundId);
+      return route.fulfill({ json: [fundId] });
+    }
     if (route.request().method() === "POST") {
       decisions.push(route.request().postDataJSON());
       return route.fulfill({ json: { outcome: "adopted" } });

@@ -436,6 +436,11 @@ export interface ParkedProviderWorkItem {
   paymentObject?: string;
 }
 
+export type ParkedAllocationDecision = Pick<
+  ParkedProviderWorkItem,
+  "kind" | "id" | "generation" | "evidenceEventId"
+>;
+
 export interface ParkedProviderWorkPage {
   items: ParkedProviderWorkItem[];
   next: { createdAt: string; id: string } | null;

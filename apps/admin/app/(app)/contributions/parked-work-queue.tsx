@@ -160,6 +160,7 @@ function DecisionForm({
         <legend className="font-medium">{decisionLabel(action, item)}</legend>
         {held && item.collectedCurrency && (
           <ParkedAllocations
+            decision={item}
             lines={rows}
             update={setRows}
             currency={item.collectedCurrency}

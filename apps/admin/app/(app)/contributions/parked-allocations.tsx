@@ -8,6 +8,8 @@ import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useId } from "react";
 
+import type { ParkedAllocationDecision } from "@asym/database/types";
+
 type Kind = "fund" | "missionary";
 export type AllocationDraft = {
   key: string;
@@ -52,18 +54,47 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
   }));
 }
 
+async function eligiblePage(
+  decision: ParkedAllocationDecision,
+  kind: Kind,
+  offset: number,
+  signal: AbortSignal,
+) {
+  const page = await directory(kind, offset, signal);
+  const next = page.length === 100 ? offset + 100 : undefined;
+  if (!page.length || !decision.evidenceEventId) return { items: [], next };
+  const query = new URLSearchParams({
+    kind: decision.kind,
+    id: decision.id,
+    generation: String(decision.generation),
+    event: decision.evidenceEventId,
+    target: kind,
+    candidates: page.map((row) => row.value).join(","),
+  });
+  const response = await ownApiFetch(
+    `/api/admin/contribution-operations/parked?${query}`,
+    { signal },
+  );
+  if (!response.ok) throw new Error("Could not load allocation destinations.");
+  const ids: string[] = await response.json();
+  const allowed = new Set(ids);
+  return { items: page.filter((row) => allowed.has(row.value)), next };
+}
+
 function AllocationRow({
   line,
   index,
   change,
   remove,
   currency,
+  decision,
 }: {
   line: AllocationDraft;
   index: number;
   change: (line: AllocationDraft) => void;
   remove?: () => void;
   currency: string;
+  decision: ParkedAllocationDecision;
 }) {
   const scope = useDocumentScope(),
     id = useId();
@@ -73,12 +104,16 @@ function AllocationRow({
       scope?.tenantId,
       scope?.userId,
       scope?.assignmentId,
+      decision.kind,
+      decision.id,
+      decision.generation,
+      decision.evidenceEventId,
       line.kind,
     ],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => directory(line.kind, pageParam, signal),
-    getNextPageParam: (last, _pages, offset) =>
-      last.length === 100 ? offset + 100 : undefined,
+    queryFn: ({ pageParam, signal }) =>
+      eligiblePage(decision, line.kind, pageParam, signal),
+    getNextPageParam: (last) => last.next,
   });
   return (
     <fieldset className="grid gap-2 rounded-md border p-3">
@@ -98,7 +133,7 @@ function AllocationRow({
       <SearchableSelect
         label={line.kind === "fund" ? "Fund" : "Missionary"}
         placeholder="Choose a destination"
-        items={options.data?.pages.flat() ?? []}
+        items={options.data?.pages.flatMap((page) => page.items) ?? []}
         value={line.target || null}
         onValueChange={(value) => change({ ...line, target: value ?? "" })}
       />
@@ -149,10 +184,12 @@ export function ParkedAllocations({
   lines,
   update,
   currency,
+  decision,
 }: {
   lines: AllocationDraft[];
   update: (lines: AllocationDraft[]) => void;
   currency: string;
+  decision: ParkedAllocationDecision;
 }) {
   return (
     <div className="grid gap-2">
@@ -166,6 +203,7 @@ export function ParkedAllocations({
           line={line}
           index={index}
           currency={currency}
+          decision={decision}
           change={(changed) =>
             update(lines.map((row) => (row.key === line.key ? changed : row)))
           }
