@@ -722,6 +722,111 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     ]);
   });
 
+  it("records one terminal unsent delivery when a ready restriction reissue PDF fails verification and stops looping", async () => {
+    const { side, fund, party } = await workerFundForDelivery();
+    const corruptGift = await files.posted({ ...side, fund });
+    const withheldGift = await files.posted({ ...side, fund });
+    await db.query(
+      "UPDATE public.parties SET do_not_publish=true WHERE id=$1",
+      [party],
+    );
+    await db.query("SELECT public.gift_receipt_file_claim(25)");
+    const successors = await db.query(
+      `SELECT r.id, r.storage_key, r.facts_id, p.staged_gift_id
+         FROM public.gift_receipt_files r
+         JOIN public.gift_receipt_facts f ON (f.tenant_id,f.id)=(r.tenant_id,r.facts_id)
+         JOIN public.posted_gifts p ON (p.tenant_id,p.id)=(f.tenant_id,f.posted_gift_id)
+        WHERE f.fact_reason='worker_restricted' AND p.staged_gift_id=ANY($1::uuid[])`,
+      [[corruptGift.stagedGiftId, withheldGift.stagedGiftId]],
+    );
+    expect(successors.rowCount).toBe(2);
+    const factsByGift = new Map<string, string>();
+    for (const row of successors.rows) {
+      factsByGift.set(row.staged_gift_id, row.facts_id);
+      const bytes = new TextEncoder().encode("%PDF-1.7 Project " + row.id);
+      files.objects.set("gift-files/" + row.storage_key, bytes);
+      const isCorrupt = row.staged_gift_id === corruptGift.stagedGiftId;
+      files.projections.set(
+        row.storage_key,
+        sha(
+          new TextEncoder().encode(
+            isCorrupt ? '[[1,"Project"]]' : '[[1,"Stale"]]',
+          ),
+        ),
+      );
+      const storedSha = isCorrupt ? "0".repeat(64) : sha(bytes);
+      await db.query(
+        "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3 WHERE id=$1",
+        [row.id, storedSha, bytes.length],
+      );
+    }
+
+    const sink = provider();
+    const mail = mailDeps(replay.url, sink.send);
+
+    const firstRun = await runMailPart({
+      supabaseAdmin: client(),
+      deps: mail,
+    });
+    expect(sink.calls).toHaveLength(0);
+    expect(firstRun.failures).toBe(1);
+
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code, error_message
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+          [side.tenant, corruptGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        status: "not_sent",
+        error_code: "receipt_file_not_ready",
+        error_message: expect.stringMatching(/could not be verified/i),
+      },
+    ]);
+    expect(
+      (
+        await db.query(
+          `SELECT mail_disposition
+             FROM private.receipt_reissues
+            WHERE tenant_id=$1 AND successor_facts_id=$2`,
+          [side.tenant, factsByGift.get(corruptGift.stagedGiftId)!],
+        )
+      ).rows,
+    ).toEqual([{ mail_disposition: "opened" }]);
+
+    expect(
+      (
+        await db.query(
+          `SELECT status, error_code
+             FROM public.email_send_logs
+            WHERE tenant_id=$1 AND staged_gift_id=$2 AND metadata ? 'restriction_reissue'`,
+          [side.tenant, withheldGift.stagedGiftId],
+        )
+      ).rows,
+    ).toEqual([]);
+    expect(
+      (
+        await db.query(
+          `SELECT mail_disposition
+             FROM private.receipt_reissues
+            WHERE tenant_id=$1 AND successor_facts_id=$2`,
+          [side.tenant, factsByGift.get(withheldGift.stagedGiftId)!],
+        )
+      ).rows,
+    ).toEqual([{ mail_disposition: null }]);
+
+    expect(
+      (await db.query("SELECT private.due_receipt_reissues(200) AS due"))
+        .rows[0].due,
+    ).not.toContainEqual(
+      expect.objectContaining({ staged_gift_id: corruptGift.stagedGiftId }),
+    );
+  });
+
   it("keeps a deferred PDF failure pending only when the current claim has never reached the provider", async () => {
     const gift = await posted(world.B);
     const store = client();
