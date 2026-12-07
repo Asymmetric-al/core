@@ -482,6 +482,26 @@
 
 -- DO $edit$
 -- DECLARE
+--   source text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_gift_hold(uuid,uuid,text)'::regprocedure);
+--   before_text constant text := $old$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+--   IF v_hold.reason = 'restricted_worker' THEN
+--     PERFORM private.hold_restricted_gift_lines(v_ctx.tenant_id, v_hold.staged_gift_id, false);
+--   END IF;
+
+--   SELECT pg_catalog.count(*)$old$;
+--   after_text constant text := $new$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+--   SELECT pg_catalog.count(*)$new$;
+-- BEGIN
+--   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+--     RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_gift_hold(uuid,uuid,text)';
+--   END IF;
+--   EXECUTE pg_catalog.replace(source, before_text, after_text);
+-- END $edit$;
+
+-- DO $edit$
+-- DECLARE
 --   source text := pg_catalog.pg_get_functiondef('tenant_guard.review_staged_gift_allocations(uuid,uuid,jsonb,timestamptz,text)'::regprocedure);
 --   before_text constant text := $old$  PERFORM private.hold_restricted_gift_lines(v_ctx.tenant_id,p_staged_gift_id,true);
 --   v_profile_id := private.caller_profile_id();$old$;
@@ -855,7 +875,7 @@ DECLARE
 BEGIN
   SELECT donation_id,legal_entity_id INTO gift FROM public.staged_gifts
    WHERE tenant_id=p_tenant AND id=p_gift AND intake_format='line_based'
-     AND status IN ('received','needs_review','ready_to_post') FOR UPDATE;
+     AND status IN ('received','needs_review','ready_to_post') FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
   PERFORM p.id FROM public.parties p WHERE p.tenant_id=p_tenant AND p.id IN (
     SELECT m.party_id FROM public.staged_gift_allocations a
@@ -1026,6 +1046,26 @@ DECLARE
 BEGIN
   IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of tenant_guard.review_staged_gift_allocations(uuid,uuid,jsonb,timestamptz,text)';
+  END IF;
+  EXECUTE pg_catalog.replace(source, before_text, after_text);
+END $edit$;
+
+DO $edit$
+DECLARE
+  source text := pg_catalog.pg_get_functiondef('tenant_guard.resolve_gift_hold(uuid,uuid,text)'::regprocedure);
+  before_text constant text := $old$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+  SELECT pg_catalog.count(*)$old$;
+  after_text constant text := $new$  PERFORM pg_catalog.set_config('app.gift_hold_resolution', '', true);
+
+  IF v_hold.reason = 'restricted_worker' THEN
+    PERFORM private.hold_restricted_gift_lines(v_ctx.tenant_id, v_hold.staged_gift_id, false);
+  END IF;
+
+  SELECT pg_catalog.count(*)$new$;
+BEGIN
+  IF pg_catalog.array_length(pg_catalog.string_to_array(source, before_text),1) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.resolve_gift_hold(uuid,uuid,text)';
   END IF;
   EXECUTE pg_catalog.replace(source, before_text, after_text);
 END $edit$;
