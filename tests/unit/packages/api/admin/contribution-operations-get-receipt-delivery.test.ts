@@ -299,23 +299,28 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
   });
 
-  it("resolves a posted gift's legacy staff PDF bookmark through its current stored file", async () => {
-    const response = await GET_RECEIPT_SNAPSHOT_PDF(
-      new Request(
-        "http://localhost/api/admin/contributions/receipt-snapshots/a0000000-0000-4000-8000-000000000001/pdf",
-      ) as NextRequest,
-      {
-        params: Promise.resolve({
-          snapshotId: "a0000000-0000-4000-8000-000000000001",
-        }),
-      },
-    );
-    expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe(
-      `/api/admin/contributions/${CONTRIBUTION_ID}/receipt-file/pdf`,
-    );
-    expect(await response.text()).toBe("");
-  });
+  it.each(["", "/admin"])(
+    "resolves a posted gift's staff PDF bookmark under %s through its current stored file",
+    async (prefix) => {
+      const address =
+        "http://localhost" +
+        prefix +
+        "/api/admin/contribution-operations/receipt-snapshots/a0000000-0000-4000-8000-000000000001/pdf";
+      const response = await GET_RECEIPT_SNAPSHOT_PDF(
+        new Request(address) as NextRequest,
+        {
+          params: Promise.resolve({
+            snapshotId: "a0000000-0000-4000-8000-000000000001",
+          }),
+        },
+      );
+      expect(response.status).toBe(307);
+      expect(new URL(response.headers.get("location")!, address).pathname).toBe(
+        `${prefix}/api/admin/contributions/${CONTRIBUTION_ID}/receipt-file/pdf`,
+      );
+      expect(await response.text()).toBe("");
+    },
+  );
 
   it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {
     Object.assign(recordedDelivery, {
