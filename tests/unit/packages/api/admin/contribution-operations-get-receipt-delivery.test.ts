@@ -39,6 +39,8 @@ vi.mock(
 );
 const recordedDelivery = vi.hoisted(() => ({
   status: "complained",
+  purpose: "receipt",
+  source_id: "staged-1",
   error_code: null as string | null,
 }));
 const {
@@ -93,6 +95,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
               pdf,
               {
                 ...pdf,
+                id: "a0000000-0000-4000-8000-000000000003",
+                kind: "email",
+              },
+              {
+                ...pdf,
                 id: "foreign",
                 tenant_id: "tenant-2",
                 created_at: "2026-05-03",
@@ -117,7 +124,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
             id: "80000000-0000-4000-8000-000000000001",
             tenant_id: "tenant-1",
             staged_gift_id: "staged-1",
-            purpose: "receipt",
             ...recordedDelivery,
             recipient_id: "donor-1",
             requested_at: "2026-01-01",
@@ -203,10 +209,12 @@ type CorrectionRequests = ContributionDetailInput["correctionRequests"];
 function detail(input: {
   receiptStatus: string;
   paymentStatus?: string;
+  posted?: boolean;
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
 }) {
   const source: ContributionDetailInput = {
+    isLineBasedGift: input.posted ?? false,
     donation: {
       id: CONTRIBUTION_ID,
       tenantId: "tenant-1",
@@ -299,7 +307,12 @@ async function receiptDeliveryOf(input: Parameters<typeof detail>[0]) {
 describe("admin/contribution-operations GET: the receipt delivery block", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    Object.assign(recordedDelivery, { status: "complained", error_code: null });
+    Object.assign(recordedDelivery, {
+      status: "complained",
+      purpose: "receipt",
+      source_id: "staged-1",
+      error_code: null,
+    });
     getAuthContextMock.mockResolvedValue({
       userId: "user-1",
       email: "finance@example.test",
@@ -365,6 +378,49 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     expect(await contributionOf({ receiptStatus: "pending" })).toMatchObject({
       receiptAttempt: null,
     });
+  });
+  it("offers the current legacy email snapshot for reconciliation and holds an unlinked posted correction", async () => {
+    Object.assign(recordedDelivery, {
+      status: "unknown",
+      purpose: "updated_receipt",
+      source_id: "a0000000-0000-4000-8000-000000000003",
+    });
+    const adjustment = {
+      id: CURRENT_ADJUSTMENT_ID,
+      adjustmentType: "amount_correction",
+      status: "applied",
+      effectiveValues: { amountCents: 25000 },
+      reason: "Correct amount",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      createdAt: "2026-05-02",
+    };
+    const input = {
+      receiptStatus: "sent",
+      adjustments: [adjustment],
+    } as Parameters<typeof detail>[0];
+    const current = await contributionOf(input);
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: current,
+        requestId: "read",
+      }).contribution.receiptAttempt?.reconciliation,
+    ).toEqual({ kind: "corrected", adjustmentId: CURRENT_ADJUSTMENT_ID });
+    const posted = await contributionOf({ ...input, posted: true });
+    const held = contributionDetailAnswerSchema.parse({
+      contribution: posted,
+      requestId: "read",
+    }).contribution.receiptAttempt;
+    expect(held?.postedFileUnlinked).toBe(true);
+    expect(held?.reconciliation).toBeUndefined();
+    recordedDelivery.source_id = "other-snapshot";
+    const moved = await contributionOf(input);
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: moved,
+        requestId: "read",
+      }).contribution.receiptAttempt?.reconciliation,
+    ).toBeUndefined();
   });
   it.each([
     ["40001", 409, "The delivery changed."],
