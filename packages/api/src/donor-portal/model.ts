@@ -173,8 +173,10 @@ export type DonorPortalSnapshot = {
   };
 };
 
-type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
+export type DonorPostedGiftLine = PostedEffectiveLineForTenant & {
   refundedAmountCents?: number;
+  fund_name?: string | null;
+  worker_public_name?: string | null;
 };
 
 export type DonorPortalDonation = {
@@ -508,10 +510,6 @@ export function buildDonorPortalSnapshot(input: {
   lifetime?: { givenCents: number; giftCount: number };
   donationsComplete?: boolean;
   postedGiftLines?: DonorPostedGiftLine[];
-  postedDesignations?: {
-    fundsById?: ReadonlyMap<string, string>;
-    workersById?: ReadonlyMap<string, string>;
-  };
   receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>;
 }): DonorPortalSnapshot {
   const now = input.now ?? new Date();
@@ -571,12 +569,10 @@ export function buildDonorPortalSnapshot(input: {
       ? first.gift_date
       : `${first.gift_date}T00:00:00.000Z`;
     const workerName = primaryLine.missionary_id
-      ? input.postedDesignations?.workersById?.get(primaryLine.missionary_id) ||
-        "Missionary support"
+      ? primaryLine.worker_public_name || "Missionary support"
       : null;
     const fundName = primaryLine.fund_id
-      ? input.postedDesignations?.fundsById?.get(primaryLine.fund_id) ||
-        "Designated fund"
+      ? primaryLine.fund_name || "Designated fund"
       : null;
     const designation: DonorPortalDonation["designation"] =
       primaryLine.missionary_id

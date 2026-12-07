@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 
+import { fixtureGiftPage } from "./portal-admin-fake";
+
 type Row = Record<string, unknown>;
 
 /** Answers each table's query, honoring `.limit()` like PostgREST. */
@@ -15,6 +17,11 @@ function fakeAdmin(
   const client = {
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
+      if (fn === "donor_portal_gift_page")
+        return Promise.resolve({
+          data: fixtureGiftPage(donations, postedLines, args),
+          error: null,
+        });
       if (fn === "posted_gift_effective_lines_for_tenant") {
         return {
           range: (from: number, to: number) =>
@@ -205,31 +212,29 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       donorId: string;
     }) => {
       const client = {
-        rpc: (fn: string) => {
-          if (fn === "posted_gift_effective_lines_for_tenant") {
-            return { range: () => Promise.resolve({ data: [], error: null }) };
-          }
-          if (fn === "line_based_gift_lines") {
-            const chain = {
-              order: () => chain,
-              range: () =>
-                Promise.resolve({
-                  data: [
-                    {
-                      donation_id: "gift-held-1",
-                      line_number: 1,
-                      fund_id: "fund-1",
-                      fund_name: "General Fund",
-                      missionary_id: null,
-                      worker_public_name: null,
-                      is_fee_cover: false,
-                      amount: 6500,
-                    },
-                  ],
-                  error: null,
-                }),
-            };
-            return chain;
+        rpc: (fn: string, args: Row) => {
+          if (fn === "donor_portal_gift_page") {
+            const visible =
+              args.p_login_id === caller.userId &&
+              args.p_donor_id === giftDonorId &&
+              holdResolvedAt !== null;
+            const donations = visible
+              ? [
+                  {
+                    id: "gift-held-1",
+                    amount: 6500,
+                    currency: "usd",
+                    status: "completed",
+                    intake_format: "line_based",
+                    gift_date: "2026-12-01",
+                    staged_gift: { status: "needs_review" },
+                  },
+                ]
+              : [];
+            return Promise.resolve({
+              data: fixtureGiftPage(donations, [], args),
+              error: null,
+            });
           }
           return Promise.resolve({
             data:
@@ -240,7 +245,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
           });
         },
         from(table: string) {
-          let isNullFilter: string | null = null;
           const answer = () => {
             if (table === "profiles") {
               return {
@@ -261,47 +265,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
                 error: null,
               };
             }
-            if (table === "donations") {
-              return {
-                data:
-                  giftDonorId === caller.donorId
-                    ? [
-                        {
-                          id: "gift-held-1",
-                          amount: 6500,
-                          currency: "usd",
-                          status: "completed",
-                          intake_format: "line_based",
-                          gift_date: "2026-12-01",
-                          created_at: "2026-12-01T00:00:00.000Z",
-                        },
-                      ]
-                    : [],
-                error: null,
-              };
-            }
-            if (table === "staged_gifts") {
-              return {
-                data: [{ donation_id: "gift-held-1", status: "needs_review" }],
-                error: null,
-              };
-            }
-            if (table === "staged_gift_holds") {
-              const open = holdResolvedAt === null;
-              return {
-                data:
-                  isNullFilter === "resolved_at" && !open
-                    ? []
-                    : [
-                        {
-                          donation_id: "gift-held-1",
-                          reason: "name_mismatch",
-                          resolved_at: holdResolvedAt,
-                        },
-                      ],
-                error: null,
-              };
-            }
             if (table === "donor_pledges") {
               return { data: [], error: null };
             }
@@ -311,10 +274,6 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
             select: () => query,
             eq: () => query,
             in: () => query,
-            is: (col: string) => {
-              isNullFilter = col;
-              return query;
-            },
             or: () => query,
             order: () => query,
             limit: () => query,

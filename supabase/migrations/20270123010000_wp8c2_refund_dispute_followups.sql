@@ -142,5 +142,84 @@ BEGIN
 END $patch$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+CREATE OR REPLACE FUNCTION public.donor_portal_gift_page(
+  p_tenant_id uuid, p_donor_id uuid, p_login_id uuid, p_after text, p_limit integer
+) RETURNS TABLE(gift_key text, donation jsonb, posted_lines jsonb, intakes_complete boolean)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $fn$
+  WITH viewer AS (
+    SELECT l.tenant_id,p_donor_id AS donor_id
+    FROM public.account_links l
+    JOIN public.donors d ON d.tenant_id=l.tenant_id AND d.party_id=l.party_id
+    WHERE l.tenant_id=p_tenant_id AND l.user_id=p_login_id
+    GROUP BY l.tenant_id HAVING count(*)=1 AND bool_and(d.id=p_donor_id)
+  ), visible AS NOT MATERIALIZED (
+    SELECT d.id,d.gift_date,d.status,d.intake_format
+    FROM viewer v JOIN public.donations d ON d.tenant_id=v.tenant_id
+    WHERE (d.donor_id=v.donor_id OR (d.donor_id IS NULL AND d.id IN
+      (SELECT public.actor_gifts_without_donor(p_tenant_id,p_login_id))))
+      AND NOT EXISTS (SELECT 1 FROM public.staged_gifts s WHERE s.tenant_id=v.tenant_id
+        AND s.donation_id=d.id AND s.donor_id IS NOT NULL AND s.donor_id<>v.donor_id)
+      AND NOT EXISTS (SELECT 1 FROM public.staged_gift_holds h WHERE h.tenant_id=v.tenant_id
+        AND h.donation_id=d.id AND h.resolved_at IS NULL AND h.reason IN ('name_mismatch','possible_duplicate'))
+      AND NOT EXISTS (SELECT 1 FROM public.posted_gifts g WHERE g.tenant_id=v.tenant_id
+        AND g.donation_id=d.id AND g.donor_id IS DISTINCT FROM v.donor_id)
+  ), candidates AS MATERIALIZED (
+    SELECT id,gift_date FROM visible
+    WHERE intake_format='legacy_header' OR status IN ('processing','completed','failed','refunded')
+    ORDER BY gift_date DESC,id LIMIT 251
+  ), recent AS (
+    SELECT * FROM candidates ORDER BY gift_date DESC,id LIMIT 250
+  ), posted AS (
+    SELECT g.id,g.donation_id FROM viewer v
+    JOIN public.posted_gifts g ON g.tenant_id=v.tenant_id AND g.donor_id=v.donor_id
+    WHERE g.donation_id IS NULL OR EXISTS (SELECT 1 FROM visible d WHERE d.id=g.donation_id)
+  ), gift_keys AS (
+    SELECT CASE WHEN coalesce(r.id,g.donation_id) IS NULL THEN 'p:'||g.id
+                ELSE 'i:'||coalesce(r.id,g.donation_id) END AS key,
+           r.id AS header_id,g.id AS posted_id,coalesce(r.id,g.donation_id) AS intake_id
+    FROM recent r FULL JOIN posted g ON g.donation_id=r.id
+  ), page AS MATERIALIZED (
+    SELECT * FROM gift_keys WHERE key COLLATE "C" > p_after COLLATE "C"
+    ORDER BY key COLLATE "C" LIMIT greatest(0,least(p_limit,100))
+  ), details AS (
+    SELECT l.donation_id,jsonb_agg(to_jsonb(l) ORDER BY l.line_number) AS lines
+    FROM public.line_based_gift_lines(p_tenant_id,ARRAY(
+      SELECT p.header_id FROM page p JOIN public.donations d ON d.tenant_id=p_tenant_id
+      AND d.id=p.header_id WHERE d.intake_format='line_based')) l GROUP BY l.donation_id
+  ), financial AS (
+    SELECT l.posted_gift_id,jsonb_agg(to_jsonb(l)||jsonb_build_object(
+      'refundedAmountCents',coalesce(d.refund_amount,0),'fund_name',f.name,'worker_public_name',public.worker_public_name(m))
+      ORDER BY l.fund_id NULLS LAST,l.missionary_id NULLS LAST,l.effective_amount_cents) AS lines
+    FROM public.posted_gift_effective_lines_for_tenant(p_tenant_id,p_donor_id,true) l
+    JOIN page p ON p.posted_id=l.posted_gift_id
+    LEFT JOIN public.donations d ON d.tenant_id=l.tenant_id AND d.id=p.intake_id
+    LEFT JOIN public.funds f ON f.tenant_id=l.tenant_id AND f.id=l.fund_id
+    LEFT JOIN public.missionaries m ON m.tenant_id=l.tenant_id AND m.id=l.missionary_id
+    GROUP BY l.posted_gift_id
+  )
+  SELECT p.key,CASE WHEN d.id IS NOT NULL THEN jsonb_build_object(
+    'id',d.id,'amount',d.amount,'refund_amount',d.refund_amount,'currency',d.currency,'status',d.status,
+    'donation_type',d.donation_type,'payment_method',d.payment_method,'is_recurring',d.is_recurring,
+    'recurring_interval',d.recurring_interval,'gift_date',d.gift_date,'created_at',d.created_at,
+    'completed_at',d.completed_at,'processed_at',d.processed_at,'intake_format',d.intake_format,
+    'stripe_payment_intent_id',d.stripe_payment_intent_id,'stripe_charge_id',d.stripe_charge_id,
+    'fund',CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'name',f.name) END,
+    'missionary',CASE WHEN m.id IS NOT NULL THEN jsonb_build_object('id',m.id,'worker_public_name',public.worker_public_name(m),
+      'worker_public_profile',public.worker_public_profile(m)) END,
+    'lines',coalesce(dt.lines,'[]'),'staged_gift',CASE WHEN s.id IS NOT NULL THEN jsonb_build_object('status',s.status) END)
+    END,coalesce(fin.lines,'[]'),(SELECT count(*)<=250 FROM candidates)
+  FROM page p
+  LEFT JOIN public.donations d ON d.tenant_id=p_tenant_id AND d.id=p.header_id
+  LEFT JOIN public.funds f ON f.tenant_id=d.tenant_id AND f.id=d.fund_id
+  LEFT JOIN public.missionaries m ON m.tenant_id=d.tenant_id AND m.id=d.missionary_id
+  LEFT JOIN public.staged_gifts s ON s.tenant_id=d.tenant_id AND s.donation_id=d.id
+  LEFT JOIN details dt ON dt.donation_id=d.id
+  LEFT JOIN financial fin ON fin.posted_gift_id=p.posted_id
+  ORDER BY p.key COLLATE "C"
+$fn$;
+ALTER FUNCTION public.donor_portal_gift_page(uuid,uuid,uuid,text,integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.donor_portal_gift_page(uuid,uuid,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.donor_portal_gift_page(uuid,uuid,uuid,text,integer) TO service_role;
+
 NOTIFY pgrst,'reload schema';
 COMMIT;

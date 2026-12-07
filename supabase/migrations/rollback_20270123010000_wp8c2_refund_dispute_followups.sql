@@ -128,5 +128,6 @@ BEGIN
  EXECUTE replace(definition,old_text,new_text);
 END $patch$;
 DROP FUNCTION private.reviewed_open_dispute_events(uuid,uuid);
+DROP FUNCTION public.donor_portal_gift_page(uuid,uuid,uuid,text,integer);
 NOTIFY pgrst,'reload schema';
 COMMIT;

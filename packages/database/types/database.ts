@@ -225,6 +225,21 @@ export interface SiteFunctions {
   };
 }
 
+export interface DonorPortalGiftPageArgs {
+  p_tenant_id: string;
+  p_donor_id: string;
+  p_login_id: string;
+  p_after: string;
+  p_limit: number;
+}
+
+export interface DonorPortalGiftPageRow<Donation, PostedLine> {
+  gift_key: string;
+  donation: Donation | null;
+  posted_lines: PostedLine[];
+  intakes_complete: boolean;
+}
+
 export interface DonorFeedPreferences {
   id: string;
   donor_id: string;

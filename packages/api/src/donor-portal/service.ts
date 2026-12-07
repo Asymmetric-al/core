@@ -5,6 +5,7 @@ import {
   postedGiftIdsShown,
   isSettledDonationStatus,
   type DonorPortalDonationRow,
+  type DonorPostedGiftLine,
   type DonorPortalDonorRow,
   type DonorPortalFeedPreferencesRow,
   type DonorPortalPledgeRow,
@@ -13,16 +14,14 @@ import {
 } from "./model";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError } from "../shared/http-errors";
-import {
-  COUNTED_INTAKE_FILTER,
-  loadLineBasedGiftLines,
-  loadOpenAttributionHeldDonationIds,
-  loadPostedEffectiveLinesForTenant,
-} from "../shared/line-based-gifts";
 import { findOwnDonor, type OwnDonorLookup } from "../shared/queries";
 import { readAllPages } from "../shared/read-all-pages";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type {
+  DonorPortalGiftPageArgs,
+  DonorPortalGiftPageRow,
+} from "@asym/database/types";
 
 type SupabaseError = {
   code?: string;
@@ -165,44 +164,6 @@ function normalizeDonationRows(rows: DonorPortalDonationRow[]) {
   }));
 }
 
-async function withGiftLines(
-  supabaseAdmin: AdminSupabaseClient,
-  tenantId: string,
-  rows: DonorPortalDonationRow[],
-): Promise<DonorPortalDonationRow[]> {
-  const lineBased = rows
-    .filter((row) => row.intake_format === "line_based")
-    .map((row) => row.id);
-  if (lineBased.length === 0) return rows;
-  const [lines, gifts, heldDonationIds] = await Promise.all([
-    loadLineBasedGiftLines(supabaseAdmin, tenantId, lineBased),
-    supabaseAdmin
-      .from("staged_gifts")
-      .select("donation_id, status")
-      .eq("tenant_id", tenantId)
-      .in("donation_id", lineBased) as unknown as Promise<
-      SupabaseResult<{ donation_id: string; status: string | null }[]>
-    >,
-    loadOpenAttributionHeldDonationIds(supabaseAdmin, tenantId, lineBased),
-  ]);
-  const staged = new Map(
-    assertArrayResult(gifts, "Unable to load gift review states").map(
-      (gift) => [gift.donation_id, { status: gift.status }],
-    ),
-  );
-  return rows
-    .filter((row) => !heldDonationIds.has(row.id))
-    .map((row) =>
-      row.intake_format === "line_based"
-        ? {
-            ...row,
-            lines: lines.get(row.id) ?? [],
-            staged_gift: staged.get(row.id) ?? null,
-          }
-        : row,
-    );
-}
-
 function normalizePledgeRows(rows: DonorPortalPledgeRow[]) {
   return rows.map((row) => ({
     ...row,
@@ -260,9 +221,13 @@ export async function resolveDonorPortalContext(
 
 type PortalReads = {
   rpc(
-    fn: "actor_gifts_without_donor",
-    args: { p_tenant_id: string; p_user_id: string },
-  ): PromiseLike<SupabaseResult<unknown>>;
+    fn: "donor_portal_gift_page",
+    args: DonorPortalGiftPageArgs,
+  ): PromiseLike<
+    SupabaseResult<
+      DonorPortalGiftPageRow<DonorPortalDonationRow, DonorPostedGiftLine>[]
+    >
+  >;
   rpc(
     fn: "donor_portal_login_lifetime",
     args: { p_tenant_id: string; p_donor_id: string; p_login_id: string },
@@ -273,24 +238,43 @@ function portalReads(supabaseAdmin: AdminSupabaseClient): PortalReads {
   return supabaseAdmin as unknown as PortalReads;
 }
 
-async function actorGiftsWithoutDonor(
-  supabaseAdmin: AdminSupabaseClient,
+async function readGiftHistory(
+  client: AdminSupabaseClient,
   tenantId: string,
+  donorId: string,
   loginId: string,
-): Promise<string[]> {
-  const { data, error } = await portalReads(supabaseAdmin).rpc(
-    "actor_gifts_without_donor",
-    { p_tenant_id: tenantId, p_user_id: loginId },
-  );
-  if (error) {
-    throw new ApiHttpError(
-      500,
-      error.message || "Unable to load donor giving history",
-    );
+) {
+  const donations: DonorPortalDonationRow[] = [];
+  const postedGiftLines: DonorPostedGiftLine[] = [];
+  const pageSize = 100;
+  let after = "";
+  let donationsComplete = true;
+  for (;;) {
+    const result = await portalReads(client).rpc("donor_portal_gift_page", {
+      p_tenant_id: tenantId,
+      p_donor_id: donorId,
+      p_login_id: loginId,
+      p_after: after,
+      p_limit: pageSize,
+    });
+    if (!result.data || result.error)
+      throw new ApiHttpError(500, "Unable to load donor giving history");
+    for (const gift of result.data) {
+      if (gift.gift_key <= after)
+        throw new ApiHttpError(500, "Invalid donor gift page order");
+      after = gift.gift_key;
+      if (gift.donation) donations.push(gift.donation);
+      for (const line of gift.posted_lines) postedGiftLines.push(line);
+      donationsComplete &&= gift.intakes_complete;
+    }
+    if (result.data.length < pageSize) break;
   }
-  return (Array.isArray(data) ? data : []).filter(
-    (id): id is string => typeof id === "string",
+  donations.sort(
+    (a, b) =>
+      (b.gift_date ?? "").localeCompare(a.gift_date ?? "") ||
+      a.id.localeCompare(b.id),
   );
+  return { donations, postedGiftLines, donationsComplete };
 }
 
 async function settledLifetime(
@@ -332,11 +316,6 @@ export function parseSettledLifetime(data: unknown): SettledLifetime {
   return { givenCents: row!.given_cents, giftCount: row!.gift_count };
 }
 
-/**
- * Newest gifts the portal snapshot carries. One more is read so a capped list
- * can be told apart from a donor whose whole history fits.
- */
-const RECENT_GIFT_LIMIT = 250;
 /** Newest recurring gifts the snapshot carries, read the same way. */
 const RECENT_PLEDGE_LIMIT = 100;
 
@@ -350,34 +329,10 @@ export async function getDonorPortalSnapshot(input: {
     input.profileId,
     input.tenantId,
   );
-  const actorGifts = await actorGiftsWithoutDonor(
-    input.supabaseAdmin,
-    input.tenantId,
-    loginId,
-  );
-  const lifetime = await settledLifetime(
-    input.supabaseAdmin,
-    input.tenantId,
-    donor.id,
-    loginId,
-  );
-  const ownGifts =
-    actorGifts.length > 0
-      ? `donor_id.eq.${donor.id},and(donor_id.is.null,id.in.(${actorGifts.join(",")}))`
-      : `donor_id.eq.${donor.id}`;
-
-  const [donationsResult, pledgesResult, preferencesResult, rawPostedLines] =
+  const [history, lifetime, pledgesResult, preferencesResult] =
     await Promise.all([
-      input.supabaseAdmin
-        .from("donations")
-        .select(DONATION_SELECT)
-        .eq("tenant_id", input.tenantId)
-        .or(ownGifts)
-        .or(COUNTED_INTAKE_FILTER)
-        .order("gift_date", { ascending: false })
-        .limit(RECENT_GIFT_LIMIT + 1) as unknown as Promise<
-        SupabaseResult<DonorPortalDonationRow[]>
-      >,
+      readGiftHistory(input.supabaseAdmin, input.tenantId, donor.id, loginId),
+      settledLifetime(input.supabaseAdmin, input.tenantId, donor.id, loginId),
       input.supabaseAdmin
         .from("donor_pledges")
         .select(PLEDGE_SELECT)
@@ -395,101 +350,8 @@ export async function getDonorPortalSnapshot(input: {
         .maybeSingle() as unknown as Promise<
         SupabaseResult<DonorPortalFeedPreferencesRow>
       >,
-      loadPostedEffectiveLinesForTenant(input.supabaseAdmin, {
-        donorReversals: true,
-        tenantId: input.tenantId,
-        donorId: donor.id,
-      }),
     ]);
-
-  const donationRows = assertArrayResult(
-    donationsResult,
-    "Unable to load donor giving history",
-  );
-  const donationsComplete = donationRows.length <= RECENT_GIFT_LIMIT;
-  const donations = await withGiftLines(
-    input.supabaseAdmin,
-    input.tenantId,
-    normalizeDonationRows(donationRows.slice(0, RECENT_GIFT_LIMIT)),
-  );
-  const knownDonationIds = new Set(donations.map((row) => row.id));
-  const extraPostedLines = rawPostedLines.filter(
-    (line) => !line.donation_id || !knownDonationIds.has(line.donation_id),
-  );
-  const extraIntakeIds = [
-    ...new Set(
-      extraPostedLines.flatMap((line) =>
-        line.donation_id ? [line.donation_id] : [],
-      ),
-    ),
-  ];
-  const postedRefundsByIntake = new Map<string, number>();
-  for (let from = 0; from < extraIntakeIds.length; from += 100) {
-    const balances = await input.supabaseAdmin
-      .from("donations")
-      .select("id,refund_amount")
-      .eq("tenant_id", input.tenantId)
-      .in("id", extraIntakeIds.slice(from, from + 100));
-    for (const row of assertArrayResult(
-      balances,
-      "Unable to load returned gift amounts",
-    )) {
-      postedRefundsByIntake.set(
-        row.id,
-        Math.max(0, Number(row.refund_amount ?? 0)),
-      );
-    }
-  }
-  const postedGiftLines = rawPostedLines.map((line) => ({
-    ...line,
-    refundedAmountCents: line.donation_id
-      ? postedRefundsByIntake.get(line.donation_id)
-      : undefined,
-  }));
-  const extraFundIds = [
-    ...new Set(
-      extraPostedLines.flatMap((line) => (line.fund_id ? [line.fund_id] : [])),
-    ),
-  ];
-  const extraWorkerIds = [
-    ...new Set(
-      extraPostedLines.flatMap((line) =>
-        line.missionary_id ? [line.missionary_id] : [],
-      ),
-    ),
-  ];
-  const [extraFundsResult, extraWorkersResult] = await Promise.all([
-    extraFundIds.length > 0
-      ? (input.supabaseAdmin
-          .from("funds")
-          .select("id, name")
-          .eq("tenant_id", input.tenantId)
-          .in("id", extraFundIds) as unknown as Promise<
-          SupabaseResult<{ id: string; name: string | null }[]>
-        >)
-      : Promise.resolve({ data: [], error: null }),
-    extraWorkerIds.length > 0
-      ? (input.supabaseAdmin
-          .from("missionaries")
-          .select("id, worker_public_name")
-          .eq("tenant_id", input.tenantId)
-          .in("id", extraWorkerIds) as unknown as Promise<
-          SupabaseResult<{ id: string; worker_public_name: string | null }[]>
-        >)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  const fundsById = new Map(
-    assertArrayResult(extraFundsResult, "Unable to load fund names")
-      .filter((row): row is { id: string; name: string } => Boolean(row.name))
-      .map((row) => [row.id, row.name]),
-  );
-  const workersById = new Map(
-    assertArrayResult(extraWorkersResult, "Unable to load worker names")
-      .filter((row): row is { id: string; worker_public_name: string } =>
-        Boolean(row.worker_public_name),
-      )
-      .map((row) => [row.id, row.worker_public_name]),
-  );
+  const { donations, postedGiftLines, donationsComplete } = history;
   const pledgeRows = assertArrayResult(
     pledgesResult,
     "Unable to load donor recurring gifts",
@@ -513,7 +375,6 @@ export async function getDonorPortalSnapshot(input: {
     lifetime,
     donationsComplete,
     postedGiftLines,
-    postedDesignations: { fundsById, workersById },
   };
   const postedGiftIds = postedGiftIdsShown(
     buildDonorPortalSnapshot(snapshotInput).donations,
