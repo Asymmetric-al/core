@@ -18,10 +18,14 @@ const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
     },
     fund: null,
     missionary: null,
-    receiptUrl:
-      status === "Paid"
-        ? `/api/donor/receipts/history-layout-gift-${index}`
-        : null,
+    ...(status === "Paid"
+      ? {
+          receiptFile: {
+            state: "ready",
+            url: `/api/donor/receipt-files/history-layout-gift-${index}`,
+          },
+        }
+      : {}),
   }),
 );
 

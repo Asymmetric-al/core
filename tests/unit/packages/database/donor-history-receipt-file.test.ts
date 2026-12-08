@@ -16,7 +16,6 @@ const gift = {
   type: "One-Time" as const,
   method: "Card",
   status: "Paid" as const,
-  receiptUrl: null,
 };
 
 describe("AL-2681 P4b donor history rows carry the stored receipt file", () => {
@@ -37,6 +36,6 @@ describe("AL-2681 P4b donor history rows carry the stored receipt file", () => {
   it("adds nothing to a row with no stored file", () => {
     const row = toDonorHistoryTransaction(gift);
     expect("receiptFile" in row).toBe(false);
-    expect(row.receiptUrl).toBe(null);
+    expect("receiptUrl" in row).toBe(false);
   });
 });

@@ -30,7 +30,6 @@ export type DonorPortalDonation = {
     | "Reversed";
   type: "Recurring" | "One-Time";
   method: string;
-  receiptUrl: string | null;
   statementYear: number | null;
   designation: {
     id: string | null;

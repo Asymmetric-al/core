@@ -163,6 +163,11 @@ function recordingClient(
       donor_id: DONOR,
       receipt_number: 1,
       facts_version: 1,
+      fact_reason: "initial",
+      donor_legal_name: "Giver",
+      currency: "usd",
+      gift_date: "2026-12-03",
+      total_amount_cents: 2500,
       lines_snapshot:
         overrides.file === "renamed"
           ? [{ line_number: 1, missionary_id: WORKER, label: "Public name" }]
@@ -630,7 +635,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         [
           "select",
           [
-            "id, donor_id, receipt_number, facts_version, fact_reason, total_amount_cents, lines_snapshot",
+            "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot",
           ],
         ],
         ["eq", ["posted_gift_id", "posted"]],

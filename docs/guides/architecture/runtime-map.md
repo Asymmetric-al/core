@@ -356,7 +356,6 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/payment-methods`                                   | Node.js (no `runtime` segment export) | Saved Stripe cards, admin client                                        |
 | donor      | `/api/donor/portal`                                            | Node.js (no `runtime` segment export) | Donor self-service BFF, admin client                                    |
 | donor      | `/api/donor/receipt-files/[postedGiftId]`                      | Node.js (no `runtime` segment export) | Owned donor stored receipt file, admin client                           |
-| donor      | `/api/donor/receipts/[donationId]`                             | Node.js (no `runtime` segment export) | Owned donor receipt download, admin client                              |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
 | donor      | `/api/graphql`                                                 | Node.js (no `runtime` segment export) | graphql-yoga, `next/headers` cookies()                                  |
 | donor      | `/api/health`                                                  | Node.js (no `runtime` segment export) | Shared release-health probe                                             |

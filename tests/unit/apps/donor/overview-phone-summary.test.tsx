@@ -15,7 +15,6 @@ const gift = (id: string, amount: number) => ({
   status: "Paid",
   type: "One-Time",
   method: "Card",
-  receiptUrl: "",
   statementYear: new Date().getFullYear(),
   designation: {
     id: jordan.id,

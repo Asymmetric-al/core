@@ -9,6 +9,7 @@ vi.mock("@asym/database/hooks", () => ({
     isLoading: false,
     isError: false,
   }),
+  useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,

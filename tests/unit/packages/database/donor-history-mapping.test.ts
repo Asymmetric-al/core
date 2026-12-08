@@ -23,7 +23,6 @@ const gift = {
   type: "Recurring" as const,
   method: "Card",
   status: "Paid" as const,
-  receiptUrl: "/api/donor/receipts/gift-1",
 };
 
 describe("donor history rows", () => {
@@ -59,7 +58,6 @@ describe("donor history rows", () => {
       type: "Recurring",
       method: "Card",
       status: "Paid",
-      receiptUrl: "/api/donor/receipts/gift-1",
     });
   });
 

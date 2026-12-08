@@ -39,7 +39,6 @@ const transactions: Transaction[] = [
     type: "Recurring",
     method: "Card",
     status: "Paid",
-    receiptUrl: "/api/donor/receipts/gift-1",
   },
 ];
 
