@@ -7,6 +7,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 
+import type { QueryClient } from "@tanstack/react-query";
+
 export type DonorPortalDonation = {
   id: string;
   date: string;
@@ -249,13 +251,28 @@ export function applyCommittedDonorPortalPatch(
   };
 }
 
-export async function fetchDonorPortalSnapshot(): Promise<DonorPortalSnapshot> {
+const donorPortalMutationGenerations = new WeakMap<QueryClient, number>();
+
+function getDonorPortalMutationGeneration(queryClient: QueryClient): number {
+  return donorPortalMutationGenerations.get(queryClient) ?? 0;
+}
+
+function bumpDonorPortalMutationGeneration(queryClient: QueryClient): number {
+  const next = getDonorPortalMutationGeneration(queryClient) + 1;
+  donorPortalMutationGenerations.set(queryClient, next);
+  return next;
+}
+
+export async function fetchDonorPortalSnapshot(
+  signal?: AbortSignal,
+): Promise<DonorPortalSnapshot> {
   const response = await ownApiFetch("/api/donor/portal", {
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
     },
     method: "GET",
+    ...(signal ? { signal } : {}),
   });
 
   const payload = await parseJsonResponse<{ portal: DonorPortalSnapshot }>(
@@ -286,9 +303,24 @@ export function knownDonorRecipient(missionaryId: string | null) {
 }
 
 export function useDonorPortalSnapshot() {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: DONOR_PORTAL_QUERY_KEY,
-    queryFn: fetchDonorPortalSnapshot,
+    queryFn: async ({ signal }) => {
+      const generationAtStart = getDonorPortalMutationGeneration(queryClient);
+      const snapshot = await fetchDonorPortalSnapshot(signal);
+      if (
+        signal.aborted ||
+        getDonorPortalMutationGeneration(queryClient) !== generationAtStart
+      ) {
+        const current = queryClient.getQueryData<DonorPortalSnapshot>(
+          DONOR_PORTAL_QUERY_KEY,
+        );
+        if (current) return current;
+      }
+      return snapshot;
+    },
   });
 }
 
@@ -296,6 +328,10 @@ export function useUpdateDonorPortal() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    onMutate: async () => {
+      bumpDonorPortalMutationGeneration(queryClient);
+      await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
+    },
     mutationFn: async (patch: DonorPortalPatch) => {
       const response = await ownApiFetch("/api/donor/portal", {
         body: JSON.stringify(patch),
@@ -313,7 +349,9 @@ export function useUpdateDonorPortal() {
         refreshError?: string;
       }>(response);
     },
-    onSuccess: ({ portal }, patch) => {
+    onSuccess: async ({ portal }, patch) => {
+      bumpDonorPortalMutationGeneration(queryClient);
+      await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
       if (portal) {
         queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
         return;
