@@ -330,6 +330,7 @@ describe.skipIf(!ADMIN_URL)(
           "expires_at",
           "id",
           "is_tenant_admin",
+          "mail_delivery",
           "purpose",
           "role",
           "staff_role",
@@ -337,6 +338,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_id",
         ]);
         expect(allowed.rows[0]!.id).toBe(issued.rows[0]!.invitation_id);
+        expect(allowed.rows[0]!.mail_delivery).toBeNull();
 
         for (const [label, role, caller] of [
           [

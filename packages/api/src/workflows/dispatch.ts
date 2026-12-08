@@ -1,6 +1,8 @@
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
   workflowEventEnvelopeSchema,
+  memberInvitationEvent,
+  MEMBER_INVITATION_EVENT,
   type WorkflowEventEnvelope,
 } from "./events";
 import { inngest } from "./inngest/client";
@@ -39,7 +41,11 @@ export function createWorkflowDispatcher(
   client: WorkflowSendClient = inngest,
 ): (input: WorkflowDispatchInput) => Promise<WorkflowDispatchResult> {
   return async function dispatchWorkflowEvent(input) {
-    const parsed = workflowEventEnvelopeSchema.safeParse(input.envelope);
+    const parsed = (
+      input.name === MEMBER_INVITATION_EVENT
+        ? memberInvitationEvent
+        : workflowEventEnvelopeSchema
+    ).safeParse(input.envelope);
 
     if (!parsed.success) {
       return {
@@ -59,7 +65,9 @@ export function createWorkflowDispatcher(
       return { dispatched: true, eventIds: sent.ids, error: null };
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "workflow_dispatch_failed";
+        input.name !== MEMBER_INVITATION_EVENT && error instanceof Error
+          ? error.message
+          : "workflow_dispatch_failed";
 
       return { dispatched: false, eventIds: [], error: message };
     }
