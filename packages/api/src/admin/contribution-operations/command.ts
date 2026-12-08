@@ -182,15 +182,17 @@ export function parseContributionCommand(
 
   switch (actionType) {
     case "resend_receipt": {
-      const resendOf = bag.resendOf;
+      const rawResendOf = bag.resendOf;
       if (
-        resendOf !== undefined &&
-        (typeof resendOf !== "string" ||
+        rawResendOf !== undefined &&
+        (typeof rawResendOf !== "string" ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            resendOf,
+            rawResendOf,
           ))
       )
         throw new ApiHttpError(400, "Invalid receipt delivery id.");
+      const resendOf =
+        typeof rawResendOf === "string" ? rawResendOf.toLowerCase() : undefined;
       let currentReceipt: ResendReceiptCommand["currentReceipt"];
       if (bag.currentReceipt !== undefined) {
         const selection = bag.currentReceipt;

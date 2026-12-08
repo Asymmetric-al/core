@@ -22,6 +22,7 @@ import {
   OLD_FK,
   OTHER_COMPOSITE,
   AL2678_D18,
+  AL2678_MEDIA_PURGE_2A,
   AL2681_WP8B,
   PREFLIGHT_QUERY,
   ROLLBACK,
@@ -294,7 +295,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         ).toEqual([[cx, kind === "cross" ? "cross_tenant" : "null_tenant"]]);
       }));
 
-  it(`C5/C6: the evaluator passes: 7 spine FKs, 26 FKs into donors = 7 spine + 10 follow-ups + 9 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2); ${AL2678_D18}; ${AL2681_WP8B}`, () =>
+  it(`C5/C6: the evaluator passes: 7 spine FKs, 29 FKs into donors = 7 spine + 10 follow-ups + 12 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}`, () =>
     tx(async () => {
       const r = await rows();
       expect(evaluate(r)).toEqual([]);
@@ -305,11 +306,13 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       expect(into).toEqual(
         [...SPINE.map(([, n]) => n), ...FOLLOW_UPS, ...OTHER_COMPOSITE].sort(),
       );
-      expect(into).toHaveLength(26);
+      expect(into).toHaveLength(29);
       for (const n of OTHER_COMPOSITE) {
         const x = r.find((y) => y.name === n)!;
         expect([x.cols, x.refCols, x.validated], n).toEqual([
-          ["tenant_id", "donor_id"],
+          n === "media_uses_donor_avatar_fkey"
+            ? ["tenant_id", "donor_avatar_donor_id"]
+            : ["tenant_id", "donor_id"],
           ["tenant_id", "id"],
           true,
         ]);

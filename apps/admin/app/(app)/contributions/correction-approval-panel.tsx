@@ -38,12 +38,12 @@ import {
   UNKNOWN_DECISION_TITLES,
 } from "./unknown-outcome-title";
 
-import type {
-  ContributionReceiptDeliveryContext,
-  ReceiptDeliveryProposal,
-} from "./receipt-delivery-choice";
 import type { HeldWrite } from "@/features/mission-control/use-reread-after-unknown";
-import type { ReceiptDeliveryOutcome } from "@asym/api/admin/contribution-operations";
+import type {
+  ContributionReceiptDeliveryView,
+  ReceiptDeliveryOutcome,
+  ResolvedReceiptDeliverySelection,
+} from "@asym/api/admin/contribution-operations";
 
 import {
   isUnknownOutcome,
@@ -94,7 +94,7 @@ export interface ContributionCorrectionRequestView {
    * the request cannot be approved here.
    */
   proposedChange?: CorrectionChangeLine[] | null;
-  receiptDeliveryProposal?: ReceiptDeliveryProposal | null;
+  receiptDeliveryProposal?: ResolvedReceiptDeliverySelection | null;
   receiptAffectedFields?: string[];
   viewerCanDecide?: boolean;
 }
@@ -110,8 +110,6 @@ async function postCorrectionRequestDecision(input: {
   reason: string | null;
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
-  /** Null means the approver kept the requester's proposal. */
-  receiptDelivery: ReceiptDeliveryProposal | null;
 }): Promise<CorrectionDecisionSuccess> {
   const answer = await writeRouteWithRefusal(
     () =>
@@ -132,7 +130,6 @@ async function postCorrectionRequestDecision(input: {
                     input.expectedStagedGiftUpdatedAt,
                 }
               : {}),
-            receiptDelivery: input.receiptDelivery,
           }),
           headers: { "content-type": "application/json" },
           method: "POST",
@@ -199,7 +196,7 @@ type LegacyPanelProps = {
   correctionRequests: ContributionCorrectionRequestView[];
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
-  receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptDelivery?: ContributionReceiptDeliveryView | null;
   writeHold?: GiftWriteHold;
   onDecided?: () => void;
 };
@@ -376,7 +373,6 @@ function CorrectionApprovalRequestCard({
       ...(decision === "approve" && stagedGiftUpdatedAt !== undefined
         ? { expectedStagedGiftUpdatedAt: stagedGiftUpdatedAt }
         : {}),
-      receiptDelivery: null,
     });
   };
 

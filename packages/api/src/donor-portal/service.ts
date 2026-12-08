@@ -157,6 +157,72 @@ export type DonorPortalContext = {
   loginId: string;
 };
 
+export type DonorAvatarState =
+  | { state: "custody"; url: string }
+  | { state: "cleared"; url: null }
+  | { state: "none"; url: null };
+
+export async function readCurrentDonorAvatarState(
+  supabaseAdmin: AdminSupabaseClient,
+  input: { tenantId: string; donorId: string; loginId: string },
+): Promise<DonorAvatarState> {
+  const avatarUploadResult = (await supabaseAdmin
+    .from("donor_avatar_uploads")
+    .select("asset_id")
+    .eq("tenant_id", input.tenantId)
+    .eq("donor_id", input.donorId)
+    .eq("user_id", input.loginId)
+    .eq("is_current", true)
+    .maybeSingle()) as SupabaseResult<
+    { asset_id?: string | null } | Array<{ asset_id?: string | null }>
+  >;
+  if (
+    avatarUploadResult.error &&
+    avatarUploadResult.error.code !== "PGRST116"
+  ) {
+    throw new ApiHttpError(
+      500,
+      avatarUploadResult.error.message || "Unable to load donor avatar",
+    );
+  }
+  const avatarRow = Array.isArray(avatarUploadResult.data)
+    ? (avatarUploadResult.data[0] ?? null)
+    : avatarUploadResult.data;
+  if (avatarRow && typeof avatarRow.asset_id === "string") {
+    return { state: "custody", url: `/api/media/${avatarRow.asset_id}` };
+  }
+  const clearResult = (await supabaseAdmin
+    .from("donor_avatar_clears")
+    .select("cleared_at")
+    .eq("tenant_id", input.tenantId)
+    .eq("donor_id", input.donorId)
+    .eq("user_id", input.loginId)
+    .maybeSingle()) as SupabaseResult<
+    { cleared_at?: string | null } | Array<{ cleared_at?: string | null }>
+  >;
+  if (clearResult.error && clearResult.error.code !== "PGRST116") {
+    throw new ApiHttpError(
+      500,
+      clearResult.error.message || "Unable to load donor avatar",
+    );
+  }
+  const clearRow = Array.isArray(clearResult.data)
+    ? (clearResult.data[0] ?? null)
+    : clearResult.data;
+  if (clearRow) {
+    return { state: "cleared", url: null };
+  }
+  return { state: "none", url: null };
+}
+
+export async function readCurrentDonorAvatarUrl(
+  supabaseAdmin: AdminSupabaseClient,
+  input: { tenantId: string; donorId: string; loginId: string },
+): Promise<string | null> {
+  const state = await readCurrentDonorAvatarState(supabaseAdmin, input);
+  return state.url;
+}
+
 export async function resolveDonorPortalContext(
   supabaseAdmin: AdminSupabaseClient,
   profileId: string,
@@ -421,26 +487,37 @@ export async function getDonorPortalSnapshot(input: {
     input.profileId,
     input.tenantId,
   );
-  const [givingSnapshot, pledgesResult, preferencesResult] = await Promise.all([
-    readGivingSnapshot(input.supabaseAdmin, input.tenantId, donor.id, loginId),
-    input.supabaseAdmin
-      .from("donor_pledges")
-      .select(PLEDGE_SELECT)
-      .eq("tenant_id", input.tenantId)
-      .eq("donor_id", donor.id)
-      .order("created_at", { ascending: false })
-      .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
-      SupabaseResult<DonorPortalPledgeRow[]>
-    >,
-    input.supabaseAdmin
-      .from("donor_feed_preferences")
-      .select(FEED_PREFERENCES_SELECT)
-      .eq("tenant_id", input.tenantId)
-      .eq("donor_id", donor.id)
-      .maybeSingle() as unknown as Promise<
-      SupabaseResult<DonorPortalFeedPreferencesRow>
-    >,
-  ]);
+  const [givingSnapshot, pledgesResult, preferencesResult, avatarState] =
+    await Promise.all([
+      readGivingSnapshot(
+        input.supabaseAdmin,
+        input.tenantId,
+        donor.id,
+        loginId,
+      ),
+      input.supabaseAdmin
+        .from("donor_pledges")
+        .select(PLEDGE_SELECT)
+        .eq("tenant_id", input.tenantId)
+        .eq("donor_id", donor.id)
+        .order("created_at", { ascending: false })
+        .limit(RECENT_PLEDGE_LIMIT + 1) as unknown as Promise<
+        SupabaseResult<DonorPortalPledgeRow[]>
+      >,
+      input.supabaseAdmin
+        .from("donor_feed_preferences")
+        .select(FEED_PREFERENCES_SELECT)
+        .eq("tenant_id", input.tenantId)
+        .eq("donor_id", donor.id)
+        .maybeSingle() as unknown as Promise<
+        SupabaseResult<DonorPortalFeedPreferencesRow>
+      >,
+      readCurrentDonorAvatarState(input.supabaseAdmin, {
+        tenantId: input.tenantId,
+        donorId: donor.id,
+        loginId,
+      }),
+    ]);
   const { donations, postedGiftLines, donationsComplete, lifetime } =
     givingSnapshot;
   const pledgeRows = assertArrayResult(
@@ -468,6 +545,8 @@ export async function getDonorPortalSnapshot(input: {
     lifetime,
     donationsComplete,
     postedGiftLines,
+    currentAvatarUrl: avatarState.url,
+    currentAvatarCleared: avatarState.state === "cleared",
   };
   const postedGiftIds = postedGiftIdsShown(
     buildDonorPortalSnapshot(snapshotInput).donations,

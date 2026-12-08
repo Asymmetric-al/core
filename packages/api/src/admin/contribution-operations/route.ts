@@ -134,7 +134,19 @@ export const actionRequestSchema = z
         code: "custom",
         message: "Review the receipt delivery before authorizing a resend.",
       });
-  });
+  })
+  .transform((body) =>
+    body.actionType === "resend_receipt" &&
+    typeof body.payload.resendOf === "string"
+      ? {
+          ...body,
+          payload: {
+            ...body.payload,
+            resendOf: body.payload.resendOf.trim().toLowerCase(),
+          },
+        }
+      : body,
+  );
 
 async function getRouteParam(
   routeContext: OperationRouteContext | undefined,
@@ -403,7 +415,7 @@ export const POST = withPlatformOperation(
             "An active receipt manager assignment is required.",
           );
         const requestKey = body.idempotencyKey!;
-        const parentId = String(body.payload.resendOf);
+        const parentId = String(body.payload.resendOf).trim().toLowerCase();
         if (
           expectedRevision &&
           isLinkedReceiptReplay(
@@ -536,13 +548,6 @@ export const decisionRequestSchema = z.object({
   reason: z.string().max(1000).nullable().optional(),
   expectedRevision: z.string().max(200).nullable().optional(),
   expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
-  receiptDelivery: z
-    .object({
-      choice: z.enum(["email", "pdf", "defer"]),
-      deferReason: z.string().max(1000).nullable().optional(),
-    })
-    .nullable()
-    .optional(),
 });
 
 export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
@@ -598,7 +603,6 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
         reason: body.reason ?? null,
         expectedRevision: body.expectedRevision ?? null,
         expectedStagedGiftUpdatedAt: body.expectedStagedGiftUpdatedAt ?? null,
-        receiptDelivery: body.receiptDelivery ?? null,
         deciderProfileId: auth.profileId,
         deciderCapabilities: viewerCapabilities,
         dependencies: createContributionActionDependencies(supabaseAdmin, {

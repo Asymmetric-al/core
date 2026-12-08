@@ -22,13 +22,18 @@ import { requestScopeOf } from "@asym/auth/context";
 import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
+const ASSET_ID = "88888888-8888-4888-8888-888888888888";
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   client: vi.fn(),
   from: vi.fn(),
   upload: vi.fn(),
+  uploadToSignedUrl: vi.fn(),
+  rpc: vi.fn(),
   publicUrl: vi.fn(),
   remove: vi.fn(),
+  issueSignedUpload: vi.fn(),
+  finalizeMediaUpload: vi.fn(),
 }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -41,6 +46,10 @@ vi.mock(
     createRequestSessionClient: h.client,
   }),
 );
+vi.mock("../../../../packages/api/src/storage/media-store", () => ({
+  issueSignedUpload: h.issueSignedUpload,
+  finalizeMediaUpload: h.finalizeMediaUpload,
+}));
 
 const handler = fileURLToPath(
   new URL("../../../../packages/api/src/upload/image.ts", import.meta.url),
@@ -112,33 +121,32 @@ async function rejected(req: Request, status: number) {
   expect(response.headers.get("content-type")).toContain("application/json");
   expect(await response.json()).toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
+  expect(h.uploadToSignedUrl).not.toHaveBeenCalled();
 }
-async function stored(req: Request, purpose = "avatars", ext = "webp") {
+async function stored(req: Request, _purpose = "avatars", ext = "webp") {
   const response = await post(req);
   expect(response.status).toBe(201);
   const body = await response.json();
-  expect(body).toEqual({ path: expect.any(String), url: publicUrl(body.path) });
-  expect(body.path).toMatch(
-    new RegExp(
-      `^${purpose}/${TENANT}/${USER}/[a-f\\d]{8}(?:-[a-f\\d]{4}){3}-[a-f\\d]{12}\\.${ext}$`,
-      "i",
-    ),
-  );
+  expect(body).toEqual({
+    assetId: ASSET_ID,
+    path: `/api/media/${ASSET_ID}`,
+    url: `/api/media/${ASSET_ID}`,
+  });
   expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(context));
-  expect(h.from).toHaveBeenCalledWith("profiles");
-  expect(h.from.mock.calls.every(([bucket]) => bucket === "profiles")).toBe(
+  expect(h.from).toHaveBeenCalledWith("cms-media");
+  expect(h.from.mock.calls.every(([bucket]) => bucket === "cms-media")).toBe(
     true,
   );
-  expect(h.upload).toHaveBeenCalledTimes(1);
-  expect(h.upload).toHaveBeenCalledWith(
-    body.path,
+  expect(h.upload).not.toHaveBeenCalled();
+  expect(h.uploadToSignedUrl).toHaveBeenCalledTimes(1);
+  expect(h.uploadToSignedUrl).toHaveBeenCalledWith(
+    `tmp/${TENANT}/${ASSET_ID}`,
+    "signed-token",
     expect.anything(),
     expect.objectContaining({
       contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
-      upsert: false,
     }),
   );
-  expect(h.publicUrl).toHaveBeenCalledWith(body.path);
   expect(h.remove).not.toHaveBeenCalled();
 }
 
@@ -151,18 +159,39 @@ beforeEach(() => {
     profileId: "33333333-3333-4333-8333-333333333333",
     email: "caller@example.test",
     role: "donor",
-    // AL-2675: the role is read from the membership the request acts under.
     memberships: membershipsForRole("donor", TENANT),
     isAuthenticated: true,
   };
   h.auth.mockImplementation(async () => context);
-  h.client.mockResolvedValue({ storage: { from: h.from } });
+  h.client.mockResolvedValue({ rpc: h.rpc, storage: { from: h.from } });
+  h.rpc.mockImplementation(async (name: string) => {
+    if (name === "start_donor_avatar_upload") {
+      return { data: { asset_id: ASSET_ID }, error: null };
+    }
+    return { data: null, error: null };
+  });
+  h.issueSignedUpload.mockResolvedValue({
+    assetId: ASSET_ID,
+    stagingPath: `tmp/${TENANT}/${ASSET_ID}`,
+    token: "signed-token",
+    signedUrl: `https://storage.example/upload/sign/media/tmp/${TENANT}/${ASSET_ID}`,
+  });
+  h.finalizeMediaUpload.mockResolvedValue({
+    id: ASSET_ID,
+    tenantId: TENANT,
+    status: "ready",
+  });
   h.from.mockReturnValue({
     upload: h.upload,
+    uploadToSignedUrl: h.uploadToSignedUrl,
     getPublicUrl: h.publicUrl,
     remove: h.remove,
   });
   h.upload.mockImplementation(async (path: string) => ({
+    data: { path },
+    error: null,
+  }));
+  h.uploadToSignedUrl.mockImplementation(async (path: string) => ({
     data: { path },
     error: null,
   }));
@@ -196,12 +225,12 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
       expect(h.from).not.toHaveBeenCalled();
     },
   );
-  it("C3: donor avatar stores the 1 KB crop under caller authority and returns 201 { url, path }", async () => {
+  it("C3: donor avatar stores the 1 KB crop through custody and returns 201 { url, path, assetId }", async () => {
     const file = image();
     const req = request({ file });
     await stored(req);
     expect(h.auth).toHaveBeenCalledWith(req);
-    const uploaded = h.upload.mock.calls[0]![1];
+    const uploaded = h.uploadToSignedUrl.mock.calls[0]![2];
     expect(await new Response(uploaded).arrayBuffer()).toEqual(
       await file.arrayBuffer(),
     );
@@ -217,10 +246,10 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   it("C5: missing bucket defaults to profiles", async () => {
     await stored(request({ bucket: null }));
   });
-  it("C6: missionary-role caller may upload a cover", async () => {
+  it("C6: cover upload is rejected on donor-only upload route", async () => {
     context.role = "missionary";
     context.memberships = membershipsForRole("missionary", TENANT);
-    await stored(request({ path: "covers" }), "covers");
+    await rejected(request({ path: "covers" }), 403);
   });
   it("C6: a cover upload from a non-missionary gets 403", async () => {
     await rejected(request({ path: "covers" }), 403);
@@ -246,9 +275,11 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     ["image/jpeg", "jpg"],
     ["image/png", "png"],
     ["image/webp", "webp"],
-    ["image/gif", "gif"],
-  ])("C8: matching %s bytes store with extension %s", async (type, ext) => {
+  ])("C8: matching %s bytes store through custody", async (type, ext) => {
     await stored(request({ file: image(type) }), "avatars", ext);
+  });
+  it("C8: GIF is rejected with 415 under media custody", async () => {
+    await rejected(request({ file: image("image/gif") }), 415);
   });
   it("accepts a 4 MB multipart file at the donor mount and refuses one byte more", async () => {
     const { POST } =
@@ -274,20 +305,22 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     const file = image("image/webp", MAX_PROFILE_IMAGE_BYTES);
     expect(file.size).toBe(4_000_000);
     await stored(request({ file }));
-    expect(h.upload.mock.calls[0]![1].size).toBe(MAX_PROFILE_IMAGE_BYTES);
+    expect(h.uploadToSignedUrl.mock.calls[0]![2].size).toBe(
+      MAX_PROFILE_IMAGE_BYTES,
+    );
   });
   it("C9: a cropped upload of 4 MB + 1 byte returns 413", async () => {
     await rejected(request({ file: image("image/webp", 4_000_000 + 1) }), 413);
   });
   it("C10: storage rejection returns generic 502 { error }", async () => {
-    h.upload.mockResolvedValue({
+    h.uploadToSignedUrl.mockResolvedValue({
       data: null,
       error: { message: "private detail" },
     });
     const response = await post(request());
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "Image upload failed." });
-    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(h.uploadToSignedUrl).toHaveBeenCalledTimes(1);
   });
   it.each(["url", "key"])(
     "C10: missing public config %s returns 503",

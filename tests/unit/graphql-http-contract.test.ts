@@ -13,6 +13,7 @@ const seams = vi.hoisted(() => ({
   getAdminClient: vi.fn(),
   from: vi.fn(),
   rpc: vi.fn(),
+  sessionRpc: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -21,6 +22,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 }));
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: seams.getAdminClient,
+}));
+vi.mock("../../packages/api/src/shared/request-session-client", () => ({
+  createRequestSessionClient: async () => ({ rpc: seams.sessionRpc }),
 }));
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
@@ -166,6 +170,10 @@ describe("product GraphQL HTTP contract with the actual Yoga runtime", () => {
         outbox_id: "outbox-a",
         replayed: false,
       },
+      error: null,
+    });
+    seams.sessionRpc.mockResolvedValue({
+      data: { avatar_url: null },
       error: null,
     });
   });
@@ -438,8 +446,8 @@ describe("product GraphQL HTTP contract with the actual Yoga runtime", () => {
   });
 
   it.each([
-    { input: {}, expectedAvatar: undefined },
-    { input: { avatarUrl: null }, expectedAvatar: null },
+    { input: {}, clearsCustodyAvatar: false },
+    { input: { avatarUrl: null }, clearsCustodyAvatar: true },
   ])(
     "preserves omitted versus null update fields: $input",
     async (testCase) => {
@@ -460,11 +468,15 @@ describe("product GraphQL HTTP contract with the actual Yoga runtime", () => {
         }),
       );
       const updates = seams.rpc.mock.calls[0]?.[1].p_updates;
-      expect(Object.hasOwn(updates, "avatar_url")).toBe(
-        testCase.expectedAvatar !== undefined,
-      );
-      if (testCase.expectedAvatar !== undefined)
-        expect(updates.avatar_url).toBe(testCase.expectedAvatar);
+      expect(Object.hasOwn(updates, "avatar_url")).toBe(false);
+      if (testCase.clearsCustodyAvatar) {
+        expect(seams.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+          p_tenant_id: "tenant-a",
+          p_asset_id: null,
+        });
+      } else {
+        expect(seams.sessionRpc).not.toHaveBeenCalled();
+      }
     },
   );
 

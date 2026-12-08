@@ -1,3 +1,5 @@
+import { custodyImageSource } from "@asym/database/media-address";
+
 import DOMPurify from "@asym/lib/html/purify";
 
 const SAFE_HTML_TAGS = [
@@ -72,8 +74,11 @@ export function sanitizeRichTextHtml(
 ): string {
   if (!content) return "";
 
-  DOMPurify.addHook("uponSanitizeAttribute", (_node, data) => {
+  DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
     if (data.attrName !== "src" && data.attrName !== "href") return;
+    if (node.nodeName.toLowerCase() === "img" && data.attrName === "src") {
+      data.attrValue = custodyImageSource(data.attrValue) ?? data.attrValue;
+    }
     const value = data.attrValue.trim();
     if (!SAFE_URI_REGEXP.test(value) || /^data:/i.test(value)) {
       data.keepAttr = false;

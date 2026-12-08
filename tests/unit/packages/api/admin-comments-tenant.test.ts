@@ -298,4 +298,104 @@ describe("admin comments tenant isolation", () => {
       expect(select).not.toContain("posts!post_id");
     }
   });
+
+  it("suppresses custody /api/media/ avatar URLs on comment authors in both GET and PATCH moderation responses", async () => {
+    const custodyAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
+    const commentsGet = {
+      select: vi.fn(),
+      eq: vi.fn(),
+      order: vi.fn(),
+      range: vi.fn().mockResolvedValue({
+        data: [{ id: "c-1", user_id: "author" }],
+        error: null,
+        count: 1,
+      }),
+    };
+    commentsGet.select.mockReturnValue(commentsGet);
+    commentsGet.eq.mockReturnValue(commentsGet);
+    commentsGet.order.mockReturnValue(commentsGet);
+    const profiles = {
+      select: vi.fn(),
+      in: vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: "author",
+            first_name: "Ada",
+            last_name: "Lovelace",
+            full_name: "Ada Lovelace",
+            avatar_url: custodyAvatar,
+          },
+        ],
+        error: null,
+      }),
+    };
+    profiles.select.mockReturnValue(profiles);
+    getAdminClientMock.mockReturnValue({
+      client: {
+        from: vi.fn((table: string) =>
+          table === "post_comments" ? commentsGet : profiles,
+        ),
+        rpc: authorMembership,
+      },
+      error: null,
+    });
+    const getRes = await GET(
+      new Request("https://core.example/api/admin/comments") as NextRequest,
+    );
+    expect(getRes.status).toBe(200);
+    const getBody = (await getRes.json()) as {
+      comments: Array<{ author: { avatar_url: string | null } | null }>;
+    };
+    expect(getBody.comments[0]?.author?.avatar_url).toBeNull();
+
+    let call = 0;
+    const commentsPatch = {
+      select: vi.fn(),
+      update: vi.fn(),
+      eq: vi.fn(),
+      single: vi.fn().mockImplementation(async () => {
+        call += 1;
+        if (call === 1) {
+          return {
+            data: { id: "c-1", post: { tenant_id: TENANT_A } },
+            error: null,
+          };
+        }
+        return {
+          data: {
+            id: "c-1",
+            content: "Edited",
+            author: {
+              id: "author",
+              first_name: "Ada",
+              last_name: "Lovelace",
+              full_name: "Ada Lovelace",
+              avatar_url: custodyAvatar,
+            },
+          },
+          error: null,
+        };
+      }),
+    };
+    commentsPatch.select.mockReturnValue(commentsPatch);
+    commentsPatch.update.mockReturnValue(commentsPatch);
+    commentsPatch.eq.mockReturnValue(commentsPatch);
+    getAdminClientMock.mockReturnValue({
+      client: { from: vi.fn(() => commentsPatch), rpc: vi.fn() },
+      error: null,
+    });
+    const patchRes = await PATCH(
+      new Request("https://core.example/api/admin/comments/c-1", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: "Edited" }),
+      }) as NextRequest,
+      { params: Promise.resolve({ commentId: "c-1" }) },
+    );
+    expect(patchRes.status).toBe(200);
+    const patchBody = (await patchRes.json()) as {
+      comment: { author: { avatar_url: string | null } | null };
+    };
+    expect(patchBody.comment.author?.avatar_url).toBeNull();
+  });
 });

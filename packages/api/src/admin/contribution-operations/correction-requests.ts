@@ -11,7 +11,6 @@ import { loadContributionRefundAttempt, refundInProgress } from "./store";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 
-import type { ReceiptDeliverySelection } from "./receipt-delivery";
 import type {
   ContributionActionDependencies,
   ContributionActionResult,
@@ -110,7 +109,7 @@ export async function createContributionCorrectionRequestInSupabase(input: {
       status: "pending",
       expected_revision: input.request.expectedRevision ?? null,
       idempotency_key: input.request.idempotencyKey ?? null,
-      receipt_delivery_proposal: input.request.receiptDeliveryProposal ?? {},
+      receipt_delivery_proposal: {},
     })
     .select("id")
     .single();
@@ -248,12 +247,6 @@ export interface DecideCorrectionRequestInput {
   policy?: CorrectionApprovalPolicy;
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
-  /**
-   * Approver's updated receipt delivery choice (ADR-CD-030). When omitted,
-   * the requester's proposal stands; when provided, it overrides and the
-   * change is audited.
-   */
-  receiptDelivery?: ReceiptDeliverySelection | null;
   /** Optional hook creating requester follow-up work on rejection (#262). */
   createFollowUpTask?: (input: {
     tenantId: string;

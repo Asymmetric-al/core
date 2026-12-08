@@ -188,6 +188,13 @@ below record the set as #2256 froze it, not current authorization:
     changes or the grant is reactivated; no application code writes its table.
   - `atomic_update_profile_with_audit` (INVOKER): the profile's login holds a
     live row in the tenant since R1.
+  - `set_donor_avatar` and `attach_backfilled_donor_avatar` (AL-2678 Media
+    Purge PR 2a, `20270129010000`): tenant-context donor avatar custody RPCs
+    that look up the caller's profile row solely by `user_id`/`id` to clear
+    legacy `profiles.avatar_url` when no other tenant's donor row still relies
+    on it; both take authority from `p_tenant_id` / `authz.request_assignment()`
+    / `account_links` and never read `profiles.tenant_id` (proven by
+    `profilesTenantIdReads(...)` in `issue-2256`).
   - `atomic_update_user_role_with_audit`: dropped by WP2c (AL-2675) with
     GraphQL `updateUserRole`. The role-change and revoke commands that
     replace it (`tenant_guard.change_membership_role`,

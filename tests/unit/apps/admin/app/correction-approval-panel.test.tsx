@@ -18,12 +18,13 @@ import {
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
-import type { ContributionActionResult } from "@asym/api/admin/contribution-operations";
+import type {
+  ContributionActionResult,
+  ContributionReceiptDeliveryView,
+} from "@asym/api/admin/contribution-operations";
 
 // eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
-import type { ContributionReceiptDeliveryContext } from "../../../../../apps/admin/app/(app)/contributions/receipt-delivery-choice";
 
 // WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
 // download itself is replaced, ownApiFetch stays real.
@@ -53,8 +54,8 @@ const REQUEST_ID = "req-1";
 const DECISION_URL = `/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`;
 
 function makeReceiptDelivery(
-  overrides: Partial<ContributionReceiptDeliveryContext> = {},
-): ContributionReceiptDeliveryContext {
+  overrides: Partial<ContributionReceiptDeliveryView> = {},
+): ContributionReceiptDeliveryView {
   return {
     options: [
       { choice: "email", available: true, blockedReason: null },
@@ -115,7 +116,7 @@ function renderPanel({
   receiptDelivery = makeReceiptDelivery(),
 }: {
   correctionRequests?: ContributionCorrectionRequestView[];
-  receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptDelivery?: ContributionReceiptDeliveryView | null;
 } = {}) {
   return render(
     <QueryProvider>
@@ -692,7 +693,7 @@ describe("CorrectionApprovalPanel", () => {
     expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
 
-  it("always posts null receiptDelivery on approval even when a legacy defer proposal had no defer reason", async () => {
+  it("omits retired receiptDelivery on approval even when a legacy defer proposal had no defer reason (N4)", async () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
         status: "not_required",
@@ -727,8 +728,8 @@ describe("CorrectionApprovalPanel", () => {
     expect(body).toEqual({
       decision: "approve",
       reason: null,
-      receiptDelivery: null,
     });
+    expect("receiptDelivery" in body).toBe(false);
 
     const result = await view.findByTestId("correction-decision-result");
     expect(
@@ -780,8 +781,8 @@ describe("CorrectionApprovalPanel", () => {
     expect(body).toEqual({
       decision: "reject",
       reason: "Not a valid correction",
-      receiptDelivery: null,
     });
+    expect("receiptDelivery" in body).toBe(false);
   });
 
   it("does not render a legacy snapshot PDF download button after approval", async () => {

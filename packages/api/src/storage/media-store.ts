@@ -851,10 +851,11 @@ function parseFinalizeRpcResult(data: unknown): FinalizeRpcResult {
   };
 }
 
-export type MediaFinalizeLane = "cms" | "ministry";
+export type MediaFinalizeLane = "cms" | "ministry" | "care" | "donor_avatar";
 
 type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
-  { lane?: "cms" } | { lane: "ministry"; sessionClient: CommandClient }
+  | { lane?: "cms" }
+  | { lane: "ministry" | "care" | "donor_avatar"; sessionClient: CommandClient }
 );
 
 async function requireFinalizeLane(
@@ -864,21 +865,86 @@ async function requireFinalizeLane(
   assetId: string,
   input: FinalizeInput,
 ): Promise<void> {
-  const { data, error } = await admin
-    .from("ministry_media_uploads")
-    .select("created_by")
-    .eq("tenant_id", tenantId)
-    .eq("asset_id", assetId)
-    .maybeSingle();
-  if (error) {
+  if (input.lane === "care") {
+    const { data, error } = await input.sessionClient.rpc(
+      "admit_care_media_finalize",
+      { p_asset_id: assetId },
+    );
+    if (error || data !== true)
+      throw new ApiHttpError(
+        error && error.code !== "42501" ? 500 : 404,
+        "Media asset not found",
+      );
+    return;
+  }
+  const [ministryLookup, donorAvatarLookup] = await Promise.all([
+    admin
+      .from("ministry_media_uploads")
+      .select("created_by")
+      .eq("tenant_id", tenantId)
+      .eq("asset_id", assetId)
+      .maybeSingle(),
+    admin
+      .from("donor_avatar_uploads")
+      .select("user_id")
+      .eq("tenant_id", tenantId)
+      .eq("asset_id", assetId)
+      .maybeSingle(),
+  ]);
+  if (ministryLookup.error || donorAvatarLookup.error) {
     throw new ApiHttpError(500, "Failed to read media asset custody record");
   }
+  const ministryData = ministryLookup.data;
+  const donorAvatarData = donorAvatarLookup.data;
   const uploadedBy =
-    data && typeof data === "object" && "created_by" in data
-      ? data.created_by
+    ministryData &&
+    typeof ministryData === "object" &&
+    "created_by" in ministryData
+      ? ministryData.created_by
       : null;
+  const donorAvatarOwner =
+    donorAvatarData &&
+    typeof donorAvatarData === "object" &&
+    "user_id" in donorAvatarData
+      ? donorAvatarData.user_id
+      : null;
+
+  if (input.lane === "donor_avatar") {
+    const assignment = auth.assignment;
+    if (
+      donorAvatarOwner !== auth.userId ||
+      assignment?.membershipRole !== "donor" ||
+      assignment.tenantId !== tenantId ||
+      assignment.userId !== auth.userId
+    ) {
+      throw new ApiHttpError(404, "Media asset not found");
+    }
+    const { data: live, error: readError } = await input.sessionClient.rpc(
+      "current_user_assignments",
+      {},
+    );
+    if (readError) {
+      throw new ApiHttpError(500, "Failed to read the active donor assignment");
+    }
+    if (
+      !Array.isArray(live) ||
+      !live.some(
+        (row) =>
+          row?.id === assignment.assignmentId &&
+          row.user_id === auth.userId &&
+          row.tenant_id === tenantId &&
+          row.role === "donor",
+      )
+    ) {
+      throw new ApiHttpError(404, "Media asset not found");
+    }
+    return;
+  }
+
   if (input.lane !== "ministry") {
-    if (data != null) throw new ApiHttpError(404, "Media asset not found");
+    if (ministryData != null || donorAvatarData != null) {
+      throw new ApiHttpError(404, "Media asset not found");
+    }
     return;
   }
   const assignment = auth.assignment;
@@ -923,12 +989,17 @@ export async function finalizeMediaUpload(
     throw createCancelledTransformError();
   }
   const admin = requireMediaAdminClient();
-  await requireFinalizeLane(admin, auth, tenantId, assetId, input);
 
   const existing = await fetchMediaAssetRow(admin, tenantId, assetId);
   if (!existing) {
     throw new ApiHttpError(404, "Media asset not found");
   }
+  if (
+    ("care_purpose" in existing && existing.care_purpose != null) !==
+    (input.lane === "care")
+  )
+    throw new ApiHttpError(404, "Media asset not found");
+  await requireFinalizeLane(admin, auth, tenantId, assetId, input);
   if (existing.status === "ready") {
     return toMediaAssetRecord(existing);
   }
@@ -1756,4 +1827,22 @@ export async function runDisposableMediaPurgeAndSweep(options: {
     ttlSeconds: options.ttlSeconds,
     disposableTenantId: requireValidUuid(options.tenantId),
   });
+}
+
+export {
+  assertMatchingDonorAvatarTarget,
+  parseLegacyDonorAvatarObjectKey,
+  type LegacyDonorAvatarBackfillSummary,
+} from "./donor-avatar-backfill";
+
+export async function backfillLegacyDonorAvatars(options?: {
+  tenantId?: string;
+  origin?: string;
+  limit?: number;
+  afterId?: string;
+  dryRun?: boolean;
+}) {
+  const { runLegacyDonorAvatarBackfill } =
+    await import("./donor-avatar-backfill");
+  return runLegacyDonorAvatarBackfill(requireMediaAdminClient(), options);
 }

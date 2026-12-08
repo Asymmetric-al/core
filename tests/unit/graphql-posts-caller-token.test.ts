@@ -317,10 +317,22 @@ describe("WP7 2b: GraphQL refuses direct missionary writes to reviewed public pr
 
     s.auth = donor;
     s.adminRpc.length = 0;
-    const donorAvatar = await run(
+    const arbitraryDonorAvatar = await run(
       'mutation { updateMyProfile(input: { avatarUrl: "https://cdn.example/donor.jpg" }) { id } }',
     );
+    expect(JSON.stringify(arbitraryDonorAvatar.errors)).toContain(
+      "BAD_USER_INPUT",
+    );
+    expect(s.adminRpc).toEqual([]);
+
+    const donorAvatarAssetId = "88888888-8888-4888-8888-888888888888";
+    const donorAvatar = await run(
+      `mutation { updateMyProfile(input: { avatarUrl: "/api/media/${donorAvatarAssetId}" }) { id } }`,
+    );
     expect(donorAvatar.errors).toBeUndefined();
-    expect(s.adminRpc).toHaveLength(1);
+    expect(s.adminRpc.map(([name]) => name)).toEqual([
+      "set_donor_avatar",
+      "atomic_update_profile_with_audit",
+    ]);
   });
 });

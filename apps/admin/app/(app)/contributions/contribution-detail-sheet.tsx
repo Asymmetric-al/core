@@ -91,12 +91,12 @@ import {
   heldWriteTitle,
 } from "./unknown-outcome-title";
 
-import type { ContributionReceiptDeliveryContext } from "./receipt-delivery-choice";
 import type { Contribution } from "./types";
 import type {
   ContributionActionAvailability,
   ContributionCrmPostState,
   ContributionProviderProof,
+  ContributionReceiptDeliveryView,
   CrmPostFailedScope,
 } from "@asym/api/admin/contribution-operations";
 import type {
@@ -374,7 +374,7 @@ interface ContributionDetailSheetProps {
   detailRevision?: string | null;
   stagedGiftUpdatedAt?: string | null;
   /** Updated receipt delivery context for receipt-affecting corrections. */
-  receiptDelivery?: ContributionReceiptDeliveryContext | null;
+  receiptDelivery?: ContributionReceiptDeliveryView | null;
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
   writeHold?: GiftWriteHold;

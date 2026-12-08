@@ -57,6 +57,8 @@ export const AL2678_D18 =
   "D-18, AL-2678 (WP5 part 1): donor_activities_donor_id_fkey and missionary_tasks_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (14 to 12) for OTHER_COMPOSITE, beside the new external_identifiers_donor_same_tenant_fk; follower_requests_donor_id_fkey stays on the list until part 2 moves the running build's embed of donors by a column hint on donor_id";
 export const AL2681_WP8B =
   "AL-2681 (WP8b pull request 1, 20261201030000): staged_gifts_donor_id_fkey and donation_saga_outbox_donor_id_fkey became same-tenant composite keys, so they left the shrink-only follow-up list (12 to 10) for OTHER_COMPOSITE";
+export const AL2678_MEDIA_PURGE_2A =
+  "AL-2678 (Media Purge PR 2a, 20270129010000): donor_avatar_uploads_donor_fkey, media_uses_donor_avatar_fkey, and donor_avatar_clears_donor_fkey added as same-tenant composite keys into public.donors in OTHER_COMPOSITE";
 /**
  * Composite donor FKs added by other issues: tenant-safe already, so neither
  * spine nor follow-up. #2255's claim tables (20261025090000, develop d1f0af94).
@@ -72,6 +74,9 @@ export const OTHER_COMPOSITE = [
   "gift_receipt_facts_donor_same_tenant_fk",
   "staged_gifts_donor_id_fkey",
   "donation_saga_outbox_donor_id_fkey",
+  "donor_avatar_uploads_donor_fkey",
+  "media_uses_donor_avatar_fkey",
+  "donor_avatar_clears_donor_fkey",
 ];
 
 /** Spec §2 In 3, verbatim: the read-only operator preflight query. */

@@ -120,12 +120,9 @@ export { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "./catalog";
 export {
   assertReceiptSnapshotPdfCapability,
   computeReceiptAffectedFields,
-  evaluateReceiptDeliveryOptions,
   holdsReceiptSnapshotPdfCapability,
   parseReceiptDeliverySelection,
-  resolveConfirmedReceiptDelivery,
   resolveTenantReceiptDeliveryPolicy,
-  validateReceiptDeliverySelection,
   type ReceiptDeliveryChoice,
   type ReceiptDeliveryDonorContext,
   type ReceiptDeliveryOption,
@@ -151,7 +148,6 @@ export {
   viewerCanUseContributionOperation,
 } from "./viewer-action-availability";
 export {
-  buildContributionReceiptDeliveryView,
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,

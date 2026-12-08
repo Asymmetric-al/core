@@ -1055,6 +1055,11 @@ describe("ContributionDetailSheet pending action focus", () => {
         (calls[0]?.payload as Record<string, unknown> | undefined)
           ?.currentReceipt,
       ).toBeUndefined();
+      expect(calls[0]?.idempotencyKey).toEqual(
+        expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+        ),
+      );
       expect(calls[1]?.idempotencyKey).toBe(calls[0]?.idempotencyKey);
     } finally {
       globalThis.fetch = prior;

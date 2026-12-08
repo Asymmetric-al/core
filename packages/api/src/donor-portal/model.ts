@@ -512,6 +512,8 @@ export function buildDonorPortalSnapshot(input: {
   donationsComplete?: boolean;
   postedGiftLines?: DonorPostedGiftLine[];
   receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>;
+  currentAvatarUrl?: string | null;
+  currentAvatarCleared?: boolean;
 }): DonorPortalSnapshot {
   const now = input.now ?? new Date();
   const currentYear = now.getUTCFullYear();
@@ -822,13 +824,25 @@ export function buildDonorPortalSnapshot(input: {
     input.profile.email ||
     "Donor";
 
+  const donorAvatar =
+    input.donor.avatar_url && !custodyImagePath(input.donor.avatar_url)
+      ? input.donor.avatar_url
+      : null;
+  const profileAvatar =
+    input.profile.avatar_url && !custodyImagePath(input.profile.avatar_url)
+      ? input.profile.avatar_url
+      : null;
+  const avatarUrl = input.currentAvatarCleared
+    ? null
+    : (input.currentAvatarUrl ?? donorAvatar ?? profileAvatar ?? null);
+
   return {
     profile: {
       id: input.profile.id,
       displayName,
       email: input.profile.email || input.donor.email,
       phone: input.profile.phone || input.donor.phone || input.donor.mobile,
-      avatarUrl: input.profile.avatar_url || input.donor.avatar_url,
+      avatarUrl,
     },
     donor: {
       id: input.donor.id,
