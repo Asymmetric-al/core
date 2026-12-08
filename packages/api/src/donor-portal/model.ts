@@ -216,7 +216,9 @@ export type DonorPortalDonation = {
 };
 
 export type DonorPortalReceiptFile =
-  { state: "ready"; url: string } | { state: "pending" };
+  | { state: "ready"; url: string }
+  | { state: "pending" }
+  | { state: "reissuing" };
 
 export type DonorPortalGiftMissionary = {
   id: string;
@@ -477,8 +479,10 @@ function paymentLabel(value: string | null | undefined): string {
 function storedReceiptFile(
   files: ReadonlyMap<string, DonorPortalReceiptFile> | undefined,
   postedGiftId: string | undefined,
-): { receiptFile?: DonorPortalReceiptFile } {
+): { receiptFile?: DonorPortalReceiptFile; receiptUrl?: null } {
   const receiptFile = postedGiftId ? files?.get(postedGiftId) : undefined;
+  if (receiptFile?.state === "reissuing")
+    return { receiptFile, receiptUrl: null };
   return receiptFile ? { receiptFile } : {};
 }
 

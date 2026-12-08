@@ -189,6 +189,26 @@ function countingRenderer(bytes: Uint8Array = RENDERED) {
 }
 
 describe("AL-2681 WP8b P4a: the receipt-file job", () => {
+  it.each([
+    ["JPY", "¥6,000"],
+    ["KWD", "KWD 6.000"],
+  ])(
+    "uses the recorded %s minor units in the file handed to the renderer",
+    async (currency, expected) => {
+      const row = claimedRow();
+      row.facts.currency = currency.toLowerCase();
+      row.facts.total_amount_cents = 6000;
+      const fake = fakeClient({ rows: [row] });
+      const { renderer, calls } = countingRenderer();
+      expect(
+        await runReceiptFileJob({
+          client: fake.client,
+          resolveRenderer: async () => renderer,
+        }),
+      ).toMatchObject({ ready: 1 });
+      expect(calls[0]!.html).toContain(expected);
+    },
+  );
   it("with no production renderer it holds the waiting files and claims nothing", async () => {
     const fake = fakeClient({ rows: [claimedRow()] });
 
@@ -435,6 +455,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       fake.rpcCalls.forEach((c) => fns.add(c.fn));
       fake.storageCalls.forEach((c) => buckets.add(c.bucket));
       tables.push(...fake.tables);
+      expect(sendEmailMock).not.toHaveBeenCalled();
     }
     expect([...fns].sort()).toEqual([
       "gift_receipt_file_claim",
