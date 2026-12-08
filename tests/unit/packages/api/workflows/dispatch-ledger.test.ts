@@ -420,6 +420,7 @@ describe("workflow dispatch ledger (#288)", () => {
       p_error_code: null,
       p_error_message: null,
       p_retry_backoff_seconds: null,
+      p_attempt_already_counted: false,
     });
   });
 
@@ -482,6 +483,7 @@ describe("workflow dispatch ledger (#288)", () => {
       p_error_code: "workflow_dispatch_failed",
       p_error_message: "connect ECONNREFUSED",
       p_retry_backoff_seconds: 60,
+      p_attempt_already_counted: false,
     });
   });
 
@@ -1014,26 +1016,102 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const inboundRows = [...(options.inboundMessages ?? [])];
     const queriedTables: string[] = [];
 
-    const rpc = vi.fn(async (name: string) => {
-      if (name === "acquire_workflow_work_claim") {
-        return {
-          data: {
-            acquired: true,
-            claim_id: CLAIM_ID,
-            tenant_id: currentRow.tenant_id,
-            expires_at: "2026-06-11T00:05:00.000Z",
-          },
-          error: null,
-        };
-      }
-      if (name === "release_workflow_work_claim") {
-        return {
-          data: { released: true, tenant_id: currentRow.tenant_id },
-          error: null,
-        };
-      }
-      return { data: null, error: { message: `unexpected rpc ${name}` } };
-    });
+    const rpc = vi.fn(
+      async (name: string, args: Record<string, unknown> = {}) => {
+        if (name === "acquire_workflow_work_claim") {
+          return {
+            data: {
+              acquired: true,
+              claim_id: CLAIM_ID,
+              tenant_id: currentRow.tenant_id,
+              expires_at: "2026-06-11T00:05:00.000Z",
+            },
+            error: null,
+          };
+        }
+        if (name === "release_workflow_work_claim") {
+          return {
+            data: { released: true, tenant_id: currentRow.tenant_id },
+            error: null,
+          };
+        }
+        if (name === OUTCOME_COMMAND) {
+          if (args.p_request_id !== currentRow.id) {
+            return {
+              data: {
+                outcome: "unknown_anchor",
+                request_id: args.p_request_id,
+              },
+              error: null,
+            };
+          }
+          const dispatched = Boolean(args.p_dispatched);
+          const writable =
+            currentRow.status === "pending" ||
+            currentRow.status === "failed" ||
+            (dispatched && currentRow.status === "dead_letter");
+          if (!writable) {
+            return {
+              data: {
+                outcome: "unchanged",
+                request: { ...currentRow },
+                tenant_id: currentRow.tenant_id,
+              },
+              error: null,
+            };
+          }
+          const attemptAlreadyCounted = Boolean(args.p_attempt_already_counted);
+          const attempts = attemptAlreadyCounted
+            ? currentRow.dispatch_attempts
+            : currentRow.dispatch_attempts + 1;
+          const nowIso = new Date().toISOString();
+          currentRow = dispatched
+            ? {
+                ...currentRow,
+                status: "dispatched",
+                dispatch_attempts: attempts,
+                event_ids: Array.isArray(args.p_event_ids)
+                  ? [...(args.p_event_ids as string[])]
+                  : [],
+                dispatched_at: nowIso,
+                last_error_code: null,
+                last_error_message: null,
+                updated_at: nowIso,
+              }
+            : {
+                ...currentRow,
+                status: "failed",
+                dispatch_attempts: attempts,
+                last_error_code:
+                  typeof args.p_error_code === "string"
+                    ? args.p_error_code
+                    : null,
+                last_error_message:
+                  typeof args.p_error_message === "string"
+                    ? args.p_error_message
+                    : null,
+                next_attempt_at: new Date(
+                  Date.now() +
+                    (typeof args.p_retry_backoff_seconds === "number"
+                      ? args.p_retry_backoff_seconds
+                      : 0) *
+                      1000 *
+                      attempts,
+                ).toISOString(),
+                updated_at: nowIso,
+              };
+          return {
+            data: {
+              outcome: "recorded",
+              request: { ...currentRow },
+              tenant_id: currentRow.tenant_id,
+            },
+            error: null,
+          };
+        }
+        return { data: null, error: { message: `unexpected rpc ${name}` } };
+      },
+    );
 
     const from = vi.fn((table: string) => {
       queriedTables.push(table);

@@ -33,11 +33,15 @@
 --    the lock is held. updated_at stays the table trigger's: the start of the
 --    transaction, which can be earlier by the time spent waiting.
 --    An outcome is refused 22023 before the row is read when it is neither
---    accepted nor refused; when it is accepted with an error, with a backoff,
---    or with event ids that are not one flat list without a null; and when it
---    is refused with an event id, with no error code (a blank one is none), or
---    with a backoff outside 0 to 86400 seconds. Outside READ COMMITTED the
---    command refuses 25001, as the lane's other locking commands do.
+--    accepted nor refused; when p_attempt_already_counted is NULL; when it is
+--    accepted with an error, with a backoff, or with event ids that are not
+--    one flat list without a null; and when it is refused with an event id,
+--    with no error code (a blank one is none), or with a backoff outside 0 to
+--    86400 seconds. When p_attempt_already_counted is TRUE (used after an
+--    inbound-resume start fence already incremented dispatch_attempts), the
+--    command keeps the stored dispatch_attempts instead of counting twice and
+--    refuses 22023 if no attempt has been recorded yet. Outside READ COMMITTED
+--    the command refuses 25001, as the lane's other locking commands do.
 -- 2. public.record_workflow_dispatch_outcome(request, ...), the worker
 --    wrapper: one read of the request's organization, unknown_anchor when
 --    there is none.
@@ -59,7 +63,7 @@
 -- function already exists), rolling back and changing nothing. This file has
 -- committed when this read-only check is true (false, never an error, before
 -- it has):
---   SELECT to_regprocedure('public.record_workflow_dispatch_outcome(uuid, boolean, text[], text, text, integer)') IS NOT NULL
+--   SELECT to_regprocedure('public.record_workflow_dispatch_outcome(uuid, boolean, text[], text, text, integer, boolean)') IS NOT NULL
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and this file's version,
 -- 20270130010000.
@@ -72,8 +76,8 @@
 -- fingerprint reads them. The full Down:
 --   BEGIN;
 --   SET LOCAL lock_timeout = '5s';
---   DROP FUNCTION public.record_workflow_dispatch_outcome(uuid, boolean, text[], text, text, integer);
---   DROP FUNCTION tenant_guard.record_workflow_dispatch_outcome(uuid, uuid, boolean, text[], text, text, integer);
+--   DROP FUNCTION public.record_workflow_dispatch_outcome(uuid, boolean, text[], text, text, integer, boolean);
+--   DROP FUNCTION tenant_guard.record_workflow_dispatch_outcome(uuid, uuid, boolean, text[], text, text, integer, boolean);
 --   REVOKE UPDATE ON TABLE public.workflow_dispatch_requests FROM tenant_guard;
 --   GRANT UPDATE ON TABLE public.workflow_dispatch_requests TO tenant_guard;
 --   COMMIT;
@@ -105,7 +109,8 @@ CREATE FUNCTION tenant_guard.record_workflow_dispatch_outcome(
   p_event_ids TEXT[],
   p_error_code TEXT,
   p_error_message TEXT,
-  p_retry_backoff_seconds INTEGER
+  p_retry_backoff_seconds INTEGER,
+  p_attempt_already_counted BOOLEAN DEFAULT FALSE
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -128,6 +133,10 @@ BEGIN
 
   IF p_dispatched IS NULL THEN
     RAISE EXCEPTION 'A dispatch outcome is accepted or refused' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_attempt_already_counted IS NULL THEN
+    RAISE EXCEPTION 'Attempt counted flag must be true or false' USING ERRCODE = '22023';
   END IF;
 
   IF p_dispatched THEN
@@ -179,8 +188,15 @@ BEGIN
     );
   END IF;
 
+  IF p_attempt_already_counted AND v_req.dispatch_attempts < 1 THEN
+    RAISE EXCEPTION 'An already-counted dispatch requires a recorded attempt' USING ERRCODE = '22023';
+  END IF;
+
   v_now := pg_catalog.clock_timestamp();
-  v_attempts := v_req.dispatch_attempts + 1;
+  v_attempts := CASE
+    WHEN p_attempt_already_counted THEN v_req.dispatch_attempts
+    ELSE v_req.dispatch_attempts + 1
+  END;
 
   IF p_dispatched THEN
     UPDATE public.workflow_dispatch_requests AS r
@@ -221,7 +237,8 @@ CREATE FUNCTION public.record_workflow_dispatch_outcome(
   p_event_ids TEXT[],
   p_error_code TEXT,
   p_error_message TEXT,
-  p_retry_backoff_seconds INTEGER
+  p_retry_backoff_seconds INTEGER,
+  p_attempt_already_counted BOOLEAN DEFAULT FALSE
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -251,22 +268,23 @@ BEGIN
     p_event_ids,
     p_error_code,
     p_error_message,
-    p_retry_backoff_seconds
+    p_retry_backoff_seconds,
+    p_attempt_already_counted
   );
 END;
 $$;
 
 REVOKE ALL ON FUNCTION
-  tenant_guard.record_workflow_dispatch_outcome(UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER),
-  public.record_workflow_dispatch_outcome(UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER)
+  tenant_guard.record_workflow_dispatch_outcome(UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER, BOOLEAN),
+  public.record_workflow_dispatch_outcome(UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT EXECUTE ON FUNCTION
-  tenant_guard.record_workflow_dispatch_outcome(UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER),
-  public.record_workflow_dispatch_outcome(UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER)
+  tenant_guard.record_workflow_dispatch_outcome(UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER, BOOLEAN),
+  public.record_workflow_dispatch_outcome(UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER, BOOLEAN)
   TO service_role;
 
-ALTER FUNCTION tenant_guard.record_workflow_dispatch_outcome(UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER)
+ALTER FUNCTION tenant_guard.record_workflow_dispatch_outcome(UUID, UUID, BOOLEAN, TEXT[], TEXT, TEXT, INTEGER, BOOLEAN)
   OWNER TO tenant_guard;
 
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

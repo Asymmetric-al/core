@@ -225,6 +225,7 @@ function createScanClientMock(options: ScanClientOptions) {
         p_tenant_id?: string;
         p_request_id?: string;
         p_dispatched?: boolean;
+        p_attempt_already_counted?: boolean;
       },
     ) => {
       if (fn === "record_workflow_dispatch_outcome") {
@@ -238,7 +239,9 @@ function createScanClientMock(options: ScanClientOptions) {
                 request: {
                   ...row,
                   status: args.p_dispatched ? "dispatched" : "failed",
-                  dispatch_attempts: row.dispatch_attempts + 1,
+                  dispatch_attempts: args.p_attempt_already_counted
+                    ? row.dispatch_attempts
+                    : row.dispatch_attempts + 1,
                 },
                 tenant_id: row.tenant_id,
               }
@@ -308,6 +311,7 @@ describe("dispatch recovery scan (#289)", () => {
       p_error_code: null,
       p_error_message: null,
       p_retry_backoff_seconds: null,
+      p_attempt_already_counted: false,
     });
     expect(mock.rpc).toHaveBeenCalledWith(
       "release_workflow_work_claim",

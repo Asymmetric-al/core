@@ -57,13 +57,17 @@ type LedgerAdapter = {
     args: Fields,
   ): Result;
 };
-const outcomeArguments = [
+const requiredOutcomeArguments = [
   "p_request_id",
   "p_dispatched",
   "p_event_ids",
   "p_error_code",
   "p_error_message",
   "p_retry_backoff_seconds",
+];
+const outcomeArguments = [
+  ...requiredOutcomeArguments,
+  "p_attempt_already_counted",
 ];
 const refusedArgument = (message: string): Result => ({
   data: null,
@@ -434,7 +438,10 @@ export class WorkflowLedgerTable {
   private recordOutcome(args: Fields): Result {
     only(args, outcomeArguments);
     const sent = outcomeArguments.filter((name) => args[name] !== undefined);
-    if (sent.length < outcomeArguments.length)
+    const sentRequired = requiredOutcomeArguments.filter(
+      (name) => args[name] !== undefined,
+    );
+    if (sentRequired.length < requiredOutcomeArguments.length)
       return {
         data: null,
         error: {
@@ -451,10 +458,16 @@ export class WorkflowLedgerTable {
     const code = args.p_error_code ?? null;
     const message = args.p_error_message ?? null;
     const backoff = args.p_retry_backoff_seconds ?? null;
+    const attemptAlreadyCounted =
+      args.p_attempt_already_counted === undefined
+        ? false
+        : args.p_attempt_already_counted;
     if (
       typeof id !== "string" ||
       !uuid.test(id) ||
       (dispatched !== null && typeof dispatched !== "boolean") ||
+      (attemptAlreadyCounted !== null &&
+        typeof attemptAlreadyCounted !== "boolean") ||
       (eventIds !== null &&
         !(
           Array.isArray(eventIds) &&
@@ -482,6 +495,8 @@ export class WorkflowLedgerTable {
       };
     if (dispatched === null)
       return refusedArgument("A dispatch outcome is accepted or refused");
+    if (attemptAlreadyCounted === null)
+      return refusedArgument("Attempt counted flag must be true or false");
     if (dispatched && (code !== null || message !== null))
       return refusedArgument("An accepted dispatch carries no error");
     if (dispatched && backoff !== null)
@@ -513,7 +528,13 @@ export class WorkflowLedgerTable {
       row.status === "failed" ||
       (dispatched && row.status === "dead_letter");
     if (!takesOutcome) return answer("unchanged");
-    const attempts = row.dispatch_attempts + 1;
+    if (attemptAlreadyCounted && row.dispatch_attempts < 1)
+      return refusedArgument(
+        "An already-counted dispatch requires a recorded attempt",
+      );
+    const attempts = attemptAlreadyCounted
+      ? row.dispatch_attempts
+      : row.dispatch_attempts + 1;
     const patch = dispatched
       ? {
           status: "dispatched",

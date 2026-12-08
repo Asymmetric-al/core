@@ -329,6 +329,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       p_error_code: null,
       p_error_message: null,
       p_retry_backoff_seconds: null,
+      p_attempt_already_counted: false,
     });
     expect(fake.from).not.toHaveBeenCalled();
   });
@@ -366,6 +367,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       p_error_code: "workflow_dispatch_failed",
       p_error_message: "connect ECONNREFUSED",
       p_retry_backoff_seconds: 60,
+      p_attempt_already_counted: false,
     });
     expect(fake.from).not.toHaveBeenCalled();
   });
@@ -482,6 +484,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
       p_error_code: "workflow_dispatch_failed",
       p_error_message: expect.stringMatching(/workflow_envelope_invalid/),
       p_retry_backoff_seconds: 60,
+      p_attempt_already_counted: false,
     });
   });
 
