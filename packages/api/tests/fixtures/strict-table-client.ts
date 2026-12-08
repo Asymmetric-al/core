@@ -13,7 +13,6 @@ type Failure = { code?: string; message: string };
 type Result = { data: unknown; error: Failure | null; count?: number };
 type Sort = { column: string; ascending: boolean; nullsFirst: boolean };
 type OrderOptions = { ascending?: boolean; nullsFirst?: boolean };
-type SelectOptions = { count?: unknown; head?: unknown };
 
 const NOT_ONE_ROW = { code: "PGRST116", message: "not exactly one row" };
 const ELSEWHERE =
@@ -64,7 +63,7 @@ export class StrictTableQuery implements PromiseLike<Result> {
     return this.where(method, column, (cell) => cell !== null && keep(cell));
   }
 
-  select(columns = "*", options?: SelectOptions) {
+  select(columns = "*", options?: Record<string, unknown>) {
     if (options) {
       const allowedKeys = Object.keys(options).every(
         (key) => key === "count" || key === "head",
