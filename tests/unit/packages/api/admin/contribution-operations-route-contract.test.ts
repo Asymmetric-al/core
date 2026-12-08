@@ -552,7 +552,15 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
         userId: "user-1",
         profileId: "profile-1",
         role: "staff",
-        memberships: membershipsForRole("finance", tenantId),
+        memberships: [
+          {
+            tenantId,
+            role: "staff",
+            staffRole: "finance",
+            isActive: true,
+            isTenantAdmin: false,
+          },
+        ],
         assignment: {
           tenantId,
           userId: "user-1",

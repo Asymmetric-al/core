@@ -105,6 +105,14 @@ const receiptEvidenceSchema = z
       ),
   })
   .strict();
+function isValidCurrentReceiptEmailSelection(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    z.guid().safeParse(value.adjustmentId).success &&
+    value.choice === "email"
+  );
+}
+
 export const actionRequestSchema = z
   .object({
     // GUID shape, not strict RFC UUIDs: seeded and imported gifts use ids
@@ -128,7 +136,8 @@ export const actionRequestSchema = z
         !body.stagedGiftId ||
         !z.guid().safeParse(body.idempotencyKey).success ||
         !z.guid().safeParse(body.payload.resendOf).success ||
-        body.payload.currentReceipt !== undefined)
+        (body.payload.currentReceipt !== undefined &&
+          !isValidCurrentReceiptEmailSelection(body.payload.currentReceipt)))
     )
       ctx.addIssue({
         code: "custom",
@@ -381,12 +390,17 @@ export const POST = withPlatformOperation(
     let evidenceCommand = false;
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
-      evidenceCommand = !!body.receiptEvidence;
+      const retiredCurrentReceipt =
+        body.actionType === "resend_receipt" &&
+        body.payload.currentReceipt !== undefined;
+      const linkedEvidenceResend =
+        Boolean(body.receiptEvidence) && !retiredCurrentReceipt;
+      evidenceCommand = linkedEvidenceResend;
       const refusal = await requireRefundProof(body.actionType, request, auth);
       if (refusal) return refusal;
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
-        reconcile: !!body.receiptEvidence,
+        reconcile: linkedEvidenceResend,
         request,
         auth,
       });
@@ -403,8 +417,8 @@ export const POST = withPlatformOperation(
       });
       let replayed = false;
       let expectedRevision = body.expectedRevision ?? null;
-      if (body.receiptEvidence) {
-        const evidence = body.receiptEvidence;
+      if (linkedEvidenceResend) {
+        const evidence = body.receiptEvidence!;
         const session = callerSession.sessionClient;
         if (
           !session ||

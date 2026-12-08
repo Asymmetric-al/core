@@ -21,6 +21,7 @@ import {
   recordsOf,
   refused,
   receiptClockClient,
+  removeMailSides,
   serviceClient,
   setReceipt,
   type MailSide,
@@ -29,12 +30,15 @@ import {
   deliverMail,
   mailClient,
 } from "../../../../packages/api/src/email/gateway";
-import { prepareStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import {
+  prepareStagedGiftReceipt,
+  rebuildStagedGiftReceipt,
+  sendStagedGiftReceipt,
+} from "../../../../packages/api/src/giving/receipts";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as mailProvider from "@asym/email";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -800,10 +804,28 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(first.calls[0]?.options.subject).toContain("$17.00");
       await age(row.recordId!, "pending", null);
-      const retry = provider();
+      const blocked = provider();
       expect(
-        (await mailPart(mailDeps(replay.url, retry.send))).listed,
+        (await mailPart(mailDeps(replay.url, blocked.send))).listed,
       ).toBeGreaterThan(0);
+      expect(callsFor(blocked, gift)).toHaveLength(0);
+      const rebuilt = await rebuildStagedGiftReceipt({
+        supabaseAdmin: serviceClient(replay.url) as never,
+        tenantId: gift.tenant,
+        stagedGiftId: gift.gift,
+      });
+      const retry = provider();
+      await deliverMail(
+        mailClient(serviceClient(replay.url)),
+        {
+          ...rebuilt.submission!,
+          receiptPayload: undefined,
+          followUp: false,
+          takeUp: true,
+          resendOf: null,
+        },
+        mailDeps(replay.url, retry.send),
+      );
       expect(callsFor(retry, gift).map((c) => c.options)).toEqual(
         first.calls.map((c) => c.options),
       );
@@ -838,8 +860,27 @@ describe.skipIf(!ADMIN_URL)(
       );
       await age(record!.id, "pending", null);
       await correctAt(1700, stamp("123600"));
+      const blocked = provider();
+      await mailPart(mailDeps(replay.url, blocked.send));
+      expect(callsFor(blocked, s)).toHaveLength(0);
+      const rebuilt = await rebuildStagedGiftReceipt({
+        supabaseAdmin: serviceClient(replay.url) as never,
+        tenantId: s.tenant,
+        stagedGiftId: s.gift,
+      });
       const retry = provider();
-      await mailPart(mailDeps(replay.url, retry.send));
+      await deliverMail(
+        mailClient(serviceClient(replay.url)),
+        {
+          ...rebuilt.submission!,
+          submissionKey: String(record!.idempotency_key),
+          receiptPayload: undefined,
+          followUp: false,
+          takeUp: true,
+          resendOf: null,
+        },
+        mailDeps(replay.url, retry.send),
+      );
       expect(
         callsFor(retry, s).map((c) => [
           c.options.subject,
@@ -1369,23 +1410,24 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("a correction with no corrected receipt, as the previous build leaves one, does not withhold the first receipt: the mail part sends it once, with the request its record was opened with", async () => {
+    it("a correction with no receipt_action after snapshot retirement refuses take-up of the stale pending plain-text first receipt so the old amount is never emailed", async () => {
       const s = await side("NoCorrectedReceipt");
-      const first = await ended(s, 3);
-      await age(first.id, "pending", null);
-      await correct(s, 2000);
-      const part = provider();
-      await mailPart(mailDeps(replay.url, part.send));
-      expect(callsFor(part, s)).toHaveLength(1);
-      expect(callsFor(part, s)[0]!.options.subject).toBe(
-        "Your donation receipt for $25.00",
-      );
-      expect((await firstReceipts(s))[0]).toMatchObject({
-        id: first.id,
-        status: "sent",
-        error_code: null,
-      });
-      expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
+      try {
+        const first = await ended(s, 3);
+        await age(first.id, "pending", null);
+        await correct(s, 2000);
+        const part = provider();
+        await mailPart(mailDeps(replay.url, part.send));
+        expect(callsFor(part, s)).toHaveLength(0);
+        expect((await firstReceipts(s))[0]).toMatchObject({
+          id: first.id,
+          status: "pending",
+          resend_message_id: null,
+        });
+        expect((await giftReceipt(db, s.gift)).receipt_status).not.toBe("sent");
+      } finally {
+        await removeMailSides(db, [s]);
+      }
     });
 
     it("a correction made while the payment is processing, which makes no corrected receipt, mails nothing; once the payment completes the first receipt goes once, with the corrected amount", async () => {

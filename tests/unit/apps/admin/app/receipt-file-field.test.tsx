@@ -7,12 +7,13 @@ import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// eslint-disable-next-line no-restricted-imports -- AL-2681: detail query key for receipt-file invalidation test.
+import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 // eslint-disable-next-line no-restricted-imports -- AL-2681: the receipt-file field at its public UI boundary.
 import {
   LinkedReceiptResendForm,
   ReceiptFileField,
 } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
-import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 
 const { ownApiDownloadMock } = vi.hoisted(() => ({
   ownApiDownloadMock: vi.fn(async () => undefined),

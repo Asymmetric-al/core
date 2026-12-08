@@ -724,6 +724,7 @@ export function ContributionDetailSheet({
           canSendReceipt={canSendReceipt}
           receiptAttempt={receiptAttempt}
           correctedReceiptPending={correctedReceiptPending}
+          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
           receiptRevision={detailRevision}
           receiptActionPending={receiptActionPending}
           stagedGiftId={stagedGiftId}
@@ -1573,6 +1574,7 @@ function RetiredCrmPostingNote({
 
 function ContributionActionsSection({
   correctedReceiptPending,
+  hasLegacyCorrectionReceipt,
   missingStagedGiftWorkflow,
   handleCopyTxn,
   canSendReceipt,
@@ -1602,6 +1604,7 @@ function ContributionActionsSection({
   receiptRevision?: string | null;
   receiptAttempt: ContributionDetailSheetProps["receiptAttempt"];
   correctedReceiptPending: boolean;
+  hasLegacyCorrectionReceipt: boolean;
   receiptActionPending: boolean;
   stagedGiftId: Contribution["stagedGiftId"];
   isActionPending: boolean;
@@ -1660,6 +1663,7 @@ function ContributionActionsSection({
               !stagedGiftId ||
               receiptUnavailable ||
               correctedReceiptPending ||
+              hasLegacyCorrectionReceipt ||
               Boolean(
                 receiptAttempt &&
                 !receiptDeliveryIsResolved(receiptAttempt.status),

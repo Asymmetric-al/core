@@ -93,9 +93,31 @@ export async function createContributionCorrectionRequestInSupabase(input: {
     sourceSurface: ContributionSourceSurface;
     expectedRevision?: string | null;
     idempotencyKey?: string | null;
+    legacyIdempotencyKey?: string | null;
     receiptDeliveryProposal?: Record<string, unknown> | null;
   };
 }): Promise<string> {
+  if (
+    input.request.legacyIdempotencyKey &&
+    input.request.legacyIdempotencyKey !== input.request.idempotencyKey
+  ) {
+    const existingLegacy = await input.supabaseAdmin
+      .from("contribution_correction_requests")
+      .select("id")
+      .eq("tenant_id", input.request.tenantId)
+      .eq("donation_id", input.request.contributionId)
+      .eq("status", "pending")
+      .eq("idempotency_key", input.request.legacyIdempotencyKey)
+      .maybeSingle();
+
+    if (existingLegacy.error) {
+      throw new Error(existingLegacy.error.message);
+    }
+    if (isRecord(existingLegacy.data)) {
+      return asString(existingLegacy.data.id) ?? "";
+    }
+  }
+
   const insertResult = await input.supabaseAdmin
     .from("contribution_correction_requests")
     .insert({

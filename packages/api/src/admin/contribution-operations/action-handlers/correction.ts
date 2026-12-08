@@ -1,4 +1,5 @@
 import { ApiHttpError } from "../../../shared/http-errors";
+import { isRecord } from "../../../shared/json-coerce";
 import {
   appendAuditEvent,
   assertCanExecuteDirectly,
@@ -7,9 +8,11 @@ import {
   commandPayload,
   correctionIdempotencyKey,
   correctionInput,
+  correctionRequestIdempotencyKey,
   createCorrectionRecord,
   createPendingCorrectionRequest,
   loadCanonicalContribution,
+  normalizedToken,
   requireDependency,
   requiresCorrectionApproval,
   sendCorrectionNotification,
@@ -32,8 +35,15 @@ export async function executeCorrection<TContribution>(
 
   const payload = commandPayload(input);
   if (requiresCorrectionApproval(input)) {
-    const { receiptDelivery: _ignoredReceiptDelivery, ...sanitizedPayload } =
-      payload;
+    const { receiptDelivery, ...sanitizedPayload } = payload;
+    const legacyIdempotencyKey =
+      !normalizedToken(input.idempotencyKey) && receiptDelivery !== undefined
+        ? correctionRequestIdempotencyKey(input, {
+            receiptDeliveryProposal: isRecord(receiptDelivery)
+              ? receiptDelivery
+              : null,
+          })
+        : undefined;
     return createPendingCorrectionRequest(
       {
         ...input,
@@ -41,6 +51,7 @@ export async function executeCorrection<TContribution>(
       },
       {
         receiptDeliveryProposal: null,
+        ...(legacyIdempotencyKey ? { legacyIdempotencyKey } : {}),
       },
     );
   }

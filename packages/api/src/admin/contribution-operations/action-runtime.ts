@@ -704,7 +704,7 @@ function correctionRequestContext(
   };
 }
 
-function correctionRequestIdempotencyKey(
+export function correctionRequestIdempotencyKey(
   input: ExecuteContributionActionInput,
   extra: { receiptDeliveryProposal?: Record<string, unknown> | null },
 ): string {
@@ -729,7 +729,10 @@ function correctionRequestIdempotencyKey(
 
 export async function createPendingCorrectionRequest<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
-  extra: { receiptDeliveryProposal?: Record<string, unknown> | null } = {},
+  extra: {
+    receiptDeliveryProposal?: Record<string, unknown> | null;
+    legacyIdempotencyKey?: string | null;
+  } = {},
 ): Promise<ContributionActionResult<TContribution>> {
   assertCanRequestCorrection(input);
 
@@ -742,6 +745,11 @@ export async function createPendingCorrectionRequest<TContribution>(
     input.dependencies,
     "createCorrectionRequest",
   );
+  const { legacyIdempotencyKey, ...requestExtra } = extra;
+  const idempotencyKey = correctionRequestIdempotencyKey(
+    requestInput,
+    requestExtra,
+  );
   const correctionRequestId = await createCorrectionRequest({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
@@ -751,8 +759,11 @@ export async function createPendingCorrectionRequest<TContribution>(
     requestedByProfileId: input.actorProfileId,
     sourceSurface: input.sourceSurface,
     expectedRevision: input.expectedRevision ?? null,
-    idempotencyKey: correctionRequestIdempotencyKey(requestInput, extra),
-    ...extra,
+    idempotencyKey,
+    ...(legacyIdempotencyKey && legacyIdempotencyKey !== idempotencyKey
+      ? { legacyIdempotencyKey }
+      : {}),
+    ...requestExtra,
   });
   const auditEventId = await appendAuditEvent(
     input,

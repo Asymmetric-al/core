@@ -526,7 +526,8 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
     expect(beforeCorrection.withheld).toBeNull();
     const pendingSubmission = beforeCorrection.submission!;
-    const requestedAt = "2026-05-01T00:00:00.000Z";
+    const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
+    const correctedAt = new Date(Date.now() - 11 * 60_000).toISOString();
     const sender = {
       apiKey: "re_decrypted",
       fromEmail: connectedSettings.default_from_email,
@@ -559,13 +560,15 @@ describe("sendStagedGiftReceipt consent gate", () => {
         stagedGiftId: legacyGift.id,
       },
       retry_count: 0,
+      claimed_at: null,
+      resend_message_id: null,
       created_at: requestedAt,
     });
 
     adjustments.push({
       status: "applied",
       effective_values: { amountCents: 20_000 },
-      created_at: "2026-05-01T00:01:00.000Z",
+      created_at: correctedAt,
     });
 
     const rebuiltAfter = await rebuildStagedGiftReceipt({
@@ -577,6 +580,10 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
     for (const activeStatus of ["pending", "submitting"] as const) {
       admin.logs[0]!.status = activeStatus;
+      admin.logs[0]!.claimed_at =
+        activeStatus === "submitting"
+          ? new Date(Date.now() - 11 * 60_000).toISOString()
+          : null;
       await expect(
         deliverMail(
           mailClient(admin.client),
@@ -594,6 +601,11 @@ describe("sendStagedGiftReceipt consent gate", () => {
         code: "corrected_receipt_file_unavailable",
       });
 
+      admin.logs[0]!.status = activeStatus;
+      admin.logs[0]!.claimed_at =
+        activeStatus === "submitting"
+          ? new Date(Date.now() - 11 * 60_000).toISOString()
+          : null;
       await expect(
         sendStagedGiftReceipt({
           supabaseAdmin: admin.client,
