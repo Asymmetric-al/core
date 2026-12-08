@@ -1,5 +1,6 @@
 "use client";
 
+import { custodyImagePath } from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
 import * as React from "react";
 import { toast } from "sonner";
@@ -67,7 +68,8 @@ export function LegacyRichTextEditor({
         url?: unknown;
         error?: unknown;
       };
-      if (!response.ok || typeof data.url !== "string") {
+      const path = custodyImagePath(data.url);
+      if (!response.ok || !path) {
         throw new Error(
           typeof data.error === "string"
             ? data.error
@@ -76,7 +78,7 @@ export function LegacyRichTextEditor({
       }
 
       toast.success("Image uploaded successfully");
-      return data.url;
+      return path;
     };
   }, [onImageClick, imagePurpose]);
 

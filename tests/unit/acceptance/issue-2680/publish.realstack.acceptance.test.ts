@@ -817,6 +817,31 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(foreignAssetFulfil.ok).toBe(false);
       expect(foreignAssetFulfil.code).toBe("42501");
+      const careAsset = randomUUID();
+      await db.query(
+        `insert into public.media_assets(id,tenant_id,created_by,care_purpose,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height)
+        values($1,$2,$3,'care-thread','ready',128,'image/png','image/png',repeat('d',64),'care-fixture',128,1,1)`,
+        [careAsset, id.TA, id.UST],
+      );
+      const careFulfil = await runService(
+        fulfilPublishSql({
+          intentId: assetIntentId,
+          pageDoc: assetRow.page_doc_id!,
+          pageVersion: assetRow.page_version_id!,
+          pageSlug: "foreign-asset",
+          pageBody: { title: "Care image", blocks: [] },
+          mediaIds: [careAsset],
+          digest: sha256("care-image"),
+        }),
+      );
+      expect(careFulfil.code).toBe("42501");
+      expect(
+        (
+          await db.query("select id from public.media_uses where asset_id=$1", [
+            careAsset,
+          ])
+        ).rowCount,
+      ).toBe(0);
     });
 
     it("normalizes bare home to /, updates changed paths without redirects, and refuses altered or reserved slugs", async () => {
@@ -1317,7 +1342,7 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::text c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets'",
         ))!.c,
       );
-      expect(mediaColCount).toBe(24);
+      expect(mediaColCount).toBe(25);
       const purgeColumns = await scalar<string>(
         "select string_agg(column_name::text, ',' order by column_name) c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets' and column_name = any($1::text[])",
         [
