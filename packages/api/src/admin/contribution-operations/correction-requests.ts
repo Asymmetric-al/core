@@ -333,7 +333,15 @@ async function isApprovedAdjustmentReceiptIncomplete(input: {
   }
   const snapshotId = isRecord(snapRes.data) ? asString(snapRes.data.id) : null;
   if (!snapshotId) {
-    return true;
+    const decision = await input.supabaseAdmin
+      .from("contribution_adjustments")
+      .select("receipt_decision")
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.adjustmentId)
+      .maybeSingle();
+    if (decision.error)
+      throw new Error("Could not read the correction's receipt decision.");
+    return decision.data?.receipt_decision !== "not_due";
   }
   if (input.choice === "pdf") {
     return false;

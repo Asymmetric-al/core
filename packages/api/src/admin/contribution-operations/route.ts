@@ -22,6 +22,7 @@ import {
 } from "./correction-requests";
 import { createContributionActionDependencies } from "./dependencies";
 import {
+  deliverCurrentLegacyReceipt,
   currentLegacyReceiptAdjustment,
   currentLegacyReceiptEligible,
   loadReceiptDeliveryContext,
@@ -53,7 +54,16 @@ import {
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
 } from "./viewer-projection";
-import { readGiftReceiptAttempt } from "../../giving/receipt-attempt";
+import {
+  isLinkedReceiptReplay,
+  readGiftReceiptAttempt,
+} from "../../giving/receipt-attempt";
+import {
+  receiptWithheld,
+  sendStagedGiftReceipt,
+  type LinkedReceiptAuthorization,
+} from "../../giving/receipts";
+import { staffRefusalError } from "../../identity/staff-refusal";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
@@ -62,6 +72,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
+import { isRecord } from "../../shared/json-coerce";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
@@ -95,20 +106,50 @@ const actionTypeSchema = z
 
 const sourceSurfaceSchema = z.enum(CONTRIBUTION_SOURCE_SURFACES);
 
-export const actionRequestSchema = z.object({
-  // GUID shape, not strict RFC UUIDs: seeded and imported gifts use ids
-  // outside the RFC version range, and the detail overlay opens them.
-  contributionId: z.guid(),
-  stagedGiftId: z.guid().nullable().optional(),
-  actionType: actionTypeSchema,
-  sourceSurface: sourceSurfaceSchema.default("api"),
-  reason: z.string().max(1000).nullable().optional(),
-  confirmationToken: z.string().max(200).nullable().optional(),
-  expectedRevision: z.string().max(200).nullable().optional(),
-  expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
-  idempotencyKey: z.string().max(200).nullable().optional(),
-  payload: z.record(z.string(), z.unknown()).default({}),
-});
+const receiptEvidenceSchema = z
+  .object({
+    kind: z.enum(["provider_case", "provider_event"]),
+    identifier: z.string().trim().min(1).max(256),
+    reference: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9][A-Za-z0-9_./:-]{1,159}$/,
+        "Enter the provider case or event reference.",
+      ),
+  })
+  .strict();
+export const actionRequestSchema = z
+  .object({
+    // GUID shape, not strict RFC UUIDs: seeded and imported gifts use ids
+    // outside the RFC version range, and the detail overlay opens them.
+    contributionId: z.guid(),
+    stagedGiftId: z.guid().nullable().optional(),
+    actionType: actionTypeSchema,
+    sourceSurface: sourceSurfaceSchema.default("api"),
+    reason: z.string().max(1000).nullable().optional(),
+    confirmationToken: z.string().max(200).nullable().optional(),
+    expectedRevision: z.string().max(200).nullable().optional(),
+    expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
+    idempotencyKey: z.string().max(200).nullable().optional(),
+    payload: z.record(z.string(), z.unknown()).default({}),
+    receiptEvidence: receiptEvidenceSchema.optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (
+      body.receiptEvidence &&
+      (body.actionType !== "resend_receipt" ||
+        !body.stagedGiftId ||
+        !z.guid().safeParse(body.idempotencyKey).success ||
+        !z.guid().safeParse(body.payload.resendOf).success ||
+        (body.payload.currentReceipt !== undefined &&
+          (!isRecord(body.payload.currentReceipt) ||
+            body.payload.currentReceipt.choice !== "email")))
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Review the receipt delivery before authorizing a resend.",
+      });
+  });
 
 async function getRouteParam(
   routeContext: OperationRouteContext | undefined,
@@ -201,6 +242,13 @@ export const GET = withPlatformOperation(
               detail.stagedGift.id,
             )
           : null;
+      const refusal =
+        attempt?.status === "not_sent" &&
+        attempt.recipient_id === detail.donor?.id &&
+        (attempt.error_code === "corrected_receipt_file_unavailable" ||
+          attempt.error_code === "receipt_delivery_requires_review")
+          ? attempt.error_code
+          : undefined;
       const legacy = currentLegacyReceiptAdjustment(detail);
       const pdfVisible = holdsReceiptSnapshotPdfCapability({
         policy: receiptContext.policy,
@@ -230,6 +278,38 @@ export const GET = withPlatformOperation(
         throw new Error("Could not read the current receipt snapshots.");
       const currentSnapshots = snapshots?.data ?? [];
       const eligible = currentLegacyReceiptEligible(detail);
+      const mayReview =
+        attempt?.status === "unknown" &&
+        !!detail.donor &&
+        attempt.recipient_id === detail.donor.id &&
+        manages &&
+        eligible;
+      const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
+      const postedFileUnlinked =
+        mayReview &&
+        detail.isLineBasedGift &&
+        (attempt.purpose === "updated_receipt" || needsCorrectedFile);
+      const reconciliation =
+        !mayReview || postedFileUnlinked
+          ? undefined
+          : attempt.purpose === "updated_receipt"
+            ? canEmail &&
+              legacy &&
+              currentSnapshots.some(
+                (s) => s.kind === "email" && s.id === attempt.source_id,
+              )
+              ? { kind: "corrected" as const, adjustmentId: legacy.id }
+              : undefined
+            : attempt.purpose === "receipt" &&
+                !needsCorrectedFile &&
+                detail.stagedGift &&
+                receiptWithheld({
+                  intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+                  status: detail.stagedGift.status ?? "received",
+                  correctedPaymentStatus: detail.effective.paymentStatus,
+                }) === null
+              ? { kind: "ordinary" as const }
+              : undefined;
       const contribution = {
         ...projected,
         canReviewPostedChanges:
@@ -241,9 +321,7 @@ export const GET = withPlatformOperation(
           ),
         correctionRequests,
         receiptDelivery,
-        correctedReceiptPending:
-          detail.isLineBasedGift &&
-          needsCorrectedReceiptFile(detail.adjustments),
+        correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
         legacyReceipt:
           legacy && (pdfVisible || canEmail)
             ? {
@@ -265,7 +343,13 @@ export const GET = withPlatformOperation(
               }
             : null,
         receiptAttempt: attempt
-          ? { id: attempt.id, status: attempt.status }
+          ? {
+              id: attempt.id,
+              status: attempt.status,
+              refusal,
+              reconciliation,
+              ...(postedFileUnlinked ? { postedFileUnlinked: true } : {}),
+            }
           : null,
         receiptFileVisible: pdfVisible,
       };
@@ -291,13 +375,14 @@ function actionRequiresCallerSession(actionType: string): boolean {
 
 async function resolveCallerSessionForAction(input: {
   actionType: string;
+  reconcile?: boolean;
   request: NextRequest;
   auth: AuthenticatedContext;
 }): Promise<
   | { ok: true; sessionClient: RequestSessionClient | undefined }
   | { ok: false; response: NextResponse }
 > {
-  if (!actionRequiresCallerSession(input.actionType)) {
+  if (!input.reconcile && !actionRequiresCallerSession(input.actionType)) {
     return { ok: true, sessionClient: undefined };
   }
   const scope = requestScopeOf(input.auth);
@@ -323,14 +408,52 @@ async function resolveCallerSessionForAction(input: {
   return { ok: true, sessionClient };
 }
 
+function receiptAuthorizationError(code: string, hint?: unknown) {
+  const refusal = staffRefusalError({
+    code,
+    hint: typeof hint === "string" ? hint : undefined,
+  });
+  if (refusal) return refusal;
+  switch (code) {
+    case "40001":
+      return new ApiHttpError(
+        409,
+        "The delivery changed. Reload the gift and review its current delivery.",
+      );
+    case "42501":
+      return new ApiHttpError(
+        403,
+        "Your active assignment cannot authorize this receipt resend.",
+      );
+    case "P0002":
+      return new ApiHttpError(
+        404,
+        "No unknown receipt delivery matches this gift and provider identifier.",
+      );
+    case "22023":
+      return new ApiHttpError(
+        400,
+        "The provider evidence does not establish non-delivery for this receipt.",
+      );
+    default:
+      return new ApiHttpError(
+        503,
+        "Receipt authorization could not be checked. Retry with the same request.",
+      );
+  }
+}
+
 export const POST = withPlatformOperation(
   async ({ request, supabaseAdmin, auth, requestId }) => {
+    let evidenceCommand = false;
     try {
       const body = actionRequestSchema.parse(await ensureJsonBody(request));
+      evidenceCommand = !!body.receiptEvidence;
       const refusal = await requireRefundProof(body.actionType, request, auth);
       if (refusal) return refusal;
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
+        reconcile: !!body.receiptEvidence,
         request,
         auth,
       });
@@ -342,6 +465,101 @@ export const POST = withPlatformOperation(
         supabaseAdmin,
         auth.tenantId,
       );
+      const dependencies = createContributionActionDependencies(supabaseAdmin, {
+        sessionClient: callerSession.sessionClient,
+      });
+      let replayed = false;
+      let expectedRevision = body.expectedRevision ?? null;
+      if (body.receiptEvidence) {
+        const evidence = body.receiptEvidence;
+        const session = callerSession.sessionClient;
+        if (
+          !session ||
+          !viewerCapabilities.includes("contributions.manage_receipts")
+        )
+          throw new ApiHttpError(
+            403,
+            "An active receipt manager assignment is required.",
+          );
+        const requestKey = body.idempotencyKey!;
+        const parentId = String(body.payload.resendOf);
+        if (
+          expectedRevision &&
+          isLinkedReceiptReplay(
+            await readGiftReceiptAttempt(
+              supabaseAdmin,
+              auth.tenantId,
+              body.stagedGiftId!,
+            ),
+            parentId,
+            requestKey,
+          )
+        )
+          expectedRevision = null;
+        const appendAudit = dependencies.appendAuditEvent!;
+        dependencies.appendAuditEvent = async (event) => {
+          if (replayed) {
+            const previous = await supabaseAdmin
+              .from("contribution_operation_audit_events")
+              .select("id")
+              .eq("tenant_id", auth.tenantId)
+              .eq("donation_id", body.contributionId)
+              .eq("staged_gift_id", body.stagedGiftId!)
+              .eq("operation", "resend_receipt")
+              .eq("downstream_effects->>linkedReceiptRequestKey", requestKey)
+              .eq("downstream_effects->>reviewedDeliveryId", parentId)
+              .order("created_at", { ascending: true })
+              .limit(1)
+              .maybeSingle();
+            if (previous.error)
+              throw new ApiHttpError(
+                503,
+                "Could not read the recorded resend. Retry the same request.",
+              );
+            if (previous.data?.id) return previous.data.id;
+          }
+          return appendAudit({
+            ...event,
+            downstreamEffects: {
+              ...event.downstreamEffects,
+              linkedReceiptRequestKey: requestKey,
+              reviewedDeliveryId: parentId,
+            },
+          });
+        };
+        const authorization: LinkedReceiptAuthorization = {
+          requestKey,
+          onReplay: () => {
+            replayed = true;
+          },
+          async authorize(tenantId, parentId) {
+            const { data, error } = await session.rpc(
+              "authorize_receipt_resend",
+              {
+                p_tenant_id: tenantId,
+                p_delivery_id: parentId,
+                p_identifier: evidence.identifier,
+                p_kind: evidence.kind,
+                p_reference: evidence.reference,
+              },
+            );
+            if (error) throw receiptAuthorizationError(error.code, error.hint);
+            if (data !== true)
+              throw new ApiHttpError(
+                409,
+                "The resend was not authorized. Reload the gift.",
+              );
+          },
+        };
+        dependencies.sendReceipt = (args) =>
+          sendStagedGiftReceipt({ ...args, supabaseAdmin, authorization });
+        dependencies.deliverCurrentReceipt = (args) =>
+          deliverCurrentLegacyReceipt({
+            ...args,
+            supabaseAdmin,
+            authorization,
+          });
+      }
       const result = await executeContributionAction({
         tenantId: auth.tenantId,
         actorProfileId: auth.profileId,
@@ -354,14 +572,13 @@ export const POST = withPlatformOperation(
         command: parseContributionCommand(body.actionType, body.payload),
         reason: body.reason ?? null,
         confirmationToken: body.confirmationToken ?? null,
-        expectedRevision: body.expectedRevision ?? null,
+        expectedRevision,
         expectedStagedGiftUpdatedAt: body.expectedStagedGiftUpdatedAt ?? null,
         idempotencyKey: body.idempotencyKey ?? null,
-        dependencies: createContributionActionDependencies(supabaseAdmin, {
-          sessionClient: callerSession.sessionClient,
-        }),
+        dependencies,
       });
 
+      if (replayed) result.idempotentReplay = true;
       if (result.approvalStatus === "applied" && !result.idempotentReplay) {
         revalidateAdminContributionsCache(auth.tenantId);
       }
@@ -377,6 +594,18 @@ export const POST = withPlatformOperation(
         requestId,
       } satisfies ContributionActionAnswer);
     } catch (error) {
+      if (
+        evidenceCommand &&
+        isRecord(error) &&
+        typeof error.code === "string" &&
+        ["40001", "42501", "P0002", "22023"].includes(error.code) &&
+        !(error instanceof ApiHttpError)
+      )
+        return toErrorResponse(
+          receiptAuthorizationError(error.code, error.hint),
+          "Receipt resend refused.",
+          requestId,
+        );
       return toErrorResponse(
         error,
         "Failed to execute contribution action.",
@@ -526,6 +755,42 @@ export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
         policy: receiptContext.policy,
         viewerCapabilities: resolveContributionCapabilities(auth),
       });
+
+      const snapshot = await supabaseAdmin
+        .from("contribution_receipt_snapshots")
+        .select("donation_id")
+        .eq("tenant_id", auth.tenantId)
+        .eq("id", snapshotId)
+        .maybeSingle();
+      if (snapshot.error)
+        throw new Error("Could not check the receipt snapshot.");
+      if (!snapshot.data?.donation_id)
+        throw new ApiHttpError(404, "Receipt snapshot not found.");
+      const posted = await supabaseAdmin
+        .from("posted_gifts")
+        .select("id")
+        .eq("tenant_id", auth.tenantId)
+        .eq("donation_id", snapshot.data.donation_id)
+        .maybeSingle();
+      if (posted.error) throw new Error("Could not check the posted gift.");
+      if (posted.data) {
+        const facts = await supabaseAdmin
+          .from("gift_receipt_facts")
+          .select("id")
+          .eq("tenant_id", auth.tenantId)
+          .eq("posted_gift_id", posted.data.id)
+          .limit(1)
+          .maybeSingle();
+        if (facts.error) throw new Error("Could not check the posted receipt.");
+        if (facts.data)
+          return new NextResponse(null, {
+            status: 307,
+            headers: {
+              location: `../../../contributions/${encodeURIComponent(snapshot.data.donation_id)}/receipt-file/pdf`,
+              "cache-control": "private, no-store",
+            },
+          });
+      }
 
       const rendered = await renderContributionReceiptSnapshotPdf({
         supabaseAdmin,

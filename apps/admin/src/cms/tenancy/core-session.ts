@@ -105,6 +105,7 @@ export async function readMediaCustody(
     .from("media_assets")
     .select("id, tenant_id, status, ministry_media_uploads()")
     .is("ministry_media_uploads", null)
+    .is("care_purpose", null)
     .eq("id", assetId)
     .eq("tenant_id", session.tenantId)
     .maybeSingle();

@@ -4,12 +4,50 @@ import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import {
+  GET,
+  GET_RECEIPT_SNAPSHOT_PDF,
+  POST,
+  actionRequestSchema,
+} from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type * as AuthContext from "@asym/auth/context";
 import type { NextRequest } from "next/server";
 
+const command = vi.hoisted(() => ({
+  session: vi.fn(),
+  authorize: vi.fn(),
+  send: vi.fn(),
+  mail: vi.fn(),
+}));
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<object>()),
+    createRequestSessionClient: command.session,
+    requestCarriesSupabaseSession: () => true,
+  }),
+);
+vi.mock(
+  "../../../../../packages/api/src/giving/receipts",
+  async (original) => ({
+    ...(await original<object>()),
+    sendStagedGiftReceipt: command.send,
+  }),
+);
+const replayFixture = vi.hoisted(() => ({
+  key: "",
+  gift: "80000000-0000-4000-8000-000000000003",
+  parent: "80000000-0000-4000-8000-000000000004",
+  audit: vi.fn(),
+}));
+const recordedDelivery = vi.hoisted(() => ({
+  status: "complained",
+  purpose: "receipt",
+  source_id: "staged-1",
+  error_code: null as string | null,
+}));
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -26,6 +64,26 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
+        if (table === "posted_gifts")
+          return strictTableClient({
+            posted_gifts: [
+              {
+                id: "posted-1",
+                tenant_id: "tenant-1",
+                donation_id: CONTRIBUTION_ID,
+              },
+            ],
+          }).from(table);
+        if (table === "gift_receipt_facts")
+          return strictTableClient({
+            gift_receipt_facts: [
+              {
+                id: "facts-1",
+                tenant_id: "tenant-1",
+                posted_gift_id: "posted-1",
+              },
+            ],
+          }).from(table);
         if (table === "contribution_receipt_snapshots") {
           const pdf = {
             id: "a0000000-0000-4000-8000-000000000001",
@@ -38,6 +96,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
           return strictTableClient({
             contribution_receipt_snapshots: [
               pdf,
+              {
+                ...pdf,
+                id: "a0000000-0000-4000-8000-000000000003",
+                kind: "email",
+              },
               {
                 ...pdf,
                 id: "foreign",
@@ -59,18 +122,46 @@ vi.mock("@asym/database/supabase/admin", () => ({
             ],
           }).from(table);
         }
+        if (table === "contribution_operation_audit_events") {
+          const query = {
+            select: () => query,
+            eq: () => query,
+            order: () => query,
+            limit: () => query,
+            maybeSingle: async () => ({
+              data: replayFixture.key ? { id: "original-audit" } : null,
+              error: null,
+            }),
+          };
+          return query;
+        }
         if (table === "email_send_logs") {
           const current = {
             id: "80000000-0000-4000-8000-000000000001",
             tenant_id: "tenant-1",
             staged_gift_id: "staged-1",
-            purpose: "receipt",
-            status: "complained",
+            ...recordedDelivery,
+            recipient_id: "donor-1",
             requested_at: "2026-01-01",
           };
           return strictTableClient({
             email_send_logs: [
               current,
+              ...(replayFixture.key
+                ? [
+                    {
+                      ...current,
+                      id: "child",
+                      staged_gift_id: replayFixture.gift,
+                      resend_of: replayFixture.parent,
+                      metadata: {
+                        receipt_resend_request_key: replayFixture.key,
+                      },
+                      status: "sent",
+                      requested_at: "2027-01-01",
+                    },
+                  ]
+                : []),
               {
                 ...current,
                 id: "other",
@@ -120,7 +211,10 @@ vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
-  () => ({ loadContributionDetailFromSupabase: loadContributionDetailMock }),
+  () => ({
+    loadContributionDetailFromSupabase: loadContributionDetailMock,
+    appendContributionOperationAuditEvent: replayFixture.audit,
+  }),
 );
 
 vi.mock(
@@ -141,10 +235,13 @@ type CorrectionRequests = ContributionDetailInput["correctionRequests"];
 function detail(input: {
   receiptStatus: string;
   paymentStatus?: string;
+  posted?: boolean;
+  stagedStatus?: string;
   correctionRequests?: CorrectionRequests;
   adjustments?: ContributionDetailInput["adjustments"];
 }) {
   const source: ContributionDetailInput = {
+    isLineBasedGift: input.posted ?? false,
     donation: {
       id: CONTRIBUTION_ID,
       tenantId: "tenant-1",
@@ -186,7 +283,7 @@ function detail(input: {
     },
     stagedGift: {
       id: "staged-1",
-      status: "posted",
+      status: input.stagedStatus ?? "posted",
       receiptStatus: input.receiptStatus,
       crmPostStatus: null,
       reviewReason: null,
@@ -237,6 +334,13 @@ async function receiptDeliveryOf(input: Parameters<typeof detail>[0]) {
 describe("admin/contribution-operations GET: the receipt delivery block", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    replayFixture.key = "";
+    Object.assign(recordedDelivery, {
+      status: "complained",
+      purpose: "receipt",
+      source_id: "staged-1",
+      error_code: null,
+    });
     getAuthContextMock.mockResolvedValue({
       userId: "user-1",
       email: "finance@example.test",
@@ -256,6 +360,356 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     loadCorrectionApprovalPolicyMock.mockResolvedValue(
       resolveCorrectionApprovalPolicy(null),
     );
+  });
+
+  it.each(["", "/admin"])(
+    "resolves a posted gift's staff PDF bookmark under %s through its current stored file",
+    async (prefix) => {
+      const address =
+        "http://localhost" +
+        prefix +
+        "/api/admin/contribution-operations/receipt-snapshots/a0000000-0000-4000-8000-000000000001/pdf";
+      const response = await GET_RECEIPT_SNAPSHOT_PDF(
+        new Request(address) as NextRequest,
+        {
+          params: Promise.resolve({
+            snapshotId: "a0000000-0000-4000-8000-000000000001",
+          }),
+        },
+      );
+      expect(response.status).toBe(307);
+      expect(new URL(response.headers.get("location")!, address).pathname).toBe(
+        `${prefix}/api/admin/contributions/${CONTRIBUTION_ID}/receipt-file/pdf`,
+      );
+      expect(await response.text()).toBe("");
+    },
+  );
+
+  it("offers evidence on the server answer only for the receipt manager and current deliverable unknown receipt", async () => {
+    Object.assign(recordedDelivery, { status: "unknown" });
+    const answer = await contributionOf({ receiptStatus: "pending" });
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: answer,
+        requestId: "detail",
+      }).contribution.receiptAttempt,
+    ).toMatchObject({ reconciliation: { kind: "ordinary" } });
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      memberships: auth.memberships.map((m: object) => ({
+        ...m,
+        staffRole: "communications",
+      })),
+    });
+    expect(await contributionOf({ receiptStatus: "pending" })).toMatchObject({
+      receiptAttempt: null,
+    });
+  });
+  it.each([
+    { stagedStatus: "refunded", paymentStatus: "completed" },
+    { stagedStatus: "posted", paymentStatus: "refunded" },
+  ])(
+    "withholds ordinary reconciliation for a refunded legacy gift with a previous sent receipt (%o)",
+    async (state) => {
+      Object.assign(recordedDelivery, { status: "unknown" });
+      const contribution = await contributionOf({
+        receiptStatus: "sent",
+        ...state,
+      });
+      const { receiptAttempt } = contributionDetailAnswerSchema.parse({
+        contribution,
+        requestId: "read",
+      }).contribution;
+      expect(receiptAttempt?.status).toBe("unknown");
+      expect(receiptAttempt?.reconciliation).toBeUndefined();
+    },
+  );
+  it("offers the current legacy email snapshot for reconciliation and holds an unlinked posted correction", async () => {
+    Object.assign(recordedDelivery, {
+      status: "unknown",
+      purpose: "updated_receipt",
+      source_id: "a0000000-0000-4000-8000-000000000003",
+    });
+    const adjustment = {
+      id: CURRENT_ADJUSTMENT_ID,
+      adjustmentType: "amount_correction",
+      status: "applied",
+      effectiveValues: { amountCents: 25000 },
+      reason: "Correct amount",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      createdAt: "2026-05-02",
+    };
+    const input = {
+      receiptStatus: "sent",
+      adjustments: [adjustment],
+    } as Parameters<typeof detail>[0];
+    const current = await contributionOf(input);
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: current,
+        requestId: "read",
+      }).contribution.receiptAttempt?.reconciliation,
+    ).toEqual({ kind: "corrected", adjustmentId: CURRENT_ADJUSTMENT_ID });
+    const posted = await contributionOf({ ...input, posted: true });
+    const held = contributionDetailAnswerSchema.parse({
+      contribution: posted,
+      requestId: "read",
+    }).contribution.receiptAttempt;
+    expect(held?.postedFileUnlinked).toBe(true);
+    expect(held?.reconciliation).toBeUndefined();
+    const previous = { ...recordedDelivery };
+    Object.assign(recordedDelivery, {
+      purpose: "receipt",
+      source_id: "staged-1",
+    });
+    const superseded = await contributionOf(input);
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: superseded,
+        requestId: "read",
+      }).contribution.receiptAttempt?.reconciliation,
+    ).toBeUndefined();
+    Object.assign(recordedDelivery, previous);
+    recordedDelivery.source_id = "other-snapshot";
+    const moved = await contributionOf(input);
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution: moved,
+        requestId: "read",
+      }).contribution.receiptAttempt?.reconciliation,
+    ).toBeUndefined();
+  });
+  it.each([
+    ["40001", 409, "The delivery changed."],
+    ["42501", 403, "Your active assignment"],
+    ["42501", 401, "Sign in again.", "SESSION_EXPIRED"],
+    ["42501", 403, "Confirm your identity", "FRESH_PROOF_REQUIRED"],
+    ["P0002", 404, "No unknown receipt delivery"],
+    ["22023", 400, "The provider evidence"],
+  ])(
+    "returns a safe staff refusal for %s without calling mail",
+    async (code, status, message, hint) => {
+      const auth = await getAuthContextMock();
+      getAuthContextMock.mockResolvedValue({
+        ...auth,
+        assignment: { tenantId: "tenant-1", assignmentId: "active" },
+      });
+      const giftId = "80000000-0000-4000-8000-000000000003",
+        parentId = "80000000-0000-4000-8000-000000000004";
+      const current = detail({ receiptStatus: "pending" });
+      loadContributionDetailMock.mockResolvedValue({
+        ...current,
+        stagedGift: { ...current.stagedGift, id: giftId },
+      });
+      command.session.mockResolvedValue({ rpc: command.authorize });
+      command.authorize.mockResolvedValue({
+        data: null,
+        error: { code, hint, message: "case-private-123" },
+      });
+      command.send.mockImplementation(async (input) => {
+        await input.authorization.authorize(input.tenantId, input.resendOf);
+        command.mail();
+        return { status: "sent" };
+      });
+      const response = await POST(
+        new Request(
+          "http://localhost/api/admin/contribution-operations/actions",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType: "resend_receipt",
+              contributionId: CONTRIBUTION_ID,
+              stagedGiftId: giftId,
+              payload: { resendOf: parentId },
+              idempotencyKey: parentId,
+              receiptEvidence: {
+                kind: "provider_case",
+                reference: "case-private-123",
+                identifier: "exact",
+              },
+            }),
+          },
+        ) as NextRequest,
+      );
+      const body = await response.text();
+      expect(response.status, body).toBe(status);
+      expect(body).toContain(message);
+      if (hint) expect(JSON.parse(body).code).toBe(hint);
+      expect(body).not.toContain("case-private-123");
+      expect(command.authorize).toHaveBeenCalledWith(
+        "authorize_receipt_resend",
+        {
+          p_tenant_id: "tenant-1",
+          p_delivery_id: parentId,
+          p_kind: "provider_case",
+          p_reference: "case-private-123",
+          p_identifier: "exact",
+        },
+      );
+      expect(command.mail).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["other_role", "other_organization"])(
+    "refuses %s before authorizing or sending",
+    async (which) => {
+      const auth = await getAuthContextMock();
+      const tenant = which === "other_role" ? "tenant-1" : "tenant-2";
+      getAuthContextMock.mockResolvedValue({
+        ...auth,
+        tenantId: tenant,
+        memberships: auth.memberships.map((m: object) => ({
+          ...m,
+          tenantId: tenant,
+          staffRole: which === "other_role" ? "communications" : "finance",
+        })),
+        assignment: { tenantId: tenant, assignmentId: "active" },
+      });
+      command.session.mockResolvedValue({ rpc: command.authorize });
+      loadContributionDetailMock.mockResolvedValue({
+        ...detail({ receiptStatus: "pending" }),
+        stagedGift: null,
+      });
+      const id = "80000000-0000-4000-8000-000000000004";
+      const response = await POST(
+        new Request(
+          "http://localhost/api/admin/contribution-operations/actions",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType: "resend_receipt",
+              contributionId: CONTRIBUTION_ID,
+              stagedGiftId: id,
+              payload: { resendOf: id },
+              idempotencyKey: id,
+              receiptEvidence: {
+                kind: "provider_case",
+                reference: "case-abc",
+                identifier: "exact",
+              },
+            }),
+          },
+        ) as NextRequest,
+      );
+      expect(response.status, await response.text()).toBe(
+        which === "other_role" ? 403 : 404,
+      );
+      expect(command.authorize).not.toHaveBeenCalled();
+      expect(command.send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("returns the same linked action after the original send and audit changed the detail revision", async () => {
+    replayFixture.key = "80000000-0000-4000-8000-000000000009";
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      assignment: { tenantId: "tenant-1", assignmentId: "active" },
+    });
+    const current = detail({ receiptStatus: "sent" });
+    loadContributionDetailMock.mockResolvedValue({
+      ...current,
+      stagedGift: { ...current.stagedGift, id: replayFixture.gift },
+      revision: "after-send",
+    });
+    command.session.mockResolvedValue({ rpc: command.authorize });
+    command.send.mockImplementation(async (input) => {
+      input.authorization.onReplay();
+      return { status: "sent", sendLogId: "child" };
+    });
+    const send = (key: string) =>
+      POST(
+        new Request(
+          "http://localhost/api/admin/contribution-operations/actions",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              actionType: "resend_receipt",
+              contributionId: CONTRIBUTION_ID,
+              stagedGiftId: replayFixture.gift,
+              expectedRevision: "before-send",
+              payload: { resendOf: replayFixture.parent },
+              idempotencyKey: key,
+              receiptEvidence: {
+                kind: "provider_case",
+                reference: "case-abc",
+                identifier: "exact",
+              },
+            }),
+          },
+        ) as NextRequest,
+      );
+    expect((await send(replayFixture.parent)).status).toBe(409);
+    expect(command.send).not.toHaveBeenCalled();
+    const response = await send(replayFixture.key);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      result: { idempotentReplay: true, auditEventId: "original-audit" },
+    });
+    expect(command.authorize).not.toHaveBeenCalled();
+    expect(replayFixture.audit).not.toHaveBeenCalled();
+  });
+
+  it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {
+    const id = "80000000-0000-4000-8000-000000000001";
+    const body = {
+      actionType: "resend_receipt",
+      contributionId: id,
+      stagedGiftId: id,
+      payload: { resendOf: id },
+      idempotencyKey: id,
+      receiptEvidence: {
+        kind: "provider_case",
+        identifier: "exact-key",
+        reference: "case-327",
+      },
+    };
+    expect(actionRequestSchema.parse(body)).toMatchObject(body);
+    for (const input of [
+      { ...body, idempotencyKey: null },
+      { ...body, payload: {} },
+      {
+        ...body,
+        receiptEvidence: {
+          kind: "donor_report",
+          identifier: "exact-key",
+          reference: "donor",
+        },
+      },
+      { ...body, receiptEvidence: { ...body.receiptEvidence, reference: "" } },
+      { ...body, receiptEvidence: { ...body.receiptEvidence, identifier: "" } },
+    ])
+      expect(actionRequestSchema.safeParse(input).success).toBe(false);
+  });
+
+  it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {
+    Object.assign(recordedDelivery, {
+      status: "not_sent",
+      error_code: "corrected_receipt_file_unavailable",
+    });
+    const contribution = await contributionOf({ receiptStatus: "sent" });
+    const answer = contributionDetailAnswerSchema.parse({
+      requestId: "read",
+      contribution,
+    });
+    expect(answer.contribution.receiptAttempt).toMatchObject({
+      refusal: "corrected_receipt_file_unavailable",
+    });
+    const auth = await getAuthContextMock();
+    getAuthContextMock.mockResolvedValue({
+      ...auth,
+      memberships: auth.memberships.map((m: object) => ({
+        ...m,
+        staffRole: "communications",
+      })),
+    });
+    expect(await contributionOf({ receiptStatus: "sent" })).toMatchObject({
+      receiptAttempt: null,
+    });
   });
 
   it("the detail parser retains the authorized receipt download and reviewed delivery reference", async () => {

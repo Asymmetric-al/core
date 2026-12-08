@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { ROLE_CLASS_HEADER } from "../../../../../packages/auth/request-headers";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -59,14 +60,12 @@ function callerClient(input: {
   rows: ReturnType<typeof row>[];
   profile: boolean;
 }) {
-  const profiles = {
-    select: () => profiles,
-    eq: () => profiles,
-    single: async () =>
-      input.profile
-        ? { data: { id: PROFILE }, error: null }
-        : { data: null, error: { code: "PGRST116", message: "no rows" } },
-  };
+  const profiles = strictTableClient({
+    profiles: [
+      { id: "foreign-profile", user_id: "another-user" },
+      ...(input.profile ? [{ id: PROFILE, user_id: USER }] : []),
+    ],
+  }).from("profiles");
   return {
     auth: {
       getUser: async (token?: string) =>
@@ -130,32 +129,20 @@ beforeEach(() => {
   h.createServerClient.mockReturnValue({
     auth: { getUser: async () => ({ data: { user: null } }) },
   });
-  h.adminFrom.mockImplementation((table: string) => {
-    const query = {
-      select: () => query,
-      eq: () => query,
-      limit: () => query,
-      single: async () =>
-        table === "profiles"
-          ? {
-              data: {
-                id: PROFILE,
-                user_id: USER,
-                email: null,
-                first_name: null,
-                last_name: null,
-                full_name: null,
-                display_name: null,
-                phone: null,
-                avatar_url: null,
-              },
-              error: null,
-            }
-          : { data: null, error: { code: "PGRST116", message: "no rows" } },
-      maybeSingle: async () => ({ data: null, error: null }),
-    };
-    return query;
+  const tables = strictTableClient({
+    profiles: [
+      { id: PROFILE, user_id: USER },
+      { id: "other-profile", user_id: "another-user" },
+    ],
+    account_links: [
+      { tenant_id: "another-tenant", user_id: USER, party_id: "foreign-party" },
+      { tenant_id: TENANT, user_id: "another-user", party_id: "another-party" },
+    ],
+    donors: [
+      { id: "other-donor", tenant_id: TENANT, party_id: "another-party" },
+    ],
   });
+  h.adminFrom.mockImplementation((table: string) => tables.from(table));
 });
 
 afterEach(() => {
@@ -195,3 +182,86 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
     expect(h.adminStorage).not.toHaveBeenCalled();
   });
 });
+
+it("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
+  const own = "00000000-0000-4000-8000-000000000009";
+  const tables = strictTableClient({
+    profiles: [{ id: PROFILE, user_id: USER }],
+    account_links: [{ tenant_id: TENANT, user_id: USER, party_id: "my-party" }],
+    donors: [{ tenant_id: TENANT, party_id: "my-party", id: own }],
+    gift_receipt_facts: [
+      {
+        id: "facts",
+        tenant_id: TENANT,
+        posted_gift_id: GIFT,
+        donor_id: own,
+        receipt_number: 10,
+        facts_version: 1,
+      },
+    ],
+    gift_receipt_files: [
+      {
+        tenant_id: TENANT,
+        facts_id: "facts",
+        status: "ready",
+        receipt_file_reissue_pending: true,
+      },
+    ],
+  });
+  h.adminFrom.mockImplementation((table: string) => tables.from(table));
+  const response = await download(
+    callerClient({ rows: DONOR_ONLY, profile: true }),
+  );
+  expect(response.status).toBe(409);
+  expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
+  expect(h.adminStorage).not.toHaveBeenCalled();
+});
+
+it.each(["", "/donor"])(
+  "a bookmarked text receipt under %s directs a posted gift to the current authenticated PDF route",
+  async (prefix) => {
+    const tables = strictTableClient({
+      profiles: [{ id: PROFILE, user_id: USER }],
+      account_links: [
+        { tenant_id: TENANT, user_id: USER, party_id: "my-party" },
+      ],
+      donors: [{ id: "donor-a", tenant_id: TENANT, party_id: "my-party" }],
+    });
+    h.adminFrom.mockImplementation((name: string) => {
+      if (name !== "donations") return tables.from(name);
+      const query = {
+        select: (columns: string) => {
+          expect(columns).toContain("posted_gifts");
+          return query;
+        },
+        limit: () => query,
+        eq: () => query,
+        single: async () => ({
+          data: {
+            id: GIFT,
+            posted_receipts: [{ id: GIFT }],
+            status: "completed",
+          },
+          error: null,
+        }),
+      };
+      return query;
+    });
+    h.createClient.mockImplementation(() =>
+      callerClient({ rows: DONOR_ONLY, profile: true }),
+    );
+    const headers = await throughDonorProxy();
+    const { GET } =
+      await import("../../../../../packages/api/src/donor-portal/receipts");
+    const address = "http://localhost" + prefix + "/api/donor/receipts/" + GIFT;
+    const response = await GET(new NextRequest(address, { headers }), {
+      params: Promise.resolve({ donationId: GIFT }),
+    });
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get("location")!, address).pathname).toBe(
+      prefix + "/api/donor/receipt-files/" + GIFT,
+    );
+    expect(await response.text()).toBe("");
+    expect(h.adminStorage).not.toHaveBeenCalled();
+  },
+);

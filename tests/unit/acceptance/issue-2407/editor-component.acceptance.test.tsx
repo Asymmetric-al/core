@@ -23,7 +23,7 @@ import {
   type LegacyRichTextEditorProps,
 } from "../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor";
 
-const URL = "https://storage.example/document-uploads/editor/t/u/x.webp";
+const URL = "/api/media/44444444-4444-4444-8444-444444444444";
 const fileInput = (c: HTMLElement) => c.querySelector('input[type="file"]');
 function mount(extra: Record<string, unknown>) {
   const onChange = vi.fn();
@@ -43,7 +43,7 @@ afterEach(() => {
 describe("#2407a criterion 15 [A] editor component", () => {
   it("#2407a criterion 15 (WP7 2a: care purposes only): with imagePurpose it posts { file, purpose } with the session bearer to /api/upload/editor-image, inserts the returned url and never calls storage.from (M20; D-18, AL-2671 N6 PR 1: the session rides in the cookie, never as a bearer)", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ url: URL, path: "editor/t/u/x.webp" }), {
+      new Response(JSON.stringify({ url: URL, path: URL }), {
         status: 201,
         headers: { "content-type": "application/json" },
       }),

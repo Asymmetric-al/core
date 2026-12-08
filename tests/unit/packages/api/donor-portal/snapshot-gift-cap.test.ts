@@ -58,6 +58,8 @@ function fakeAdmin(
         if (table === "donors") {
           return { data: [{ id: "d-1", tenant_id: "t-1" }], error: null };
         }
+        if (table === "gift_receipt_facts" || table === "gift_receipt_files")
+          return { data: [], error: null };
         if (table === "donations") {
           return {
             data: limit === null ? donations : donations.slice(0, limit),
