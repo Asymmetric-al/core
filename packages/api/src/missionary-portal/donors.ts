@@ -1,4 +1,5 @@
 import { type AuthenticatedContext } from "@asym/auth/context";
+import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
 
 import { knownCurrency } from "./currency";
@@ -472,7 +473,10 @@ export function buildMissionaryDonorRows(input: {
         mobile: donor.mobile ?? undefined,
         work_phone: donor.work_phone ?? undefined,
         preferred_contact: normalizePreferredContact(donor.preferred_contact),
-        avatar_url: donor.avatar_url ?? undefined,
+        avatar_url:
+          donor.avatar_url && !custodyImagePath(donor.avatar_url)
+            ? donor.avatar_url
+            : undefined,
         location: donor.location ?? "",
         address: normalizeDonorAddress(donor.address),
         work_address: donor.work_address

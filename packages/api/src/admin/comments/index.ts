@@ -3,6 +3,7 @@ import {
   requireCapability,
   type AuthenticatedContext,
 } from "@asym/auth/context";
+import { custodyImagePath } from "@asym/database/media-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -100,6 +101,10 @@ export async function GET(request: NextRequest) {
       for (const profile of profiles ?? []) {
         authors.set(profileToUser.get(profile.id) ?? profile.id, {
           ...profile,
+          avatar_url:
+            profile.avatar_url && !custodyImagePath(profile.avatar_url)
+              ? profile.avatar_url
+              : null,
           full_name:
             profile.full_name?.trim() ||
             [profile.first_name, profile.last_name]

@@ -5,10 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
 
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+
+const ASSET_ID = "88888888-8888-4888-8888-888888888888";
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   client: vi.fn(),
   upload: vi.fn(),
+  rpc: vi.fn(),
+  issueSignedUpload: vi.fn(),
+  finalizeMediaUpload: vi.fn(),
 }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -21,6 +27,10 @@ vi.mock(
     createRequestSessionClient: h.client,
   }),
 );
+vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
+  issueSignedUpload: h.issueSignedUpload,
+  finalizeMediaUpload: h.finalizeMediaUpload,
+}));
 
 import {
   MAX_PROFILE_IMAGE_BYTES,
@@ -90,20 +100,40 @@ async function expect413(response: Response) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  const tenantId = "11111111-1111-4111-8111-111111111111";
   h.auth.mockResolvedValue({
     userId: "22222222-2222-4222-8222-222222222222",
-    tenantId: "11111111-1111-4111-8111-111111111111",
+    tenantId,
     profileId: "33333333-3333-4333-8333-333333333333",
     email: "caller@example.test",
     role: "donor",
-    memberships: [],
+    memberships: membershipsForRole("donor", tenantId),
     isAuthenticated: true,
   });
   h.upload.mockResolvedValue({ data: {}, error: null });
+  h.rpc.mockImplementation(async (name: string) => {
+    if (name === "start_donor_avatar_upload") {
+      return { data: { asset_id: ASSET_ID }, error: null };
+    }
+    return { data: null, error: null };
+  });
+  h.issueSignedUpload.mockResolvedValue({
+    assetId: ASSET_ID,
+    stagingPath: `tmp/${tenantId}/${ASSET_ID}`,
+    token: "tok",
+    signedUrl: "https://storage.example/sign",
+  });
+  h.finalizeMediaUpload.mockResolvedValue({
+    id: ASSET_ID,
+    tenantId,
+    status: "ready",
+  });
   h.client.mockResolvedValue({
+    rpc: h.rpc,
     storage: {
       from: () => ({
         upload: h.upload,
+        uploadToSignedUrl: h.upload,
         getPublicUrl: (path: string) => ({
           data: { publicUrl: `https://storage.example/${path}` },
         }),
@@ -182,7 +212,7 @@ describe("#2308 upload body cap", () => {
 
       expect(response.status).toBe(201);
       expect(h.upload).toHaveBeenCalledTimes(1);
-      const stored = h.upload.mock.calls[0]![1] as File;
+      const stored = h.upload.mock.calls[0]![2] as File;
       expect(stored.size).toBe(MAX_PROFILE_IMAGE_BYTES);
     },
   );
