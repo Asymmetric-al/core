@@ -205,4 +205,14 @@ describe("rich-text-editor/rich-text-viewer", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it("handles null child nodes safely under care imagePolicy", () => {
+    const { container } = render(
+      <RichTextViewer
+        value='{"type":"doc","content":[null]}'
+        imagePolicy="care"
+      />,
+    );
+    expect(container.querySelector(".tiptap")?.innerHTML).toBe("");
+  });
 });

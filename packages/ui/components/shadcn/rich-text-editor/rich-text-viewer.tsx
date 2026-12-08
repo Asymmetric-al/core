@@ -64,12 +64,12 @@ export function RichTextViewer({
       return null;
     }
 
-    const sanitizedContent =
-      imagePolicy === "care"
-        ? (filterCareImages(content) ?? { type: "doc", content: [] })
-        : content;
-
     try {
+      const sanitizedContent =
+        imagePolicy === "care"
+          ? (filterCareImages(content) ?? { type: "doc", content: [] })
+          : content;
+
       return renderToReactElement({
         content: sanitizedContent,
         extensions: viewerExtensions,
