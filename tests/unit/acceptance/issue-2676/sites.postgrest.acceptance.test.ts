@@ -329,7 +329,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const lookup = await rpc("resolve_verified_host", anon!, anon!, {
         p_host: host,
       });
-      expect(await lookup.json()).not.toMatchObject([{ is_home: true }]);
+      expect(lookup.status).toBe(200);
+      expect(await lookup.json()).toMatchObject([
+        { tenant_id: tenant, site_id: site, is_home: false },
+      ]);
     });
   },
 );
@@ -554,6 +557,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       ).rows;
 
+    const siteSettingsOf = async (tenantId: string) =>
+      (
+        await db!.query(
+          "select id::text, name, is_default, status, primary_domain, footer_credit from public.sites where tenant_id=$1 order by is_default desc, name, id",
+          [tenantId],
+        )
+      ).rows;
+
     beforeAll(async () => {
       if (
         !url ||
@@ -710,7 +721,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(loaded.status).toBe(200);
       expect(loaded.headers.get("cache-control")).toBe("no-store");
       expect(await loaded.json()).toEqual({
-        sites: await sitesOf(tenant),
+        sites: await siteSettingsOf(tenant),
         brand: { display_name: "Settings brand" },
       });
 

@@ -37,6 +37,9 @@ derives trust zone/domain/cost from the app catalog, checks the current release
 and relevant switches, locks the budget usage window, consumes an allowed call,
 and writes the policy decision plus redacted audit in one transaction. It
 accepts no caller-selected identity mode, domain, cost, or approval policy.
+When it pauses for `budget_exhausted` it also answers `retryAfterSeconds`, the
+whole seconds left in that budget window on the database's clock
+(`20261223040000`).
 
 Eve `defineState` stores the short-lived plan ticket and step states in the
 root durable session. Supabase does not duplicate that runtime state. Supabase

@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   sessionClient: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordCheck: vi.fn(),
+  workerIssueStart: vi.fn(),
 }));
 
 vi.mock(
@@ -29,10 +30,17 @@ vi.mock(
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
   recordDomainCheck: h.workerRecordCheck,
+  issueDomainCheckStart: h.workerIssueStart,
 }));
 
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
+import {
+  domainCheckAnswerSchema,
+  operatorAttachmentAnswerSchema,
+  operatorDomainsAnswerSchema,
+  operatorFirstChallengeAnswerSchema,
+} from "../../../../../packages/api/src/domains/operator-answers";
 import {
   DOMAIN_PROBE_PATH,
   verifyDomainProbe,
@@ -83,6 +91,8 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     h.workerClaim.mockReset();
     h.workerRecordCheck.mockReset();
+    h.workerIssueStart.mockReset();
+    h.workerIssueStart.mockResolvedValue("2026-12-02T00:00:00.654321+00:00");
 
     dnsResolveTxt = vi.fn(async () => []);
     dnsResolveAddress = vi.fn(async () => ({
@@ -226,10 +236,21 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         return {
           data: {
             host: "first.hope-missions.org",
+            tenant_id: TENANT_A,
             generation: 51,
+            surfaces: ["website"],
+            site_id: SITE_A,
+            expected_project: "donor",
+            control_proved_at: "2026-12-01T00:00:00Z",
             attached_at: "2026-12-01T00:01:00Z",
             attached_by: OP_USER,
+            routing_proved_at: null,
+            https_proved_at: null,
+            sign_in_ready_at: null,
+            activation_proved_at: null,
+            activation_proved_by: null,
             state: "claimed",
+            claim_attempt_id: ATTEMPT_A,
           },
           error: null,
         };
@@ -307,6 +328,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       }),
     );
     expect(started.status).toBe(201);
+    expect(
+      operatorFirstChallengeAnswerSchema.safeParse(await started.json())
+        .success,
+    ).toBe(true);
 
     const attached = await handlers.attachPOST(
       opRequest("/api/operator/domains/attach", {
@@ -319,6 +344,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       }),
     );
     expect(attached.status).toBe(200);
+    expect(
+      operatorAttachmentAnswerSchema.safeParse(await attached.json()).success,
+    ).toBe(true);
 
     const firstHome = await handlers.designateFirstHomePOST(
       opRequest("/api/operator/domains/first-home", {
@@ -348,6 +376,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(checked.status).toBe(200);
     const checkedBody = (await checked.json()) as { ok: boolean };
     expect(checkedBody.ok).toBe(true);
+    expect(domainCheckAnswerSchema.safeParse(checkedBody).success).toBe(true);
     expect(
       probeRefusal.mock.calls.map(([input]) => [input.method, input.url]),
     ).toEqual([
@@ -431,6 +460,79 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       expect(h.workerRecordCheck).not.toHaveBeenCalled();
     },
   );
+
+  it("operator checkPOST with no probe signing key answers PROBE_UNAVAILABLE as before, but before it asks for a start or sends any request", async () => {
+    vi.stubEnv("FRONT_STAMP_KEY", "");
+    const rpc = vi.fn(async (fn: string) => {
+      if (fn === "platform_operator_session") {
+        return { data: { operator_id: OP_USER }, error: null };
+      }
+      if (fn === "read_operator_domain_onboarding") {
+        return {
+          data: {
+            onboarding_enabled: true,
+            tenant_status: "active",
+            home_primary_domain: null,
+            sites: [],
+            domains: [
+              {
+                host: "keyless.hope-missions.org",
+                generation: 53,
+                site_id: SITE_A,
+                surfaces: ["website"],
+                expected_project: "donor",
+                state: "claimed",
+                is_home: false,
+                control_proved_at: "2026-12-01T00:00:00Z",
+                attached_at: "2026-12-01T00:01:00Z",
+                routing_proved_at: null,
+                https_proved_at: null,
+                sign_in_ready_at: null,
+                activation_proved_at: null,
+                claim_attempt_id: ATTEMPT_A,
+              },
+            ],
+            attempts: [],
+          },
+          error: null,
+        };
+      }
+      return { data: null, error: null };
+    });
+    h.sessionClient.mockResolvedValue({
+      auth: {
+        getUser: async () => ({
+          data: { user: { id: OP_USER } },
+          error: null,
+        }),
+      },
+      rpc,
+    });
+    const handlers = createOperatorDomainRouteHandlers({ ports });
+    const res = await handlers.checkPOST(
+      opRequest("/api/operator/domains/check", {
+        method: "POST",
+        body: { tenantId: TENANT_A, host: "keyless.hope-missions.org" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      ok: false,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+    });
+    expect(h.workerIssueStart).not.toHaveBeenCalled();
+    for (const fn of [
+      dnsResolveTxt,
+      dnsResolveAddress,
+      readAttachment,
+      fetchSignedProbe,
+      probeRefusal,
+    ]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+    expect(h.workerRecordCheck).not.toHaveBeenCalled();
+  });
 
   it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {
     const addedOpsHost = "ops-added-later.hope-missions.org";
@@ -857,5 +959,6 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       ["field.hope-missions.org", "missionary"],
     ]);
     expect(body.omitted_rows).toEqual({ domains: 1, attempts: 0 });
+    expect(operatorDomainsAnswerSchema.safeParse(body).success).toBe(true);
   });
 });

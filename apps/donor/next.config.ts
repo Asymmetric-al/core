@@ -10,6 +10,7 @@ import {
   serveUnderPathsNextConfig,
 } from "../../scripts/release/serve-under-paths.mjs";
 import { resolveMonorepoRoot } from "../../scripts/resolve-monorepo-root.mjs";
+import { securityHeaderRules } from "../../scripts/security/headers.mjs";
 import { buildSentryNextConfigOptions } from "../../scripts/sentry/next-config.mjs";
 
 import type { NextConfig } from "next";
@@ -44,6 +45,7 @@ const nextConfig: NextConfig & {
   partialPrefetching: true;
 } = {
   reactStrictMode: true,
+  skipTrailingSlashRedirect: true,
   // Each build carries the migration heads it was built against, for
   // /api/health/migrations (scripts/release/migration-heads.mjs).
   env: {
@@ -114,6 +116,7 @@ const nextConfig: NextConfig & {
         hostname: "www.transparenttextures.com",
       },
     ],
+    localPatterns: [],
     qualities: [75, 85],
     formats: ["image/avif", "image/webp"],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048],
@@ -130,38 +133,9 @@ const nextConfig: NextConfig & {
   async headers() {
     return serveUnderPathsDonorHeaders(
       [
+        ...securityHeaderRules("donor"),
         {
-          source: "/(.*)",
-          headers: [
-            {
-              key: "X-DNS-Prefetch-Control",
-              value: "on",
-            },
-            {
-              key: "X-Content-Type-Options",
-              value: "nosniff",
-            },
-            {
-              key: "Referrer-Policy",
-              value: "strict-origin-when-cross-origin",
-            },
-            {
-              key: "X-Frame-Options",
-              value: "SAMEORIGIN",
-            },
-            {
-              key: "X-XSS-Protection",
-              value: "1; mode=block",
-            },
-            {
-              key: "Permissions-Policy",
-              value:
-                "camera=(), microphone=(), geolocation=(), interest-cohort=()",
-            },
-          ],
-        },
-        {
-          source: `/(${NOT_API_OR_AUTH}.*(?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
+          source: `/(${NOT_API_OR_AUTH}.*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
           headers: [
             {
               key: "Cache-Control",
@@ -170,7 +144,7 @@ const nextConfig: NextConfig & {
           ],
         },
         {
-          source: `/(${NOT_API_OR_AUTH}.*(?:js|css))`,
+          source: `/(${NOT_API_OR_AUTH}.*[.](?:mjs|js|css))`,
           headers: [
             {
               key: "Cache-Control",
@@ -179,7 +153,7 @@ const nextConfig: NextConfig & {
           ],
         },
         {
-          source: `/(${NOT_API_OR_AUTH}.*(?:woff|woff2|ttf|otf|eot))`,
+          source: `/(${NOT_API_OR_AUTH}.*[.](?:woff|woff2|ttf|otf|eot))`,
           headers: [
             {
               key: "Cache-Control",
@@ -220,30 +194,6 @@ const nextConfig: NextConfig & {
       ],
       underPaths.env,
     );
-  },
-  async redirects() {
-    return [
-      {
-        source: "/home",
-        destination: "/",
-        permanent: true,
-      },
-      {
-        source: "/missionaries",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/donate",
-        destination: "/workers",
-        permanent: true,
-      },
-      {
-        source: "/give",
-        destination: "/workers",
-        permanent: true,
-      },
-    ];
   },
   ...(underPathsRewrites
     ? {

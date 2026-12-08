@@ -6451,8 +6451,8 @@
       "sourcePath": "SKILL.md",
       "rawSkillHash": "0e13161f7f5b43d6dcd3d0f991f2d854abe01779d97fe7b53dfd5b4cca07354b",
       "lockHash": "0e13161f7f5b43d6dcd3d0f991f2d854abe01779d97fe7b53dfd5b4cca07354b",
-      "entrypointHash": "b3b6924d79bf0b685c5d50525612885a17c8afb1f3f83a2a1792dfd144bc96bc",
-      "treeHash": "764549ae8ded5c8a12db82a63bb104b9fa19876d9aa077573d6f04f545d62ccd",
+      "entrypointHash": "feefb12d9c858064590bb66af5966a6b5bf7cd5a0cc55e58ccc0dbfbdabe8e86",
+      "treeHash": "9aa4d040584cc5393df0a91219d6b9812a4df1a894697d6b51d3ba28dce784bf",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -6507,8 +6507,8 @@
       "sourcePath": "docs/ai/skills/nextjs-app-router/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "ce22119640d0ad1077ea7029fbd3a705e80841f08563954774a59e4e92f86302",
-      "treeHash": "063e20f8740540414b8a621e41d41f4eaa44b81555a2dc01d115ab0d442596e0",
+      "entrypointHash": "2e04cc49c061c72b88b72d04e288ebe87c58fd973e77ac0662d913219d06bc55",
+      "treeHash": "f16bebb1af934e85cf2dcb556489f520eb95e1e6fcf60ac761eeffe4f77d7802",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -6543,8 +6543,8 @@
       "sourcePath": "docs/ai/skills/nextjs-supabase-auth/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "4fefaa676a47773cae377d85d06168b8a244d1b2263e78cfac4c2606c6bfd208",
-      "treeHash": "739a46ba95578049446a0bfee5218ef37eeb31bba2c5df1309a6efb314cb46c7",
+      "entrypointHash": "6fb2783b8c81fab28a41994b7342bc558514c8b3214d0a37e435b4e7b5945945",
+      "treeHash": "2d62f2c8fd1823545cf642e3fc9154591c092e5e202d040293511d94f8e48837",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -9507,8 +9507,8 @@
       "sourcePath": "skills/engineering/research/SKILL.md",
       "rawSkillHash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
       "lockHash": "34a7c3808288b05ea422affe978ee4d301239817d822f4f50687f1957c17cf9a",
-      "entrypointHash": "1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33",
-      "treeHash": "ea7c00a1774d14155e77e0cacebfa2a4a8d6074f7c2bcb74a23405b5dd9e4a5a",
+      "entrypointHash": "5e930d640ea02f097f4e3c83c62a21f36dd503e0849439add60170874eff1c58",
+      "treeHash": "dd7505879f1dae8ce77493220c30366474e841af655f30ebd431162c74719c84",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -9520,7 +9520,7 @@
         ]
       },
       "adaptations": [
-        "Existing source matches reviewed upstream after repository formatting; retain Core overlays."
+        "Added marked Core overlay for local-first evidence hierarchy, version applicability, conditional Exa (docs/ai/exa.md) and Nia (docs/ai/nia.md) routing, auditable handoff structure, and ephemeral note storage; broadened frontmatter description."
       ],
       "evidence": "docs/ai/skills/research/references/upstream.md",
       "reviewEvidence": [
@@ -9528,8 +9528,11 @@
           "kind": "immutable-upstream-entrypoint",
           "url": "https://github.com/mattpocock/skills/blob/5beb35b040e3de97e54fa9e386d7e42d15c295c2/skills/engineering/research/SKILL.md",
           "rawSha256": "985569f15739c713d6784887c3d186d4ef9ac85bec5ad9c068d25bf0739928e4",
-          "matchesAfterRepositoryMarkdownFormatting": true,
-          "acceptedDifferences": []
+          "matchesAfterRepositoryMarkdownFormatting": false,
+          "acceptedDifferences": [
+            "Added marked Core overlay (<!-- CORE-OVERLAY-START --> ... <!-- CORE-OVERLAY-END -->) for local-first evidence hierarchy, version applicability, conditional Exa (docs/ai/exa.md) and Nia (docs/ai/nia.md) routing, auditable handoff structure, and ephemeral note storage.",
+            "Broadened frontmatter description to cover technical and nonprofit/ministry primary-source research using Core's evidence hierarchy."
+          ]
         },
         {
           "kind": "complete-source-companion-comparison",

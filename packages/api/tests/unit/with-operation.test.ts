@@ -1,4 +1,8 @@
-import { getAuthContext, type AuthContext } from "@asym/auth/context";
+import {
+  getAuthContext,
+  requestScopeOf,
+  type AuthContext,
+} from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import { createAuditLogger } from "@asym/lib/audit/logger";
@@ -160,12 +164,71 @@ describe("withOperation", () => {
     );
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({
+      error: "A Supabase session is required.",
       code: "SESSION_REQUIRED",
       requestId: expect.any(String),
     });
+    expect(response.headers.get("cache-control")).toContain("no-store");
     expect(handler).not.toHaveBeenCalled();
     expect(createRequestSessionClient).not.toHaveBeenCalled();
     expect(mockedGetAdminClient).not.toHaveBeenCalled();
+  });
+
+  it("keeps a missing active assignment non-cacheable at the caller client boundary", async () => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    vi.mocked(requestScopeOf).mockReturnValueOnce(null);
+    const run = vi.fn();
+    const response = await withOperation(run)(createRequest());
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "Active assignment required",
+      requestId: expect.any(String),
+    });
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["caller", withOperation],
+    ["platform", withPlatformOperation],
+  ] as const)(
+    "%s refuses a login whose resolver found no active assignment",
+    async (_name, wrap) => {
+      mockedGetAuthContext.mockResolvedValue({
+        ...authenticatedAdmin,
+        isAuthenticated: false,
+        tenantId: null,
+        role: null,
+        assignment: null,
+        assignmentDenial: "no_assignment",
+      });
+      const run = vi.fn();
+      const response = await wrap(run)(createRequest());
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({
+        error: "Unauthorized",
+        requestId: expect.any(String),
+      });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
+
+  it("protects a handler refusal when adding its request ID", async () => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    const response = await withOperation(async () =>
+      NextResponse.json(
+        { error: "Forbidden" },
+        { status: 403, headers: { "x-reason": "domain" } },
+      ),
+    )(createRequest());
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "Forbidden",
+      requestId: expect.any(String),
+    });
+    expect(response.headers.get("x-reason")).toBe("domain");
+    expect(response.headers.get("cache-control")).toContain("no-store");
   });
 
   it("returns 503 with requestId when the platform client is unavailable", async () => {
@@ -187,31 +250,38 @@ describe("withOperation", () => {
     expect(createRequestSessionClient).not.toHaveBeenCalled();
   });
 
-  it("returns 401 with requestId when request is unauthenticated", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: {} as never,
-      error: null,
-    });
-    mockedGetAuthContext.mockResolvedValue({
-      userId: null,
-      email: null,
-      tenantId: null,
-      role: null,
-      profileId: null,
-      isAuthenticated: false,
-      memberships: [],
-    });
+  it.each([
+    ["caller", withOperation],
+    ["platform", withPlatformOperation],
+  ] as const)(
+    "%s returns 401 with requestId when request is unauthenticated",
+    async (_name, wrap) => {
+      mockedGetAdminClient.mockReturnValue({
+        client: {} as never,
+        error: null,
+      });
+      mockedGetAuthContext.mockResolvedValue({
+        userId: null,
+        email: null,
+        tenantId: null,
+        role: null,
+        profileId: null,
+        isAuthenticated: false,
+        memberships: [],
+      });
 
-    const handler = withOperation(async () => NextResponse.json({ ok: true }));
-    const request = createRequest();
-    const response = await handler(request);
+      const handler = wrap(async () => NextResponse.json({ ok: true }));
+      const request = createRequest();
+      const response = await handler(request);
 
-    expect(response.status).toBe(401);
-    const body = await response.json();
-    expect(body).toMatchObject({ error: "Unauthorized" });
-    expectBodyHasRequestId(body);
-    expect(mockedGetAuthContext).toHaveBeenCalledWith(request);
-  });
+      expect(response.status).toBe(401);
+      const body = await response.json();
+      expect(body).toMatchObject({ error: "Unauthorized" });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expectBodyHasRequestId(body);
+      expect(mockedGetAuthContext).toHaveBeenCalledWith(request);
+    },
+  );
 
   // Rewritten by AL-2675 (WP2c, part 1): the `roles` option (role names) is
   // gone; the one platform gate is the shared operator check in the database.
@@ -275,37 +345,49 @@ describe("withOperation", () => {
 
   // Review of WP2c part 1, WC3: a request with no Supabase session (the
   // test-only bypass identity is one) is "not an operator", never a 500.
-  it("refuses a platform gate with 403, not 500, and asks no database, for a request with no Supabase session", async () => {
-    mockedGetAdminClient.mockReturnValue({
-      client: {} as never,
-      error: null,
-    });
-    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
-    operatorRpc.mockResolvedValue({
-      data: null,
-      error: { code: "PGRST202", message: "function not found" },
-    });
-    const run = vi.fn();
-    const handler = withOperation(
-      async () => {
-        run();
-        return NextResponse.json({ ok: true });
-      },
-      { platformOperator: true },
-    );
+  it.each([
+    ["caller", withOperation],
+    ["platform", withPlatformOperation],
+  ] as const)(
+    "%s refuses the platform gate with 403 and asks no database without a Supabase session",
+    async (_name, wrap) => {
+      mockedGetAdminClient.mockReturnValue({
+        client: {} as never,
+        error: null,
+      });
+      mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+      operatorRpc.mockResolvedValue({
+        data: null,
+        error: { code: "PGRST202", message: "function not found" },
+      });
+      const run = vi.fn();
+      const handler = wrap(
+        async () => {
+          run();
+          return NextResponse.json({ ok: true });
+        },
+        { platformOperator: true },
+      );
 
-    const response = await handler(
-      new NextRequest("http://localhost/api/test", {
-        method: "POST",
-        headers: { cookie: "asym_e2e_auth=signed-value" },
-      }),
-    );
+      const response = await handler(
+        new NextRequest("http://localhost/api/test", {
+          method: "POST",
+          headers: { cookie: "asym_e2e_auth=signed-value" },
+        }),
+      );
 
-    expect(response.status).toBe(403);
-    expect(run).not.toHaveBeenCalled();
-    expect(createClient).not.toHaveBeenCalled();
-    expect(operatorRpc).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({
+        error:
+          "Forbidden: requires a platform operator whose session passed a second factor",
+        requestId: expect.any(String),
+      });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(run).not.toHaveBeenCalled();
+      expect(createClient).not.toHaveBeenCalled();
+      expect(operatorRpc).not.toHaveBeenCalled();
+    },
+  );
 
   it("runs the operator check at most once per request, and only when asked", async () => {
     mockedGetAdminClient.mockReturnValue({

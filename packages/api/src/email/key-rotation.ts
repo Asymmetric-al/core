@@ -25,9 +25,15 @@ export interface ReencryptionReport {
 }
 
 export async function reencryptStoredTenantEmailKeys(
-  store: StoredTenantEmailKeys,
+  source: StoredTenantEmailKeys | (() => Promise<StoredTenantEmailKeys>),
   options: { write: boolean; pageSize?: number },
 ): Promise<ReencryptionReport> {
+  if (!process.env.RESEND_ENCRYPTION_KEY) {
+    throw Object.assign(new Error("RESEND_ENCRYPTION_KEY is missing."), {
+      code: "MISSING_ROTATION_KEY",
+    });
+  }
+  const store = typeof source === "function" ? await source() : source;
   const pageSize = options.pageSize ?? 100;
   const report: ReencryptionReport = {
     changed: 0,

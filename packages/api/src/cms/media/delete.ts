@@ -61,6 +61,12 @@ export const POST = withOperation(
           "This media asset is used by a live published page or profile and cannot be deleted.",
         );
       }
+      if (error.code === "55P03") {
+        throw new ApiHttpError(
+          409,
+          "This media asset is currently being cleaned up. Please try again in a moment.",
+        );
+      }
       throw new ApiHttpError(500, "Failed to delete media asset");
     }
 

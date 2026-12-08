@@ -20,8 +20,10 @@ const RETIRED =
   "D-18, AL-2678 (WP5 part 1, plan lines 988 and 1011): the empty persons scaffold of #2256 is dropped and public.parties with donors.party_id and missionaries.party_id takes its place, so each assertion on persons now proves its absence and the same property of the Party that replaces it";
 const NOT_A_TENANT_READER = new Set([
   "donor_party_for_insert true",
+  "donor_annual_activity true",
   "accept_worker_invitation true",
   "posts_review_on_write true",
+  "require_mail_source true",
   "withheld_folded_names_for_parties true",
   "withdraw_site_releases_for_parties true",
 ]);
@@ -398,6 +400,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
           "SELECT to_regprocedure('public.donors_fill_party_after_insert_temp()')",
         ),
       ).toBeNull();
+      const annualActivitySrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid = 'public.donor_annual_activity(integer)'::regprocedure",
+      );
+      expect(profilesTenantIdReads(String(annualActivitySrc))).toEqual([]);
       const directorySrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid = 'public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure",
       );
@@ -411,6 +417,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT prosrc FROM pg_proc WHERE oid = 'private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure",
       );
       expect(profilesTenantIdReads(String(withdrawReleasesSrc))).toEqual([]);
+      const mailSource = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='private.require_mail_source(uuid,uuid,jsonb)'::regprocedure",
+      );
+      expect(profilesTenantIdReads(String(mailSource))).toEqual([]);
     },
   );
 

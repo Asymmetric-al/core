@@ -10,6 +10,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  NOT_CONFIRMED,
+  READ_FAILED_TOO,
+} from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
+import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkerRecord } from "../../../../../../apps/admin/features/mission-control/workers/worker-record";
 import {
   QueryClient,
@@ -126,6 +131,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
 });
 
@@ -331,6 +337,26 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       reason: "Field security",
     });
   });
+
+  it.each([
+    [401, "SESSION_EXPIRED", "Sign in again."],
+    [403, "FRESH_PROOF_REQUIRED", "Confirm your identity to continue."],
+  ])(
+    "a %i %s refusal shows inside the open dialog in the server's words, not as a failure or the permission line",
+    async (status, code, words) => {
+      postReply = () => ({ status, body: { code, error: words } });
+      show();
+      const dialog = await openDialog(/Confirm level for Worker Kestrel/);
+      fillReason(dialog);
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Confirm level" }),
+      );
+      expect((await within(dialog).findByRole("alert")).textContent).toBe(
+        words,
+      );
+      expect(posts).toHaveLength(1);
+    },
+  );
 
   it("the reveal shows the three values in a block Sentry Replay never records, never in the query cache, and gone from the page and the cache once hidden, closed or unmounted", async () => {
     postReply = (path) =>
@@ -648,11 +674,56 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       ).length;
     const before = reads();
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(text);
+    const alert = await within(dialog).findByRole("alert");
+    expect(within(alert).getByText("Change may have been saved")).toBeTruthy();
+    expect(within(alert).getByText(text)).toBeTruthy();
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
     expect(document.body.textContent).not.toContain(
       "Something went wrong. Nothing was changed.",
     );
+  });
+
+  it("while a security change is not confirmed, the header's alias and the dialogs say so instead of stating the stored values as current (AL-2674 note 13)", async () => {
+    current = worker({ publicAlias: "Kite" });
+    let readsFail = false;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts.push({ path: String(url), body: JSON.parse(String(init.body)) });
+        readsFail = true;
+        return respond({
+          status: 500,
+          body: { error: "Lost", code: "OUTCOME_UNKNOWN", requestId: "r" },
+        });
+      }
+      return respond(
+        readsFail
+          ? { status: 500, body: { error: "Unavailable" } }
+          : { status: 200, body: { worker: current } },
+      );
+    });
+    show();
+    expect(await screen.findByText("Public alias: Kite")).toBeTruthy();
+    const restrict = await openDialog(/Restrict Worker Kestrel/);
+    expect(
+      within(restrict).getByText("Leave empty to keep Kite."),
+    ).toBeTruthy();
+    fillReason(restrict);
+    fireEvent.click(
+      within(restrict).getByRole("checkbox", { name: "Do not publish" }),
+    );
+    fireEvent.click(within(restrict).getByRole("button", { name: "Restrict" }));
+    expect(await within(restrict).findByText(READ_FAILED_TOO)).toBeTruthy();
+
+    expect(screen.queryByText("Public alias: Kite")).toBeNull();
+    expect(screen.getByText(`Public alias: ${NOT_CONFIRMED}`)).toBeTruthy();
+    expect(within(restrict).queryByText(/keep Kite/)).toBeNull();
+
+    fireEvent.click(within(restrict).getByRole("button", { name: "Cancel" }));
+    const confirm = await openDialog(/Confirm level for Worker Kestrel/);
+    expect(within(confirm).queryByText(/The level stays/)).toBeNull();
+    expect(
+      within(confirm).getByText(/The current level is not confirmed/),
+    ).toBeTruthy();
   });
 
   it("validates on submit: Confirm, Restrict, Lift and Reveal keep their button enabled, and a submit without a reason marks Reason invalid with its text, moves focus to it and sends nothing (WP5 rest 2b, issue 2835 item 1; red: the button is disabled and nothing says why)", async () => {
@@ -771,9 +842,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       );
       const before = recordReads();
       fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
-      expect((await within(dialog).findByRole("alert")).textContent).toBe(
-        MAY_HAVE_SAVED,
-      );
+      const alert = await within(dialog).findByRole("alert");
+      expect(
+        within(alert).getByText("Change may have been saved"),
+      ).toBeTruthy();
+      expect(within(alert).getByText(MAY_HAVE_SAVED)).toBeTruthy();
       await waitFor(() => expect(recordReads()).toBeGreaterThan(before));
       view.unmount();
       client.clear();
@@ -1199,6 +1272,173 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     expect(within(open).getByText("Invitation sent")).toBeTruthy();
   });
 
+  describe("an invitation whose outcome is unknown stays held: neither the worker's record nor the organization's invitations, which cannot show whose an invitation is, release it (AL-2674 note 12)", () => {
+    const INVITATIONS = "/api/admin/members/invitations";
+    const pending = {
+      id: "00000000-0000-4000-8000-00000000e0e1",
+      tenant_id: "00000000-0000-4000-8000-00000000a0a1",
+      email: "heron@example.org",
+      role: "missionary",
+      staff_role: null,
+      is_tenant_admin: false,
+      purpose: "member_invite",
+      delivery_mode: "email",
+      status: "issued",
+      expires_at: "2099-12-05T09:00:00+00:00",
+      created_at: "2026-11-28T09:00:00+00:00",
+    };
+
+    async function inviteWithUnknownOutcome(
+      invitations: unknown[],
+      before: unknown[] = [],
+      readFails = () => false,
+    ) {
+      const dialog = await issueInvitation();
+      let sent = false;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const path = String(url);
+        if (init?.method === "POST") {
+          sent = true;
+          posts.push({ path, body: JSON.parse(String(init.body)) });
+          return respond({ status: 502, body: null });
+        }
+        if (path.startsWith(INVITATIONS)) {
+          if (readFails()) return respond({ status: 503, body: null });
+          return respond({
+            status: 200,
+            body: { invitations: sent ? invitations : before },
+          });
+        }
+        return respond({ status: 200, body: { worker: current } });
+      });
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Create invitation" }),
+      );
+      return dialog;
+    }
+
+    const invitationReads = () =>
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).startsWith(INVITATIONS),
+      ).length;
+
+    async function expectStillHeld(dialog: HTMLElement) {
+      await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
+      expect(
+        await within(dialog).findByText(
+          /invitation list cannot show which worker/i,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("button", { name: "Read again" }),
+      ).toBeNull();
+      expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
+      expect(
+        within(dialog).getByText("Invitation may have been created"),
+      ).toBeTruthy();
+      expect(
+        (
+          within(dialog).getByRole("button", {
+            name: "Create invitation",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        within(dialog).queryByText(/is already waiting to be accepted/i),
+      ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
+    }
+
+    it("offers Read again after a failed invitation list read and keeps the hold when a retry succeeds", async () => {
+      let fails = true;
+      const dialog = await inviteWithUnknownOutcome([], [], () => fails);
+      const retry = await within(dialog).findByRole("button", {
+        name: "Read again",
+      });
+      expect(within(dialog).getByText(/couldn’t be read either/i)).toBeTruthy();
+      fails = false;
+      fireEvent.click(retry);
+      await expectStillHeld(dialog);
+    });
+
+    it("a live invitation for that address that appears after Create, as another worker's invitation sent at the same time would, keeps the hold through Cancel and reopening (red: released as waiting, and Create offered again once Done)", async () => {
+      const dialog = await inviteWithUnknownOutcome([pending]);
+      await expectStillHeld(dialog);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Invite to sign in: Worker Kestrel",
+        }),
+      );
+      const reopened = await screen.findByRole("dialog");
+      expect(
+        within(reopened).getByText("Invitation may have been created"),
+      ).toBeTruthy();
+      expect(
+        (
+          within(reopened).getByRole("button", {
+            name: "Create invitation",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        within(reopened).queryByText(/is already waiting to be accepted/i),
+      ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
+    });
+
+    it("an expired invitation for that address, whose stored status still says issued, keeps the hold (red: released as waiting, and Create offered again once Done)", async () => {
+      const dialog = await inviteWithUnknownOutcome([
+        { ...pending, expires_at: "2020-01-01T00:00:00+00:00" },
+      ]);
+      await expectStillHeld(dialog);
+    });
+
+    it("a live invitation for that address that was already waiting before Create, as for another worker sharing it, keeps the hold (red: released as this worker's invitation)", async () => {
+      const dialog = await inviteWithUnknownOutcome([pending], [pending]);
+      await expectStillHeld(dialog);
+    });
+
+    it("a read that shows only another address's invitation keeps the hold: Create stays unavailable and the invitation is still said to be unconfirmed (red: released, and Create offered again)", async () => {
+      const dialog = await inviteWithUnknownOutcome([
+        { ...pending, email: "other@example.org" },
+      ]);
+
+      await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
+      expect(
+        await within(dialog).findByText(
+          /invitation list cannot show which worker/i,
+        ),
+      ).toBeTruthy();
+      expect(
+        within(dialog).queryByRole("button", { name: "Read again" }),
+      ).toBeNull();
+      expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
+      expect(
+        within(dialog).getByText("Invitation may have been created"),
+      ).toBeTruthy();
+      expect(
+        (
+          within(dialog).getByRole("button", {
+            name: "Create invitation",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true);
+      expect(
+        within(dialog).queryByText(/is already waiting to be accepted/i),
+      ).toBeNull();
+      expect(posts.filter(({ path }) => path.endsWith("/invite"))).toHaveLength(
+        1,
+      );
+    });
+  });
+
   it("fix round C4: the invitation's e-mail address is a required input (red: not required)", async () => {
     const dialog = await issueInvitation();
     expect(
@@ -1240,4 +1480,231 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       described.map((idref) => document.getElementById(idref)?.textContent),
     ).toContain("Choose what to change.");
   });
+});
+
+describe("AL-2674: a worker's command reads its route's answer through the routes' schema", () => {
+  const UNKNOWN =
+    "The change may have been saved. Reload this worker before trying again.";
+  const FAILURE = "Something went wrong. Nothing was changed.";
+
+  function answerPostsWith(
+    reply: { status: number; body: unknown },
+    { gateReads = true } = {},
+  ) {
+    let release = () => {};
+    let gate = Promise.resolve();
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        if (gateReads)
+          gate = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        return respond(reply);
+      }
+      await gate;
+      return respond({ status: 200, body: { worker: current } });
+    });
+    return { release: () => release() };
+  }
+
+  async function restrict() {
+    show();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    fillReason(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Do not publish" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
+    return dialog;
+  }
+
+  const restrictButton = (dialog: HTMLElement) =>
+    within(dialog).getByRole("button", {
+      name: "Restrict",
+    }) as HTMLButtonElement;
+
+  it.each([
+    [
+      "the route's own unknown answer",
+      {
+        status: 500,
+        body: { error: UNKNOWN, code: "OUTCOME_UNKNOWN", requestId: "r" },
+      },
+    ],
+    ["a 500 the screen cannot read", { status: 500, body: { message: "x" } }],
+    ["a 502 with no body", { status: 502, body: null }],
+    [
+      "a 500 with a code the screen does not know",
+      { status: 500, body: { error: "Detail", code: "MYSTERY" } },
+    ],
+    [
+      "a 2xx naming another worker",
+      {
+        status: 200,
+        body: {
+          worker: worker({
+            assignmentId: "00000000-0000-4000-8000-00000000c0c2",
+          }),
+        },
+      },
+    ],
+  ])(
+    "after %s, says the change may have been saved in title and body and holds Restrict until the worker is read again, even when the dialog is reopened",
+    async (_case, reply) => {
+      const read = answerPostsWith(reply);
+      const dialog = await restrict();
+      const alert = await within(dialog).findByRole("alert");
+      expect(
+        within(alert).getByText("Change may have been saved"),
+      ).toBeTruthy();
+      expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+      expect(document.body.textContent).not.toContain(FAILURE);
+      expect(document.body.textContent).not.toContain("Detail");
+      await waitFor(() => expect(restrictButton(dialog).disabled).toBe(true));
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const reopened = await openDialog(/Restrict Worker Kestrel/);
+      expect(restrictButton(reopened).disabled).toBe(true);
+      expect(
+        within(within(reopened).getByRole("alert")).getByText(UNKNOWN),
+      ).toBeTruthy();
+
+      read.release();
+      await waitFor(() =>
+        expect(restrictButton(reopened).disabled).toBe(false),
+      );
+      expect(posts).toHaveLength(1);
+    },
+  );
+
+  it("after an unknown Restrict whose read of the worker fails too, says in the dialog that the change is still not confirmed and offers Read again, which releases Restrict once the worker is read (red: Restrict held with no way to read again)", async () => {
+    let readable = true;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method === "POST") {
+        posts.push({ path, body: JSON.parse(String(init.body)) });
+        readable = false;
+        return respond({ status: 502, body: null });
+      }
+      return respond(
+        readable
+          ? { status: 200, body: { worker: current } }
+          : { status: 500, body: { error: "down" } },
+      );
+    });
+    const dialog = await restrict();
+
+    expect(await within(dialog).findByText(READ_FAILED_TOO)).toBeTruthy();
+    const alert = within(dialog).getByRole("alert");
+    expect(within(alert).getByText("Change may have been saved")).toBeTruthy();
+    expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+    expect(restrictButton(dialog).disabled).toBe(true);
+
+    readable = true;
+    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+
+    await waitFor(() => expect(restrictButton(dialog).disabled).toBe(false));
+    expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();
+    expect(posts).toHaveLength(1);
+  });
+
+  it("while a security change's outcome is unknown, the record says Not confirmed for its level, alias, Do not publish and badges instead of the old values, until the worker is read again (red: the old level shown as current)", async () => {
+    const valueOf = (label: string) =>
+      screen.getByText(label, { selector: "dt" }).nextElementSibling
+        ?.textContent;
+    const read = answerPostsWith({ status: 502, body: null });
+    show();
+    await screen.findByText("Level", { selector: "dt" });
+    const level = valueOf("Level");
+    expect(level).toBe("Sensitive");
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
+    const dialog = await openDialog(/Restrict Worker Kestrel/);
+    fillReason(dialog);
+    fireEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Do not publish" }),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
+    await within(dialog).findByText("Change may have been saved");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    expect(valueOf("Level")).toBe(NOT_CONFIRMED);
+    expect(valueOf("Public alias")).toBe(NOT_CONFIRMED);
+    expect(valueOf("Do not publish")).toBe(NOT_CONFIRMED);
+    expect(screen.queryByText("Security level unreviewed")).toBeNull();
+    expect(valueOf("Login")).toBe("Linked");
+
+    read.release();
+    await waitFor(() => expect(valueOf("Level")).toBe(level));
+    expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+    expect(screen.getByText("Security level unreviewed")).toBeTruthy();
+  });
+
+  it("an invitation whose outcome is unknown holds Create invitation only: Restrict stays available while the worker is read again (red: the invitation's hold held every change to the worker)", async () => {
+    state.mc = {
+      capabilities: ["safety.restrict_publication", "people.manage_members"],
+    };
+    current = worker({ hasLogin: false });
+    const read = answerPostsWith({ status: 502, body: null });
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Invite to sign in: Worker Kestrel",
+      }),
+    );
+    const invite = await screen.findByRole("dialog");
+    fireEvent.change(within(invite).getByLabelText("E-mail address"), {
+      target: { value: "heron@example.org" },
+    });
+    fillReason(invite, "Sign in to your record");
+    const create = within(invite).getByRole("button", {
+      name: "Create invitation",
+    }) as HTMLButtonElement;
+    fireEvent.click(create);
+    expect(
+      await within(invite).findByText("Invitation may have been created"),
+    ).toBeTruthy();
+    await waitFor(() => expect(create.disabled).toBe(true));
+    fireEvent.click(within(invite).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const restricting = await openDialog(/Restrict Worker Kestrel/);
+    expect(restrictButton(restricting).disabled).toBe(false);
+    expect(within(restricting).queryByRole("alert")).toBeNull();
+    read.release();
+  });
+
+  it.each([
+    [
+      "a busy refusal",
+      {
+        status: 503,
+        body: { error: "Mission Control is busy. Try again.", code: "RETRY" },
+      },
+      "Mission Control is busy. Try again.",
+    ],
+    [
+      "the route saying nothing was changed",
+      { status: 500, body: { error: FAILURE } },
+      FAILURE,
+    ],
+    [
+      "a refusal whose code the screen does not know",
+      { status: 400, body: { error: "Private detail", code: "MYSTERY" } },
+      FAILURE,
+    ],
+  ])(
+    "after %s, says what the route refused and leaves Restrict available",
+    async (_case, reply, words) => {
+      answerPostsWith(reply, { gateReads: false });
+      const dialog = await restrict();
+      const alert = await within(dialog).findByRole("alert");
+      expect(alert.textContent).toBe(words);
+      expect(document.body.textContent).not.toContain("Private detail");
+      expect(restrictButton(dialog).disabled).toBe(false);
+    },
+  );
 });

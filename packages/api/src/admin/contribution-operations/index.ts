@@ -138,12 +138,7 @@ export {
   type TenantReceiptDeliveryPolicyRow,
 } from "./receipt-delivery";
 export {
-  providerDashboardModeOfGift,
-  resolveProviderDashboardMode,
-  resolveViewerProviderDashboardMode,
   stripeDashboardUrls,
-  stripeModeOfKey,
-  type ProviderDashboardMode,
   type StripeDashboardUrls,
   type StripeDashboardUrlsInput,
 } from "./provider-dashboard";

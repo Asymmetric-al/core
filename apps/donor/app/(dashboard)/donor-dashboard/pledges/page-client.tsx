@@ -14,10 +14,11 @@ import {
   AvatarImage,
 } from "@asym/ui/components/shadcn/avatar";
 import { Badge } from "@asym/ui/components/shadcn/badge";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -33,6 +34,21 @@ const BILLING_UNAVAILABLE_SENTENCE =
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 const PAUSED = new Set(["paused"]);
+const CANONICAL_HOST =
+  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+function organizationGivingHref(
+  host: string | null | undefined,
+): string | null {
+  const normalized = host?.trim().toLowerCase() ?? "";
+  if (
+    !normalized ||
+    normalized.length > 253 ||
+    !CANONICAL_HOST.test(normalized)
+  )
+    return null;
+  return `https://${normalized}/#support-our-ministry`;
+}
 
 /** How often a gift repeats, in the words people use. */
 const SCHEDULE: Record<string, { phrase: string; periodsPerYear: number }> = {
@@ -318,6 +334,18 @@ export default function DonorPledgesPage() {
               A monthly gift gives a missionary support they can plan around.
             </EmptyDescription>
           </EmptyHeader>
+          {organizationGivingHref(snapshot.data?.organizationWebsiteHost) ? (
+            <EmptyContent>
+              <a
+                href={organizationGivingHref(
+                  snapshot.data?.organizationWebsiteHost,
+                )!}
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Support our ministry
+              </a>
+            </EmptyContent>
+          ) : null}
         </Empty>
       ) : (
         <>

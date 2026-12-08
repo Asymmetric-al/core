@@ -24,9 +24,30 @@
 // which the admin proxy asks on every signed-in request: a state other than
 // one the function returns is a 503. The stub answers it from the caller's
 // token, as the function reads `auth.uid()` and the `session_id` claim, which
-// every access token it issues carries, as Supabase Auth's do. It keeps no
-// session record, so a session is current while its token is, and it holds no
+// every access token it issues carries, as Supabase Auth's do. It holds no
 // password proof.
+//
+// The idle limit's tie-off keeps a record per session id, as the function's
+// own table does: the first check stands for the sign-in, a check without
+// touch writes nothing, only a touch with no organization named renews, and
+// an active answer names `idle_ends_at`, `ends_at` and `checked_at`, the
+// time it answered. Sixty minutes without
+// a touch, or 12 hours after the start, expire it. Those times run on the
+// stub's clock, which only `POST /__stub/clock` moves: `{ at }` (an ISO time)
+// stops it there, `{ advanceMs }` moves it forward; `/__stub/reset` returns
+// it to the real time and forgets every record. Token expiry stays on the
+// real time.
+//
+// What it does not model of the real function and its tables: the 12 hours
+// run from the stub's first check, not from the provider session's creation
+// (auth.sessions.created_at); there is no provider end (auth.sessions.not_after),
+// so `ends_at` is always the start plus 12 hours; signing out, like every
+// /auth/v1/ path but `user` and `token`, answers 200 {} and ends no record,
+// where the function answers expired once the provider session is gone; and
+// `current_user_assignments` returns every membership whatever the session's
+// state, where the real function drops the staff organizations of a session
+// that is not current; another live role in the same organization keeps that
+// organization in the set, its staff row with it.
 //
 // Usage: node tests/e2e/fixtures/supabase-stub.mjs
 //   (port: SUPABASE_STUB_PORT, default 33998; bound to 127.0.0.1)
@@ -41,9 +62,20 @@ function loadFixtures() {
   );
 }
 
+const IDLE_MS = 60 * 60_000;
+const ABSOLUTE_MS = 12 * 60 * 60_000;
+
 const { tenantNames } = loadFixtures();
 let USERS = new Map();
+let STAFF_SESSIONS = new Map();
+let stoppedAt = null;
+let aheadMs = 0;
+const clockNow = () => (stoppedAt ?? Date.now()) + aheadMs;
+
 function reset() {
+  STAFF_SESSIONS = new Map();
+  stoppedAt = null;
+  aheadMs = 0;
   USERS = new Map(
     Object.values(loadFixtures().people).map((person) => [
       person.userId,
@@ -174,28 +206,66 @@ function sessionFor(person) {
 }
 
 /**
- * `public.check_staff_session(p_tenant_id)` for a fixture person: no session
- * id is expired; staff nowhere is unrestricted, or forbidden in a named
- * organization; staff is active, or forbidden in an organization where the
- * person is not staff.
+ * `public.check_staff_session(p_tenant_id, p_touch)` for a fixture person, in
+ * the function's order: no session id is expired; staff nowhere with no record
+ * is unrestricted, or forbidden in a named organization; a record ended, 12
+ * hours old or 60 minutes untouched is expired; staff is forbidden in an
+ * organization where the person is not staff, and otherwise active.
  */
-function staffSessionState(person, sessionId, tenantId) {
+function staffSessionState(person, sessionId, tenantId, touch) {
   if (typeof sessionId !== "string" || !sessionId) return { state: "expired" };
   const staffIn = person.memberships
     .filter((membership) => membership.role === "staff")
     .map((membership) => membership.tenantId);
-  if (!staffIn.length) {
+  if (!staffIn.length && !STAFF_SESSIONS.has(sessionId)) {
     return { state: tenantId === null ? "unrestricted" : "forbidden" };
+  }
+  const now = clockNow();
+  let record = STAFF_SESSIONS.get(sessionId);
+  if (!record) {
+    record = { startedAt: now, seenAt: now, endedAt: null };
+    STAFF_SESSIONS.set(sessionId, record);
+  }
+  if (
+    record.endedAt !== null ||
+    now >= record.startedAt + ABSOLUTE_MS ||
+    now >= record.seenAt + IDLE_MS
+  ) {
+    record.endedAt ??= now;
+    return { state: "expired" };
   }
   if (tenantId !== null && !staffIn.includes(tenantId)) {
     return { state: "forbidden" };
   }
+  if (touch && tenantId === null && record.seenAt < now) record.seenAt = now;
   return {
     state: "active",
     user_id: person.userId,
     session_id: sessionId,
     proof: null,
+    idle_ends_at: new Date(record.seenAt + IDLE_MS).toISOString(),
+    ends_at: new Date(record.startedAt + ABSOLUTE_MS).toISOString(),
+    checked_at: new Date(now).toISOString(),
   };
+}
+
+/** `POST /__stub/clock`: the new time, or null for a body it refuses. */
+function moveClock(body) {
+  if (typeof body.at === "string") {
+    const at = Date.parse(body.at);
+    if (!Number.isFinite(at)) return null;
+    stoppedAt = at;
+    aheadMs = 0;
+  } else if (
+    typeof body.advanceMs === "number" &&
+    Number.isFinite(body.advanceMs) &&
+    body.advanceMs >= 0
+  ) {
+    aheadMs += body.advanceMs;
+  } else {
+    return null;
+  }
+  return new Date(clockNow()).toISOString();
 }
 
 function assignmentRows(person) {
@@ -223,6 +293,12 @@ const server = http.createServer((req, res) => {
     if (url.pathname === "/__stub/reset" && req.method === "POST") {
       reset();
       return send(res, 200, { ok: true });
+    }
+    if (url.pathname === "/__stub/clock" && req.method === "POST") {
+      const now = moveClock(raw ? JSON.parse(raw) : {});
+      return now === null
+        ? send(res, 400, { error: "at (an ISO time) or advanceMs (0 or more)" })
+        : send(res, 200, { now });
     }
     if (url.pathname === "/__stub/revoke" && req.method === "POST") {
       const { membershipId } = raw ? JSON.parse(raw) : {};
@@ -293,7 +369,7 @@ const server = http.createServer((req, res) => {
         email: `${person.userId}@example.test`,
         first_name: "Fixture",
         last_name: "Person",
-        avatar_url: null,
+        avatar_url: process.env.SUPABASE_STUB_AVATAR_URL || null,
       };
       return send(res, 200, wantsObject ? profile : [profile]);
     }
@@ -331,11 +407,16 @@ const server = http.createServer((req, res) => {
       );
     }
     if (url.pathname === "/rest/v1/rpc/check_staff_session" && person) {
-      const tenantId = (raw ? JSON.parse(raw) : {}).p_tenant_id ?? null;
+      const body = raw ? JSON.parse(raw) : {};
       return send(
         res,
         200,
-        staffSessionState(person, bearerClaimsOf(req)?.session_id, tenantId),
+        staffSessionState(
+          person,
+          bearerClaimsOf(req)?.session_id,
+          body.p_tenant_id ?? null,
+          body.p_touch ?? true,
+        ),
       );
     }
     if (url.pathname === "/rest/v1/rpc/web_studio_publish_hold" && person) {

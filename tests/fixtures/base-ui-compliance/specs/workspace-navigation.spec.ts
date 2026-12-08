@@ -11,8 +11,8 @@ test("missionary public routes never mount or intercept workspace search", async
     "/forgot-password",
     "/no-access",
     "/auth/callback",
-    "/checkout",
-    "/workers/example",
+    "/invite",
+    "/auth/link/example",
     "/boneyard/capture",
   ]) {
     await page.goto(

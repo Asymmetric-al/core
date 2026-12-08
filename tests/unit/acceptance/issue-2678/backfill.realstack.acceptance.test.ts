@@ -7,6 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -26,10 +27,11 @@ function body(file: string) {
 }
 
 function psql(url: string, file: string) {
+  const { connection, env } = psqlConnection(url);
   return spawnSync(
     "psql",
-    ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", url, "-f", file],
-    { encoding: "utf8" },
+    ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", connection, "-f", file],
+    { encoding: "utf8", env },
   );
 }
 

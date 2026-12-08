@@ -13,6 +13,12 @@ import {
   isReservedPublicPageSlug,
   publicPageFirstSegment,
 } from "@asym/lib/cms/public-page";
+import {
+  CHECKOUT_FUND_QUERY_PARAMS,
+  CHECKOUT_WORKER_QUERY_PARAMS,
+  parseCheckoutAmountCents,
+  readCheckoutTarget,
+} from "@asym/lib/payments/checkout-designations";
 
 export const ENTRY_SITE_COOKIE = "asym-entry-site";
 
@@ -24,7 +30,6 @@ const CANONICAL_UUID =
 const VISIBLE_ASCII = /^[\x21-\x7e]+$/;
 const DNS_NAME =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const FALLBACK = "/";
 const WEBSITE_PAGES: ReadonlySet<string> = new Set([
   "checkout",
   "cookies",
@@ -35,13 +40,19 @@ const WEBSITE_PAGES: ReadonlySet<string> = new Set([
 const DESTINATIONS: Readonly<Record<string, string>> = {
   login: "/login",
   portal: "/donor-dashboard",
+  claim: "/auth/claim",
+  checkout: "/checkout",
 };
+const GIFT_TARGET_KEYS = [
+  ...CHECKOUT_WORKER_QUERY_PARAMS,
+  ...CHECKOUT_FUND_QUERY_PARAMS,
+];
 
 const LOCAL_CORE_DONOR_ORIGIN = "http://localhost:3000";
 
 type Env = Record<string, string | undefined>;
 
-export type WebsiteAccountDestination = "login" | "portal";
+export type WebsiteAccountDestination = "login" | "portal" | "claim";
 
 export interface EntrySite {
   readonly siteId: string;
@@ -190,37 +201,57 @@ export async function readEntrySite(
     : null;
 }
 
+type Binding = { siteId: string; returnUrl: string | null };
+
+function checkoutDestination(
+  params: URLSearchParams,
+  binding: Binding | null,
+): string {
+  const gift = new URLSearchParams();
+  const target = readCheckoutTarget(
+    Object.fromEntries(
+      GIFT_TARGET_KEYS.map((key) => [key, params.getAll(key)]),
+    ),
+  );
+  if (target)
+    gift.set(target.kind === "fund" ? "fund_id" : "missionary_id", target.id);
+  const cents = parseCheckoutAmountCents(params.get("amount")?.trim());
+  if (cents !== null) gift.set("amount", (cents / 100).toFixed(2));
+  if (params.get("frequency")?.trim().toLowerCase() === "monthly")
+    gift.set("frequency", "monthly");
+  gift.set("coverFees", params.get("coverFees")?.trim() === "1" ? "1" : "0");
+  if (binding) {
+    gift.set("sourceSiteId", binding.siteId);
+    if (binding.returnUrl) gift.set("return", binding.returnUrl);
+  }
+  return `/checkout?${gift.toString()}`;
+}
+
 export async function handOffGET(request: Request): Promise<Response> {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
   }
   const params = new URL(request.url).searchParams;
-  const destination = DESTINATIONS[params.get("to") ?? "login"] ?? "/login";
+  const to = params.get("to") ?? "login";
+  const path = Object.hasOwn(DESTINATIONS, to) ? DESTINATIONS[to]! : "/login";
+  const destination = (binding: Binding | null) =>
+    path === "/checkout" ? checkoutDestination(params, binding) : path;
   const sites = params.getAll("site");
   const siteId = sites.length === 1 ? sites[0]!.toLowerCase() : "";
-  if (!CANONICAL_UUID.test(siteId)) return coreRedirect(destination);
+  const unbound = () =>
+    to === "claim"
+      ? organizationNameRefusalResponse()
+      : coreRedirect(destination(null));
+  if (!CANONICAL_UUID.test(siteId)) return unbound();
   const check = await checkHandOff(siteId, null);
-  if (check.kind !== "bound") return coreRedirect(destination);
+  if (check.kind !== "bound") return unbound();
   const returns = params.getAll("return");
-  const returnUrl = returns.length === 1 ? publicReturnUrl(returns[0]) : null;
+  const returnUrl =
+    to !== "claim" && returns.length === 1 ? publicReturnUrl(returns[0]) : null;
   return coreRedirect(
-    destination,
+    destination({ siteId, returnUrl }),
     entryCookie(entryCookieValue(siteId, returnUrl)),
   );
-}
-
-export async function handOffReturnGET(request: Request): Promise<Response> {
-  if (isOrganizationNameRequest(request)) {
-    return organizationNameRefusalResponse();
-  }
-  const binding = readBinding(request);
-  if (!binding?.returnUrl) return coreRedirect(FALLBACK);
-  const host = new URL(binding.returnUrl).host;
-  const check = await checkHandOff(binding.siteId, host);
-  if (check.kind !== "bound" || !check.hostAdmitted) {
-    return coreRedirect(FALLBACK);
-  }
-  return coreRedirect(binding.returnUrl);
 }
 
 function configuredDonorAddress(env: Env): string | null {
@@ -265,7 +296,8 @@ export function websiteAccountHref(input: {
   const origin = coreDonorOrigin(env);
   if (!origin) return null;
   const params = new URLSearchParams({ site: siteId, to: input.to });
-  const returnUrl = publicReturnUrl(input.returnUrl);
+  const returnUrl =
+    input.to === "claim" ? null : publicReturnUrl(input.returnUrl);
   if (returnUrl) params.set("return", returnUrl);
   return `${origin}/auth/hand-off?${params.toString()}`;
 }

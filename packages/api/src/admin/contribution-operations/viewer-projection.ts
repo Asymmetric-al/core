@@ -3,11 +3,7 @@ import {
   resolveCorrectionApprovalPolicy,
 } from "./approval-policy";
 import { firstReceiptNotGone } from "./catalog";
-import {
-  providerDashboardModeOfGift,
-  stripeDashboardUrls,
-  type ProviderDashboardMode,
-} from "./provider-dashboard";
+import { stripeDashboardUrls } from "./provider-dashboard";
 import { evaluateReceiptDeliveryOptions } from "./receipt-delivery";
 import {
   buildCorrectionActionAvailability,
@@ -66,7 +62,9 @@ export interface ContributionReceiptDeliveryView {
   defaultChoice: ReceiptDeliveryChoice | null;
   deferReasonRequired: boolean;
   requireDeliveryAction: boolean;
-  donor: ReceiptDeliveryDonorContext;
+  donor: Omit<ReceiptDeliveryDonorContext, "doNotContact"> & {
+    doNotContact?: boolean;
+  };
   approverChoosesFor?: ContributionActionType[];
 }
 
@@ -80,6 +78,7 @@ export type ViewerProjectedContributionDetail = Omit<
   ContributionDetail,
   "correctionRequests"
 > & {
+  canReviewPostedChanges?: boolean;
   /** Present only for viewers with contributions.use_provider_actions. */
   providerProof: ContributionProviderProof | null;
   /**
@@ -97,6 +96,16 @@ export type ViewerProjectedContributionDetail = Omit<
    * (sent, pending or failed); `null`/absent otherwise.
    */
   receiptDelivery?: ContributionReceiptDeliveryView | null;
+  receiptFileVisible?: boolean;
+  correctedReceiptPending?: boolean;
+  legacyReceipt?: {
+    adjustmentId: string;
+    snapshotId: string | null;
+    emailAllowed: boolean;
+    hasCurrentDelivery?: boolean;
+    canPreparePdf: boolean;
+  } | null;
+  receiptAttempt?: { id: string; status: string } | null;
 };
 
 export interface ContributionViewerProjectionOptions {
@@ -106,7 +115,6 @@ export interface ContributionViewerProjectionOptions {
    * (`resolveCorrectionApprovalPolicy(null)`).
    */
   approvalPolicy?: CorrectionApprovalPolicy | null;
-  providerDashboardMode?: ProviderDashboardMode | null;
 }
 
 export type ProjectContributionDetailOptions =
@@ -295,10 +303,8 @@ export function projectContributionDetailForViewer(
       dashboardUrls: stripeDashboardUrls({
         paymentIntentId,
         chargeId,
-        mode: providerDashboardModeOfGift(
-          detail.payment.stripe.livemode,
-          options.providerDashboardMode,
-        ),
+        account: detail.payment.stripe.providerAccountRef,
+        livemode: detail.payment.stripe.livemode,
       }),
     },
   };

@@ -1,0 +1,197 @@
+import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const HOST = "site-a.localhost:3168";
+
+const state = vi.hoisted(() => ({
+  answer: { data: [] as unknown, error: null as unknown },
+  stalled: false,
+  calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
+  signals: [] as AbortSignal[],
+}));
+
+vi.mock("@asym/database/supabase/config", () => ({
+  getSupabasePublicConfig: () => ({
+    url: "https://example.supabase.co",
+    key: "anon-key",
+    keyType: "anon",
+  }),
+}));
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      state.calls.push({ fn, args });
+      const answer = state.stalled
+        ? new Promise<never>(() => undefined)
+        : Promise.resolve(state.answer);
+      return Object.assign(answer, {
+        abortSignal: (signal: AbortSignal) => {
+          state.signals.push(signal);
+          return answer;
+        },
+      });
+    },
+  }),
+}));
+
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
+
+const { readPublicSite } = await import("../../src/cms/public");
+
+const menu = (items: unknown[]) => ({ label: "Main", items });
+
+beforeEach(() => {
+  state.answer = {
+    data: [
+      {
+        name: "Harbor Light Mission",
+        navigation: menu([
+          { label: "About us", href: "/about-us" },
+          { label: "Our partners", href: "https://example.org/partners" },
+        ]),
+      },
+    ],
+    error: null,
+  };
+  state.stalled = false;
+  state.calls = [];
+  state.signals = [];
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("readPublicSite", () => {
+  it("reads the Site's name and menu through read_public_site with the host alone", async () => {
+    await expect(readPublicSite(HOST)).resolves.toEqual({
+      name: "Harbor Light Mission",
+      menu: [
+        { label: "About us", href: "/about-us" },
+        { label: "Our partners", href: "https://example.org/partners" },
+      ],
+    });
+    expect(state.calls).toEqual([
+      { fn: "read_public_site", args: { p_host: HOST } },
+    ]);
+  });
+
+  it("keeps a menu item only when its label can be shown and its link passes the public link rule, once per address", async () => {
+    state.answer = {
+      data: [
+        {
+          name: "Harbor Light Mission",
+          navigation: menu([
+            { label: "Run this", href: "javascript:alert(1)" },
+            { label: "", href: "/empty-label" },
+            { label: "   ", href: "/blank-label" },
+            { label: "Bell\u0007", href: "/control" },
+            { label: "Turned‮around", href: "/direction" },
+            { label: "No address" },
+            { label: 7, href: "/number-label" },
+            { label: "Two slashes", href: "//elsewhere.example/x" },
+            "not an item",
+            { label: "About us", href: "/about-us" },
+            { label: "About us again", href: "/about-us" },
+            { label: "  Give  ", href: "/give" },
+          ]),
+        },
+      ],
+      error: null,
+    };
+    await expect(readPublicSite(HOST)).resolves.toEqual({
+      name: "Harbor Light Mission",
+      menu: [
+        { label: "About us", href: "/about-us" },
+        { label: "Give", href: "/give" },
+      ],
+    });
+  });
+
+  it("shows at most twelve menu items, in the menu's order", async () => {
+    state.answer = {
+      data: [
+        {
+          name: "Harbor Light Mission",
+          navigation: menu(
+            Array.from({ length: 15 }, (_, index) => ({
+              label: `Page ${index + 1}`,
+              href: `/page-${index + 1}`,
+            })),
+          ),
+        },
+      ],
+      error: null,
+    };
+    const site = await readPublicSite(HOST);
+    expect(site?.menu.map((item) => item.href)).toEqual(
+      Array.from({ length: 12 }, (_, index) => `/page-${index + 1}`),
+    );
+  });
+
+  it("keeps the name and shows no menu when the Site has no menu it may show, or one of another shape", async () => {
+    for (const navigation of [null, "a menu", [], { items: "x" }, {}]) {
+      state.answer = {
+        data: [{ name: "Harbor Light Mission", navigation }],
+        error: null,
+      };
+      await expect(readPublicSite(HOST)).resolves.toEqual({
+        name: "Harbor Light Mission",
+        menu: [],
+      });
+    }
+  });
+
+  it("shows no name it cannot show, and keeps the menu", async () => {
+    for (const name of [null, "", "  ", "Line break", "x".repeat(161)]) {
+      state.answer = {
+        data: [{ name, navigation: menu([{ label: "About", href: "/a" }]) }],
+        error: null,
+      };
+      await expect(readPublicSite(HOST)).resolves.toEqual({
+        name: null,
+        menu: [{ label: "About", href: "/a" }],
+      });
+    }
+  });
+
+  it("shows a name of up to 160 characters, the limit the Site itself keeps (red: names over 120 were dropped)", async () => {
+    for (const name of [
+      "x".repeat(121),
+      "é".repeat(160),
+      "a".repeat(159) + "🌍",
+    ]) {
+      state.answer = { data: [{ name, navigation: null }], error: null };
+      await expect(readPublicSite(HOST)).resolves.toEqual({ name, menu: [] });
+    }
+  });
+
+  it("reads nothing when the read answers no row, more than one row, a row of another shape or an error", async () => {
+    for (const answer of [
+      { data: [], error: null },
+      {
+        data: [
+          { name: "A", navigation: null },
+          { name: "B", navigation: null },
+        ],
+        error: null,
+      },
+      { data: [{ navigation: null }], error: null },
+      { data: null, error: { message: "permission denied" } },
+      { data: "not rows", error: null },
+    ]) {
+      state.answer = answer;
+      await expect(readPublicSite(HOST)).resolves.toBeNull();
+    }
+  });
+
+  it("reads nothing when the read does not answer within admission's bound, and aborts the call", async () => {
+    vi.useFakeTimers();
+    state.stalled = true;
+    const outcome = readPublicSite(HOST);
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
+    await expect(outcome).resolves.toBeNull();
+    expect(state.signals[0]!.aborted).toBe(true);
+  });
+});

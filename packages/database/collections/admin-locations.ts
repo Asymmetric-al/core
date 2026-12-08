@@ -10,9 +10,8 @@ import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 import { adminSurfaceQueryKeys } from "../query-keys";
 
-// Route-backed transition collection. Location rows now also have a canonical
-// Supabase table collection in `tables/app.ts`, but this read model still
-// includes linked entities assembled by the server route.
+// Route-backed collection: `/api/admin/locations` reads the location rows and
+// assembles their linked entities on the server.
 const linkedMissionarySchema = z.object({
   id: z.string().min(1),
   full_name: z.string().nullable(),

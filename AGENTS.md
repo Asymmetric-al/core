@@ -50,7 +50,7 @@ When repository sources conflict, use this order:
 
 For intent conflicts, follow the owning contract and explicit supersession, not file age or directory alone. Current source, tests and runtime establish what exists; ratification or document publication does not establish activation.
 
-Prefer verifiable local evidence over remembered APIs. When runtime state matters and a relevant tool is actually registered and available, inspect it rather than guessing. Optional helpers such as Nia are never required for basic repository correctness; the conditional Nia workflow lives in `docs/ai/nia.md`.
+Prefer verifiable local evidence over remembered APIs. When runtime state matters and a relevant tool is actually registered and available, inspect it rather than guessing. Optional helpers such as Nia (`docs/ai/nia.md`) and Exa (`docs/ai/exa.md`) are never required for basic repository correctness; use them conditionally alongside local source and installed docs.
 
 ## Scoped instructions
 
@@ -93,7 +93,7 @@ Read the rulebooks for the work in scope; a small edit does not require loading 
 
 - **Product safety:** tenant and permission correctness outrank convenience. Preserve financial and operational truth, keep secrets and privileged effects server-side, and never weaken auth, payment, webhook, or data boundaries for a shortcut. Relevant durable intent lives in `openspec/specs/platform-principles/spec.md` and `openspec/specs/platform-boundaries/spec.md`.
 - **CRM retirement:** Asym Postgres owns all CRM truth. Twenty CRM is retired; do not restore its clients, credentials, vendor store, sync, cutover or rollback paths. Dated records and compatibility identifiers do not authorize a live integration.
-- **Data ownership:** business database logic belongs in `packages/api`; app API route handlers stay thin. Browser-visible table access uses approved `packages/database` collections and hooks. Follow the data-access boundary guide and its enforced exceptions.
+- **Data ownership:** business database logic belongs in `packages/api`; app API route handlers stay thin. Page code reaches business data only through its own app's API, by the `packages/database` hooks and route-backed collections; no product module makes a browser database client, and Storage by path is the one named exception. Follow the data-access boundary guide and its enforced exceptions.
 - **UI system:** every UI or UX change must preserve exact `base-maia`, Zinc-oriented semantic CSS-variable tokens, shared ownership in `packages/ui`, and the existing Core design language. Base UI and UI SDK are both approved for shared components; reuse existing `@asym/ui` components first and prefer Base UI over Radix. Do not introduce another style, preset, competing component system, or app-local fork. `packages/ui/AGENTS.md` holds the details.
 - **TDD:** substantive features, bug fixes, and behavior-changing refactors use red-green-refactor at the nearest stable seam. Documentation-only, formatting-only, exact generated mirrors, and provenance-only changes use deterministic structural verification instead of artificial failing tests.
 - **Next.js navigation:** all apps use Cache Components and partial prefetching. For route work, inspect the app config and treat each server await as an intentional Stream, Cache, or Block decision. Detailed rules and tests live in the frontend rulebook and matching Next.js skills.

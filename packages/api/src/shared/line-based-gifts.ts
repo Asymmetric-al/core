@@ -123,6 +123,7 @@ export type PostedEffectiveLineForTenant = PostedEffectiveLineForStaff & {
   donation_id: string | null;
   is_anonymous: boolean;
   fee_cover_amount_cents?: number;
+  reversed_amount_cents?: number;
   posted_at: string;
 };
 

@@ -61,7 +61,7 @@ export const DONOR_SURFACE: BoneyardSurface = {
   projectName: "donor-boneyard",
   defaultPort: 3000,
   baseUrlEnvVars: ["PLAYWRIGHT_DONOR_BASE_URL", "QA_DONOR_BASE_URL"],
-  serverHostname: "127.0.0.1",
+  serverHostname: "localhost",
   skipWebServerWhenBaseUrlConfigured: true,
 };
 
@@ -213,7 +213,7 @@ export function defineBoneyardConfig(
 
   return defineConfig({
     testDir: "./tests/e2e",
-    testIgnore: ["**/n2-on-*.spec.ts"],
+    testIgnore: ["**/n2-on-*.spec.ts", "**/public-release.spec.ts"],
     outputDir: `test-results/${surface.projectName}`,
     fullyParallel: false,
     forbidOnly: !!env.CI,

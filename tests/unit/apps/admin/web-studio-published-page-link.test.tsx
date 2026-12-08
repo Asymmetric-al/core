@@ -167,6 +167,7 @@ function headResponse(
     latestVersionId?: string | null;
     canPublish?: boolean;
     head?: null;
+    siteHost?: string | null;
   } = {},
 ) {
   return new Response(
@@ -174,6 +175,10 @@ function headResponse(
       canPublish: overrides.canPublish ?? false,
       orgDefaultReach: "listed",
       latestVersionId: overrides.latestVersionId ?? VER_1,
+      siteHost:
+        overrides.siteHost === undefined
+          ? "site-a.example.org"
+          : overrides.siteHost,
       head:
         overrides.head === null
           ? null
@@ -227,10 +232,28 @@ async function expectPublishedLinks(href: string) {
 }
 
 describe("Web Studio published page address from Core heads", () => {
+  it("opens the live page on the Site's own live name, and offers no link while the Site has none", async () => {
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ path: "/", siteHost: null }),
+    );
+    const view = render(editor());
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(screen.queryAllByRole("link", { name: /View live page/ })).toEqual(
+      [],
+    );
+
+    fetchMock.mockResolvedValueOnce(
+      headResponse({ path: "/", siteHost: "www.mission.example" }),
+    );
+    fixture.info.versionCount += 1;
+    view.rerender(editor());
+    await expectPublishedLinks("https://www.mission.example/");
+  });
+
   it("reads the live address and visibility from /web-studio/heads instead of Payload _status", async () => {
     fetchMock.mockImplementation(async () => headResponse({ path: "/about" }));
     const view = render(editor());
-    await expectPublishedLinks("https://give.example.org/about");
+    await expectPublishedLinks("https://site-a.example.org/about");
     expect(fetchMock).toHaveBeenCalledWith(
       `/web-studio-api/web-studio/heads?docKind=page&docId=${DOC_A}&siteId=${SITE_A}&locale=en`,
       expect.objectContaining({
@@ -278,13 +301,13 @@ describe("Web Studio published page address from Core heads", () => {
   it("maps home head path / and supports missionary and project families from Core heads", async () => {
     fetchMock.mockResolvedValueOnce(headResponse({ path: "/" }));
     const view = render(editor());
-    await expectPublishedLinks("https://give.example.org/");
+    await expectPublishedLinks("https://site-a.example.org/");
 
     fixture.info.data = { ...fixture.info.data, family: "missionary" } as never;
     fixture.info.versionCount += 1;
     fetchMock.mockResolvedValueOnce(headResponse({ path: "/ana-north" }));
     view.rerender(editor());
-    await expectPublishedLinks("https://give.example.org/ana-north");
+    await expectPublishedLinks("https://site-a.example.org/ana-north");
   });
 
   it("aborts old request on document or locale change and hides link on failure", async () => {
@@ -302,9 +325,9 @@ describe("Web Studio published page address from Core heads", () => {
     view.rerender(editor());
     expect(oldSignal?.aborted).toBe(true);
     await act(async () => newReq.resolve(headResponse({ path: "/next" })));
-    await expectPublishedLinks("https://give.example.org/next");
+    await expectPublishedLinks("https://site-a.example.org/next");
     await act(async () => oldReq.resolve(headResponse({ path: "/stale" })));
-    await expectPublishedLinks("https://give.example.org/next");
+    await expectPublishedLinks("https://site-a.example.org/next");
 
     fetchMock.mockResolvedValueOnce(new Response("boom", { status: 503 }));
     fixture.info.versionCount += 1;

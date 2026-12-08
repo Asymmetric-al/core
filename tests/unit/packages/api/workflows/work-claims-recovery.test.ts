@@ -6,6 +6,7 @@ import {
   acquireWorkClaim,
   releaseWorkClaim,
 } from "../../../../../packages/api/src/workflows/claims";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src/workflows/ledger";
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
 
@@ -107,16 +108,69 @@ describe("product work claims (#289)", () => {
 
 interface ScanClientOptions {
   rows: WorkflowDispatchRequestRow[];
+  inboundRows?: WorkflowDispatchRequestRow[];
+  inboxReadFails?: boolean;
   acquireResults: Array<{ acquired: boolean; claim_id?: string }>;
   recordedStatus?: WorkflowDispatchRequestRow["status"];
 }
 
+type Call = [string, ...unknown[]];
+
+function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
+  const query: Record<string, unknown> = {};
+  for (const method of [
+    "select",
+    "in",
+    "lte",
+    "eq",
+    "neq",
+    "is",
+    "not",
+    "order",
+    "limit",
+  ])
+    query[method] = (...args: unknown[]) => {
+      calls.push([method, ...args]);
+      return query;
+    };
+  const one = () =>
+    Promise.resolve({ data: answer(calls)[0] ?? null, error: null });
+  query.single = one;
+  query.maybeSingle = one;
+  query.then = (
+    onFulfilled?: (value: { data: unknown[]; error: null }) => unknown,
+    onRejected?: (reason: unknown) => unknown,
+  ) =>
+    Promise.resolve({ data: answer(calls), error: null }).then(
+      onFulfilled,
+      onRejected,
+    );
+  return query;
+}
+
+const asksInbound = (calls: Call[]) =>
+  calls.some(
+    ([method, column, value]) =>
+      method === "eq" &&
+      column === "workflow_name" &&
+      value === EMAIL_INBOUND_PROCESS_EVENT,
+  );
+
 function createScanClientMock(options: ScanClientOptions) {
-  const limit = vi.fn().mockResolvedValue({ data: options.rows, error: null });
-  const order = vi.fn().mockReturnValue({ limit });
-  const lte = vi.fn().mockReturnValue({ order });
-  const inFilter = vi.fn().mockReturnValue({ lte });
-  const select = vi.fn().mockReturnValue({ in: inFilter });
+  const ledgerReads: Call[][] = [];
+  const otherReads: Record<string, Call[]> = {};
+  const select = vi.fn((...args: unknown[]) => {
+    const calls: Call[] = [["select", ...args]];
+    ledgerReads.push(calls);
+    return recordedQuery(calls, (seen) => {
+      const id = seen.find(
+        ([method, column]) => method === "eq" && column === "id",
+      )?.[2];
+      const all = [...options.rows, ...(options.inboundRows ?? [])];
+      if (id) return all.filter((row) => row.id === id);
+      return asksInbound(seen) ? (options.inboundRows ?? []) : options.rows;
+    });
+  });
 
   const updateMaybeSingle = vi.fn().mockImplementation(() =>
     Promise.resolve({
@@ -139,13 +193,43 @@ function createScanClientMock(options: ScanClientOptions) {
         onRejected,
       ),
   }));
-  const updateEq = { in: statusIn };
+  const updateEq = vi.fn();
+  updateEq.mockReturnValue({ eq: updateEq, in: statusIn });
   const update = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue(updateEq),
+    eq: updateEq,
     in: batchIn,
   });
 
-  const from = vi.fn().mockReturnValue({ select, update });
+  const from = vi.fn((table: string) => {
+    if (table === "workflow_dispatch_requests") return { select, update };
+    if (table !== "email_inbound_messages" && table !== "tenant_email_settings")
+      throw new Error(`unexpected table ${table}`);
+    if (table === "email_inbound_messages" && options.inboxReadFails)
+      throw new Error("inbox unavailable");
+    const calls: Call[] = [];
+    const previous = otherReads[table] ?? [];
+    otherReads[table] = previous;
+    const query = recordedQuery(calls, (seen) => {
+      previous.push(...seen);
+      if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
+      return (options.inboundRows ?? [])
+        .filter(
+          (row) =>
+            seen.some(
+              ([method, column, value]) =>
+                method === "eq" && column === "id" && value === row.subject_id,
+            ) &&
+            seen.some(
+              ([method, column, value]) =>
+                method === "eq" &&
+                column === "tenant_id" &&
+                value === row.tenant_id,
+            ),
+        )
+        .map((row) => ({ initial_dispatch_request_id: row.id }));
+    });
+    return query;
+  });
 
   const rpc = vi.fn();
   // Guarded RPCs echo the tenant they ran for (#2250).
@@ -167,6 +251,8 @@ function createScanClientMock(options: ScanClientOptions) {
     update,
     updateIn: batchIn,
     rpc,
+    ledgerReads,
+    otherReads,
   };
 }
 
@@ -231,6 +317,107 @@ describe("dispatch recovery scan (#289)", () => {
     });
   });
 
+  it("counts a throwing due request and continues to later requests and the inbox", async () => {
+    const first = recoverableRow();
+    const second = recoverableRow({
+      id: TENANT_B,
+      tenant_id: TENANT_B,
+      subject_id: "outbox-2",
+    });
+    const mock = createScanClientMock({
+      rows: [first, second],
+      acquireResults: [],
+    });
+    mock.rpc.mockRejectedValueOnce(new Error("claim unavailable"));
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const summary = await runDispatchRecoveryScan({
+        client: mock.client,
+        dispatcher,
+      });
+      expect(summary).toMatchObject({ scanned: 2, dispatched: 1, failed: 1 });
+      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          envelope: expect.objectContaining({ dispatchRequestId: second.id }),
+        }),
+      );
+      expect(mock.from).toHaveBeenCalledWith("email_inbound_messages");
+      expect(log).toHaveBeenCalledWith("[workflows] recovery_request_failed", {
+        requestId: first.id,
+      });
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("continues a due gift handoff when the inbox read fails", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [],
+      inboxReadFails: true,
+    });
+    const dispatcher = vi.fn().mockResolvedValue({
+      dispatched: true,
+      eventIds: ["accepted"],
+      error: null,
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const summary = await runDispatchRecoveryScan({
+        client: mock.client,
+        dispatcher,
+      });
+      expect(summary.dispatched).toBe(1);
+      expect(dispatcher).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(
+        "[workflows] inbound_dispatch_scan_failed",
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it.each([
+    ["2026-12-07T10:00:00+00:00", "2026-12-07T10:00:00.25+00:00"],
+    ["2026-12-07T12:00:00.000001+02:00", "2026-12-07T10:00:00.000002Z"],
+  ])(
+    "takes the earliest instant across the two due queues before applying the limit (%s, %s)",
+    async (firstTime, secondTime) => {
+      const earlier = recoverableRow({
+        id: "88888888-8888-4888-8888-888888888888",
+        next_attempt_at: firstTime,
+      });
+      const later = recoverableRow({
+        id: TENANT_B,
+        workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+        next_attempt_at: secondTime,
+      });
+      const mock = createScanClientMock({
+        rows: [earlier],
+        inboundRows: [later],
+        acquireResults: [],
+      });
+      const dispatcher = vi.fn().mockResolvedValue({
+        dispatched: true,
+        eventIds: ["accepted"],
+        error: null,
+      });
+      await runDispatchRecoveryScan(
+        { client: mock.client, dispatcher },
+        { limit: 1 },
+      );
+      expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          envelope: expect.objectContaining({ dispatchRequestId: earlier.id }),
+        }),
+      );
+    },
+  );
   it("skips work items that already hold an active claim", async () => {
     const mock = createScanClientMock({
       rows: [recoverableRow()],
@@ -245,6 +432,27 @@ describe("dispatch recovery scan (#289)", () => {
 
     expect(summary.skippedClaimed).toBe(1);
     expect(summary.dispatched).toBe(0);
+    expect(dispatcher).not.toHaveBeenCalled();
+  });
+
+  it("skips a work item when the claim answers acquired without a claim id", async () => {
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      acquireResults: [{ acquired: true }],
+    });
+    const dispatcher = vi.fn();
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 10 },
+    );
+
+    expect(summary).toMatchObject({
+      scanned: 1,
+      skippedClaimed: 1,
+      dispatched: 0,
+      failed: 0,
+    });
     expect(dispatcher).not.toHaveBeenCalled();
   });
 
@@ -304,6 +512,73 @@ describe("dispatch recovery scan (#289)", () => {
     );
     expect(acquireCalls[0]?.[1]).toMatchObject({ p_tenant_id: TENANT_A });
     expect(acquireCalls[1]?.[1]).toMatchObject({ p_tenant_id: TENANT_B });
+  });
+
+  it("reads due inbound handoffs only for active organizations, before the limit, beside every other workflow's", async () => {
+    const inbound = recoverableRow({
+      id: "88888888-8888-4888-8888-888888888888",
+      tenant_id: TENANT_B,
+      product_area: "email",
+      workflow_name: EMAIL_INBOUND_PROCESS_EVENT,
+      subject_type: "email_inbound_message",
+      subject_id: "99999999-9999-4999-8999-999999999999",
+      idempotency_key: "inbound-email/provider-1",
+      next_attempt_at: "2026-06-10T00:00:00.000Z",
+    });
+    const mock = createScanClientMock({
+      rows: [recoverableRow()],
+      inboundRows: [inbound],
+      acquireResults: [],
+    });
+    const dispatcher = vi
+      .fn()
+      .mockResolvedValue({ dispatched: true, eventIds: ["evt"], error: null });
+
+    const summary = await runDispatchRecoveryScan(
+      { client: mock.client, dispatcher },
+      { limit: 1 },
+    );
+
+    expect(summary).toMatchObject({ dispatched: 1, deadLettered: 0 });
+    expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        envelope: expect.objectContaining({ dispatchRequestId: inbound.id }),
+      }),
+    );
+    const [others, inboundRead] = [
+      mock.ledgerReads.find((calls) => !asksInbound(calls)),
+      mock.ledgerReads.find(asksInbound),
+    ];
+    expect(others).toContainEqual([
+      "neq",
+      "workflow_name",
+      EMAIL_INBOUND_PROCESS_EVENT,
+    ]);
+    expect(inboundRead).toContainEqual(["select", "*, tenants!inner(status)"]);
+    expect(inboundRead).toContainEqual(["eq", "tenants.status", "active"]);
+    for (const calls of [others, inboundRead]) {
+      expect(
+        calls?.filter(([method]) => method === "order" || method === "limit"),
+      ).toEqual([
+        ["order", "next_attempt_at", { ascending: true }],
+        ["order", "id", { ascending: true }],
+        ["limit", 1],
+      ]);
+    }
+    expect(mock.otherReads.email_inbound_messages).toContainEqual([
+      "select",
+      "id, tenant_id, resend_email_id, tenants!inner(status)",
+    ]);
+    expect(mock.otherReads.email_inbound_messages).toContainEqual([
+      "eq",
+      "tenants.status",
+      "active",
+    ]);
+    expect(mock.otherReads.tenant_email_settings).toContainEqual([
+      "eq",
+      "tenants.status",
+      "active",
+    ]);
   });
 });
 

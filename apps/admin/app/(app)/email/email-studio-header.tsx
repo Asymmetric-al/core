@@ -62,6 +62,7 @@ type EmailStudioHeaderProps = {
   canRedo: boolean;
   canPreview: boolean;
   isSaving: boolean;
+  isSaveHeld?: boolean;
   isSendingTest: boolean;
   hasUnsavedChanges: boolean;
   isFullscreen: boolean;
@@ -87,6 +88,7 @@ export function EmailStudioHeader({
   canRedo,
   canPreview,
   isSaving,
+  isSaveHeld = false,
   isSendingTest,
   hasUnsavedChanges,
   isFullscreen,
@@ -245,7 +247,7 @@ export function EmailStudioHeader({
         focusableWhenDisabled={isSaving}
         size="sm"
         onClick={onSaveClick}
-        disabled={!isEditorReady || isSaving || isSendingTest}
+        disabled={!isEditorReady || isSaving || isSaveHeld || isSendingTest}
         aria-keyshortcuts={saveShortcut.ariaKeyshortcuts}
       >
         {isSaving ? (

@@ -120,9 +120,50 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
+        "receipt_version_obsolete",
+        "reconciled_receipt_parent_accepted",
+        "reissued_receipt_still_due",
       ].sort(),
     );
   });
+
+  it.each([
+    ["receipt_version_obsolete", "uuid,uuid,text"],
+    ["reconciled_receipt_parent_accepted", "uuid,uuid"],
+    ["reissued_receipt_still_due", "uuid,uuid"],
+  ])(
+    "limits authz.%s to service_role and tenant_guard only, revoked from PUBLIC, anon, and authenticated",
+    (name, args) => {
+      const migration = forwardMigrations().find(
+        ({ filename }) =>
+          filename === "20270121010000_wp8b_3_p6_receipt_reissue.sql",
+      );
+      expect(migration).toBeDefined();
+      const sql = statements(migration!.sql);
+      const fn = `authz.${name}(${args})`;
+      const revokes = sql.filter(
+        (statement) =>
+          /^REVOKE ALL ON FUNCTION\b/i.test(statement) &&
+          statement.includes(fn),
+      );
+      expect(revokes).toHaveLength(1);
+      const revokedRoles = (/\bFROM\s+(.*)$/i.exec(revokes[0]!)?.[1] ?? "")
+        .split(",")
+        .map((role) => role.trim().toLowerCase());
+      expect(revokedRoles).toEqual(
+        expect.arrayContaining(["public", "anon", "authenticated"]),
+      );
+      const grants = sql.filter((statement) =>
+        statement.startsWith(`GRANT EXECUTE ON FUNCTION ${fn} `),
+      );
+      expect(grants).toHaveLength(1);
+      const grantedRoles = (/\bTO\s+(.*)$/i.exec(grants[0]!)?.[1] ?? "")
+        .split(",")
+        .map((role) => role.trim().toLowerCase())
+        .sort();
+      expect(grantedRoles).toEqual(["service_role", "tenant_guard"]);
+    },
+  );
 
   it.each(["media_asset_candidates", "post_comment_author_names"])(
     "limits authz.%s to the signed-in user role",

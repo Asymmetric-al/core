@@ -1,14 +1,19 @@
-import { acquireWorkClaim, releaseWorkClaim } from "./claims";
 import {
   dispatchWorkflowEvent,
   type WorkflowDispatchInput,
   type WorkflowDispatchResult,
 } from "./dispatch";
+import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import {
-  dispatchLedgerRequest,
+  dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
   type WorkflowDispatchRequestRow,
 } from "./ledger";
+import {
+  dispatchInboundMessage,
+  findInboundMessagesWithoutDispatch,
+} from "../email/inbound-delivery";
+import { resumeDeferredInboundRecovery } from "../email/inbound-recovery";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -44,6 +49,10 @@ export interface DispatchRecoveryScanSummary {
   deadLettered: number;
 }
 
+function subMillisecondMicros(time: string) {
+  return Number((/\.\d{3}(\d{1,3})/.exec(time)?.[1] ?? "").padEnd(3, "0"));
+}
+
 /**
  * The dispatch recovery scan finds workflow dispatch requests that were
  * stored but not successfully handed to workflow orchestration, claims each
@@ -60,26 +69,82 @@ export async function runDispatchRecoveryScan(
   const now = options.now ?? new Date();
   const maxAttempts = options.maxAttempts ?? MAX_DISPATCH_ATTEMPTS;
 
-  const due = await deps.client
-    .from(LEDGER_TABLE)
-    .select("*")
-    .in("status", ["pending", "failed"])
-    .lte("next_attempt_at", now.toISOString())
-    .order("next_attempt_at", { ascending: true })
-    .limit(limit);
-
-  if (due.error) {
-    throw new Error(`workflow_recovery_scan_failed: ${due.error.message}`);
-  }
-
-  const rows = (due.data ?? []) as WorkflowDispatchRequestRow[];
   const summary: DispatchRecoveryScanSummary = {
-    scanned: rows.length,
+    scanned: 0,
     dispatched: 0,
     failed: 0,
     skippedClaimed: 0,
     deadLettered: 0,
   };
+
+  await resumeDeferredInboundRecovery(deps.client, now, limit).catch(() => {
+    console.error("[workflows] inbound_recovery_resume_failed");
+  });
+
+  const missing = await findInboundMessagesWithoutDispatch(
+    deps.client,
+    limit,
+  ).catch(() => {
+    summary.failed++;
+    console.error("[workflows] inbound_dispatch_scan_failed");
+    return [];
+  });
+  summary.scanned += missing.length;
+  for (const row of missing) {
+    try {
+      const result = await dispatchInboundMessage(
+        deps.client,
+        row.tenant_id,
+        row.id,
+        row.resend_email_id,
+        dispatcher,
+      );
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+    }
+  }
+
+  const dueQuery = (columns: string) =>
+    deps.client
+      .from(LEDGER_TABLE)
+      .select(columns)
+      .in("status", ["pending", "failed"])
+      .lte("next_attempt_at", now.toISOString());
+  const [others, inbound] = await Promise.all([
+    dueQuery("*")
+      .neq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
+      .order("next_attempt_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(limit),
+    dueQuery("*, tenants!inner(status)")
+      .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
+      .eq("tenants.status", "active")
+      .order("next_attempt_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(limit),
+  ]);
+
+  const failure = others.error ?? inbound.error;
+  if (failure) {
+    throw new Error(`workflow_recovery_scan_failed: ${failure.message}`);
+  }
+
+  const rows = [
+    ...((others.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
+    ...((inbound.data ?? []) as unknown as WorkflowDispatchRequestRow[]),
+  ]
+    .sort(
+      (a, b) =>
+        Date.parse(a.next_attempt_at) - Date.parse(b.next_attempt_at) ||
+        subMillisecondMicros(a.next_attempt_at) -
+          subMillisecondMicros(b.next_attempt_at) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, limit);
+  summary.scanned += rows.length;
 
   // Exhausted rows dead-letter together in one UPDATE; only rows still
   // inside the attempt budget go through the per-row claim + redispatch.
@@ -111,34 +176,21 @@ export async function runDispatchRecoveryScan(
       continue;
     }
 
-    const request = mapWorkflowDispatchRequestRow(row);
-
-    const claim = await acquireWorkClaim(deps.client, {
-      tenantId: request.tenantId,
-      subject: request.subject,
-      claimedBy: RECOVERY_CLAIMED_BY,
-    });
-
-    if (!claim.acquired || !claim.claimId) {
-      summary.skippedClaimed += 1;
-      continue;
-    }
-
     try {
-      const result = await dispatchLedgerRequest(
-        { client: deps.client, dispatcher },
-        request,
-      );
+      const request = mapWorkflowDispatchRequestRow(row);
 
-      if (result.outcome === "dispatched") {
-        summary.dispatched += 1;
-      } else {
-        summary.failed += 1;
-      }
-    } finally {
-      await releaseWorkClaim(deps.client, {
-        tenantId: request.tenantId,
-        claimId: claim.claimId,
+      const result = await dispatchWithWorkClaim(
+        deps,
+        request,
+        RECOVERY_CLAIMED_BY,
+      );
+      if (result.outcome === "pending") summary.skippedClaimed++;
+      else if (result.outcome === "dispatched") summary.dispatched++;
+      else if (result.outcome === "failed") summary.failed++;
+    } catch {
+      summary.failed++;
+      console.error("[workflows] recovery_request_failed", {
+        requestId: row.id,
       });
     }
   }

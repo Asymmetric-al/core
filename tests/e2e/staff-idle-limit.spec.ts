@@ -1,0 +1,179 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page, type Request } from "@playwright/test";
+
+import {
+  signInAs,
+  signsInThroughStub,
+  tenantPath,
+  TENANTS,
+} from "./helpers/tenant-address";
+
+const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
+const MINUTE = 60_000;
+const ACTIVITY = "/api/auth/activity";
+const STUB_LIMIT_MS = 15_000;
+
+test.beforeEach(({}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "admin-boneyard",
+    "Mission Control surface project only",
+  );
+  test.skip(
+    !signsInThroughStub,
+    "the idle limit needs a real session: a production build against the Supabase stub",
+  );
+});
+
+async function stub(route: "reset" | "clock", body: object = {}) {
+  const response = await fetch(new URL(`/__stub/${route}`, STUB_URL!), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(STUB_LIMIT_MS),
+  });
+  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+}
+
+function isActivitySignal(request: Request) {
+  return (
+    request.method() === "POST" && new URL(request.url()).pathname === ACTIVITY
+  );
+}
+
+async function openHome(page: Page) {
+  await stub("reset");
+  await page.clock.install({ time: Date.now() });
+  await signInAs(page, "admin", "demoAdmin", test.info().project.use.baseURL!);
+  await page.goto(tenantPath(TENANTS.demo, "/"));
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Mission Control" }),
+  ).toBeVisible();
+  await untilTheShellHasHydrated(page);
+}
+
+async function untilTheShellHasHydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const main = document.getElementById("mission-control-content");
+    return (
+      main !== null &&
+      Object.keys(main).some((key) => key.startsWith("__reactFiber$"))
+    );
+  });
+}
+
+async function passTime(page: Page, ms: number) {
+  await stub("clock", { advanceMs: ms });
+  await page.clock.fastForward(ms);
+}
+
+function warning(page: Page) {
+  return page.getByRole("alertdialog", { name: "Are you still there?" });
+}
+
+test("an unattended tab with timers and prefetched links is signed out at 60 minutes", async ({
+  page,
+}) => {
+  const signals: string[] = [];
+  page.on("request", (request) => {
+    if (isActivitySignal(request)) signals.push(request.url());
+  });
+  await openHome(page);
+  await expect(page.locator("main a[href]").first()).toBeVisible();
+
+  await passTime(page, 30 * MINUTE);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await passTime(page, 25 * MINUTE);
+  await expect(warning(page)).toBeVisible();
+
+  await passTime(page, 5 * MINUTE + 5_000);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Sign in" }),
+  ).toBeVisible();
+  expect(signals).toEqual([]);
+});
+
+test("a person who keeps working is not signed out", async ({ page }) => {
+  await openHome(page);
+  const heading = page.getByRole("heading", {
+    level: 1,
+    name: "Mission Control",
+  });
+  for (let minute = 10; minute <= 90; minute += 10) {
+    await passTime(page, 10 * MINUTE);
+    const signal = page.waitForResponse((response) =>
+      isActivitySignal(response.request()),
+    );
+    await heading.click();
+    expect((await signal).status(), `the signal at minute ${minute}`).toBe(200);
+    await expect(warning(page)).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(page).not.toHaveURL(/\/login(?:\?|$)/);
+  await expect(heading).toBeVisible();
+});
+
+test("the warning names Mission Control, counts down without announcing each minute, and has no accessibility violations", async ({
+  page,
+}) => {
+  await openHome(page);
+  await passTime(page, 55 * MINUTE);
+  const dialog = warning(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(
+    "For security, Mission Control signs you out after 60 minutes without activity.",
+  );
+  const countdown = dialog.getByTestId("staff-idle-limit-countdown");
+  await expect(countdown).toHaveText("5 minutes left");
+  expect(
+    await countdown.evaluate(
+      (element) =>
+        element.closest("[aria-live], [role=status], [role=timer]") !== null,
+    ),
+  ).toBe(false);
+  const results = await new AxeBuilder({ page })
+    .include('[role="alertdialog"]')
+    .analyze();
+  expect(results.violations).toEqual([]);
+});
+
+test("the warning is answered from the keyboard, and focus returns where it was", async ({
+  page,
+}) => {
+  await openHome(page);
+  const where = page.locator("main a[href]").first();
+  await where.focus();
+  await passTime(page, 55 * MINUTE);
+  const dialog = warning(page);
+  await expect(dialog).toBeVisible();
+  await expect
+    .poll(() =>
+      dialog.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true);
+
+  const signals: string[] = [];
+  page.on("request", (request) => {
+    if (isActivitySignal(request)) signals.push(request.url());
+  });
+  const stay = dialog.getByRole("button", { name: "Stay signed in" });
+  for (let press = 0; press < 3; press += 1) {
+    if (await stay.evaluate((element) => element === document.activeElement))
+      break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(stay).toBeFocused();
+  await expect(dialog).toBeVisible();
+  expect(signals).toEqual([]);
+
+  const signal = page.waitForResponse((response) =>
+    isActivitySignal(response.request()),
+  );
+  await page.keyboard.press("Enter");
+  expect((await signal).status()).toBe(200);
+  await expect(dialog).toBeHidden();
+  await expect(where).toBeFocused();
+});

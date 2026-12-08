@@ -1,4 +1,10 @@
+import {
+  membershipInvitationListSchema,
+  type MembershipInvitationSummary,
+} from "@asym/api/admin/members/invitation-answer";
+import { directoryUsersAnswerSchema } from "@asym/api/admin/users-answer";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
 export type StaffSubroleValue =
   "development" | "finance" | "hr" | "member_care" | "mobilizer";
@@ -18,18 +24,27 @@ export interface StaffAccount {
   updated_at?: string;
 }
 
-export interface PendingInvitation {
-  id: string;
-  tenant_id: string;
-  email: string;
-  role: "staff" | "missionary";
-  staff_role: string | null;
-  is_tenant_admin: boolean;
-  purpose: string;
-  delivery_mode: string;
-  status: "issued" | "accepted" | "expired" | "revoked";
-  expires_at: string;
-  created_at: string;
+export type PendingInvitation = MembershipInvitationSummary;
+
+const routeRefusalSchema = z.object({
+  error: z.string().optional().catch(undefined),
+  code: z.string().optional().catch(undefined),
+});
+
+export interface RouteRefusal {
+  error: string | null;
+  code: string | null;
+}
+
+export function readRouteRefusal(payload: unknown): RouteRefusal {
+  const parsed = routeRefusalSchema.safeParse(payload);
+  if (!parsed.success) return { error: null, code: null };
+  const { error, code } = parsed.data;
+  return { error: error?.trim() ? error : null, code: code ?? null };
+}
+
+export function routeErrorText(payload: unknown): string | null {
+  return readRouteRefusal(payload).error;
 }
 
 export const STAFF_SUBROLE_OPTIONS: ReadonlyArray<{
@@ -114,16 +129,15 @@ export async function loadStaffAccounts(
       headers: { Accept: "application/json" },
     });
     if (!response.ok) throw new Error("Could not load members.");
-    const payload = (await response.json()) as { users?: StaffAccount[] };
-    if (!Array.isArray(payload.users)) {
-      throw new Error("Could not load members.");
-    }
-    accounts.push(
-      ...payload.users.filter((account) =>
-        DISPLAYED_MEMBER_ROLES.has(account.role),
-      ),
+    const parsed = directoryUsersAnswerSchema.safeParse(
+      await response.json().catch(() => null),
     );
-    if (payload.users.length < 100) break;
+    if (!parsed.success) throw new Error("Could not load members.");
+    const { users } = parsed.data;
+    accounts.push(
+      ...users.filter((account) => DISPLAYED_MEMBER_ROLES.has(account.role)),
+    );
+    if (users.length < 100) break;
   }
   return [
     ...new Map(
@@ -141,11 +155,9 @@ export async function loadPendingInvitations(
     headers: { Accept: "application/json" },
   });
   if (!response.ok) throw new Error("Could not load invitations.");
-  const payload = (await response.json()) as {
-    invitations?: PendingInvitation[];
-  };
-  if (!Array.isArray(payload.invitations)) {
-    throw new Error("Could not load invitations.");
-  }
-  return payload.invitations;
+  const parsed = membershipInvitationListSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+  if (!parsed.success) throw new Error("Could not load invitations.");
+  return parsed.data.invitations;
 }

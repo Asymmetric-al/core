@@ -115,6 +115,16 @@ test("signed in, no page script can read the session: the cookie is HttpOnly, Sa
       expect(cookie.domain.startsWith("."), cookie.name).toBe(false);
       expect(cookie.secure, cookie.name).toBe(false);
     }
+    const here = new URL(baseURL);
+    const otherHost = new URL(baseURL);
+    otherHost.hostname =
+      here.hostname === "localhost" ? "127.0.0.1" : "localhost";
+    const sentTo = async (origin: string) =>
+      (await page.context().cookies(origin))
+        .map((cookie) => cookie.name)
+        .filter((name) => SESSION.test(name) || name === "asym-session");
+    expect((await sentTo(here.origin)).length).toBeGreaterThan(0);
+    expect(await sentTo(otherHost.origin)).toEqual([]);
     const signal = jar.find((cookie) => cookie.name === "asym-session");
     expect(signal?.httpOnly).toBe(false);
     expect(signal?.value).toMatch(/^[A-Za-z0-9_-]{22}$/);
@@ -157,13 +167,18 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
         name: /^(account menu for .+|open profile menu)$/i,
       })
       .click();
+    const signOut = second.getByRole("menuitem", {
+      name: "Sign out",
+      exact: true,
+    });
+    await expect(signOut).toBeVisible({ timeout: 10_000 });
     const [ended] = await Promise.all([
       second.waitForResponse(
         (response) =>
           new URL(response.url()).pathname === "/api/auth/signout" &&
           response.request().method() === "POST",
       ),
-      second.getByRole("menuitem", { name: "Sign out", exact: true }).click(),
+      signOut.click(),
     ]);
     expect(ended.status()).toBe(200);
     expect(
@@ -330,7 +345,7 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
   }
 });
 
-test("a background Eve poll expires an unattended staff session", async ({
+test("an Eve poll expires an unattended staff session", async ({
   page,
   baseURL,
 }, testInfo) => {
@@ -358,28 +373,39 @@ test("a background Eve poll expires an unattended staff session", async ({
     );
     await signIn(page, email);
     await expect(page).toHaveURL(new URL(TENANT_HOME, baseURL).href);
-    const marked = page.waitForRequest(
-      (req) =>
-        new URL(req.url()).pathname.endsWith("/api/admin/eve/governance") &&
-        req.headers()["x-asym-background"] === "1",
-    );
-    await page.goto(TENANT_HOME + "/settings/eve");
-    await marked;
-    await page.waitForLoadState("networkidle");
-    const expired = page.waitForResponse(
-      (res) =>
-        new URL(res.url()).pathname.includes("/api/admin/eve/") &&
-        res.request().headers()["x-asym-background"] === "1" &&
-        res.status() === 401,
-    );
-    await withOwner(env, async (db) => {
-      const aged = await db.query(
-        "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
-        [user],
-      );
-      expect(aged.rowCount).toBe(1);
-    });
-    expect((await expired).headers()["cache-control"]).toContain("no-store");
+    const pollPaths = [
+      "/api/admin/eve/governance",
+      "/api/admin/eve/launch-readiness",
+    ];
+    const isPoll = (request: Request, path: string) =>
+      request.method() === "GET" &&
+      new URL(request.url()).pathname.endsWith(path);
+    const [initial] = await Promise.all([
+      Promise.all(
+        pollPaths.map((path) =>
+          page.waitForResponse((response) => isPoll(response.request(), path)),
+        ),
+      ),
+      page.goto(TENANT_HOME + "/settings/eve"),
+    ]);
+    for (const response of initial) {
+      expect(response.status(), response.url()).toBe(200);
+      expect(await response.finished()).toBeNull();
+    }
+    const [expired] = await Promise.all([
+      page.waitForResponse((response) =>
+        pollPaths.some((path) => isPoll(response.request(), path)),
+      ),
+      withOwner(env, async (db) => {
+        const aged = await db.query(
+          "update private.staff_sessions set last_seen_at=clock_timestamp()-interval '61 minutes' where session_id in (select id from auth.sessions where user_id=$1)",
+          [user],
+        );
+        expect(aged.rowCount).toBe(1);
+      }),
+    ]);
+    expect(expired.status()).toBe(401);
+    expect(expired.headers()["cache-control"]).toContain("no-store");
   } finally {
     await deleteUser(env, user);
   }

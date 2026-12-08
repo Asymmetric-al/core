@@ -374,20 +374,20 @@ export interface PageRead {
   assignment: string | undefined;
 }
 
-/** Every GET the page makes to a path matching `path`, as it answers. */
-export function collectReads(page: Page, path: RegExp): PageRead[] {
+/** Status-only reads are recorded when headers arrive, even if the body never finishes. */
+export function collectReads(
+  page: Page,
+  path: RegExp,
+  capture: "json" | "status" = "json",
+): PageRead[] {
   const reads: PageRead[] = [];
   page.on("response", async (response) => {
     const request = response.request();
     const url = new URL(response.url());
     if (request.method() !== "GET" || !path.test(url.pathname)) return;
     const headers = request.headers();
-    let json: unknown = null;
-    try {
-      json = await response.json();
-    } catch {
-      json = null;
-    }
+    const json: unknown =
+      capture === "json" ? await response.json().catch(() => null) : null;
     reads.push({
       path: `${url.pathname}${url.search}`,
       status: response.status(),

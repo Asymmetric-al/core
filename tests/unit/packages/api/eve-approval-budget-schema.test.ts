@@ -29,6 +29,7 @@ describe("Eve approval and budget route schema", () => {
     expect(
       mutateEveApprovalBudgetSchema.safeParse({
         action: "override_budget",
+        overrideId: "00000000-0000-4000-8000-000000000011",
         scopeType: "expensive_feature",
         scopeId: "policy-tracer",
         additionalRequests: 0,
@@ -37,6 +38,37 @@ describe("Eve approval and budget route schema", () => {
         additionalOutputTokens: 0,
         expiresAt: new Date(Date.now() + 3600000).toISOString(),
         reason: "No increase",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("takes an emergency override's identity, made once per press, and refuses an override without one", () => {
+    const override = {
+      action: "override_budget",
+      overrideId: "00000000-0000-4000-8000-000000000010",
+      scopeType: "expensive_feature",
+      scopeId: "policy-tracer",
+      additionalRequests: 1,
+      additionalUsdMicros: 0,
+      additionalInputTokens: 0,
+      additionalOutputTokens: 0,
+      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      reason: "One-hour emergency allowance.",
+    };
+
+    expect(mutateEveApprovalBudgetSchema.parse(override)).toMatchObject({
+      overrideId: override.overrideId,
+    });
+    expect(
+      mutateEveApprovalBudgetSchema.safeParse({
+        ...override,
+        overrideId: undefined,
+      }).success,
+    ).toBe(false);
+    expect(
+      mutateEveApprovalBudgetSchema.safeParse({
+        ...override,
+        overrideId: "press-1",
       }).success,
     ).toBe(false);
   });

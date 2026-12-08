@@ -9,11 +9,14 @@ import {
   type Capability,
   type RoleClass,
 } from "@asym/auth/context";
+import { markRouteRefusal } from "@asym/database/request-scope-headers";
+import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextResponse } from "next/server";
 
 import {
+  errorResponseHeaders,
   reportOperationFailure,
   toApiHttpError,
   toErrorResponse,
@@ -147,7 +150,7 @@ async function normalizeHandlerErrorResponse(
       {
         status: response.status,
         statusText: response.statusText,
-        headers,
+        headers: errorResponseHeaders(response.status, headers),
       },
     );
   } catch {
@@ -218,7 +221,9 @@ function authenticatedOperation<
         routeContext,
       );
 
-      return normalizeHandlerErrorResponse(response, requestId);
+      return markRouteRefusal(
+        await normalizeHandlerErrorResponse(response, requestId),
+      );
     } catch (error) {
       if (isNextPrerenderControlFlowError(error)) {
         throw error;
@@ -233,7 +238,9 @@ function authenticatedOperation<
           normalized.status,
         );
       }
-      return toErrorResponse(error, "Internal error", requestId);
+      return markRouteRefusal(
+        toErrorResponse(error, "Internal error", requestId),
+      );
     }
   };
 }
@@ -255,12 +262,12 @@ export function withOperation<
     if (!scope)
       return NextResponse.json(
         { error: "Active assignment required" },
-        { status: 403 },
+        { status: 403, headers: SESSION_CACHE_HEADERS },
       );
     if (!requestCarriesSupabaseSession(context.request)) {
       return NextResponse.json(
         { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
-        { status: 401 },
+        { status: 401, headers: SESSION_CACHE_HEADERS },
       );
     }
     const sessionClient = await createRequestSessionClient(

@@ -20,6 +20,36 @@ export const EMAIL_INBOUND_PROCESS_EVENT =
 const SENSITIVE_CONTEXT_KEY_PATTERN =
   /body|html|secret|token|password|credential|signature|attachment|payload|raw|bank|iban|routing.?number|account.?number|card|ssn|document/i;
 
+const CONTEXT_KEY_WORD_PATTERN =
+  /[A-Z]+(?=[vV][0-9])|[A-Z]?[a-z]+?(?=v[0-9])|[A-Z]+s(?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+const SIGNING_WORDS = new Set(["signed", "sas"]);
+const LOCATOR_WORD_PATTERN = /^(?:url|uri|link|href)s?$/;
+const SIGNED_LOCATOR_WORD_PATTERN = /^(?:signed|sas)(?:url|uri|link|href)s?$/;
+const SIGNING_VERB_WORDS = new Set(["sign", "signed", "signing"]);
+
+function contextKeyWords(key: string): string[] {
+  return (key.match(CONTEXT_KEY_WORD_PATTERN) ?? []).map((word) =>
+    word.toLowerCase(),
+  );
+}
+
+function namesSignedUrl(key: string): boolean {
+  const words = contextKeyWords(key);
+
+  const presigned = words.some(
+    (word, index) =>
+      word.startsWith("presign") ||
+      (word === "pre" && SIGNING_VERB_WORDS.has(words[index + 1] ?? "")),
+  );
+
+  return (
+    presigned ||
+    words.some((word) => SIGNED_LOCATOR_WORD_PATTERN.test(word)) ||
+    (words.some((word) => SIGNING_WORDS.has(word)) &&
+      words.some((word) => LOCATOR_WORD_PATTERN.test(word)))
+  );
+}
+
 const MAX_CONTEXT_KEYS = 16;
 const MAX_CONTEXT_VALUE_LENGTH = 256;
 
@@ -45,7 +75,7 @@ const safeContextSchema = z
     }
 
     for (const key of keys) {
-      if (SENSITIVE_CONTEXT_KEY_PATTERN.test(key)) {
+      if (SENSITIVE_CONTEXT_KEY_PATTERN.test(key) || namesSignedUrl(key)) {
         ctx.addIssue({
           code: "custom",
           message: `context key "${key}" looks like sensitive content and is not allowed in workflow events`,

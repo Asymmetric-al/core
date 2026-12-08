@@ -129,10 +129,15 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => {
-      return new Response(JSON.stringify({ message: { id: "msg-activity" } }), {
-        status: 201,
-        headers: { "content-type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          message: { id: "msg-activity", conversationId: CONVERSATION.id },
+        }),
+        {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        },
+      );
     }),
   );
 });

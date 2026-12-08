@@ -27,12 +27,9 @@ import {
   signInClientAddress,
   visitorAddress,
 } from "./sign-in-answers";
+import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { readEntrySite } from "./website-hand-off";
-import {
-  authMailConsent,
-  deliverAuthMail,
-  type AuthMailPurpose,
-} from "../identity/auth-mail-store";
+import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
@@ -95,7 +92,7 @@ export interface MailedLink {
   };
 }
 
-const purposeOf = (link: MailedLink): AuthMailPurpose =>
+const purposeOf = (link: MailedLink) =>
   link.kind === "recovery" ? "auth_recovery" : "auth_registration";
 
 export async function issueMailedLink(
@@ -142,6 +139,10 @@ async function issueAndSend(
   if (token === null) return "no-login";
   if (token === "unavailable") return "unavailable";
   const { selector, verifier } = newLinkSecrets();
+  const issuedLink = {
+    selector,
+    verifierDigest: verifierDigest(selector, verifier),
+  };
   const issued = await issueProtectedLink({
     anchor: request.anchor,
     surface: request.surface,
@@ -149,7 +150,7 @@ async function issueAndSend(
     recipientUserId: token.userId,
     recipientEmail: token.email,
     selector,
-    verifierDigest: verifierDigest(selector, verifier),
+    verifierDigest: issuedLink.verifierDigest,
     sealedCredential: sealWithVerifier(token.tokenHash, verifier, {
       tenantId: request.tenantId,
       nameGeneration: CORE_LINK_GENERATION,
@@ -161,18 +162,26 @@ async function issueAndSend(
   });
   if (!issued) return "not-issued";
   const url = `${linkOrigin(issued.host)}${request.basePath}/auth/link/${selector}#v1.${verifier}`;
-  if (!(await holdForSend())) return "lease-lost";
-  const mailed = await deliverAuthMail(
-    {
-      tenantId: request.tenantId,
-      purpose: purposeOf(link),
-      requestId: randomUUID(),
-      recipient: { kind: "login", id: token.userId, email: token.email },
-    },
-    link.mail(request.sender.fromName, url),
-  );
-  if (mailed.status === "sent") return "sent";
-  return mailed.status === "suppressed" ? "suppressed" : "send-failed";
+  let asked = false;
+  try {
+    if (!(await holdForSend())) return "lease-lost";
+    asked = true;
+    const mailed = await deliverAuthMail(
+      {
+        tenantId: request.tenantId,
+        purpose: purposeOf(link),
+        requestId: randomUUID(),
+        recipient: { kind: "login", id: token.userId, email: token.email },
+      },
+      link.mail(request.sender.fromName, url),
+      { selector },
+    );
+    if (mailed.status === "sent") return "sent";
+    if (mailNotSent(mailed)) await endUnsentLink(issuedLink, link.kind);
+    return mailed.status === "suppressed" ? "suppressed" : "send-failed";
+  } finally {
+    if (!asked) await endUnsentLink(issuedLink, link.kind);
+  }
 }
 
 interface AskedLink {

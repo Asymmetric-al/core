@@ -24,11 +24,44 @@ const SECRET_VALUE_PATTERNS: Array<[RegExp, string]> = [
     "[redacted-one-time-code]",
   ],
   [/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[redacted-email]"],
+];
+const NUMBER_VALUE_PATTERNS: Array<[RegExp, string]> = [
   [/\+?\d(?:[(). -]*\d){9,14}\b/g, "[redacted-phone]"],
   [/\b(?:\d[ -]*?){13,19}\b/g, "[redacted-payment-number]"],
 ];
+const IDENTIFIER_SHAPE_PATTERN =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+const IDENTIFIER_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SENSITIVE_TEXT_SECTION_PATTERN =
   /(^|\r?\n)([ \t]*(?:prompt|response|transcript|request[ _-]?body|chain[ _-]?of[ _-]?thought|hidden[ _-]?reason|system|user|assistant|tool)[ \t]*[:=])[ \t]*[\s\S]*?(?=\r?\n[ \t]*(?:prompt|response|transcript|request[ _-]?body|chain[ _-]?of[ _-]?thought|hidden[ _-]?reason|system|user|assistant|tool)[ \t]*[:=]|$)/gi;
+
+function replaceNumbers(value: string): string {
+  let sanitized = value;
+  for (const [pattern, replacement] of NUMBER_VALUE_PATTERNS) {
+    sanitized = sanitized.replace(pattern, replacement);
+  }
+
+  return sanitized;
+}
+
+function replaceNumbersOutsideIdentifiers(value: string): string {
+  let sanitized = "";
+  let from = 0;
+  for (const match of value.matchAll(IDENTIFIER_SHAPE_PATTERN)) {
+    if (!IDENTIFIER_PATTERN.test(match[0])) {
+      sanitized += replaceNumbers(
+        value.slice(from, match.index + match[0].length),
+      );
+      from = match.index + match[0].length;
+      continue;
+    }
+    sanitized += replaceNumbers(value.slice(from, match.index)) + match[0];
+    from = match.index + match[0].length;
+  }
+
+  return sanitized + replaceNumbers(value.slice(from));
+}
 
 function replaceSensitiveStringValues(value: string): string {
   let sanitized = value;
@@ -36,7 +69,7 @@ function replaceSensitiveStringValues(value: string): string {
     sanitized = sanitized.replace(pattern, replacement);
   }
 
-  return sanitized;
+  return replaceNumbersOutsideIdentifiers(sanitized);
 }
 
 function sanitizeString(value: string): string {

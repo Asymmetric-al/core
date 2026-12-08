@@ -77,6 +77,51 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       'testMatch: ["**/guest-giving.spec.ts"]',
     );
   });
+  it("renders the public pages and their frames from their releases with the switch on in the core stack job, after the replay's comparison (AL-2680)", () => {
+    const command = "bun run test:e2e:public-release";
+    const run = step(command);
+    expect(run).toBeDefined();
+    expect(run).toContain("steps.chromium.outcome == 'success'");
+    expect(run).not.toMatch(/PUBLIC_RELEASES_ENABLED/);
+    expect(
+      workflowJobs(
+        loadWorkflowDocument(".github/workflows/local-supabase.yml"),
+      )["local-supabase"]!.steps!.some((s) => s.run === command),
+    ).toBe(true);
+    expect(at("schema-fingerprint.mjs compare")).toBeLessThan(
+      at(`run: ${command}`),
+    );
+    for (const path of [
+      "playwright.public-release.config.ts",
+      "tests/e2e/public-release.spec.ts",
+      "tests/e2e/public-site-frames.spec.ts",
+      "tests/e2e/helpers/public-release.ts",
+      "scripts/e2e/run-public-release.mjs",
+      "apps/donor/app/(public)/**",
+      "apps/donor/lib/public-release-request.ts",
+      "apps/donor/lib/release-admission.ts",
+      "apps/donor/lib/route-policy.ts",
+      "packages/api/src/cms/public/**",
+      "packages/api/src/donate/**",
+      "packages/lib/cms/**",
+      "packages/ui/components/public/**",
+    ])
+      expect(workflow).toContain(`- ${path}`);
+    expect(workflow).toContain("test-results/public-release/");
+    const config = readFileSync("playwright.public-release.config.ts", "utf8");
+    expect(config).toContain(
+      'testMatch: ["**/public-release.spec.ts", "**/public-site-frames.spec.ts"]',
+    );
+    for (const opened of [
+      'GUEST_GIVING_ENABLED: "true"',
+      "TURNSTILE_SECRET_KEY: TURNSTILE_TEST_KEYS.secret",
+      "NEXT_PUBLIC_TURNSTILE_SITE_KEY: TURNSTILE_TEST_KEYS.site",
+      "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: JOURNEY_PUBLISHABLE_KEY",
+      'STRIPE_SECRET_KEY: ""',
+    ])
+      expect(config).toContain(opened);
+  });
+
   it("requires the CRM caller-token suite on the seeded stack", () => {
     expect(
       suites.get(
@@ -355,7 +400,6 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/reads/**",
       "packages/api/src/shared/queries.ts",
       "packages/graphql/**",
-      "packages/lib/hooks/use-donor-record.ts",
     ])
       expect(workflow).toContain(`      - ${file}\n`);
   });

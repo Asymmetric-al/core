@@ -62,6 +62,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { DomainOnboardingSection } from "./domain-onboarding-section";
+import { EditSiteIdentityDialog } from "./edit-site-identity-dialog";
 import {
   PUBLICATION_REACH_DEFAULT_QUERY_KEY,
   SITE_SETTINGS_QUERY_KEY,
@@ -449,9 +450,12 @@ function SitesSection({
 }) {
   const headingId = useId();
   const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<SiteSummary | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<SiteSummary | null>(
     null,
   );
+  const editRefs = useRef(new Map<string, HTMLButtonElement>());
+  const lastEditTargetRef = useRef<string | null>(null);
   const [reactivating, setReactivating] = useState<string | null>(null);
   const [reactivateError, setReactivateError] = useState<unknown>(null);
   const reactivateInFlightRef = useRef(false);
@@ -478,6 +482,11 @@ function SitesSection({
   const finalFocus = useCallback(() => {
     const id = lastTargetRef.current;
     return (id ? actionRefs.current.get(id) : undefined) ?? true;
+  }, []);
+
+  const editFinalFocus = useCallback(() => {
+    const id = lastEditTargetRef.current;
+    return (id ? editRefs.current.get(id) : undefined) ?? true;
   }, []);
 
   const createButton = (
@@ -520,6 +529,7 @@ function SitesSection({
                 <TableHead>Name</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Domain</TableHead>
+                <TableHead>Footer credit</TableHead>
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -551,7 +561,32 @@ function SitesSection({
                       )}
                     </TableCell>
                     <TableCell>
-                      <div className="flex justify-end">
+                      <Badge
+                        variant={site.footer_credit ? "secondary" : "outline"}
+                      >
+                        {site.footer_credit ? "On" : "Off"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          ref={(element) => {
+                            if (element) {
+                              editRefs.current.set(site.id, element);
+                            } else {
+                              editRefs.current.delete(site.id);
+                            }
+                          }}
+                          onClick={() => {
+                            lastEditTargetRef.current = site.id;
+                            setEditTarget(site);
+                          }}
+                        >
+                          Edit <span className="sr-only">{site.name}</span>
+                        </Button>
                         {site.is_default ? (
                           <span className="text-sm text-muted-foreground">
                             Always active
@@ -595,6 +630,12 @@ function SitesSection({
         open={createOpen}
         onOpenChange={setCreateOpen}
         onSettled={onSettled}
+      />
+      <EditSiteIdentityDialog
+        target={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSettled={onSettled}
+        finalFocus={editFinalFocus}
       />
       <DeactivateSiteDialog
         target={deactivateTarget}

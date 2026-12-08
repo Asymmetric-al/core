@@ -29,6 +29,14 @@ function runScript(
 }
 
 describe("e2e-dev-server.sh", () => {
+  it("stays executable, as it was before WP7 4d", () => {
+    expect(
+      spawnSync("git", ["ls-files", "-s", "scripts/github/e2e-dev-server.sh"], {
+        encoding: "utf8",
+      }).stdout,
+    ).toMatch(/^100755 /);
+  });
+
   it("does not inject per-app Node heap caps (runners sized for default dev memory)", () => {
     const source = readFileSync(SCRIPT, "utf8");
     expect(source).not.toContain("--max-old-space-size");
@@ -166,9 +174,10 @@ describe("e2e-dev-server.sh", () => {
 
     it.each([
       ["admin", "3030"],
+      ["donor", "3005"],
       ["missionary", "4000"],
     ])(
-      "binds %s, whose proxy rewrites the tenant address, by the loopback name resolved to IPv4 first (record D-19)",
+      "binds %s, whose proxy rewrites to its own origin (the tenant address; the donor's not-found page), by the loopback name resolved to IPv4 first (record D-19)",
       (app, port) => {
         // Bound to a loopback IP literal, Next compares the proxy's rewrite,
         // which it has normalized to localhost, with the literal and sends
@@ -184,12 +193,6 @@ describe("e2e-dev-server.sh", () => {
       },
       60_000,
     );
-
-    it("keeps the donor app, which has no tenant address, on the address it is given", () => {
-      const { nodeOptions, command } = launchRecord("donor", ["3005"]);
-      expect(command).toContain("--port 3005 --hostname 127.0.0.1");
-      expect(nodeOptions).toBe("NODE_OPTIONS=--max-http-header-size=16384");
-    }, 60_000);
 
     it("leaves an address that is not loopback as given", () => {
       const { nodeOptions, command } = launchRecord("admin", [
@@ -211,6 +214,8 @@ describe("e2e-dev-server.sh", () => {
       ["admin", "3030", "[::1]"],
       ["admin", "3030", "0:0:0:0:0:0:0:1"],
       ["admin", "3030", "127.0.0.2"],
+      ["donor", "3005", "::1"],
+      ["donor", "3005", "127.0.0.2"],
       ["missionary", "4000", "::1"],
       ["missionary", "4000", "127.1.2.3"],
     ])(
@@ -245,11 +250,6 @@ describe("e2e-dev-server.sh", () => {
       },
       60_000,
     );
-
-    it("keeps the donor app on ::1, which its proxy never rewrites", () => {
-      const { command } = launchRecord("donor", ["3005", "::1"]);
-      expect(command).toContain("--port 3005 --hostname ::1");
-    }, 60_000);
 
     it("starts Mission Control with the assistant pointed at a closed port, so its dev server starts no assistant", () => {
       const { eveBaseUrl } = launchRecord("admin", ["3030"]);

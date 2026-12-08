@@ -15,6 +15,54 @@ import {
   processPersistedContributionBatch,
 } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+function unwrittenBatchFixture(operation: string, ageMinutes: number) {
+  const batchUpdates: Array<Record<string, unknown>> = [];
+  const batch = {
+    id: "batch_1",
+    tenant_id: "tenant_1",
+    operation,
+    source_surface: "bulk_action",
+    status: "running",
+    execution_mode: "background",
+    total_count: 2,
+    reason: "Bulk receipt resend requested from Contribution Hub.",
+    confirmation_snapshot: { confirmationToken: "confirm_1" },
+    created_at: new Date(Date.now() - ageMinutes * 60_000).toISOString(),
+  };
+  const reads = strictTableClient({
+    contribution_operation_batches: [
+      batch,
+      { ...batch, tenant_id: "tenant_2", total_count: 9 },
+    ],
+    contribution_operation_batch_items: [
+      {
+        id: "foreign_item",
+        tenant_id: "tenant_2",
+        batch_id: "batch_1",
+        status: "pending",
+      },
+    ],
+  });
+  const supabaseAdmin = {
+    from(table: string) {
+      return Object.assign(reads.from(table), {
+        update(payload: Record<string, unknown>) {
+          if (table === "contribution_operation_batches")
+            batchUpdates.push(payload);
+          const done = Object.assign(Promise.resolve({ error: null }), {
+            eq: () => done,
+            in: () => done,
+          });
+          return done;
+        },
+      });
+    },
+  };
+  return { batchUpdates, supabaseAdmin };
+}
+
 describe("bulk contribution action catalog", () => {
   it("allows preview skipping only for configured low-risk actions", () => {
     expect(isBulkPreviewSkippable("resend_receipt")).toBe(true);
@@ -72,6 +120,23 @@ describe("bulk contribution preview and execution", () => {
     ).toBe("background");
   });
 
+  it("includes a reviewed line designation in the batch preview", () => {
+    const payload = {
+      designation: "Support",
+      lineId: "12345678-0000-4000-8000-123456789abc",
+      revision: 0,
+    };
+    const planned = createContributionBatchPreview({
+      actionType: "designation_correction",
+      records: [
+        { id: "gift", stagedGiftId: null, receiptStatus: null, payload },
+      ],
+    });
+    expect(planned.affectedRecords).toMatchObject([
+      { contributionId: "gift", payload },
+    ]);
+    expect(planned.skippedRecords).toEqual([]);
+  });
   it("uses the same planner for affected and skipped records", () => {
     const preview = createContributionBatchPreview({
       actionType: "resend_receipt",
@@ -280,7 +345,7 @@ describe("bulk contribution preview and execution", () => {
 
     const parsed = batchRequestSchema.parse({
       actionType: "refund",
-      confirmationToken: "confirm",
+      confirmationToken: "12345678-0000-4000-8000-123456789abc",
       reason: "Bulk refund review",
       previewSnapshot: {
         previewId: "preview_1",
@@ -294,6 +359,10 @@ describe("bulk contribution preview and execution", () => {
     });
 
     expect(parsed.records[0]?.payload).toEqual({ amount: 2500 });
+    expect(
+      batchRequestSchema.safeParse({ ...parsed, confirmationToken: "confirm" })
+        .success,
+    ).toBe(false);
   }, 30_000);
 
   it("rejects retired CRM repost batch inputs", async () => {
@@ -1513,6 +1582,68 @@ describe("bulk contribution preview and execution", () => {
     );
     expect(batchUpdates[0]).not.toHaveProperty("finished_at");
   });
+
+  it("does not finalize a running batch whose items its first request is still writing, as when a replay of the same token reaches the process step first (red: finalized as complete with nothing sent)", async () => {
+    const { batchUpdates, supabaseAdmin } = unwrittenBatchFixture(
+      "resend_receipt",
+      0,
+    );
+    const executeContributionAction = vi.fn();
+
+    const result = await processPersistedContributionBatch({
+      supabaseAdmin: supabaseAdmin as never,
+      tenantId: "tenant_1",
+      batchId: "batch_1",
+      actorProfileId: "actor_1",
+      executeContributionAction,
+    });
+
+    expect(executeContributionAction).not.toHaveBeenCalled();
+    expect(result.status).toBe("running");
+    expect(result.summary.processed).toBe(0);
+    expect(batchUpdates.every((update) => update.status === "running")).toBe(
+      true,
+    );
+    expect(
+      batchUpdates.some((update) => Object.hasOwn(update, "finished_at")),
+    ).toBe(false);
+  });
+
+  it.each([
+    ["a batch over 30 minutes old", "resend_receipt", 60],
+    ["a batch whose action is retired", "stripe_replay", 0],
+  ])(
+    "finalizes %s whose items were never written as failed, counting every gift, as when its first request stopped before the items and a replay of the same token reaches the process step (red: complete with nothing sent, which released the retry hold)",
+    async (_, operation, ageMinutes) => {
+      const { batchUpdates, supabaseAdmin } = unwrittenBatchFixture(
+        operation,
+        ageMinutes,
+      );
+      const executeContributionAction = vi.fn();
+
+      const result = await processPersistedContributionBatch({
+        supabaseAdmin: supabaseAdmin as never,
+        tenantId: "tenant_1",
+        batchId: "batch_1",
+        actorProfileId: "actor_1",
+        executeContributionAction,
+      });
+
+      expect(executeContributionAction).not.toHaveBeenCalled();
+      expect(result.status).toBe("failed");
+      expect(result.summary).toEqual(
+        expect.objectContaining({ processed: 2, succeeded: 0, failed: 2 }),
+      );
+      expect(batchUpdates.at(-1)).toEqual(
+        expect.objectContaining({
+          status: "failed",
+          processed_count: 2,
+          failed_count: 2,
+          finished_at: expect.any(String),
+        }),
+      );
+    },
+  );
 
   it("fails stale running rows before finalizing an otherwise empty claim", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];

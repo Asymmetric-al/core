@@ -35,11 +35,28 @@ function giftBody(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function post(path: string, payload: unknown) {
-  return new Request(`https://give.asymmetric.al${path}`, {
+const CORE = "give.asymmetric.al";
+
+const STEP_AS: Record<string, string> = {
+  limit: "take_intake_attempt",
+  check: "check_signed_in_repeat_gift",
+  begin: "begin_line_gift",
+  checked_begin: "begin_checked_line_gift",
+};
+
+const logical = (fn: string, args: Record<string, unknown>) =>
+  fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
+    ? (STEP_AS[args.p_step] ?? fn)
+    : fn;
+
+const sent = (args: Record<string, unknown> | undefined) =>
+  args?.p_request as Record<string, unknown> | undefined;
+
+function post(path: string, payload: unknown, host = "give.example.org") {
+  return new Request(`https://${host}${path}`, {
     method: "POST",
     headers: {
-      host: "give.asymmetric.al",
+      host,
       "content-type": "application/json",
       "x-forwarded-for": "198.51.100.4",
     },
@@ -57,7 +74,8 @@ function intake(
   } = {},
 ) {
   const calls: Call[] = [];
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+    const fn = logical(asked, args);
     calls.push({ fn, args });
     if (fn === "check_signed_in_repeat_gift")
       return { data: { state: "clear" }, error: null };
@@ -90,7 +108,6 @@ function intake(
     rpc: () => rpc as never,
     sendFirst: async () => ({ paymentIntentId: "pi_first1" }),
     clientSecret: async () => "pi_first1_secret_abc",
-    isHomeHost: async () => true,
     resolveActor: async () => ({
       user_id: USER,
       email: "signed@example.test",
@@ -107,7 +124,7 @@ const beginArgs = (calls: Call[]) =>
   )?.args;
 
 describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the intake", () => {
-  it("a signed-in account-area gift passes its source Site to the command", async () => {
+  it("a signed-in gift on Core passes its source Site to the designation's wrapper", async () => {
     const s = intake();
     const res = await s.handler(
       post(
@@ -117,13 +134,11 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
           surface: "donor_account",
           sourceSiteId: SITE,
         }),
+        CORE,
       ),
     );
     expect(res.status).toBe(200);
-    expect(beginArgs(s.calls)).toMatchObject({
-      p_site_id: SITE,
-      p_entry_surface: "donor_account",
-    });
+    expect(sent(beginArgs(s.calls))).toMatchObject({ source_site: SITE });
   });
 
   it("a source Site that is not a UUID is sent as none, never refused (ruling row 3)", async () => {
@@ -136,10 +151,11 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
           surface: "donor_account",
           sourceSiteId: "not-a-site",
         }),
+        CORE,
       ),
     );
     expect(res.status).toBe(200);
-    expect(beginArgs(s.calls)).toMatchObject({ p_site_id: null });
+    expect(sent(beginArgs(s.calls))).toMatchObject({ source_site: null });
   });
 
   it("the command's source_site_not_admitted (a source Site on the website surface) is answered 400 with its name", async () => {
@@ -166,7 +182,7 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
     const s = intake();
     await s.handler(post("/api/donate", giftBody()));
     expect(s.calls.find((c) => c.fn === "take_intake_attempt")?.args).toEqual({
-      p_host: "give.asymmetric.al",
+      p_host: "give.example.org",
       p_surface: "website",
       p_address: "198.51.100.4",
       p_client_key: "browser-key-0001",
@@ -179,14 +195,17 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
     await s.handler(
       post(
         "/api/donate",
-        giftBody({ mode: "signed_in", actor: { user_id: "forged" } }),
+        giftBody({
+          mode: "signed_in",
+          surface: "donor_account",
+          actor: { user_id: "forged" },
+        }),
+        CORE,
       ),
     );
     expect(
-      s.calls.find((c) => c.fn === "take_intake_attempt")?.args,
-    ).toMatchObject({
-      p_user_id: USER,
-    });
+      sent(s.calls.find((c) => c.fn === "take_intake_attempt")?.args),
+    ).toMatchObject({ actor: { user_id: USER } });
   });
 
   it("a refused attempt is 429 with retryAfterSeconds, Retry-After and the bucket that refused, and nothing is begun", async () => {
@@ -265,37 +284,45 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
       recipientName: null,
     });
     expect(s.rpc).toHaveBeenCalledWith("checkout_giving_config", {
-      p_host: "give.asymmetric.al",
+      p_host: "give.example.org",
       p_targets: [{ fund_id: FUND }],
       p_surface: "website",
       p_source_site: null,
     });
   });
 
-  it("an account-area request asks as donor_account with its source Site and answers the Site's primary domain", async () => {
+  it("an account-area request on Core asks the designation's wrapper with its source Site and answers the Site's primary domain", async () => {
     const s = config({
-      rows: [
-        {
-          connected_account_id: "acct_alpha1",
-          way_back_host: "site.give.example.test",
-        },
-      ],
+      rows: {
+        connected_account_id: "acct_alpha1",
+        way_back_host: "site.give.example.test",
+      },
+      resolveActor: async () => ({
+        user_id: USER,
+        email: "signed@example.test",
+        email_confirmed: true,
+      }),
     });
     const res = await s.handler(
-      post("/api/checkout/config", {
-        targets: [{ fundId: FUND }],
-        surface: "donor_account",
-        sourceSiteId: SITE,
-      }),
+      post(
+        "/api/checkout/config",
+        {
+          targets: [{ fundId: FUND }],
+          surface: "donor_account",
+          sourceSiteId: SITE,
+        },
+        CORE,
+      ),
     );
     expect(await res.json()).toMatchObject({
       wayBackHost: "site.give.example.test",
     });
     expect(s.rpc).toHaveBeenCalledWith(
-      "checkout_giving_config",
+      "signed_in_gift_for_fund",
       expect.objectContaining({
-        p_surface: "donor_account",
-        p_source_site: SITE,
+        p_fund_id: FUND,
+        p_step: "config",
+        p_request: expect.objectContaining({ source_site: SITE }),
       }),
     );
   });
@@ -340,7 +367,7 @@ describe("AL-2681 PR 2b, issue 2857 item 37: a wrong server secret is the server
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: "1x0000000000000000000000000000000AA",
-          expectedHost: "give.asymmetric.al",
+          expectedHost: "give.example.org",
           fetchImpl,
         }),
       ).toEqual({ ok: false, reason: "unavailable" });

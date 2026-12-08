@@ -7,6 +7,7 @@ import { isWebsiteName } from "./contract";
 import { EXPECTED_PROJECT_IDS } from "./host-validator";
 import {
   claimVerifiedDomain,
+  issueDomainCheckStart,
   recordDomainCheck,
   type DomainCheckObservationInput,
   type DomainWorkerRpcClient,
@@ -134,6 +135,15 @@ export async function verifyAndClaimAttempt(input: {
       message: "This verification challenge has expired. Start a new one.",
     };
   }
+  if (!isWebsiteName(attempt)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "PROOF_RECORD_FAILED",
+      missingProof: "control",
+      message: "Only a website name can be checked.",
+    };
+  }
   if (!attempt.challenge_token) {
     return {
       ok: false,
@@ -237,7 +247,62 @@ export async function verifyAndClaimAttempt(input: {
   }
 }
 
-export async function verifyAndRecordLiveProofs(input: {
+export const DATABASE_RECORD_FLOOR_MS = 120_000;
+
+export const CHECK_DEADLINE_MS = 60_000;
+
+export const RECORD_DEADLINE_MS = DATABASE_RECORD_FLOOR_MS - CHECK_DEADLINE_MS;
+
+const DEADLINE_PASSED = Symbol("check deadline passed");
+
+const RECORD_UNCONFIRMED = Symbol("check record not confirmed in time");
+
+async function withinRecordDeadline<T>(
+  work: () => PromiseLike<T>,
+): Promise<Awaited<T> | typeof RECORD_UNCONFIRMED> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const unconfirmed = new Promise<typeof RECORD_UNCONFIRMED>((resolve) => {
+    timer = setTimeout(() => resolve(RECORD_UNCONFIRMED), RECORD_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([work(), unconfirmed]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type Within = <T>(
+  work: (signal: AbortSignal) => PromiseLike<T>,
+) => Promise<Awaited<T> | typeof DEADLINE_PASSED>;
+
+type MissingProof = Extract<DomainCheckOutcome, { ok: false }>["missingProof"];
+
+const SQLSTATE = /^(?=.*\d)[0-9A-Z]{5}$/;
+
+const OUTCOME_UNKNOWN = /^(?:08|57|58)|^40003$/;
+
+function recordUnconfirmed(missingProof: MissingProof): DomainCheckOutcome {
+  return {
+    ok: false,
+    status: 503,
+    code: "CHECK_RECORD_UNCONFIRMED",
+    missingProof,
+    message:
+      "The check finished, but its record was not confirmed. It may still have been saved: reload this domain before you check again.",
+  };
+}
+
+function deadlinePassed(missingProof: MissingProof): DomainCheckOutcome {
+  return {
+    ok: false,
+    status: 503,
+    code: "CHECK_DEADLINE_PASSED",
+    missingProof,
+    message: "The check did not finish in time. Please try again.",
+  };
+}
+
+interface LiveProofInput {
   domain: DomainRecord;
   actor: {
     kind: "human" | "operator";
@@ -249,10 +314,13 @@ export async function verifyAndRecordLiveProofs(input: {
   env?: Record<string, string | undefined>;
   now?: number;
   workerClient?: DomainWorkerRpcClient;
-}): Promise<DomainCheckOutcome> {
-  const { domain, actor, ports } = input;
+}
+
+export async function verifyAndRecordLiveProofs(
+  input: LiveProofInput,
+): Promise<DomainCheckOutcome> {
+  const { domain } = input;
   const env = input.env ?? process.env;
-  const observedAt = new Date(input.now ?? Date.now()).toISOString();
 
   if (!isWebsiteName(domain)) {
     return {
@@ -274,11 +342,93 @@ export async function verifyAndRecordLiveProofs(input: {
     };
   }
 
+  const recordName = domain.claim_challenge_record_name;
+  const challengeSha = domain.claim_challenge_sha256;
+  if (input.recheckControl && (!recordName || !challengeSha)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "CONTROL_PROOF_MISSING",
+      missingProof: "control",
+      message:
+        "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
+    };
+  }
+
+  const frontKey = resolveProbeKey(env);
+  if (!frontKey) {
+    return {
+      ok: false,
+      status: 200,
+      code: "PROBE_UNAVAILABLE",
+      missingProof: "https",
+      message: "Domain verification probe signing key is unavailable.",
+    };
+  }
+
+  const ends = Date.now() + CHECK_DEADLINE_MS;
+  let open = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new AbortController();
+  const expired = new Promise<typeof DEADLINE_PASSED>((resolve) => {
+    timer = setTimeout(() => {
+      open = false;
+      resolve(DEADLINE_PASSED);
+      deadline.abort();
+    }, CHECK_DEADLINE_MS);
+  });
+  try {
+    return await checkBeforeDeadline(input, {
+      frontKey,
+      recordName,
+      challengeSha,
+      within: (work) =>
+        open && Date.now() < ends
+          ? Promise.race([work(deadline.signal), expired])
+          : Promise.resolve(DEADLINE_PASSED),
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkBeforeDeadline(
+  input: LiveProofInput,
+  local: {
+    frontKey: string;
+    recordName: string | null;
+    challengeSha: string | null;
+    within: Within;
+  },
+): Promise<DomainCheckOutcome> {
+  const { domain, actor, ports } = input;
+  const { frontKey, recordName, challengeSha, within } = local;
+
+  const startUnavailable: DomainCheckOutcome = {
+    ok: false,
+    status: 503,
+    code: "CHECK_START_UNAVAILABLE",
+    missingProof: input.recheckControl ? "control" : "routing",
+    message: "Could not start the check right now. Please try again.",
+  };
+  let started: string | typeof DEADLINE_PASSED;
+  try {
+    started = await within(() =>
+      input.workerClient
+        ? issueDomainCheckStart(input.workerClient)
+        : issueDomainCheckStart(),
+    );
+  } catch {
+    return startUnavailable;
+  }
+  if (started === DEADLINE_PASSED) return startUnavailable;
+  const observedAt = started;
+
   const expectedProjectId = EXPECTED_PROJECT_IDS[domain.expected_project];
-  const attachment = await ports.projectReadback.readAttachment(
-    domain.host,
-    domain.expected_project,
+  const attachment = await within(() =>
+    ports.projectReadback.readAttachment(domain.host, domain.expected_project),
   );
+  if (attachment === DEADLINE_PASSED) return deadlinePassed("routing");
   if (attachment.kind === "unavailable") {
     return {
       ok: false,
@@ -339,9 +489,14 @@ export async function verifyAndRecordLiveProofs(input: {
         observedAssignmentId: actor.assignmentId,
         observations,
       };
-      const recorded = input.workerClient
-        ? await recordDomainCheck(payload, input.workerClient)
-        : await recordDomainCheck(payload);
+      const recorded = await withinRecordDeadline(() =>
+        input.workerClient
+          ? recordDomainCheck(payload, input.workerClient)
+          : recordDomainCheck(payload),
+      );
+      if (recorded === RECORD_UNCONFIRMED) {
+        return { ok: false, outcome: recordUnconfirmed(failedStep) };
+      }
       if (!recorded.recorded) {
         return {
           ok: false,
@@ -360,6 +515,22 @@ export async function verifyAndRecordLiveProofs(input: {
         typeof error === "object" && error !== null && "code" in error
           ? String((error as { code?: unknown }).code ?? "")
           : "";
+      if (!SQLSTATE.test(code) || OUTCOME_UNKNOWN.test(code)) {
+        return { ok: false, outcome: recordUnconfirmed(failedStep) };
+      }
+      if (code === "55P03") {
+        return {
+          ok: false,
+          outcome: {
+            ok: false,
+            status: 503,
+            code: "CHECK_RECORD_UNAVAILABLE",
+            missingProof: failedStep,
+            message:
+              "The check finished, but the domain was busy, so nothing was recorded. Please check again.",
+          },
+        };
+      }
       return {
         ok: false,
         outcome: {
@@ -375,22 +546,10 @@ export async function verifyAndRecordLiveProofs(input: {
 
   const observations: DomainCheckObservationInput[] = [];
 
-  if (input.recheckControl) {
-    const recordName = domain.claim_challenge_record_name;
-    const challengeSha = domain.claim_challenge_sha256;
-    if (!recordName || !challengeSha) {
-      return {
-        ok: false,
-        status: 409,
-        code: "CONTROL_PROOF_MISSING",
-        missingProof: "control",
-        message:
-          "Domain control proof cannot be re-verified for this attempt. Start a new verification before activating.",
-      };
-    }
-    let controlTxt: string[];
+  if (input.recheckControl && recordName && challengeSha) {
+    let controlTxt: string[] | typeof DEADLINE_PASSED;
     try {
-      controlTxt = await ports.dns.resolveTxt(recordName);
+      controlTxt = await within(() => ports.dns.resolveTxt(recordName));
     } catch {
       return {
         ok: false,
@@ -400,6 +559,7 @@ export async function verifyAndRecordLiveProofs(input: {
         message: "Could not reach DNS right now. Please try again.",
       };
     }
+    if (controlTxt === DEADLINE_PASSED) return deadlinePassed("control");
     if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
       observations.push({
         proofStep: "control",
@@ -431,11 +591,11 @@ export async function verifyAndRecordLiveProofs(input: {
     });
   }
 
-  let dnsAddresses: Awaited<
-    ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>
-  >;
+  let dnsAddresses:
+    | Awaited<ReturnType<DomainOnboardingPorts["dns"]["resolveAddress"]>>
+    | typeof DEADLINE_PASSED;
   try {
-    dnsAddresses = await ports.dns.resolveAddress(domain.host);
+    dnsAddresses = await within(() => ports.dns.resolveAddress(domain.host));
   } catch {
     return {
       ok: false,
@@ -445,6 +605,7 @@ export async function verifyAndRecordLiveProofs(input: {
       message: "Could not reach DNS right now. Please try again.",
     };
   }
+  if (dnsAddresses === DEADLINE_PASSED) return deadlinePassed("routing");
   const hasDnsPointing =
     dnsAddresses.a.length > 0 ||
     dnsAddresses.aaaa.length > 0 ||
@@ -494,29 +655,25 @@ export async function verifyAndRecordLiveProofs(input: {
     evidence: routingEvidence,
   });
 
-  const frontKey = resolveProbeKey(env);
-  if (!frontKey) {
-    return {
-      ok: false,
-      status: 200,
-      code: "PROBE_UNAVAILABLE",
-      missingProof: "https",
-      message: "Domain verification probe signing key is unavailable.",
-    };
-  }
-
-  const frontProbe = await signDomainProbe({
-    host: domain.host,
-    target: "front",
-    generation: domain.generation,
-    key: frontKey,
-    now: input.now ?? Date.now(),
-  });
-  const frontAnswer = await ports.probeTransport.fetchSignedProbe({
-    url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
-    host: domain.host,
-    probeHeader: frontProbe.header,
-  });
+  const frontProbe = await within(() =>
+    signDomainProbe({
+      host: domain.host,
+      target: "front",
+      generation: domain.generation,
+      key: frontKey,
+      now: input.now ?? Date.now(),
+    }),
+  );
+  if (frontProbe === DEADLINE_PASSED) return deadlinePassed("https");
+  const frontAnswer = await within((signal) =>
+    ports.probeTransport.fetchSignedProbe({
+      url: `https://${domain.host}${DOMAIN_PROBE_PATH}`,
+      host: domain.host,
+      probeHeader: frontProbe.header,
+      signal,
+    }),
+  );
+  if (frontAnswer === DEADLINE_PASSED) return deadlinePassed("https");
   if (!frontAnswer.ok && frontAnswer.outage) {
     return {
       ok: false,
@@ -565,22 +722,29 @@ export async function verifyAndRecordLiveProofs(input: {
     },
   });
 
+  const answers = await Promise.all(
+    REFUSAL_PROBES.map((probe) =>
+      within((signal) =>
+        ports.probeTransport.probeRefusal({
+          url: `https://${domain.host}${probe.path}`,
+          host: domain.host,
+          method: probe.method,
+          signal,
+        }),
+      ),
+    ),
+  );
   const requests: Array<Record<string, unknown>> = [];
   let refused = true;
-  for (const probe of REFUSAL_PROBES) {
-    const answer = await ports.probeTransport.probeRefusal({
-      url: `https://${domain.host}${probe.path}`,
-      host: domain.host,
-      method: probe.method,
-    });
-    if (answer.kind === "lookup_outage") {
-      return {
-        ok: false,
-        status: 503,
-        code: "DNS_LOOKUP_FAILED",
-        missingProof: "refusals",
-        message: "Could not reach DNS right now. Please try again.",
-      };
+  let outage = false;
+  let unfinished = false;
+  for (const [index, probe] of REFUSAL_PROBES.entries()) {
+    const answer = answers[index]!;
+    if (answer === DEADLINE_PASSED || answer.kind === "lookup_outage") {
+      outage = true;
+      unfinished ||= answer === DEADLINE_PASSED;
+      requests.push({ method: probe.method, path: probe.path, outage: true });
+      continue;
     }
     const passed = isRefused(answer);
     refused &&= passed;
@@ -602,6 +766,16 @@ export async function verifyAndRecordLiveProofs(input: {
             reason: answer.reason,
           },
     );
+  }
+  if (refused && outage) {
+    if (unfinished) return deadlinePassed("refusals");
+    return {
+      ok: false,
+      status: 503,
+      code: "DNS_LOOKUP_FAILED",
+      missingProof: "refusals",
+      message: "Could not reach DNS right now. Please try again.",
+    };
   }
 
   observations.push({

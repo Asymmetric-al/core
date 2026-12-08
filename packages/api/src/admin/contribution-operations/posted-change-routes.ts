@@ -1,0 +1,202 @@
+import { requireCapability } from "@asym/auth/context";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+import { POSTED_CHANGE_ACTIONS } from "./types";
+import { databaseStaffRefusal } from "../../identity/staff-refusal";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  toErrorResponse,
+} from "../../shared/http-errors";
+import { withOperation } from "../../shared/with-operation";
+
+const confirmation = { reason: z.string(), confirmed: z.boolean() };
+const policy = z.strictObject({
+  ownershipMode: z.enum([
+    "separation_of_duties",
+    "one_approver",
+    "no_approval_required",
+  ]),
+  stronger: z.array(z.string()),
+  suppressed: z.array(z.string()),
+  ...confirmation,
+});
+const change = z.strictObject({
+  giftId: z.guid(),
+  action: z.enum(POSTED_CHANGE_ACTIONS),
+  proposal: z.record(z.string(), z.unknown()),
+  key: z.guid(),
+  direct: z.boolean().default(false),
+  execute: z.boolean().default(false),
+  revision: z.number().int().nonnegative(),
+  ...confirmation,
+});
+const decision = z.strictObject({
+  requestId: z.guid(),
+  decision: z.enum(["approve", "reject"]),
+  ...confirmation,
+});
+
+function result(
+  data: unknown,
+  error: { code: string; message: string } | null,
+) {
+  if (error) {
+    const staffRefusal = databaseStaffRefusal(error);
+    if (staffRefusal) return staffRefusal;
+    if (error.code === "42501" || error.code === "22004")
+      throw new ApiHttpError(
+        403,
+        "You do not have permission for this request.",
+      );
+    if (error.code === "P0002")
+      throw new ApiHttpError(404, "Gift or request not found.");
+    if (error.code === "22023" || error.code === "22P02")
+      throw new ApiHttpError(
+        400,
+        error.code === "22023" ? error.message : "Invalid identifier.",
+      );
+    if (
+      error.code === "40001" ||
+      error.code === "55000" ||
+      error.code === "55P03"
+    )
+      throw new ApiHttpError(
+        409,
+        "The gift or request changed. Refresh it before continuing.",
+      );
+    if (error.code === "23505")
+      throw new ApiHttpError(
+        409,
+        "This request key belongs to another proposal.",
+      );
+    throw new ApiHttpError(500, "Could not load or record the approval.");
+  }
+  return NextResponse.json(data, {
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+export const postedPolicyPUT = withOperation(
+  async ({ request, requestId, sessionClient }) => {
+    try {
+      const body = policy.parse(await ensureJsonBody(request));
+      const { data, error } = await sessionClient.rpc(
+        "set_contribution_approval_policy",
+        {
+          p_mode: body.ownershipMode,
+          p_stronger: body.stronger,
+          p_suppressed: body.suppressed,
+          p_reason: body.reason,
+          p_confirmed: body.confirmed,
+        },
+      );
+      return result(data, error);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Could not set the approval policy.",
+        requestId,
+      );
+    }
+  },
+  { capability: "contributions.manage_settings" },
+);
+
+export const postedChangesPOST = withOperation(
+  async ({ auth, request, requestId, sessionClient }) => {
+    try {
+      const body = change.parse(await ensureJsonBody(request));
+      requireCapability(
+        auth,
+        !body.execute
+          ? "contributions.request_corrections"
+          : body.action === "refund"
+            ? "contributions.run_refunds"
+            : "contributions.apply_corrections",
+      );
+      if (body.execute) {
+        const { data, error } = await sessionClient.rpc(
+          "apply_posted_gift_item",
+          {
+            p_gift_id: body.giftId,
+            p_command: body.key,
+            p_action: body.action,
+            p_proposal: body.proposal,
+            p_revision: body.revision,
+            p_reason: body.reason,
+            p_confirmed: body.confirmed,
+          },
+        );
+        return result(data, error);
+      }
+      const { data, error } = await sessionClient.rpc(
+        "request_contribution_change",
+        {
+          p_gift_id: body.giftId,
+          p_action: body.action,
+          p_proposal: { ...body.proposal, reviewedRevision: body.revision },
+          p_reason: body.reason,
+          p_confirmed: body.confirmed,
+          p_key: body.key,
+          p_direct: body.direct,
+        },
+      );
+      return result(data, error);
+    } catch (error) {
+      return toErrorResponse(error, "Could not request a change.", requestId);
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);
+
+export const postedChangesPATCH = withOperation(
+  async ({ request, requestId, sessionClient }) => {
+    try {
+      const body = decision.parse(await ensureJsonBody(request));
+      const { data, error } = await sessionClient.rpc(
+        "decide_contribution_change_request",
+        {
+          p_request_id: body.requestId,
+          p_decision: body.decision,
+          p_reason: body.reason,
+          p_confirmed: body.confirmed,
+        },
+      );
+      return result(data, error);
+    } catch (error) {
+      return toErrorResponse(
+        error,
+        "Could not decide this request.",
+        requestId,
+      );
+    }
+  },
+  { capability: "contributions.approve_corrections" },
+);
+
+export const postedChangesGET = withOperation(
+  async ({ request, requestId, sessionClient }) => {
+    try {
+      const params = new URL(request.url).searchParams;
+      const args = z
+        .union([
+          z.strictObject({ donationId: z.guid() }),
+          z.strictObject({ giftId: z.guid() }),
+        ])
+        .parse(Object.fromEntries(params));
+      const { data, error } = await sessionClient.rpc(
+        "read_contribution_change_approvals",
+        {
+          p_gift_id: "donationId" in args ? args.donationId : args.giftId,
+          p_by_donation: "donationId" in args,
+        },
+      );
+      return result(data, error);
+    } catch (error) {
+      return toErrorResponse(error, "Could not load gift requests.", requestId);
+    }
+  },
+  { capability: "admin.gifts.manage" },
+);

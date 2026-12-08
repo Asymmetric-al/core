@@ -25,6 +25,7 @@ import {
   type Person,
   type PageRead,
 } from "./helpers/request-scope-reads";
+import { chooseNamedOrganization } from "./helpers/web-studio";
 
 /**
  * The first release's reads against the second release's policies (WP2b,
@@ -365,11 +366,7 @@ test.describe("Mission Control", () => {
       });
       for (const tenant of [DEMO, SECOND]) {
         await studio.goto("/web-studio/organization?next=%2Fweb-studio");
-        await studio
-          .getByRole("button", {
-            name: new RegExp(`^Open ${ORGANIZATION_NAME[tenant]}$`),
-          })
-          .click();
+        await chooseNamedOrganization(studio, ORGANIZATION_NAME[tenant]!);
         await studio.waitForURL((url) => url.pathname === "/web-studio");
         await expect(
           studio.locator("[data-web-studio-scope]").first(),
@@ -793,7 +790,11 @@ test.describe("a stale tab sends neither header", () => {
       });
     }
     const stripped = await stripScopeHeaders(page);
-    const reads = collectReads(page, watched);
+    const reads = collectReads(
+      page,
+      watched,
+      app === "donor" ? "json" : "status",
+    );
     const loads = countDocumentLoads(page);
     await page.goto(opened);
     await expect

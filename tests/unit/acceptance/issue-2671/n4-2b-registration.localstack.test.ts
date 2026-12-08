@@ -5,6 +5,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
+import type * as Doorway from "../../../../packages/api/src/auth/doorway";
+import type * as InvitationLink from "../../../../packages/api/src/auth/invitation-link";
+
 const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
@@ -85,8 +88,8 @@ describe.skipIf(!READY)(
       "n4-2b-d4",
     );
     let register: Handler;
-    let doorwayGet: Handler;
-    let doorwayPost: Handler;
+    let doorwayGet: typeof Doorway.GET;
+    let doorwayPost: typeof Doorway.POST;
     let accountKey: (email: string) => string;
     let clientKey: (request: Request) => string | null;
     let csrfCookie = "";
@@ -94,7 +97,7 @@ describe.skipIf(!READY)(
     let role: "donor" | "staff" = "donor";
     const origin = () =>
       `http://${role === "staff" ? f.core.staff : f.core.donor_account}`;
-    let mailInvitation: (delivery: Record<string, unknown>) => Promise<string>;
+    let mailInvitation: typeof InvitationLink.mailInvitationLink;
 
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -108,20 +111,13 @@ describe.skipIf(!READY)(
       ({ POST: register } =
         await import("../../../../packages/api/src/auth/registration-request"));
       ({ GET: doorwayGet, POST: doorwayPost } =
-        (await import("../../../../packages/api/src/auth/doorway")) as unknown as {
-          GET: Handler;
-          POST: Handler;
-        });
+        await import("../../../../packages/api/src/auth/doorway"));
       ({ signInAccountKey: accountKey, signInClientAddress: clientKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
       ({ CSRF_COOKIE: csrfCookie } =
         await import("../../../../packages/api/src/auth/doorway-page"));
       ({ mailInvitationLink: mailInvitation } =
-        (await import("../../../../packages/api/src/auth/invitation-link")) as unknown as {
-          mailInvitationLink: (
-            delivery: Record<string, unknown>,
-          ) => Promise<string>;
-        });
+        await import("../../../../packages/api/src/auth/invitation-link"));
     });
 
     afterAll(async () => {
@@ -375,6 +371,47 @@ describe.skipIf(!READY)(
       expect(rows[0].n).toBe(0);
       expect(await login(email)).toEqual(before);
       expect(await signsIn(email, password)).toBe(true);
+    });
+
+    it("(e) presses and lands a registration link through the doorway only while the donor account surface is mapped to the name it was issued for: after a move the press is refused and works once the mapping comes back, while a landing refused during the move stays ended and sets no password (issue 2671 carry item 10)", async () => {
+      const moved = `n4-2b-d4-moved-${randomUUID().slice(0, 8)}.example.test`;
+      const move = (host: string) =>
+        f.admin.query(
+          "update private.core_surface_hosts set host = $1 where surface = 'donor_account'",
+          [host],
+        );
+
+      const pressedAfter = `d4-e1-${randomUUID()}@example.test`;
+      await ask(pressedAfter);
+      const [first] = links(pressedAfter);
+      await move(moved);
+      try {
+        expect((await press(browser(), first!)).status).toBe(410);
+      } finally {
+        await move(f.core.donor_account);
+      }
+      expect(await linkStatus(first!)).toBe("issued");
+      const owner = browser();
+      expect((await press(owner, first!)).status).toBe(200);
+      const chosen = phrase();
+      expect((await land(owner, first!, chosen)).status).toBe(303);
+      expect(await signsIn(pressedAfter, chosen)).toBe(true);
+
+      const landedDuring = `d4-e2-${randomUUID()}@example.test`;
+      await ask(landedDuring);
+      const [second] = links(landedDuring);
+      const during = browser();
+      expect((await press(during, second!)).status).toBe(200);
+      const typed = phrase();
+      await move(moved);
+      try {
+        expect((await land(during, second!, typed)).status).toBe(410);
+      } finally {
+        await move(f.core.donor_account);
+      }
+      expect((await land(during, second!, typed)).status).toBe(410);
+      expect(await login(landedDuring)).toMatchObject({ confirmed: false });
+      expect(await signsIn(landedDuring, typed)).toBe(false);
     });
 
     let lastRevoked = "";

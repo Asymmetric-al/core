@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   donorRequest,
+  expectNotFoundPageRewrite,
   expectRefused,
   forwarded,
   HOME_B,
@@ -10,6 +11,8 @@ import {
   resetOnMode,
   SITE_A,
   TA,
+  TB,
+  UNKNOWN,
 } from "./fixtures";
 
 import type { Answer, Init } from "./fixtures";
@@ -109,11 +112,40 @@ const knownAdmission = ({ p_path }: { p_path: string | null }) =>
 const admissionReads = () =>
   state.calls.filter((call) => call.fn === "admit_public_request");
 
+const askedPaths = () => admissionReads().map((call) => call.args.p_path);
+
+const refusedPageOfAdmittedName = ({ p_path }: { p_path: string | null }) =>
+  p_path === null ? admitted(null) : { data: [], error: null };
+
+async function expectSiteNotFound(response: Response, label: string) {
+  expect(response.status, label).toBe(200);
+  expect(response.headers.get("x-middleware-rewrite"), label).toBe(
+    `http://${SITE_A}/help/site-not-found`,
+  );
+  expect(response.headers.get("cache-control"), label).toBe("no-store");
+  expect(response.headers.get("x-robots-tag"), label).toBe("noindex");
+  expect(await response.text(), label).toBe("");
+  expect(response.headers.get("set-cookie"), label).toBeNull();
+  expect(response.headers.get("x-middleware-next"), label).toBeNull();
+  expect(response.headers.get("location"), label).toBeNull();
+  for (const name of [
+    RELEASE_ID,
+    NAME,
+    "x-asym-tenant",
+    "x-asym-role-class",
+    "x-asym-front-origin",
+    "x-asym-front-stamp",
+  ]) {
+    expect(forwarded(response, name), `${label}: ${name}`).toBeNull();
+  }
+}
+
 beforeEach(() => {
   resetOnMode(state);
   state.calls = [];
   state.admit = knownAdmission;
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
 });
 
 afterEach(() => {
@@ -154,12 +186,60 @@ describe.each([
       ["/about-us.rsc", "/about-us"],
       ["/index.rsc", "/"],
       ["/about-us.segments/_tree.segment.rsc", "/about-us"],
-    ])("the transport form %s reads the page path %s", async (raw, path) => {
-      const res = await donorModule.proxy(donorRequest(SITE_A, raw));
-      expect(admissionReads(), raw).toEqual([
-        { fn: "admit_public_request", args: { p_host: SITE_A, p_path: path } },
-      ]);
-      expect(forwarded(res, RELEASE_ID), raw).toBe(R1);
+      ["/about-us/", "/about-us"],
+    ])(
+      "the transport form %s reads the page path %s and normalizes x-asym-pathname",
+      async (raw, path) => {
+        const { verifySiteChromeProof } =
+          await import("../../../../packages/auth/release-admission");
+        const res = await donorModule.proxy(
+          donorRequest(SITE_A, raw, {
+            headers: {
+              "x-asym-pathname": "/spoofed",
+              "x-asym-site-chrome": "forged",
+            },
+          }),
+        );
+        expect(admissionReads(), raw).toEqual([
+          {
+            fn: "admit_public_request",
+            args: { p_host: SITE_A, p_path: path },
+          },
+        ]);
+        expect(forwarded(res, RELEASE_ID), raw).toBe(R1);
+        expect(forwarded(res, "x-asym-pathname"), raw).toBe(path);
+        const stamp = forwarded(res, "x-asym-site-chrome");
+        expect(stamp, raw).not.toBe("forged");
+        await expect(verifySiteChromeProof(SITE_A, path, stamp)).resolves.toBe(
+          true,
+        );
+      },
+    );
+
+    it.each<[string, string, boolean, string | null]>([
+      ["a link-only page", "/about-us", false, "noindex"],
+      ["a link-only home page", "/", false, "noindex"],
+      [
+        "the transport form of a link-only page",
+        "/about-us.rsc",
+        false,
+        "noindex",
+      ],
+      ["a listed page", "/about-us", true, null],
+    ])(
+      "%s (%s), listed %s, carries X-Robots-Tag %s",
+      async (_label, path, listed, tag) => {
+        state.admit = ({ p_path }) =>
+          admitted(p_path === null ? null : R1, listed);
+        const res = await donorModule.proxy(donorRequest(SITE_A, path));
+        expect(res.headers.get("x-middleware-next"), path).toBe("1");
+        expect(res.headers.get("x-robots-tag"), path).toBe(tag);
+      },
+    );
+
+    it("a code-owned route carries no X-Robots-Tag", async () => {
+      const res = await donorModule.proxy(donorRequest(SITE_A, "/privacy"));
+      expect(res.headers.get("x-robots-tag")).toBeNull();
     });
 
     it.each<[string, Init]>([
@@ -170,7 +250,6 @@ describe.each([
       ["/checkout", {}],
       ["/api/checkout/config", {}],
       ["/api/health", {}],
-      ["/api/media/x", {}],
     ])(
       "the code-owned route %s reads status alone and forwards no release ID",
       async (path, init) => {
@@ -192,16 +271,218 @@ describe.each([
       },
     );
 
-    it.each(["/", "/about-us", "/privacy", "/checkout", "/api/health"])(
-      "a refused read answers %s with the empty 404, before any session read",
-      async (path) => {
+    it("the media route /api/media/x reads nothing and forwards no release ID and no name: its handler admits the image itself (AL-2680 WP7 4f part 1, N1)", async () => {
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/api/media/x", {
+          headers: { [RELEASE_ID]: FORGED },
+        }),
+      );
+      expect(state.calls).toEqual([]);
+      expect(res.headers.get("x-middleware-next")).toBe("1");
+      expect(res.headers.get("x-robots-tag")).toBeNull();
+      expect(forwarded(res, RELEASE_ID)).toBeNull();
+      expect(forwarded(res, NAME)).toBeNull();
+    });
+
+    it.each<[string, Array<string | null>]>([
+      ["/", ["/", null]],
+      ["/about-us", ["/about-us", null]],
+      ["/privacy", [null]],
+      ["/checkout", [null]],
+      ["/api/health", [null]],
+    ])(
+      "a refused read answers %s with the empty 404, before any session read (a refused page now asks the name's status once more, for the Site's own not-found page, AL-2680 4e part 2b)",
+      async (path, asked) => {
         state.admit = () => ({ data: [], error: null });
+        const res = await donorModule.proxy(donorRequest(SITE_A, path));
+        await expectRefused(res, path);
+        expect(res.headers.get("x-robots-tag"), path).toBe("noindex");
+        expect(askedPaths(), path).toEqual(asked);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each(["/missing", "/about-us/gone", "/give"])(
+      "%s, a page the name's live release does not hold, is rewritten to the Site's own not-found page, noindex and no-store, once the name's status is admitted",
+      async (path) => {
+        const { verifySiteChromeProof } =
+          await import("../../../../packages/auth/release-admission");
+        state.admit = refusedPageOfAdmittedName;
+        const res = await donorModule.proxy(
+          donorRequest(SITE_A, path, {
+            headers: {
+              [RELEASE_ID]: FORGED,
+              [NAME]: TB,
+              "x-asym-pathname": "/spoofed",
+              "x-asym-site-chrome": "forged",
+            },
+          }),
+        );
+        await expectSiteNotFound(res, path);
+        expect(forwarded(res, "x-asym-pathname"), path).toBe(
+          "/help/site-not-found",
+        );
+        const stamp = forwarded(res, "x-asym-site-chrome");
+        expect(stamp, path).not.toBe("forged");
+        await expect(
+          verifySiteChromeProof(SITE_A, "/help/site-not-found", stamp),
+        ).resolves.toBe(true);
+        expect(state.calls, path).toEqual([
+          {
+            fn: "admit_public_request",
+            args: { p_host: SITE_A, p_path: path },
+          },
+          {
+            fn: "admit_public_request",
+            args: { p_host: SITE_A, p_path: null },
+          },
+        ]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it("answers a HEAD request for a missing page as it answers GET", async () => {
+      state.admit = refusedPageOfAdmittedName;
+      await expectSiteNotFound(
+        await donorModule.proxy(
+          donorRequest(SITE_A, "/missing", { method: "HEAD" }),
+        ),
+        "HEAD",
+      );
+    });
+
+    it("keeps the visitor's session out of the Site's not-found page and forwards their other cookies", async () => {
+      state.admit = refusedPageOfAdmittedName;
+      const res = await donorModule.proxy(
+        donorRequest(SITE_A, "/missing", {
+          headers: {
+            cookie: "sb-local-auth-token=secret; theme=dark",
+            authorization: "Bearer secret",
+          },
+        }),
+      );
+      await expectSiteNotFound(res, "with a session");
+      expect(forwarded(res, "cookie")).toBe("theme=dark");
+      expect(forwarded(res, "authorization")).toBeNull();
+    });
+
+    it.each<[string, Init]>([
+      ["/missing.rsc", {}],
+      ["/missing.segments/_tree.segment.rsc", {}],
+      ["/missing", { method: "POST", body: "x" }],
+    ])(
+      "%s, a missing page asked in a form the not-found page does not answer, is the empty 404 after its one read",
+      async (path, init) => {
+        state.admit = refusedPageOfAdmittedName;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path, init)),
+          path,
+        );
+        expect(askedPaths(), path).toEqual(["/missing"]);
+      },
+    );
+
+    it.each<
+      [string, (args: { p_host: string; p_path: string | null }) => Answer]
+    >([
+      [
+        "an error",
+        ({ p_path }) =>
+          p_path === null
+            ? { data: null, error: { message: "x" } }
+            : { data: [], error: null },
+      ],
+      [
+        "a release on the status read",
+        ({ p_path }) =>
+          p_path === null ? admitted(R1) : { data: [], error: null },
+      ],
+    ])(
+      "a missing page whose name's status read answers %s is 503 no-store",
+      async (label, answer) => {
+        state.admit = answer;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, "/missing")),
+          label,
+          503,
+        );
+        expect(askedPaths(), label).toEqual(["/missing", null]);
+      },
+    );
+
+    it.each([
+      "/help/site-not-found",
+      "/help/site-not-found/",
+      "/help/site-not-found.rsc",
+    ])(
+      "%s, the Site's not-found route, which only the proxy rewrites to, is the empty 404 with noindex and no admission read",
+      async (path) => {
+        const res = await donorModule.proxy(donorRequest(SITE_A, path));
+        await expectRefused(res, path);
+        expect(res.headers.get("x-robots-tag"), path).toBe("noindex");
+        expect(state.calls, path).toEqual([]);
+      },
+    );
+
+    it.each(["/home?from=mail", "/home/?from=mail"])(
+      "%s answers 308 to the Site's home, keeping the query, after one admission read of the home page",
+      async (path) => {
+        const res = await donorModule.proxy(
+          donorRequest(SITE_A, path, {
+            headers: { [RELEASE_ID]: FORGED },
+          }),
+        );
+        expect(res.status, path).toBe(308);
+        expect(res.headers.get("location"), path).toBe(
+          `http://${SITE_A}/?from=mail`,
+        );
+        expect(res.headers.get("cache-control"), path).toBe("no-store");
+        expect(res.headers.get("x-middleware-next"), path).toBeNull();
+        expect(res.headers.get("set-cookie"), path).toBeNull();
+        expect(state.calls, path).toEqual([
+          { fn: "admit_public_request", args: { p_host: SITE_A, p_path: "/" } },
+        ]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each<[string, () => Answer, number]>([
+      ["a refused home page", () => ({ data: [], error: null }), 404],
+      ["a failed read", () => ({ data: null, error: { message: "x" } }), 503],
+    ])(
+      "/home on %s answers the empty refusal",
+      async (label, answer, status) => {
+        state.admit = answer;
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, "/home")),
+          label,
+          status,
+        );
+        expect(askedPaths(), label).toEqual(["/"]);
+      },
+    );
+
+    it.each(["/home", "/home/"])(
+      "%s on a name no Site holds answers the empty 404 with noindex and no redirect",
+      async (path) => {
+        state.admit = (args) =>
+          args.p_host === UNKNOWN
+            ? { data: [], error: null }
+            : knownAdmission(args);
+        const res = await donorModule.proxy(donorRequest(UNKNOWN, path));
+        await expectRefused(res, `unknown ${path}`);
+        expect(res.headers.get("x-robots-tag"), path).toBe("noindex");
+      },
+    );
+
+    it.each(["/home.rsc", "/home.segments/_tree.segment.rsc"])(
+      "%s, a transport form of /home, is the empty 404 with no admission read",
+      async (path) => {
         await expectRefused(
           await donorModule.proxy(donorRequest(SITE_A, path)),
           path,
         );
-        expect(admissionReads(), path).toHaveLength(1);
-        expect(state.sessionReads, path).toBe(0);
+        expect(state.calls, path).toEqual([]);
       },
     );
 
@@ -270,18 +551,46 @@ describe.each([
     });
 
     it.each([
-      "/workers",
-      "/home",
-      "/login",
-      "/donor-dashboard",
-      "/api/profile",
-    ])("%s is refused with no admission read", async (path) => {
-      await expectRefused(
-        await donorModule.proxy(donorRequest(SITE_A, path)),
-        path,
-      );
-      expect(state.calls, path).toEqual([]);
-    });
+      "/privacy/missing",
+      "/terms/2024",
+      "/cookies/x",
+      "/help",
+      "/help/contact",
+      "/privacy/missing.rsc",
+    ])(
+      "%s, under a code route but answered by no route, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each(["/help/not-found", "/help/not-found/", "/help/not-found.rsc"])(
+      "%s, the application's not-found route, which only Core's names are rewritten to, is the empty 404 with no admission read",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+        expect(state.sessionReads, path).toBe(0);
+      },
+    );
+
+    it.each(["/workers", "/login", "/donor-dashboard", "/api/profile"])(
+      "%s is refused with no admission read (/home left this list: it now answers 308 to / after admission, AL-2680 4e part 2b)",
+      async (path) => {
+        await expectRefused(
+          await donorModule.proxy(donorRequest(SITE_A, path)),
+          path,
+        );
+        expect(state.calls, path).toEqual([]);
+      },
+    );
 
     it("makes no read without a host", async () => {
       await expectRefused(
@@ -358,4 +667,227 @@ describe("release admission on, on Core's names", () => {
       expect(admissionReads(), path).toEqual([]);
     },
   );
+
+  it.each(["/help/site-not-found", "/help/site-not-found/"])(
+    "%s, the Site's not-found route asked for on Core's name, is answered as a mistyped address is and strips spoofed x-asym-pathname",
+    async (path) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+      const res = await donorModule.proxy(
+        donorRequest(CORE, path, {
+          headers: {
+            "x-asym-pathname": "/spoofed",
+            "x-asym-site-chrome": "forged",
+          },
+        }),
+      );
+      await expectNotFoundPageRewrite(res, path, `http://${CORE}`);
+      expect(forwarded(res, "x-asym-pathname"), path).toBeNull();
+      expect(forwarded(res, "x-asym-site-chrome"), path).toBeNull();
+      expect(state.calls, path).toEqual([]);
+    },
+  );
+});
+
+describe.each(["true", "false"])(
+  "/home on Core's name, release switch %s",
+  (releases) => {
+    it("answers 308 to /, keeping the query, with no read", async () => {
+      vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+      const res = await donorModule.proxy(donorRequest(CORE, "/home?x=1"));
+      expect(res.status).toBe(308);
+      expect(res.headers.get("location")).toBe(`http://${CORE}/?x=1`);
+      expect(res.headers.get("x-middleware-next")).toBeNull();
+      expect(state.calls).toEqual([]);
+      expect(state.sessionReads).toBe(0);
+    });
+  },
+);
+
+describe("release admission off, /home on an organization's name", () => {
+  beforeEach(() => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+  });
+
+  it("answers 308 to / with no Site name once the verified domain is active for the website (switch-off contract checks resolve_verified_host alone, matching other switch-off website routes; Site status, tenant status and home release head are gated once PUBLIC_RELEASES_ENABLED=true)", async () => {
+    const res = await donorModule.proxy(donorRequest(SITE_A, "/home"));
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe(`http://${SITE_A}/`);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe("");
+    expect(state.lookups).toEqual([SITE_A]);
+    expect(admissionReads()).toEqual([]);
+  });
+
+  it.each<[string, string, () => void, number]>([
+    ["a name no Site holds", UNKNOWN, () => {}, 404],
+    ["a name still in ready state", "ready-b.localhost:25160", () => {}, 404],
+    [
+      "a donor-account-only name (not for website)",
+      "bare-b.localhost:25160",
+      () => {},
+      404,
+    ],
+    [
+      "a failed lookup",
+      SITE_A,
+      () => {
+        state.answer = () => ({ data: null, error: { message: "x" } });
+      },
+      503,
+    ],
+  ])(
+    "on %s (%s) answers the empty refusal",
+    async (label, host, arrange, status) => {
+      arrange();
+      const res = await donorModule.proxy(donorRequest(host, "/home"));
+      await expectRefused(res, label, status);
+      if (status === 404) {
+        expect(res.headers.get("x-robots-tag"), label).toBe("noindex");
+      }
+      expect(admissionReads(), label).toEqual([]);
+    },
+  );
+});
+
+describe("siteChromeProof requires a validated shared server signing key and exempt /api strips x-asym-site-chrome", () => {
+  const VALID_KEY = "a".repeat(32);
+  const PREVIOUS_KEY = "b".repeat(32);
+
+  function clearSigningKeys() {
+    vi.stubEnv("FRONT_STAMP_KEY_ADMIN", "");
+    vi.stubEnv("FRONT_STAMP_KEY", "");
+    vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "");
+    vi.stubEnv("INNGEST_SIGNING_KEY", "");
+  }
+
+  async function forgeWithSecret(
+    secret: string,
+    host: string,
+    pathname: string,
+  ) {
+    const encoder = new TextEncoder();
+    const derived = await crypto.subtle.digest(
+      "SHA-256",
+      encoder.encode(`asym-site-chrome-key-v1\0${secret}`),
+    );
+    const key = await crypto.subtle.importKey(
+      "raw",
+      derived,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const sig = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      encoder.encode(`v1\n${host.trim().toLowerCase()}\n${pathname}`),
+    );
+    let binary = "";
+    for (const byte of new Uint8Array(sig)) binary += String.fromCharCode(byte);
+    const b64url = btoa(binary)
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    return `v1.${b64url}`;
+  }
+
+  it("fails closed when only TURNSTILE_SECRET_KEY (including Cloudflare test key) is set and rejects a Turnstile-forged proof", async () => {
+    clearSigningKeys();
+    const turnstileTestKey = "1x0000000000000000000000000000000AA";
+    vi.stubEnv("TURNSTILE_SECRET_KEY", turnstileTestKey);
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+
+    await expect(signSiteChromeProof(SITE_A, "/")).resolves.toBeNull();
+    const forged = await forgeWithSecret(turnstileTestKey, SITE_A, "/");
+    await expect(verifySiteChromeProof(SITE_A, "/", forged)).resolves.toBe(
+      false,
+    );
+  });
+
+  it("fails closed when no server signing key is configured (no process-local UUID fallback)", async () => {
+    clearSigningKeys();
+    vi.stubEnv("TURNSTILE_SECRET_KEY", "");
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+
+    await expect(signSiteChromeProof(SITE_A, "/about-us")).resolves.toBeNull();
+    await expect(
+      verifySiteChromeProof(
+        SITE_A,
+        "/about-us",
+        "v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("rejects short (< 32-byte) server keys", async () => {
+    clearSigningKeys();
+    vi.stubEnv("FRONT_STAMP_KEY", "too-short-key");
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+
+    await expect(signSiteChromeProof(SITE_A, "/")).resolves.toBeNull();
+    const forged = await forgeWithSecret("too-short-key", SITE_A, "/");
+    await expect(verifySiteChromeProof(SITE_A, "/", forged)).resolves.toBe(
+      false,
+    );
+  });
+
+  it.each([
+    "FRONT_STAMP_KEY_ADMIN",
+    "FRONT_STAMP_KEY",
+    "RESEND_ENCRYPTION_KEY",
+    "INNGEST_SIGNING_KEY",
+  ] as const)(
+    "signs and verifies with a valid >= 32-byte %s",
+    async (envKey) => {
+      clearSigningKeys();
+      vi.stubEnv(envKey, VALID_KEY);
+      const { signSiteChromeProof, verifySiteChromeProof } =
+        await import("../../../../packages/auth/release-admission");
+
+      const proof = await signSiteChromeProof(SITE_A, "/about-us");
+      expect(proof).toMatch(/^v1\.[A-Za-z0-9_-]{43}$/);
+      await expect(
+        verifySiteChromeProof(SITE_A, "/about-us", proof),
+      ).resolves.toBe(true);
+      await expect(verifySiteChromeProof(SITE_A, "/", proof)).resolves.toBe(
+        false,
+      );
+    },
+  );
+
+  it("accepts FRONT_STAMP_KEY_PREVIOUS during rotation when FRONT_STAMP_KEY is configured", async () => {
+    clearSigningKeys();
+    vi.stubEnv("FRONT_STAMP_KEY", PREVIOUS_KEY);
+    const { signSiteChromeProof, verifySiteChromeProof } =
+      await import("../../../../packages/auth/release-admission");
+    const oldProof = await signSiteChromeProof(SITE_A, "/about-us");
+    expect(oldProof).toMatch(/^v1\.[A-Za-z0-9_-]{43}$/);
+
+    vi.stubEnv("FRONT_STAMP_KEY", VALID_KEY);
+    vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", PREVIOUS_KEY);
+    await expect(
+      verifySiteChromeProof(SITE_A, "/about-us", oldProof),
+    ).resolves.toBe(true);
+  });
+
+  it("admitExemptRequest strips x-asym-site-chrome on exempt /api/ routes", async () => {
+    const { admitExemptRequest } =
+      await import("../../../../packages/auth/front");
+    const res = await admitExemptRequest(
+      new NextRequest("http://admin.localhost/api/health/migrations", {
+        headers: {
+          host: "admin.localhost",
+          "x-asym-site-chrome": "v1.forged",
+        },
+      }),
+      "/api/health/migrations",
+      "staff",
+    );
+    expect(forwarded(res, "x-asym-site-chrome")).toBeNull();
+  });
 });

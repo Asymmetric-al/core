@@ -126,7 +126,6 @@ on:
       - packages/api/src/donate/**
       - packages/api/src/feed-preferences/**
       - packages/api/src/reads/**
-      - packages/lib/hooks/use-donor-record.ts
       - apps/admin/app/api/admin/workers/**
       - apps/admin/app/(app)/workers/**
       - apps/admin/features/mission-control/workers/**
@@ -159,12 +158,19 @@ on:
       - packages/api/src/admin/contribution-operations/**
       - tests/unit/workflows/local-supabase.test.ts
       # The round trips themselves.
+      - apps/admin/src/cms/**
+      - apps/admin/src/cms-ui/**
+      - tests/e2e/cms-local-happy-path.spec.ts
+      - tests/e2e/helpers/cms-local-login.ts
+      - scripts/cms/seed-fixtures.mjs
+      - scripts/cms/lib/cms-fixtures.mjs
       - playwright.auth-mail.config.ts
       - tests/e2e/auth-password-recovery.spec.ts
       - tests/e2e/auth-sign-in-through-core.spec.ts
       - tests/e2e/auth-signup-confirmation.spec.ts
       - tests/e2e/auth-two-organizations.spec.ts
       - tests/e2e/helpers/auth-mail.ts
+      - scripts/e2e/auth-mail-ports.mjs
       - scripts/e2e/run-auth-mail.mjs
       - playwright.guest-giving.config.ts
       - tests/e2e/guest-giving.spec.ts
@@ -175,6 +181,18 @@ on:
       - apps/donor/app/api/checkout/**
       - apps/donor/lib/route-policy.ts
       - packages/api/src/donate/**
+      # The public pages from their live releases, with the switch on (AL-2680).
+      - playwright.public-release.config.ts
+      - tests/e2e/public-release.spec.ts
+      - tests/e2e/public-site-frames.spec.ts
+      - tests/e2e/helpers/public-release.ts
+      - scripts/e2e/run-public-release.mjs
+      - apps/donor/app/(public)/**
+      - apps/donor/lib/public-release-request.ts
+      - apps/donor/lib/release-admission.ts
+      - packages/api/src/cms/public/**
+      - packages/lib/cms/**
+      - packages/ui/components/public/**
       - scripts/lib/psql.mjs
       - scripts/release/lib/database-target.mjs
       - scripts/release/lib/release-environment.mjs
@@ -197,7 +215,6 @@ on:
       - packages/database/session-cookie.ts
       - packages/database/document-session.ts
       - packages/database/supabase/server.ts
-      - packages/database/supabase/client.ts
       - packages/api/src/operator/**
       - apps/admin/app/api/operator/**
       - apps/*/app/api/auth/**
@@ -210,7 +227,6 @@ on:
       - packages/database/document-scope.tsx
       - packages/database/own-api.ts
       - packages/database/request-scope-headers.ts
-      - packages/database/supabase/client.ts
       - packages/database/supabase/server.ts
       - packages/api/src/shared/request-session-client.ts
       - packages/api/src/field-policies/**
@@ -499,6 +515,13 @@ jobs:
           CI: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: bun run test:e2e:guest-giving
+      - name: Render the public pages from their live releases with the switch on (AL-2680)
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        timeout-minutes: 30
+        env:
+          CI: "1"
+          PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
+        run: bun run test:e2e:public-release
       - &auth-logs
         name: Show Auth logs on failure
         if: failure()
@@ -508,7 +531,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: local-supabase-results
-          path: test-results/guest-giving/
+          path: |
+            test-results/guest-giving/
+            test-results/public-release/
           retention-days: 7
 
   local-supabase-auth-mail-a:
@@ -533,9 +558,11 @@ jobs:
         timeout-minutes: 40
         env:
           CI: "1"
+          CMS_LOCAL_STRICT: "1"
           PLAYWRIGHT_REUSE_EXISTING_SERVER: "0"
         run: >-
           bun run test:e2e:auth-mail
+          tests/e2e/cms-local-happy-path.spec.ts
           tests/e2e/auth-add-partner.spec.ts
           tests/e2e/auth-operator-area.spec.ts
           tests/e2e/auth-request-scope-reads.spec.ts

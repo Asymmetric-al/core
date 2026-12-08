@@ -6,9 +6,10 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
-  TENANT_RLS_CATALOG_SQL,
+  POSTED_IMMUTABLE_TABLES,
   buildPostedImmutabilityProbe,
   evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
 import {
@@ -168,14 +169,9 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    it("attaches ENABLE ALWAYS (tgenabled = 'A') triggers refusing UPDATE, DELETE and TRUNCATE on all four immutable tables", () =>
+    it("attaches ENABLE ALWAYS (tgenabled = 'A') triggers refusing UPDATE, DELETE and TRUNCATE on every immutable posted table", () =>
       inTx(db, async () => {
-        for (const table of [
-          "posted_gifts",
-          "posted_gift_lines",
-          "posted_gift_entries",
-          "gift_receipt_facts",
-        ]) {
+        for (const table of POSTED_IMMUTABLE_TABLES) {
           const triggers = (
             await db.query(
               `SELECT t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) AS def
@@ -490,7 +486,7 @@ describe.skipIf(!ADMIN_URL)(
     it("A2 Part 1 (realstack): narrowed UPDATE OF amount trigger, WHEN trigger, and renamed posted table are caught by catalog check and every-column owner probe", () =>
       inTx(db, async () => {
         const readSnapshot = async () => {
-          const r = await db.query(TENANT_RLS_CATALOG_SQL);
+          const r = await queryTenantRlsCatalog(db);
           const raw = Object.values(r.rows[0]!)[0];
           return typeof raw === "string"
             ? JSON.parse(raw)
@@ -520,7 +516,9 @@ describe.skipIf(!ADMIN_URL)(
               t.trigger.endsWith("_no_truncate"),
           )
           .map((t) => t.function);
-        expect(privatePathTriggers.length).toBe(8);
+        expect(privatePathTriggers).toHaveLength(
+          2 * POSTED_IMMUTABLE_TABLES.length,
+        );
         for (const fn of privatePathTriggers) {
           expect(fn).toBe("private.refuse_posted_fact_mutation()");
         }

@@ -40,6 +40,7 @@ export const POST = withPlatformOperation(
         const { data, error } = await supabaseAdmin
           .from("email_send_logs")
           .select("id, tenant_id, status, idempotency_key")
+          .in("purpose", ["receipt", "updated_receipt"])
           .eq("id", body.receiptSendId)
           .eq("tenant_id", auth.tenantId)
           .maybeSingle();
