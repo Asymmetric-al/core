@@ -28,7 +28,6 @@ export const membershipInvitationSummarySchema = z.object({
       "suppressed",
       "uncertain",
       "sender_unready",
-      "sender_name_missing",
       "not_sent",
     ])
     .nullish(),

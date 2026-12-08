@@ -189,7 +189,6 @@ BEGIN
         WHEN l.status IN ('unknown','submitting') THEN 'uncertain'
         WHEN l.status = 'not_sent' AND l.error_code = 'sender_missing' THEN 'sender_unready'
         WHEN l.status IN ('failed','not_sent') THEN 'not_sent'
-        WHEN r.last_error_code = 'invitation_sender_name_missing' THEN 'sender_name_missing'
         WHEN r.last_error_code = 'invitation_sender_unready' THEN 'sender_unready'
         WHEN r.last_error_code = 'invitation_reissue_required' OR r.status = 'dead_letter' THEN 'not_sent'
         ELSE 'waiting'

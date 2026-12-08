@@ -151,7 +151,6 @@ const mailDeliveryText: Record<
   sent: "Email sent.",
   bounced: "This address bounced. Check the email address before reissuing.",
   spam: "This address reported mail as spam. Check with the recipient before reissuing.",
-  sender_name_missing: "Email not sent. Add a sender name in email settings.",
   sender_unready: "Email not sent. Check the organization’s email settings.",
   suppressed: "Email not sent. This address bounced or was blocked.",
   do_not_contact:

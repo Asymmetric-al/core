@@ -318,7 +318,6 @@ export async function readInvitationDispatch(ref: InvitationDispatchRef) {
 }
 
 type InvitationFailure =
-  | "invitation_sender_name_missing"
   | "invitation_sender_unready"
   | "invitation_reissue_required";
 
