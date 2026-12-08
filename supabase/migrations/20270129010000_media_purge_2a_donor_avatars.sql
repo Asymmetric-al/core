@@ -37,16 +37,17 @@
 --   with donor_avatar_donor_id IS NOT NULL, this migration is forward-only
 --   (restoring the 5-way media_use_subject constraint would fail with 23514).
 --   Before any donor avatar custody row is written, rolling back requires
---   dropping the 6 new functions, restoring the 9 replaced functions from
+--   dropping the 6 new functions, restoring the 10 replaced functions from
 --   20261129070000 / 20261130010100 / 20261202011100 / 20261204010000 /
 --   20270108010000 / 20270113010000 / 20270128010000, deleting the 45
 --   field_policies rows, dropping donor_avatar_donor_id from public.media_uses
---   with the 5-way media_use_subject restored, and dropping
---   public.donor_avatar_uploads.
+--   with the 5-way media_use_subject restored, dropping
+--   public.donor_avatar_clears, and dropping public.donor_avatar_uploads.
 --
 -- Read-only completion check:
 -- Check begins
 --   SELECT to_regclass('public.donor_avatar_uploads') IS NOT NULL
+--      AND to_regclass('public.donor_avatar_clears') IS NOT NULL
 --      AND EXISTS (
 --        SELECT 1 FROM information_schema.columns
 --         WHERE table_schema = 'public'
@@ -150,6 +151,30 @@ CREATE POLICY tenant_guard_isolation
   TO tenant_guard
   USING (tenant_id = tenant_guard.current_tenant_id())
   WITH CHECK (tenant_id = tenant_guard.current_tenant_id());
+
+CREATE TABLE public.donor_avatar_clears (
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  donor_id UUID NOT NULL,
+  user_id UUID NOT NULL,
+  cleared_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now(),
+  CONSTRAINT donor_avatar_clears_pkey PRIMARY KEY (tenant_id, donor_id, user_id),
+  CONSTRAINT donor_avatar_clears_donor_fkey
+    FOREIGN KEY (tenant_id, donor_id)
+    REFERENCES public.donors (tenant_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX donor_avatar_clears_owner_idx
+  ON public.donor_avatar_clears (tenant_id, user_id);
+
+ALTER TABLE public.donor_avatar_clears OWNER TO postgres;
+ALTER TABLE public.donor_avatar_clears ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.donor_avatar_clears FORCE ROW LEVEL SECURITY;
+
+COMMENT ON TABLE public.donor_avatar_clears IS
+  'AL-2678 (Media Purge PR 2a): tenant-scoped explicit donor avatar clear marker suppressing global profiles.avatar_url legacy fallback in the cleared tenant without affecting other tenants. Written exclusively by postgres-owned SECURITY DEFINER RPCs; SELECT granted to service_role only.';
+
+REVOKE ALL ON TABLE public.donor_avatar_clears FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT ON TABLE public.donor_avatar_clears TO service_role;
 
 -- 2. Typed donor avatar uses on public.media_uses.
 ALTER TABLE public.media_uses
@@ -528,6 +553,12 @@ AS $$
                 LIMIT 1
              ),
              CASE
+               WHEN EXISTS (
+                 SELECT 1
+                   FROM public.donor_avatar_clears AS dc
+                  WHERE dc.tenant_id = cm.tenant_id
+                    AND dc.user_id = cm.user_id
+               ) THEN NULL
                WHEN cm.profile_avatar_url ~* '^/(?:(?:admin|missionary)/)?api/media/[0-9a-f-]{36}' THEN NULL
                ELSE cm.profile_avatar_url
              END
@@ -894,6 +925,7 @@ DECLARE
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_purge_after TIMESTAMPTZ := v_now + INTERVAL '35 days';
   v_avatar_url TEXT;
+  v_retired_asset_ids UUID[];
 BEGIN
   IF v_user_id IS NULL OR p_tenant_id IS NULL THEN
     RAISE EXCEPTION 'set_donor_avatar: authentication and tenant are required'
@@ -1004,14 +1036,25 @@ BEGIN
       WHERE donor_avatar_donor_id IS NOT NULL
       DO NOTHING;
 
-    UPDATE public.donor_avatar_uploads AS da
-       SET is_current = FALSE,
-           detached_at = COALESCE(da.detached_at, v_now)
-     WHERE da.tenant_id = p_tenant_id
-       AND da.donor_id = v_donor_id
-       AND da.user_id = v_user_id
-       AND da.asset_id <> p_asset_id
-       AND (da.is_current OR da.detached_at IS NULL);
+    DELETE FROM public.donor_avatar_clears AS dc
+     WHERE dc.tenant_id = p_tenant_id
+       AND dc.donor_id = v_donor_id
+       AND dc.user_id = v_user_id;
+
+    WITH retired AS (
+      UPDATE public.donor_avatar_uploads AS da
+         SET is_current = FALSE,
+             detached_at = COALESCE(da.detached_at, v_now)
+       WHERE da.tenant_id = p_tenant_id
+         AND da.donor_id = v_donor_id
+         AND da.user_id = v_user_id
+         AND da.asset_id <> p_asset_id
+         AND da.is_current
+      RETURNING da.asset_id
+    )
+    SELECT COALESCE(pg_catalog.array_agg(asset_id), '{}'::UUID[])
+      INTO v_retired_asset_ids
+      FROM retired;
 
     UPDATE public.donor_avatar_uploads AS da
        SET is_current = TRUE,
@@ -1020,52 +1063,54 @@ BEGIN
      WHERE da.tenant_id = p_tenant_id
        AND da.asset_id = p_asset_id;
 
-    UPDATE public.media_assets AS a
-       SET status = 'deleted',
-           deleted_at = COALESCE(a.deleted_at, v_now),
-           purge_after = COALESCE(a.purge_after, v_purge_after),
-           updated_at = v_now
-     WHERE a.tenant_id = p_tenant_id
-       AND a.status IN ('ready')
-       AND a.id <> p_asset_id
-       AND EXISTS (
-         SELECT 1
-           FROM public.donor_avatar_uploads AS da
-          WHERE da.tenant_id = a.tenant_id
-            AND da.asset_id = a.id
-            AND da.donor_id = v_donor_id
-            AND da.user_id = v_user_id
-            AND NOT da.is_current
-       )
-       AND NOT private.media_asset_has_live_use(a.tenant_id, a.id);
+    IF pg_catalog.cardinality(v_retired_asset_ids) > 0 THEN
+      UPDATE public.media_assets AS a
+         SET status = 'deleted',
+             deleted_at = COALESCE(a.deleted_at, v_now),
+             purge_after = COALESCE(a.purge_after, v_purge_after),
+             updated_at = v_now
+       WHERE a.tenant_id = p_tenant_id
+         AND a.status IN ('ready')
+         AND a.id = ANY(v_retired_asset_ids)
+         AND NOT private.media_asset_has_live_use(a.tenant_id, a.id);
+    END IF;
 
     v_avatar_url := '/api/media/' || p_asset_id::TEXT;
   ELSE
-    UPDATE public.donor_avatar_uploads AS da
-       SET is_current = FALSE,
-           detached_at = COALESCE(da.detached_at, v_now)
-     WHERE da.tenant_id = p_tenant_id
-       AND da.donor_id = v_donor_id
-       AND da.user_id = v_user_id
-       AND (da.is_current OR da.detached_at IS NULL);
+    INSERT INTO public.donor_avatar_clears (
+      tenant_id, donor_id, user_id, cleared_at
+    )
+    VALUES (
+      p_tenant_id, v_donor_id, v_user_id, v_now
+    )
+    ON CONFLICT (tenant_id, donor_id, user_id)
+    DO UPDATE SET cleared_at = EXCLUDED.cleared_at;
 
-    UPDATE public.media_assets AS a
-       SET status = 'deleted',
-           deleted_at = COALESCE(a.deleted_at, v_now),
-           purge_after = COALESCE(a.purge_after, v_purge_after),
-           updated_at = v_now
-     WHERE a.tenant_id = p_tenant_id
-       AND a.status IN ('ready')
-       AND EXISTS (
-         SELECT 1
-           FROM public.donor_avatar_uploads AS da
-          WHERE da.tenant_id = a.tenant_id
-            AND da.asset_id = a.id
-            AND da.donor_id = v_donor_id
-            AND da.user_id = v_user_id
-            AND NOT da.is_current
-       )
-       AND NOT private.media_asset_has_live_use(a.tenant_id, a.id);
+    WITH retired AS (
+      UPDATE public.donor_avatar_uploads AS da
+         SET is_current = FALSE,
+             detached_at = COALESCE(da.detached_at, v_now)
+       WHERE da.tenant_id = p_tenant_id
+         AND da.donor_id = v_donor_id
+         AND da.user_id = v_user_id
+         AND da.is_current
+      RETURNING da.asset_id
+    )
+    SELECT COALESCE(pg_catalog.array_agg(asset_id), '{}'::UUID[])
+      INTO v_retired_asset_ids
+      FROM retired;
+
+    IF pg_catalog.cardinality(v_retired_asset_ids) > 0 THEN
+      UPDATE public.media_assets AS a
+         SET status = 'deleted',
+             deleted_at = COALESCE(a.deleted_at, v_now),
+             purge_after = COALESCE(a.purge_after, v_purge_after),
+             updated_at = v_now
+       WHERE a.tenant_id = p_tenant_id
+         AND a.status IN ('ready')
+         AND a.id = ANY(v_retired_asset_ids)
+         AND NOT private.media_asset_has_live_use(a.tenant_id, a.id);
+    END IF;
 
     v_avatar_url := NULL;
   END IF;
@@ -1256,8 +1301,28 @@ BEGIN
    LIMIT 1
      FOR UPDATE;
 
-  IF v_donor_avatar IS DISTINCT FROM p_expected_legacy_url
-     AND v_profile_avatar IS DISTINCT FROM p_expected_legacy_url THEN
+  IF COALESCE(v_donor_avatar, v_profile_avatar) IS DISTINCT FROM p_expected_legacy_url
+     OR EXISTS (
+       SELECT 1
+         FROM public.donor_avatar_uploads AS cur_da
+        WHERE cur_da.tenant_id = p_tenant_id
+          AND cur_da.donor_id = p_donor_id
+          AND cur_da.user_id = p_user_id
+          AND cur_da.is_current
+     )
+     OR EXISTS (
+       SELECT 1
+         FROM public.donor_avatar_clears AS dc
+        WHERE dc.tenant_id = p_tenant_id
+          AND dc.donor_id = p_donor_id
+          AND dc.user_id = p_user_id
+     ) THEN
+    PERFORM 1
+       FROM public.media_assets AS a
+      WHERE a.tenant_id = p_tenant_id
+        AND a.id = p_asset_id
+        FOR UPDATE;
+
     UPDATE public.media_assets AS a
        SET status = 'deleted',
            deleted_at = COALESCE(a.deleted_at, v_now),
@@ -1318,6 +1383,11 @@ BEGIN
     WHERE donor_avatar_donor_id IS NOT NULL
     DO NOTHING;
 
+  DELETE FROM public.donor_avatar_clears AS dc
+   WHERE dc.tenant_id = p_tenant_id
+     AND dc.donor_id = p_donor_id
+     AND dc.user_id = p_user_id;
+
   UPDATE public.donor_avatar_uploads AS da
      SET is_current = FALSE,
          detached_at = COALESCE(da.detached_at, v_now)
@@ -1325,7 +1395,7 @@ BEGIN
      AND da.donor_id = p_donor_id
      AND da.user_id = p_user_id
      AND da.asset_id <> p_asset_id
-     AND (da.is_current OR da.detached_at IS NULL);
+     AND da.is_current;
 
   UPDATE public.donor_avatar_uploads AS da
      SET is_current = TRUE,
@@ -1406,6 +1476,18 @@ BEGIN
   IF p_tenant_id IS NULL OR p_donor_id IS NULL OR p_user_id IS NULL OR p_asset_id IS NULL THEN
     RAISE EXCEPTION 'discard_backfilled_donor_avatar: required arguments missing'
       USING ERRCODE = '22004';
+  END IF;
+
+  PERFORM 1
+     FROM public.media_assets AS a
+    WHERE a.tenant_id = p_tenant_id
+      AND a.id = p_asset_id
+      FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'unchanged',
+      'asset_id', p_asset_id
+    );
   END IF;
 
   UPDATE public.media_assets AS a
@@ -2255,6 +2337,123 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION public.fail_abandoned_media_uploads(
+  p_fencing_token UUID,
+  p_limit INTEGER DEFAULT 100
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_run public.media_purge_runs%ROWTYPE;
+  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_limit INTEGER := GREATEST(1, LEAST(COALESCE(p_limit, 100), 500));
+  v_abandoned INTEGER := 0;
+  orphan_id UUID;
+BEGIN
+  v_run := private.require_active_media_purge_run(p_fencing_token);
+
+  WITH candidates AS (
+    SELECT a.id
+      FROM public.media_assets AS a
+     WHERE a.status = 'uploading'
+       AND v_now > GREATEST(
+             a.created_at + INTERVAL '24 hours',
+             COALESCE(a.upload_token_expires_at, '-infinity'::timestamptz)
+           )
+     ORDER BY a.created_at ASC, a.id ASC
+     LIMIT v_limit
+     FOR UPDATE SKIP LOCKED
+  ),
+  updated AS (
+    UPDATE public.media_assets AS a
+       SET status = 'failed',
+           failed_at = COALESCE(a.failed_at, v_now),
+           updated_at = v_now
+      FROM candidates AS c
+     WHERE a.id = c.id
+       AND a.status = 'uploading'
+       AND v_now > GREATEST(
+             a.created_at + INTERVAL '24 hours',
+             COALESCE(a.upload_token_expires_at, '-infinity'::timestamptz)
+           )
+    RETURNING a.id
+  )
+  SELECT pg_catalog.count(*)::integer INTO v_abandoned FROM updated;
+
+  FOR orphan_id IN
+    SELECT a.id
+      FROM public.media_assets AS a
+     WHERE a.care_purpose IS NOT NULL
+       AND a.status = 'ready'
+       AND a.updated_at < v_now - INTERVAL '24 hours'
+       AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id)
+     ORDER BY a.updated_at, a.id
+     LIMIT v_limit
+     FOR UPDATE SKIP LOCKED
+  LOOP
+    UPDATE public.media_assets AS a
+       SET status = 'deleted',
+           deleted_at = v_now,
+           purge_after = v_now + INTERVAL '35 days',
+           updated_at = v_now
+     WHERE a.id = orphan_id
+       AND a.status = 'ready'
+       AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id);
+  END LOOP;
+
+  FOR orphan_id IN
+    SELECT a.id
+      FROM public.media_assets AS a
+     WHERE a.status = 'ready'
+       AND a.updated_at < v_now - INTERVAL '24 hours'
+       AND EXISTS (
+         SELECT 1
+           FROM public.donor_avatar_uploads AS da
+          WHERE da.tenant_id = a.tenant_id
+            AND da.asset_id = a.id
+            AND NOT da.is_current
+       )
+       AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id)
+     ORDER BY a.updated_at, a.id
+     LIMIT v_limit
+     FOR UPDATE OF a SKIP LOCKED
+  LOOP
+    UPDATE public.media_assets AS a
+       SET status = 'deleted',
+           deleted_at = COALESCE(a.deleted_at, v_now),
+           purge_after = COALESCE(a.purge_after, v_now + INTERVAL '35 days'),
+           updated_at = v_now
+     WHERE a.id = orphan_id
+       AND a.status = 'ready'
+       AND EXISTS (
+         SELECT 1
+           FROM public.donor_avatar_uploads AS da
+          WHERE da.tenant_id = a.tenant_id
+            AND da.asset_id = a.id
+            AND NOT da.is_current
+       )
+       AND NOT private.media_asset_has_live_or_unknown_use(a.tenant_id, a.id);
+
+    IF FOUND THEN
+      UPDATE public.donor_avatar_uploads AS da
+         SET detached_at = COALESCE(da.detached_at, v_now)
+       WHERE da.asset_id = orphan_id
+         AND NOT da.is_current;
+    END IF;
+  END LOOP;
+
+  RETURN pg_catalog.jsonb_build_object('abandoned_count', v_abandoned);
+END;
+$$;
+
+ALTER FUNCTION public.fail_abandoned_media_uploads(UUID, INTEGER) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.fail_abandoned_media_uploads(UUID, INTEGER) FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.fail_abandoned_media_uploads(UUID, INTEGER) TO service_role;
 
 COMMIT;
 

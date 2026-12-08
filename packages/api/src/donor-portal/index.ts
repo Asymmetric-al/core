@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
 import {
   getDonorPortalSnapshot,
+  readCurrentDonorAvatarState,
   readCurrentDonorAvatarUrl,
   resolveDonorPortalContext,
 } from "./service";
@@ -103,18 +104,29 @@ export const PATCH = withPlatformOperation(
       if (patch.avatarUrl === null) {
         avatarAssetToSet = null;
       } else {
-        const currentAvatarUrl =
-          typeof readCurrentDonorAvatarUrl === "function" && loginId
-            ? await readCurrentDonorAvatarUrl(supabaseAdmin, {
+        const avatarState =
+          typeof readCurrentDonorAvatarState === "function" && loginId
+            ? await readCurrentDonorAvatarState(supabaseAdmin, {
                 tenantId: ctx.tenantId,
                 donorId: donor.id,
                 loginId,
               })
-            : null;
+            : typeof readCurrentDonorAvatarUrl === "function" && loginId
+              ? {
+                  state: "none" as const,
+                  url: await readCurrentDonorAvatarUrl(supabaseAdmin, {
+                    tenantId: ctx.tenantId,
+                    donorId: donor.id,
+                    loginId,
+                  }),
+                }
+              : { state: "none" as const, url: null };
         const unchanged =
-          patch.avatarUrl === currentAvatarUrl ||
-          patch.avatarUrl === profile.avatar_url ||
-          patch.avatarUrl === donor.avatar_url;
+          avatarState.state === "cleared"
+            ? false
+            : patch.avatarUrl === avatarState.url ||
+              patch.avatarUrl === profile.avatar_url ||
+              patch.avatarUrl === donor.avatar_url;
         if (!unchanged) {
           const canonical = custodyImagePath(patch.avatarUrl);
           if (!canonical || patch.avatarUrl.includes("?")) {

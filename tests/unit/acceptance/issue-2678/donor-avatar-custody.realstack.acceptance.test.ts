@@ -464,6 +464,10 @@ describe.skipIf(!ADMIN_URL)(
           profile_avatar: null,
         });
 
+        await db.query(
+          `delete from public.donor_avatar_clears where tenant_id = $1 and donor_id = $2`,
+          [id.TA, fx.donorAId],
+        );
         const legacyUrl = `https://proj.supabase.co/storage/v1/object/public/profiles/avatars/${id.TA}/${id.UDON}/legacy.webp`;
         await db.query(
           `update public.profiles set avatar_url = $1 where user_id = $2`,
@@ -1045,6 +1049,10 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": id.mDonA!,
           },
         };
+        await db.query(
+          `delete from public.donor_avatar_clears where tenant_id = $1 and donor_id = $2`,
+          [id.TA, fx.donorAId],
+        );
         const legacyUrl = `https://proj.supabase.co/storage/v1/object/public/profiles/avatars/${id.TA}/${id.UDON}/legacy.webp`;
         const partyB = randomUUID();
         const donorB = randomUUID();
@@ -1053,7 +1061,7 @@ describe.skipIf(!ADMIN_URL)(
           [partyB, id.TB],
         );
         await db.query(
-          `insert into public.account_links (tenant_id, user_id, party_id) values ($1, $2, $3)`,
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')`,
           [id.TB, id.UDON, partyB],
         );
         await db.query(
@@ -1066,7 +1074,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(
           `update public.donors set avatar_url = $1 where tenant_id = $2 and id = $3`,
-          [legacyUrl, id.TA, fx.donorA],
+          [legacyUrl, id.TA, fx.donorAId],
         );
 
         const tab1Start = await asKeep(
@@ -1083,12 +1091,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(tab1Set.code, tab1Set.message).toBeNull();
 
-        const backfillStart = await as(
-          "service_role",
-          { sub: null },
-          `select public.start_backfill_donor_avatar(${lit(id.TA!)}::uuid, ${lit(fx.donorA)}::uuid, ${lit(id.UDON!)}::uuid, 4096, 'image/webp') as r`,
+        await db.query("set local role service_role");
+        const backfillStart = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [id.TA, fx.donorAId, id.UDON],
         );
-        expect(backfillStart.code, backfillStart.message).toBeNull();
+        await db.query("reset role");
         const backfillAsset = (
           backfillStart.rows[0] as { r: { asset_id: string } }
         ).r.asset_id;
@@ -1098,7 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local role service_role");
         const staleAttach = await db.query(
           `select public.attach_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text) as r`,
-          [id.TA, fx.donorA, id.UDON, backfillAsset, legacyUrl],
+          [id.TA, fx.donorAId, id.UDON, backfillAsset, legacyUrl],
         );
         await db.query("reset role");
         expect(
@@ -1162,13 +1170,14 @@ describe.skipIf(!ADMIN_URL)(
           `update public.media_assets set updated_at = now() - interval '25 hours' where id = $1::uuid`,
           [tab2Asset],
         );
-        const fencingToken = randomUUID();
         await db.query("savepoint mp2a_t21_sweep");
         await db.query("set local role service_role");
-        await db.query(
-          `select public.open_media_purge_run($1::uuid, 't21-test', 60)`,
-          [fencingToken],
+        const runRow = await db.query(
+          `select public.open_media_purge_run(60) as r`,
         );
+        const fencingToken = (
+          runRow.rows[0] as { r: { fencing_token: string } }
+        ).r.fencing_token;
         await db.query(
           `select public.fail_abandoned_media_uploads($1::uuid, 100)`,
           [fencingToken],
@@ -1209,7 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               `select tenant_id, donor_id, user_id from public.donor_avatar_clears where tenant_id = $1::uuid and donor_id = $2::uuid and user_id = $3::uuid`,
-              [id.TA, fx.donorA, id.UDON],
+              [id.TA, fx.donorAId, id.UDON],
             )
           ).rowCount,
         ).toBe(1);
@@ -1228,11 +1237,12 @@ describe.skipIf(!ADMIN_URL)(
           { user_id: id.UDON, avatar_url: null },
         ]);
 
-        const backfillAfterClearStart = await as(
-          "service_role",
-          { sub: null },
-          `select public.start_backfill_donor_avatar(${lit(id.TA!)}::uuid, ${lit(fx.donorA)}::uuid, ${lit(id.UDON!)}::uuid, 4096, 'image/webp') as r`,
+        await db.query("set local role service_role");
+        const backfillAfterClearStart = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [id.TA, fx.donorAId, id.UDON],
         );
+        await db.query("reset role");
         const backfillAfterClearAsset = (
           backfillAfterClearStart.rows[0] as { r: { asset_id: string } }
         ).r.asset_id;
@@ -1241,7 +1251,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("set local role service_role");
         const attachAfterClear = await db.query(
           `select public.attach_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text) as r`,
-          [id.TA, fx.donorA, id.UDON, backfillAfterClearAsset, legacyUrl],
+          [id.TA, fx.donorAId, id.UDON, backfillAfterClearAsset, legacyUrl],
         );
         await db.query("reset role");
         expect(
@@ -1282,7 +1292,7 @@ describe.skipIf(!ADMIN_URL)(
           [pId, tId],
         );
         await db.query(
-          `insert into public.account_links (tenant_id, user_id, party_id) values ($1, $2, $3)`,
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')`,
           [tId, uId, pId],
         );
         await db.query(
@@ -1365,6 +1375,10 @@ describe.skipIf(!ADMIN_URL)(
             [tId],
           )
           .catch(() => undefined);
+        await db.query(
+          `delete from public.media_storage_generations where tenant_id = $1`,
+          [tId],
+        );
         await db.query(`delete from public.media_assets where tenant_id = $1`, [
           tId,
         ]);

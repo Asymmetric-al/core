@@ -8,7 +8,10 @@ import {
   useDonorPortalSnapshot,
   useUpdateDonorPortal,
 } from "@asym/database/hooks";
-import { custodyImageSource } from "@asym/database/media-address";
+import {
+  custodyImagePath,
+  custodyImageSource,
+} from "@asym/database/media-address";
 import { ownApiFetch } from "@asym/database/own-api";
 import { motion } from "@asym/lib/motion";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
@@ -218,7 +221,7 @@ function TabError({
   );
 }
 
-async function uploadDonorAvatar(file: File): Promise<string> {
+export async function uploadDonorAvatar(file: File): Promise<string> {
   const formData = new FormData();
   formData.append("file", file, file.name || "photo.webp");
   formData.append("bucket", "profiles");
@@ -227,15 +230,26 @@ async function uploadDonorAvatar(file: File): Promise<string> {
     method: "POST",
     body: formData,
   });
+  const body: unknown = await response.json().catch(() => null);
+  const record =
+    typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : null;
   if (!response.ok) {
-    const error = (await response.json().catch(() => ({}))) as {
-      error?: string;
-    };
-    throw new Error(error.error || "Upload failed");
+    const message =
+      typeof record?.error === "string" && record.error.trim().length > 0
+        ? record.error
+        : "Upload failed.";
+    throw new Error(message);
   }
-  const data = (await response.json()) as { url?: string };
-  if (!data.url) throw new Error("Upload failed");
-  return data.url;
+  const canonical =
+    typeof record?.url === "string" && !record.url.includes("?")
+      ? custodyImagePath(record.url)
+      : null;
+  if (!canonical) {
+    throw new Error("Upload failed.");
+  }
+  return canonical;
 }
 
 function PhotoCard({

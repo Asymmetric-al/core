@@ -60,6 +60,7 @@ vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
     loginId: U,
   }),
   readCurrentDonorAvatarUrl: async () => null,
+  readCurrentDonorAvatarState: async () => ({ state: "none", url: null }),
   getDonorPortalSnapshot: async () => ({}),
 }));
 vi.mock(

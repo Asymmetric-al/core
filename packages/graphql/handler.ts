@@ -267,11 +267,11 @@ const typeDefs = /* GraphQL */ `
   }
 `;
 
-async function resolveGraphQLDonorAvatarUrl(
+async function resolveGraphQLDonorAvatarState(
   supabaseAdmin: GraphQLContext["supabaseAdmin"],
   auth: AuthenticatedContext,
   profileAvatarUrl: unknown,
-): Promise<string | null> {
+): Promise<{ cleared: boolean; url: string | null }> {
   const { data, error } = await supabaseAdmin
     .from("donor_avatar_uploads")
     .select("asset_id")
@@ -286,12 +286,44 @@ async function resolveGraphQLDonorAvatarUrl(
   const assetId =
     row && typeof row === "object" && "asset_id" in row ? row.asset_id : null;
   if (typeof assetId === "string") {
-    return `/api/media/${assetId}`;
+    return { cleared: false, url: `/api/media/${assetId}` };
   }
-  return typeof profileAvatarUrl === "string" &&
-    !custodyImagePath(profileAvatarUrl)
-    ? profileAvatarUrl
-    : null;
+  const { data: clearData, error: clearError } = await supabaseAdmin
+    .from("donor_avatar_clears")
+    .select("cleared_at")
+    .eq("tenant_id", auth.tenantId)
+    .eq("user_id", auth.userId)
+    .range(0, 0);
+  if (clearError) {
+    throw new Error(clearError.message);
+  }
+  const clearRow = Array.isArray(clearData)
+    ? (clearData[0] ?? null)
+    : clearData;
+  if (clearRow) {
+    return { cleared: true, url: null };
+  }
+  return {
+    cleared: false,
+    url:
+      typeof profileAvatarUrl === "string" &&
+      !custodyImagePath(profileAvatarUrl)
+        ? profileAvatarUrl
+        : null,
+  };
+}
+
+async function resolveGraphQLDonorAvatarUrl(
+  supabaseAdmin: GraphQLContext["supabaseAdmin"],
+  auth: AuthenticatedContext,
+  profileAvatarUrl: unknown,
+): Promise<string | null> {
+  const state = await resolveGraphQLDonorAvatarState(
+    supabaseAdmin,
+    auth,
+    profileAvatarUrl,
+  );
+  return state.url;
 }
 
 const resolvers = {
@@ -611,9 +643,9 @@ const resolvers = {
             ?.avatar_url ?? null;
 
         if (isDonor) {
-          const currentDonorAvatar =
+          const currentDonorAvatarState =
             typeof args.input.avatarUrl === "string"
-              ? await resolveGraphQLDonorAvatarUrl(
+              ? await resolveGraphQLDonorAvatarState(
                   ctx.supabaseAdmin,
                   auth,
                   storedAvatar,
@@ -622,18 +654,21 @@ const resolvers = {
           let assetIdToSet: string | null | undefined;
           if (args.input.avatarUrl === null || args.input.avatarUrl === "") {
             assetIdToSet = null;
-          } else if (
-            args.input.avatarUrl !== storedAvatar &&
-            args.input.avatarUrl !== currentDonorAvatar
-          ) {
-            const canonical = custodyImagePath(args.input.avatarUrl);
-            if (!canonical || args.input.avatarUrl.includes("?")) {
-              throw createGraphQLError(
-                "Choose a profile photo from your uploads.",
-                { extensions: { code: "BAD_USER_INPUT" } },
-              );
+          } else {
+            const unchanged = currentDonorAvatarState?.cleared
+              ? false
+              : args.input.avatarUrl === storedAvatar ||
+                args.input.avatarUrl === currentDonorAvatarState?.url;
+            if (!unchanged) {
+              const canonical = custodyImagePath(args.input.avatarUrl);
+              if (!canonical || args.input.avatarUrl.includes("?")) {
+                throw createGraphQLError(
+                  "Choose a profile photo from your uploads.",
+                  { extensions: { code: "BAD_USER_INPUT" } },
+                );
+              }
+              assetIdToSet = canonical.slice("/api/media/".length);
             }
-            assetIdToSet = canonical.slice("/api/media/".length);
           }
           if (assetIdToSet !== undefined) {
             const sessionClient = await createRequestSessionClient(

@@ -512,6 +512,7 @@ export function buildDonorPortalSnapshot(input: {
   postedGiftLines?: DonorPostedGiftLine[];
   receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>;
   currentAvatarUrl?: string | null;
+  currentAvatarCleared?: boolean;
 }): DonorPortalSnapshot {
   const now = input.now ?? new Date();
   const currentYear = now.getUTCFullYear();
@@ -818,8 +819,9 @@ export function buildDonorPortalSnapshot(input: {
     input.profile.avatar_url && !custodyImagePath(input.profile.avatar_url)
       ? input.profile.avatar_url
       : null;
-  const avatarUrl =
-    input.currentAvatarUrl ?? donorAvatar ?? profileAvatar ?? null;
+  const avatarUrl = input.currentAvatarCleared
+    ? null
+    : (input.currentAvatarUrl ?? donorAvatar ?? profileAvatar ?? null);
 
   return {
     profile: {

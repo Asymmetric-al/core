@@ -987,14 +987,15 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     ).json()) as { profile: { avatar_url: string | null } };
     expect(profB.profile.avatar_url).toBe(legacyUrl);
 
-    const { handleGraphQL } =
+    const { createGraphQLHandler } =
       await import("../../../../../packages/graphql/handler");
+    const gql = createGraphQLHandler();
     const query = JSON.stringify({ query: "{ me { avatarUrl } }" });
     mocks.getAuthContext.mockResolvedValue(
       makeDonorAuth(USER_DONOR_A, TENANT_A),
     );
     const gqlA = (await (
-      await handleGraphQL(
+      await gql.POST(
         new NextRequest("http://localhost/api/graphql", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1008,7 +1009,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       makeDonorAuth(USER_DONOR_A, TENANT_B),
     );
     const gqlB = (await (
-      await handleGraphQL(
+      await gql.POST(
         new NextRequest("http://localhost/api/graphql", {
           method: "POST",
           headers: { "content-type": "application/json" },

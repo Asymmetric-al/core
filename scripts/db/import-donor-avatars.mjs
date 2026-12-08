@@ -1,29 +1,96 @@
 import { pathToFileURL } from "node:url";
 
+import { createClient } from "@supabase/supabase-js";
+
+import {
+  assertMatchingDonorAvatarTarget,
+  runLegacyDonorAvatarBackfill,
+} from "../../packages/api/src/storage/donor-avatar-backfill.ts";
+
+export { assertMatchingDonorAvatarTarget };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DIGITS_RE = /^\d+$/;
+
+export const USAGE = [
+  "Usage: bun scripts/db/import-donor-avatars.mjs [options]",
+  "",
+  "Safe-by-default donor avatar backfill (dry-run unless --apply or --write is passed).",
+  "",
+  "Options:",
+  "  --help, -h                     Show this usage message and exit",
+  "  --dry-run                      Scan and verify without writing (default)",
+  "  --apply, --write               Execute custody writes (requires --tenant-id or --all-tenants)",
+  "  --tenant-id <uuid>             Limit scan/write to one tenant UUID",
+  "  --all-tenants                  Explicitly allow multi-tenant --apply / --write",
+  "  --limit <1..500>               Page size (strict positive integer, default 100)",
+  "  --origin <url>                 Legacy Storage origin (must match Supabase client project)",
+  "  --expected-project-ref <ref>   Require hosted Supabase project ref to match <ref>",
+].join("\n");
+
 export function parseImportArgs(argv) {
   const options = {
+    help: false,
     tenantId: undefined,
+    allTenants: false,
     limit: 100,
-    dryRun: false,
+    dryRun: true,
     origin: undefined,
+    expectedProjectRef: undefined,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === "--dry-run") {
+    if (arg === "--help" || arg === "-h") {
+      options.help = true;
+    } else if (arg === "--dry-run") {
       options.dryRun = true;
-    } else if (arg === "--tenant-id" && argv[i + 1]) {
-      options.tenantId = argv[++i];
-    } else if (arg === "--limit" && argv[i + 1]) {
-      const parsed = Number.parseInt(argv[++i], 10);
+    } else if (arg === "--apply" || arg === "--write") {
+      options.dryRun = false;
+    } else if (arg === "--all-tenants") {
+      options.allTenants = true;
+    } else if (arg === "--tenant-id") {
+      const val = argv[++i];
+      if (!val || !UUID_RE.test(val)) {
+        throw new Error("Invalid --tenant-id (expected UUID)");
+      }
+      options.tenantId = val;
+    } else if (arg === "--limit") {
+      const raw = argv[++i];
+      if (!raw || !DIGITS_RE.test(raw)) {
+        throw new Error("Invalid --limit (expected integer 1..500)");
+      }
+      const parsed = Number.parseInt(raw, 10);
       if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 500) {
         throw new Error("Invalid --limit (expected integer 1..500)");
       }
       options.limit = parsed;
-    } else if (arg === "--origin" && argv[i + 1]) {
-      options.origin = argv[++i];
+    } else if (arg === "--origin") {
+      const val = argv[++i];
+      if (!val) {
+        throw new Error("Missing value for --origin");
+      }
+      options.origin = val;
+    } else if (arg === "--expected-project-ref") {
+      const val = argv[++i];
+      if (!val) {
+        throw new Error("Missing value for --expected-project-ref");
+      }
+      options.expectedProjectRef = val;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
+  }
+  if (options.help) {
+    return options;
+  }
+  if (options.tenantId && options.allTenants) {
+    throw new Error("Use either --tenant-id or --all-tenants, not both");
+  }
+  if (!options.dryRun && !options.tenantId && !options.allTenants) {
+    throw new Error(
+      "Write mode (--apply / --write) requires either --tenant-id <uuid> or --all-tenants",
+    );
   }
   return options;
 }
@@ -32,7 +99,7 @@ export async function runDonorAvatarImport({
   backfill,
   tenantId,
   limit = 100,
-  dryRun = false,
+  dryRun = true,
   origin,
 }) {
   const totals = {
@@ -70,10 +137,37 @@ export async function runDonorAvatarImport({
 
 async function main() {
   const options = parseImportArgs(process.argv.slice(2));
-  const mod = await import("../../packages/api/src/storage/media-store.ts");
+  if (options.help) {
+    console.log(USAGE);
+    return;
+  }
+  const supabaseUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    process.env.SUPABASE_URL?.trim();
+  const apiKey = process.env.DONOR_AVATAR_IMPORT_API_KEY?.trim();
+  if (!supabaseUrl) {
+    throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL");
+  }
+  if (!apiKey) {
+    throw new Error("Missing DONOR_AVATAR_IMPORT_API_KEY");
+  }
+  const { storageOrigin } = assertMatchingDonorAvatarTarget({
+    supabaseUrl,
+    origin: options.origin,
+    expectedProjectRef: options.expectedProjectRef,
+  });
+  const client = createClient(supabaseUrl, apiKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
   const totals = await runDonorAvatarImport({
-    backfill: mod.backfillLegacyDonorAvatars,
-    ...options,
+    backfill: (opts) => runLegacyDonorAvatarBackfill(client, opts),
+    tenantId: options.tenantId,
+    limit: options.limit,
+    dryRun: options.dryRun,
+    origin: storageOrigin,
   });
   console.log(JSON.stringify(totals));
   if (totals.failed > 0) {

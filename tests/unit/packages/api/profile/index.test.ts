@@ -40,7 +40,10 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
-        if (table === "donor_avatar_uploads") {
+        if (
+          table === "donor_avatar_uploads" ||
+          table === "donor_avatar_clears"
+        ) {
           const chain = {
             select: () => chain,
             eq: () => chain,
