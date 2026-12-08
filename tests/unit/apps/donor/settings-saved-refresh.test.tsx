@@ -284,4 +284,104 @@ describe("donor settings committed save when portal refresh fails", () => {
         .getAttribute("aria-checked"),
     ).toBe("false");
   });
+
+  it("resets the refresh-failure guard after a successful refetch so a later background failure shows TabError", async () => {
+    const { queryClient } = renderSettings();
+
+    const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "First name",
+    });
+    const lastName = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Last name",
+    });
+
+    fireEvent.change(firstName, { target: { value: "Janet" } });
+    fireEvent.change(lastName, { target: { value: "Smith" } });
+
+    transport.getStatus = 500;
+    transport.getBody = { error: "Refresh unavailable" };
+
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(transport.getCalls).toBe(2));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["donor", "portal"])?.status).toBe(
+        "error",
+      ),
+    );
+    expect(
+      screen.queryAllByText("We couldn’t load your settings."),
+    ).toHaveLength(0);
+
+    const recovered = makeSnapshot();
+    recovered.profile.displayName = "Janet Smith";
+    transport.getStatus = 200;
+    transport.getBody = { portal: recovered };
+
+    await queryClient.refetchQueries({ queryKey: ["donor", "portal"] });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["donor", "portal"])?.status).toBe(
+        "success",
+      ),
+    );
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["donor", "portal"])?.fetchStatus).toBe(
+        "idle",
+      ),
+    );
+
+    transport.getStatus = 500;
+    transport.getBody = { error: "Later failure" };
+
+    await queryClient.refetchQueries({ queryKey: ["donor", "portal"] });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["donor", "portal"])?.status).toBe(
+        "error",
+      ),
+    );
+
+    const profilePanel = screen.getByRole("tabpanel", { name: "Profile" });
+    expect(
+      within(profilePanel).getByText("We couldn’t load your settings."),
+    ).toBeTruthy();
+    expect(
+      within(profilePanel).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+  });
+
+  it("does not keep a stale Email & privacy form up when the post-save refetch returns 401", async () => {
+    const { queryClient } = renderSettings();
+
+    await screen.findByRole("textbox", { name: "First name" });
+    fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+    const panel = await screen.findByRole("tabpanel", {
+      name: "Email & privacy",
+    });
+    const news = within(panel).getByRole("switch", {
+      name: "News and appeals",
+    });
+
+    transport.getStatus = 401;
+    transport.getBody = { error: "Unauthorized" };
+
+    fireEvent.click(news);
+
+    await waitFor(() => expect(transport.getCalls).toBe(2));
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["donor", "portal"])?.status).toBe(
+        "error",
+      ),
+    );
+
+    expect(
+      within(panel).getByText("We couldn’t load your settings."),
+    ).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("switch", { name: "News and appeals" }),
+    ).toBeNull();
+  });
 });
