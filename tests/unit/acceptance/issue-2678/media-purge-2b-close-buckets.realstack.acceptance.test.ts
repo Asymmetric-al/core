@@ -91,8 +91,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query(fixtureSql(id));
       await db.query(
-        `INSERT INTO public.legal_entities (id, tenant_id, name, code, country_code, is_default)
-         VALUES ($1, $2, 'MP2B Entity', 'MP2B', 'US', true)`,
+        `INSERT INTO public.legal_entities (id, tenant_id, name, legal_name, country_code, currency)
+         VALUES ($1, $2, 'MP2B Entity', 'MP2B Entity LLC', 'US', 'usd')`,
         [legalEntityId, id.TA],
       );
       await db.query(
@@ -101,8 +101,8 @@ describe.skipIf(!ADMIN_URL)(
         [donorPartyId, id.TA, missionaryPartyId],
       );
       await db.query(
-        `INSERT INTO public.donors (id, tenant_id, party_id, profile_id, first_name, last_name)
-         VALUES ($1, $2, $3, $4, 'Drew', 'Donor')`,
+        `INSERT INTO public.donors (id, tenant_id, party_id, profile_id)
+         VALUES ($1, $2, $3, $4)`,
         [donorId, id.TA, donorPartyId, id.UDON],
       );
       await db.query(
@@ -327,15 +327,19 @@ describe.skipIf(!ADMIN_URL)(
               [legacyUrl, refs.missionaryId],
             );
           } else if (target === "public.member_care_activities.description") {
+            await db.query("SET LOCAL session_replication_role = 'replica'");
             await db.query(
               `UPDATE public.member_care_activities SET description = $1 WHERE id = $2`,
               [legacyUrl, refs.careActivityId],
             );
+            await db.query("SET LOCAL session_replication_role = 'origin'");
           } else if (target === "public.member_care_private_notes.content") {
+            await db.query("SET LOCAL session_replication_role = 'replica'");
             await db.query(
               `UPDATE public.member_care_private_notes SET content = $1 WHERE id = $2`,
               [legacyUrl, refs.careNoteId],
             );
+            await db.query("SET LOCAL session_replication_role = 'origin'");
           } else if (target === "public.posts.content") {
             await db.query(
               `UPDATE public.posts SET content = $1 WHERE id = $2`,
@@ -376,12 +380,14 @@ describe.skipIf(!ADMIN_URL)(
             WHERE id IN ($1, $2)`,
           [id.UDON, id.UDEV],
         );
+        await db.query("SET LOCAL session_replication_role = 'replica'");
         await db.query(
           `UPDATE public.member_care_private_notes
               SET content = '<img src="https://example.supabase.co/storage/v1/object/public/document-uploads/editor/n.png" />'
             WHERE id = $1`,
           [refs.careNoteId],
         );
+        await db.query("SET LOCAL session_replication_role = 'origin'");
         await db.query(
           `UPDATE storage.buckets SET public = true WHERE id IN ('profiles', 'document-uploads')`,
         );
