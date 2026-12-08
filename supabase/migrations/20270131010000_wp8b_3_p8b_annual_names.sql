@@ -111,18 +111,21 @@ CREATE OR REPLACE FUNCTION public.donor_annual_activity(p_year integer)
 RETURNS TABLE(page_number bigint, gift_count bigint, donor_name text, donor_email text, gifts jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $function$
-  WITH matches AS MATERIALIZED (
+  WITH ws(chars) AS (
+    VALUES (E' \t\n\r\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff')
+  ), matches AS MATERIALIZED (
     SELECT d.id, d.tenant_id,
            coalesce(
-             nullif(pg_catalog.btrim(d.name),''),
-             nullif(pg_catalog.btrim(p.display_name),''),
-             nullif(pg_catalog.btrim(p.full_name),''),
-             nullif(pg_catalog.btrim(pg_catalog.concat_ws(' ',nullif(pg_catalog.btrim(p.first_name),''),nullif(pg_catalog.btrim(p.last_name),''))),''),
-             nullif(pg_catalog.btrim(p.email),''),
+             nullif(pg_catalog.btrim(d.name, ws.chars),''),
+             nullif(pg_catalog.btrim(p.display_name, ws.chars),''),
+             nullif(pg_catalog.btrim(p.full_name, ws.chars),''),
+             nullif(pg_catalog.btrim(pg_catalog.concat_ws(' ',nullif(pg_catalog.btrim(p.first_name, ws.chars),''),nullif(pg_catalog.btrim(p.last_name, ws.chars),'')), ws.chars),''),
+             nullif(pg_catalog.btrim(p.email, ws.chars),''),
              'Donor'
            ) AS name,
-           coalesce(nullif(pg_catalog.btrim(p.email),''), nullif(pg_catalog.btrim(d.email),'')) AS email
-      FROM public.account_links a
+           coalesce(nullif(pg_catalog.btrim(p.email, ws.chars),''), nullif(pg_catalog.btrim(d.email, ws.chars),'')) AS email
+      FROM ws
+      CROSS JOIN public.account_links a
       JOIN public.profiles p ON p.user_id=a.user_id
       JOIN public.donors d ON (d.tenant_id,d.party_id)=(a.tenant_id,a.party_id)
      WHERE a.user_id=(SELECT auth.uid())

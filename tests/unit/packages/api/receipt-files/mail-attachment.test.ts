@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { receiptMailPayload } from "../../../../../packages/api/src/receipt-files/mail-attachment";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
+import type { MailSubmission } from "../../../../../packages/api/src/email/gateway";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 class OffsetCalendarDate extends Date {
@@ -108,12 +109,26 @@ const gift = {
 };
 
 const submission = {
-  purpose: "receipt" as const,
-  sourceKind: "staged_gift" as const,
-  sourceId: gift.id,
+  tenantId: gift.tenantId,
+  purpose: "receipt",
+  source: { kind: "staged_gift", id: gift.id },
+  stagedGiftId: gift.id,
+  recipient: {
+    kind: "donor",
+    id: gift.donorId,
+    email: "donor@example.test",
+    name: "Ada Lovelace",
+    donorId: gift.donorId,
+  },
   submissionKey: "receipt:staged-1",
+  followUp: false,
   metadata: {},
-};
+  content: () => ({
+    subject: "Receipt",
+    html: "<p>Receipt</p>",
+    text: "Receipt",
+  }),
+} satisfies MailSubmission;
 
 describe("receiptMailPayload gift_date Date handling", () => {
   it("preserves the calendar date from pg Date instances across UTC, positive, and negative offsets", async () => {
@@ -147,7 +162,7 @@ describe("receiptMailPayload gift_date Date handling", () => {
         submission,
       );
       expect("facts" in result, testCase.label).toBe(true);
-      if ("facts" in result) {
+      if ("facts" in result && result.facts) {
         expect(result.facts.giftDate, testCase.label).toBe(testCase.expected);
       }
     }

@@ -81,6 +81,7 @@ function buildAdmin(options?: {
   adjustments?: Record<string, unknown>[];
   donor?: Record<string, unknown> | null;
   suppressions?: Array<{ suppression_type: string }>;
+  giftReceiptFacts?: Array<Record<string, unknown>>;
 }) {
   const donor = options?.donor === undefined ? cleanDonor : options.donor;
   const suppressions = options?.suppressions ?? [];
@@ -159,6 +160,14 @@ function buildAdmin(options?: {
         settle({ data: options?.adjustments ?? [], error: null }),
       );
       return chain;
+    }
+    if (
+      table === "gift_receipt_facts" &&
+      options?.giftReceiptFacts !== undefined
+    ) {
+      return strictTableClient({
+        gift_receipt_facts: options.giftReceiptFacts,
+      }).from(table);
     }
     return receiptTables.from(table);
   });
@@ -801,40 +810,36 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
     });
     const admin = buildAdmin({
       donor: { ...cleanDonor, name: "Live Edited Donor Name" },
-    });
-    const baseFrom = admin.client.from as ReturnType<typeof vi.fn>;
-    (admin.client as { from: unknown }).from = vi.fn((table: string) => {
-      if (table === "gift_receipt_facts") {
-        let checkingSuccessor = false;
-        const chain: Record<string, unknown> = {};
-        chain.select = vi.fn(() => chain);
-        chain.eq = vi.fn(() => chain);
-        chain.in = vi.fn(() => {
-          checkingSuccessor = true;
-          return chain;
-        });
-        chain.order = vi.fn(() => chain);
-        chain.limit = vi.fn(() => chain);
-        chain.maybeSingle = vi.fn(async () => ({
-          data: checkingSuccessor
-            ? null
-            : {
-                id: "facts",
-                donor_id: gift.donorId,
-                receipt_number: 77,
-                facts_version: 2,
-                fact_reason: "initial",
-                donor_legal_name: "Ada Posted Legal Name",
-                currency: "usd",
-                gift_date: "2026-05-01",
-                total_amount_cents: 4200,
-                lines_snapshot: [{ line_number: 1 }],
-              },
-          error: null,
-        }));
-        return chain;
-      }
-      return baseFrom(table);
+      giftReceiptFacts: [
+        {
+          tenant_id: "tenant-other",
+          id: "facts-foreign",
+          posted_gift_id: "posted",
+          donor_id: gift.donorId,
+          receipt_number: 999,
+          facts_version: 9,
+          fact_reason: "refund",
+          donor_legal_name: "Foreign Tenant Donor",
+          currency: "usd",
+          gift_date: "2026-05-01",
+          total_amount_cents: 9999,
+          lines_snapshot: [{ line_number: 1 }],
+        },
+        {
+          tenant_id: gift.tenantId,
+          id: "facts",
+          posted_gift_id: "posted",
+          donor_id: gift.donorId,
+          receipt_number: 77,
+          facts_version: 2,
+          fact_reason: "initial",
+          donor_legal_name: "Ada Posted Legal Name",
+          currency: "usd",
+          gift_date: "2026-05-01",
+          total_amount_cents: 4200,
+          lines_snapshot: [{ line_number: 1 }],
+        },
+      ],
     });
     const sent = await sendStagedGiftReceipt({
       supabaseAdmin: admin.client,
