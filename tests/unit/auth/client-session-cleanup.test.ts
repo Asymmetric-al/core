@@ -492,13 +492,23 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
     const React = await import("react");
-    const { render } = await import("@testing-library/react");
+    const { act, render } = await import("@testing-library/react");
     const policy = (
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
-    const { RetainedDraftProvider } =
+    const { RetainedDraftProvider, useRetainedDraft } =
       await import("../../../packages/ui/hooks/retained-draft");
     const mod = await import("@asym/auth/client-session");
+
+    let currentDraft!: ReturnType<typeof useRetainedDraft<{ note: string }>>;
+    function DraftProbe() {
+      currentDraft = useRetainedDraft<{ note: string }>("checkout-note");
+      return React.createElement(
+        "div",
+        { "data-testid": "draft" },
+        currentDraft.value?.note ?? "",
+      );
+    }
 
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
     const view = render(
@@ -511,7 +521,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
             contextId: "profile-a",
           },
         },
-        React.createElement("div", null, "checkout"),
+        React.createElement(DraftProbe),
       ),
     );
     const redirect = vi.fn();
@@ -534,22 +544,30 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
               target: { kind: "fund", id: "fund-1" },
             }),
           );
-          view.rerender(
-            React.createElement(
-              RetainedDraftProvider,
-              {
-                owner: {
-                  userId: "user-b",
-                  tenantId: "tenant-b",
-                  contextId: "profile-b",
+          act(() => {
+            view.rerender(
+              React.createElement(
+                RetainedDraftProvider,
+                {
+                  owner: {
+                    userId: "user-b",
+                    tenantId: "tenant-b",
+                    contextId: "profile-b",
+                  },
                 },
-              },
-              React.createElement("div", null, "checkout"),
-            ),
-          );
+                React.createElement(DraftProbe),
+              ),
+            );
+          });
+          act(() => {
+            currentDraft.update({ note: "Donor B gift note" });
+          });
           return { ok: true };
         },
       });
+      expect(currentDraft.read()).toEqual({ note: "Donor B gift note" });
+      expect(view.getByTestId("draft").textContent).toBe("Donor B gift note");
+      expect(currentDraft.active).toBe(true);
     } finally {
       view.unmount();
       document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
