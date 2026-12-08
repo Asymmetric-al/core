@@ -130,13 +130,34 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const snapshot = useDonorPortalSnapshot();
   const [activeSaves, setActiveSaves] = useState(0);
   const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
+  const { refetch } = snapshot;
+  const recoveredAfterRefreshFailure =
+    refreshFailedAfterSave &&
+    activeSaves === 0 &&
+    Boolean(snapshot.data) &&
+    !snapshot.error &&
+    !snapshot.isFetching;
+  if (recoveredAfterRefreshFailure) {
+    setRefreshFailedAfterSave(false);
+  }
+  const effectiveRefreshFailedAfterSave =
+    refreshFailedAfterSave && !recoveredAfterRefreshFailure;
+  const snapshotErrorStatus = responseStatus(snapshot.error);
+  const isAuthOrScopeRefusal =
+    snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
   const keepFormOnRefreshError =
-    Boolean(snapshot.data) && (activeSaves > 0 || refreshFailedAfterSave);
+    Boolean(snapshot.data) &&
+    !isAuthOrScopeRefusal &&
+    (activeSaves > 0 || effectiveRefreshFailedAfterSave);
+  const handleRetry = useCallback(() => {
+    setRefreshFailedAfterSave(false);
+    return refetch();
+  }, [refetch]);
   const retry = useLoadRetry({
     error:
       !snapshot.data || (Boolean(snapshot.error) && !keepFormOnRefreshError),
     loading: settingsLoading(snapshot),
-    onRetry: snapshot.refetch,
+    onRetry: handleRetry,
     landing: tabPanel,
   });
   const beginSaveRefreshGuard = useCallback(() => {
