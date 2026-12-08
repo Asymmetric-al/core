@@ -54,6 +54,7 @@ export async function processMemberInvitation(
   const inviterId = await invitationInviterProfile(issuer);
   const minted = await mintDispatchedInvitation(ref, work.attempt);
   if (!minted) return "inactive";
+  if (minted.outcome === "stopped") return "reissue_required";
   if (minted.outcome === "host_remapped") {
     await recordInvitationFailure(ref, "invitation_reissue_required");
     return "reissue_required";

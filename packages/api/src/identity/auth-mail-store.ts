@@ -342,26 +342,13 @@ export async function recordInvitationFailure(
     .eq("subject_type", "membership_invitation")
     .eq("product_area", "identity")
     .eq("workflow_name", MEMBER_INVITATION_EVENT)
-    .eq("status", "dispatched")
+    .in("status", ["pending", "dispatched", "failed"])
     .is("last_error_code", null);
   if (error) throw new AuthMailStoreUnavailableError();
 }
 
-export async function mintDispatchedInvitation(
-  ref: InvitationDispatchRef,
-  attempt: number,
-) {
-  const client = adminClient();
-  const minted = await mailClient(client).rpc("mint_member_invitation", {
-    p_dispatch_id: ref.id,
-    p_attempt: attempt,
-  });
-  if (minted.error?.code === "42501") {
-    const work = await readDispatchState(client, ref);
-    return work?.hostRemapped ? { outcome: "host_remapped" as const } : null;
-  }
-  if (minted.error) throw new AuthMailStoreUnavailableError();
-  const parsed = mintResult.safeParse(minted.data);
+function parseMintResult(data: unknown, ref: InvitationDispatchRef) {
+  const parsed = mintResult.safeParse(data);
   if (
     !parsed.success ||
     parsed.data.tenant_id !== ref.tenantId ||
@@ -370,6 +357,36 @@ export async function mintDispatchedInvitation(
   )
     throw new AuthMailStoreUnavailableError();
   return parsed.data;
+}
+
+export async function mintDispatchedInvitation(
+  ref: InvitationDispatchRef,
+  attempt: number,
+) {
+  const client = adminClient();
+  const callMint = () =>
+    mailClient(client).rpc("mint_member_invitation", {
+      p_dispatch_id: ref.id,
+      p_attempt: attempt,
+    });
+  const minted = await callMint();
+  if (minted.error?.code === "42501") {
+    const work = await readDispatchState(client, ref);
+    if (!work) return null;
+    if (work.hostRemapped) return { outcome: "host_remapped" as const };
+    if (work.stopped) return { outcome: "stopped" as const };
+    const retried = await callMint();
+    if (retried.error?.code === "42501") {
+      const after = await readDispatchState(client, ref);
+      if (after?.hostRemapped) return { outcome: "host_remapped" as const };
+      if (after?.stopped) return { outcome: "stopped" as const };
+      return null;
+    }
+    if (retried.error) throw new AuthMailStoreUnavailableError();
+    return parseMintResult(retried.data, ref);
+  }
+  if (minted.error) throw new AuthMailStoreUnavailableError();
+  return parseMintResult(minted.data, ref);
 }
 
 export async function invitationInviterProfile(userId: string | null) {
