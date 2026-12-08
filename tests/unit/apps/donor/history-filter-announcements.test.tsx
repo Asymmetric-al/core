@@ -8,7 +8,6 @@ const gift = (id: string, recipient: string, month: number) => ({
   id,
   date: `${thisYear}-${String(month).padStart(2, "0")}-10T10:00:00`,
   amount: 50,
-  donorName: "Avery Donor",
   recipient,
   fund: null,
   type: "One-Time" as const,
@@ -27,6 +26,9 @@ vi.mock("@asym/database/hooks", () => ({
     data: transactions,
     isLoading: false,
     isError: false,
+  }),
+  useDonorPortalSnapshot: () => ({
+    data: { profile: { displayName: "Avery Donor" } },
   }),
 }));
 vi.mock("@asym/lib/view-transitions", () => ({

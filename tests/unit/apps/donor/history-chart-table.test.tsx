@@ -48,9 +48,14 @@ const originalTz = process.env.TZ;
 vi.mock("@asym/database/hooks", () => ({
   useDonorHistoryTransactions: () => ({
     data: fixture.data,
-    donorName: fixture.donorName,
     isLoading: false,
     isError: false,
+  }),
+  useDonorPortalSnapshot: () => ({
+    data:
+      fixture.donorName === null
+        ? undefined
+        : { profile: { displayName: fixture.donorName } },
   }),
 }));
 vi.mock("@asym/lib/view-transitions", () => ({
@@ -175,7 +180,7 @@ it("offers the export for its eligible gifts and does not promise a download for
 
 it("shows Giving activity for <name> even when the signed-in donor has zero gifts", () => {
   fixture.data = [];
-  fixture.donorName = "Avery Donor";
+  fixture.donorName = "  Avery Donor  ";
   render(<DonorHistoryPage />);
   expect(screen.getByText("Giving activity for Avery Donor.")).toBeTruthy();
 });

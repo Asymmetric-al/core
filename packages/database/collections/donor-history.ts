@@ -6,7 +6,6 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { registerScopedStateCleanup } from "../document-storage-cleanup";
 import { getQueryClient } from "../providers/query-client";
 
 // Route-backed transition collection. Donor history needs receipt/payment
@@ -27,7 +26,6 @@ const donorHistoryTransactionSchema = z.object({
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
-  donorName: z.string().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -125,7 +123,6 @@ export type DonorPortalHistoryGift = {
 };
 
 type DonorPortalHistory = {
-  profile?: { displayName?: string | null };
   donations: DonorPortalHistoryGift[];
   donationsComplete?: boolean;
 };
@@ -164,38 +161,8 @@ export function toDonorHistoryTransaction(
   };
 }
 
-let donorHistoryDonorName: string | null = null;
-const donorHistoryDonorNameListeners = new Set<() => void>();
-
-export function getDonorHistoryDonorName(): string | null {
-  return donorHistoryDonorName;
-}
-
-export function subscribeDonorHistoryDonorName(listener: () => void) {
-  donorHistoryDonorNameListeners.add(listener);
-  return () => {
-    donorHistoryDonorNameListeners.delete(listener);
-  };
-}
-
-function setDonorHistoryDonorName(name: string | null) {
-  if (donorHistoryDonorName === name) return;
-  donorHistoryDonorName = name;
-  for (const listener of donorHistoryDonorNameListeners) listener();
-}
-
-export function resetDonorHistoryDonorName() {
-  setDonorHistoryDonorName(null);
-}
-
-registerScopedStateCleanup(resetDonorHistoryDonorName);
-
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
-  const displayName = portal.profile?.displayName?.trim() || null;
-  if (portal.profile !== undefined) setDonorHistoryDonorName(displayName);
   const rows = portal.donations.map(toDonorHistoryTransaction);
-  const first = rows[0];
-  if (first && displayName) first.donorName = displayName;
   const oldest = rows.at(-1);
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;

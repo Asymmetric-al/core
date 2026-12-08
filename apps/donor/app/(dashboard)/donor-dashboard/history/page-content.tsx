@@ -1,7 +1,10 @@
 "use client";
 
 import { isSupportedCurrency, minorUnitExponent } from "@asym/api/money";
-import { useDonorHistoryTransactions } from "@asym/database/hooks";
+import {
+  useDonorHistoryTransactions,
+  useDonorPortalSnapshot,
+} from "@asym/database/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
@@ -582,6 +585,7 @@ export default function DonorHistoryPage() {
     createDefaultHistoryFilters,
   );
   const transactionsQuery = useDonorHistoryTransactions();
+  const portalQuery = useDonorPortalSnapshot();
   // The collection keeps its error status until a refetch succeeds. However
   // the gifts recover, focus on the error view moves to the heading.
   const pageRef = useRef<HTMLDivElement>(null);
@@ -600,9 +604,7 @@ export default function DonorHistoryPage() {
     () => transactionsQuery.data ?? [],
     [transactionsQuery.data],
   );
-  const donorName =
-    transactionsQuery.donorName ??
-    transactions.find((gift) => gift.donorName)?.donorName;
+  const donorName = portalQuery.data?.profile?.displayName?.trim() || null;
   const oldestLoaded = transactions.find((gift) => gift.olderGiftsOmitted);
   const complete =
     !oldestLoaded ||

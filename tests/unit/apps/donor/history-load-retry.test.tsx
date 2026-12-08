@@ -22,6 +22,7 @@ vi.mock("@asym/database/hooks", () => ({
     isError: history.isError,
     collection: { utils: { refetch: history.refetch } },
   }),
+  useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
