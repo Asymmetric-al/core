@@ -54,6 +54,17 @@ type ReceiptSource = {
   donorId: string | null;
 };
 
+function formatDateColumn(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, "0");
+    const day = String(value.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  return "";
+}
+
 async function currentReceiptPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
@@ -162,8 +173,7 @@ async function currentReceiptPayload(
       : "";
   const currency =
     typeof facts.data.currency === "string" ? facts.data.currency.trim() : "";
-  const giftDate =
-    typeof facts.data.gift_date === "string" ? facts.data.gift_date.trim() : "";
+  const giftDate = formatDateColumn(facts.data.gift_date);
   if (
     !Number.isSafeInteger(amountCents) ||
     amountCents <= 0 ||
