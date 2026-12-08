@@ -9,12 +9,15 @@ const answers = vi.hoisted(() => ({
   getStatus: 200,
   getBody: {} as unknown,
   getCalls: 0,
+  getHandler: null as
+    ((init?: RequestInit) => Promise<Response> | Response) | null,
 }));
 
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: async (_input: unknown, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET") {
       answers.getCalls += 1;
+      if (answers.getHandler) return answers.getHandler(init);
       return new Response(JSON.stringify(answers.getBody), {
         status: answers.getStatus,
       });
@@ -99,6 +102,7 @@ beforeEach(() => {
   answers.getStatus = 200;
   answers.getBody = {};
   answers.getCalls = 0;
+  answers.getHandler = null;
   const queryClient = getQueryClient();
   queryClient.clear();
   queryClient.setDefaultOptions({
@@ -108,6 +112,14 @@ beforeEach(() => {
     },
   });
 });
+
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
 
 afterEach(() => {
   cleanup();
@@ -258,5 +270,169 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     expect(getQueryClient().getQueryData(DONOR_PORTAL_QUERY_KEY)).toEqual(
       fresh,
     );
+  });
+
+  it("prevents an in-flight Save 1 background refetch from overwriting Save 2's fresh portal", async () => {
+    const initial = makeSnapshot();
+    const staleAfterSave1: DonorPortalSnapshot = {
+      ...makeSnapshot(),
+      donor: { ...initial.donor, doNotEmail: true },
+    };
+    const freshAfterSave2: DonorPortalSnapshot = {
+      ...makeSnapshot(),
+      donor: { ...initial.donor, doNotEmail: false },
+    };
+    const save1Refetch = deferredResponse();
+    let save1Signal: AbortSignal | null | undefined;
+
+    answers.getHandler = (init) => {
+      if (answers.getCalls === 1) {
+        return new Response(JSON.stringify({ portal: initial }), {
+          status: 200,
+        });
+      }
+      save1Signal = init?.signal;
+      return save1Refetch.promise;
+    };
+
+    const { result } = renderHook(
+      () => ({
+        snapshot: useDonorPortalSnapshot(),
+        update: useUpdateDonorPortal(),
+      }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false),
+    );
+
+    answers.body = {
+      portal: null,
+      saved: true,
+      refreshError: "Could not refresh",
+    };
+    await act(async () => {
+      await result.current.update.mutateAsync({ doNotEmail: true });
+    });
+
+    await waitFor(() => expect(answers.getCalls).toBe(2));
+    expect(
+      getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
+        ?.donor.doNotEmail,
+    ).toBe(true);
+
+    answers.body = { portal: freshAfterSave2, saved: true };
+    await act(async () => {
+      await result.current.update.mutateAsync({ doNotEmail: false });
+    });
+
+    await act(async () => {
+      save1Refetch.resolve(
+        new Response(JSON.stringify({ portal: staleAfterSave1 }), {
+          status: 200,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(
+      getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
+        ?.donor.doNotEmail,
+    ).toBe(false);
+    expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false);
+    expect(save1Signal?.aborted).toBe(true);
+  });
+
+  it("prevents an in-flight Save 1 background refetch from overwriting Save 2's committed patch when Save 2 also returns portal null", async () => {
+    const initial = makeSnapshot();
+    const staleAfterSave1: DonorPortalSnapshot = {
+      ...makeSnapshot(),
+      profile: { ...initial.profile, displayName: "Jane Doe" },
+      donor: { ...initial.donor, doNotEmail: true },
+    };
+    const save1Refetch = deferredResponse();
+    const save2Refetch = deferredResponse();
+    let save1Signal: AbortSignal | null | undefined;
+
+    answers.getHandler = (init) => {
+      if (answers.getCalls === 1) {
+        return new Response(JSON.stringify({ portal: initial }), {
+          status: 200,
+        });
+      }
+      if (answers.getCalls === 2) {
+        save1Signal = init?.signal;
+        return save1Refetch.promise;
+      }
+      return save2Refetch.promise;
+    };
+
+    const { result } = renderHook(
+      () => ({
+        snapshot: useDonorPortalSnapshot(),
+        update: useUpdateDonorPortal(),
+      }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() =>
+      expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false),
+    );
+
+    answers.body = {
+      portal: null,
+      saved: true,
+      refreshError: "Could not refresh",
+    };
+    await act(async () => {
+      await result.current.update.mutateAsync({ doNotEmail: true });
+    });
+    await waitFor(() => expect(answers.getCalls).toBe(2));
+
+    await act(async () => {
+      await result.current.update.mutateAsync({
+        displayName: "Janet Smith",
+        doNotEmail: false,
+      });
+    });
+    await waitFor(() => expect(answers.getCalls).toBe(3));
+    expect(save1Signal?.aborted).toBe(true);
+
+    await act(async () => {
+      save1Refetch.resolve(
+        new Response(JSON.stringify({ portal: staleAfterSave1 }), {
+          status: 200,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    const cached = getQueryClient().getQueryData<DonorPortalSnapshot>(
+      DONOR_PORTAL_QUERY_KEY,
+    );
+    expect(cached?.donor.doNotEmail).toBe(false);
+    expect(cached?.profile.displayName).toBe("Janet Smith");
+
+    const freshAfterSave2: DonorPortalSnapshot = {
+      ...makeSnapshot(),
+      profile: { ...initial.profile, displayName: "Janet Smith" },
+      donor: { ...initial.donor, doNotEmail: false },
+    };
+    await act(async () => {
+      save2Refetch.resolve(
+        new Response(JSON.stringify({ portal: freshAfterSave2 }), {
+          status: 200,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(result.current.snapshot.data?.profile.displayName).toBe(
+        "Janet Smith",
+      ),
+    );
+    expect(result.current.snapshot.data?.donor.doNotEmail).toBe(false);
   });
 });
