@@ -39,7 +39,7 @@ const monthlyGift: Transaction = {
   type: "Recurring",
   method: "Card",
   status: "Paid",
-  receiptUrl: "/api/donor/receipts/gift-1",
+  receiptFile: { state: "ready", url: "/api/donor/receipt-files/gift-1" },
 };
 
 function renderCell(columnId: string, transaction: Transaction) {
@@ -84,7 +84,7 @@ describe("donor history rows", () => {
     });
     fireEvent.click(receipt);
     expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/donor/receipts/gift-1",
+      "/api/donor/receipt-files/gift-1",
       {},
     );
 

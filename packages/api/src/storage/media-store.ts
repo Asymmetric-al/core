@@ -1655,11 +1655,14 @@ async function executeMediaPurgeAndSweep(options: {
       {
         p_fencing_token: fencingToken,
         p_limit: limit,
+        ...(options.disposableTenantId !== null
+          ? { p_disposable_tenant_id: options.disposableTenantId }
+          : {}),
       },
     );
     if (abandonedError) {
       throw new ApiHttpError(
-        500,
+        abandonedError.code === "42501" ? 403 : 500,
         abandonedError.message || "Failed abandoned upload sweep",
       );
     }

@@ -42,12 +42,23 @@ one where the caller holds a live membership row, through
   `storage.foldername()`, and wraps `auth.uid()` as `(SELECT auth.uid())`.
 - Uploading a new object needs INSERT only. Storage API `remove` and `move`
   need SELECT on the owner's own rows, which `profiles owner select` gives.
-- An owned object outside the layout (a legacy path) stays where it is, and
-  its public URL still serves it, but no signed-in user can read, update,
-  move or delete it through the Storage API; only the server can.
-- The bucket stays `public`, so public object URLs are served without any
-  SELECT policy, to anyone who has the URL, whatever the policies say.
-  Listing, signed URLs and downloads through the API go through RLS.
+- An owned object outside the layout (a legacy path) stays where it is;
+  historically its public URL served it while the bucket was `public = true`,
+  but since Media Purge PR 2b (`20270133010000`) closed `profiles` to
+  `public = false`, unauthenticated public URLs are rejected. Signed-in
+  `profiles owner select` and `Owner delete profiles` still admit an owned
+  legacy key when `owner = auth.uid()`, the purpose segment (`avatars` or
+  `covers`), and a live tenant segment match (even without the user segment or
+  a fourth segment), while `UPDATE` requires the full four-segment layout and
+  all cross-owner and cross-tenant Storage API access remains blocked.
+- Historically (under `#2406` and WP2b) the bucket stayed `public = true`, so
+  public object URLs were served without any SELECT policy to anyone holding
+  the URL. Since Media Purge PR 2b (`20270133010000`), `profiles` has
+  `public = false`: public `/storage/v1/object/public/profiles/...` and
+  `/storage/v1/render/image/public/profiles/...` requests are rejected, and
+  reads go through authenticated owner-folder Storage RLS or the custody
+  `/api/media/<id>` proxy. Listing, signed URLs and downloads through the API
+  go through RLS.
 - Direct browser uploads (the dormant `useBackendProcessing={false}` branch
   of `ImageUpload`) must use this layout and `upsert: false`.
 - Until the second release of WP2b the two folder policies read
@@ -64,10 +75,22 @@ memberships, or two rows in one tenant, uploads in each. The reads and deletes
 also require the `avatars|covers/{tenantId}` layout: a person whose membership
 in a tenant has ended no longer reads or deletes their images in that tenant's
 folder through the API, and an object outside the layout is reachable only by
-the server. Neither withdraws an image: anyone who already has its public URL
-can still fetch it. No policy reads `profiles.tenant_id` any more, and the
-`super_admin` fallback to the demo tenant is gone: WP2a gave such a profile a
-staff row in its tenant.
+the server. While the bucket remained `public = true` in WP2b, ending a
+membership did not withdraw a public URL; Media Purge PR 2b (`20270133010000`)
+closed that gap by flipping `profiles` to `public = false`. No policy reads
+`profiles.tenant_id` any more, and the `super_admin` fallback to the demo
+tenant is gone: WP2a gave such a profile a staff row in its tenant.
+
+**Since Media Purge PR 2b (AL-2678,
+`20270133010000_media_purge_2b_close_public_buckets.sql`).** After an
+automatic fail-closed 7-table legacy URL preflight check and a strict
+`storage.objects` `pg_policies` safety guard, `profiles` is set to
+`public = false`. Existing `storage.objects` rows, bucket limits (`5242880`
+bytes and the four image types), and all four authenticated owner-folder
+policies stay intact; reads now require either authenticated owner-folder
+Storage access or the `/api/media/<id>` custody proxy. Earlier historical
+migration behavior (`public = true` at `#2406` and WP2b) is preserved only
+when replaying up to those historical migrations.
 
 ## Bucket limits
 
@@ -125,12 +148,11 @@ moved or deleted; any cleanup is a separate, owner-approved step.
   policy, and its upload needs no SELECT.
 - `NEXT_PUBLIC_SUPABASE_URL` in each app must equal the URL storage public
   links are built from.
-- After deploy, for missionary avatar, missionary cover and donor avatar:
-  upload a photo (201); open its public URL signed out (200); reload the
-  profile; save a non-storage URL and another user's folder URL through the
-  API (both 400); `list()` the bucket signed out and another user's folder
-  signed in (both empty); upload an over-limit file and a non-image type (both
-  rejected by storage).
+- Historically for `#2406` (before `20270133010000` set `public = false`),
+  deploy checks verified signed-out public URL reads (`200`); after Media Purge
+  PR 2b, signed-out `/storage/v1/object/public/profiles/...` requests must be
+  rejected (`400`/`404`) while authenticated owner reads and `/api/media/<id>`
+  custody reads succeed (`200`).
 
 ## Rollback
 

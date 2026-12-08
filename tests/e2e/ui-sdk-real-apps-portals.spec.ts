@@ -502,7 +502,10 @@ function portalSnapshot(profile: {
       status: gift.status,
       type: gift.type,
       method: "Card",
-      receiptUrl: `/api/donor/receipts/${gift.id}`,
+      receiptFile: {
+        state: "ready",
+        url: `/api/donor/receipt-files/${gift.id}`,
+      },
       statementYear: YEAR,
       designation: gift.missionary
         ? {

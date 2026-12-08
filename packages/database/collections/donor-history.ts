@@ -26,7 +26,6 @@ const donorHistoryTransactionSchema = z.object({
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
-  donorName: z.string().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -44,7 +43,6 @@ const donorHistoryTransactionSchema = z.object({
     "Voided",
     "Reversed",
   ]),
-  receiptUrl: z.string().min(1).nullable(),
   receiptFile: z
     .discriminatedUnion("state", [
       z.object({ state: z.literal("ready"), url: z.string().min(1) }),
@@ -68,7 +66,6 @@ const DONOR_HISTORY_TRANSACTIONS_SEED: DonorHistoryTransaction[] = [
     type: "Recurring",
     method: "Card",
     status: "Paid",
-    receiptUrl: "#",
   },
   {
     id: "TX-10355",
@@ -79,7 +76,6 @@ const DONOR_HISTORY_TRANSACTIONS_SEED: DonorHistoryTransaction[] = [
     type: "One-Time",
     method: "Card",
     status: "Paid",
-    receiptUrl: "#",
   },
   {
     id: "TX-10150",
@@ -90,7 +86,6 @@ const DONOR_HISTORY_TRANSACTIONS_SEED: DonorHistoryTransaction[] = [
     type: "One-Time",
     method: "Bank account (ACH)",
     status: "Processing",
-    receiptUrl: "#",
   },
   {
     id: "TX-9982",
@@ -101,7 +96,6 @@ const DONOR_HISTORY_TRANSACTIONS_SEED: DonorHistoryTransaction[] = [
     type: "Recurring",
     method: "Card",
     status: "Failed",
-    receiptUrl: "#",
   },
 ];
 
@@ -125,12 +119,10 @@ export type DonorPortalHistoryGift = {
   type: "Recurring" | "One-Time";
   method: string;
   status: DonorHistoryTransaction["status"];
-  receiptUrl: string | null;
   receiptFile?: DonorHistoryTransaction["receiptFile"];
 };
 
 type DonorPortalHistory = {
-  profile?: { displayName?: string | null };
   donations: DonorPortalHistoryGift[];
   donationsComplete?: boolean;
 };
@@ -165,17 +157,12 @@ export function toDonorHistoryTransaction(
     type: donation.type,
     method: donation.method,
     status: donation.status,
-    receiptUrl:
-      donation.receiptFile?.state === "reissuing" ? null : donation.receiptUrl,
     ...(donation.receiptFile ? { receiptFile: donation.receiptFile } : {}),
   };
 }
 
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
   const rows = portal.donations.map(toDonorHistoryTransaction);
-  const first = rows[0];
-  if (first && portal.profile?.displayName)
-    first.donorName = portal.profile.displayName;
   const oldest = rows.at(-1);
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;

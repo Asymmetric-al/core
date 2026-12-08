@@ -152,7 +152,7 @@ const byId = (snapshot: ReturnType<typeof built>, id: string) =>
   snapshot.donations.find((donation) => donation.id === id)!;
 
 describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (rule 3)", () => {
-  it("carries each posted gift's file on its history entry, by the posted gift, and leaves today's receipt link as it was", () => {
+  it("carries each posted gift's file on its history entry, by the posted gift, without legacy receiptUrl", () => {
     const snapshot = built(
       new Map<string, DonorPortalReceiptFile>([
         ["posted-line-based", READY("posted-line-based")],
@@ -161,21 +161,18 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
       ]),
     );
     expect(byId(snapshot, "line-based")).toMatchObject({
-      receiptUrl: null,
       receiptFile: READY("posted-line-based"),
     });
     expect(byId(snapshot, "old-path")).toMatchObject({
-      receiptUrl: "/api/donor/receipts/old-path",
       receiptFile: { state: "pending" },
     });
     expect(byId(snapshot, "posted-imported")).toMatchObject({
-      receiptUrl: null,
       receiptFile: READY("posted-imported"),
     });
-    expect(byId(snapshot, "old-path-no-facts")).toMatchObject({
-      receiptUrl: "/api/donor/receipts/old-path-no-facts",
-    });
     expect("receiptFile" in byId(snapshot, "old-path-no-facts")).toBe(false);
+    for (const donation of snapshot.donations) {
+      expect("receiptUrl" in donation, donation.id).toBe(false);
+    }
   });
 
   it("with no stored files, the snapshot is exactly as it was: no entry gains a field", () => {

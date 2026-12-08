@@ -25,7 +25,6 @@ const donation = (overrides: Record<string, unknown>) => ({
   status: "Paid",
   type: "Recurring",
   method: "Card",
-  receiptUrl: "",
   statementYear: 2026,
   designation: {
     id: "m-jordan",

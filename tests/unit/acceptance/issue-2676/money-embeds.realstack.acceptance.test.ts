@@ -81,20 +81,6 @@ const INVENTORY: InventorySite[] = [
   },
   {
     file: "packages/api/src/donor-portal/service.ts",
-    root: "donations",
-    direction: "money->target",
-    embed: "fund:funds(",
-    note: "DONATION_SELECT",
-  },
-  {
-    file: "packages/api/src/donor-portal/service.ts",
-    root: "donations",
-    direction: "money->target",
-    embed: "missionary:missionaries(",
-    note: "DONATION_SELECT",
-  },
-  {
-    file: "packages/api/src/donor-portal/service.ts",
     root: "donor_pledges",
     direction: "money->target",
     embed: "fund:funds(",

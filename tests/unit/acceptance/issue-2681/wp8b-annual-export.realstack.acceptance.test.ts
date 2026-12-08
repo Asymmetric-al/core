@@ -571,4 +571,57 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         source: "legacy",
       });
     }));
+
+  it("trims whitespace on donor name and falls through on blank profile email", () =>
+    inTx(db, async () => {
+      const { A } = await seedTwoTenants(db);
+      const owner = await viewer(A);
+      await db.query(
+        "UPDATE public.donors SET name = '   ', email = '  fallback@example.test  ' WHERE id = $1",
+        [owner.donor],
+      );
+      await db.query(
+        "UPDATE public.profiles SET display_name = '  Profile Display  ', email = '   ' WHERE user_id = $1",
+        [owner.user],
+      );
+      const annual = await asCaller(db, owner, sql, [2024]);
+      expect(annual.ok, annual.message).toBe(true);
+      expect(annual.rows).toHaveLength(1);
+      expect(annual.rows[0]).toMatchObject({
+        donor_name: "Profile Display",
+        donor_email: "fallback@example.test",
+      });
+
+      await db.query(
+        "UPDATE public.donors SET name = E' \t\n ', email = E'\t fallback2@example.test \r\n' WHERE id = $1",
+        [owner.donor],
+      );
+      await db.query(
+        "UPDATE public.profiles SET display_name = E' \t\u00a0 ', full_name = E'\n  Profile Full Name \t', email = E'\r\n\t' WHERE user_id = $1",
+        [owner.user],
+      );
+      const tabNewline = await asCaller(db, owner, sql, [2024]);
+      expect(tabNewline.ok, tabNewline.message).toBe(true);
+      expect(tabNewline.rows).toHaveLength(1);
+      expect(tabNewline.rows[0]).toMatchObject({
+        donor_name: "Profile Full Name",
+        donor_email: "fallback2@example.test",
+      });
+
+      await db.query(
+        "UPDATE public.donors SET name = $1, email = 'victor@example.com' WHERE id = $2",
+        ["\u000b\f", owner.donor],
+      );
+      await db.query(
+        "UPDATE public.profiles SET display_name = 'Slav', email = $1 WHERE user_id = $2",
+        ["\u000b", owner.user],
+      );
+      const vBoundary = await asCaller(db, owner, sql, [2024]);
+      expect(vBoundary.ok, vBoundary.message).toBe(true);
+      expect(vBoundary.rows).toHaveLength(1);
+      expect(vBoundary.rows[0]).toMatchObject({
+        donor_name: "Slav",
+        donor_email: "victor@example.com",
+      });
+    }));
 });

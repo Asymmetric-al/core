@@ -32,7 +32,6 @@ const donations = ["Jordan", "Casey", "Riley", "Morgan"].map((name) => ({
   },
   missionary: { id: name, name, avatarUrl: null },
   fund: null,
-  receiptUrl: null,
   statementYear: year,
 }));
 

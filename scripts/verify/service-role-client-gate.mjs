@@ -110,7 +110,6 @@ packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/donations/index.ts admin_client 1
 packages/api/src/donor-portal/index.ts admin_client 1
 packages/api/src/donor-portal/index.ts operation_admin_context 1
-packages/api/src/donor-portal/receipts.ts operation_admin_context 1
 packages/api/src/donor-portal/route-helpers.ts admin_client 1
 packages/api/src/email/assets.ts admin_client 1
 packages/api/src/email/settings-store.ts admin_client 1

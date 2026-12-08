@@ -61,8 +61,20 @@ vi.mock("@asym/ui/components/shadcn/rich-text-editor", async (original) => ({
       onChange={(event) => onChange(event.target.value)}
     />
   ),
-  RichTextViewer: ({ value, size }: { value: string; size?: string }) => (
-    <div data-testid="rich-viewer" data-size={size ?? "responsive"}>
+  RichTextViewer: ({
+    value,
+    size,
+    imagePolicy,
+  }: {
+    value: string;
+    size?: string;
+    imagePolicy?: string;
+  }) => (
+    <div
+      data-testid="rich-viewer"
+      data-size={size ?? "responsive"}
+      data-image-policy={imagePolicy ?? "default"}
+    >
       {value}
     </div>
   ),
@@ -625,4 +637,74 @@ it("reads legacy private-note HTML without changing literal angle brackets", () 
   expect(screen.getByText(/A & B/).textContent).toBe("A & B\nSecond paragraph");
   expect(screen.getByText("Keep <person> and 2 < 3")).toBeTruthy();
   expect(screen.queryByText(/bad\(\)/)).toBeNull();
+});
+
+it("preserves literal <img> text in saved care activities and detects HTML entity-encoded custody src attributes", () => {
+  const custodyId = "33333333-3333-4333-8333-333333333333";
+  const literalImgText = "Explained <img> tags & Outlook rendering";
+  const encodedCustodyHtml = `<p>Encoded</p><img alt="encoded-photo" src="/api/media/${custodyId}?variant&#61;w320"/>`;
+  render(
+    <PersonnelProfile
+      personnel={person}
+      activities={[
+        entry("literal-img", "activity", literalImgText),
+        entry("encoded-custody", "activity", encodedCustodyHtml),
+      ]}
+      privateNotes={[]}
+    />,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  const activityPanel = screen.getByRole("region", { name: "Activity" });
+  expect(within(activityPanel).getByText(literalImgText)).toBeTruthy();
+  const viewer = within(activityPanel).getByTestId("rich-viewer");
+  expect(viewer.textContent).toBe(encodedCustodyHtml);
+  expect(viewer.getAttribute("data-image-policy")).toBe("care");
+});
+
+it("renders imported custody HTML images through RichTextViewer across care thread, care activities, and private notes", () => {
+  const custodyId = "33333333-3333-4333-8333-333333333333";
+  const threadHtml = `<p>Thread note</p><img alt="thread-photo" src="/api/media/${custodyId}"/>`;
+  const activityHtml = `<p>Visit photo</p><img alt="visit-photo" src="/api/media/${custodyId}?variant="/>`;
+  const privateHtml = `<p>Private photo</p><img alt="private-photo" src="/admin/api/media/${custodyId}?variant=w960"/>`;
+  render(
+    <PersonnelProfile
+      personnel={person}
+      activities={[
+        entry("thread-html", "thread", threadHtml),
+        entry("activity-html", "activity", activityHtml),
+      ]}
+      privateNotes={[
+        {
+          ...entry("private-html", "activity", privateHtml),
+          isPrivate: true,
+        },
+      ]}
+    />,
+  );
+  const overviewPanel = screen.getByRole("region", { name: "Recent activity" });
+  const overviewViewer = within(overviewPanel).getByTestId("rich-viewer");
+  expect(overviewViewer.textContent).toBe(activityHtml);
+  expect(overviewViewer.getAttribute("data-size")).toBe("sm");
+  expect(overviewViewer.getAttribute("data-image-policy")).toBe("care");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
+  const threadPanel = screen.getByRole("region", { name: "Care thread" });
+  const threadViewer = within(threadPanel).getByTestId("rich-viewer");
+  expect(threadViewer.textContent).toBe(threadHtml);
+  expect(threadViewer.getAttribute("data-size")).toBe("sm");
+  expect(threadViewer.getAttribute("data-image-policy")).toBe("care");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
+  const activityPanel = screen.getByRole("region", { name: "Activity" });
+  const activityViewer = within(activityPanel).getByTestId("rich-viewer");
+  expect(activityViewer.textContent).toBe(activityHtml);
+  expect(activityViewer.getAttribute("data-size")).toBe("sm");
+  expect(activityViewer.getAttribute("data-image-policy")).toBe("care");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Private notes" }));
+  const privatePanel = screen.getByRole("region", { name: "Private notes" });
+  const privateViewer = within(privatePanel).getByTestId("rich-viewer");
+  expect(privateViewer.textContent).toBe(privateHtml);
+  expect(privateViewer.getAttribute("data-size")).toBe("sm");
+  expect(privateViewer.getAttribute("data-image-policy")).toBe("care");
 });

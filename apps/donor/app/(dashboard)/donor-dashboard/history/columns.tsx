@@ -104,7 +104,7 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
       </span>
     );
   }
-  const receiptUrl = storedFile?.url ?? tx.receiptUrl;
+  const receiptUrl = storedFile?.url ?? null;
   if (tx.status !== "Paid" || !receiptUrl) {
     return <span className="sr-only">No receipt</span>;
   }

@@ -36,11 +36,13 @@ const gift = (overrides: Partial<Transaction>): Transaction => ({
   type: "One-Time",
   method: "Card",
   status: "Paid",
-  receiptUrl: "/api/donor/receipts/gift",
   ...overrides,
 });
 
-const fixture = vi.hoisted(() => ({ data: [] as unknown[] }));
+const fixture = vi.hoisted(() => ({
+  data: [] as unknown[],
+  donorName: null as string | null,
+}));
 const originalTz = process.env.TZ;
 
 vi.mock("@asym/database/hooks", () => ({
@@ -48,6 +50,12 @@ vi.mock("@asym/database/hooks", () => ({
     data: fixture.data,
     isLoading: false,
     isError: false,
+  }),
+  useDonorPortalSnapshot: () => ({
+    data:
+      fixture.donorName === null
+        ? undefined
+        : { profile: { displayName: fixture.donorName } },
   }),
 }));
 vi.mock("@asym/lib/view-transitions", () => ({
@@ -88,6 +96,7 @@ beforeEach(() => {
       removeListener: vi.fn(),
     })),
   );
+  fixture.donorName = null;
   fixture.data = [
     gift({ id: "jan", amount: 50 }),
     gift({ id: "mar-1", date: `${year}-03-02T12:00:00`, amount: 500 }),
@@ -131,6 +140,7 @@ const MONTHS = [
 ];
 
 it("uses the retained amount after a partial refund and qualifies an incomplete year", () => {
+  fixture.donorName = null;
   fixture.data = [
     gift({ amount: 80, refundedAmount: 12.25, olderGiftsOmitted: true }),
   ];
@@ -143,6 +153,7 @@ it("uses the retained amount after a partial refund and qualifies an incomplete 
 });
 
 it("keeps amounts from different currencies separate", () => {
+  fixture.donorName = null;
   fixture.data = [
     gift({ id: "us", amount: 50, currency: "USD" }),
     gift({ id: "ca", amount: 45, currency: "CAD" }),
@@ -153,16 +164,25 @@ it("keeps amounts from different currencies separate", () => {
 });
 
 it("offers the export for its eligible gifts and does not promise a download for an excluded gift", () => {
-  fixture.data = [gift({ receiptUrl: null, statementYear: null })];
+  fixture.donorName = null;
+  fixture.data = [gift({ statementYear: null })];
   const view = render(<DonorHistoryPage />);
   expect(
     screen.queryByRole("button", { name: `Download ${year} giving activity` }),
   ).toBeNull();
+  fixture.donorName = null;
   fixture.data = [gift({ statementYear: year })];
   view.rerender(<DonorHistoryPage />);
   expect(
     screen.getByRole("button", { name: `Download ${year} giving activity` }),
   ).toBeTruthy();
+});
+
+it("shows Giving activity for <name> even when the signed-in donor has zero gifts", () => {
+  fixture.data = [];
+  fixture.donorName = "  Avery Donor  ";
+  render(<DonorHistoryPage />);
+  expect(screen.getByText("Giving activity for Avery Donor.")).toBeTruthy();
 });
 
 it("lets donors open every month’s exact paid amount from the chart", () => {
@@ -218,6 +238,7 @@ it("keeps the hidden chart out of the tab order", () => {
 });
 
 it("offers no table when there is nothing to chart", () => {
+  fixture.donorName = null;
   fixture.data = [];
   render(<DonorHistoryPage />);
 
@@ -228,6 +249,7 @@ it("offers no table when there is nothing to chart", () => {
 });
 
 it("counts date-only New Year's gifts in the selected year", () => {
+  fixture.donorName = null;
   fixture.data = [gift({ id: "new-year", date: `${year}-01-01`, amount: 10 })];
   render(<DonorHistoryPage />);
 

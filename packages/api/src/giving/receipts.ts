@@ -19,6 +19,7 @@ import {
   type MailDependencies,
   type MailOutcome,
   type MailSubmission,
+  type PostedReceiptFacts,
 } from "../email/gateway";
 import {
   correctedReceiptFileUnavailable,
@@ -344,24 +345,72 @@ async function receiptRecipient(
   };
 }
 
+function formatPostedGiftDate(value: string) {
+  const iso = value.includes("T") ? value : `${value}T00:00:00.000Z`;
+  return new Date(iso).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+function buildPostedReceiptEmail(input: {
+  tenantId: string;
+  donationId: string;
+  stagedGiftId: string;
+  facts: PostedReceiptFacts;
+}): DonationReceiptEmail {
+  const formattedAmount = formatMoney(
+    input.facts.amountCents,
+    input.facts.currency,
+  );
+  const giftDate = formatPostedGiftDate(input.facts.giftDate);
+  const safeName = escapeHtml(input.facts.donorName);
+  const versionSuffix =
+    input.facts.factsVersion > 1 ? ` (v${input.facts.factsVersion})` : "";
+  const receiptRef = `Receipt #${input.facts.receiptNumber}${versionSuffix}`;
+
+  return {
+    html: [
+      `<p>Hello ${safeName},</p>`,
+      `<p>Thank you for your gift of <strong>${formattedAmount}</strong> on ${giftDate}.</p>`,
+      `<p>${escapeHtml(receiptRef)} · Donation ID: <code>${escapeHtml(input.donationId)}</code></p>`,
+    ].join("\n"),
+    idempotencyKey: ordinaryReceiptKey(
+      input.tenantId,
+      input.donationId,
+      input.stagedGiftId,
+    ),
+    subject: `Your donation receipt for ${formattedAmount}`,
+    text: [
+      `Hello ${input.facts.donorName},`,
+      `Thank you for your gift of ${formattedAmount} on ${giftDate}.`,
+      `${receiptRef} · Donation ID: ${input.donationId}`,
+    ].join("\n\n"),
+  };
+}
+
 function receiptSubmission(
   gift: ReceiptGift,
   { donor, recipient }: Awaited<ReturnType<typeof receiptRecipient>>,
 ): MailSubmission {
-  const receiptAt = (
+  const frozenPreCutoverReceipt = (
     requestedAt: Date,
     timestamp = requestedAt.toISOString(),
     amount?: number,
   ) =>
-    buildDonationReceiptEmail({
-      tenantId: gift.tenantId,
-      donationId: gift.donationId,
-      stagedGiftId: gift.id,
-      donorName: donor.name,
-      amount: amount ?? correctedAt(gift, timestamp).amountCents,
-      currency: gift.currency,
-      receiptDate: requestedAt,
-    });
+    contentOf(
+      buildDonationReceiptEmail({
+        tenantId: gift.tenantId,
+        donationId: gift.donationId,
+        stagedGiftId: gift.id,
+        donorName: donor.name,
+        amount: amount ?? correctedAt(gift, timestamp).amountCents,
+        currency: gift.currency,
+        receiptDate: requestedAt,
+      }),
+    );
   return {
     tenantId: gift.tenantId,
     purpose: "receipt",
@@ -376,8 +425,19 @@ function receiptSubmission(
       stagedGiftId: gift.id,
     },
     refusalMessage: (consent) => consentSkipMessage(consent.reason),
-    content: (requestedAt, timestamp, amount) =>
-      contentOf(receiptAt(requestedAt, timestamp, amount)),
+    content: (requestedAt, timestamp, facts) =>
+      facts
+        ? contentOf(
+            buildPostedReceiptEmail({
+              tenantId: gift.tenantId,
+              donationId: gift.donationId,
+              stagedGiftId: gift.id,
+              facts,
+            }),
+          )
+        : frozenPreCutoverReceipt(requestedAt, timestamp),
+    preCutoverContent: (requestedAt, timestamp, amount) =>
+      frozenPreCutoverReceipt(requestedAt, timestamp, amount),
   };
 }
 

@@ -15,11 +15,14 @@ Missionary updates use `/api/updates/media/start` and `/api/updates/media/finali
 
 - The file must be JPEG, PNG, WebP or GIF with matching leading bytes (415)
   and at most 5242880 bytes, checked on the declared and streamed body (413).
-- The route uploads with the caller's bearer client (never the service role)
-  and `upsert: false`, and answers 201 `{ url, path }` with the public URL.
-  A storage error is a generic 502.
-- Until #2407 PR (b), care images use this bucket and layout too, with public
-  URLs, as the editor did before.
+- Historically (under `#2407` PR a), the route uploaded to `document-uploads`
+  with the caller's bearer client (never the service role) and `upsert: false`,
+  answering 201 `{ url, path }` with the public URL (with a generic 502 on
+  storage errors).
+- Since WP4b (`20270128010000`), care images (`care-thread` and `care-note`)
+  upload into private media custody and serve through `/api/media/<id>`. Since
+  Media Purge PR 2b (`20270133010000`), `document-uploads` is closed with
+  `public = false`.
 
 ## Key layout
 
@@ -53,13 +56,21 @@ one where the caller holds a live membership row, through
 
 - The folder check splits the name with `string_to_array(name, '/')` and
   wraps `auth.uid()` as `(SELECT auth.uid())`; it never casts a segment.
-- Objects already at `editor/<random>-<timestamp>.<ext>` stay where they are,
-  and their public URLs still serve them. They are outside the owner-folder
-  layout, so no signed-in user can read, update, move or delete them through
-  the Storage API; only the server can.
-- The bucket stays `public`, so public object URLs are served without any
-  SELECT policy, to anyone who has the URL, whatever the policies say.
-  Listing, signed URLs and downloads through the API go through RLS.
+- Objects already at `editor/<random>-<timestamp>.<ext>` stay where they are;
+  historically their public URLs served them while the bucket was
+  `public = true`, but since Media Purge PR 2b (`20270133010000`) set
+  `document-uploads` to `public = false`, unauthenticated public URLs are
+  rejected. Because they are outside the owner-folder layout, no signed-in user
+  can read, update, move or delete them through the Storage API; only the
+  server can.
+- Historically (under `#2407` PR a and WP2b) the bucket stayed `public = true`,
+  so public object URLs were served without any SELECT policy to anyone holding
+  the URL. Since Media Purge PR 2b (`20270133010000`), `document-uploads` has
+  `public = false`: public `/storage/v1/object/public/document-uploads/...` and
+  `/storage/v1/render/image/public/document-uploads/...` requests are rejected,
+  and reads go through authenticated owner-folder Storage RLS or the custody
+  `/api/media/<id>` proxy. Listing, signed URLs and downloads through the API
+  go through RLS.
 - Until the second release of WP2b the two folder policies read
   `profiles.tenant_id`, which put them in the sanctioned reader set of
   `docs/security/identity-person-anchor.md` (#2267). No policy reads it now.
@@ -72,12 +83,24 @@ in the tenant the `editor/{tenantId}/...` path names, through
 the request headers (plan 5.2; activation review Q10). A person with two
 memberships, or two rows in one tenant, uploads in each; a person whose
 membership has ended no longer reads or deletes their images in that tenant's
-folder through the API. That does not withdraw an image: anyone who already
-has its public URL can still fetch it. Reads and deletes now require the
-owner-folder layout, so the legacy `editor/<random>-<timestamp>.<ext>`
-objects above stay at their public URLs and are reachable through the API
-only by the server (the coordinator's no-legacy ruling). No policy reads
-`profiles.tenant_id` any more.
+folder through the API. While the bucket remained `public = true` in WP2b,
+ending a membership did not withdraw a public URL; Media Purge PR 2b
+(`20270133010000`) closed that gap by flipping `document-uploads` to
+`public = false`. Reads and deletes now require the owner-folder layout, so
+the legacy `editor/<random>-<timestamp>.<ext>` objects above are reachable
+through the API only by the server (the coordinator's no-legacy ruling). No
+policy reads `profiles.tenant_id` any more.
+
+**Since Media Purge PR 2b (AL-2678,
+`20270133010000_media_purge_2b_close_public_buckets.sql`).** After an
+automatic fail-closed 7-table legacy URL preflight check and a strict
+`storage.objects` `pg_policies` safety guard, `document-uploads` is set to
+`public = false`. Existing `storage.objects` rows, bucket limits (`5242880`
+bytes and the four image types), and all four authenticated owner-folder
+policies stay intact; reads now require either authenticated owner-folder
+Storage access or the `/api/media/<id>` custody proxy. Earlier historical
+migration behavior (`public = true` at `#2407` PR a and WP2b) is preserved
+only when replaying up to those historical migrations.
 
 ## Bucket limits
 
@@ -111,9 +134,12 @@ note, not the repository. Nothing is moved, deleted or rewritten.
 - Apply the migration and deploy the apps together. Migration first: the old
   editor's direct uploads are refused until the apps deploy. Apps first: the
   new route works, but the old policies still allow direct uploads.
-- After deploy: in the Mission Control care editor, insert an image (201),
-  publish, open its URL signed out (200); upload an over-limit file and a
-  non-image type (413, 415); `list()` the bucket signed out (empty).
+- Historically for `#2407` PR a (before WP4b `20270128010000` and Media Purge
+  PR 2b `20270133010000`), deploy checks verified signed-out public URL reads
+  (`200`); after `20270133010000`, signed-out
+  `/storage/v1/object/public/document-uploads/...` requests must be rejected
+  (`400`/`404`) while authenticated owner reads and `/api/media/<id>` custody
+  reads succeed (`200`).
 
 ## Rollback
 

@@ -14,12 +14,7 @@ import {
 } from "./identity-keys.postgrest-fixture";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
-import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
-import {
-  getDonorPortalSnapshot,
-  getOwnedDonation,
-  resolveDonorPortalContext,
-} from "../../../../packages/api/src/donor-portal/service";
+import { getDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getComments } from "../../../../packages/api/src/posts/comments";
 import { GET as getFeed } from "../../../../packages/api/src/posts/index";
 import { FEED_POST_AUTHOR_SELECT } from "../../../../packages/api/src/posts/select";
@@ -277,34 +272,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [ids.plW!]: ["Cedar", "Cedar"],
           [ids.plV!]: ["Party Vale", "Party Vale"],
         });
-        const context = await resolveDonorPortalContext(
-          client as never,
-          user.giver,
-          TA,
-        );
-        const named = (rows: Awaited<ReturnType<typeof getOwnedDonation>>[]) =>
-          buildDonorPortalSnapshot({
-            profile: context.profile,
-            donor: context.donor,
-            donations: rows,
-            pledges: [],
-            feedPreferences: null,
-          }).donations.map((g) => [g.id, g.designation.name]);
-        const receipts = [];
-        for (const [gift, name] of [
-          [ids.gW!, "Cedar"],
-          [ids.gV!, "Party Vale"],
-        ] as const) {
-          const row = await getOwnedDonation({
-            supabaseAdmin: client as never,
-            donationId: gift,
-            donorId: ids.dGiver!,
-            tenantId: TA,
-          });
-          expect(row.missionary?.worker_public_name).toBe(name);
-          expect(named([row])).toEqual([[gift, name]]);
-          receipts.push(row);
-        }
         const giverClient = createClient(url!, anon!, {
           auth: { persistSession: false, autoRefreshToken: false },
           global: {
@@ -325,9 +292,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [ids.gV, "Party Vale"],
           [ids.gW, "Cedar"],
         ]);
-        expect(JSON.stringify([snapshot, receipts, statement])).not.toMatch(
-          FORBIDDEN,
-        );
+        expect(JSON.stringify([snapshot, statement])).not.toMatch(FORBIDDEN);
       });
 
       it("the feed's exported author select (AL-2680: the feed reads its rows on the caller's token and names them with this select) names W's post Cedar and X's post Missionary; GET /api/donations gives the worker's public name and a profile of only id and avatar_url; GraphQL gives Missionary.publicName; no response holds a forbidden name", async () => {

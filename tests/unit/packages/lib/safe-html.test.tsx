@@ -1,9 +1,13 @@
 import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { SafeHtml } from "../../../../packages/lib/components/safe-html";
 import { sanitizeRichTextHtml } from "../../../../packages/lib/html/sanitize";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("safe rich HTML boundary", () => {
   it("removes scripts, executable links, event handlers and SVG", () => {
@@ -105,6 +109,40 @@ describe("safe rich HTML boundary", () => {
         expect(link.hasAttribute("class")).toBe(false);
       }
       expect(document.querySelector("[class]")).toBeNull();
+    } finally {
+      dom.window.close();
+    }
+  });
+
+  it("drops external <img> and <image> tags under care imagePolicy while preserving custody and project legacy storage images", () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://projalpha123.supabase.co");
+    const assetId = "33333333-3333-4333-8333-333333333333";
+    const legacyUrl = `https://projalpha123.supabase.co/storage/v1/object/public/document-uploads/editor/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/${assetId}.png`;
+    const html = [
+      `<p>Note</p>`,
+      `<img alt=">" src="https://evil.example/pixel">`,
+      `<img alt="x>y" src="/api/media/${assetId}">`,
+      `<image src="https://evil.example/pixel">`,
+      `<IMAGE SRC="https://evil.example/pixel2"/>`,
+      `<img alt="other-origin" src="https://other.supabase.co/storage/v1/object/public/document-uploads/editor/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/${assetId}.png">`,
+      `<img alt="legacy" src="${legacyUrl}">`,
+      `<img alt="missing-src">`,
+    ].join("");
+
+    const markup = renderToStaticMarkup(
+      <SafeHtml html={html} imagePolicy="care" />,
+    );
+    const dom = new JSDOM(markup);
+    try {
+      const imgs = [...dom.window.document.querySelectorAll("img")];
+      expect(imgs.map((img) => img.getAttribute("src"))).toEqual([
+        `/admin/api/media/${assetId}`,
+        legacyUrl,
+      ]);
+      expect(markup).not.toContain("evil.example");
+      expect(markup).not.toContain("other.supabase.co");
+      expect(dom.window.document.querySelector("image")).toBeNull();
     } finally {
       dom.window.close();
     }

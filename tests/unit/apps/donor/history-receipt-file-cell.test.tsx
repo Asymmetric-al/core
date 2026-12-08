@@ -30,7 +30,6 @@ function gift(over: Partial<Transaction>): Transaction {
     type: "One-Time",
     method: "Card",
     status: "Paid",
-    receiptUrl: "/api/donor/receipts/gift-1",
     ...over,
   };
 }
@@ -45,7 +44,6 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     render(
       <ReceiptLink
         tx={gift({
-          receiptUrl: null,
           receiptFile: { state: "ready", url: FILE_URL },
         })}
       />,
@@ -74,16 +72,8 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("(rule 3) a gift with no stored file keeps today's cell: the old receipt, or none", () => {
+  it("(rule 3) a gift with no stored file shows No receipt with no legacy fallback button", () => {
     render(<ReceiptLink tx={gift({})} />);
-    fireEvent.click(screen.getByRole("button", { name: /Download receipt/ }));
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/donor/receipts/gift-1",
-      {},
-    );
-    cleanup();
-
-    render(<ReceiptLink tx={gift({ receiptUrl: null })} />);
     expect(screen.getByText("No receipt")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -93,11 +83,7 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
       { state: "ready", url: FILE_URL } as const,
       { state: "pending" } as const,
     ]) {
-      render(
-        <ReceiptLink
-          tx={gift({ status: "Refunded", receiptUrl: null, receiptFile })}
-        />,
-      );
+      render(<ReceiptLink tx={gift({ status: "Refunded", receiptFile })} />);
       expect(screen.getByText("No receipt")).toBeTruthy();
       expect(screen.queryByRole("button")).toBeNull();
       expect(screen.queryByText("Receipt not ready yet")).toBeNull();
@@ -115,7 +101,7 @@ it("announces Being reissued and suppresses the legacy download", () => {
     fund: null,
   });
   expect(tx.receiptFile).toEqual({ state: "reissuing" });
-  expect(tx.receiptUrl).toBeNull();
+  expect("receiptUrl" in tx).toBe(false);
   render(<ReceiptLink tx={tx} />);
   expect(screen.getByText("Being reissued")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();

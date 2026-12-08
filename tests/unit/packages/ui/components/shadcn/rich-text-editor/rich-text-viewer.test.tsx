@@ -12,22 +12,28 @@ afterEach(() => {
 
 describe("rich-text-editor/rich-text-viewer", () => {
   it.each(["json", "html"])(
-    "adds the admin prefix to a care image in %s",
+    "adds the admin prefix to a care image in %s including empty variant queries",
     (kind) => {
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       try {
         const src = "/api/media/33333333-3333-4333-8333-333333333333";
-        const value =
-          kind === "json"
-            ? JSON.stringify({
-                type: "doc",
-                content: [{ type: "image", attrs: { src, alt: "care" } }],
-              })
-            : `<p><img src="${src}" alt="care"/></p>`;
-        render(<RichTextViewer value={value} />);
-        expect(
-          screen.getByRole("img", { name: "care" }).getAttribute("src"),
-        ).toBe("/admin" + src);
+        for (const saved of [src, `${src}?variant=`]) {
+          const value =
+            kind === "json"
+              ? JSON.stringify({
+                  type: "doc",
+                  content: [
+                    { type: "image", attrs: { src: saved, alt: "care" } },
+                  ],
+                })
+              : `<p><img src="${saved}" alt="care"/></p>`;
+          const { unmount } = render(<RichTextViewer value={value} />);
+          expect(
+            screen.getByRole("img", { name: "care" }).getAttribute("src"),
+            saved,
+          ).toBe("/admin" + src);
+          unmount();
+        }
       } finally {
         vi.unstubAllEnvs();
       }
@@ -151,6 +157,111 @@ describe("rich-text-editor/rich-text-viewer", () => {
       expect(root.classList.contains("sm:prose-base"), value).toBe(false);
       expect(root.classList.contains("custom-class"), value).toBe(true);
       unmount();
+    }
+  });
+
+  it("drops external <img> and <image> elements under care imagePolicy in both HTML and TipTap JSON", () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    try {
+      const id = "33333333-3333-4333-8333-333333333333";
+      const htmlValue = `<p>Care</p><img alt=">" src="/api/media/${id}"/><img alt="x>y" src="https://evil.example/pixel"><image src="https://evil.example/pixel2"/><IMAGE SRC="https://evil.example/pixel3">`;
+      const htmlRender = render(
+        <RichTextViewer value={htmlValue} imagePolicy="care" />,
+      );
+      const htmlImgs = [...htmlRender.container.querySelectorAll("img")];
+      expect(htmlImgs.map((img) => img.getAttribute("src"))).toEqual([
+        `/admin/api/media/${id}`,
+      ]);
+      expect(htmlRender.container.innerHTML).not.toContain("evil.example");
+      htmlRender.unmount();
+
+      const jsonValue = JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Care JSON" }],
+          },
+          {
+            type: "image",
+            attrs: { src: `/api/media/${id}`, alt: "allowed" },
+          },
+          {
+            type: "image",
+            attrs: { src: "https://evil.example/pixel", alt: "blocked" },
+          },
+        ],
+      });
+      const jsonRender = render(
+        <RichTextViewer value={jsonValue} imagePolicy="care" />,
+      );
+      const jsonImgs = [...jsonRender.container.querySelectorAll("img")];
+      expect(jsonImgs.map((img) => img.getAttribute("src"))).toEqual([
+        `/admin/api/media/${id}`,
+      ]);
+      expect(jsonRender.container.innerHTML).not.toContain("evil.example");
+      jsonRender.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("handles null child nodes safely under care imagePolicy", () => {
+    const { container } = render(
+      <RichTextViewer
+        value='{"type":"doc","content":[null]}'
+        imagePolicy="care"
+      />,
+    );
+    expect(container.querySelector(".tiptap")?.innerHTML).toBe("");
+  });
+
+  it("rejects CSS declarations injected via image width while preserving valid numeric and percentage widths", () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    try {
+      const id = "33333333-3333-4333-8333-333333333333";
+      const injected = JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "image",
+            attrs: {
+              src: `/api/media/${id}`,
+              alt: "injected-width",
+              width: "100%;background:url(//evil.example/pixel)",
+            },
+          },
+          {
+            type: "image",
+            attrs: {
+              src: `/api/media/${id}`,
+              alt: "percent-width",
+              width: "50%",
+            },
+          },
+          {
+            type: "image",
+            attrs: {
+              src: `/api/media/${id}`,
+              alt: "pixel-width",
+              width: 320,
+            },
+          },
+        ],
+      });
+      const { container } = render(
+        <RichTextViewer value={injected} imagePolicy="care" />,
+      );
+      expect(container.innerHTML).not.toContain("evil.example");
+      expect(container.innerHTML).not.toContain("background");
+      const injectedImg = screen.getByRole("img", { name: "injected-width" });
+      expect(injectedImg.getAttribute("style")).toBeNull();
+      const percentImg = screen.getByRole("img", { name: "percent-width" });
+      expect(percentImg.getAttribute("style")).toContain("width: 50%");
+      const pixelImg = screen.getByRole("img", { name: "pixel-width" });
+      expect(pixelImg.getAttribute("style")).toContain("width: 320px");
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 });

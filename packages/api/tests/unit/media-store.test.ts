@@ -2802,4 +2802,90 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
       },
     ]);
   });
+
+  it("AL-2678 WP4b: scopes disposable fail_abandoned_media_uploads to the fixture tenant and omits the parameter in production runs", async () => {
+    const runId = randomUUID();
+    const token = randomUUID();
+    const seenFailParams: Array<Record<string, unknown>> = [];
+
+    fakeState.customRpcHandler = async (fnName, params) => {
+      if (fnName === "open_media_purge_run") {
+        return {
+          data: {
+            run_id: runId,
+            fencing_token: token,
+            expires_at: new Date(Date.now() + 600_000).toISOString(),
+          },
+          error: null,
+        };
+      }
+      if (fnName === "fail_abandoned_media_uploads") {
+        seenFailParams.push({ ...params });
+        return { data: { abandoned_count: 0 }, error: null };
+      }
+      if (fnName === "claim_media_generation_purges") {
+        return {
+          data: {
+            scanned: 0,
+            skipped_live_use: 0,
+            skipped_shared: 0,
+            claims: [],
+          },
+          error: null,
+        };
+      }
+      if (fnName === "claim_media_staging_sweeps") {
+        return { data: { claims: [] }, error: null };
+      }
+      if (fnName === "finish_media_purge_run") {
+        return { data: { ok: true }, error: null };
+      }
+      return null;
+    };
+
+    await runDisposableMediaPurgeAndSweep({ tenantId: tenantA });
+    await runMediaPurgeAndSweep();
+
+    expect(seenFailParams).toEqual([
+      {
+        p_fencing_token: token,
+        p_limit: 50,
+        p_disposable_tenant_id: tenantA,
+      },
+      {
+        p_fencing_token: token,
+        p_limit: 50,
+      },
+    ]);
+
+    fakeState.customRpcHandler = async (fnName) => {
+      if (fnName === "open_media_purge_run") {
+        return {
+          data: {
+            run_id: runId,
+            fencing_token: token,
+            expires_at: new Date(Date.now() + 600_000).toISOString(),
+          },
+          error: null,
+        };
+      }
+      if (fnName === "fail_abandoned_media_uploads") {
+        return {
+          data: null,
+          error: {
+            code: "42501",
+            message: "media_purge_disposable_scope_refused",
+          },
+        };
+      }
+      if (fnName === "finish_media_purge_run") {
+        return { data: { ok: true }, error: null };
+      }
+      return null;
+    };
+
+    await expect(
+      runDisposableMediaPurgeAndSweep({ tenantId: tenantA }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
 });

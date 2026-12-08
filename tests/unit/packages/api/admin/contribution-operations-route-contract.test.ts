@@ -19,7 +19,6 @@ import {
   projectCorrectionRequestsForViewer,
 } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
-import { GET as donorReceiptGET } from "../../../../../packages/api/src/donor-portal/receipts";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { policies } from "../projection/fixtures";
@@ -291,7 +290,6 @@ const mocks = vi.hoisted(() => ({
   loadFieldPolicies: vi.fn(),
   buildAdminCrmExportGroups: vi.fn(),
   resolveDonorPortalContext: vi.fn(),
-  getOwnedDonation: vi.fn(),
   getAuthContext: vi.fn(),
   createRequestSessionClient: vi.fn(),
 }));
@@ -365,7 +363,6 @@ vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
 }));
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: mocks.resolveDonorPortalContext,
-  getOwnedDonation: mocks.getOwnedDonation,
 }));
 
 function expectInertDownloadHeaders(response: Response) {
@@ -399,18 +396,6 @@ beforeEach(() => {
     },
     donor: { id: "donor-1" },
   });
-  const donationRow = {
-    id: "don-1",
-    amount_cents: 2500,
-    refunded_amount_cents: 0,
-    currency: "USD",
-    status: "completed",
-    payment_status: "completed",
-    created_at: "2026-03-10T12:00:00.000Z",
-    gift_date: "2026-03-10T12:00:00.000Z",
-    funds: { id: "fund-1", name: "General Fund" },
-  };
-  mocks.getOwnedDonation.mockResolvedValue(donationRow);
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
@@ -443,14 +428,6 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       requestId: "req-2",
       sessionClient: {},
     });
-    expectInertDownloadHeaders(response);
-  });
-
-  it("sets nosniff, private no-store, and attachment on donor receipt download", async () => {
-    const response = await donorReceiptGET(
-      new NextRequest("http://localhost/api/donor/receipts/don-1"),
-      { params: Promise.resolve({ donationId: "don-1" }) },
-    );
     expectInertDownloadHeaders(response);
   });
 

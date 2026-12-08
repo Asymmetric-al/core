@@ -200,7 +200,6 @@ export type DonorPortalDonation = {
     | "Reversed";
   type: "Recurring" | "One-Time";
   method: string;
-  receiptUrl: string | null;
   statementYear: number | null;
   designation: {
     id: string | null;
@@ -268,18 +267,23 @@ function normalizeCurrency(currency: string | null | undefined): string {
   return (currency || "usd").toUpperCase();
 }
 
+function trimmedText(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function displayNameFromParts(row: {
   display_name?: string | null;
   full_name?: string | null;
   first_name?: string | null;
   last_name?: string | null;
 }) {
-  const direct = row.display_name || row.full_name;
-  if (direct?.trim()) return direct.trim();
+  const direct = trimmedText(row.display_name) ?? trimmedText(row.full_name);
+  if (direct) return direct;
 
   const parts = [row.first_name, row.last_name]
-    .filter((part): part is string => Boolean(part?.trim()))
-    .map((part) => part.trim());
+    .map((part) => trimmedText(part))
+    .filter((part): part is string => part !== null);
 
   return parts.join(" ");
 }
@@ -479,10 +483,8 @@ function paymentLabel(value: string | null | undefined): string {
 function storedReceiptFile(
   files: ReadonlyMap<string, DonorPortalReceiptFile> | undefined,
   postedGiftId: string | undefined,
-): { receiptFile?: DonorPortalReceiptFile; receiptUrl?: null } {
+): { receiptFile?: DonorPortalReceiptFile } {
   const receiptFile = postedGiftId ? files?.get(postedGiftId) : undefined;
-  if (receiptFile?.state === "reissuing")
-    return { receiptFile, receiptUrl: null };
   return receiptFile ? { receiptFile } : {};
 }
 
@@ -538,6 +540,7 @@ export function buildDonorPortalSnapshot(input: {
   const postedGiftIdByDonationId = new Map<string, string>();
   const importedPostedDonations: DonorPortalDonation[] = [];
   const importedPostedIds = new Set<string>();
+  const refundedNonDonationYears = new Set<number>();
   const existingDonationIds = new Set(
     input.donations.map((donation) => donation.id),
   );
@@ -567,8 +570,18 @@ export function buildDonorPortalSnapshot(input: {
       !first.recorded_outside_asym &&
       !refundedCents &&
       !reversedCents
-    )
+    ) {
+      if (!first.donation_id) {
+        const parsedYear = new Date(
+          first.gift_date.includes("T")
+            ? first.gift_date
+            : `${first.gift_date}T00:00:00.000Z`,
+        ).getUTCFullYear();
+        if (Number.isFinite(parsedYear))
+          refundedNonDonationYears.add(parsedYear);
+      }
       continue;
+    }
     const primaryLine =
       lines.find((line) => line.effective_amount_cents > 0) ?? first;
     const date = first.gift_date.includes("T")
@@ -623,7 +636,6 @@ export function buildDonorPortalSnapshot(input: {
       method: first.recorded_outside_asym
         ? "Recorded outside Asym"
         : "Saved payment method",
-      receiptUrl: null,
       ...storedReceiptFile(input.receiptFiles, postedGiftId),
       statementYear: new Date(date).getUTCFullYear(),
       designation,
@@ -669,7 +681,6 @@ export function buildDonorPortalSnapshot(input: {
       status,
       type: donationType(donation),
       method: paymentLabel(donation.payment_method),
-      receiptUrl: receipted ? `/api/donor/receipts/${donation.id}` : null,
       ...storedReceiptFile(
         input.receiptFiles,
         postedGiftIdByDonationId.get(donation.id),
@@ -763,7 +774,10 @@ export function buildDonorPortalSnapshot(input: {
     ["active", "processing", "trialing"].includes(gift.status.toLowerCase()),
   ).length;
   const statementYears = [
-    ...new Set(donationModels.flatMap((gift) => gift.statementYear ?? [])),
+    ...new Set([
+      ...donationModels.flatMap((gift) => gift.statementYear ?? []),
+      ...refundedNonDonationYears,
+    ]),
   ].sort((a, b) => b - a);
   const supportedDesignations = new Set<string>();
 
@@ -810,9 +824,9 @@ export function buildDonorPortalSnapshot(input: {
   });
 
   const displayName =
-    input.donor.name ||
-    displayNameFromParts(input.profile) ||
-    input.profile.email ||
+    trimmedText(input.donor.name) ??
+    trimmedText(displayNameFromParts(input.profile)) ??
+    trimmedText(input.profile.email) ??
     "Donor";
 
   const donorAvatar =
@@ -831,7 +845,7 @@ export function buildDonorPortalSnapshot(input: {
     profile: {
       id: input.profile.id,
       displayName,
-      email: input.profile.email || input.donor.email,
+      email: trimmedText(input.profile.email) ?? trimmedText(input.donor.email),
       phone: input.profile.phone || input.donor.phone || input.donor.mobile,
       avatarUrl,
     },

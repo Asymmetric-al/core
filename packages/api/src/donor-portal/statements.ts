@@ -1,4 +1,5 @@
 import {
+  ScopeRefusedError,
   getAuthContext,
   hasContextRoleClass,
   requestScopeOf,
@@ -26,6 +27,7 @@ export async function GET(
 ) {
   try {
     const auth = await getAuthContext(request);
+    if (auth.scopeRefused) throw new ScopeRefusedError(auth.assignmentDenial);
     if (!auth.userId)
       throw new ApiHttpError(401, "Sign in to download giving activity.");
     const scope = requestScopeOf(auth);

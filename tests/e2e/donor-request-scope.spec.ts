@@ -174,7 +174,10 @@ test("leaving the portal for the public checkout loads one new document, whose o
         status: "Paid",
         type: "One-Time",
         method: "Card",
-        receiptUrl: "/api/donor/receipts/e2e-paid-gift",
+        receiptFile: {
+          state: "ready",
+          url: "/api/donor/receipt-files/e2e-paid-gift",
+        },
         statementYear: 2026,
         designation: {
           id: missionary.id,

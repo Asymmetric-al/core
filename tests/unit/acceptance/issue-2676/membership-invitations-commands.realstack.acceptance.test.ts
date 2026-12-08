@@ -544,6 +544,31 @@ describe.skipIf(!ADMIN_URL)(
         expect((await list()).rows[0]?.mail_delivery).not.toBe(
           "sender_name_missing",
         );
+
+        const logKey = `auth/${i.tenantA}/${queued.dispatch_id}/auth_invitation`;
+        expect(
+          (
+            await db.query(
+              "insert into public.email_send_logs(tenant_id,idempotency_key,correlation_id,status,error_code,purpose,source_kind,source_id,recipient_kind,recipient_id,consent,request_digest) values ($1,$2,$3,'bounced','email.suppressed','auth_invitation','auth_request',$4,'typed',$5,'{}',repeat('a',64))",
+              [i.tenantA, logKey, randomUUID(), queued.invitation_id, i.adminA],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await list()).rows).toEqual([
+          { id: queued.invitation_id, mail_delivery: "suppressed" },
+        ]);
+        expect(
+          (
+            await db.query(
+              "update public.email_send_logs set error_code='email.bounced' where tenant_id=$1 and idempotency_key=$2",
+              [i.tenantA, logKey],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect((await list()).rows).toEqual([
+          { id: queued.invitation_id, mail_delivery: "bounced" },
+        ]);
+
         const other = await runAs(
           db,
           "authenticated",

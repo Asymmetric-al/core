@@ -320,7 +320,6 @@ describe("donor portal model", () => {
     expect(snapshot.donations[0]).toMatchObject({
       id: "donation-1",
       amount: 100,
-      receiptUrl: "/api/donor/receipts/donation-1",
       status: "Paid",
       type: "Recurring",
       designation: {
@@ -328,6 +327,7 @@ describe("donor portal model", () => {
         type: "missionary",
       },
     });
+    expect("receiptUrl" in snapshot.donations[0]!).toBe(false);
     expect(snapshot.donations[1]?.status).toBe("Processing");
     expect(snapshot.donations.map((gift) => gift.method)).toEqual([
       "Saved payment method",
@@ -360,5 +360,88 @@ describe("donor portal model", () => {
       stripeManaged: true,
       recurringGiftIds: ["pledge-1"],
     });
+  });
+
+  it("trims whitespace-only donor name and email fallbacks to match donor_annual_activity", () => {
+    const baseInput = {
+      now: new Date("2026-05-15T00:00:00.000Z"),
+      profile: {
+        id: "profile-1",
+        email: "   ",
+        first_name: "  Ada  ",
+        last_name: "   ",
+        full_name: "  Ada Lovelace  ",
+        display_name: "  \t ",
+        phone: null,
+        avatar_url: null,
+      },
+      donor: {
+        id: "donor-1",
+        tenant_id: "tenant-1",
+        profile_id: "profile-1",
+        missionary_id: null,
+        name: "   ",
+        email: "  ada@example.com  ",
+        phone: null,
+        mobile: null,
+        preferred_contact: "email",
+        avatar_url: null,
+        location: null,
+        status: "active",
+        giving_preferences: {},
+        total_given: 0,
+        first_gift_date: null,
+        last_gift_date: null,
+        last_gift_amount: null,
+        gift_count: 0,
+        frequency: null,
+        joined_date: "2026-01-01",
+        receipt_email_frequency: "monthly",
+        default_update_frequency: "weekly",
+        preferred_language: "en",
+        do_not_contact: false,
+        do_not_email: false,
+        has_active_pledge: false,
+        stripe_customer_id: null,
+      },
+      donations: [],
+      pledges: [],
+      feedPreferences: null,
+    };
+
+    const fullNameFallback = buildDonorPortalSnapshot(baseInput);
+    expect(fullNameFallback.profile.displayName).toBe("Ada Lovelace");
+    expect(fullNameFallback.profile.email).toBe("ada@example.com");
+
+    const partsFallback = buildDonorPortalSnapshot({
+      ...baseInput,
+      profile: {
+        ...baseInput.profile,
+        full_name: "   ",
+      },
+      donor: {
+        ...baseInput.donor,
+        email: "   ",
+      },
+    });
+    expect(partsFallback.profile.displayName).toBe("Ada");
+    expect(partsFallback.profile.email).toBeNull();
+
+    const defaultFallback = buildDonorPortalSnapshot({
+      ...baseInput,
+      profile: {
+        ...baseInput.profile,
+        full_name: "   ",
+        first_name: "   ",
+        last_name: "   ",
+        email: "  \n ",
+      },
+      donor: {
+        ...baseInput.donor,
+        email: "   ",
+      },
+    });
+    expect(defaultFallback.profile.displayName).toBe("Donor");
+    expect(defaultFallback.profile.email).toBeNull();
   });
 });
