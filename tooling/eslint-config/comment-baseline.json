@@ -1465,7 +1465,7 @@
   "tests/unit/acceptance/issue-2406/profiles-storage.realstack.acceptance.test.ts": 7,
   "tests/unit/acceptance/issue-2406/static.acceptance.test.ts": 14,
   "tests/unit/acceptance/issue-2407/editor-component.acceptance.test.tsx": 1,
-  "tests/unit/acceptance/issue-2407/editor-image-routes.acceptance.test.ts": 8,
+  "tests/unit/acceptance/issue-2407/editor-image-routes.acceptance.test.ts": 7,
   "tests/unit/acceptance/issue-2407/editor-images.realstack.acceptance.test.ts": 6,
   "tests/unit/acceptance/issue-2407/harness.ts": 21,
   "tests/unit/acceptance/issue-2407/static.acceptance.test.ts": 11,

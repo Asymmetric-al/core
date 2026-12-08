@@ -6,6 +6,8 @@ import { receiptFileRenderingOn } from "../../../../../packages/api/src/receipt-
 
 import {
   EXPECTED_FILE_STATES,
+  PORTAL_DONOR,
+  receiptFixtureId,
   fakeAdmin,
   fileStateCases,
   fileStatesOf,
@@ -190,7 +192,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
   it("offers a ready file of a gift whose current facts are this donor's, by the organization, and nothing for another donor's", async () => {
     const posted = (postedGiftId: string, donationId: string | null) => ({
       tenant_id: "t-1",
-      donor_id: "d-1",
+      donor_id: PORTAL_DONOR,
       donation_id: donationId,
       posted_gift_id: postedGiftId,
       legal_entity_id: "entity-1",
@@ -214,44 +216,51 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
           created_at: "2026-03-02T00:00:00.000Z",
         },
       ],
-      postedLines: [posted("pg-own", "g-1"), posted("pg-moved", null)],
+      postedLines: [
+        posted(receiptFixtureId(11), "g-1"),
+        posted(receiptFixtureId(12), null),
+      ],
       tables: {
         posted_gift_entries: [],
         gift_receipt_facts: [
           {
-            id: "f-own",
+            id: receiptFixtureId(21),
             tenant_id: "t-1",
-            posted_gift_id: "pg-own",
+            posted_gift_id: receiptFixtureId(11),
             facts_version: 1,
-            donor_id: "d-1",
+            donor_id: PORTAL_DONOR,
           },
           {
-            id: "f-moved-1",
+            id: receiptFixtureId(22),
             tenant_id: "t-1",
-            posted_gift_id: "pg-moved",
+            posted_gift_id: receiptFixtureId(12),
             facts_version: 1,
-            donor_id: "d-1",
+            donor_id: PORTAL_DONOR,
           },
           {
-            id: "f-moved-2",
+            id: receiptFixtureId(23),
             tenant_id: "t-1",
-            posted_gift_id: "pg-moved",
+            posted_gift_id: receiptFixtureId(12),
             facts_version: 2,
-            donor_id: "d-other",
+            donor_id: receiptFixtureId(2),
           },
         ],
         gift_receipt_files: [
           {
             tenant_id: "t-1",
-            facts_id: "f-own",
+            facts_id: receiptFixtureId(21),
             template_version: 1,
+            receipt_file_reissue_pending: false,
+            claimed_at: null,
             status: "ready",
             pending_reason: null,
           },
           {
             tenant_id: "t-1",
-            facts_id: "f-moved-1",
+            facts_id: receiptFixtureId(22),
             template_version: 1,
+            receipt_file_reissue_pending: false,
+            claimed_at: null,
             status: "ready",
             pending_reason: null,
           },
@@ -268,10 +277,13 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     expect(
       snapshot.donations.find((donation) => donation.id === "g-1"),
     ).toMatchObject({
-      receiptFile: { state: "ready", url: "/api/donor/receipt-files/pg-own" },
+      receiptFile: {
+        state: "ready",
+        url: `/api/donor/receipt-files/${receiptFixtureId(11)}`,
+      },
     });
     const moved = snapshot.donations.find(
-      (donation) => donation.id === "pg-moved",
+      (donation) => donation.id === receiptFixtureId(12),
     );
     expect(moved && "receiptFile" in moved).toBe(false);
     for (const read of reads.filter((entry) =>
@@ -301,7 +313,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       input: { donationId?: string; date: string; cents?: number },
     ) => ({
       tenant_id: "t-1",
-      donor_id: "d-1",
+      donor_id: PORTAL_DONOR,
       donation_id: input.donationId ?? null,
       posted_gift_id: postedGiftId,
       legal_entity_id: "entity-1",
