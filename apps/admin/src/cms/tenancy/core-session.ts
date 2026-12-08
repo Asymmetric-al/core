@@ -108,6 +108,7 @@ export async function readMediaCustody(
     )
     .is("ministry_media_uploads", null)
     .is("donor_avatar_uploads", null)
+    .is("care_purpose", null)
     .eq("id", assetId)
     .eq("tenant_id", session.tenantId)
     .maybeSingle();

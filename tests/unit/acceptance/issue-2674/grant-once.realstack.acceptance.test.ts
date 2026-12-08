@@ -5,6 +5,13 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import {
+  asCaller,
+  asHumanCommitted,
+  asHumanInTx,
+  humanContext,
+  type Caller,
+} from "../issue-2681/eve-human-commands-harness";
 
 const MIGRATION = readFileSync(
   new URL(
@@ -32,6 +39,56 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+async function removeCommitted(
+  db: pg.Client,
+  rows: {
+    tenants: string[];
+    users: string[];
+    policies?: string[];
+    restorePolicies?: string[];
+  },
+) {
+  await db.query("begin");
+  try {
+    await db.query("set local session_replication_role = replica");
+    for (const sql of [
+      "delete from public.eve_policy_decisions where tenant_id = any($1::uuid[])",
+      "delete from public.eve_budget_emergency_overrides where tenant_id = any($1::uuid[])",
+      "delete from public.eve_policy_permission_grants where tenant_id = any($1::uuid[])",
+      "delete from public.eve_audit_events where tenant_id = any($1::uuid[])",
+    ])
+      await db.query(sql, [rows.tenants]);
+    await db.query(
+      "delete from public.eve_model_budget_overrides where created_by_profile_id = any($1::uuid[])",
+      [rows.users],
+    );
+    await db.query(
+      "delete from public.eve_model_policies where id = any($1::uuid[])",
+      [rows.policies ?? []],
+    );
+    await db.query(
+      "update public.eve_model_policies set status='active' where id=any($1::uuid[])",
+      [rows.restorePolicies ?? []],
+    );
+    for (const sql of [
+      "delete from private.staff_session_proofs where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
+      "delete from private.staff_sessions where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
+      "delete from auth.sessions where user_id = any($1::uuid[])",
+      "delete from authz.memberships where user_id = any($1::uuid[])",
+      "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
+      "delete from auth.users where id = any($1::uuid[])",
+    ])
+      await db.query(sql, [rows.users]);
+    await db.query("delete from public.tenants where id = any($1::uuid[])", [
+      rows.tenants,
+    ]);
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+}
+
 describe.skipIf(!ADMIN_URL)(
   "an emergency grant is applied once per identity",
   () => {
@@ -44,6 +101,12 @@ describe.skipIf(!ADMIN_URL)(
       granter: randomUUID(),
     };
     type Person = keyof typeof people;
+    const rows: Record<string, string> = {};
+    const callerOf = (person: Person, tenant = TA): Caller => ({
+      user: people[person],
+      tenant,
+      assignment: rows[`${person}:${tenant}`]!,
+    });
 
     beforeAll(() => db.connect());
     afterAll(() => db.end());
@@ -61,10 +124,12 @@ describe.skipIf(!ADMIN_URL)(
             [id, `${key}-${id}@example.invalid`, TA],
           );
           for (const tenant of [TA, TB])
-            await db.query(
-              "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true)",
-              [id, tenant],
-            );
+            rows[`${key}:${tenant}`] = (
+              await db.query(
+                "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
+                [id, tenant],
+              )
+            ).rows[0].id;
         }
         for (const person of ["actor", "other"] as const)
           for (const tenant of [TA, TB])
@@ -103,10 +168,27 @@ describe.skipIf(!ADMIN_URL)(
     const count = async (sql: string, params: unknown[]) =>
       Number((await db.query(sql, params)).rows[0].count);
 
-    describe("the approval-budget emergency override", () => {
-      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    async function waitingOn(pid: number) {
+      for (let tries = 0; tries < 200; tries += 1) {
+        const waits = (
+          await db.query<{ locktype: string }>(
+            "select locktype from pg_locks where pid = $1 and not granted",
+            [pid],
+          )
+        ).rows.map((row) => row.locktype);
+        if (waits.length) return waits;
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      return [];
+    }
 
-      function grant(
+    describe("the approval-budget emergency override, a human command on the caller's own session", () => {
+      const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      const GRANT = `select public.apply_eve_budget_emergency_override(
+           $1::uuid, 'expensive_feature', 'policy-tracer', $2::bigint, 0, 0, 0, $3::timestamptz, $4
+         ) ->> 'overrideId' as granted`;
+
+      async function grant(
         id: string,
         contents: {
           person?: Person;
@@ -115,21 +197,20 @@ describe.skipIf(!ADMIN_URL)(
           reason?: string;
         } = {},
       ) {
-        const person = people[contents.person ?? "actor"];
-        return asService<{ granted: string | null }>(
-          `select public.apply_eve_budget_emergency_override(
-           $1, 'expensive_feature', 'policy-tracer', $2, 0, 0, 0, $3::timestamptz, $4,
-           gen_random_uuid(), 'admin:' || $5::text, $5::uuid, 'admin', $6::uuid, 'admin_user', $5::text
-         ) as granted`,
+        const answer = await asCaller(
+          db,
+          callerOf(contents.person ?? "actor", contents.tenant ?? TA),
+          GRANT,
           [
             id,
             contents.requests ?? 1,
             expiresAt,
             contents.reason ?? "One-hour emergency allowance.",
-            person,
-            contents.tenant ?? TA,
           ],
         );
+        return answer.ok
+          ? { rows: answer.rows, error: null }
+          : { rows: [], error: answer.message ?? "" };
       }
 
       const grants = (ids: string[]) =>
@@ -171,71 +252,57 @@ describe.skipIf(!ADMIN_URL)(
           expect(await audits()).toBe(2);
         }));
 
-      it("applies one identity two sessions send at once once: the second waits for the first, then answers its identity", async () => {
+      it("applies one identity two sessions send at once once: the second waits for the first, then answers its identity; every committed row is removed afterwards, even after a failed setup", async () => {
         const tenant = randomUUID();
         const actor = randomUUID();
         const granter = randomUUID();
-        await db.query(
-          "insert into public.tenants (id, name, slug) values ($1::uuid, 'grant once at once', 'grant-once-' || $1::text)",
-          [tenant],
-        );
-        for (const id of [actor, granter]) {
-          await db.query(
-            "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
-            [id, `at-once-${id}@example.invalid`, tenant],
-          );
-          await db.query(
-            "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true)",
-            [id, tenant],
-          );
-        }
-        await db.query(
-          "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
-          [tenant, actor, granter],
-        );
-
         const id = randomUUID();
-        const sessions = await Promise.all(
-          [0, 1].map(async () => {
+        const sessions: pg.Client[] = [];
+        try {
+          await db.query(
+            "insert into public.tenants (id, name, slug) values ($1::uuid, 'grant once at once', 'grant-once-' || $1::text)",
+            [tenant],
+          );
+          let assignment = "";
+          for (const user of [actor, granter]) {
+            await db.query(
+              "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
+              [user, `at-once-${user}@example.invalid`, tenant],
+            );
+            const row = (
+              await db.query(
+                "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
+                [user, tenant],
+              )
+            ).rows[0].id as string;
+            if (user === actor) assignment = row;
+          }
+          await db.query(
+            "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
+            [tenant, actor, granter],
+          );
+          const ctx = await humanContext(db, {
+            user: actor,
+            tenant,
+            assignment,
+          });
+
+          for (const _ of [0, 1]) {
             const session = new pg.Client({ connectionString: ADMIN_URL });
             await session.connect();
-            await session.query(
-              `select set_config('request.jwt.claims', '{"role":"service_role"}', false),
-                      set_config('request.jwt.claim.role', 'service_role', false)`,
-            );
-            await session.query("set role service_role");
-            return session;
-          }),
-        );
-        const [first, second] = sessions as [pg.Client, pg.Client];
-        const send = (session: pg.Client) =>
-          session.query<{ granted: string | null }>(
-            `select public.apply_eve_budget_emergency_override(
-             $1, 'expensive_feature', 'policy-tracer', 1, 0, 0, 0, $2::timestamptz, 'One-hour emergency allowance.',
-             gen_random_uuid(), 'admin:' || $3::text, $3::uuid, 'admin', $4::uuid, 'admin_user', $3::text
-           ) as granted`,
-            [id, expiresAt, actor, tenant],
-          );
-        try {
+            sessions.push(session);
+          }
+          const [first, second] = sessions as [pg.Client, pg.Client];
+          const params = [id, 1, expiresAt, "One-hour emergency allowance."];
           const secondPid = (
             await second.query<{ pid: number }>(
               "select pg_backend_pid() as pid",
             )
           ).rows[0]!.pid;
           await first.query("begin");
-          const firstAnswer = await send(first);
-          const secondAnswer = send(second);
-          let waiting = false;
-          for (let tries = 0; !waiting && tries < 200; tries += 1) {
-            waiting = (
-              await db.query<{ waiting: boolean }>(
-                "select cardinality(pg_blocking_pids($1)) > 0 as waiting",
-                [secondPid],
-              )
-            ).rows[0]!.waiting;
-            if (!waiting) await new Promise((done) => setTimeout(done, 25));
-          }
-          expect(waiting).toBe(true);
+          const firstAnswer = await asHumanInTx(first, ctx, GRANT, params);
+          const secondAnswer = asHumanCommitted(second, ctx, GRANT, params);
+          expect((await waitingOn(secondPid)).length).toBeGreaterThan(0);
           await first.query("commit");
 
           expect(firstAnswer.rows).toEqual([{ granted: id }]);
@@ -245,7 +312,23 @@ describe.skipIf(!ADMIN_URL)(
           expect(await audits(tenant)).toBe(1);
         } finally {
           await Promise.all(sessions.map((session) => session.end()));
+          await removeCommitted(db, {
+            tenants: [tenant],
+            users: [actor, granter],
+          });
         }
+        expect(await grants([id])).toBe(0);
+        expect(
+          await count(
+            "select count(*) from auth.users where id = any($1::uuid[])",
+            [[actor, granter]],
+          ),
+        ).toBe(0);
+        expect(
+          await count("select count(*) from public.tenants where id = $1", [
+            tenant,
+          ]),
+        ).toBe(0);
       });
 
       it.each([
@@ -341,6 +424,42 @@ describe.skipIf(!ADMIN_URL)(
           expect(await audits()).toBe(1);
         }));
 
+      it("returns a previously accepted grant during emergency off and audits a new identity as blocked", () =>
+        tx(async () => {
+          const policy = await activePolicy();
+          const accepted = randomUUID();
+          const blocked = randomUUID();
+          expect(await grant(accepted, policy)).toEqual({
+            rows: [{ granted: accepted }],
+            error: null,
+          });
+          expect(
+            (
+              await db.query(
+                "UPDATE public.eve_governance_state SET emergency_off=true WHERE id='global'",
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(await grant(accepted, policy)).toEqual({
+            rows: [{ granted: accepted }],
+            error: null,
+          });
+          const blockedAudits = () =>
+            count(
+              "SELECT count(*) FROM public.eve_audit_events WHERE tenant_id=$1 AND actor_profile_id=$2 AND action='model_policy.budget_override' AND result='blocked'",
+              [TA, people.actor],
+            );
+          expect(await blockedAudits()).toBe(0);
+          expect(await grant(blocked, policy)).toEqual({
+            rows: [{ granted: null }],
+            error: null,
+          });
+          expect(await grants([accepted])).toBe(1);
+          expect(await grants([blocked])).toBe(0);
+          expect(await blockedAudits()).toBe(1);
+          expect(await audits()).toBe(1);
+        }));
+
       it("applies one identity a platform operator sends twice, with no organization, once, and answers both with it", () =>
         tx(async () => {
           const policyId = await activePolicy();
@@ -385,6 +504,90 @@ describe.skipIf(!ADMIN_URL)(
             expect(await audits()).toBe(1);
           }),
       );
+
+      it("serializes one identity before its first lookup: a retry sent while the first call is still open waits on the identity, not on the first call's row, and answers the committed grant; every committed row is removed afterwards", async () => {
+        const tenant = randomUUID();
+        const actor = randomUUID();
+        const policy = randomUUID();
+        const id = randomUUID();
+        const sessions: pg.Client[] = [];
+        let restorePolicies: string[] = [];
+        try {
+          await db.query(
+            "insert into public.tenants (id, name, slug) values ($1::uuid, 'allowance at once', 'allowance-' || $1::text)",
+            [tenant],
+          );
+          await db.query(
+            "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
+            [actor, `allowance-${actor}@example.invalid`, tenant],
+          );
+          await db.query("BEGIN");
+          try {
+            const retired = await db.query<{ id: string }>(
+              "update public.eve_model_policies set status='retired' where scope_type='platform' and tenant_id is null and status='active' returning id",
+            );
+            await db.query(
+              `insert into public.eve_model_policies (id, version, status, policy, policy_hash, eval_status, created_by_profile_id, activated_at)
+             values ($1, (select coalesce(max(version), 0) + 1 from public.eve_model_policies), 'active',
+                     '{"roles": {"agent": {}}, "subagentOverrides": {}}'::jsonb, repeat('a', 64), 'passed', $2, now())`,
+              [policy, actor],
+            );
+            await db.query("COMMIT");
+            restorePolicies = retired.rows.map((row) => row.id);
+          } catch (error) {
+            await db.query("ROLLBACK");
+            throw error;
+          }
+          for (const _ of [0, 1]) {
+            const session = new pg.Client({ connectionString: ADMIN_URL });
+            await session.connect();
+            sessions.push(session);
+            await session.query(
+              `select set_config('request.jwt.claims', '{"role":"service_role"}', false),
+                      set_config('request.jwt.claim.role', 'service_role', false)`,
+            );
+            await session.query("set role service_role");
+          }
+          const [first, second] = sessions as [pg.Client, pg.Client];
+          const send = (session: pg.Client) =>
+            session.query<{ granted: string | null }>(
+              `select public.apply_eve_model_budget_override(
+                 $1, $2, 'role', 'agent', 1000000, 0, 0, 10, $3::timestamptz, 'Emergency allowance.',
+                 gen_random_uuid(), 'admin:' || $4::text, $4::uuid, 'admin', $5::uuid, 'admin_user', $4::text
+               ) as granted`,
+              [id, policy, expiresAt, actor, tenant],
+            );
+          const secondPid = (
+            await second.query<{ pid: number }>(
+              "select pg_backend_pid() as pid",
+            )
+          ).rows[0]!.pid;
+          await first.query("begin");
+          const firstAnswer = await send(first);
+          const secondAnswer = send(second);
+          expect(await waitingOn(secondPid)).toEqual(["advisory"]);
+          await first.query("commit");
+
+          expect(firstAnswer.rows).toEqual([{ granted: id }]);
+          expect((await secondAnswer).rows).toEqual([{ granted: id }]);
+          expect(await grants([id])).toBe(1);
+        } finally {
+          await Promise.all(sessions.map((session) => session.end()));
+          await removeCommitted(db, {
+            tenants: [tenant],
+            users: [actor],
+            policies: [policy],
+            restorePolicies,
+          });
+        }
+        expect(await grants([id])).toBe(0);
+        expect(
+          await count(
+            "select count(*) from public.eve_model_policies where id = $1",
+            [policy],
+          ),
+        ).toBe(0);
+      });
     });
   },
 );

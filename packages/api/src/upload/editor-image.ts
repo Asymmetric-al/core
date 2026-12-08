@@ -6,17 +6,16 @@ import {
 } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
-import {
-  assertUploadSession,
-  readForm,
-  uploadOnce,
-  validateImageFile,
-} from "./image";
-import { editorImagePath, isEditorImagePurpose } from "../editor-images/key";
+import { assertUploadSession, readForm, validateImageFile } from "./image";
+import { isEditorImagePurpose } from "../editor-images/key";
+import { commandClient } from "../posts/command-client";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
-
-const EDITOR_IMAGES_BUCKET = "document-uploads";
+import {
+  isAllowedMediaMimeType,
+  MEDIA_BUCKET,
+} from "../storage/media-constants";
+import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 
 export async function adminPOST(request: Request) {
   try {
@@ -27,7 +26,6 @@ export async function adminPOST(request: Request) {
       request,
       requestScopeOf(ctx),
     );
-
     const form = await readForm(request);
     const purpose = form.get("purpose");
     if (!isEditorImagePurpose(purpose)) {
@@ -36,21 +34,41 @@ export async function adminPOST(request: Request) {
         "Image purpose must be care-thread or care-note.",
       );
     }
-    if (!hasContextRoleClass(ctx, "staff")) {
+    if (!hasContextRoleClass(ctx, "staff"))
       throw new ApiHttpError(403, "Forbidden");
-    }
     const file = await validateImageFile(form.get("file"));
-
-    const path = editorImagePath({
-      tenantId: ctx.tenantId,
-      userId: ctx.userId,
-      type: file.type,
+    if (!isAllowedMediaMimeType(file.type))
+      throw new ApiHttpError(415, "Unsupported image type.");
+    const sessionClient = commandClient(client);
+    const { data: assetId, error } = await sessionClient.rpc(
+      "start_care_media_upload",
+      {
+        p_purpose: purpose,
+        p_byte_size: file.size,
+        p_mime_type: file.type,
+      },
+    );
+    if (error?.code === "42501") throw new ApiHttpError(403, "Forbidden");
+    if (error || typeof assetId !== "string")
+      throw new ApiHttpError(500, "Could not start the image upload.");
+    const signed = await issueSignedUpload(ctx, { assetId });
+    const staged = await client.storage
+      .from(MEDIA_BUCKET)
+      .uploadToSignedUrl(signed.stagingPath, signed.token, file, {
+        contentType: file.type,
+        upsert: false,
+      })
+      .catch(() => null);
+    if (!staged || staged.error)
+      throw new ApiHttpError(502, "Could not store the image.");
+    await finalizeMediaUpload(ctx, {
+      assetId,
+      lane: "care",
+      sessionClient,
+      signal: request.signal,
     });
-    const storage = client.storage.from(EDITOR_IMAGES_BUCKET);
-    await uploadOnce(storage, path, file);
-
-    const { data } = storage.getPublicUrl(path);
-    return NextResponse.json({ url: data.publicUrl, path }, { status: 201 });
+    const path = `/api/media/${assetId}`;
+    return NextResponse.json({ url: path, path }, { status: 201 });
   } catch (error) {
     return toErrorResponse(error);
   }

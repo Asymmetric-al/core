@@ -405,7 +405,8 @@ describe.skipIf(!ADMIN_URL)(
       const mediaColumns = Object.keys(
         manifest.record_types.media_assets ?? {},
       );
-      expect(mediaColumns).toHaveLength(24);
+      expect(mediaColumns).toHaveLength(25);
+      expect(mediaColumns).toContain("care_purpose");
       expect(manifest.record_types.media_purge_claims).toBeDefined();
 
       const policyRows = await db.query(
@@ -416,6 +417,17 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(policyRows.rows).toHaveLength(mediaColumns.length * 5);
 
+      const careRows = policyRows.rows.filter(
+        (row) => row.field_key === "care_purpose",
+      );
+      expect(careRows).toHaveLength(5);
+      for (const row of careRows)
+        expect(row).toMatchObject({
+          sensitivity_category: "care",
+          visible: false,
+          editable: false,
+          exportable: false,
+        });
       const statusRows = policyRows.rows.filter(
         (r) => r.field_key === "status",
       );
@@ -1462,6 +1474,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
         "authz.approved_profile_photo_uses",
+        "authz.care_image_access",
         "authz.media_asset_candidates",
         "public.admit_donor_avatar_finalize",
         "public.admit_public_media",
@@ -1472,6 +1485,7 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.admit_own_media_finalize",
         "tenant_guard.contain_media_asset",
         "tenant_guard.delete_media_asset",
+        "tenant_guard.start_care_media_upload",
         "tenant_guard.start_media_upload",
         "tenant_guard.start_own_media_upload",
         "tenant_guard.submit_profile_revision",

@@ -575,6 +575,24 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
+        const holds = await db.query(
+          "SELECT id,reason FROM public.staged_gift_holds WHERE tenant_id=$1 AND staged_gift_id=$2 AND resolved_at IS NULL",
+          [fx.A.tenant, sg!.id],
+        );
+        expect(holds.rows).toEqual([
+          { id: expect.any(String), reason: "restricted_worker" },
+        ]);
+        const resolution = await asCaller(
+          db,
+          financeA,
+          "SELECT public.resolve_gift_hold($1,$2,$3)",
+          [
+            fx.A.tenant,
+            holds.rows[0].id,
+            "Finance reviewed the restricted designation",
+          ],
+        );
+        expect(resolution.ok, resolution.message).toBe(true);
         const updatedAt2 = await stagedUpdatedAt(sg!.id);
         const approved = await asCaller(
           db,
@@ -3916,8 +3934,10 @@ describe.skipIf(!ADMIN_URL)(
       "supabase/migrations/rollback_20261202020000_wp8b_2b_effective_view_and_readers.sql";
     const REFUND_FILE =
       "supabase/migrations/20261231030000_wp8c2_refund_events.sql";
+    const STAFF_ACTIONS_FILE =
+      "supabase/migrations/20270120010000_wp8c2_staff_actions.sql";
     const LATER_APPROVE_D18 =
-      "D-18, AL-2681 (WP8d PR 1, then WP8b PR 3 P1): 20261203010100 and then 20261206020000 later replace tenant_guard.approve_and_post_staged_gift with this file's text plus organization-fund restriction_class stamping and then facts lines from private.receipt_fact_lines, so this file's Up writes back exactly this file's own body of that function and 20261221010100 later selects the leaf of the resend chain in the correction receipt claim. The refund migration later replaces the approval, tenant-lines and donor-lifetime functions. This fixture verifies the live bodies before restoring the historical readers for the Down/Up round trip. Reapplying this Up preserves the corresponding definitions, owners and grants";
+      "D-18, AL-2681: verify the live refund and staff-action readers before restoring their historical bodies. Up restores the original approval, correction receipt claim and adjustment bodies, and the correction claim checker grants from before the mail worker existed.";
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf8");
       const open =
@@ -4205,16 +4225,13 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         expect(readers).toHaveLength(6);
-        const refundSql = readFileSync(
-          resolve(process.cwd(), REFUND_FILE),
-          "utf8",
-        );
-        const refundBody = (qualifiedName: string) => {
+        const laterBody = (file: string, qualifiedName: string) => {
+          const sql = readFileSync(resolve(process.cwd(), file), "utf8");
           const declaration =
             "CREATE OR REPLACE FUNCTION " + qualifiedName + "(";
-          const start = refundSql.indexOf("\n" + declaration);
+          const start = sql.indexOf("\n" + declaration);
           expect(start, qualifiedName).toBeGreaterThanOrEqual(0);
-          return refundSql
+          return sql
             .slice(start)
             .split("\nAS $function$")[1]!
             .split("$function$;")[0]!;
@@ -4224,12 +4241,37 @@ describe.skipIf(!ADMIN_URL)(
         const expectedReaders = new Map(
           readers.map(([, name, body]) => [name!, body!] as const),
         );
-        const refundLines = refundBody(tenantLines);
+        const refundLines = laterBody(REFUND_FILE, tenantLines);
         expect(refundLines).toContain(
           "CASE WHEN v.is_void THEN 0 ELSE private.refund_fee_balance(g.tenant_id,g.id) END",
         );
         expectedReaders.set(tenantLines, refundLines);
-        expectedReaders.set(lifetime, refundBody(lifetime));
+        expectedReaders.set(lifetime, laterBody(REFUND_FILE, lifetime));
+        const lineReader = "public.line_based_gift_lines";
+        expectedReaders.set(
+          lineReader,
+          laterBody(STAFF_ACTIONS_FILE, lineReader),
+        );
+        const reissueDown = readFileSync(
+          resolve(
+            process.cwd(),
+            "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
+          ),
+          "utf8",
+        )
+          .split("\n-- COMMIT;")[0]!
+          .replace(/^-- /gm, "");
+        const claimCheckDown = Array.from(
+          reissueDown.matchAll(/^DO \$edit\$[\s\S]*?^END \$edit\$;/gm),
+        )
+          .map(([sql]) => sql)
+          .filter((sql) =>
+            sql.includes(
+              "pg_get_functiondef('public.check_correction_receipt_claim_current(uuid,uuid,uuid,uuid)'::regprocedure)",
+            ),
+          );
+        expect(claimCheckDown).toHaveLength(1);
+        await db.query(claimCheckDown[0]!);
         const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
         for (const [qualifiedName, expectedBody] of expectedReaders) {
           const signature = signatures.find((sig) =>
@@ -4286,15 +4328,25 @@ describe.skipIf(!ADMIN_URL)(
             name,
           );
           const definition = before.added[position].definition;
-          expect(definition).toContain(latest);
+          const liveBody =
+            name === "claim_correction_receipt_snapshot"
+              ? latest.replace(
+                  "AND g.receipt_status IS DISTINCT FROM 'sent'",
+                  "AND NOT public.receipt_donor_has_accepted(p_tenant_id,g.id,g.donor_id)",
+                )
+              : latest;
+          expect(definition).toContain(liveBody);
           expectedAfterUp.added[position].definition = definition.replace(
-            latest,
+            liveBody,
             () => receiptBody(MIGRATION_FILE, name),
           );
         }
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(
-          refundBody("tenant_guard.approve_and_post_staged_gift"),
+          laterBody(
+            STAFF_ACTIONS_FILE,
+            "tenant_guard.approve_and_post_staged_gift",
+          ),
         );
 
         const sourceUpToThis = listSourceMigrations({

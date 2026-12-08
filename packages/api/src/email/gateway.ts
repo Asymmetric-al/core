@@ -108,6 +108,7 @@ export interface MailSubmission {
   followUp: boolean;
   takeUp?: boolean;
   resendOf?: string | null;
+  reconciled?: boolean;
   templateId?: string | null;
   templateVersionId?: string | null;
   artifactId?: string | null;
@@ -117,13 +118,21 @@ export interface MailSubmission {
   requestedAt?: string;
   receiptPayload?: (submission: MailSubmission) => Promise<
     | { superseded: true }
-    | { attachment: MailAttachment }
+    | {
+        refusal:
+          "corrected_receipt_file_unavailable" | "receipt_file_not_ready";
+      }
+    | { attachment: MailAttachment; factsId?: string; reissueAmount?: number }
     | {
         existingKey: string;
         loadClaimedAttachment?: () => Promise<MailAttachment>;
       }
   >;
-  content: (requestedAt: Date, timestamp?: string) => MailContent;
+  content: (
+    requestedAt: Date,
+    timestamp?: string,
+    receiptAmount?: number,
+  ) => MailContent;
 }
 
 export type MailRefusal = Pick<
@@ -466,6 +475,23 @@ export async function deliverMail(
       withdrawn: true,
     };
   }
+  if (
+    sender === null &&
+    consent.allowed &&
+    Boolean(submission.metadata?.restriction_reissue)
+  ) {
+    return {
+      recordId: "",
+      status: "not_sent",
+      created: false,
+      called: false,
+      repaired: false,
+      messageId: null,
+      errorCode: "sender_missing",
+      errorMessage: null,
+      consent,
+    };
+  }
   const refusalMessage = consent.allowed
     ? null
     : withoutAddress(submission.refusalMessage?.(consent) ?? null);
@@ -483,7 +509,11 @@ export async function deliverMail(
   const existingKey =
     payload && "existingKey" in payload ? payload.existingKey : null;
   const contentAt = (time: Date, timestamp: string) => {
-    const content = submission.content(time, timestamp);
+    const content = submission.content(
+      time,
+      timestamp,
+      payload && "attachment" in payload ? payload.reissueAmount : undefined,
+    );
     return attachment ? { ...content, attachments: [attachment] } : content;
   };
   const first = contentAt(now, requestTime);
@@ -501,14 +531,22 @@ export async function deliverMail(
       recipient_id: submission.recipient.id,
       follow_up: !existingKey && submission.followUp,
       resend_of: existingKey ? null : (submission.resendOf ?? null),
+      ...(submission.reconciled ? { reconciled: true } : {}),
       consent,
       sender_ready: sender !== null && !existingKey,
       requested_at: requestTime,
       request_digest: digest,
       metadata: {
         ...submission.metadata,
+        ...(payload && "refusal" in payload
+          ? { receipt_file_refusal: payload.refusal }
+          : {}),
+        ...(submission.resendOf ? { reviewed_receipt: true } : {}),
         address_format: 2,
         ...(attachment ? { receipt_attachment_version: 1 } : {}),
+        ...(payload && "attachment" in payload && payload.factsId
+          ? { receipt_facts_id: payload.factsId }
+          : {}),
       },
       message_type: "transactional",
       template_id: submission.templateId ?? null,
@@ -528,6 +566,9 @@ export async function deliverMail(
     return outcomeOf(opened, consent, { created, called: false });
   }
 
+  if (payload && "refusal" in payload)
+    throw new Error("A withheld corrected receipt cannot be submitted.");
+
   const requestedAt = asString(opened.requested_at);
   let content =
     created || !requestedAt
@@ -537,6 +578,18 @@ export async function deliverMail(
     const legacy = submission.content(new Date(requestedAt), requestedAt);
     if (requestDigest(submission, sender, legacy) === opened.request_digest)
       content = legacy;
+  }
+  if (
+    !created &&
+    requestedAt &&
+    submission.purpose === "receipt" &&
+    requestDigest(submission, sender, content) !== opened.request_digest
+  ) {
+    const originalTime = new Date(requestedAt);
+    const endOfMillisecond = originalTime.toISOString().replace("Z", "999Z");
+    const candidate = submission.content(originalTime, endOfMillisecond);
+    if (requestDigest(submission, sender, candidate) === opened.request_digest)
+      content = candidate;
   }
   const claimDigest = created
     ? digest
@@ -568,7 +621,23 @@ export async function deliverMail(
   }
 
   if (loadClaimedAttachment) {
-    content = { ...content, attachments: [await loadClaimedAttachment()] };
+    try {
+      content = { ...content, attachments: [await loadClaimedAttachment()] };
+    } catch (error) {
+      if (claim.repeat === false) {
+        await call(client, "mail_delivery_settle_anchored", {
+          p_expected_tenant_id: submission.tenantId,
+          p_source_id: submission.source.id,
+          p_id: opened.id,
+          p_outcome: "preflight_failed",
+          p_message_id: null,
+          p_error_code: null,
+          p_error_message: null,
+          p_claimed_at: asString(claim.claimed_at),
+        });
+      }
+      throw error;
+    }
     if (requestDigest(submission, sender, content) !== opened.request_digest) {
       const settled = await call(client, "mail_delivery_settle_anchored", {
         p_expected_tenant_id: submission.tenantId,

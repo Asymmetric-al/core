@@ -107,3 +107,33 @@ describe("admin/contribution-shared/effective-values", () => {
     expect(result.materiallyDiffers).toBe(false);
   });
 });
+
+it("matches a staged worker fund to its resolved missionary but detects a real transfer", () => {
+  const staged = {
+    id: "allocation",
+    line_number: 1,
+    amount: 25000,
+    fund_id: "fund-1",
+    missionary_id: null,
+    memo: null,
+  };
+  const line = {
+    line_number: 1,
+    donation_id: "donation",
+    amount: 25000,
+    fund_id: "fund-1",
+    missionary_id: "worker",
+    worker_public_name: "Project",
+    fund_name: null,
+    is_fee_cover: false,
+  };
+  const compare = (fund: string) =>
+    deriveEffectiveContribution({
+      original,
+      adjustments: [],
+      originalAllocations: [staged],
+      postedLines: [{ ...line, fund_id: fund }],
+    });
+  expect(compare("fund-1").changedFields).toEqual([]);
+  expect(compare("fund-2").changedFields).toContain("designationLines");
+});

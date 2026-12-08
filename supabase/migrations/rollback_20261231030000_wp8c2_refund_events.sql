@@ -1,5 +1,5 @@
 -- Pause reduction, keeping all signed evidence, financial entries, reservations
--- and receipt protections. Reapply 20261231030000_wp8c2_refund_events.sql to resume.
+-- and receipt protections. Resume with scripts/sql/resume-refund-reduction.sql.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL ROLE tenant_guard;

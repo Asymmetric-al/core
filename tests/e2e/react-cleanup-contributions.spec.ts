@@ -394,3 +394,68 @@ test("posted approval shows the stored decision even when another approver won",
     section.getByText("Request refused. Gift unchanged."),
   ).toBeVisible();
 });
+test("applies the reviewed posted amount from the contribution detail", async ({
+  page,
+}) => {
+  const commands: Array<Record<string, unknown>> = [];
+  await page.route("**/*", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/react-cleanup-fixture")
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
+      });
+    if (path === "/api/admin/contribution-operations/posted-changes") {
+      if (route.request().method() === "POST") {
+        commands.push(route.request().postDataJSON());
+        return route.fulfill({ json: { id, status: "applied" } });
+      }
+      return route.fulfill({
+        json: {
+          giftId: id,
+          currency: "usd",
+          imported: false,
+          funds: [],
+          canRequest: true,
+          canRefund: false,
+          directActions: ["amount_correction"],
+          revision: 2,
+          lines: [],
+          requests: [],
+        },
+      });
+    }
+    if (path.startsWith("/api/admin/contribution-operations/"))
+      return route.fulfill({
+        json: {
+          requestId: "req-posted-detail",
+          contribution: {
+            ...fullContributionDetail(id),
+            isPostedLineBasedGift: true,
+            canReviewPostedChanges: true,
+          },
+        },
+      });
+    return route.abort();
+  });
+  await page.goto("http://localhost:48329/react-cleanup-fixture");
+  await page.addStyleTag({ content: css });
+  await page.addScriptTag({ content: javascript });
+  await page.getByRole("button", { name: "Open Hub gift" }).click();
+  const panel = page.getByRole("region", { name: "Posted gift requests" });
+  await panel.getByLabel("Amount in cents").fill("1250");
+  await panel.getByLabel("Request reason").fill("Reviewed posted gift");
+  await panel.getByRole("checkbox", { name: "Confirm this request" }).check();
+  await panel.getByRole("button", { name: "Apply correction" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Correction applied.");
+  expect(commands).toEqual([
+    expect.objectContaining({
+      giftId: id,
+      action: "amount_correction",
+      proposal: { amountCents: 1250 },
+      revision: 2,
+      execute: true,
+      confirmed: true,
+    }),
+  ]);
+});

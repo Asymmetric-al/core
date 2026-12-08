@@ -108,12 +108,10 @@ packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/cms/publish/fulfil.ts admin_client 1 ruling:W7-R1
 packages/api/src/donate/guest/intake-route.ts admin_client 1 ruling:W8-R17
 packages/api/src/donations/index.ts admin_client 1
-packages/api/src/donor-portal/billing.ts operation_admin_context 1
 packages/api/src/donor-portal/index.ts admin_client 1
 packages/api/src/donor-portal/index.ts operation_admin_context 1
 packages/api/src/donor-portal/receipts.ts operation_admin_context 1
 packages/api/src/donor-portal/route-helpers.ts admin_client 1
-packages/api/src/donor-portal/statements.ts operation_admin_context 1
 packages/api/src/email/assets.ts admin_client 1
 packages/api/src/email/settings-store.ts admin_client 1
 packages/api/src/email/template-store.ts admin_client 1

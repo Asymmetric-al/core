@@ -21,6 +21,11 @@ import {
   setReceipt,
   type MailSide,
 } from "./wp8b-3-p3-harness";
+import {
+  deliverMail,
+  mailClient,
+} from "../../../../packages/api/src/email/gateway";
+import { prepareStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as mailProvider from "@asym/email";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
@@ -795,6 +800,46 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("only reuses the old millisecond cutoff when it reconstructs the stored request digest", async () => {
+      const gift = await side("OldClock");
+      const second = new Date(Date.now() - 180_000).toISOString().split(".")[0];
+      const stamp = (tail: string) => second + "." + tail + "Z";
+      const id = await correct(gift, 1700);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.contribution_adjustments SET created_at=$1 WHERE id=$2 RETURNING id",
+            [stamp("123900"), id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const store = receiptClockClient(replay.url, async () => stamp("123100"));
+      const submission = await prepareStagedGiftReceipt({
+        supabaseAdmin: store as never,
+        tenantId: gift.tenant,
+        stagedGiftId: gift.gift,
+      });
+      const first = provider([noAnswer()]);
+      const row = await deliverMail(
+        mailClient(store),
+        {
+          ...submission,
+          receiptPayload: undefined,
+          content: (time) => submission.content(time, stamp("123999")),
+        },
+        mailDeps(replay.url, first.send),
+      );
+      expect(first.calls[0]?.options.subject).toContain("$17.00");
+      await age(row.recordId!, "pending", null);
+      const retry = provider();
+      expect(
+        (await mailPart(mailDeps(replay.url, retry.send))).listed,
+      ).toBeGreaterThan(0);
+      expect(callsFor(retry, gift).map((c) => c.options)).toEqual(
+        first.calls.map((c) => c.options),
+      );
+    });
+
     it("replays the amount at the stored cutoff between two corrections in the same millisecond", async () => {
       const s = await side("MicrosecondCutoff");
       const second = new Date(Date.now() - 180000).toISOString().split(".")[0];
@@ -909,6 +954,31 @@ describe.skipIf(!ADMIN_URL)(
       expect(p.calls).toHaveLength(1);
       expect(p.calls[0]?.options.text).toContain("$17.00");
     });
+    it("a later payment-only adjustment cannot hide a committed replacement before its snapshot", async () => {
+      const gift = await side("MultipleAdjustments");
+      const mail = provider();
+      const first = await ended(gift, 40);
+      await age(first.id, "pending", null);
+      const session = await serviceSession();
+      try {
+        await correctIn(session, gift, 1700, "email");
+        await session.query(
+          `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
+          $1, $2, 'payment_state_correction', '{"paymentStatus":"completed"}'::jsonb,
+          'Payment completed', NULL, 'contribution_hub', 'rev')`,
+          [gift.tenant, gift.donation],
+        );
+        await session.query("COMMIT");
+      } finally {
+        await session.end();
+      }
+      await mailPart(mailDeps(replay.url, mail.send));
+      expect(callsFor(mail, gift)).toHaveLength(0);
+      expect(await firstReceipts(gift)).toMatchObject([
+        { status: "not_sent", error_code: "receipt_superseded" },
+      ]);
+    });
+
     it("a committed replacement decision withholds the first claim before any snapshot, for its own organization only", async () => {
       const gift = await side("Decision");
       const other = await side("Independent");
@@ -970,10 +1040,19 @@ describe.skipIf(!ADMIN_URL)(
         const first = await correctWithReceipt(gift, 1800);
         const recorder = provider();
         const sql = serviceClient(replay.url);
+        const precheck = () =>
+          sql.rpc("check_correction_receipt_claim_current", {
+            p_tenant_id: gift.tenant,
+            p_donation_id: gift.donation,
+            p_adjustment_id: first.adjustment,
+            p_snapshot_id: first.snapshotId,
+          });
+        let passed = false;
         const interleaved = {
           ...sql,
           rpc: async (name: string, args: Record<string, unknown>) => {
             if (name === "mail_delivery_claim_anchored") {
+              expect(passed).toBe(true);
               if (change === "refund") {
                 expect(
                   (
@@ -996,6 +1075,12 @@ describe.skipIf(!ADMIN_URL)(
           stagedGiftId: gift.gift,
           snapshotId: first.snapshotId,
           content: await storedContent(first.snapshotId),
+          beforeSend: async () => {
+            const check = await precheck();
+            expect(check.data).toBe(true);
+            passed = true;
+            return true;
+          },
           mail: mailDeps(replay.url, recorder.send),
         });
         expect(recorder.calls).toHaveLength(0);
@@ -1055,6 +1140,30 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("allows a follow-up after refund when the original donor accepted a receipt before the latest correction failed", async () => {
+      const gift = await side("AcceptedBeforeFailure");
+      const sink = provider();
+      await priorBuildSend(gift, mailDeps(replay.url, sink.send));
+      const first = await correctWithReceipt(gift, 1900);
+      expect(
+        (
+          await db.query(
+            "UPDATE public.staged_gifts SET status='refunded',receipt_status='failed' WHERE tenant_id=$1 AND id=$2 RETURNING id",
+            [gift.tenant, gift.gift],
+          )
+        ).rowCount,
+      ).toBe(1);
+      const next = provider();
+      const answer = await sendCorrected(
+        gift,
+        first.adjustment,
+        first.snapshotId,
+        mailDeps(replay.url, next.send),
+      );
+      expect(answer.status).toBe("sent");
+      expect(next.calls).toHaveLength(1);
+    });
+
     it("a refund between the receipt choice and first send answers withheld during the snapshot pending window", async () => {
       const gift = await side("RefundReplay");
       const { adjustment, snapshotId } = await correctWithReceipt(gift, 1900);
@@ -1079,24 +1188,10 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       expect(await recordsOf(db, gift.tenant)).toEqual([]);
     });
-    it("dates a new first receipt before reading adjustments when an amount changes during recipient lookup", async () => {
+    it("dates a new first receipt before a correction commits between its clock and adjustment query", async () => {
       const gift = await side("ReceiptCutoff");
       const sql = serviceClient(replay.url);
       let adjustment: string | undefined;
-      const reader = {
-        ...sql,
-        from(table: string) {
-          const chain = sql.from(table);
-          if (table === "donors") {
-            const read = chain.single;
-            chain.single = async () => {
-              adjustment ??= await correct(gift, 1500);
-              return read();
-            };
-          }
-          return chain;
-        },
-      };
       const recorder = provider();
       const start = new Date(Date.now() - 10000);
       const end = new Date(Date.now() + 10000);
@@ -1105,7 +1200,15 @@ describe.skipIf(!ADMIN_URL)(
         mailDeps(replay.url, recorder.send, {
           now: () => (adjustment ? end : start),
         }),
-        reader,
+        {
+          ...sql,
+          rpc: async (name: string, args: Record<string, unknown>) => {
+            const answer = await sql.rpc(name, args);
+            if (name === "mail_receipt_clock")
+              adjustment ??= await correct(gift, 1500);
+            return answer;
+          },
+        },
       );
       expect(result.status).toBe("sent");
       expect(recorder.calls[0]?.options.subject).toContain("$25.00");

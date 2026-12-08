@@ -3,8 +3,8 @@ import {
   getStripeObjectId,
   type ChargeRefundReader,
 } from "./charge-refund-evidence";
-import { resolveTenantStripe } from "./tenant-client";
 import {
+  adoptLegacyRefundForReview,
   advanceContributionRefundAttempt,
   noteContributionRefundRecovery,
   isContributionRefundReplayCurrent,
@@ -152,12 +152,10 @@ export async function applyRefundedChargeToDonation(
   const evidence = await chargeRefundEvidence(
     charge,
     options.knownRefundIds ?? [],
-    async () =>
-      options.stripe ??
-      createTenantStripeRefundClient({
-        supabaseAdmin,
-        tenantId: options.tenantId,
-      }),
+    async () => {
+      if (!options.stripe) throw new Error("No Stripe client supplied.");
+      return options.stripe;
+    },
   );
   const refundAmount = evidence.amount;
   const isFullRefund = refundAmount >= donation.amount;
@@ -234,21 +232,6 @@ const IN_PROGRESS_REFUND_STATUSES: ReadonlySet<string> = new Set([
   "pending",
   "requires_action",
 ]);
-
-async function createTenantStripeRefundClient(params: {
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
-}): Promise<StripeRefundReconciliationApi> {
-  const tenantStripe = await resolveTenantStripe(params);
-  if (!tenantStripe.ok) {
-    if (tenantStripe.reason === "lookup_failed") {
-      throw new Error(tenantStripe.message);
-    }
-    throw new Error("Stripe is not configured for refund reconciliation.");
-  }
-
-  return tenantStripe.stripe;
-}
 
 export async function reconcileStripeRefundLifecycle(params: {
   supabaseAdmin: AdminSupabaseClient;
@@ -336,7 +319,7 @@ export async function reconcileStripeRefundLifecycle(params: {
   let localOutcome: StripeRefundOutcome | undefined;
   let localFailure: string | undefined;
   try {
-    let stripe = params.stripe;
+    const stripe = params.stripe;
     let charge = typeof refund.charge === "object" ? refund.charge : null;
     if (!charge) {
       const chargeId = getStripeObjectId(refund.charge);
@@ -344,10 +327,7 @@ export async function reconcileStripeRefundLifecycle(params: {
         throw new Error(
           "Stripe refund did not identify a charge to reconcile.",
         );
-      stripe ??= await createTenantStripeRefundClient({
-        supabaseAdmin,
-        tenantId,
-      });
+      if (!stripe) throw new Error("No charge evidence supplied.");
       charge = await stripe.charges.retrieve(chargeId);
     }
     localOutcome = await applyRefundedChargeToDonation(supabaseAdmin, charge, {
@@ -395,16 +375,26 @@ export async function reconcileStripeRefundLifecycle(params: {
   };
 }
 
-export async function reconcileStripeRefundByProviderId(params: {
+export async function reconcileStripeRefundByProviderId(input: {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
   providerRefundId: string;
-}): Promise<StripeRefundOutcome> {
-  const stripe = await createTenantStripeRefundClient(params);
-  const refund = await stripe.refunds.retrieve(params.providerRefundId, {
-    expand: ["charge"],
+}) {
+  const attempt = await loadContributionRefundAttemptByProviderReference({
+    supabaseAdmin: input.supabaseAdmin,
+    tenantId: input.tenantId,
+    providerReferenceId: input.providerRefundId,
   });
-  return reconcileStripeRefundLifecycle({ ...params, refund, stripe });
+  if (
+    attempt?.state === "finalized" &&
+    attempt.providerOutcome &&
+    ["pending", "requires_action"].includes(attempt.providerOutcome.status)
+  ) {
+    await adoptLegacyRefundForReview({
+      supabaseAdmin: input.supabaseAdmin,
+      attempt,
+    });
+  }
 }
 
 async function findProviderRefundForClaimedAttempt(params: {
@@ -509,14 +499,12 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     };
   };
   let matchedRefund: Stripe.Refund | null;
-  let stripe: StripeRefundReconciliationApi;
+  const stripe = params.stripe;
   try {
-    stripe =
-      params.stripe ??
-      (await createTenantStripeRefundClient({
-        supabaseAdmin,
-        tenantId: attempt.tenantId,
-      }));
+    if (!stripe)
+      return await waiting(
+        "Verify the legacy refund against the original payment. Do not resend.",
+      );
     const parameters = attempt.recoveryContext?.parameters;
     if (attempt.providerReferenceId) {
       matchedRefund = await stripe.refunds.retrieve(

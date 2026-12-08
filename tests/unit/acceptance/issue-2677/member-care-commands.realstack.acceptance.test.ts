@@ -1,3 +1,4 @@
+import { rewriteCareParent } from "../../../../scripts/db/import-care-images.mjs";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
@@ -311,6 +312,316 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback");
       }
     }
+
+    it.each(["care-thread", "care-note"] as const)(
+      "binds %s to its parent and admits only its care readers",
+      async (purpose) => {
+        await tx(async () => {
+          const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+          const peer = { sub: "UCARE2", headers: scope("TA", extra.mCare2) };
+          const started = await asPersist(
+            "authenticated",
+            author,
+            `select public.start_care_media_upload('${purpose}',128,'image/png') as asset`,
+          );
+          expect(started.code, started.message).toBeNull();
+          const asset = started.rows[0]!.asset;
+          await db.query(
+            `update public.media_assets set status='ready', content_hash=repeat('a',64), master_key='test', mime_type='image/png',width=1,height=1,byte_size=128 where id=$1`,
+            [asset],
+          );
+          const read = `select public.resolve_signed_in_media_access('${asset}') as ok`;
+          expect((await as("authenticated", peer, read)).rows).toEqual([
+            { ok: false },
+          ]);
+          const content = JSON.stringify({
+            type: "doc",
+            content: [{ type: "image", attrs: { src: `/api/media/${asset}` } }],
+          });
+          const command =
+            purpose === "care-note"
+              ? "create_care_private_note"
+              : "create_care_thread_post";
+          const otherCommand =
+            purpose === "care-note"
+              ? "create_care_thread_post"
+              : "create_care_private_note";
+          expect(
+            (
+              await as(
+                "authenticated",
+                author,
+                `select id from public.${otherCommand}('${extra.mA1}','${content}')`,
+              )
+            ).code,
+          ).toBe("42501");
+          expect(
+            (
+              await as(
+                "authenticated",
+                peer,
+                `select id from public.${command}('${extra.mA1}','${content}')`,
+              )
+            ).code,
+          ).toBe("42501");
+          const parent = await asPersist(
+            "authenticated",
+            author,
+            `select id from public.${command}('${extra.mA1}','${content}')`,
+          );
+          expect(parent.code, parent.message).toBeNull();
+          expect((await as("authenticated", author, read)).rows).toEqual([
+            { ok: true },
+          ]);
+          expect((await as("authenticated", peer, read)).rows).toEqual([
+            { ok: purpose === "care-thread" },
+          ]);
+          const resolveTenant = `select tenant_id, reviewer_assignment_id from public.resolve_signed_in_media_tenant('${asset}')`;
+          expect(
+            (await as("authenticated", author, resolveTenant)).rows,
+          ).toEqual([{ tenant_id: id.TA, reviewer_assignment_id: id.mCare }]);
+          expect((await as("authenticated", peer, resolveTenant)).rows).toEqual(
+            purpose === "care-thread"
+              ? [{ tenant_id: id.TA, reviewer_assignment_id: extra.mCare2 }]
+              : [],
+          );
+          expect(
+            (
+              await as(
+                "authenticated",
+                { sub: "UFC", headers: scope("TA", id.mFin!) },
+                read,
+              )
+            ).rows,
+          ).toEqual([{ ok: false }]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                { sub: "UFC", headers: scope("TB", id.mCare!) },
+                read,
+              )
+            ).rows,
+          ).toEqual([{ ok: false }]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                author,
+                `select * from public.resolve_staff_media_access('${asset}')`,
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(
+            (
+              await db.query(
+                "select private.media_asset_has_live_use($1,$2) as live",
+                [id.TA, asset],
+              )
+            ).rows,
+          ).toEqual([{ live: true }]);
+          const studio = { sub: "UADM", headers: scope("TA", id.mAdm!) };
+          expect(
+            (
+              await as(
+                "authenticated",
+                studio,
+                `select id from public.media_assets where id='${asset}'`,
+              )
+            ).rows,
+          ).toEqual([]);
+          expect(
+            (
+              await as(
+                "authenticated",
+                studio,
+                `select * from public.delete_media_asset('${id.TA}','${asset}')`,
+              )
+            ).code,
+          ).toBe("P0002");
+          expect(
+            (
+              await as(
+                "authenticated",
+                studio,
+                `select * from public.contain_media_asset('${id.TA}','${asset}','test')`,
+              )
+            ).code,
+          ).toBe("P0002");
+          const fence = (
+            await db.query(
+              "select public.open_media_purge_run(300)->>'fencing_token' as token",
+            )
+          ).rows[0].token;
+          await db.query(
+            "update public.media_assets set updated_at=now()-interval '2 days' where id=$1",
+            [asset],
+          );
+          await db.query("select public.fail_abandoned_media_uploads($1,100)", [
+            fence,
+          ]);
+          expect(
+            (
+              await db.query(
+                "select status from public.media_assets where id=$1",
+                [asset],
+              )
+            ).rows,
+          ).toEqual([{ status: "ready" }]);
+          await db.query(
+            "update authz.memberships set revoked_at=now(),is_active=false where id=$1",
+            [id.mCare],
+          );
+          expect((await as("authenticated", author, read)).rows).toEqual([
+            { ok: false },
+          ]);
+          const table =
+            purpose === "care-note"
+              ? "member_care_private_notes"
+              : "member_care_activities";
+          await db.query(`delete from public.${table} where id=$1`, [
+            parent.rows[0]!.id,
+          ]);
+          await db.query("select public.fail_abandoned_media_uploads($1,100)", [
+            fence,
+          ]);
+          expect(
+            (
+              await db.query(
+                "select status,purge_after>=deleted_at+interval '35 days' as delayed from public.media_assets where id=$1",
+                [asset],
+              )
+            ).rows,
+          ).toEqual([{ status: "deleted", delayed: true }]);
+        });
+      },
+    );
+
+    it("returns 42501 from start_care_media_upload when the caller has no active tenant assignment", () =>
+      tx(async () => {
+        const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+        await db.query(
+          "update authz.memberships set revoked_at=now(),is_active=false where id=$1",
+          [id.mCare],
+        );
+        expect(
+          (
+            await as(
+              "authenticated",
+              author,
+              "select public.start_care_media_upload('care-thread',128,'image/png')",
+            )
+          ).code,
+        ).toBe("42501");
+        expect(
+          (
+            await as(
+              "authenticated",
+              { sub: "UCARE2" },
+              "select public.start_care_media_upload('care-note',128,'image/png')",
+            )
+          ).code,
+        ).toBe("42501");
+        expect(
+          (
+            await as(
+              "authenticated",
+              {
+                sub: "UCARE2",
+                headers: {
+                  "x-asym-tenant": "not-a-uuid",
+                  "x-asym-assignment": extra.mCare2,
+                },
+              },
+              "select public.start_care_media_upload('care-thread',128,'image/png')",
+            )
+          ).code,
+        ).toBe("42501");
+      }));
+
+    it.each(["care-thread", "care-note"] as const)(
+      "imports a verified %s reference once and preserves the original",
+      async (purpose) => {
+        await tx(async () => {
+          const thread = purpose === "care-thread";
+          const [table, column, parent] = thread
+            ? ["member_care_activities", "description", extra.actA1]
+            : ["member_care_private_notes", "content", extra.noteA1];
+          const key = `editor/${id.TA}/${id.UFC}/${randomUUID()}.png`;
+          const storage = new URL("https://storage.example.test");
+          const src = `${storage.origin}/storage/v1/object/public/document-uploads/${key}`;
+          const body = thread
+            ? JSON.stringify({
+                type: "doc",
+                content: [{ type: "image", attrs: { src } }],
+              })
+            : `<p>Note</p><img alt="attached" src="${src}">`;
+          await db.query(
+            `update public.${table} set ${column}=$1 where id=$2`,
+            [body, parent],
+          );
+          const object = randomUUID(),
+            asset = randomUUID();
+          await db.query(
+            "insert into storage.objects(id,bucket_id,name,owner) values ($1,'document-uploads',$2,$3)",
+            [object, key, extra.UCARE2],
+          );
+          let calls = 0;
+          const store = async () => {
+            calls++;
+            return asset;
+          };
+          const run = () =>
+            rewriteCareParent(db, {
+              purpose,
+              id: parent,
+              tenant: id.TA,
+              author: id.UFC,
+              storage,
+              store,
+            });
+          await expect(run()).rejects.toThrow("Storage ownership unverified");
+          expect(calls).toBe(0);
+          await db.query("update storage.objects set owner=$1 where id=$2", [
+            id.UFC,
+            object,
+          ]);
+          await expect(run()).rejects.toThrow("Sanitized asset unavailable");
+          expect(
+            (
+              await db.query(
+                `select ${column} as body from public.${table} where id=$1`,
+                [parent],
+              )
+            ).rows,
+          ).toEqual([{ body }]);
+          await db.query(
+            `insert into public.media_assets(id,tenant_id,created_by,status,care_purpose,declared_byte_size,declared_mime_type,mime_type,width,height,byte_size,content_hash,master_key,variants)
+          values($1,$2,$3,'ready',$4,128,'image/png','image/png',1,1,128,repeat('b',64),'verified','{"w320":{"key":"variant"}}')`,
+            [asset, id.TA, id.UFC, purpose],
+          );
+          expect(await run()).toBe(1);
+          expect(await run()).toBe(0);
+          expect(calls).toBe(2);
+          expect(
+            (
+              await db.query(
+                "select id from storage.objects where id=$1 and name=$2",
+                [object, key],
+              )
+            ).rowCount,
+          ).toBe(1);
+          expect(
+            (
+              await db.query(
+                "select private.media_asset_has_live_use($1,$2) as live",
+                [id.TA, asset],
+              )
+            ).rows,
+          ).toEqual([{ live: true }]);
+        });
+      },
+    );
 
     async function membershipOf(userId: string) {
       const r = await db.query(

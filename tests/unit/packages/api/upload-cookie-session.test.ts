@@ -79,6 +79,9 @@ beforeEach(() => {
     if (name === "start_donor_avatar_upload") {
       return { data: { asset_id: ASSET_ID }, error: null };
     }
+    if (name === "start_care_media_upload") {
+      return { data: USER, error: null };
+    }
     return { data: null, error: null };
   });
   h.issueSignedUpload.mockReset().mockResolvedValue({
@@ -132,7 +135,7 @@ describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own
     );
     expect(response.status).toBe(201);
     expect(h.session).toHaveBeenCalledWith(expect.any(Request), SCOPE);
-    expect(h.from).toHaveBeenCalledWith("document-uploads");
+    expect(h.from).toHaveBeenCalledWith("cms-media");
     expect(h.bearer).not.toHaveBeenCalled();
   });
 

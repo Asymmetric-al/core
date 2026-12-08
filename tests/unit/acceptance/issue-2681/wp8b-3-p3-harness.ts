@@ -260,7 +260,13 @@ export function serviceClient(url: string) {
                 .map((part) =>
                   table === "missionaries" && part === "worker_public_name"
                     ? "public.worker_public_name(missionaries) AS worker_public_name"
-                    : column(part, joins.length > 0 ? table : undefined),
+                    : table === "gift_receipt_files" &&
+                        [
+                          "receipt_file_reissue_pending",
+                          "receipt_file_frozen_projection",
+                        ].includes(part)
+                      ? `public.${ident(part)}(gift_receipt_files) AS ${ident(part)}`
+                      : column(part, joins.length > 0 ? table : undefined),
                 )
                 .join(", ");
         return chain;

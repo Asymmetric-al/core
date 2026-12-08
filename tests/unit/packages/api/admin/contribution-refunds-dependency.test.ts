@@ -1,18 +1,4 @@
-import { serverEnv } from "@asym/env";
 import { describe, expect, it, vi } from "vitest";
-
-vi.mock(
-  "../../../../../packages/api/src/stripe/refunds",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/stripe/refunds")
-    >()),
-    reconcileStripeRefundByProviderId: vi.fn().mockResolvedValue({
-      action: "refund_pending",
-      handled: true,
-    }),
-  }),
-);
 
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { refundContributionThroughStripe } from "../../../../../packages/api/src/admin/contribution-operations/refunds";
@@ -25,10 +11,7 @@ import {
   correctionStatusForProviderOutcome,
   isFailedProviderOutcomeStatus,
 } from "../../../../../packages/api/src/admin/contribution-operations/types";
-import {
-  applyRefundedChargeToDonation,
-  reconcileStripeRefundByProviderId,
-} from "../../../../../packages/api/src/stripe/refunds";
+import { applyRefundedChargeToDonation } from "../../../../../packages/api/src/stripe/refunds";
 
 import type { StripeRefundsApi } from "../../../../../packages/api/src/stripe/refunds";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -52,6 +35,7 @@ interface SupabaseStubOptions {
   stagedGift?: Row;
   tenant?: Row | null;
   donationUpdateError?: string | null;
+  claimError?: { code: string; message: string };
   refundAttempts?: Row[];
   corrections?: Row[];
 }
@@ -281,6 +265,8 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   const client = {
     async rpc(name: string, args: Record<string, unknown> = {}) {
       if (name === "claim_contribution_refund_attempt_locked") {
+        if (options.claimError)
+          return { data: null, error: options.claimError };
         const existing = refundAttempts.find(
           (row) =>
             row.tenant_id === args.p_tenant_id &&
@@ -476,7 +462,6 @@ function createSupabaseStub(options: SupabaseStubOptions): {
 interface RecordedRefundCreate {
   params: Stripe.RefundCreateParams;
   options: { idempotencyKey?: string };
-  secretKey: string;
 }
 
 interface StripeStubOptions {
@@ -507,7 +492,7 @@ function createStripeStub(
   ) => Stripe.Refund | Promise<Stripe.Refund>,
   options: StripeStubOptions = {},
 ): {
-  createStripe: (secretKey: string) => StripeRefundsApi;
+  createStripe: () => StripeRefundsApi;
   calls: RecordedRefundCreate[];
   chargeRetrieves: string[];
   paymentIntentRetrieves: Array<{
@@ -529,10 +514,10 @@ function createStripeStub(
     }
     return configuredLiveCharge;
   };
-  const createStripe = (secretKey: string): StripeRefundsApi => ({
+  const createStripe = (): StripeRefundsApi => ({
     refunds: {
       create: async (params, requestOptions) => {
-        calls.push({ params, options: requestOptions, secretKey });
+        calls.push({ params, options: requestOptions });
         return handler(params);
       },
     },
@@ -647,7 +632,7 @@ describe("contribution refundContribution dependency", () => {
     expect(stub.updates).toHaveLength(0);
   });
 
-  it("links and immediately reconciles a pending refund through the dependency factory", async () => {
+  it("retains the correction link without retrieving or resending a pending refund", async () => {
     const stub = createSupabaseStub({
       donation: donationRow(),
       refundAttempts: [
@@ -664,15 +649,6 @@ describe("contribution refundContribution dependency", () => {
       ],
     });
     const deps = createContributionActionDependencies(stub.client);
-    vi.mocked(reconcileStripeRefundByProviderId).mockImplementationOnce(
-      async () => {
-        // Reconciliation must run after the correction link is durable, so an
-        // already-terminal provider result can converge the linked workflow.
-        expect(stub.refundAttempts[0]?.correction_id).toBe("correction-1");
-        return { action: "refund_pending", handled: true };
-      },
-    );
-
     await deps.linkAndReconcilePendingRefundAttempt!({
       tenantId: TENANT_ID,
       providerReferenceId: "re_pending_1",
@@ -682,11 +658,6 @@ describe("contribution refundContribution dependency", () => {
     expect(stub.refundAttempts[0]).toMatchObject({
       provider_reference_id: "re_pending_1",
       correction_id: "correction-1",
-    });
-    expect(reconcileStripeRefundByProviderId).toHaveBeenCalledWith({
-      supabaseAdmin: stub.client,
-      tenantId: TENANT_ID,
-      providerRefundId: "re_pending_1",
     });
   });
 
@@ -706,9 +677,6 @@ describe("contribution refundContribution dependency", () => {
         }),
       ],
     });
-    vi.mocked(reconcileStripeRefundByProviderId).mockRejectedValueOnce(
-      new Error("temporary Stripe timeout"),
-    );
 
     await expect(
       createContributionActionDependencies(stub.client)
@@ -840,6 +808,26 @@ describe("contribution refundContribution dependency", () => {
   });
 
   describe("blocked reasons (server-enforced before any provider call)", () => {
+    it("returns 409 before contacting Stripe when the claim exceeds the unreserved balance", async () => {
+      const stub = createSupabaseStub({
+        donation: donationRow(),
+        claimError: {
+          code: "23514",
+          message: "Refund exceeds the unreserved balance.",
+        },
+      });
+      const createStripe = vi.fn();
+      await expect(
+        refundContributionThroughStripe(
+          refundInput({ supabaseAdmin: stub.client, createStripe }),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: "Refund exceeds the unreserved balance.",
+      });
+      expect(createStripe).not.toHaveBeenCalled();
+    });
+
     it("rejects gifts without a provider charge with 409 and never calls Stripe", async () => {
       const stub = createSupabaseStub({
         donation: donationRow({
@@ -903,34 +891,21 @@ describe("contribution refundContribution dependency", () => {
       expect(stripe.calls).toHaveLength(0);
     });
 
-    it("AL-2681 part C-3: a tenant with no stored Stripe key is refused 503 in the approved words, and the platform key is never used", async () => {
-      const stub = createSupabaseStub({
-        donation: donationRow(),
-        tenant: { id: TENANT_ID, stripe_secret_key: null },
-      });
-      const stripe = createStripeStub(() => stripeRefund());
-      const envRecord = serverEnv as unknown as Record<string, unknown>;
-      const previousKey = envRecord.STRIPE_SECRET_KEY;
-      envRecord.STRIPE_SECRET_KEY = "sk_test_platform";
-
-      try {
-        await expect(
-          refundContributionThroughStripe(
-            refundInput({
-              supabaseAdmin: stub.client,
-              createStripe: stripe.createStripe,
-            }),
-          ),
-        ).rejects.toMatchObject({
-          status: 503,
-          message:
-            "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
+    it.each([null, TENANT_STRIPE_KEY])(
+      "refuses a new legacy refund without submitting it (configured key %s)",
+      async (key) => {
+        const stub = createSupabaseStub({
+          donation: donationRow(),
+          tenant: { id: TENANT_ID, stripe_secret_key: key },
         });
-      } finally {
-        envRecord.STRIPE_SECRET_KEY = previousKey;
-      }
-      expect(stripe.calls).toHaveLength(0);
-    });
+        await expect(
+          createContributionActionDependencies(stub.client).refundContribution!(
+            refundInput({ supabaseAdmin: stub.client }),
+          ),
+        ).rejects.toMatchObject({ status: 503 });
+        expect(stub.refundAttempts).toHaveLength(0);
+      },
+    );
   });
 
   describe("successful full refund", () => {
@@ -948,7 +923,6 @@ describe("contribution refundContribution dependency", () => {
 
       expect(stripe.calls).toHaveLength(1);
       const call = stripe.calls[0]!;
-      expect(call.secretKey).toBe(TENANT_STRIPE_KEY);
       expect(call.params).toMatchObject({
         payment_intent: "pi_1",
         amount: 5000,
@@ -1947,9 +1921,8 @@ describe("legacy charge refund evidence", () => {
       () => stripeRefund({ id: a.id, charge: snapshot() }),
       { liveCharge: snapshot({ amount_refunded: 0 }) },
     );
-    const tenantClient = vi.fn((key: string) => {
-      expect(key).toBe(TENANT_STRIPE_KEY);
-      const client = staff.createStripe(key);
+    const tenantClient = vi.fn(() => {
+      const client = staff.createStripe();
       return {
         ...client,
         refunds: { ...client.refunds, list: stripe.refunds.list },

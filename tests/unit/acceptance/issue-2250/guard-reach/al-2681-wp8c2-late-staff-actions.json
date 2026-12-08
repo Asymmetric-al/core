@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2681: the correction writer and refund reader share the scoped calculation for reserved gift funds."
+  ],
+  "entries": [
+    "private.dispute_cash_margin(uuid,uuid,text,text,uuid,bigint) EXECUTE"
+  ]
+}
