@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   adoptLegacyRefundForReview,
   listLegacyRefundsForReview,
+  type ContributionRefundAttempt,
 } from "../../../../../packages/api/src/admin/contribution-operations/store";
 
 type Row = Record<string, unknown>;
@@ -117,16 +118,34 @@ const row = () => ({
   updated_at: "2026-12-01T00:00:00.000Z",
 });
 
-const relisted = (current: Row) =>
-  ({
-    id: current.id,
-    tenantId: current.tenant_id,
-    donationId: current.donation_id,
-    state: current.state,
-    providerOutcome: current.provider_outcome,
-    recoveryContext: current.recovery_context,
-    updatedAt: current.updated_at,
-  }) as never;
+const relisted = (current: Row): ContributionRefundAttempt => ({
+  id: String(current.id),
+  tenantId: String(current.tenant_id),
+  donationId: String(current.donation_id),
+  idempotencyKey: "refund-idempotency-1",
+  requestedAmount: 1000,
+  state: current.state === "claimed" ? "claimed" : "finalized",
+  providerOutcome:
+    (current.provider_outcome as ContributionRefundAttempt["providerOutcome"]) ??
+    null,
+  recoveryContext:
+    (current.recovery_context as ContributionRefundAttempt["recoveryContext"]) ??
+    null,
+  providerReferenceId: null,
+  correctionId: null,
+  claimedAt: "2026-12-01T00:00:00.000Z",
+  finalizedAt: "2026-12-01T00:00:00.000Z",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: String(current.updated_at),
+});
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
 
 describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Piece 7b)", () => {
   it("writes one automation audit event for the gift and organization of the row it updated", async () => {
@@ -190,8 +209,8 @@ describe("adopting a finalized legacy refund for staff review (AL-2681 WP8c-2 Pi
 
   it("records one handoff when a relisted finisher completes before the first insertion", async () => {
     const { db, client } = fakeDatabase(row());
-    const atInsert = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    const atInsert = deferred();
+    const release = deferred();
     db.beforeAuditInsert = () => {
       db.beforeAuditInsert = undefined;
       atInsert.resolve();
