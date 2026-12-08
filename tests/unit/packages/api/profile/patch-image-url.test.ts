@@ -256,4 +256,14 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       p_asset_id: null,
     });
   });
+
+  it("rejects unauthorized missionary fields on a donor payload before calling set_donor_avatar (T33)", async () => {
+    const res = await patch(
+      { avatarUrl: null, missionField: "Training" },
+      "donor",
+    );
+    expect(res.status).toBe(403);
+    expect(m.sessionRpc).not.toHaveBeenCalled();
+    expect(m.writes).toEqual([]);
+  });
 });

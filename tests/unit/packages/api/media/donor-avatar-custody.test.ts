@@ -15,6 +15,8 @@ const DONOR_A = "66666666-6666-4666-8666-666666666666";
 const PARTY_A = "77777777-7777-4777-8777-777777777777";
 const ASSET_A = "88888888-8888-4888-8888-888888888888";
 const ASSET_B = "99999999-9999-4999-8999-999999999999";
+const ASSIGNMENT_DONOR_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const ASSIGNMENT_STAFF_A = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ORIGIN = "https://proj.supabase.co";
 const COOKIE = "sb-proj-auth-token=base64-e30";
 
@@ -92,7 +94,6 @@ function makeDonorAuth(
   tenantId = TENANT_A,
 ): AuthModule.AuthenticatedContext {
   const memberships = membershipsForRole("donor", tenantId);
-  const m = memberships[0]!;
   return {
     isAuthenticated: true,
     userId,
@@ -102,7 +103,7 @@ function makeDonorAuth(
     role: "donor",
     memberships,
     assignment: {
-      assignmentId: m.id,
+      assignmentId: ASSIGNMENT_DONOR_A,
       userId,
       tenantId,
       membershipRole: "donor",
@@ -252,7 +253,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       role: "admin",
       memberships: staffMemberships,
       assignment: {
-        assignmentId: staffMemberships[0]!.id,
+        assignmentId: ASSIGNMENT_STAFF_A,
         userId: USER_DONOR_A,
         tenantId: TENANT_A,
         membershipRole: "staff",
@@ -868,5 +869,254 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       currentAvatarUrl: null,
     });
     expect(withoutOwnUpload.profile.avatarUrl).toBeNull();
+
+    const clearedOverridesLegacy = buildDonorPortalSnapshot({
+      ...baseInput,
+      profile: {
+        ...baseInput.profile,
+        avatar_url: `${ORIGIN}/storage/v1/object/public/profiles/avatars/${TENANT_A}/${USER_DONOR_A}/legacy.webp`,
+      },
+      donor: {
+        ...baseInput.donor,
+        avatar_url: null,
+      },
+      currentAvatarUrl: null,
+      currentAvatarCleared: true,
+    });
+    expect(clearedOverridesLegacy.profile.avatarUrl).toBeNull();
+  });
+
+  it("suppresses global profiles.avatar_url fallback in cleared tenant A across donor-portal, profile, and GraphQL while preserving tenant B legacy fallback (T2)", async () => {
+    const legacyUrl = `${ORIGIN}/storage/v1/object/public/profiles/avatars/${TENANT_B}/${USER_DONOR_A}/legacy.webp`;
+    const clearedTenants = new Set([TENANT_A]);
+    const makeTableFake = () => (table: string) => {
+      if (table === "donor_avatar_uploads") {
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq: () => chain,
+          range: async () => ({ data: [], error: null }),
+          maybeSingle: async () => ({ data: null, error: null }),
+        };
+        return chain;
+      }
+      if (table === "donor_avatar_clears") {
+        let tenantFilter: string | null = null;
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq: (col: string, val: string) => {
+            if (col === "tenant_id") tenantFilter = val;
+            return chain;
+          },
+          range: async () => ({
+            data:
+              tenantFilter && clearedTenants.has(tenantFilter)
+                ? [{ cleared_at: "2026-12-08T00:00:00Z" }]
+                : [],
+            error: null,
+          }),
+          maybeSingle: async () => ({
+            data:
+              tenantFilter && clearedTenants.has(tenantFilter)
+                ? { cleared_at: "2026-12-08T00:00:00Z" }
+                : null,
+            error: null,
+          }),
+        };
+        return chain;
+      }
+      if (table === "profiles") {
+        const row = {
+          id: PROFILE_DONOR_A,
+          user_id: USER_DONOR_A,
+          first_name: "Drew",
+          last_name: "Donor",
+          email: "donor@example.test",
+          avatar_url: legacyUrl,
+          display_name: "Drew Donor",
+          phone: null,
+          role: "donor",
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        };
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq: () => chain,
+          single: async () => ({ data: row, error: null }),
+          maybeSingle: async () => ({ data: row, error: null }),
+        };
+        return chain;
+      }
+      throw new Error(`Unexpected table ${table}`);
+    };
+    mocks.adminFrom.mockImplementation(makeTableFake());
+
+    const { readCurrentDonorAvatarState } =
+      await import("../../../../../packages/api/src/donor-portal/service");
+    const serviceMod =
+      (await import("../../../../../packages/api/src/donor-portal/service")) as Record<
+        string,
+        unknown
+      >;
+    expect(typeof serviceMod.readCurrentDonorAvatarState).toBe("function");
+    const stateA = await readCurrentDonorAvatarState(
+      { from: mocks.adminFrom } as never,
+      { tenantId: TENANT_A, donorId: DONOR_A, loginId: USER_DONOR_A },
+    );
+    const stateB = await readCurrentDonorAvatarState(
+      { from: mocks.adminFrom } as never,
+      { tenantId: TENANT_B, donorId: DONOR_A, loginId: USER_DONOR_A },
+    );
+    expect(stateA).toEqual({ state: "cleared", url: null });
+    expect(stateB).toEqual({ state: "none", url: null });
+
+    const { GET: getProfile } =
+      await import("../../../../../packages/api/src/profile/index");
+    mocks.getAuthContext.mockResolvedValue(
+      makeDonorAuth(USER_DONOR_A, TENANT_A),
+    );
+    const profA = (await (
+      await getProfile(new NextRequest("http://localhost/api/profile"))
+    ).json()) as { profile: { avatar_url: string | null } };
+    expect(profA.profile.avatar_url).toBeNull();
+
+    mocks.getAuthContext.mockResolvedValue(
+      makeDonorAuth(USER_DONOR_A, TENANT_B),
+    );
+    const profB = (await (
+      await getProfile(new NextRequest("http://localhost/api/profile"))
+    ).json()) as { profile: { avatar_url: string | null } };
+    expect(profB.profile.avatar_url).toBe(legacyUrl);
+
+    const { handleGraphQL } =
+      await import("../../../../../packages/graphql/handler");
+    const query = JSON.stringify({ query: "{ me { avatarUrl } }" });
+    mocks.getAuthContext.mockResolvedValue(
+      makeDonorAuth(USER_DONOR_A, TENANT_A),
+    );
+    const gqlA = (await (
+      await handleGraphQL(
+        new NextRequest("http://localhost/api/graphql", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: query,
+        }),
+      )
+    ).json()) as { data?: { me?: { avatarUrl?: string | null } } };
+    expect(gqlA.data?.me?.avatarUrl).toBeNull();
+
+    mocks.getAuthContext.mockResolvedValue(
+      makeDonorAuth(USER_DONOR_A, TENANT_B),
+    );
+    const gqlB = (await (
+      await handleGraphQL(
+        new NextRequest("http://localhost/api/graphql", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: query,
+        }),
+      )
+    ).json()) as { data?: { me?: { avatarUrl?: string | null } } };
+    expect(gqlB.data?.me?.avatarUrl).toBe(legacyUrl);
+  });
+
+  it("counts account_links query errors as failed rather than skippedUnownedOrInvalid (T7)", async () => {
+    const donor1 = "00000000-0000-4000-8000-000000000101";
+    mocks.adminFrom.mockImplementation((table: string) => {
+      if (table === "donors") {
+        const rows = [
+          {
+            id: donor1,
+            tenant_id: TENANT_A,
+            party_id: PARTY_A,
+            profile_id: PROFILE_DONOR_A,
+            avatar_url: null,
+          },
+        ];
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          not: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          eq: () => chain,
+          gt: () => chain,
+          then: (resolve: (v: unknown) => unknown) =>
+            Promise.resolve({ data: rows, error: null }).then(resolve),
+        };
+        return chain;
+      }
+      if (table === "account_links") {
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                limit: async () => ({
+                  data: null,
+                  error: { message: "connection timeout" },
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected table ${table}`);
+    });
+
+    const mod =
+      await import("../../../../../packages/api/src/storage/media-store");
+    const summary = await mod.backfillLegacyDonorAvatars({
+      origin: ORIGIN,
+      limit: 10,
+    });
+    expect(summary).toEqual({
+      scanned: 1,
+      migrated: 0,
+      skippedAlreadyCustody: 0,
+      skippedUnownedOrInvalid: 0,
+      skippedChanged: 0,
+      failed: 1,
+      nextAfterId: null,
+    });
+  });
+
+  it("validates uploadDonorAvatar error bodies and canonical custody URLs (T4)", async () => {
+    const origFetch = globalThis.fetch;
+    const mod =
+      await import("../../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
+    const uploadFn = (
+      mod as unknown as { uploadDonorAvatar?: (file: File) => Promise<string> }
+    ).uploadDonorAvatar;
+    expect(typeof uploadFn).toBe("function");
+    try {
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+        new Response("null", {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      await expect(uploadFn!(makeWebpFile())).rejects.toThrow("Upload failed.");
+
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ url: "https://evil.example/avatar.webp" }),
+          {
+            status: 201,
+            headers: { "content-type": "application/json" },
+          },
+        ),
+      );
+      await expect(uploadFn!(makeWebpFile())).rejects.toThrow("Upload failed.");
+
+      globalThis.fetch = vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ url: `/api/media/${ASSET_A}` }), {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      await expect(uploadFn!(makeWebpFile())).resolves.toBe(
+        `/api/media/${ASSET_A}`,
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

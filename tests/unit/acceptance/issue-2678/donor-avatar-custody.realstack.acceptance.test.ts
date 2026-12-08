@@ -297,6 +297,21 @@ describe.skipIf(!ADMIN_URL)(
         expect(ownerRead.code, ownerRead.message).toBeNull();
         expect(ownerRead.rows[0]).toEqual({ ok: true });
 
+        await db.query("savepoint revoke_owner_t25");
+        await db.query(
+          `update authz.memberships set is_active = false, revoked_at = now() where id = $1::uuid`,
+          [id.mDonA],
+        );
+        const ownerAfterRevoke = await as(
+          "authenticated",
+          scopeA,
+          `select public.resolve_signed_in_media_access(${lit(asset1)}::uuid) as ok`,
+        );
+        expect(ownerAfterRevoke.code, ownerAfterRevoke.message).toBeNull();
+        expect(ownerAfterRevoke.rows[0]).toEqual({ ok: false });
+        await db.query("rollback to savepoint revoke_owner_t25");
+        await db.query("release savepoint revoke_owner_t25");
+
         for (const [label, scope] of [
           ["same-tenant donor B", scopeB],
           ["unrelated staff", scopeStaffA],
@@ -879,9 +894,38 @@ describe.skipIf(!ADMIN_URL)(
         const intentId = (intentRes.rows[0] as { r: { intent_id: string } }).r
           .intent_id;
 
-        const publishDonorRes = await as(
-          "service_role",
-          { sub: null },
+        async function asServiceDetail(sql: string) {
+          await db.query("savepoint mp2a_svc_detail");
+          try {
+            await db.query("set local role service_role");
+            await db.query(
+              `select set_config('request.jwt.claims', '{"role":"service_role"}', true),
+                      set_config('request.jwt.claim.sub', '', true),
+                      set_config('request.headers', '{}', true)`,
+            );
+            const res = await db.query(sql);
+            await db.query("rollback to savepoint mp2a_svc_detail");
+            await db.query("release savepoint mp2a_svc_detail");
+            return {
+              rows: res.rows,
+              code: null as string | null,
+              hint: null as string | null,
+              message: "",
+            };
+          } catch (e) {
+            await db.query("rollback to savepoint mp2a_svc_detail");
+            await db.query("release savepoint mp2a_svc_detail");
+            const err = e as { code?: string; hint?: string; message?: string };
+            return {
+              rows: [],
+              code: err.code ?? "ERR",
+              hint: err.hint ?? null,
+              message: err.message ?? "",
+            };
+          }
+        }
+
+        const publishDonorRes = await asServiceDetail(
           `select public.fulfil_site_publish(
             ${lit(intentId)}::uuid,
             ${lit(pageDocId)}::uuid,
@@ -898,9 +942,8 @@ describe.skipIf(!ADMIN_URL)(
           ) as r`,
         );
         expect(publishDonorRes.code).toBe("42501");
-        const publishCareRes = await as(
-          "service_role",
-          { sub: null },
+        expect(publishDonorRes.hint).toBe("media_asset_unavailable");
+        const publishCareRes = await asServiceDetail(
           `select public.fulfil_site_publish(
             ${lit(intentId)}::uuid,
             ${lit(pageDocId)}::uuid,
@@ -917,6 +960,72 @@ describe.skipIf(!ADMIN_URL)(
           ) as r`,
         );
         expect(publishCareRes.code).toBe("42501");
+        expect(publishCareRes.hint).toBe("media_asset_unavailable");
+
+        const ordinaryAsset = randomUUID();
+        await db.query(
+          `insert into public.media_assets (
+             id, tenant_id, status, declared_byte_size, declared_mime_type,
+             mime_type, content_hash, master_key, byte_size, width, height, created_by
+           ) values (
+             $1, $2, 'ready', 1024, 'image/webp', 'image/webp', $3, 'k-ord', 1024, 640, 480, $4
+           )`,
+          [ordinaryAsset, id.TA, "6".repeat(64), id.UADM],
+        );
+        const publishOrdinaryRes = await asKeep(
+          scopeStaffA,
+          `select public.request_site_publish(
+            ${lit(id.TA!)}::uuid,
+            ${lit(siteId)}::uuid,
+            ${lit(pageDocId)}::uuid,
+            ${lit(pageVerId)}::uuid,
+            'ordinary-media-check',
+            'standard',
+            null::uuid,
+            null::uuid,
+            '{}'::uuid[],
+            '{}'::uuid[],
+            null::uuid,
+            null::timestamptz,
+            'listed',
+            'en'
+          ) as r`,
+        );
+        expect(publishOrdinaryRes.code, publishOrdinaryRes.message).toBeNull();
+        const ordIntentId = (
+          publishOrdinaryRes.rows[0] as { r: { intent_id: string } }
+        ).r.intent_id;
+        await db.query("savepoint mp2a_pub_ord");
+        await db.query("set local role service_role");
+        const fulfilOrdinary = await db.query(
+          `select public.fulfil_site_publish(
+            ${lit(ordIntentId)}::uuid,
+            ${lit(pageDocId)}::uuid,
+            ${lit(pageVerId)}::uuid,
+            'ordinary-media-check',
+            '{"title":"Ordinary","blocks":[]}'::jsonb,
+            array[${lit(ordinaryAsset)}::uuid],
+            '{}'::uuid[],
+            '{}'::uuid[],
+            null::uuid,
+            null::timestamptz,
+            null::jsonb,
+            ${lit("7".repeat(64))}
+          ) as r`,
+        );
+        expect(fulfilOrdinary.rows).toHaveLength(1);
+        await db.query("reset role");
+        expect(
+          (
+            await db.query(
+              `select id from public.media_uses where asset_id = $1::uuid and release_id is not null`,
+              [ordinaryAsset],
+            )
+          ).rowCount,
+        ).toBe(1);
+        await db.query("rollback to savepoint mp2a_pub_ord");
+        await db.query("release savepoint mp2a_pub_ord");
+
         expect(
           (
             await db.query(
@@ -926,5 +1035,354 @@ describe.skipIf(!ADMIN_URL)(
           ).rowCount,
         ).toBe(0);
       }));
+
+    it("enforces Round 2 fixes T1/T8, T2, T21, and T22 (backfill precedence, per-tenant clear, orphan sweep, and tab-safe replace)", () =>
+      tx(async (fx) => {
+        const scopeA = {
+          sub: "UDON",
+          headers: {
+            "x-asym-tenant": id.TA!,
+            "x-asym-assignment": id.mDonA!,
+          },
+        };
+        const legacyUrl = `https://proj.supabase.co/storage/v1/object/public/profiles/avatars/${id.TA}/${id.UDON}/legacy.webp`;
+        const partyB = randomUUID();
+        const donorB = randomUUID();
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Drew Donor B')`,
+          [partyB, id.TB],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id) values ($1, $2, $3)`,
+          [id.TB, id.UDON, partyB],
+        );
+        await db.query(
+          `insert into public.donors (id, tenant_id, party_id, email, avatar_url) values ($1, $2, $3, 'drew-b@example.test', $4)`,
+          [donorB, id.TB, partyB, legacyUrl],
+        );
+        await db.query(
+          `update public.profiles set avatar_url = $1 where user_id = $2`,
+          [legacyUrl, id.UDON],
+        );
+        await db.query(
+          `update public.donors set avatar_url = $1 where tenant_id = $2 and id = $3`,
+          [legacyUrl, id.TA, fx.donorA],
+        );
+
+        const tab1Start = await asKeep(
+          scopeA,
+          `select public.start_donor_avatar_upload(${lit(id.TA!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        expect(tab1Start.code, tab1Start.message).toBeNull();
+        const tab1Asset = (tab1Start.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        await markAssetReady(id.TA!, tab1Asset, "a".repeat(64));
+        const tab1Set = await asKeep(
+          scopeA,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, ${lit(tab1Asset)}::uuid) as r`,
+        );
+        expect(tab1Set.code, tab1Set.message).toBeNull();
+
+        const backfillStart = await as(
+          "service_role",
+          { sub: null },
+          `select public.start_backfill_donor_avatar(${lit(id.TA!)}::uuid, ${lit(fx.donorA)}::uuid, ${lit(id.UDON!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        expect(backfillStart.code, backfillStart.message).toBeNull();
+        const backfillAsset = (
+          backfillStart.rows[0] as { r: { asset_id: string } }
+        ).r.asset_id;
+        await markAssetReady(id.TA!, backfillAsset, "b".repeat(64));
+
+        await db.query("savepoint mp2a_t1_backfill");
+        await db.query("set local role service_role");
+        const staleAttach = await db.query(
+          `select public.attach_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text) as r`,
+          [id.TA, fx.donorA, id.UDON, backfillAsset, legacyUrl],
+        );
+        await db.query("reset role");
+        expect(
+          (staleAttach.rows[0] as { r: { outcome: string } }).r.outcome,
+        ).toBe("skipped_changed");
+        expect(
+          (
+            await db.query(
+              `select is_current from public.donor_avatar_uploads where asset_id = $1::uuid`,
+              [tab1Asset],
+            )
+          ).rows[0],
+        ).toEqual({ is_current: true });
+        expect(
+          (
+            await db.query(
+              `select status from public.media_assets where id = $1::uuid`,
+              [backfillAsset],
+            )
+          ).rows[0],
+        ).toEqual({ status: "deleted" });
+        await db.query("release savepoint mp2a_t1_backfill");
+
+        const tab2Start = await asKeep(
+          scopeA,
+          `select public.start_donor_avatar_upload(${lit(id.TA!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        const tab2Asset = (tab2Start.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        await markAssetReady(id.TA!, tab2Asset, "c".repeat(64));
+
+        const tab3Start = await asKeep(
+          scopeA,
+          `select public.start_donor_avatar_upload(${lit(id.TA!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        const tab3Asset = (tab3Start.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        await markAssetReady(id.TA!, tab3Asset, "d".repeat(64));
+
+        const tab3Set = await asKeep(
+          scopeA,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, ${lit(tab3Asset)}::uuid) as r`,
+        );
+        expect(tab3Set.code, tab3Set.message).toBeNull();
+        expect(
+          (
+            await db.query(
+              `select id, status from public.media_assets where id = any($1::uuid[]) order by id`,
+              [[tab1Asset, tab2Asset, tab3Asset]],
+            )
+          ).rows,
+        ).toEqual(
+          [
+            { id: tab1Asset, status: "deleted" },
+            { id: tab2Asset, status: "ready" },
+            { id: tab3Asset, status: "ready" },
+          ].sort((a, b) => a.id.localeCompare(b.id)),
+        );
+
+        await db.query(
+          `update public.media_assets set updated_at = now() - interval '25 hours' where id = $1::uuid`,
+          [tab2Asset],
+        );
+        const fencingToken = randomUUID();
+        await db.query("savepoint mp2a_t21_sweep");
+        await db.query("set local role service_role");
+        await db.query(
+          `select public.open_media_purge_run($1::uuid, 't21-test', 60)`,
+          [fencingToken],
+        );
+        await db.query(
+          `select public.fail_abandoned_media_uploads($1::uuid, 100)`,
+          [fencingToken],
+        );
+        await db.query("reset role");
+        expect(
+          (
+            await db.query(
+              `select status from public.media_assets where id = $1::uuid`,
+              [tab2Asset],
+            )
+          ).rows[0],
+        ).toEqual({ status: "deleted" });
+        expect(
+          (
+            await db.query(
+              `select status from public.media_assets where id = $1::uuid`,
+              [tab3Asset],
+            )
+          ).rows[0],
+        ).toEqual({ status: "ready" });
+        await db.query("release savepoint mp2a_t21_sweep");
+
+        const clearA = await asKeep(
+          scopeA,
+          `select public.set_donor_avatar(${lit(id.TA!)}::uuid, null::uuid) as r`,
+        );
+        expect(clearA.code, clearA.message).toBeNull();
+        expect(
+          (
+            await db.query(
+              `select avatar_url from public.profiles where user_id = $1::uuid`,
+              [id.UDON],
+            )
+          ).rows[0],
+        ).toEqual({ avatar_url: legacyUrl });
+        expect(
+          (
+            await db.query(
+              `select tenant_id, donor_id, user_id from public.donor_avatar_clears where tenant_id = $1::uuid and donor_id = $2::uuid and user_id = $3::uuid`,
+              [id.TA, fx.donorA, id.UDON],
+            )
+          ).rowCount,
+        ).toBe(1);
+
+        await db.query(
+          `insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'cleared-comment')`,
+          [fx.postId, id.UDON],
+        );
+        const selfClearedComment = await as(
+          "authenticated",
+          scopeA,
+          `select user_id, avatar_url from public.post_comment_authors(${lit(fx.postId)}::uuid)`,
+        );
+        expect(selfClearedComment.code, selfClearedComment.message).toBeNull();
+        expect(selfClearedComment.rows).toEqual([
+          { user_id: id.UDON, avatar_url: null },
+        ]);
+
+        const backfillAfterClearStart = await as(
+          "service_role",
+          { sub: null },
+          `select public.start_backfill_donor_avatar(${lit(id.TA!)}::uuid, ${lit(fx.donorA)}::uuid, ${lit(id.UDON!)}::uuid, 4096, 'image/webp') as r`,
+        );
+        const backfillAfterClearAsset = (
+          backfillAfterClearStart.rows[0] as { r: { asset_id: string } }
+        ).r.asset_id;
+        await markAssetReady(id.TA!, backfillAfterClearAsset, "e".repeat(64));
+        await db.query("savepoint mp2a_t2_clear_backfill");
+        await db.query("set local role service_role");
+        const attachAfterClear = await db.query(
+          `select public.attach_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text) as r`,
+          [id.TA, fx.donorA, id.UDON, backfillAfterClearAsset, legacyUrl],
+        );
+        await db.query("reset role");
+        expect(
+          (attachAfterClear.rows[0] as { r: { outcome: string } }).r.outcome,
+        ).toBe("skipped_changed");
+        expect(
+          (
+            await db.query(
+              `select status from public.media_assets where id = $1::uuid`,
+              [backfillAfterClearAsset],
+            )
+          ).rows[0],
+        ).toEqual({ status: "deleted" });
+        await db.query("release savepoint mp2a_t2_clear_backfill");
+      }));
+
+    it("serializes discard_backfilled_donor_avatar behind a concurrent attach_backfilled_donor_avatar commit (T23)", async () => {
+      const tId = randomUUID();
+      const uId = randomUUID();
+      const pId = randomUUID();
+      const dId = randomUUID();
+      const legacyUrl = `https://proj.supabase.co/storage/v1/object/public/profiles/avatars/${tId}/${uId}/race.webp`;
+      const db1 = new pg.Client({ connectionString: ADMIN_URL });
+      const db2 = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([db1.connect(), db2.connect()]);
+      let assetId = "";
+      try {
+        await db.query(
+          `insert into public.tenants (id, name, slug) values ($1, 'T23 Race', $2)`,
+          [tId, `t23-${tId.slice(0, 8)}`],
+        );
+        await db.query(`insert into auth.users (id) values ($1)`, [uId]);
+        await db.query(`delete from authz.memberships where user_id = $1`, [
+          uId,
+        ]);
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Race Donor')`,
+          [pId, tId],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id) values ($1, $2, $3)`,
+          [tId, uId, pId],
+        );
+        await db.query(
+          `insert into public.donors (id, tenant_id, party_id, email, avatar_url) values ($1, $2, $3, 'race@example.test', $4)`,
+          [dId, tId, pId, legacyUrl],
+        );
+        await db.query(
+          `update public.profiles set avatar_url = $1 where user_id = $2`,
+          [legacyUrl, uId],
+        );
+
+        await db.query("begin");
+        await db.query("set local role service_role");
+        const started = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [tId, dId, uId],
+        );
+        assetId = (started.rows[0] as { r: { asset_id: string } }).r.asset_id;
+        await db.query("reset role");
+        await markAssetReady(tId, assetId, "f".repeat(64));
+        await db.query("commit");
+
+        await db1.query("begin");
+        await db1.query("set local role service_role");
+        const attachRes = await db1.query(
+          `select public.attach_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text) as r`,
+          [tId, dId, uId, assetId, legacyUrl],
+        );
+        expect(
+          (attachRes.rows[0] as { r: { outcome: string } }).r.outcome,
+        ).toBe("migrated");
+
+        await db2.query("begin");
+        await db2.query("set local role service_role");
+        const discardPromise = db2.query(
+          `select public.discard_backfilled_donor_avatar($1::uuid, $2::uuid, $3::uuid, $4::uuid) as r`,
+          [tId, dId, uId, assetId],
+        );
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        await db1.query("commit");
+
+        const discardRes = await discardPromise;
+        await db2.query("commit");
+        expect(
+          (discardRes.rows[0] as { r: { outcome: string } }).r.outcome,
+        ).toBe("unchanged");
+        expect(
+          (
+            await db.query(
+              `select status from public.media_assets where id = $1::uuid`,
+              [assetId],
+            )
+          ).rows[0],
+        ).toEqual({ status: "ready" });
+        expect(
+          (
+            await db.query(
+              `select is_current from public.donor_avatar_uploads where asset_id = $1::uuid`,
+              [assetId],
+            )
+          ).rows[0],
+        ).toEqual({ is_current: true });
+      } finally {
+        await db1.query("rollback").catch(() => undefined);
+        await db2.query("rollback").catch(() => undefined);
+        await Promise.all([
+          db1.end().catch(() => undefined),
+          db2.end().catch(() => undefined),
+        ]);
+        await db.query(`delete from public.media_uses where tenant_id = $1`, [
+          tId,
+        ]);
+        await db.query(
+          `delete from public.donor_avatar_uploads where tenant_id = $1`,
+          [tId],
+        );
+        await db
+          .query(
+            `delete from public.donor_avatar_clears where tenant_id = $1`,
+            [tId],
+          )
+          .catch(() => undefined);
+        await db.query(`delete from public.media_assets where tenant_id = $1`, [
+          tId,
+        ]);
+        await db.query(`delete from public.donors where tenant_id = $1`, [tId]);
+        await db.query(
+          `delete from public.account_links where tenant_id = $1`,
+          [tId],
+        );
+        await db.query(`delete from public.parties where tenant_id = $1`, [
+          tId,
+        ]);
+        await db.query(
+          `delete from public.profiles where user_id = $1 or id = $1`,
+          [uId],
+        );
+        await db.query(`delete from auth.users where id = $1`, [uId]);
+        await db.query(`delete from public.tenants where id = $1`, [tId]);
+      }
+    });
   },
 );
