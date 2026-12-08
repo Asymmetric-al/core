@@ -7,7 +7,22 @@ and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
 **State.** Steps 1–7 are complete. On 23 November 2026 the second production release, Release 45136837286, promoted `c2c8e9173` to all three production domains (`production` = `develop` = `c2c8e9173`), following the first production release on 22 November 2026 (Release 45043933598, `e7045ac55`). Later releases through release 10 on 1 December 2026 (`992a0536e`, run 46505170775; following release 9 on 30 November 2026, `e422ba8cc`, run 46424949834; D-328 to D-331, D-365 to D-369) are listed in the [implementation record](../audits/core-crm-cms-database-implementation-record.md). Production reads disposable development until WP11; use ordinary releases only. For step 8, GitHub environment `release-preview` was wired on 29 November 2026 with its six names and open branch/reviewer rules and has been rehearsed five times (runs 46233708821, 46372091966, 46382422731, 46405406271, and 46459276540); the Vercel `preview-database` custom environment remains deferred on cost (D-38) behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`, so `preview-database` runs green as a database rehearsal without Vercel while that variable is unset or not set to `true` (any letter case) in both the repository and `release-preview`. Step 9 registration is on.
 
-> **Tenant-owned domains (2026-11-24).** The three production domains are Asym's operations hosts. Under the owner's decision of 21 November 2026 (OpenSpec change `adopt-tenant-owned-domains`) no tenant is served on them, and package N8 adds a release check through a test tenant domain beside the three project health checks.
+The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
+
+## Release 11 domain preflight and read-back
+
+1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
+2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table. On a production release, `.github/workflows/release.yml` starts `release-deploy` automatically when `release-database` succeeds. There is no built-in pause or surface-mapping check between them. If the table already exists in the target environment, the authorized operator must provision and verify the approved mappings before starting the release. If the release will create the table, hold the production push or dispatch until the candidate includes a reviewed database step that populates and verifies the environment-specific mappings before deployment. Use this read-only check in each target environment:
+
+   ```sql
+   SELECT surface, host FROM private.core_surface_hosts ORDER BY surface;
+   ```
+
+   Require exactly one approved Core host mapping for each of `donor_account`, `staff` and `missionary` in that environment. A missing or mismatched pair fails the check.
+
+3. **Immediately after the build containing #2927 has been promoted on all three apps**, the release owner performs the global sign-out. This revokes pre-release sessions, including those issued while the old cookie behavior was still serving traffic.
+4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
+5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
 ## What it does
 
@@ -178,6 +193,12 @@ file applied and not recorded, and the next run applies it again (see
    it keeps retrying within those 18 attempts. A live check that fails stops
    the job like a failed promotion: see
    [If a promotion fails part way](#if-a-promotion-fails-part-way).
+
+   Before a release, check that `PUBLIC_RELEASES_ENABLED` on the donor
+   project's Production environment is `true` or `false`. Anything else reads
+   as off, and nothing says so for an empty value; any other value, such as
+   `yes` or `True`, fails where the environment is validated.
+
 7. **Register job functions** (optional, `RELEASE_REGISTER_JOB_FUNCTIONS`):
    a `PUT` to the admin app's Inngest serve route, because Git deployment no
    longer triggers a sync (council reservation 7). The step sends
@@ -202,7 +223,7 @@ file applied and not recorded, and the next run applies it again (see
 
 ### Serving under paths
 
-The build switch is unset by default. With it on, use `/admin` and
+Keep the build switch unset for Release 11. For an isolated switched-build rehearsal, use `/admin` and
 `/missionary` before each dashboard's health path on its project address. The
 donor prefix is empty in either mode. Supply the same switch to the release
 `check --app <app> --url <deployment-url>` and
@@ -385,7 +406,7 @@ missionary. Before a recovery dispatch with `apps: changed`, check each app the
 failed run already promoted that the new run will skip (a skipped app is not
 live-checked by the recovery run): confirm its production domain serves the
 deployment ID the failed run logged for it, and that its
-`/api/health/migrations` response (with that project's
+`<prefix>/api/health/migrations` response (with that project's
 `x-vercel-protection-bypass` header) is `ok` with the expected Supabase project
 ref and commit; if that check cannot be made, fix the cause and dispatch with
 `apps: all`, which builds, promotes and live-checks every app. Before every release,
@@ -425,7 +446,7 @@ When a CI or CI Integration job on the release source pull request (`migrate`, `
 
 ### If "Install system dependencies" fails
 
-`scripts/github/prepare-apt.sh` (called by `install-canvas-deps.sh` and `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails and more than 15 seconds remain in the step budget, when the attempt hit its time bound, exited from a signal (`>= 128`), or logged interrupted or unpacked dpkg state, the script runs `dpkg --configure -a` first; even if `dpkg --configure -a` fails (provided more than 15 seconds remain), it still runs a refresh on the source that last answered and then runs `apt-get install -f -y`, stopping before the second install if that refresh fails, if `apt-get install -f -y` fails, or if the step budget runs out (when no interrupted dpkg state is detected, it skips dpkg repair and runs only that refresh before retrying the install once). Each install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install system dependencies** (or **Install PostgreSQL client**) step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
+`scripts/github/prepare-apt.sh` (called by `install-canvas-deps.sh` and `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). Each install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install system dependencies** (or **Install PostgreSQL client**) step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
 
 ### If a required check fails on a real defect
 
@@ -1818,8 +1839,9 @@ preview, then production, before dispatching the release:
    the lock's two passes (the `NULL` count gate and the `SET NOT NULL`
    validation).
 4. Confirm the currently live release serves every shipped donor writer with
-   its Party named by reading `GET https://<domain>/api/health/migrations` on
-   each live app with `x-vercel-protection-bypass`: require `commit` at or
+   its Party named by reading `GET https://<domain><prefix>/api/health/migrations` on
+   each live app with `x-vercel-protection-bypass` (`<prefix>` as in
+   [Serving under paths](#serving-under-paths)): require `commit` at or
    after release 8 (`bf45f6c62`, checked with
    `git merge-base --is-ancestor bf45f6c62 <commit>`) and the reported
    Supabase head at or after `20261127120200`.
@@ -1860,6 +1882,58 @@ single organization `<tenant_id>` is established, repair that one donor row in
 one transaction (`BEGIN; ... COMMIT;`) as role `postgres` with
 `app.current_tenant_id` unset or equal to `<tenant_id>`, in order: (1) record
 the established organization on that one row (`UPDATE public.donors SET tenant_id = '<tenant_id>'::uuid WHERE id = '<donor_id>'::uuid AND tenant_id IS NULL AND party_id IS NULL;`; no trigger on `public.donors` creates a Party on `UPDATE` because `donors_fill_party_after_insert_temp` is `AFTER INSERT` only, and `zz_wp5_assignment_key_update` derives `ministry_assignment_id` automatically; if `<tenant_id>` already has a donor row with the same `profile_id` under `donors_tenant_id_profile_id_key` or normalized email under `donors_tenant_email_normalized_uidx`, PostgreSQL refuses with `23505` — roll back, stop, and report the collision to the repository owner out of band with no donor ID or personal detail logged); (2) in the same transaction, set `party_id` on that same row by passing `<tenant_id>` explicitly (never the row's old null `tenant_id`): `UPDATE public.donors AS d SET party_id = public.donor_party_for_insert('<tenant_id>'::uuid, d.profile_id, d.name, d.email) WHERE d.id = '<donor_id>'::uuid AND d.tenant_id = '<tenant_id>'::uuid AND d.party_id IS NULL;`, preserving `d.profile_id` and satisfying `donors_party_requires_tenant` and `donors_party_same_tenant_fk`, then `COMMIT;`. Report any row that no evidence places in a single organization to the repository owner out of band with no donor ID or personal detail logged, never guess, and hold the release until the count is `0`. Once repaired, run `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again (and re-run `SELECT * FROM private.ministry_assignment_key_report();` after any null-tenant repair), confirm the null-Party count reads **`0`** and assignment keys read **`0` `invalid` and `0` `pending`**, and start a fresh dispatch of the **Release** workflow from branch `production` (`operation: release`), never GitHub's **Re-run**. Its committed-check and recovery are in the file's header ("Recovery."), with "If the migration committed but its ledger row is missing" above.
+
+### Eve retention commands (AL-2681 pull request A: `20261224010000`)
+
+`20261224010000_eve_retention_human_commands.sql` makes storing an Eve replay
+artifact and setting or clearing a retention hold human commands under
+`eve.manage`, and drops the service-key functions that did them. Until
+`apps/admin` is promoted, the older build's calls of those functions answer an
+error and write nothing; its retention page, downloads and retention runs work
+as before.
+
+For a release that carries it:
+
+- No retention run is started between the migration and the promotion of
+  `apps/admin`: meanwhile nobody can place a hold before it. The run has no
+  schedule; only a platform operator starts it, by hand, from Mission
+  Control's retention page. A hold that exists before the migration is
+  honoured throughout. An upload in flight on the older build leaves one
+  pending row with no file, which expires by itself.
+- It locks `public.eve_retention_lifecycle_events` in `ACCESS EXCLUSIVE` mode
+  until it commits, because it replaces the table's check on actions and reads
+  every stored row to check it. `lock_timeout` (5s) bounds the wait for the
+  lock: a long reader makes it stop with `55P03` before anything is applied;
+  dispatch the release again when the retention tables are quiet.
+- Its committed-check, its observed locks and its Down are in the file's
+  header.
+
+### Eve notification settings commands (AL-2681 pull request B: `20261224020000`)
+
+`20261224020000_eve_notification_settings_commands.sql` makes saving an Eve
+notification channel or recipient a human command under `eve.manage`, and
+leaves the service key only `SELECT` on both notification configuration
+tables. Until `apps/admin` is promoted, the older build's saves of a channel
+or a recipient answer an error and write nothing, and so does its
+notification settings page, which writes the channel defaults before it reads
+them; the notification lane delivers as before.
+
+For a release that carries it:
+
+- Between the migration and the promotion of `apps/admin`, staff cannot pause
+  or switch off a channel or remove a recipient through Mission Control while
+  the lane still delivers: a notice they wanted stopped can still go out. What
+  still stops one: the emergency off in Mission Control's Eve settings, which
+  delivery checks before each notice, and, for an email, ending the
+  recipient's administrator membership, after which delivery cancels it.
+  The emergency off is one switch for the whole platform: delivery reads the
+  one row `global` (`packages/api/src/eve/governance/store.ts:66-74`), so it
+  stops every organization's notices, not only those of the organization
+  whose administrator turns it on. An organization's administrator may turn
+  it on; only a platform operator may clear it
+  (`packages/api/src/eve/launch-readiness/route.ts:137-154`).
+- Its committed-check, its observed locks and its Down are in the file's
+  header.
 
 ### The database's certificate
 
@@ -2030,6 +2104,10 @@ stub of the same shape (`tests/unit/scripts/release/support/test-database.ts`).
   WP1.2's migration `*_cms_database_roles.sql` creates them without a
   password (connection limits 2 and 10); the job sets both passwords.
 
+### Resuming refund processing
+
+After `rollback_20261231030000_wp8c2_refund_events.sql` pauses refunds, run `scripts/sql/resume-refund-reduction.sql` as the migration runner. It restores the four service-role EXECUTE grants for claiming and reducing refunds in the public and tenant-guard schemas, then reloads the API schema cache. This supersedes the replay instruction in the original refund migration header. The current dispute reservations, scheduler and signed-event reducer stay in force.
+
 ## Switching it on
 
 Steps 1–7 describe the first switch-on. Each says how to check it and how to undo it. Steps 1–4 left the June deployments serving; steps 5–6 rebuilt development and changed settings. The production push in step 7 released the new apps. Do not repeat the first rebuild. Use the checkpoint and step 7 checks for later releases; a compatible rollback is not guaranteed.
@@ -2145,7 +2223,7 @@ below follow those decisions.
    1. Sign in on all three production domains first and check the expected landing, tenant scope, and posts feeds (release 9's ~7-hour posts-feed outage passed every earlier health and gate check and was caught only by the signed-in check after release). For an organization without a stored Stripe key, `GET /api/donor/payment-methods` (and `POST /api/donor/billing-portal`) answering `503` `billing_unavailable` (#2895) is designed and not a failure.
    2. Release succeeded and the plan logged a build for each required app.
    3. Each production domain’s detailed migration health matches the run’s staged and promoted id, SHA, environment, database ref, marker and both heads.
-   4. Plain migration health returns only status; ordinary health returns 200 and identifies the healthy Supabase connection and build. On the unauthenticated surface, retired `POST /api/webhooks/stripe` on all three domains answers `403` to an originless `POST` (#2892; `404` on `GET`).
+   4. Plain migration health returns only status; ordinary health returns 200 and identifies the healthy Supabase connection and build. With `CORE_SERVE_UNDER_PATHS` on, read a dashboard's ordinary health through the donor front, at `https://donor.asymmetric.al<prefix>/api/health`: its own domain answers an unstamped request there with an empty `403`, and only migration health and the webhooks pass on it (`packages/auth/front.ts`). On the unauthenticated surface, retired `POST /api/webhooks/stripe` on all three domains answers `403` to an originless `POST` (#2892; `404` on `GET`).
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
@@ -2153,7 +2231,7 @@ below follow those decisions.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
    10. Signed in on the staff domain, drive one conversation through the assistant panel: open it, send one message and wait for the answer. The session's creation (`POST /eve/v1/session`) answers `202`, its stream (`GET /eve/v1/session/<id>/stream`) answers `200` and never `403`, and the answer appears in the panel. No other check drives the panel; issue #2796 was found only this way. The check writes one conversation on production's database (an Eve session and its row in `eve_session_ownership`) and spends paid model time, so it requires owner leave when avoiding production writes or paid model spend.
 
-   **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `/api/health` (require `ok` and the released commit) and `/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses. No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
+   **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `<prefix>/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses, and `<prefix>/api/health` (require `ok` and the released commit): on each address with the switch off, and with it on on donor's address alone, `https://development-donor.asymmetric.al<prefix>/api/health` for each dashboard, because a dashboard's own address answers an unstamped request for its ordinary health or a page with an empty `403` (only migration health and the webhooks pass there). `<prefix>` is `/admin` on admin and `/missionary` on missionary when `core-development` builds with `CORE_SERVE_UNDER_PATHS=1`, and empty on donor in either mode and on all three with the switch off ([Serving under paths](#serving-under-paths)). No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
 
    Undo: there is no safe return to the pre-rebuild June build for this first release. Fix forward. For later releases, the Release workflow cannot return an app to an earlier deployment: it always builds the head of `production`. Return each app to the deployment ID you noted before the release with Vercel _Instant Rollback_ on that deployment, following the [partial-promotion recovery procedure](#if-a-promotion-fails-part-way), only when that build is compatible with the current database (plan 7.4) and never below the first release named under the request-tenant policies above; otherwise fix forward. Instant Rollback has not yet been exercised on these projects under the release job. Do not undo a rollback from the dashboard’s _Manage_ or with `vercel promote`: Vercel documents that both promote a deployment and re-enable auto-assignment of production domains, which the release job requires off. Leave the rollback in place and release the fix through the Release workflow. That release’s promotion may re-enable auto-assignment as well, so run `bun run verify:deployment-discipline` after it and turn auto-assignment off again if the check reports it on; the next release’s preflight stops while it is on.
 

@@ -102,6 +102,10 @@ export const HOST_PROJECTION_FLOORS = Object.freeze({
   "currency_metadata.code": { category: "public", floor: "internal" },
   "site_releases.id": { category: "public", floor: "internal" },
   "site_release_heads.release_id": { category: "public", floor: "internal" },
+  "missionaries.id": { category: "public", floor: "internal" },
+  "funds.id": { category: "public", floor: "internal" },
+  "organization_website_hosts.host": { category: "public", floor: "internal" },
+  "sites.name": { category: "public", floor: "contact" },
 });
 
 /** Problems found in the manifest alone, without a database. */
@@ -197,9 +201,14 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
   }
   for (const [key, reviewed] of Object.entries(HOST_PROJECTION_FLOORS)) {
     const [record, field] = key.split(".");
-    if (!Object.hasOwn(manifest.record_types ?? {}, record)) continue;
+    const columns = Object.hasOwn(manifest.record_types ?? {}, record)
+      ? manifest.record_types[record]
+      : Object.hasOwn(manifest.derived_record_types ?? {}, record)
+        ? manifest.derived_record_types[record]
+        : null;
+    if (!columns) continue;
     if (
-      manifest.record_types[record]?.[field]?.category !== reviewed.category ||
+      columns?.[field]?.category !== reviewed.category ||
       floors.get(field)?.category !== reviewed.floor
     )
       fail(

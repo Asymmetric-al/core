@@ -81,13 +81,6 @@ export {
   useLogActivity,
 } from "./member-care";
 export {
-  useCrmContacts,
-  useTasksRows,
-  useTaskStaff,
-  useTaskLinkedEntities,
-  useEventAttendees,
-} from "./admin-workspace";
-export {
   UNREVIEWED_WORKERS_COUNT_QUERY_KEY,
   useUnreviewedWorkersCount,
 } from "./workers-review";
@@ -238,13 +231,6 @@ export type {
   MissionaryPortalSnapshot,
   MissionaryPortalTask,
 } from "./missionary-portal";
-export type {
-  AdminCrmContact,
-  AdminTask,
-  AdminTaskStaffMember,
-  AdminTaskLinkedEntity,
-  AdminEventAttendee,
-} from "./admin-workspace";
 export type {
   MemberCarePriority,
   MemberCareActivityType,

@@ -43,10 +43,31 @@ export type WebStudioReleaseHeadRead = {
     updatedAt: string | null;
   } | null;
   orgDefaultReach: "listed" | "link_only" | null;
+  siteHost: string | null;
 };
 
 function parseWithdrawalCause(value: unknown): WithdrawalCause | null {
   return value === "manual" || value === "worker_restriction" ? value : null;
+}
+
+async function readSiteLiveHost(
+  client: PublishReadClient,
+  input: { tenantId: string; siteId: string; docKind: "page" | "navigation" },
+): Promise<{ ok: true; host: string | null } | { ok: false }> {
+  if (input.docKind !== "page") return { ok: true, host: null };
+  if (typeof client.rpc !== "function") return { ok: false };
+  const answer = await client.rpc("web_studio_site_live_host", {
+    p_tenant_id: input.tenantId,
+    p_site_id: input.siteId,
+  });
+  if (!answer || answer.error || !Array.isArray(answer.data)) {
+    return { ok: false };
+  }
+  const host = (answer.data[0] as { host?: unknown } | undefined)?.host;
+  return {
+    ok: true,
+    host: typeof host === "string" && host !== "" ? host : null,
+  };
 }
 
 export async function readWebStudioReleaseHead(
@@ -59,7 +80,7 @@ export async function readWebStudioReleaseHead(
     locale: string;
   },
 ): Promise<{ ok: true; value: WebStudioReleaseHeadRead } | { ok: false }> {
-  const [headRes, defaultRes] = await Promise.all([
+  const [headRes, defaultRes, siteHost] = await Promise.all([
     client
       .from("site_release_heads")
       .select(
@@ -76,9 +97,10 @@ export async function readWebStudioReleaseHead(
       .select("default_reach")
       .eq("tenant_id", input.tenantId)
       .maybeSingle(),
+    readSiteLiveHost(client, input),
   ]);
 
-  if (headRes.error || defaultRes.error) {
+  if (headRes.error || defaultRes.error || !siteHost.ok) {
     return { ok: false };
   }
 
@@ -149,6 +171,7 @@ export async function readWebStudioReleaseHead(
     ok: true,
     value: {
       orgDefaultReach,
+      siteHost: siteHost.host,
       head:
         rawHead && typeof rawHead.id === "string"
           ? {

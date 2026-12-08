@@ -9,14 +9,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const provider = vi.hoisted(() => ({
-  updateUser: vi.fn(),
-  signInWithPassword: vi.fn(),
-}));
-vi.mock("@asym/database/supabase", () => ({
-  createBrowserClient: () => ({ auth: provider }),
-}));
-
 import { ChangeEmailForm } from "../../../../packages/ui/components/auth/change-email-form";
 
 const SENT =
@@ -25,8 +17,6 @@ const changeRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-  for (const call of Object.values(provider))
-    call.mockRejectedValue(new Error("The browser called the provider."));
   changeRoute.mockResolvedValue(Response.json({ ok: true, message: SENT }));
   vi.stubGlobal(
     "fetch",
@@ -81,8 +71,6 @@ describe.each([
       expect(
         (screen.getByLabelText("Current password") as HTMLInputElement).value,
       ).toBe("");
-      for (const call of Object.values(provider))
-        expect(call).not.toHaveBeenCalled();
     });
 
     it("checks both fields before asking, and asks nothing when one is missing or the address is not one", () => {

@@ -20,6 +20,8 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 
+import { refuseUnlessCoreName } from "./core-name-only";
+
 type PendingCookie = {
   name: string;
   value: string;
@@ -186,25 +188,32 @@ function isEquivalentLoopbackOrigin(
 function isAllowedSignoutRequest(request: Request) {
   const expectedOrigin = requestOrigin(request);
   if (!expectedOrigin) return false;
-  const originHeader = parseOrigin(request.headers.get("origin"));
-  if (originHeader) {
+
+  const rawOrigin = request.headers.get("origin");
+  if (rawOrigin !== null) {
+    const originHeader = parseOrigin(rawOrigin);
     return (
-      originHeader === expectedOrigin ||
-      isEquivalentLoopbackOrigin(expectedOrigin, originHeader)
+      originHeader !== null &&
+      rawOrigin === originHeader &&
+      (rawOrigin === expectedOrigin ||
+        isEquivalentLoopbackOrigin(expectedOrigin, rawOrigin))
     );
   }
 
-  const refererHeader = parseOrigin(request.headers.get("referer"));
-  if (refererHeader) {
+  const rawReferer = request.headers.get("referer");
+  if (rawReferer !== null) {
+    const refererHeader = parseOrigin(rawReferer);
     return (
-      refererHeader === expectedOrigin ||
-      isEquivalentLoopbackOrigin(expectedOrigin, refererHeader)
+      refererHeader !== null &&
+      (refererHeader === expectedOrigin ||
+        isEquivalentLoopbackOrigin(expectedOrigin, refererHeader))
     );
   }
 
-  // Some same-origin browser requests may omit origin/referer in strict contexts.
-  // If no origin context is available, continue and rely on same-site cookie policy.
-  return true;
+  return (
+    request.headers.get("sec-fetch-site")?.trim().toLowerCase() ===
+    "same-origin"
+  );
 }
 
 function clearSharedWebStudioCookieWhenUnderPaths(response: NextResponse) {
@@ -233,6 +242,8 @@ function clearSessionCookies(request: Request, response: NextResponse) {
  * Signs the user out server-side so Supabase auth cookies are cleared.
  */
 export async function POST(request: Request) {
+  const refusal = refuseUnlessCoreName(request);
+  if (refusal) return refusal;
   if (!isAllowedSignoutRequest(request)) {
     return noStoreJson(
       { ok: false, error: "Invalid sign-out request origin." },

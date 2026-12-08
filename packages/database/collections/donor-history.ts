@@ -22,9 +22,11 @@ const donorHistoryTransactionSchema = z.object({
   amountCents: z.number().optional(),
   refundedAmount: z.number().optional(),
   refundedAmountCents: z.number().optional(),
+  reversedAmountCents: z.number().optional(),
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
+  donorName: z.string().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -33,8 +35,22 @@ const donorHistoryTransactionSchema = z.object({
   type: z.enum(["Recurring", "One-Time"]),
   /** How it was paid, in plain words ("Card", "Bank account (ACH)"). */
   method: z.string().min(1),
-  status: z.enum(["Paid", "Received", "Processing", "Failed", "Refunded"]),
+  status: z.enum([
+    "Paid",
+    "Received",
+    "Processing",
+    "Failed",
+    "Refunded",
+    "Voided",
+    "Reversed",
+  ]),
   receiptUrl: z.string().min(1).nullable(),
+  receiptFile: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("ready"), url: z.string().min(1) }),
+      z.object({ state: z.literal("pending") }),
+    ])
+    .optional(),
 });
 
 export type DonorHistoryTransaction = z.infer<
@@ -95,6 +111,7 @@ export type DonorPortalHistoryGift = {
   amountCents?: number;
   refundedAmount?: number;
   refundedAmountCents?: number;
+  reversedAmountCents?: number;
   currency?: string;
   statementYear?: number | null;
   designation: {
@@ -108,9 +125,11 @@ export type DonorPortalHistoryGift = {
   method: string;
   status: DonorHistoryTransaction["status"];
   receiptUrl: string | null;
+  receiptFile?: DonorHistoryTransaction["receiptFile"];
 };
 
 type DonorPortalHistory = {
+  profile?: { displayName?: string | null };
   donations: DonorPortalHistoryGift[];
   donationsComplete?: boolean;
 };
@@ -129,6 +148,7 @@ export function toDonorHistoryTransaction(
     amount: donation.amount,
     amountCents: donation.amountCents,
     refundedAmountCents: donation.refundedAmountCents,
+    reversedAmountCents: donation.reversedAmountCents,
     refundedAmount:
       donation.refundedAmount ??
       (donation.refundedAmountCents === undefined
@@ -145,11 +165,15 @@ export function toDonorHistoryTransaction(
     method: donation.method,
     status: donation.status,
     receiptUrl: donation.receiptUrl,
+    ...(donation.receiptFile ? { receiptFile: donation.receiptFile } : {}),
   };
 }
 
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
   const rows = portal.donations.map(toDonorHistoryTransaction);
+  const first = rows[0];
+  if (first && portal.profile?.displayName)
+    first.donorName = portal.profile.displayName;
   const oldest = rows.at(-1);
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;

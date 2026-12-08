@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  adminContributionsListAnswerSchema,
+  type AdminContributionsListAnswer,
+} from "@asym/api/admin/contributions/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo } from "react";
@@ -8,7 +12,11 @@ import { mockContributions } from "./data";
 import { ADMIN_CONTRIBUTIONS_LOAD_CEILING } from "./hub-model";
 
 import type { Contribution } from "./types";
-import type { AdminContributionsListResponse } from "@asym/api/admin/contributions/types";
+
+import { readRoute } from "@/features/mission-control/route-answer";
+
+const CONTRIBUTIONS_REFUSED = "Could not load contributions.";
+const CONTRIBUTIONS_UNREAD = "The contributions couldn’t be read.";
 
 export const ADMIN_CONTRIBUTIONS_QUERY_KEY = [
   "admin",
@@ -39,26 +47,22 @@ export function loadMockAdminContributions(): Contribution[] {
 async function readListPage(
   cursor: ContributionsPageCursor,
   signal?: AbortSignal,
-): Promise<AdminContributionsListResponse> {
+): Promise<AdminContributionsListAnswer> {
   const params = new URLSearchParams({
     limit: String(ADMIN_CONTRIBUTIONS_PAGE_SIZE),
   });
   if (cursor) {
     params.set("after", cursor);
   }
-  const response = await ownApiFetch(
-    `/api/admin/contributions?${params.toString()}`,
-    { headers: { accept: "application/json" }, signal },
+  return readRoute(
+    () =>
+      ownApiFetch(`/api/admin/contributions?${params.toString()}`, {
+        headers: { accept: "application/json" },
+        signal,
+      }),
+    adminContributionsListAnswerSchema,
+    { refused: CONTRIBUTIONS_REFUSED, unread: CONTRIBUTIONS_UNREAD },
   );
-
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    throw new Error(body?.error ?? "Could not load contributions.");
-  }
-
-  return (await response.json()) as AdminContributionsListResponse;
 }
 
 /**
@@ -67,7 +71,7 @@ async function readListPage(
  * kept at its first position.
  */
 function mergeListPages(
-  pages: readonly AdminContributionsListResponse[],
+  pages: readonly AdminContributionsListAnswer[],
 ): Contribution[] {
   const rowsById = new Map<string, Contribution>();
   for (const page of pages) {
@@ -88,8 +92,8 @@ function mergeListPages(
  * more gifts, repeats a cursor, or the hub reached its load ceiling.
  */
 function nextListCursor(
-  lastPage: AdminContributionsListResponse,
-  pages: readonly AdminContributionsListResponse[],
+  lastPage: AdminContributionsListAnswer,
+  pages: readonly AdminContributionsListAnswer[],
   lastCursor: ContributionsPageCursor,
 ): string | undefined {
   if (

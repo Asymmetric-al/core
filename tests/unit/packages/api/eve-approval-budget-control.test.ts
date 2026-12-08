@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { EveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/types";
 
 const auth = {
@@ -13,6 +14,71 @@ const auth = {
   memberships: [],
   isAuthenticated: true,
 } as AuthenticatedContext;
+
+const OVERRIDE_ID = "00000000-0000-4000-8000-000000000010";
+
+describe("an emergency override is applied once per identity (R1)", () => {
+  const override = {
+    auth,
+    overrideId: OVERRIDE_ID,
+    scopeType: "expensive_feature" as const,
+    scopeId: "policy-tracer",
+    additionalRequests: 1,
+    additionalUsdMicros: 0,
+    additionalInputTokens: 0,
+    additionalOutputTokens: 0,
+    expiresAt: "2026-12-06T13:00:00.000Z",
+    reason: "One-hour emergency allowance.",
+  };
+
+  it("sends the press's identity to the organization's own command on the caller's session, naming neither the organization nor the actor, and answers that identity", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: { overrideId: OVERRIDE_ID },
+      error: null,
+    });
+    const { createEveBudgetEmergencyOverride } =
+      await import("../../../../packages/api/src/eve/approval-budget/control");
+
+    await expect(
+      createEveBudgetEmergencyOverride({
+        ...override,
+        sessionClient: { rpc } as unknown as RequestSessionClient,
+      }),
+    ).resolves.toBe(OVERRIDE_ID);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("apply_eve_budget_emergency_override", {
+      p_override_id: OVERRIDE_ID,
+      p_scope_type: "expensive_feature",
+      p_scope_id: "policy-tracer",
+      p_additional_requests: 1,
+      p_additional_usd_micros: 0,
+      p_additional_input_tokens: 0,
+      p_additional_output_tokens: 0,
+      p_expires_at: override.expiresAt,
+      p_reason: override.reason,
+    });
+  });
+
+  it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "23505", message: "eve_budget_override_identity_reused" },
+    });
+    const { createEveBudgetEmergencyOverride } =
+      await import("../../../../packages/api/src/eve/approval-budget/control");
+
+    await expect(
+      createEveBudgetEmergencyOverride({
+        ...override,
+        sessionClient: { rpc } as unknown as RequestSessionClient,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      message:
+        "This allowance was already asked for with other contents. Nothing new was applied: start a new allowance instead.",
+    });
+  });
+});
 
 describe("Eve approval and budget controls", () => {
   it("consults runtime policy with only verified session identity fields", async () => {
@@ -94,13 +160,16 @@ describe("Eve approval and budget controls", () => {
   it("fails a permissioned mutation closed when its dedicated grant is absent", async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: null,
-      error: { message: "eve_budget_override_permission_required" },
+      error: {
+        code: "42501",
+        message: "eve_budget_override_permission_required",
+      },
     });
     const { createEveBudgetEmergencyOverride } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
     await expect(
       createEveBudgetEmergencyOverride({
-        auth,
+        overrideId: OVERRIDE_ID,
         scopeType: "expensive_feature",
         scopeId: "policy-tracer",
         additionalRequests: 1,
@@ -109,7 +178,7 @@ describe("Eve approval and budget controls", () => {
         additionalOutputTokens: 0,
         expiresAt: new Date(Date.now() + 3600000).toISOString(),
         reason: "Critical tracer proof",
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        sessionClient: { rpc } as unknown as RequestSessionClient,
       }),
     ).rejects.toMatchObject({ status: 403 });
   });

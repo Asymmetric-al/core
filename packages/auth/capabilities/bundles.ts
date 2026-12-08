@@ -59,6 +59,7 @@ export const CAPABILITY_BUNDLES = deepFreeze({
     "web_studio.publish",
     "safety.restrict_publication",
     "imports.commit",
+    "eve.manage",
   ],
   permissions_viewer: PERMISSIONS_VIEWER,
   permissions_proposer: PERMISSIONS_PROPOSER,

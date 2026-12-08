@@ -17,12 +17,14 @@ import type {
   SendTestEmailOptions,
 } from "./types";
 
-const DISPLAY_NAME_SPECIAL_CHARS = /[()[\]:;@\\,."]/;
+const DISPLAY_NAME_SPECIAL_CHARS = /[()<>[\]:;@\\,."]/;
 const DISPLAY_NAME_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
 const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 
-function formatAddress(email: string, name?: string): string {
-  const shown = name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+function formatAddress(email: string, name?: string, legacy = false): string {
+  const shown = legacy
+    ? name
+    : name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
   if (!shown) {
     return email;
   }
@@ -247,6 +249,7 @@ function sendFailure(
 export async function sendEmail(
   apiKey: string,
   options: SendEmailOptions,
+  onProviderCall?: () => void,
 ): Promise<EmailSendResult> {
   const correlationId = crypto.randomUUID();
   const resend = createResendClientInstance(apiKey);
@@ -263,12 +266,24 @@ export async function sendEmail(
   const tags = buildTags(options.tags, options.customArgs);
 
   const payload = {
-    from: formatAddress(options.from.email, options.from.name),
+    from: formatAddress(
+      options.from.email,
+      options.from.name,
+      options.legacyAddressFormatting,
+    ),
     to: recipients.map((recipient) =>
-      formatAddress(recipient.email, recipient.name),
+      formatAddress(
+        recipient.email,
+        recipient.name,
+        options.legacyAddressFormatting,
+      ),
     ),
     replyTo: options.replyTo
-      ? formatAddress(options.replyTo.email, options.replyTo.name)
+      ? formatAddress(
+          options.replyTo.email,
+          options.replyTo.name,
+          options.legacyAddressFormatting,
+        )
       : undefined,
     subject: options.subject,
     html: options.html,
@@ -292,6 +307,7 @@ export async function sendEmail(
     };
 
     try {
+      onProviderCall?.();
       const response = await resend.emails.send(payload, sendOptions);
 
       if (!response.error) {

@@ -170,6 +170,12 @@ export function usePreferences() {
   return preferences;
 }
 
+const serverFunctions = {};
+
+export function useServerFunctions() {
+  return serverFunctions;
+}
+
 export function Link(props: React.ComponentProps<"a">) {
   return <a {...props} />;
 }

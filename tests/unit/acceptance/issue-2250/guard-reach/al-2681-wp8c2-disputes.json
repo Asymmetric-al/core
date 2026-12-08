@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "D-18, AL-2681: the dispute worker checks the entered intake's remaining balance and books line-level dispute and refund effects against its receipt facts."
+  ],
+  "entries": [
+    "private.append_posted_gift_successor(public.gift_receipt_facts,uuid,text,bigint,bigint,jsonb) EXECUTE",
+    "private.available_dispute_cents(uuid,uuid,text,text,uuid) EXECUTE",
+    "private.book_gift_effect(uuid,uuid,uuid,text,bigint,jsonb,text,boolean) EXECUTE"
+  ]
+}

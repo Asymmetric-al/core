@@ -19,7 +19,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Tenant address:** signed-in pages live under `/<tenant>` (with `CORE_SERVE_UNDER_PATHS=1`, under `/missionary` at the bare path, never an ID); sign-in, the chooser and the API routes stay outside. Build links and redirects through the tenant helpers, never `next/link` or the router, pathname or redirect of `next/navigation`, and bind servers to `localhost`. Follow `docs/ai/rules/frontend.md` § The tenant in the page address.
 - Read nearest `node_modules/next/dist/docs/` before Next.js API work. Use Next.js MCP against a running dev server for live errors and routes.
 - **UI/UX:** consume `@asym/ui`. Follow `packages/ui/AGENTS.md`. Do not define a local visual system, app-local shadcn primitives, or another style/preset/base.
-- Data: thin `app/api` re-exports only. Business DB logic lives in `packages/api`. Browser table data uses `@asym/database/hooks` when a collection exists (`docs/guides/architecture/data-access-boundary.md`).
+- Data: thin `app/api` re-exports only. Business DB logic lives in `packages/api`. Page code reaches data only through this app's own API (`@asym/database/hooks` and route-backed collections over `ownApiFetch`); no module makes a browser database client, and the one exception is Storage on the project's own host, by path: a public object, or an upload to a signed address the app's own route issued (`docs/guides/architecture/data-access-boundary.md`).
 
 ## Triggers
 

@@ -133,6 +133,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.post_comment_author_names(p_post_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
   "public.account_claim_status(p_tenant_id uuid)",
+  "public.caller_has_donor_history()",
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
@@ -140,7 +141,9 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
+  "public.donor_annual_activity(p_year integer)",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
+  "public.organization_website_host()",
   "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
   "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",
   "public.resolve_signed_in_media_tenant(p_asset_id uuid)",
@@ -157,6 +160,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.web_studio_missionary_subject(p_tenant_id uuid, p_missionary_id uuid)",
   "public.web_studio_publish_hold(p_tenant_id uuid, p_doc_kind text, p_doc_id uuid)",
   "public.web_studio_publish_hosts(p_tenant_id uuid)",
+  "public.web_studio_site_live_host(p_tenant_id uuid, p_site_id uuid)",
   "public.worker_records(p_assignment_id uuid)",
 ]);
 /** Table privileges no Data API role may hold in `public`. */
@@ -179,6 +183,7 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_lines",
   "posted_gift_entries",
   "gift_receipt_facts",
+  "posted_gift_successors",
 ]);
 export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
   Object.freeze({
@@ -201,6 +206,23 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
       closedMarkerSql:
         "to_regprocedure('tenant_guard.expire_eve_notification_record(uuid,uuid)') is not null",
     }),
+  ),
+  ...["eve_audit_events", "eve_replay_artifacts"].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20261223010000_eve_retention_lane_guard.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.expire_eve_audit_event(uuid,uuid)') is not null",
+    }),
+  ),
+  ...["eve_engineering_findings", "eve_notification_recipient_configs"].map(
+    (table) =>
+      Object.freeze({
+        table,
+        closedByMigration: "20261223020000_eve_notification_enqueue_guard.sql",
+        closedMarkerSql:
+          "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
+      }),
   ),
 ]);
 export const POSTED_IMMUTABILITY_FUNCTION =
@@ -269,6 +291,48 @@ const SEARCH_PATH = `(select substr(c, 13) from unnest(p.proconfig) c where c li
  * `tenant_guard` and `platform` are never on that session's search path.
  */
 const BODY = `(p.prosrc || coalesce(E'\\n' || pg_get_function_sqlbody(p.oid), ''))`;
+export const STAFF_SESSION_LEAF =
+  "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_current(uuid,uuid)')::oid`;
+export const STAFF_SESSION_REACH_SQL = `coalesce((
+    with recursive procs as materialized (
+      select p.oid, ${BODY} as body
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
+    ),
+    up(oid) as (
+      select ${STAFF_SESSION_LEAF_OID}
+      union
+      select c.oid
+      from up u
+      join pg_proc q on q.oid = u.oid
+      join pg_namespace qn on qn.oid = q.pronamespace
+      join procs c on c.oid <> q.oid
+      where strpos(lower(c.body), lower(q.proname)) > 0
+        and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
+    )
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
+      'volatility', p.provolatile,
+      'parallel', p.proparallel,
+      'calls', c.calls) order by n.nspname, p.proname, p.oid)
+    from up u
+    join pg_proc p on p.oid = u.oid
+    join pg_namespace n on n.oid = p.pronamespace
+    cross join lateral (
+      select coalesce(jsonb_agg(distinct jsonb_build_object(
+          'function', format('%I.%I(%s)', qn.nspname, q.proname, pg_get_function_identity_arguments(q.oid)),
+          'volatility', q.provolatile,
+          'parallel', q.proparallel)), '[]'::jsonb) as calls
+      from regexp_matches(
+             regexp_replace(${BODY}, '/\\*.*?\\*/|--[^\\n]*', ' ', 'g'),
+             '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\((\\s*\\))?', 'gi') m
+      join pg_proc q on lower(q.proname) = lower(m[2])
+        and case when m[3] is null then q.pronargs > 0 else q.pronargs = q.pronargdefaults end
+      join pg_namespace qn on qn.oid = q.pronamespace and qn.nspname = coalesce(lower(m[1]), 'pg_catalog')
+      where q.oid <> p.oid and (q.provolatile <> 'i' or q.proparallel <> 's')
+    ) c), '[]'::jsonb)`;
 const API_ROLES = `unnest(array['authenticated', 'anon']) g(r)`;
 const POLICY_REACHES = `(p.polroles @> array[0::oid]
              or exists (select 1 from unnest(p.polroles) x(rid)
@@ -446,6 +510,11 @@ posted_identities as (
                where con.conrelid = c.oid and con.conname = 'gift_receipt_facts_gift_version_key'
              )
              then 'gift_receipt_facts'
+           when (n.nspname = 'public' and c.relname = 'posted_gift_successors')
+             or exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='previous_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='command_digest')
+             then 'posted_gift_successors'
          end as canonical
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
@@ -461,6 +530,15 @@ select jsonb_build_object(
     ))) from pg_class r join pg_namespace n on n.oid=r.relnamespace join pg_attribute a on a.attrelid=r.oid and a.attname='tenant_id' and not a.attisdropped
     where r.relkind in ('r','p') and r.relpersistence <> 't'), '[]'::jsonb),
   'payload_installed', to_regclass('cms.payload_migrations') is not null,
+  'receipt_reissue_exposures', coalesce((
+    select jsonb_agg(jsonb_build_object('table','private.'||c.relname,'grantee',g.name))
+      from pg_class c cross join (values ('anon'),('authenticated'),('service_role'),('tenant_guard')) g(name)
+     where c.relnamespace='private'::regnamespace
+       and c.relname in ('receipt_reissues','receipt_reissue_rollout','receipt_resend_authorizations')
+       and (not c.relrowsecurity or not c.relforcerowsecurity
+         or has_any_column_privilege(g.name,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+         or has_table_privilege(g.name,c.oid,'DELETE,TRUNCATE,TRIGGER'))
+  ),'[]'::jsonb),
   'tenant_update_violations', coalesce((select jsonb_agg(jsonb_build_object('table',n.nspname||'.'||r.relname,'constraint',c.conname)) from pg_constraint c join pg_class r on r.oid=c.conrelid join pg_namespace n on n.oid=r.relnamespace where c.contype='f' and c.confrelid='public.tenants'::regclass and c.confupdtype not in ('a','r')),'[]'::jsonb),
   'tenant_delete_violations', coalesce((
     select jsonb_agg(jsonb_build_object('table', n.nspname || '.' || r.relname, 'constraint', c.conname) order by n.nspname,r.relname,c.conname)
@@ -642,6 +720,26 @@ select jsonb_build_object(
       and (p.prosrc ~* '(^|[^a-z0-9_$])staff_request_session_id"?${CALL_GAP}[(]'
         or exists (select from pg_depend d where d.classid='pg_proc'::regclass and d.objid=p.oid
           and d.refclassid='pg_proc'::regclass and d.refobjid=to_regprocedure('private.staff_request_session_id()')))), '[]'::jsonb),
+  -- AL-2671 (N6 tie-off, item 6): the staff session leaf and every function
+  -- that reaches it through a qualified call, at any depth, each with its
+  -- volatility and parallel marks and those of the functions it calls by
+  -- name, an overload counting only when it takes as many arguments as the
+  -- call can pass, none or some (an IMMUTABLE, PARALLEL SAFE callee can
+  -- break neither rule). The rule: no function in the reach is marked
+  -- stricter for volatility, or safer for parallel workers, than a function
+  -- it calls. The reach is
+  -- narrower than every path to the leaf: it does not walk a view, a policy,
+  -- a call left unqualified for the search path to resolve, or a quoted name
+  -- outside [a-z0-9_$], so a function that reaches the leaf only through one
+  -- of those is not checked. Empty parentheses holding a nested block comment
+  -- read as a call with arguments, so the zero-argument overload is missed
+  -- there; no body writes one. auth.uid() is read as PARALLEL SAFE: its UNSAFE
+  -- mark is Supabase's default, and it reads only the two token settings a
+  -- parallel worker starts with (20261119135300, the reason recorded there).
+  -- Only that exact zero-argument signature is excepted, since only its body
+  -- was read; were a body of that name to depend on a worker's state, it
+  -- would have to lose the exception.
+  'staff_session_reach', ${STAFF_SESSION_REACH_SQL},
   'published', coalesce((
     select jsonb_agg(t.tablename::text order by t.tablename)
     from pg_publication_tables t
@@ -697,7 +795,8 @@ select jsonb_build_object(
       (1, 'posted_gifts'),
       (2, 'posted_gift_lines'),
       (3, 'posted_gift_entries'),
-      (4, 'gift_receipt_facts')
+      (4, 'gift_receipt_facts'),
+      (5, 'posted_gift_successors')
     ) as t(ord, name)
     where (
       t.name in ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries')
@@ -717,7 +816,8 @@ select jsonb_build_object(
         or to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null
         or exists (select 1 from posted_identities pi where pi.canonical = 'gift_receipt_facts')
       )
-    )), '[]'::jsonb),
+    ) or (t.name = 'posted_gift_successors' and (to_regprocedure('private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)') is not null
+      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))), '[]'::jsonb),
   'posted_triggers', coalesce((
     select jsonb_agg(jsonb_build_object(
       'table', pi.table_name,
@@ -1170,6 +1270,53 @@ function readsClaimBeyondSubject(text) {
   );
 }
 
+const VOLATILITY = {
+  i: { rank: 0, name: "IMMUTABLE" },
+  s: { rank: 1, name: "STABLE" },
+  v: { rank: 2, name: "VOLATILE" },
+};
+const PARALLEL = {
+  s: { rank: 0, name: "PARALLEL SAFE" },
+  r: { rank: 1, name: "PARALLEL RESTRICTED" },
+  u: { rank: 2, name: "PARALLEL UNSAFE" },
+};
+
+const PARALLEL_SAFE_DESPITE_DEFAULT_MARK = new Set(["auth.uid()"]);
+const parallelOf = (callee) =>
+  PARALLEL_SAFE_DESPITE_DEFAULT_MARK.has(callee.function)
+    ? "s"
+    : callee.parallel;
+
+export function staffSessionMarkingProblems(reach) {
+  const leaf = reach.find((f) => f.leaf);
+  if (!leaf)
+    return [
+      {
+        code: "STAFF_SESSION_LEAF_MISSING",
+        function: STAFF_SESSION_LEAF,
+        detail: "the staff session leaf is missing",
+      },
+    ];
+  const problems = [];
+  for (const f of reach) {
+    for (const callee of f.calls)
+      if (VOLATILITY[f.volatility].rank < VOLATILITY[callee.volatility].rank)
+        problems.push({
+          code: "STAFF_SESSION_MARKED_STRICTER",
+          function: f.function,
+          detail: `marked ${VOLATILITY[f.volatility].name} but calls ${callee.function}, marked ${VOLATILITY[callee.volatility].name}`,
+        });
+    for (const callee of f.calls)
+      if (PARALLEL[f.parallel].rank < PARALLEL[parallelOf(callee)].rank)
+        problems.push({
+          code: "STAFF_SESSION_PARALLEL_SAFER",
+          function: f.function,
+          detail: `marked ${PARALLEL[f.parallel].name} but calls ${callee.function}, marked ${PARALLEL[callee.parallel].name}`,
+        });
+  }
+  return problems;
+}
+
 function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
   if (review === undefined) return null;
   const entry =
@@ -1481,6 +1628,8 @@ export function evaluateTenantRlsCatalog(
           name,
           "remove the obsolete CMS tenant-key exception",
         );
+  for (const exposure of snapshot.receipt_reissue_exposures ?? [])
+    fail("RECEIPT_REISSUE_EXPOSED", exposure.table, exposure.grantee);
   for (const edge of snapshot.tenant_update_violations ?? [])
     fail(
       "TENANT_UPDATE_ACTION",
@@ -1782,7 +1931,7 @@ export function evaluateTenantRlsCatalog(
         failFn(
           "WORKER_WRAPPER_TENANT_ARGUMENT",
           w.function,
-          "A service_role wrapper calling a tenant_guard worker entry point takes no tenant argument and passes, as the tenant, only a value it read from a stored row in one whole statement of one schema-qualified relation (SELECT <qualifier>.<column> INTO <variable> FROM <schema>.<relation> [[AS] <alias>] WHERE <predicate> [row lock], where the qualifier is the relation's alias, or its name when it has none, or that SELECT as a scalar subquery; no JOIN, comma source, set operation, subquery, ORDER BY or LIMIT), or from one reviewed lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS called with one of its own non-tenant parameters (SELECT <alias>.<column> INTO <variable> FROM <schema>.<lookup>(<parameter>) [[AS] <alias>] [WHERE <predicate>]); anything the gate cannot verify fails",
+          "A service_role wrapper calling a tenant_guard worker entry point takes no tenant authority from a parameter (p_expected_tenant_id may only filter the stored tenant_id by equality) and passes, as the tenant, only a value it read from a stored row in one whole statement of one schema-qualified relation (SELECT <qualifier>.<column> INTO <variable> FROM <schema>.<relation> [[AS] <alias>] WHERE <predicate> [row lock], where the qualifier is the relation's alias, or its name when it has none, or that SELECT as a scalar subquery; no JOIN, comma source, set operation, subquery, ORDER BY or LIMIT), or from one reviewed lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS called with one of its own non-tenant parameters (SELECT <alias>.<column> INTO <variable> FROM <schema>.<lookup>(<parameter>) [[AS] <alias>] [WHERE <predicate>]); anything the gate cannot verify fails",
         );
       for (const lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS) {
         const called = workerWrapperCallsLookup(w.body, stripComments, lookup);
@@ -2150,6 +2299,8 @@ export function evaluateTenantRlsCatalog(
         );
     }
   }
+  if (snapshot.staff_session_reach)
+    failures.push(...staffSessionMarkingProblems(snapshot.staff_session_reach));
   for (const t of snapshot.published ?? [])
     if (tables.get(t)?.tenant || isParentScoped(t))
       fail(
@@ -2398,6 +2549,7 @@ const isText = (value) => typeof value === "string";
 function assertSnapshotShape(snapshot) {
   const lists = [
     "tenant_keys",
+    "receipt_reissue_exposures",
     "tenant_update_violations",
     "tenant_delete_violations",
     "tables",
@@ -2409,6 +2561,7 @@ function assertSnapshotShape(snapshot) {
     "service_role_schemas",
     "policies",
     "tenant_helpers",
+    "staff_session_reach",
     "published",
     "every_policy",
     "policy_functions",
@@ -2481,6 +2634,18 @@ function assertSnapshotShape(snapshot) {
   for (const h of snapshot.tenant_helpers)
     if (![h?.function, h?.body].every(isText) || !isBool(h.root))
       throw incomplete("tenant helper", h);
+  const marked = (m) =>
+    m?.volatility in VOLATILITY &&
+    m?.parallel in PARALLEL &&
+    isText(m.function);
+  for (const f of snapshot.staff_session_reach)
+    if (
+      !marked(f) ||
+      !isBool(f.leaf) ||
+      !Array.isArray(f.calls) ||
+      !f.calls.every(marked)
+    )
+      throw incomplete("staff session reach", f);
   if (!snapshot.published.every(isText))
     throw incomplete("publication", { relation: "published" });
   for (const e of snapshot.every_policy)
@@ -2828,6 +2993,7 @@ DECLARE
   v_line_id UUID;
   v_entry_id UUID;
   v_fact_id UUID;
+  v_successor_id UUID;
   v_mode TEXT;
   v_tbl TEXT;
   v_row_id UUID;
@@ -2898,6 +3064,16 @@ BEGIN
   )
   RETURNING id INTO v_fact_id;
 
+  IF to_regclass('public.posted_gift_successors') IS NOT NULL THEN
+    INSERT INTO public.posted_gift_successors (
+      tenant_id, posted_gift_id, revision, command_id, command_digest, action,
+      is_anonymous, reason, actor_user_id, actor_assignment_id
+    ) VALUES (
+      v_tenant_id, v_gift_id, 1, gen_random_uuid(), sha256('probe'::bytea), 'anonymity_correction',
+      true, 'Immutability probe', gen_random_uuid(), gen_random_uuid()
+    ) RETURNING id INTO STRICT v_successor_id;
+  END IF;
+
   SET CONSTRAINTS ALL IMMEDIATE;
 
   FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
@@ -2909,8 +3085,10 @@ BEGIN
           ('posted_gifts', v_gift_id),
           ('posted_gift_lines', v_line_id),
           ('posted_gift_entries', v_entry_id),
-          ('gift_receipt_facts', v_fact_id)
+          ('gift_receipt_facts', v_fact_id),
+          ('posted_gift_successors', v_successor_id)
         ) AS t(tbl, row_id)
+       WHERE t.row_id IS NOT NULL
     LOOP
       v_col_count := 0;
       FOR v_col IN

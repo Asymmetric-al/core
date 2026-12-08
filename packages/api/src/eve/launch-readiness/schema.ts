@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { z } from "zod";
 
 import {
@@ -55,6 +53,29 @@ const evidenceSchema = z
   })
   .strict();
 
+const runbookPathSchema = z.string().min(1).max(300);
+
+export const EVE_LAUNCH_WITHHELD_RUNBOOK_PATH = "withheld";
+
+const runbookSchema = z
+  .object({
+    evidence: evidenceSchema,
+    owner: eveLaunchSafeTextSchema,
+    path: runbookPathSchema
+      .refine((value) => value.trim().length > 0, "A runbook path is required.")
+      .refine((value) => !sensitiveTextPattern.test(value), {
+        message:
+          "Launch evidence must contain only safe summaries and references.",
+      }),
+    runbookId: z.enum(
+      Object.keys(EVE_LAUNCH_RUNBOOKS) as [
+        keyof typeof EVE_LAUNCH_RUNBOOKS,
+        ...(keyof typeof EVE_LAUNCH_RUNBOOKS)[],
+      ],
+    ),
+  })
+  .strict();
+
 export const eveLaunchManifestDocumentSchema = z
   .object({
     composition: z.array(
@@ -76,21 +97,7 @@ export const eveLaunchManifestDocumentSchema = z
         })
         .strict(),
     ),
-    runbooks: z.array(
-      z
-        .object({
-          evidence: evidenceSchema,
-          owner: eveLaunchSafeTextSchema,
-          path: z.string().min(1).max(300),
-          runbookId: z.enum(
-            Object.keys(EVE_LAUNCH_RUNBOOKS) as [
-              keyof typeof EVE_LAUNCH_RUNBOOKS,
-              ...(keyof typeof EVE_LAUNCH_RUNBOOKS)[],
-            ],
-          ),
-        })
-        .strict(),
-    ),
+    runbooks: z.array(runbookSchema),
     schemaVersion: z.literal("eve-launch-manifest-v1"),
     slices: z.array(
       z
@@ -113,6 +120,19 @@ export const eveLaunchManifestDocumentSchema = z
     target: eveLaunchTargetSchema,
   })
   .strict();
+
+export const eveLaunchStoredManifestDocumentSchema =
+  eveLaunchManifestDocumentSchema.extend({
+    runbooks: z.array(
+      runbookSchema.extend({
+        path: runbookPathSchema.transform((value) =>
+          value.trim().length === 0 || sensitiveTextPattern.test(value)
+            ? EVE_LAUNCH_WITHHELD_RUNBOOK_PATH
+            : value,
+        ),
+      }),
+    ),
+  });
 
 export const eveLaunchReviewSchema = z
   .object({
@@ -150,10 +170,4 @@ export function normalizeEveLaunchManifest(
       left.sliceId.localeCompare(right.sliceId),
     ),
   };
-}
-
-export function hashEveLaunchManifest(document: unknown): string {
-  const parsed = eveLaunchManifestDocumentSchema.parse(document);
-  const normalized = normalizeEveLaunchManifest(parsed);
-  return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }

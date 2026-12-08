@@ -42,9 +42,11 @@ class DraftStore {
   private sequence = 0;
   private epoch = 0;
   private active: boolean;
-  private writable = true;
 
-  constructor(private owned: boolean) {
+  constructor(
+    private owned: boolean,
+    private writable: boolean,
+  ) {
     this.active = owned;
   }
 
@@ -214,14 +216,13 @@ const DraftContext = createContext<DraftStore | null>(null);
 
 function OwnedDraftProvider({
   children,
-  owned,
+  store,
   writable,
 }: {
   children: ReactNode;
-  owned: boolean;
+  store: DraftStore;
   writable: boolean;
 }) {
-  const [store] = useState(() => new DraftStore(owned));
   useLayoutEffect(() => {
     store.setWritable(writable);
   }, [store, writable]);
@@ -261,11 +262,28 @@ export function RetainedDraftProvider({
   owner: RetainedDraftOwner | null;
   writable?: boolean;
 }) {
-  const key = owner
+  const ownerKey = owner
     ? JSON.stringify([owner.userId, owner.tenantId, owner.contextId])
-    : "signed-out";
+    : null;
+  const [scope, setScope] = useState(() => ({
+    ownerKey,
+    store: new DraftStore(ownerKey !== null, writable),
+    subtreeKey: 0,
+  }));
+  if (scope.ownerKey !== ownerKey) {
+    const firstOwner = scope.ownerKey === null && scope.subtreeKey === 0;
+    setScope({
+      ownerKey,
+      store: new DraftStore(ownerKey !== null, writable),
+      subtreeKey: firstOwner ? scope.subtreeKey : scope.subtreeKey + 1,
+    });
+  }
   return (
-    <OwnedDraftProvider key={key} owned={owner !== null} writable={writable}>
+    <OwnedDraftProvider
+      key={scope.subtreeKey}
+      store={scope.store}
+      writable={writable}
+    >
       {children}
     </OwnedDraftProvider>
   );

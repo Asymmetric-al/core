@@ -418,7 +418,7 @@ describe("AL-2681 part 2a fix round F1: the receipt a correction's retry seals a
     expect(mailed).not.toContain("250.00");
   });
 
-  it("a retry after a failed send mails the snapshot it stored, though a worker's public name changed in between", async () => {
+  it("a retry after a failed send keeps the stored amounts and uses the worker's currently published name", async () => {
     sendEmailMock.mockResolvedValueOnce({
       success: false,
       providerStatus: 422,
@@ -432,6 +432,7 @@ describe("AL-2681 part 2a fix round F1: the receipt a correction's retry seals a
     await correct(state, "email", "key-stored");
     expect(state.snapshots).toHaveLength(1);
     expect(JSON.stringify(state.snapshots[0]!.content)).toContain("Cedar");
+    const frozen = structuredClone(state.snapshots[0]!.content);
     const original = WORKER_ROWS[W]!.worker_public_name;
     WORKER_ROWS[W]!.worker_public_name = "Cedar Renamed";
     try {
@@ -443,8 +444,10 @@ describe("AL-2681 part 2a fix round F1: the receipt a correction's retry seals a
       });
       expect(sendEmailMock).toHaveBeenCalledTimes(1);
       const mailed = JSON.stringify(sendEmailMock.mock.calls[0]);
-      expect(mailed).toContain("Cedar");
-      expect(mailed).not.toContain("Cedar Renamed");
+      expect(mailed).toContain("Missionary: Cedar Renamed");
+      expect(mailed).not.toMatch(/Missionary: Cedar(?=[ |]*[|:])/);
+      expect(mailed).toContain("$200.00");
+      expect(state.snapshots[0]!.content).toEqual(frozen);
     } finally {
       WORKER_ROWS[W]!.worker_public_name = original;
     }

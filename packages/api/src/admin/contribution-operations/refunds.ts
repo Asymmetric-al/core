@@ -1,4 +1,5 @@
 import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
+import { REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE } from "./answers";
 import { loadContributionDetailFromSupabase } from "./operations";
 import {
   advanceContributionRefundAttempt,
@@ -8,9 +9,7 @@ import {
   releaseContributionRefundClaim,
   refundInProgress,
 } from "./store";
-import { loadTenantStripeSecretKey } from "./tenant-stripe-key";
 import { ApiHttpError, ApiOperatorRefusal } from "../../shared/http-errors";
-import { createStripeClient } from "../../stripe/client";
 import {
   applyRefundedChargeToDonation,
   REFUND_LOCAL_MATCH_FAILED,
@@ -72,8 +71,7 @@ export interface RefundContributionThroughStripeInput {
   expectedRevision?: string | null;
   idempotencyKey: string;
   correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  /** Test seam: builds the Stripe client for the resolved secret key. */
-  createStripe?: (secretKey: string) => StripeRefundsApi;
+  createStripe?: () => StripeRefundsApi;
 }
 
 function formatCentsAsCurrency(cents: number, currency: string): string {
@@ -89,22 +87,8 @@ function isCompletedPaymentStatus(status: string): boolean {
   );
 }
 
-async function resolveTenantStripeSecretKey(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  tenantId: string;
-}): Promise<string> {
-  const secretKey = await loadTenantStripeSecretKey(input);
-
-  if (!secretKey) refuseRefundWithoutConnectedAccount();
-
-  return secretKey;
-}
-
 export function refuseRefundWithoutConnectedAccount(): never {
-  throw new ApiOperatorRefusal(
-    503,
-    "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.",
-  );
+  throw new ApiOperatorRefusal(503, REFUND_WITHOUT_CONNECTED_ACCOUNT_MESSAGE);
 }
 
 function finalizedOutcome(
@@ -197,10 +181,7 @@ export async function refundContributionThroughStripe(
     );
   }
 
-  const secretKey = await resolveTenantStripeSecretKey({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-  });
+  if (!input.createStripe) refuseRefundWithoutConnectedAccount();
 
   const claimed = await claimContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
@@ -264,8 +245,7 @@ export async function refundContributionThroughStripe(
     }
   };
 
-  const buildStripeClient = input.createStripe ?? createStripeClient;
-  const stripe: StripeRefundsApi = buildStripeClient(secretKey);
+  const stripe = input.createStripe();
 
   let liveCharge: Stripe.Charge | null;
   try {
@@ -357,7 +337,7 @@ export async function refundContributionThroughStripe(
         // The expanded charge's embedded refund list can be absent or
         // truncated; the refund this action just created is always part of
         // the convergent stripe_refund_ids set.
-        { tenantId: input.tenantId, knownRefundIds: [refund.id] },
+        { tenantId: input.tenantId, knownRefundIds: [refund.id], stripe },
       );
     } catch (error) {
       // The provider refund succeeded but the local record did not converge.

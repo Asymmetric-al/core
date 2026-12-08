@@ -1,6 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
+import { authMailPorts } from "./scripts/e2e/auth-mail-ports.mjs";
 import { adminServerLogFile } from "./tests/e2e/helpers/auth-mail";
 import {
   devServerCommand,
@@ -25,36 +26,35 @@ import {
  * AUTH_MAIL_DONOR_PORT, AUTH_MAIL_ADMIN_PORT and AUTH_MAIL_MISSIONARY_PORT.
  *
  * Mission Control and the missionary workspace serve every signed-in page
- * through their proxy's rewrite of the tenant address (AL-2675). Bound to a
- * loopback IP literal, Next sends that rewrite out of the server and the
- * proxy answers 500 (record D-19). They bind the loopback name instead,
- * resolved IPv4 first, so they still listen on 127.0.0.1, as
- * scripts/github/e2e-dev-server.sh starts them for CI.
+ * through their proxy's rewrite of the tenant address (AL-2675), and the
+ * donor app rewrites a mistyped address on Core's names to its not-found
+ * page (AL-2680). Bound to a loopback IP literal, Next sends that rewrite
+ * out of the server and the request answers 500 (record D-19). Every app
+ * binds the loopback name instead, resolved IPv4 first, so it still listens
+ * on 127.0.0.1, as scripts/github/e2e-dev-server.sh starts them for CI.
  */
 
 const SERVER_HOST = "127.0.0.1";
-const TENANT_ADDRESS_APPS: ReadonlySet<string> = new Set([
-  "admin",
-  "missionary",
-]);
 const SERVER_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 600_000,
 );
 
+const ports = authMailPorts();
+const cmsSpec = "**/cms-local-happy-path.spec.ts";
 const surfaces = [
   {
     app: "donor",
-    port: Number(process.env.AUTH_MAIL_DONOR_PORT || 3105),
+    port: ports.donor,
     readyPath: "/api/playwright-ready",
   },
   {
     app: "admin",
-    port: Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130),
+    port: ports.admin,
     readyPath: "/api/playwright-ready",
   },
   {
     app: "missionary",
-    port: Number(process.env.AUTH_MAIL_MISSIONARY_PORT || 4100),
+    port: ports.missionary,
     readyPath: "/login",
   },
 ] as const;
@@ -85,9 +85,6 @@ function binding(app: string): {
   hostname: string;
   env: Record<string, string | undefined>;
 } {
-  if (!TENANT_ADDRESS_APPS.has(app)) {
-    return { hostname: SERVER_HOST, env: serverEnv };
-  }
   const inherited = serverEnv.NODE_OPTIONS?.trim();
   const env = {
     ...serverEnv,
@@ -116,6 +113,7 @@ function serverCommand(app: string, port: number): string {
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: [
+    cmsSpec,
     "**/auth-password-recovery.spec.ts",
     "**/auth-sign-in-through-core.spec.ts",
     "**/auth-signup-confirmation.spec.ts",
@@ -152,6 +150,8 @@ export default defineConfig({
   },
   projects: surfaces.map(({ app, port }) => ({
     name: `auth-mail-${app}`,
+    testIgnore:
+      app === "admin" && process.env.CMS_LOCAL_STRICT === "1" ? [] : [cmsSpec],
     use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${port}` },
   })),
   webServer: surfaces.map(({ app, port, readyPath }) => ({

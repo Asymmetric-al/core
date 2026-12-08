@@ -142,7 +142,7 @@ const allow = (...fns: string[]) => ({
 });
 
 describe("WP4 command boundaries", () => {
-  it("pins the complete pre-membership list and its independent review (D-18, AL-2671 N4 1b: the acceptance's reviewed digest moves with issue 2877 item 1 and issue 2835 items 3, 6 and 11, and again with its fix round's R4 and R5; AL-2678 WP5 rest 2a: the claim redemption's reviewed digest moves with item zero (b) and fix round F4 of pull request 2859, which take the donor writer's lock and offer a linked login's pair to staff; WP5 rest 2b: it moves again with issue 2835's first item of 28 November, READ COMMITTED only; and the invitation acceptance's digest and reason move with invariant 11, a worker invitation's acceptance under the writer's rule)", () => {
+  it("pins the complete pre-membership list and its independent review (D-18, AL-2671 N4 1b: the acceptance's reviewed digest moves with issue 2877 item 1 and issue 2835 items 3, 6 and 11, and again with its fix round's R4 and R5; AL-2678 WP5 rest 2a: the claim redemption's reviewed digest moves with item zero (b) and fix round F4 of pull request 2859, which take the donor writer's lock and offer a linked login's pair to staff; WP5 rest 2b: it moves again with issue 2835's first item of 28 November, READ COMMITTED only; and the invitation acceptance's digest and reason move with invariant 11, a worker invitation's acceptance under the writer's rule; AL-2678 WP5 claim A: the claim start's and redemption's digests and reasons move with the claim's proof, the start's supersession under the writer's lock tried without waiting, and the redemption's lock on the donor's address; and again with its fix round: the proof kept in a private table, the start's supersession that never waits on the token step, and a worker row counting as linked only when another login holds it)", () => {
     expect(preMembershipEntries.map((entry) => entry.function)).toEqual([
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)",
       "tenant_guard.start_account_claim(p_tenant_id uuid)",
@@ -159,9 +159,9 @@ describe("WP4 command boundaries", () => {
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)":
         "86136039e0f32c83e340f13d3da1a4aa88d1e93cd87d4c6c7f9ac16bcfd767ef",
       "tenant_guard.start_account_claim(p_tenant_id uuid)":
-        "bca3eaeb1cf4059144d502daf37a9050eee2918085fd8494438651d7b064544c",
+        "6da03a3a0a7f1eaccd6306818ddf35affdeed41e6ba77329ae584268bc156eb8",
       "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)":
-        "ca4da5c9dae4b4b23b21d2c82b008b141d3c887129b579699709904bbf396533",
+        "d7c43201e337e66e40735dffd19c08813bd9ead150ff6ac62d9b360ae722c826",
     });
     expect(
       reviewedPreMembership[
@@ -1725,12 +1725,12 @@ describe("evaluateTenantRlsCatalog: command schemas never use auth (A9)", () => 
 
 describe("TENANT_RLS_CATALOG_SQL", () => {
   it("reads SQL-standard bodies and search paths that name a command schema, and checks column grants", () => {
-    // Commands, wrappers and request-tenant helpers (AL-2675, record D-18) read
-    // the deparsed SQL-standard body; since AL-2671 N6 so does the digest that
-    // pins each session reader caller's body (one more reader, none fewer).
+    // Commands, wrappers, request-tenant helpers (AL-2675, D-18), the session
+    // reader callers' digest (AL-2671 N6) and the staff session reach's two
+    // reads (N6 tie-off) read the deparsed SQL-standard body; none fewer.
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(5);
+    ).toHaveLength(7);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );
@@ -2366,6 +2366,97 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       ),
     ]);
     expect(result.failures).toEqual([]);
+  });
+
+  it("allows a tenant expectation only as a restrictive equality on the stored worker anchor", () => {
+    const fn =
+      "public.check_event(p_expected_tenant_id uuid, p_event_id uuid, p_attempt integer)";
+    const evaluate = (predicate: string, tenant = "v_t") =>
+      judge([
+        wrapper(
+          fn,
+          `DECLARE v_t uuid; BEGIN
+      SELECT e.tenant_id INTO v_t FROM public.stripe_connect_events AS e WHERE ${predicate};
+      IF v_t IS NULL THEN RAISE EXCEPTION 'absent'; END IF;
+      RETURN tenant_guard.apply_account_event(${tenant},p_event_id,p_attempt); END;`,
+          { service_role: true, language: "plpgsql" },
+        ),
+      ]);
+    const expected = "e.tenant_id = p_expected_tenant_id AND e.id = p_event_id";
+    expect(evaluate(expected).failures).toEqual([]);
+    for (const predicate of [
+      "e.id = p_event_id",
+      "e.id = p_expected_tenant_id AND e.id = p_event_id",
+      "e.tenant_id = p_expected_tenant_id AND true",
+      "e.tenant_id = p_expected_tenant_id AND e.id = e.id",
+      "e.tenant_id = p_expected_tenant_id AND e.tenant_id = p_event_id",
+      expected + " OR e.id = p_event_id",
+    ]) {
+      expect(codes(evaluate(predicate))).toContain(
+        "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+      );
+    }
+    expect(codes(evaluate(expected, "p_expected_tenant_id"))).toContain(
+      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+    );
+  });
+  it.each<[string, (body: string) => string]>([
+    [
+      "a positional argument",
+      (body) => body.replace("v_t,p_event_id,", "v_t,$1,"),
+    ],
+    [
+      "an expectation inside COALESCE",
+      (body) =>
+        body.replace(
+          "= p_expected_tenant_id",
+          "= COALESCE(p_expected_tenant_id,p_event_id)",
+        ),
+    ],
+    [
+      "a local copy of the expectation",
+      (body) =>
+        body
+          .replace(
+            "v_t uuid;",
+            "v_t uuid; v_copy uuid := p_expected_tenant_id;",
+          )
+          .replace("= p_expected_tenant_id AND", "= v_copy AND"),
+    ],
+    [
+      "an alias for the event key",
+      (body) =>
+        body.replace("v_key uuid := p_event_id", "v_key ALIAS FOR p_event_id"),
+    ],
+    [
+      "the expectation forwarded again",
+      (body) => body.replace("v_t,p_event_id,", "v_t,p_expected_tenant_id,"),
+    ],
+    [
+      "a selected column other than tenant_id",
+      (body) => body.replace("SELECT e.tenant_id", "SELECT e.id"),
+    ],
+    [
+      "a lookup function in place of the stored row",
+      (body) =>
+        body.replace(
+          "public.stripe_connect_events AS e",
+          "public.resolve_verified_host(p_host) AS e",
+        ),
+    ],
+  ])("refuses a worker expectation with %s", (_label, change) => {
+    const fn =
+      "public.check_event(p_expected_tenant_id uuid, p_event_id uuid, p_attempt integer, p_host text)";
+    const body = `DECLARE v_key uuid := p_event_id; v_t uuid; BEGIN
+      SELECT e.tenant_id INTO v_t FROM public.stripe_connect_events AS e
+       WHERE e.tenant_id = p_expected_tenant_id AND e.id = v_key;
+      RETURN tenant_guard.apply_account_event(v_t,p_event_id,p_attempt); END;`;
+    const evaluate = (sql: string) =>
+      judge([wrapper(fn, sql, { service_role: true, language: "plpgsql" })]);
+    expect(evaluate(body).failures).toEqual([]);
+    expect(codes(evaluate(change(body)))).toContain(
+      "WORKER_WRAPPER_TENANT_ARGUMENT " + fn,
+    );
   });
 
   it("allows only the listed P1 workflow claim wrappers to pass a tenant argument", () => {
@@ -3323,12 +3414,37 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       },
     ]);
 
+  it("refuses Data API access to private receipt-reissue work and staff evidence", () => {
+    const grant = {
+      table: "private.receipt_resend_authorizations",
+      grantee: "authenticated",
+    };
+    const result = evaluateTenantRlsCatalog(
+      {
+        tables: [],
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        receipt_reissue_exposures: [grant],
+      },
+      { entries: [] },
+    );
+    expect(result.failures).toContainEqual(
+      expect.objectContaining({
+        code: "RECEIPT_REISSUE_EXPOSED",
+        table: grant.table,
+      }),
+    );
+  });
+
   it("pins the four immutable posted and receipt-facts tables and passes when all have ENABLE ALWAYS triggers and zero mutation grants", () => {
     expect(POSTED_IMMUTABLE_TABLES).toEqual([
       "posted_gifts",
       "posted_gift_lines",
       "posted_gift_entries",
       "gift_receipt_facts",
+      "posted_gift_successors",
     ]);
     const res = evaluateTenantRlsCatalog(
       {
@@ -3968,6 +4084,80 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(codes(snap(lane.slice(1), 0))).toEqual([
       `NO_POLICY_UNLISTED ${lane[0]}`,
     ]);
+  });
+
+  it("A2 retention lane (AL-2681): excuses the four tables the retention lane gives the guard's policy only before the file that does it, by a guard function that file creates, and fails closed once it has run", () => {
+    const groups = [
+      {
+        file: "20261223010000_eve_retention_lane_guard.sql",
+        marker:
+          "to_regprocedure('tenant_guard.expire_eve_audit_event(uuid,uuid)') is not null",
+        tables: ["eve_audit_events", "eve_replay_artifacts"],
+      },
+      {
+        file: "20261223020000_eve_notification_enqueue_guard.sql",
+        marker:
+          "to_regprocedure('tenant_guard.enqueue_eve_notification_record(uuid,uuid,text,text,uuid,jsonb,text,text,integer)') is not null",
+        tables: [
+          "eve_engineering_findings",
+          "eve_notification_recipient_configs",
+        ],
+      },
+    ];
+    const retired = tenantRlsCatalog.RETIRED_RLS_EXCEPTIONS as ReadonlyArray<{
+      table: string;
+      closedByMigration: string;
+      closedMarkerSql: string;
+    }>;
+    for (const group of groups) {
+      const entries = retired.filter((e) => group.tables.includes(e.table));
+      expect(entries.map((e) => e.table).sort()).toEqual(group.tables);
+      for (const entry of entries) {
+        expect(entry).toEqual({
+          table: entry.table,
+          closedByMigration: group.file,
+          closedMarkerSql: group.marker,
+        });
+        expect(TENANT_RLS_CATALOG_SQL).toContain(
+          `('${entry.table}', ${group.marker})`,
+        );
+      }
+    }
+
+    const lane = groups.flatMap((group) => group.tables);
+    const snap = (retiredOpen: string[], policies: number) => ({
+      tables: lane.map((name) => table(name, { policies })),
+      definers: [],
+      commands: [],
+      wrappers: [],
+      grants: [],
+      policies: [],
+      published: [],
+      retired_rls_exceptions_open: retiredOpen,
+      posted_tables: [],
+      posted_immutability_expected: [],
+      posted_triggers: [],
+      posted_mutation_grants: [],
+    });
+    const codes = (s: Record<string, unknown>) =>
+      evaluateTenantRlsCatalog(
+        s,
+        listed(),
+        allow(),
+        { entries: [] },
+        [],
+        { entries: [] },
+        [],
+        { entries: [], reviewed: {} },
+      ).failures.map((f: { code: string; table?: string }) =>
+        `${f.code} ${f.table ?? ""}`.trim(),
+      );
+
+    expect(codes(snap(lane, 0))).toEqual([]);
+    expect(codes(snap([], 0)).sort()).toEqual(
+      [...lane].sort().map((name) => `NO_POLICY_UNLISTED ${name}`),
+    );
+    expect(codes(snap([], 1))).toEqual([]);
   });
 
   it("T6: posted_triggers renders trigger function identity schema-qualified regardless of search_path", () => {

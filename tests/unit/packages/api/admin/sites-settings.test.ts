@@ -194,7 +194,7 @@ const ROUTES: Route[] = [
     operation: "admin.sites.read",
     handler: settingsGET as Handler,
     request: getRequest,
-    rpcName: "tenant_site_settings",
+    rpcName: "tenant_site_settings_v2",
   },
   ...WRITES,
 ];
@@ -288,6 +288,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
           is_default: true,
           status: "active",
           primary_domain: "give-hope-demo.localhost",
+          footer_credit: false,
         },
         {
           id: SITE,
@@ -295,6 +296,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
           is_default: false,
           status: "inactive",
           primary_domain: null,
+          footer_credit: false,
         },
       ],
       brand: { display_name: "GiveHope" },
@@ -305,7 +307,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     expectNoStore(response, "read");
     expect(await bodyOf(response)).toEqual(answer);
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("tenant_site_settings", {
+    expect(rpc).toHaveBeenCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
   });
@@ -471,6 +473,10 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     ["a leading byte-order mark", "﻿a"],
     ["a line feed inside", "a\nb"],
     ["a tab inside", "a\tb"],
+    ["a bidi override inside", "North\u202ESite"],
+    ["a line separator inside", "North\u2028Site"],
+    ["a paragraph separator inside", "North\u2029Site"],
+    ["a zero-width space inside", "North\u200BSite"],
     ["161 code points", "a".repeat(161)],
   ];
 
@@ -636,6 +642,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     is_default: false,
     status: "active",
     primary_domain: null,
+    footer_credit: false,
   };
 
   it.each([
@@ -665,7 +672,13 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       { sites: [{ ...READ_SITE, status: "archived" }], brand: null },
     ],
     ["create with an extra key", "create", { ...siteRow(), generation: 1 }],
-    ["create without tenant_id", "create", { ...READ_SITE }],
+    [
+      "create without tenant_id",
+      "create",
+      Object.fromEntries(
+        Object.entries(siteRow()).filter(([key]) => key !== "tenant_id"),
+      ),
+    ],
     [
       "create from another tenant",
       "create",
@@ -746,6 +759,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         is_default: true,
         status: "active",
         primary_domain: null,
+        footer_credit: false,
       },
       {
         id: SITE,
@@ -753,6 +767,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
         is_default: false,
         status: "active",
         primary_domain: null,
+        footer_credit: false,
       },
     ],
     brand: null,
@@ -801,10 +816,10 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     expect(seen).toEqual([{ id: SITE, tenantId: TENANT }, null]);
     expect(rpc.mock.calls.map(([fn]) => fn)).toEqual([
       "create_site",
-      "tenant_site_settings",
-      "tenant_site_settings",
+      "tenant_site_settings_v2",
+      "tenant_site_settings_v2",
     ]);
-    expect(rpc).toHaveBeenLastCalledWith("tenant_site_settings", {
+    expect(rpc).toHaveBeenLastCalledWith("tenant_site_settings_v2", {
       p_tenant_id: TENANT,
     });
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();

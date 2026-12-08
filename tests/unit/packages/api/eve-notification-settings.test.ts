@@ -1,0 +1,429 @@
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createEngagedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
+import {
+  setEveNotificationRecipient,
+  updateEveNotificationChannel,
+} from "../../../../packages/api/src/eve/notifications/store";
+import { fakeServiceClient } from "../../../fixtures/fake-service-client";
+
+import type { AuthContext } from "@asym/auth/context";
+
+const { state } = vi.hoisted(() => ({
+  state: {
+    auth: null as unknown,
+    service: null as unknown,
+    scopes: [] as unknown[],
+    sessionCalls: [] as Array<{
+      name: string;
+      args: Record<string, unknown>;
+    }>,
+    replies: {} as Record<string, { data: unknown; error: unknown }>,
+  },
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: () => ({ client: state.service, error: null }),
+}));
+
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: async (scope: unknown) => {
+    state.scopes.push(scope);
+    return {
+      rpc: async (name: string, args: Record<string, unknown> = {}) => {
+        state.sessionCalls.push({ name, args });
+        return (
+          state.replies[name] ?? {
+            data: null,
+            error: { message: `unexpected ${name}` },
+          }
+        );
+      },
+    };
+  },
+}));
+
+vi.mock("@asym/auth/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/auth/context")>()),
+  getAuthContext: async () => state.auth,
+}));
+
+vi.mock("@asym/lib/audit/logger", () => ({
+  createAuditLogger: () => ({}),
+}));
+
+import {
+  GET,
+  PATCH,
+} from "../../../../packages/api/src/eve/notifications/route";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const ASSIGNMENT = "33333333-3333-4333-8333-333333333333";
+const USER = "44444444-4444-4444-8444-444444444444";
+const PROFILE = "55555555-5555-4555-8555-555555555555";
+const RECIPIENT = "66666666-6666-4666-8666-666666666666";
+const REQUEST_ID = "77777777-7777-4777-8777-777777777777";
+const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
+
+const scopedOperator = {
+  isAuthenticated: true,
+  userId: USER,
+  email: "operator@example.test",
+  tenantId: TENANT,
+  profileId: PROFILE,
+  role: "admin",
+  memberships: [
+    {
+      tenantId: TENANT,
+      role: "staff",
+      staffRole: "finance",
+      isActive: true,
+      isTenantAdmin: true,
+    },
+  ],
+  assignment: {
+    assignmentId: ASSIGNMENT,
+    userId: USER,
+    tenantId: TENANT,
+    revision: "1",
+    membershipRole: "staff",
+    staffRole: "finance",
+    isTenantAdmin: true,
+  },
+} as unknown as AuthContext;
+
+const storedEmail = {
+  tenant_id: TENANT,
+  channel: "email",
+  enabled: true,
+  paused: false,
+  minimum_severity: "low",
+  rich_detail_enabled: false,
+  destination_key: "platform-owners",
+  dedupe_window_seconds: 21600,
+  max_attempts: 3,
+  retry_base_seconds: 60,
+  policy_version: 2,
+};
+
+const otherTenantEmail = {
+  ...storedEmail,
+  tenant_id: OTHER_TENANT,
+  enabled: false,
+  paused: true,
+  minimum_severity: "critical",
+  rich_detail_enabled: true,
+  destination_key: "other-organization-owners",
+  policy_version: 7,
+};
+
+const onlyOwnEmail = {
+  channel: "email",
+  enabled: true,
+  paused: false,
+  minimumSeverity: "low",
+  richDetailEnabled: false,
+  destinationKey: "platform-owners",
+  policyVersion: 2,
+};
+
+function emailRows(body: { channels: Array<Record<string, unknown>> }) {
+  return body.channels.filter((row) => row.channel === "email");
+}
+
+function serviceKey() {
+  return fakeServiceClient({
+    memberships: [
+      {
+        id: ASSIGNMENT,
+        user_id: USER,
+        tenant_id: TENANT,
+        role: "staff",
+        staff_role: "finance",
+        is_tenant_admin: true,
+        is_active: true,
+      },
+    ],
+    tables: {
+      eve_governance_state: [
+        {
+          id: "global",
+          release_enabled: true,
+          emergency_off: false,
+          kill_switch_state: createEngagedEveKillSwitchState(),
+          policy_status: "ready",
+          policy_summary: null,
+          state_version: 9,
+          updated_at: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+      eve_notification_channel_configs: [storedEmail, otherTenantEmail],
+      eve_notification_recipient_configs: [],
+      eve_notification_records: [],
+      profiles: [
+        {
+          id: PROFILE,
+          user_id: USER,
+          email: "operator@example.test",
+          display_name: "Operator",
+          full_name: null,
+          tenant_id: TENANT,
+        },
+      ],
+    },
+  });
+}
+
+function request(method: "GET" | "PATCH", body?: unknown, cookie = true) {
+  return new NextRequest("http://localhost/api/admin/eve/notifications", {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(cookie ? { cookie: "sb-127-auth-token=session" } : {}),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+const commandCalls = () =>
+  state.sessionCalls.filter(
+    (call) => call.name !== "platform_operator_session",
+  );
+
+let service: ReturnType<typeof serviceKey>;
+
+beforeEach(() => {
+  service = serviceKey();
+  state.service = service;
+  state.auth = scopedOperator;
+  state.scopes.length = 0;
+  state.sessionCalls.length = 0;
+  state.replies = {
+    platform_operator_session: { data: { operator_id: USER }, error: null },
+    set_eve_notification_channel: {
+      data: { channel: "email", updated: true },
+      error: null,
+    },
+    set_eve_notification_recipient: {
+      data: { profileId: RECIPIENT, enabled: true, optedOut: false },
+      error: null,
+    },
+  };
+});
+
+describe("Eve notification settings run as the caller's own command (AL-2681, B)", () => {
+  it("the store sends only the change and the request id: no organization, no actor, a null for each setting left out", async () => {
+    const rpc = vi.fn(async () => ({
+      data: { channel: "discord", updated: true },
+      error: null,
+    }));
+    await updateEveNotificationChannel({
+      channel: "discord",
+      paused: false,
+      requestId: REQUEST_ID,
+      sessionClient: { rpc } as never,
+    });
+    expect(rpc).toHaveBeenCalledWith("set_eve_notification_channel", {
+      p_channel: "discord",
+      p_enabled: null,
+      p_paused: false,
+      p_minimum_severity: null,
+      p_rich_detail_enabled: null,
+      p_request_id: REQUEST_ID,
+    });
+
+    const recipientRpc = vi.fn(async () => ({
+      data: { profileId: RECIPIENT, enabled: false, optedOut: true },
+      error: null,
+    }));
+    await setEveNotificationRecipient({
+      profileId: RECIPIENT,
+      enabled: false,
+      optedOut: true,
+      requestId: REQUEST_ID,
+      sessionClient: { rpc: recipientRpc } as never,
+    });
+    expect(recipientRpc).toHaveBeenCalledWith(
+      "set_eve_notification_recipient",
+      {
+        p_profile_id: RECIPIENT,
+        p_enabled: false,
+        p_opted_out: true,
+        p_request_id: REQUEST_ID,
+      },
+    );
+  });
+
+  it.each([
+    [{ code: "42501", message: "eve_notification_operator_required" }, 403],
+    [{ code: "22004", message: "no request tenant" }, 403],
+    [{ code: "P0002", message: "missing_eve_notification_recipient" }, 404],
+    [{ code: "22023", message: "invalid_eve_notification_channel" }, 400],
+    [{ code: "23514", message: "violates check constraint" }, 400],
+    [{ code: "42501", message: "expired", hint: "SESSION_EXPIRED" }, 401],
+    [{ code: "42501", message: "proof", hint: "FRESH_PROOF_REQUIRED" }, 403],
+  ])(
+    "the store answers the command's refusal %o as %i",
+    async (error, status) => {
+      const rpc = vi.fn(async () => ({ data: null, error }));
+      await expect(
+        setEveNotificationRecipient({
+          profileId: RECIPIENT,
+          enabled: true,
+          optedOut: false,
+          requestId: REQUEST_ID,
+          sessionClient: { rpc } as never,
+        }),
+      ).rejects.toMatchObject({ status });
+      await expect(
+        updateEveNotificationChannel({
+          channel: "email",
+          enabled: true,
+          requestId: REQUEST_ID,
+          sessionClient: { rpc } as never,
+        }),
+      ).rejects.toMatchObject({ status });
+    },
+  );
+
+  it("asks a fresh proof with its header when the database asks one", async () => {
+    const rpc = vi.fn(async () => ({
+      data: null,
+      error: { code: "42501", message: "proof", hint: "FRESH_PROOF_REQUIRED" },
+    }));
+    await expect(
+      updateEveNotificationChannel({
+        channel: "email",
+        enabled: true,
+        requestId: REQUEST_ID,
+        sessionClient: { rpc } as never,
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      headers: expect.objectContaining({ "x-asym-fresh-proof": "required" }),
+    });
+  });
+
+  it("the page's read writes nothing, and shows the defaults for a channel with no stored row", async () => {
+    const response = await GET(request("GET"));
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      channels: Array<Record<string, unknown>>;
+    };
+    expect(body.channels).toEqual([
+      expect.objectContaining({
+        channel: "discord",
+        enabled: false,
+        paused: true,
+        minimumSeverity: "high",
+        richDetailEnabled: false,
+        destinationKey: "discord:ops-primary",
+        dedupeWindowSeconds: 3600,
+        policyVersion: 9,
+      }),
+      expect.objectContaining({
+        channel: "email",
+        enabled: true,
+        paused: false,
+        minimumSeverity: "low",
+        policyVersion: 2,
+      }),
+    ]);
+    expect(emailRows(body)).toEqual([expect.objectContaining(onlyOwnEmail)]);
+    expect(JSON.stringify(body)).not.toContain("other-organization-owners");
+    expect(commandCalls()).toEqual([]);
+  });
+
+  it("a save runs the command on the caller's session with the request id, and writes nothing through the service key", async () => {
+    const channel = await PATCH(
+      request("PATCH", { kind: "channel", channel: "email", enabled: false }),
+    );
+    expect(channel.status).toBe(200);
+    const saved = (await channel.json()) as {
+      requestId: string;
+      channels: Array<Record<string, unknown>>;
+    };
+    const { requestId } = saved;
+    expect(emailRows(saved)).toEqual([expect.objectContaining(onlyOwnEmail)]);
+    expect(JSON.stringify(saved)).not.toContain("other-organization-owners");
+    expect(commandCalls()).toEqual([
+      {
+        name: "set_eve_notification_channel",
+        args: {
+          p_channel: "email",
+          p_enabled: false,
+          p_paused: null,
+          p_minimum_severity: null,
+          p_rich_detail_enabled: null,
+          p_request_id: requestId,
+        },
+      },
+    ]);
+    expect(state.scopes).toContainEqual({
+      tenantId: TENANT,
+      assignmentId: ASSIGNMENT,
+    });
+
+    state.sessionCalls.length = 0;
+    const recipient = await PATCH(
+      request("PATCH", {
+        kind: "recipient",
+        profileId: RECIPIENT,
+        enabled: true,
+        optedOut: false,
+      }),
+    );
+    expect(recipient.status).toBe(200);
+    expect(commandCalls()).toEqual([
+      {
+        name: "set_eve_notification_recipient",
+        args: {
+          p_profile_id: RECIPIENT,
+          p_enabled: true,
+          p_opted_out: false,
+          p_request_id: ((await recipient.json()) as { requestId: string })
+            .requestId,
+        },
+      },
+    ]);
+  });
+
+  it("a refusal from the command reaches the caller and nothing else is written", async () => {
+    state.replies.set_eve_notification_recipient = {
+      data: null,
+      error: { code: "P0002", message: "missing_eve_notification_recipient" },
+    };
+    const response = await PATCH(
+      request("PATCH", {
+        kind: "recipient",
+        profileId: RECIPIENT,
+        enabled: true,
+        optedOut: false,
+      }),
+    );
+    expect(response.status).toBe(404);
+    expect(commandCalls().map((call) => call.name)).toEqual([
+      "set_eve_notification_recipient",
+    ]);
+  });
+
+  it("refuses a save with no selected assignment, or no session, before any command", async () => {
+    state.auth = { ...scopedOperator, assignment: null } as AuthContext;
+    const unscoped = await PATCH(
+      request("PATCH", { kind: "channel", channel: "email", enabled: true }),
+    );
+    expect(unscoped.status).toBe(403);
+
+    state.auth = scopedOperator;
+    const signedOut = await PATCH(
+      request(
+        "PATCH",
+        { kind: "channel", channel: "email", enabled: true },
+        false,
+      ),
+    );
+    expect([401, 403]).toContain(signedOut.status);
+    expect(commandCalls()).toEqual([]);
+  });
+});

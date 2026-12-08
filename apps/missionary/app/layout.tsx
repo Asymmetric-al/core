@@ -10,11 +10,11 @@ import {
 import { readDocumentScope, redirectInTenant } from "@asym/auth/tenant-server";
 import { siteConfig } from "@asym/config/site";
 import { QueryProvider } from "@asym/database/providers";
-import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { MotionProvider } from "@asym/lib/motion-provider";
 import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
+import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import { fontVariables } from "@asym/ui/fonts";
 import { SessionRetainedDraftProvider } from "@asym/ui/hooks";
 import { ThemeProvider } from "@asym/ui/lib/theme-provider";
@@ -33,21 +33,6 @@ import { RouteSkeleton } from "@/app/_providers/route-skeleton";
 import { MISSIONARY_ALLOWED_ROLES } from "@/app/access";
 import { isMissionaryRoleGatePublicPath } from "@/lib/route-policy";
 import "./globals.css";
-
-function getSupabaseOrigin() {
-  const { url } = getSupabasePublicConfig();
-  if (!url) {
-    return null;
-  }
-
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
-
-const supabaseOrigin = getSupabaseOrigin();
 
 /**
  * The signed-in workspace: the role gate, the document scope and the chrome.
@@ -108,6 +93,7 @@ async function MissionaryWorkspace({
   // fixes (AL-2675; council round 1, A13).
   return (
     <TenantDocument scope={scope}>
+      <StaffIdleLimitFromRequest appName="Missionary Dashboard" />
       <MissionaryWorkspaceChrome>{children}</MissionaryWorkspaceChrome>
     </TenantDocument>
   );
@@ -147,14 +133,6 @@ export default function RootLayout({
 }>) {
   return (
     <html lang={siteConfig.language} suppressHydrationWarning>
-      <head>
-        {supabaseOrigin ? (
-          <>
-            <link rel="preconnect" href={supabaseOrigin} />
-            <link rel="dns-prefetch" href={supabaseOrigin} />
-          </>
-        ) : null}
-      </head>
       <body className={`${fontVariables} font-sans antialiased`}>
         <ThemeProvider
           attribute="class"

@@ -97,7 +97,7 @@ export function ReceiptDeliveryChoiceField({
         <p className="text-xs text-muted-foreground">
           {approverChooses
             ? "The approver chooses how the updated receipt goes when they approve this request."
-            : "Choose how the donor receives the updated receipt. It is never sent automatically."}
+            : "Choose how the donor receives the updated receipt for this correction. It is never sent automatically."}
         </p>
         {proposal && (
           <p className="text-xs text-muted-foreground">

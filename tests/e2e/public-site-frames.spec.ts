@@ -1,0 +1,251 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import pg from "pg";
+
+import {
+  createGivingWorld,
+  journeyAccounts,
+  removeGivingWorld,
+  type GivingWorld,
+} from "./helpers/guest-giving";
+import {
+  checkoutTakes,
+  closeFund,
+  FRAME_WORDS,
+  releaseOrigin,
+  restrictFrameWorker,
+  seedFrameWorld,
+  WORDS,
+  type FrameWorld,
+} from "./helpers/public-release";
+
+const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
+
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const GIVE_ADDRESS = new RegExp(`^/checkout\\?(fund_id|missionary_id)=${ID}$`);
+
+let db: pg.Client;
+let giving: GivingWorld;
+let world: FrameWorld;
+
+const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
+
+async function giveAddresses(scope: Locator) {
+  return scope
+    .locator('a[href*="/checkout"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+}
+
+async function expectNoLegalName(page: Page) {
+  const html = await page.content();
+  expect(html).not.toContain(FRAME_WORDS.legalName);
+  expect(html).not.toContain(FRAME_WORDS.restrictedLegalName);
+}
+
+test.beforeAll(async () => {
+  if (!DB_URL)
+    throw new Error(
+      "PUBLIC_RELEASE_E2E_DB_URL is not set: run this through `bun run test:e2e:public-release`, which reads it from the local Supabase stack.",
+    );
+  db = new pg.Client({ connectionString: DB_URL });
+  await db.connect();
+  giving = await createGivingWorld(db, journeyAccounts());
+  world = await seedFrameWorld(db, giving);
+});
+
+test.afterAll(async () => {
+  if (giving) await removeGivingWorld(db, giving);
+  if (world)
+    await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
+  await db?.end();
+});
+
+test("a worker's page shows the worker's frame by the alias, with the approved tagline, story and public update as text, and Give to the worker by its ID where checkout takes the gift", async ({
+  page,
+}) => {
+  expect(
+    await checkoutTakes(db, world.host, [{ missionary_id: world.worker }]),
+  ).toBe(true);
+  const response = await page.goto(at(world.paths.worker));
+  expect(response?.status()).toBe(200);
+  const frame = page.getByRole("region", { name: FRAME_WORDS.alias });
+  await expect(
+    frame.getByRole("heading", { level: 2, name: FRAME_WORDS.alias }),
+  ).toBeVisible();
+  for (const words of [
+    FRAME_WORDS.tagline,
+    FRAME_WORDS.story,
+    FRAME_WORDS.updateText,
+    FRAME_WORDS.updateLink,
+  ])
+    await expect(frame.getByText(words, { exact: true })).toBeVisible();
+  await expect(
+    frame.getByRole("heading", { name: FRAME_WORDS.updateTitle }),
+  ).toBeVisible();
+  await expect(frame.getByText(FRAME_WORDS.partnersUpdate)).toHaveCount(0);
+  await expect(frame.locator("img, iframe, video, embed, object")).toHaveCount(
+    0,
+  );
+  expect(
+    await page.evaluate(
+      () => (window as { __frameMarkup?: number }).__frameMarkup,
+    ),
+  ).toBeUndefined();
+  expect(await giveAddresses(frame)).toEqual([
+    `/checkout?missionary_id=${world.worker}`,
+  ]);
+  await expect(frame.getByRole("link")).toHaveCount(1);
+  await expect(
+    frame.getByRole("link", { name: `Give to ${FRAME_WORDS.alias}` }),
+  ).toBeVisible();
+  await expect(page.locator("h1")).toHaveCount(1);
+  await expect(
+    page.getByRole("heading", { level: 1, name: FRAME_WORDS.workerTitle }),
+  ).toBeVisible();
+  await expectNoLegalName(page);
+});
+
+test("a worker's project page names the fund by the worker's published name, never by the fund's staff-written name or note, with Give to the fund by its ID, and once checkout would refuse the fund, the next request keeps the frame and drops Give", async ({
+  page,
+}) => {
+  expect(
+    await checkoutTakes(db, world.host, [{ fund_id: world.funds.project }]),
+  ).toBe(true);
+  expect((await page.goto(at(world.paths.project)))?.status()).toBe(200);
+  const frame = page.getByRole("region", { name: FRAME_WORDS.alias });
+  await expect(
+    frame.getByRole("heading", { level: 2, name: FRAME_WORDS.alias }),
+  ).toBeVisible();
+  expect(await giveAddresses(frame)).toEqual([
+    `/checkout?fund_id=${world.funds.project}`,
+  ]);
+  await expect(
+    frame.getByRole("link", { name: `Give to ${FRAME_WORDS.alias}` }),
+  ).toBeVisible();
+  const html = await page.content();
+  expect(html).not.toContain(FRAME_WORDS.projectFund);
+  expect(html).not.toContain(FRAME_WORDS.projectNote);
+  await expectNoLegalName(page);
+
+  await closeFund(db, world, world.funds.project);
+  expect(
+    await checkoutTakes(db, world.host, [{ fund_id: world.funds.project }]),
+  ).toBe(false);
+  expect((await page.goto(at(world.paths.project)))?.status()).toBe(200);
+  await expect(
+    page.getByRole("region", { name: FRAME_WORDS.alias }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: FRAME_WORDS.alias }).getByRole("link"),
+  ).toHaveCount(0);
+});
+
+test("a restricted worker's link-only page names the worker by the alias only, with no update", async ({
+  page,
+}) => {
+  const response = await page.goto(at(world.paths.restricted));
+  expect(response?.status()).toBe(200);
+  expect(response?.headers()["x-robots-tag"]).toBe("noindex");
+  const frame = page.getByRole("region", { name: FRAME_WORDS.restrictedAlias });
+  await expect(
+    frame.getByRole("heading", { level: 2, name: FRAME_WORDS.restrictedAlias }),
+  ).toBeVisible();
+  await expect(page.getByText(FRAME_WORDS.restrictedUpdate)).toHaveCount(0);
+  expect(
+    await checkoutTakes(db, world.host, [
+      { missionary_id: world.restrictedWorker },
+    ]),
+  ).toBe(true);
+  expect(await giveAddresses(frame)).toEqual([
+    `/checkout?missionary_id=${world.restrictedWorker}`,
+  ]);
+  await expect(
+    frame.getByRole("link", { name: `Give to ${FRAME_WORDS.restrictedAlias}` }),
+  ).toBeVisible();
+  await expectNoLegalName(page);
+});
+
+test("restricting a worker removes the worker's listed page and its frame on the next request, with the caches warm", async ({
+  page,
+}) => {
+  for (let warm = 0; warm < 2; warm += 1) {
+    expect((await page.goto(at(world.paths.restrict)))?.status()).toBe(200);
+    await expect(
+      page.getByRole("region", { name: FRAME_WORDS.restrictAlias }),
+    ).toBeVisible();
+  }
+  await restrictFrameWorker(db, world);
+  expect((await page.goto(at(world.paths.restrict)))?.status()).toBe(404);
+  await expect(
+    page.getByRole("region", { name: FRAME_WORDS.restrictAlias }),
+  ).toHaveCount(0);
+});
+
+test("the home page lists the organization's own funds checkout takes a gift to, each with Give by its ID, and leaves out the fund checkout refuses", async ({
+  page,
+}) => {
+  expect(
+    await checkoutTakes(db, world.host, [{ fund_id: world.funds.org }]),
+  ).toBe(true);
+  expect(
+    await checkoutTakes(db, world.host, [{ fund_id: world.funds.unbound }]),
+  ).toBe(false);
+  const response = await page.goto(at("/"));
+  expect(response?.status()).toBe(200);
+  await expect(
+    page.getByRole("heading", { name: WORDS.homeHeadline }),
+  ).toBeVisible();
+  const list = page
+    .locator("#support-our-ministry")
+    .getByRole("region", { name: "Support our ministry" });
+  await expect(list).toBeVisible();
+  await expect(
+    list.getByRole("heading", { name: FRAME_WORDS.orgFund }),
+  ).toBeVisible();
+  await expect(list.getByText(FRAME_WORDS.orgNote)).toBeVisible();
+  await expect(list.getByText(FRAME_WORDS.unboundFund)).toHaveCount(0);
+  expect(await giveAddresses(list)).toEqual([
+    `/checkout?fund_id=${world.funds.org}`,
+  ]);
+  await expect(
+    list.getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
+  ).toBeVisible();
+  await expect(page.locator("h1")).toHaveCount(1);
+});
+
+test("a link to the home page's Support our ministry lands on the list, though the list streams in after the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 360 });
+  const list = page
+    .locator("#support-our-ministry")
+    .getByRole("region", { name: "Support our ministry" });
+  await page.goto(at("/"));
+  await expect(list).toBeVisible();
+  await expect(list).not.toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.goto("about:blank");
+  expect((await page.goto(at("/#support-our-ministry")))?.status()).toBe(200);
+  await expect(
+    list.getByRole("heading", { name: FRAME_WORDS.orgFund }),
+  ).toBeVisible();
+  await expect(list).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+});
+
+test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({
+  page,
+}) => {
+  const seen: string[] = [];
+  for (const path of ["/", world.paths.worker, world.paths.restricted]) {
+    expect((await page.goto(at(path)))?.status(), path).toBe(200);
+    const drawn = page.locator("section[aria-labelledby]");
+    await expect(drawn.first()).toBeVisible();
+    seen.push(...((await giveAddresses(drawn)) as string[]));
+  }
+  expect(seen.length).toBeGreaterThanOrEqual(3);
+  for (const address of seen) {
+    expect(address).toMatch(GIVE_ADDRESS);
+    expect(address).not.toMatch(/[?&]fund=/);
+  }
+});

@@ -59,6 +59,23 @@ export function recoveryMail(
   return { subject, text, html };
 }
 
+export function accountClaimMail(
+  organization: string | null,
+  url: string,
+): AuthMail {
+  const name = organization?.trim() || "your organization";
+  const subject = "Add your giving history to your account";
+  const text = [
+    `Someone signed in to your account asked to add your giving history with ${name} to it.`,
+    "",
+    `To add it, open this link: ${url}`,
+    "",
+    "The link works once, in one browser, while you are signed in to this account, and expires in one hour. If you didn’t ask, ignore this email: nothing is added without it.",
+  ].join("\n");
+  const html = `<p>Someone signed in to your account asked to add your giving history with ${escape(name)} to it.</p><p><a href="${escape(url)}">Add your giving history</a></p><p>The link works once, in one browser, while you are signed in to this account, and expires in one hour. If you didn’t ask, ignore this email: nothing is added without it.</p>`;
+  return { subject, text, html };
+}
+
 export function registrationMail(
   organization: string | null,
   url: string,

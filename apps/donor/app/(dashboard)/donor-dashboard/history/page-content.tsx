@@ -125,6 +125,8 @@ const STATUS_OPTIONS = [
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
+  { value: "Voided", label: "Voided" },
+  { value: "Reversed", label: "Reversed" },
 ];
 
 export function unsettledNote(
@@ -137,6 +139,8 @@ export function unsettledNote(
     ["processing", count("Processing")],
     ["failed", count("Failed")],
     ["refunded", count("Refunded")],
+    ["voided", count("Voided")],
+    ["reversed", count("Reversed")],
   ]
     .filter(([, n]) => Number(n) > 0)
     .map(([label, n]) => `${n} ${label}`);
@@ -157,6 +161,7 @@ export function monthlyGivingSeries(
     | "amountCents"
     | "refundedAmount"
     | "refundedAmountCents"
+    | "reversedAmountCents"
     | "status"
   >[],
   year: string,
@@ -595,6 +600,7 @@ export default function DonorHistoryPage() {
     () => transactionsQuery.data ?? [],
     [transactionsQuery.data],
   );
+  const donorName = transactions.find((gift) => gift.donorName)?.donorName;
   const oldestLoaded = transactions.find((gift) => gift.olderGiftsOmitted);
   const complete =
     !oldestLoaded ||
@@ -612,11 +618,11 @@ export default function DonorHistoryPage() {
     !complete ||
     transactions.some(
       (gift) =>
-        isSettledGift(gift.status) &&
-        (gift.statementYear === Number(yearFilter) ||
-          (gift.statementYear === undefined &&
-            gift.receiptUrl &&
-            makeDisplayDate(gift.date).getFullYear() === Number(yearFilter))),
+        gift.statementYear === Number(yearFilter) ||
+        (gift.statementYear === undefined &&
+          isSettledGift(gift.status) &&
+          gift.receiptUrl &&
+          makeDisplayDate(gift.date).getFullYear() === Number(yearFilter)),
     );
 
   // The summary describes the selected year, so it ignores the table's
@@ -769,6 +775,15 @@ export default function DonorHistoryPage() {
             }
           />
 
+          {!transactionsQuery.isLoading && (
+            <div className="text-sm text-muted-foreground">
+              {donorName && <p>Giving activity for {donorName}.</p>}
+              <p>
+                Checks and bank transfers received after the latest import
+                appear here once your organization records or imports them.
+              </p>
+            </div>
+          )}
           <HistoryTransactionsCard
             complete={complete}
             filteredTransactions={filteredTransactions}

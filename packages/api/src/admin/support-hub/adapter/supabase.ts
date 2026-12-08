@@ -1376,6 +1376,7 @@ export async function routeInboundEmailToSupabaseSupportHub(input: {
     }
 
     const existing = await findThreadedConversation(input);
+    await assertInboundTenantActive(input.tenantId);
     const created = !existing;
     const conversation =
       existing ??
@@ -1386,6 +1387,7 @@ export async function routeInboundEmailToSupabaseSupportHub(input: {
         subject: input.subject ?? "(no subject)",
         receivedAt: input.receivedAt,
       }));
+    if (created) await assertInboundTenantActive(input.tenantId);
 
     const message = await insertMessage({
       id: genId("msg-inbound"),
@@ -1421,6 +1423,20 @@ export async function routeInboundEmailToSupabaseSupportHub(input: {
       created,
     };
   });
+}
+
+async function assertInboundTenantActive(scopedTenantId: string) {
+  const { data, error } = await client()
+    .from("tenants")
+    .select("status")
+    .eq("id", scopedTenantId)
+    .maybeSingle();
+  if (error)
+    throw new Error(
+      `inbound_tenant_status_failed: ${error.message ?? error.code ?? "failed"}`,
+    );
+  if ((data as SupabaseRow | null)?.status !== "active")
+    throw new Error("inbound_tenant_inactive");
 }
 
 async function runWithTenant<T>(scopedTenantId: string, fn: () => Promise<T>) {

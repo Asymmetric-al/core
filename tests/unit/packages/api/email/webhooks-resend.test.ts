@@ -7,6 +7,7 @@ const {
   listReceivedEmailAttachmentsMock,
   getAdminClientMock,
   fromMock,
+  lifecycle,
   upsertEmailEventsMock,
   insertEmailEventsMock,
   upsertSuppressionsMock,
@@ -15,8 +16,6 @@ const {
   storeInboundMock,
   emailSendLogsSelectMock,
   emailSendLogsSelectLimitMock,
-  tenantSettingsEqMock,
-  tenantSettingsIlikeMock,
   routeInboundToSupportHubMock,
   requestWorkflowDispatchMock,
   serverEnvMock,
@@ -36,7 +35,8 @@ const {
       held: false,
       created: true,
       id: "inbound-row-1",
-    } as Record<string, unknown>,
+      tenant_id: "tenant_inbound",
+    } as Record<string, unknown> | null,
     error: null as { code?: string; message?: string } | null,
   }));
   const emailSendLogsSelectLimit = vi
@@ -55,11 +55,6 @@ const {
     .mockResolvedValue({ data: { attached: false }, error: null });
   const updateSendLogsEqFirst = vi.fn(() => ({ eq: updateSendLogsEqSecond }));
   const updateSendLogs = vi.fn(() => ({ eq: updateSendLogsEqFirst }));
-  const tenantSettingsIlike = vi
-    .fn()
-    .mockResolvedValue({ data: [], error: null });
-  const tenantSettingsEq = vi.fn(() => ({ ilike: tenantSettingsIlike }));
-  const tenantSettingsSelect = vi.fn(() => ({ eq: tenantSettingsEq }));
   const serverEnv: {
     RESEND_API_KEY: string | undefined;
     RESEND_WEBHOOK_SECRET: string | undefined;
@@ -68,7 +63,31 @@ const {
     RESEND_WEBHOOK_SECRET: "whsec_test",
   };
 
+  const lifecycle = { status: "active" };
+  const read = (result: () => unknown) => {
+    const query: Record<string, unknown> = {};
+    for (const step of ["select", "eq", "is", "order"])
+      query[step] = vi.fn(() => query);
+    query.maybeSingle = vi.fn(async () => result());
+    query.then = (
+      resolve: (value: unknown) => unknown,
+      reject: (reason: unknown) => unknown,
+    ) => Promise.resolve(result()).then(resolve, reject);
+    return query;
+  };
   const from = vi.fn((table: string) => {
+    if (table === "tenants") {
+      return read(() => ({ data: { status: lifecycle.status }, error: null }));
+    }
+    if (table === "workflow_dispatch_requests") {
+      return read(() => ({ data: [], count: 0, error: null }));
+    }
+    if (table === "email_inbound_messages") {
+      return read(() => ({
+        data: { initial_dispatch_request_id: null },
+        error: null,
+      }));
+    }
     if (table === "email_events") {
       return {
         upsert: upsertEmailEvents,
@@ -86,11 +105,6 @@ const {
         update: updateSendLogs,
       };
     }
-    if (table === "tenant_email_settings") {
-      return {
-        select: tenantSettingsSelect,
-      };
-    }
     return {};
   });
 
@@ -100,6 +114,7 @@ const {
     listReceivedEmailAttachmentsMock: vi.fn(),
     getAdminClientMock: vi.fn(),
     fromMock: from,
+    lifecycle,
     upsertEmailEventsMock: upsertEmailEvents,
     insertEmailEventsMock: insertEmailEvents,
     upsertSuppressionsMock: upsertSuppressions,
@@ -112,9 +127,6 @@ const {
     emailSendLogsSelectMock: emailSendLogsSelect,
     emailSendLogsSelectEqMock: emailSendLogsSelectEq,
     emailSendLogsSelectLimitMock: emailSendLogsSelectLimit,
-    tenantSettingsSelectMock: tenantSettingsSelect,
-    tenantSettingsEqMock: tenantSettingsEq,
-    tenantSettingsIlikeMock: tenantSettingsIlike,
     routeInboundToSupportHubMock: vi.fn(),
     requestWorkflowDispatchMock: vi.fn(),
     serverEnvMock: serverEnv,
@@ -177,8 +189,8 @@ function createWebhookRequest(payload: unknown): NextRequest {
 describe("api/email/webhooks/resend", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    lifecycle.status = "active";
     verifyResendWebhookSignatureMock.mockReset();
-    tenantSettingsIlikeMock.mockReset();
     requestWorkflowDispatchMock.mockReset();
     applyEventMock.mockReset();
     applyEventMock.mockResolvedValue({
@@ -196,7 +208,6 @@ describe("api/email/webhooks/resend", () => {
       data: [],
     });
     emailSendLogsSelectLimitMock.mockResolvedValue({ data: [], error: null });
-    tenantSettingsIlikeMock.mockResolvedValue({ data: [], error: null });
     routeInboundToSupportHubMock.mockResolvedValue({
       status: "skipped",
       conversationId: null,
@@ -299,6 +310,39 @@ describe("api/email/webhooks/resend", () => {
   const held = (cause: string, duplicate = false) => ({
     data: { attached: false, held: true, duplicate, cause },
     error: null,
+  });
+
+  it("uses the failed email's provider ID and nested reason without an RFC message ID", async () => {
+    applyEventMock.mockResolvedValueOnce({
+      data: {
+        attached: true,
+        tenant_id: "tenant_record",
+        id: "delivery",
+        status: "failed",
+      },
+      error: null,
+    });
+    verifyResendWebhookSignatureMock.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.failed",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: {
+          email_id: "msg_failed",
+          failed: { reason: "reached_daily_quota" },
+        },
+      },
+    });
+    const response = await POST(createWebhookRequest({}));
+    expect(response.status).toBe(200);
+    expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
+      p_event: expect.objectContaining({
+        message_id: "msg_failed",
+        event_id: "evt_1",
+        type: "email.failed",
+        failure_reason: "reached_daily_quota",
+      }),
+    });
   });
 
   const tableCalls = () => fromMock.mock.calls.map(([table]) => table);
@@ -678,16 +722,6 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("resolves inbound tenant from recipient domain, ignoring an organization the payload names, and stores no provider event row", async () => {
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [
-        {
-          tenant_id: "tenant_inbound",
-          default_from_email: "noreply@one.org",
-          inbound_domain_proven: "one.org",
-        },
-      ],
-      error: null,
-    });
     verifyResendWebhookSignatureMock.mockReturnValueOnce({
       success: true,
       event: {
@@ -714,15 +748,15 @@ describe("api/email/webhooks/resend", () => {
     expect(response.status).toBe(200);
     expect(body.tenantId).toBe("tenant_inbound");
     expect(body.resolutionSource).toBe("inbound_recipients");
-    expect(tenantSettingsEqMock).toHaveBeenCalledWith("is_connected", true);
-    expect(tenantSettingsIlikeMock).toHaveBeenCalledWith(
-      "default_from_email",
-      "%@one.org",
-    );
+    expect(tableCalls()).toEqual([
+      "tenants",
+      "email_inbound_messages",
+      "workflow_dispatch_requests",
+    ]);
     expect(storeInboundMock).toHaveBeenCalledTimes(1);
     const firstUpsertCall = storeInboundMock.mock.calls[0];
+    expect(firstUpsertCall?.[0]).not.toHaveProperty("tenant_id");
     expect(firstUpsertCall?.[0]).toMatchObject({
-      tenant_id: "tenant_inbound",
       resend_email_id: "inbound_1",
     });
     expect(requestWorkflowDispatchMock).toHaveBeenCalledWith(
@@ -738,22 +772,9 @@ describe("api/email/webhooks/resend", () => {
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to two organizations is held, answered 200, stored nowhere and dispatched nowhere", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      applyEventMock.mockResolvedValueOnce(held("inbound_many_organizations"));
-      tenantSettingsIlikeMock.mockResolvedValueOnce({
-        data: [
-          {
-            tenant_id: "tenant_a",
-            default_from_email: "support@shared.org",
-            inbound_domain_proven: "shared.org",
-          },
-          {
-            tenant_id: "tenant_b",
-            default_from_email: "noreply@shared.org",
-            inbound_domain_proven: "shared.org",
-          },
-        ],
-        error: null,
-      });
+      storeInboundMock.mockResolvedValueOnce(
+        held("inbound_many_organizations"),
+      );
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
         success: true,
         event: {
@@ -781,17 +802,9 @@ describe("api/email/webhooks/resend", () => {
         eventType: "email.received",
         emailId: "inbound_ambiguous_1",
       });
-      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
-        p_event: expect.objectContaining({
-          type: "email.received",
-          message_id: "inbound_ambiguous_1",
-          event_id: "evt_1",
-          legacy_event_id: "evt_inbound_ambiguous",
-          hold_cause: "inbound_many_organizations",
-        }),
-      });
-      expect(JSON.stringify(applyEventMock.mock.calls)).not.toContain("@");
-      expect(tableCalls()).toEqual(["tenant_email_settings"]);
+      expect(storeInboundMock).toHaveBeenCalledTimes(1);
+      expect(applyEventMock).not.toHaveBeenCalled();
+      expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
       expect(getReceivedEmailMock).not.toHaveBeenCalled();
       expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
@@ -808,7 +821,7 @@ describe("api/email/webhooks/resend", () => {
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to no organization is held, answered 200, stored nowhere and dispatched nowhere", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      applyEventMock.mockResolvedValueOnce(held("inbound_no_organization"));
+      storeInboundMock.mockResolvedValueOnce(held("inbound_no_organization"));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
         success: true,
         event: {
@@ -833,25 +846,19 @@ describe("api/email/webhooks/resend", () => {
         held: true,
         emailId: "inbound_invalid_1",
       });
-      expect(applyEventMock).toHaveBeenCalledWith("mail_delivery_apply_event", {
-        p_event: expect.objectContaining({
-          type: "email.received",
-          message_id: "inbound_invalid_1",
-          hold_cause: "inbound_no_organization",
-        }),
-      });
+      expect(storeInboundMock).toHaveBeenCalledTimes(1);
+      expect(applyEventMock).not.toHaveBeenCalled();
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
-      expect(storeInboundMock).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }
   });
 
   it("returns 503 for retryable inbound tenant lookup failures", async () => {
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
+    storeInboundMock.mockResolvedValueOnce({
       data: null,
-      error: { message: "database unavailable" },
+      error: { code: "MI001", message: "mail_inbound_resolution_unavailable" },
     });
     verifyResendWebhookSignatureMock.mockReturnValueOnce({
       success: true,
@@ -876,7 +883,7 @@ describe("api/email/webhooks/resend", () => {
     expect(body.code).toBe("tenant_resolution_dependency_unavailable");
     expect(getReceivedEmailMock).not.toHaveBeenCalled();
     expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(storeInboundMock).not.toHaveBeenCalled();
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
   });
 
   it("AL-2681 P3: an outbound event goes to its delivery record first; the record's answer is the response and today's writes are skipped", async () => {
@@ -993,16 +1000,6 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("stores a metadata-only placeholder and dispatches the inbound workflow (#293)", async () => {
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [
-        {
-          tenant_id: "tenant_inbound",
-          default_from_email: "noreply@one.org",
-          inbound_domain_proven: "one.org",
-        },
-      ],
-      error: null,
-    });
     verifyResendWebhookSignatureMock.mockReturnValueOnce({
       success: true,
       event: {
@@ -1037,7 +1034,6 @@ describe("api/email/webhooks/resend", () => {
       unknown
     >;
     expect(placeholder).toMatchObject({
-      tenant_id: "tenant_inbound",
       resend_email_id: "inbound_placeholder_1",
     });
     expect(placeholder).not.toHaveProperty("parsed_text");
@@ -1061,16 +1057,6 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("acknowledges stored inbound events when immediate dispatch fails (#293)", async () => {
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [
-        {
-          tenant_id: "tenant_inbound",
-          default_from_email: "noreply@one.org",
-          inbound_domain_proven: "one.org",
-        },
-      ],
-      error: null,
-    });
     requestWorkflowDispatchMock.mockResolvedValueOnce({
       outcome: "failed",
       request: { id: "wdr-1" },
@@ -1100,17 +1086,35 @@ describe("api/email/webhooks/resend", () => {
     expect(body.dispatch).toBe("failed");
   });
 
-  it("lets the provider retry when the workflow handoff cannot be recorded (#293)", async () => {
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [
-        {
-          tenant_id: "tenant_inbound",
-          default_from_email: "noreply@one.org",
-          inbound_domain_proven: "one.org",
+  it("stores a suspended organization's inbound event without a handoff and answers as a pending handoff", async () => {
+    lifecycle.status = "suspended";
+    verifyResendWebhookSignatureMock.mockReturnValueOnce({
+      success: true,
+      event: {
+        type: "email.received",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          resend_event_id: "evt_inbound_quiet",
+          email_id: "inbound_quiet_1",
+          from: "sender@example.com",
+          to: ["user@one.org"],
+          subject: "quiet",
         },
-      ],
-      error: null,
+      },
     });
+
+    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.accepted).toBe(true);
+    expect(body.dispatch).toBe("pending");
+    expect(storeInboundMock).toHaveBeenCalledTimes(1);
+    expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(body)).not.toMatch(/suspend|held/i);
+  });
+
+  it("lets the provider retry when the workflow handoff cannot be recorded (#293)", async () => {
     requestWorkflowDispatchMock.mockRejectedValueOnce(
       new Error("ledger unavailable"),
     );
@@ -1139,14 +1143,14 @@ describe("api/email/webhooks/resend", () => {
 
   it("acknowledges a stored inbound event when other senders refuse the same handoff under every outcome write of its own refused send", async () => {
     const tenantId = "11111111-1111-4111-8111-111111111111";
-    tenantSettingsIlikeMock.mockResolvedValueOnce({
-      data: [
-        {
-          tenant_id: tenantId,
-          default_from_email: "noreply@one.org",
-          inbound_domain_proven: "one.org",
-        },
-      ],
+    storeInboundMock.mockResolvedValueOnce({
+      data: {
+        stored: true,
+        held: false,
+        created: true,
+        id: "inbound-row-1",
+        tenant_id: tenantId,
+      },
       error: null,
     });
     const ledger = await vi.importActual<typeof LedgerModule>(
@@ -1154,6 +1158,7 @@ describe("api/email/webhooks/resend", () => {
     );
     const table = new WorkflowLedgerTable();
     table.now = "2026-02-23T10:00:00.000Z";
+    table.autoOwnInbound = true;
     requestWorkflowDispatchMock.mockImplementationOnce((_deps, input) =>
       ledger.requestWorkflowDispatch(
         {
@@ -1201,16 +1206,6 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("reuses the same handoff for duplicate inbound webhook replays (#293)", async () => {
-    tenantSettingsIlikeMock.mockResolvedValue({
-      data: [
-        {
-          tenant_id: "tenant_inbound",
-          default_from_email: "noreply@one.org",
-          inbound_domain_proven: "one.org",
-        },
-      ],
-      error: null,
-    });
     requestWorkflowDispatchMock
       .mockResolvedValueOnce({
         outcome: "dispatched",

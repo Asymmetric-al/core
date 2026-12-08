@@ -1,21 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  closeEveLaunchCanary,
   grantEveLaunchPermission,
   reviewEveLaunchManifest,
 } from "../../../../packages/api/src/eve/launch-readiness/control";
 
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 /**
- * AL-2675 (WP2c, part 1; plan 12 WP2c): Eve's launch steps that belong to the
- * platform (launch permissions, reviews, activation, canary close) were gated
- * on the `super_admin` role name, which no membership holds since WP2a. They
- * act as the platform operator only when the shared operator check passed
- * (`withOperation`'s `isPlatformOperator()`), and then send Eve's SQL the
- * platform actor role, which it judges by the operator list and a live row in
- * the tenant (20261119135600_wp2c_eve_actor_checks_operator_list.sql).
+ * AL-2675 (WP2c, part 1) gated Eve's platform launch steps on the shared
+ * operator check. AL-2681 (Eve human commands, C) runs each step as a platform
+ * command on the caller's own session: the database makes the operator and
+ * second-factor tests itself, and takes the organization from the request and
+ * the actor from the session, so no step sends either.
  */
 const TENANT = "43700000-0000-4000-8000-000000000001";
 const PROFILE = "43700000-0000-4000-8000-000000000002";
@@ -32,8 +31,15 @@ function auth(role: string): AuthenticatedContext {
   } as AuthenticatedContext;
 }
 
-const grant = (role: string, platformOperator?: boolean) => {
-  const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+const grant = (
+  role: string,
+  platformOperator?: boolean,
+  answer: { data: unknown; error: unknown } = {
+    data: { profileId: PROFILE },
+    error: null,
+  },
+) => {
+  const rpc = vi.fn().mockResolvedValue(answer);
   return {
     rpc,
     run: grantEveLaunchPermission({
@@ -43,12 +49,12 @@ const grant = (role: string, platformOperator?: boolean) => {
       platformOperator,
       profileId: "43700000-0000-4000-8000-000000000009",
       reason: "Release reviewer for the canary",
-      supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+      sessionClient: { rpc } as unknown as RequestSessionClient,
     }),
   };
 };
 
-describe("Eve launch steps of the platform (WP2c)", () => {
+describe("Eve launch steps of the platform (WP2c, then AL-2681 C)", () => {
   it.each([
     ["a tenant administrator", "admin", undefined],
     [
@@ -66,51 +72,102 @@ describe("Eve launch steps of the platform (WP2c)", () => {
     },
   );
 
-  it("grants launch permissions for a confirmed operator, as the platform actor in the operator's tenant", async () => {
+  it("grants launch permissions for a confirmed operator through the platform command, naming only the grant", async () => {
     const { rpc, run } = grant("admin", true);
     await expect(run).resolves.toBeUndefined();
-    expect(rpc).toHaveBeenCalledWith(
-      "grant_eve_launch_permission",
-      expect.objectContaining({
-        p_actor_role: "super_admin",
-        p_actor_profile_id: PROFILE,
-        p_tenant_id: TENANT,
-      }),
-    );
+    expect(rpc).toHaveBeenCalledWith("grant_eve_launch_permission", {
+      p_profile_id: "43700000-0000-4000-8000-000000000009",
+      p_permission: "release.review",
+      p_enabled: true,
+      p_reason: "Release reviewer for the canary",
+    });
   });
 
-  it("sends a review as the platform actor only for a confirmed operator", async () => {
-    for (const [platformOperator, actorRole] of [
-      [true, "super_admin"],
-      [false, "admin"],
-    ] as const) {
-      const rpc = vi.fn().mockResolvedValue({
-        data: {
-          createdAt: "2026-11-19T00:00:00.000Z",
-          decision: "approved",
-          manifestId: "43700000-0000-4000-8000-000000000006",
-          reviewerProfileId: PROFILE,
-          reviewerRole: "release",
-          summary: "Looks ready.",
-        },
-        error: null,
-      });
-      await reviewEveLaunchManifest({
-        auth: auth("admin"),
+  it("sends a review through the platform command, naming only the review", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: {
+        createdAt: "2026-11-19T00:00:00.000Z",
         decision: "approved",
         manifestId: "43700000-0000-4000-8000-000000000006",
-        platformOperator,
+        reviewerProfileId: PROFILE,
         reviewerRole: "release",
         summary: "Looks ready.",
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
-      });
-      expect(rpc).toHaveBeenCalledWith(
-        "review_eve_launch_manifest",
-        expect.objectContaining({
-          p_actor_role: actorRole,
-          p_tenant_id: TENANT,
-        }),
-      );
-    }
+      },
+      error: null,
+    });
+    await reviewEveLaunchManifest({
+      auth: auth("admin"),
+      decision: "approved",
+      manifestId: "43700000-0000-4000-8000-000000000006",
+      reviewerRole: "release",
+      summary: "Looks ready.",
+      sessionClient: { rpc } as unknown as RequestSessionClient,
+    });
+    expect(rpc).toHaveBeenCalledWith("review_eve_launch_manifest", {
+      p_manifest_id: "43700000-0000-4000-8000-000000000006",
+      p_reviewer_role: "release",
+      p_decision: "approved",
+      p_summary: "Looks ready.",
+    });
+  });
+
+  it.each([
+    [
+      "the guard's refusal",
+      {
+        code: "42501",
+        message: "platform: the caller is not a platform operator",
+      },
+      403,
+    ],
+    [
+      "a missing grant",
+      { code: "42501", message: "eve_launch_review_permission_required" },
+      403,
+    ],
+    [
+      "another organization's launch",
+      { code: "P0002", message: "missing_eve_launch_record" },
+      404,
+    ],
+    [
+      "a changed state",
+      { code: "40001", message: "stale_eve_governance_state" },
+      409,
+    ],
+    [
+      "an unready launch",
+      { code: "55000", message: "eve_launch_not_ready" },
+      409,
+    ],
+    [
+      "an invalid request",
+      { code: "22023", message: "invalid_eve_launch_canary" },
+      400,
+    ],
+    [
+      "an expired session",
+      { code: "42501", hint: "SESSION_EXPIRED", message: "x" },
+      401,
+    ],
+  ])("answers %s with %s", async (_label, error, status) => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, error });
+    await expect(
+      closeEveLaunchCanary({
+        auth: auth("admin"),
+        launchId: "43700000-0000-4000-8000-000000000007",
+        reason: "Canary observed.",
+        results: {
+          state_visible: true,
+          trigger_gate_current: true,
+          audit_recorded: true,
+          budget_enforced: true,
+          notification_safe: true,
+          non_destructive_canary: true,
+        },
+        status: "completed",
+        sessionClient: { rpc } as unknown as RequestSessionClient,
+      }),
+    ).rejects.toMatchObject({ status });
   });
 });

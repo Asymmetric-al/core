@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
+
 import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
@@ -67,6 +69,60 @@ describe("admin contributions replay route", () => {
       userId: "user_1",
     });
     createAuditLoggerMock.mockReturnValue({});
+  });
+
+  it("a staff member of both organizations finds only receipt deliveries of the selected organization by ID", async () => {
+    const id = (n: number) =>
+      "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
+    getAuthContextMock.mockResolvedValue({
+      userId: id(91),
+      profileId: id(91),
+      tenantId: "tenant_1",
+      role: "admin",
+      isAuthenticated: true,
+      memberships: ["tenant_1", "tenant_2"].map((tenantId) => ({
+        tenantId,
+        membershipRole: "staff",
+        staffRole: "admin",
+      })),
+    });
+    const purposes = [
+      "receipt",
+      "updated_receipt",
+      "auth_recovery",
+      "auth_registration",
+      "auth_invitation",
+      "auth_address_change_current",
+      "auth_address_change_new",
+      "auth_address_changed",
+    ];
+    const client = strictTableClient({
+      email_send_logs: [
+        ...purposes.map((purpose, i) => ({
+          id: id(i + 1),
+          tenant_id: "tenant_1",
+          purpose,
+          status: "sent",
+        })),
+        {
+          id: id(20),
+          tenant_id: "tenant_2",
+          purpose: "receipt",
+          status: "sent",
+        },
+      ],
+    });
+    getAdminClientMock.mockReturnValue({ client, error: null });
+    const post = await loadPostRoute();
+    for (const [i, purpose] of purposes.entries()) {
+      const response = await post(
+        createJsonRequest({ receiptSendId: id(i + 1) }),
+      );
+      expect(response.status, purpose).toBe(i < 2 ? 200 : 404);
+    }
+    expect(
+      (await post(createJsonRequest({ receiptSendId: id(20) }))).status,
+    ).toBe(404);
   });
 
   it("AL-2681 part C-2b: a stored Stripe event is no longer replayed here: 410 in the retirement words, with nothing read or written", async () => {

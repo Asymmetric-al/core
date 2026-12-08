@@ -33,6 +33,20 @@ const statements = (sql: string) =>
     .map((s) => s.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 const TARGET = String.raw`(?:public\.)?"?(${TABLES.join("|")})"?`;
+const guardedTable = String.raw`(?:(?:public|"public")\s*\.\s*)?"?(${TABLES.join("|")})"?(?=\s|\(|;)`;
+
+function claimTableChanges(sql: string) {
+  const ddl = new RegExp(
+    String.raw`\b(CREATE|DROP|ALTER)\s+TABLE\s+((?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:ONLY\s+)?)${guardedTable}\s*([^;]*);`,
+    "gi",
+  );
+  return Array.from(sql.matchAll(ddl), ([, verb, modifiers, table, clause]) => [
+    verb!.toUpperCase(),
+    modifiers!.trim(),
+    table!.toLowerCase(),
+    clause!.replace(/\s+/g, " ").trim(),
+  ]);
+}
 /** Statement 2's form after statements() blanks its literal (rulings (a)/(b)). */
 const LT_STMT = /^SET LOCAL lock_timeout (?:=|TO) ''$/i;
 /** Rulings (a)/(b): statement 2 is the file's only SET, `SET LOCAL lock_timeout = '<n>ms'|'<n>s'` (raw text, literal kept), 1s to 10s. */
@@ -174,29 +188,83 @@ describe("#2255 forward migration text", () => {
     expect(c).toMatch(/raw/i);
   });
 
-  it("no other forward migration creates or alters these tables (redefinition scan, all forward files) (D-18, AL-2678: the account claim migration of WP5, which builds the claim, adds the token's proof columns and the claim commands to account_claim_requests and ends its requester read; it creates and drops neither table and leaves legacy_account_invitations alone; D-18, AL-2675: WP2c rest B's migration moves the same two staff reads to the staff-read helper, by ALTER POLICY, and touches nothing else of these tables; D-18, AL-2678 WP5 rest 2: the party-lock migration replaces the claim redemption, which reads and updates claim rows, and creates, drops or alters neither table; D-18, AL-2678 WP5 rest 2b: the claim-and-key-order migration replaces the claim redemption again, READ COMMITTED only, and creates, drops or alters neither table either)", () => {
+  it("recognizes quoted claim tables and retains every DDL operation and modifier", () => {
+    expect(
+      claimTableChanges(
+        'CREATE TABLE "public"."account_claim_requests"(id uuid); DROP TABLE IF EXISTS public."legacy_account_invitations"; ALTER TABLE ONLY "public".account_claim_requests DROP COLUMN id;',
+      ),
+    ).toEqual([
+      ["CREATE", "", "account_claim_requests", "(id uuid)"],
+      ["DROP", "IF EXISTS", "legacy_account_invitations", ""],
+      ["ALTER", "ONLY", "account_claim_requests", "DROP COLUMN id"],
+    ]);
+  });
+
+  it("no other forward migration creates or alters these tables (redefinition scan, all forward files) (D-18, AL-2678: the account claim migration of WP5, which builds the claim, adds the token's proof columns and the claim commands to account_claim_requests and ends its requester read; it creates and drops neither table and leaves legacy_account_invitations alone; D-18, AL-2675: WP2c rest B's migration moves the same two staff reads to the staff-read helper, by ALTER POLICY, and touches nothing else of these tables; D-18, AL-2678 WP5 rest 2: the party-lock migration replaces the claim redemption, which reads and updates claim rows, and creates, drops or alters neither table; D-18, AL-2678 WP5 rest 2b: the claim-and-key-order migration replaces the claim redemption again, READ COMMITTED only, and creates, drops or alters neither table either; D-18, AL-2678 WP5 claim A: the claim's proof migration adds one column to account_claim_requests, the donor's address revision at the token step, grants the guard UPDATE of it, and replaces the three claim commands, which read and update claim rows; it creates and drops neither table, only its own private provenance table, and leaves legacy_account_invitations alone)", () => {
     const re = new RegExp(`\\b(${TABLES.join("|")})\\b`, "i");
     const CLAIM_MIGRATION = /^\d{14}_account_claim_commands\.sql$/;
     const PARTY_LOCK_MIGRATION = /^\d{14}_wp5_rest2_party_lock\.sql$/;
     const CLAIM_ORDER_MIGRATION =
       /^\d{14}_wp5_rest2b_claim_and_key_order\.sql$/;
-    for (const replacing of [PARTY_LOCK_MIGRATION, CLAIM_ORDER_MIGRATION])
+    const LINK_MIGRATION = /^\d{14}_wp5_claim_b_link\.sql$/;
+    const SIGNUP_MIGRATION = /^\d{14}_wp5_claim_d_end_signup_membership\.sql$/;
+    const functionChanges = [
+      PARTY_LOCK_MIGRATION,
+      CLAIM_ORDER_MIGRATION,
+      LINK_MIGRATION,
+      SIGNUP_MIGRATION,
+    ];
+    for (const replacing of functionChanges)
       expect(
-        code(
-          readFileSync(
-            path.join(
-              DIR,
-              readdirSync(DIR).find((f) => replacing.test(f))!,
+        claimTableChanges(
+          code(
+            readFileSync(
+              path.join(
+                DIR,
+                readdirSync(DIR).find((f) => replacing.test(f))!,
+              ),
+              "utf8",
             ),
-            "utf8",
           ),
         ),
-      ).not.toMatch(
-        new RegExp(
-          `\\b(CREATE|DROP|ALTER)\\s+TABLE\\s+(IF\\s+(NOT\\s+)?EXISTS\\s+)?(public\\.)?(${TABLES.join("|")})\\b`,
-          "i",
-        ),
+      ).toEqual([]);
+    const PROOF_MIGRATION = /^\d{14}_wp5_claim_a_proof\.sql$/;
+    const CLAIM_LINK_MIGRATION = /^\d{14}_wp5_claim_b_link\.sql$/;
+    const claimLinkFiles = readdirSync(DIR).filter((f) =>
+      CLAIM_LINK_MIGRATION.test(f),
+    );
+    expect(claimLinkFiles).toHaveLength(1);
+    const claimLink = code(sqlFile(path.join(DIR, claimLinkFiles[0]!)));
+    const tableDdl = claimLink
+      .replace(/\s+/g, " ")
+      .match(
+        /\b(?:CREATE|DROP|ALTER) (?:(?:GLOBAL|LOCAL|TEMP(?:ORARY)?|UNLOGGED|FOREIGN) )*TABLE\b[^;]*/gi,
       );
+    expect(tableDdl).toEqual([
+      "ALTER TABLE public.email_send_logs DROP CONSTRAINT email_send_logs_purpose_check, DROP CONSTRAINT email_send_logs_gateway_record_check",
+      expect.stringMatching(
+        /^ALTER TABLE public\.email_send_logs ADD CONSTRAINT email_send_logs_purpose_check CHECK \(.+\), ADD CONSTRAINT email_send_logs_gateway_record_check CHECK \(.+\)$/,
+      ),
+    ]);
+    expect(claimLink).not.toMatch(/\blegacy_account_invitations\b/i);
+    const proof = code(
+      readFileSync(
+        path.join(
+          DIR,
+          readdirSync(DIR).find((f) => PROOF_MIGRATION.test(f))!,
+        ),
+        "utf8",
+      ),
+    );
+    expect(proof).not.toMatch(/\blegacy_account_invitations\b/i);
+    expect(claimTableChanges(proof)).toEqual([
+      [
+        "ALTER",
+        "",
+        "account_claim_requests",
+        "ADD COLUMN donor_email_revision_at_issue BIGINT",
+      ],
+    ]);
     const claimMigration = readdirSync(DIR).find((f) =>
       CLAIM_MIGRATION.test(f),
     );
@@ -215,8 +283,8 @@ describe("#2255 forward migration text", () => {
         (f) =>
           !POLICY_MIGRATION.test(f) &&
           !CLAIM_MIGRATION.test(f) &&
-          !PARTY_LOCK_MIGRATION.test(f) &&
-          !CLAIM_ORDER_MIGRATION.test(f),
+          !functionChanges.some((pattern) => pattern.test(f)) &&
+          !PROOF_MIGRATION.test(f),
       )
       .filter((f) => !HELPER_MIGRATION.test(f))
       .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));

@@ -18,11 +18,80 @@ vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import {
+  freshState,
+  stub,
+  TENANT_ID as receiptTenant,
+  DONATION_ID as receiptDonation,
+} from "./contribution-receipt-stub";
+import {
+  applyContributionCorrection,
+  deliverCurrentLegacyReceipt,
+  currentLegacyReceiptAdjustment,
+} from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
+describe("receipt manager recovery", () => {
+  it("orders whole and fractional PostgreSQL timestamps by instant", () => {
+    const row = { status: "applied", effectiveValues: { amountCents: 750 } };
+    const detail = {
+      stagedGift: { id: "gift" },
+      adjustments: [
+        { ...row, id: "z", createdAt: "2027-01-01T00:00:00+00:00" },
+        { ...row, id: "a", createdAt: "2027-01-01T00:00:00.000001+00:00" },
+      ],
+    };
+    expect(
+      currentLegacyReceiptAdjustment(
+        detail as Parameters<typeof currentLegacyReceiptAdjustment>[0],
+      )?.id,
+    ).toBe("a");
+  });
+  it("can send immediately after a manager connects the missing sender", async () => {
+    const state = freshState(true);
+    const supabaseAdmin = stub(state);
+    const common = {
+      supabaseAdmin,
+      tenantId: receiptTenant,
+      contributionId: receiptDonation,
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    readTenantEmailSettingsMock.mockResolvedValue(null);
+    const applied = await applyContributionCorrection({
+      ...common,
+      actionType: "amount_correction",
+      payload: { amount: 20000, receiptDelivery: { choice: "email" } },
+      reason: "correct amount",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      idempotencyKey: "p6a-sender",
+    });
+    expect(applied.receiptOutcome?.status).toBe("blocked");
+    readTenantEmailSettingsMock.mockResolvedValue({
+      is_connected: true,
+      resend_api_key_encrypted: "fixture",
+      default_from_email: "receipts@example.test",
+      default_from_name: "Receipts",
+    });
+    decryptResendApiKeyMock.mockReturnValue("fixture");
+    sendEmailMock.mockResolvedValue({
+      success: true,
+      messageId: "recorded",
+      errors: [],
+    });
+    const result = await deliverCurrentLegacyReceipt({
+      ...common,
+      stagedGiftId: "staged-1",
+      adjustmentId: String(state.adjustments[0]!.id),
+      choice: "email",
+    });
+    expect(result.status).toBe("emailed");
+    expect(state.emailSendLogs).toHaveLength(1);
+  });
+});
 
 const TENANT_ID = "tenant-1";
 const DONATION_ID = "donation-1";
@@ -326,6 +395,7 @@ function createStub(state: StubState): AdminSupabaseClient {
                 existing_donation_id: existing.donation_id,
                 existing_adjustment_type: existing.adjustment_type,
                 existing_effective_values: existing.effective_values,
+                stored_receipt_decision: existing.receipt_decision,
                 decision_recorded: Boolean(args.p_correction_request_id),
               },
             ],
@@ -340,6 +410,7 @@ function createStub(state: StubState): AdminSupabaseClient {
           adjustment_type: args.p_adjustment_type,
           status: "applied",
           effective_values: args.p_effective_values ?? {},
+          receipt_decision: args.p_expected_receipt_decision,
           reason: args.p_reason,
           actor_profile_id: args.p_actor_profile_id ?? null,
           source_surface: args.p_source_surface,
@@ -357,6 +428,7 @@ function createStub(state: StubState): AdminSupabaseClient {
               existing_donation_id: row.donation_id,
               existing_adjustment_type: row.adjustment_type,
               existing_effective_values: row.effective_values,
+              stored_receipt_decision: row.receipt_decision,
               decision_recorded: Boolean(args.p_correction_request_id),
             },
           ],
@@ -607,7 +679,7 @@ describe("applyContributionCorrection", () => {
     });
   });
 
-  it("blocks updated receipt emails when the donor opted out", async () => {
+  it("blocks updated receipt emails when the donor asked for no contact", async () => {
     const state: StubState = {
       adjustments: [],
       insertCount: 0,
@@ -620,7 +692,12 @@ describe("applyContributionCorrection", () => {
         crm_post_status: "posted",
         twenty_record_id: null,
       },
-      donor: { id: "donor-1", email: "donor@example.com", do_not_email: true },
+      donor: {
+        id: "donor-1",
+        email: "donor@example.com",
+        do_not_contact: true,
+        do_not_email: false,
+      },
     };
 
     await expect(
@@ -633,7 +710,7 @@ describe("applyContributionCorrection", () => {
         actorCapabilities: ["contributions.manage_receipts"],
       }),
     ).rejects.toMatchObject({
-      message: expect.stringMatching(/opted out/i),
+      message: expect.stringMatching(/contact/i),
     });
 
     expect(state.adjustments).toHaveLength(0);
@@ -1181,6 +1258,34 @@ describe("applyContributionCorrection", () => {
       },
     );
 
+    it("replays the stored no-replacement decision after the ordinary receipt went", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        donation: { ...donationRow, status: "processing" },
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+      const input = {
+        ...baseInput(state),
+        actionType: "payment_state_correction" as const,
+        payload: { status: "completed", receiptDelivery: { choice: "email" } },
+        idempotencyKey: "complete-payment",
+        actorCapabilities: ["contributions.manage_receipts"],
+      };
+      const first = await applyContributionCorrection(input);
+      expect(first.receiptOutcome).toBeNull();
+      state.stagedGift!.receipt_status = "sent";
+      const replay = await applyContributionCorrection(input);
+      expect(replay).toMatchObject({
+        idempotentReplay: true,
+        adjustmentId: first.adjustmentId,
+        receiptOutcome: null,
+      });
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
     it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
       connected();
       const state: StubState = {
@@ -1321,6 +1426,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "replace_first",
             idempotency_key: "key-unmade",
             created_at: "2026-06-01T00:00:00.000Z",
           },
@@ -1346,91 +1452,6 @@ describe("applyContributionCorrection", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 
-    it.each([
-      [
-        "at the same instant as",
-        "as recorded",
-        "adj-1",
-        "2026-06-01T00:00:00.000001Z",
-        false,
-      ],
-      [
-        "at the same instant as",
-        "in reverse",
-        "adj-1",
-        "2026-06-01T00:00:00.000001Z",
-        true,
-      ],
-      [
-        "one microsecond after, and under a lesser id than,",
-        "as recorded",
-        "adj-9",
-        "2026-06-01T00:00:00.000002Z",
-        false,
-      ],
-      [
-        "one microsecond after, and under a lesser id than,",
-        "in reverse",
-        "adj-9",
-        "2026-06-01T00:00:00.000002Z",
-        true,
-      ],
-    ])(
-      "a keyed retry of a correction recorded %s the one that completed the payment is refused the same when the two rows are read %s",
-      async (_when, _order, completedId, retriedAt, reversed) => {
-        connected();
-        const tied = {
-          tenant_id: TENANT_ID,
-          donation_id: DONATION_ID,
-          status: "applied",
-          actor_profile_id: "profile-1",
-          source_surface: "contribution_hub",
-          created_at: "2026-06-01T00:00:00.000001Z",
-        };
-        const rows = [
-          {
-            ...tied,
-            id: completedId,
-            adjustment_type: "payment_state_correction",
-            effective_values: { paymentStatus: "completed" },
-            reason: "Stripe state reconciled",
-            idempotency_key: "key-completed",
-          },
-          {
-            ...tied,
-            id: "adj-2",
-            created_at: retriedAt,
-            adjustment_type: "amount_correction",
-            effective_values: { amountCents: 20_000 },
-            reason: "data entry error",
-            idempotency_key: "key-tied",
-          },
-        ];
-        const state: StubState = {
-          adjustments: reversed ? [...rows].reverse() : rows,
-          insertCount: 2,
-          donation: { ...donationRow, status: "processing" },
-          stagedGift: unsentGift("pending"),
-          donor,
-        };
-
-        await expect(
-          applyContributionCorrection({
-            ...baseInput(state),
-            payload: { amount: 20_000 },
-            idempotencyKey: "key-tied",
-            actorCapabilities: ["contributions.manage_receipts"],
-          }),
-        ).rejects.toMatchObject({
-          status: 400,
-          message: expect.stringMatching(/choose email or PDF/i),
-        });
-        expect(state.adjustments).toHaveLength(2);
-        expect(state.snapshots ?? []).toHaveLength(0);
-        expect(sendEmailMock).not.toHaveBeenCalled();
-      },
-    );
-
     it("a keyed retry reads only its own tenant's corrections of its own gift: a payment completed for another tenant or on another gift, and another tenant's row under the same key, change nothing", async () => {
       connected();
       const completed = {
@@ -1454,6 +1475,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "not_due",
             idempotency_key: "key-scoped",
             created_at: "2026-06-01T00:00:00.000001Z",
           },
@@ -1518,6 +1540,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "follow_up",
             idempotency_key: "key-policy",
             created_at: "2026-06-01T00:00:00.000Z",
           },
@@ -1562,6 +1585,7 @@ describe("applyContributionCorrection", () => {
             reason: "data entry error",
             actor_profile_id: "profile-1",
             source_surface: "contribution_hub",
+            receipt_decision: "replace_first",
             idempotency_key: "key-defer",
             created_at: "2026-06-01T00:00:00.000Z",
           },

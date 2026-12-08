@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
+import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -21,15 +23,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const RESERVED = [
-  "care",
-  "donate",
-  "funds",
-  "give",
-  "missionaries",
-  "projects",
-  "workers",
-] as const;
+const TYPESCRIPT_RESERVED = [...new Set(PERMANENT_PUBLIC_PAGE_SEGMENTS)];
+
+const FREED_LATER = ["donate", "give"];
 
 const RESERVED_HEAD_PATHS = [
   "/workers",
@@ -213,16 +209,32 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it.each(RESERVED)(
-      "the normaliser refuses %s, alone and with a deeper segment",
+    it.each([...new Set([...TYPESCRIPT_RESERVED, ...NON_PAGE_FIRST_SEGMENTS])])(
+      "the normaliser refuses %s, a name TypeScript reserves, alone and with a deeper segment",
       async (name) => {
         const { rows } = await db.query(
           "select private.normalize_site_page_path($1) as alone, private.normalize_site_page_path($1 || '/x') as deeper",
           [name],
         );
-        expect(rows).toEqual([{ alone: null, deeper: null }]);
+        expect(rows).toEqual([
+          { alone: name === "home" ? "/" : null, deeper: null },
+        ]);
       },
     );
+
+    it("the applied normaliser reserves no first segment TypeScript does not, but donate and give (D-18, AL-2680 4e part 2: 20261225020000 frees donate and give as one segment, so the normaliser as this migration applies it reserves exactly those two beyond TypeScript's names; site-reads.realstack holds the current normaliser to TypeScript's names exactly)", async () => {
+      const { rows } = await db.query<{ definition: string }>(
+        "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
+      );
+      const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
+        rows[0]!.definition,
+      )?.[1];
+      expect(list).toBeTruthy();
+      const applied = Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!);
+      expect([...applied].sort()).toEqual(
+        [...TYPESCRIPT_RESERVED, ...FREED_LATER].sort(),
+      );
+    });
 
     it.each(RESERVED_HEAD_PATHS.map((path) => path.slice(1)))(
       "a republish of the page at %s answers invalid_page_path",

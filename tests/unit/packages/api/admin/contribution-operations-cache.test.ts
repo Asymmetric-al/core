@@ -16,7 +16,7 @@ const {
   loadCorrectionApprovalPolicyMock,
   getAuthContextMock,
   requireRoleMock,
-  resolveViewerProviderDashboardModeMock,
+  projectResultMock,
   revalidateTagMock,
 } = vi.hoisted(() => ({
   executeContributionActionMock: vi.fn(),
@@ -25,7 +25,7 @@ const {
   loadCorrectionApprovalPolicyMock: vi.fn(),
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
-  resolveViewerProviderDashboardModeMock: vi.fn(),
+  projectResultMock: vi.fn(),
   revalidateTagMock: vi.fn(),
 }));
 
@@ -76,10 +76,21 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/provider-dashboard",
-  () => ({
-    resolveViewerProviderDashboardMode: resolveViewerProviderDashboardModeMock,
-  }),
+  import("../../../../../packages/api/src/admin/contribution-operations/viewer-projection"),
+  async (original) => {
+    const actual = await original();
+    return {
+      ...actual,
+      projectContributionActionResultForViewer: (
+        ...args: Parameters<
+          typeof actual.projectContributionActionResultForViewer
+        >
+      ) => {
+        projectResultMock();
+        return actual.projectContributionActionResultForViewer(...args);
+      },
+    };
+  },
 );
 
 function auth(tenantId = "tenant-1") {
@@ -161,7 +172,7 @@ describe("contribution route cache invalidation", () => {
       actionType: "amount_correction",
     });
     loadCorrectionApprovalPolicyMock.mockResolvedValue({});
-    resolveViewerProviderDashboardModeMock.mockResolvedValue(null);
+    projectResultMock.mockReset();
     executeContributionActionMock.mockResolvedValue(appliedResult());
     decideContributionCorrectionRequestMock.mockResolvedValue({
       request: { id: "request-1", status: "approved" },
@@ -344,9 +355,9 @@ describe("contribution route cache invalidation", () => {
   it.each(["direct", "approval"])(
     "invalidates an applied %s write before a later projection failure",
     async (route) => {
-      resolveViewerProviderDashboardModeMock.mockRejectedValue(
-        new Error("Projection unavailable"),
-      );
+      projectResultMock.mockImplementationOnce(() => {
+        throw new Error("Projection unavailable");
+      });
 
       const response =
         route === "direct" ? await POST(actionRequest()) : await decide();

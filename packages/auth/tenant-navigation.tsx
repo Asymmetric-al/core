@@ -74,10 +74,16 @@ function loadedPathname(): string | undefined {
   }
 }
 
-const SegmentContext = createContext<{
-  documentSegment: string | null | undefined;
-  segmentOf: (pathname: string) => string | null;
-} | null>(null);
+function addressPathname(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return appPathname(window.location.pathname);
+}
+
+type SegmentBoundary = {
+  crosses: (pathname: string) => boolean;
+};
+
+const SegmentContext = createContext<SegmentBoundary | null>(null);
 
 function tenantSegmentOf(pathname: string): string | null {
   if (isWebStudioPagePath(pathname)) return WEB_STUDIO_SEGMENT.name;
@@ -98,19 +104,21 @@ function loadedAddressSegment(): string | null | undefined {
 }
 
 export function TenantSegmentBoundary({ children }: { children: ReactNode }) {
-  const value = useMemo(
+  const documentSegment = useMemo(() => loadedAddressSegment(), []);
+  const value = useMemo<SegmentBoundary>(
     () => ({
-      documentSegment: loadedAddressSegment(),
-      segmentOf: tenantSegmentOf,
+      crosses: (pathname) =>
+        documentSegment !== undefined &&
+        tenantSegmentOf(pathname) !== documentSegment,
     }),
-    [],
+    [documentSegment],
   );
   const [crossed, setCrossed] = useState(false);
   return (
     <SegmentContext.Provider value={value}>
       <Suspense fallback={null}>
         <SegmentCrossingWatcher
-          documentSegment={value.documentSegment}
+          documentSegment={documentSegment}
           onCrossed={setCrossed}
         />
       </Suspense>
@@ -147,15 +155,18 @@ export function PathSegmentBoundary({
       `A path segment is a page path such as /donor-dashboard, not "${segment}".`,
     );
   }
-  const value = useMemo(() => {
+  const value = useMemo<SegmentBoundary>(() => {
     const segmentOf = (pathname: string) =>
       pathname === segment || pathname.startsWith(`${segment}/`)
         ? segment
         : null;
     const loaded = loadedPathname();
+    const documentSegment =
+      loaded === undefined ? undefined : segmentOf(loaded);
     return {
-      documentSegment: loaded === undefined ? undefined : segmentOf(loaded),
-      segmentOf,
+      crosses: (pathname) =>
+        documentSegment !== undefined &&
+        segmentOf(pathname) !== documentSegment,
     };
   }, [segment]);
   return (
@@ -163,25 +174,76 @@ export function PathSegmentBoundary({
   );
 }
 
-export function ReloadAcrossSegment() {
-  return <ScopeReloadNotice />;
+function policyPageOf(pages: readonly string[], pathname: string): string {
+  const inner = stripTenantAddress(pathname);
+  return (
+    pages.find((page) => inner === page || inner.startsWith(`${page}/`)) ?? ""
+  );
 }
 
-function targetSegment(
-  href: string,
-  segmentOf: (pathname: string) => string | null,
-): string | null | undefined {
-  if (!href.startsWith("/") || href.startsWith("//")) return undefined;
-  return segmentOf(href.split(/[?#]/)[0] || "/");
+export function DocumentPolicyBoundary({
+  pages,
+  children,
+}: {
+  pages: readonly string[];
+  children: ReactNode;
+}) {
+  const outer = useContext(SegmentContext);
+  const loaded = useMemo(() => loadedPathname() ?? addressPathname(), []);
+  const documentPage =
+    loaded === undefined ? undefined : policyPageOf(pages, loaded);
+  const value = useMemo<SegmentBoundary>(
+    () => ({
+      crosses: (pathname) =>
+        Boolean(outer?.crosses(pathname)) ||
+        (documentPage !== undefined &&
+          policyPageOf(pages, pathname) !== documentPage),
+    }),
+    [outer, pages, documentPage],
+  );
+  const [crossed, setCrossed] = useState(false);
+  return (
+    <SegmentContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <PolicyPageWatcher
+          pages={pages}
+          documentPage={documentPage}
+          onCrossed={setCrossed}
+        />
+      </Suspense>
+      {crossed ? <ScopeReloadNotice /> : children}
+    </SegmentContext.Provider>
+  );
+}
+
+function PolicyPageWatcher({
+  pages,
+  documentPage,
+  onCrossed,
+}: {
+  pages: readonly string[];
+  documentPage: string | undefined;
+  onCrossed: (crossed: true) => void;
+}) {
+  const page = policyPageOf(pages, usePathname() ?? "/");
+  const crossed = documentPage !== undefined && page !== documentPage;
+  useEffect(() => {
+    if (crossed) onCrossed(true);
+  }, [crossed, onCrossed]);
+  return null;
+}
+
+export function ReloadAcrossSegment() {
+  return <ScopeReloadNotice />;
 }
 
 function useCrossesSegment(): (href: string) => boolean {
   const segment = useContext(SegmentContext);
   return useCallback(
     (href: string) => {
-      if (!segment || segment.documentSegment === undefined) return false;
-      const target = targetSegment(href, segment.segmentOf);
-      return target !== undefined && target !== segment.documentSegment;
+      if (!segment || !href.startsWith("/") || href.startsWith("//"))
+        return false;
+      return segment.crosses(href.split(/[?#]/)[0] || "/");
     },
     [segment],
   );

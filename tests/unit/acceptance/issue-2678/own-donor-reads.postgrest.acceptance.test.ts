@@ -1,3 +1,4 @@
+import { loadAnnualActivity } from "../../../../packages/api/src/donor-portal/annual-activity";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -11,19 +12,19 @@ import {
   service,
   url,
 } from "./identity-keys.postgrest-fixture";
+import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getDonations } from "../../../../packages/api/src/donations";
 import { GET as getPortal } from "../../../../packages/api/src/donor-portal";
 import {
   getDonorPortalSnapshot,
-  getOwnedStatementDonations,
   resolveDonorPortalContext,
 } from "../../../../packages/api/src/donor-portal/service";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { createGraphQLHandler } from "../../../../packages/graphql/handler";
-import { loadOwnDonorId } from "../../../../packages/lib/hooks/use-donor-record";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
+import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
@@ -39,7 +40,10 @@ vi.mock("@asym/database/supabase/admin", () => {
       client ??= createClient(
         process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
         process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
+        {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { fetch: (...args) => globalThis.fetch(...args) },
+        },
       );
       return { client, error: null };
     },
@@ -63,7 +67,7 @@ const PEOPLE = [
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
-  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences, GraphQL myDonations, the browser hook and their shared resolver), on real tokens and a real stack",
+  "AL-2678 WP5 rest (brief invariant 7, ruling Q1 (b)): a signed-in person's own donor through account link and Party, never donors.profile_id, by every reader that found it by profile (donor portal, donations route, donor history, feed preferences, GraphQL myDonations and their shared resolver), on real tokens and a real stack",
   () => {
     const TA = randomUUID();
     const TB = randomUUID();
@@ -165,7 +169,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "x-asym-assignment": membership[`${who}:${tenant}`]!,
           },
         },
-      });
+      }) as unknown as RequestSessionClient;
 
     beforeAll(async () => {
       if (
@@ -351,19 +355,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           gifts: snapshot.donations.map((g) => g.id).sort(),
           pledges: snapshot.recurringGifts.map((p) => p.id).sort(),
         };
-        const { donor } = await resolveDonorPortalContext(
-          service,
-          user[who],
-          tenant,
-        );
+        await resolveDonorPortalContext(service, user[who], tenant);
         out.statements = (
-          await getOwnedStatementDonations({
-            supabaseAdmin: service,
-            donorId: donor.id,
-            tenantId: tenant,
-            year: new Date().getUTCFullYear(),
-          })
-        )
+          await loadAnnualActivity(
+            asUser(who, tenant),
+            new Date().getUTCFullYear(),
+          )
+        ).gifts
           .map((g) => g.id)
           .sort();
       } catch (error) {
@@ -403,10 +401,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       out.graphql = graphBody.errors?.length
         ? graphBody.errors.map((e) => e.message)
         : (graphBody.data?.myDonations ?? []).map((g) => g.id).sort();
-      out.hook = await loadOwnDonorId(asUser(who, tenant), {
-        userId: user[who],
-        tenantId: tenant,
-      });
       return out;
     }
 
@@ -419,7 +413,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         donations: [k.gC],
         feed: "stored",
         graphql: [k.gC],
-        hook: k.dC,
       });
     });
 
@@ -430,14 +423,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         portal: 200,
         donations: [k.gLA],
         graphql: [k.gLA],
-        hook: k.dLA,
       });
       expect(await readAll("linked", TB)).toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
         donations: [k.gLB],
         graphql: [k.gLB],
-        hook: k.dLB,
       });
     });
 
@@ -446,12 +437,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         resolver: { status: "none" },
         feed: "default",
         graphql: [],
-        hook: null,
       });
       expect(await readAll("staffOwn")).toMatchObject({
         resolver: { status: "found", donor: { id: k.dS } },
         graphql: [k.gS],
-        hook: k.dS,
       });
     });
 
@@ -466,7 +455,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             donations: [],
             feed: "default",
             graphql: [],
-            hook: null,
           },
         ]);
     });
@@ -479,8 +467,88 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         donations: 409,
         feed: 409,
         graphql: ["Multiple donor records for this account"],
-        hook: null,
       });
+    });
+    it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
+      const year = 2007;
+      const who = "linked";
+      const ids = await db.query(
+        "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,100,'usd','completed',$3::date FROM generate_series(1,1001) RETURNING id",
+        [TA, k.dLA, "2007-02-01"],
+      );
+      const sorted = ids.rows.map((row) => row.id as string).sort();
+      const first = sorted[0]!,
+        last = sorted.at(-1)!;
+      const late = (
+        await db.query(
+          "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,100,'usd','processing','2007-12-31') RETURNING id",
+          [TA, k.dLA],
+        )
+      ).rows[0].id;
+      const transport = globalThis.fetch;
+      let committed = false;
+      const watch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (...args) => {
+          const result = await transport(...args);
+          const path = new URL(
+            args[0] instanceof Request ? args[0].url : String(args[0]),
+          ).pathname;
+          if (
+            !committed &&
+            [
+              "/rest/v1/donations",
+              "/rest/v1/rpc/donor_annual_activity",
+            ].includes(path) &&
+            result.ok
+          ) {
+            committed = true;
+            await db.query("BEGIN");
+            try {
+              expect(
+                (
+                  await db.query(
+                    "UPDATE public.donations SET refund_amount=50 WHERE id=ANY($1::uuid[]) RETURNING id",
+                    [[first, last]],
+                  )
+                ).rowCount,
+              ).toBe(2);
+              expect(
+                (
+                  await db.query(
+                    "UPDATE public.donations SET status='completed',completed_at=now() WHERE id=$1 RETURNING id",
+                    [late],
+                  )
+                ).rowCount,
+              ).toBe(1);
+              await db.query("COMMIT");
+            } catch (error) {
+              await db.query("ROLLBACK");
+              throw error;
+            }
+          }
+          return result;
+        });
+      try {
+        s.auth = auth(who, TA);
+        const response = await annualExport(
+          request("/api/donor/statements/2007", who) as never,
+          { params: Promise.resolve({ year: String(year) }) },
+        );
+        expect(response.status).toBe(200);
+        expect(committed).toBe(true);
+        const body = await response.text();
+        expect(body).toContain("Gift count: 1001");
+        expect(body).toContain("USD\t$1,001.00\t$0.00");
+        expect(body).not.toContain(late);
+        for (const id of [first, last]) expect(body).toContain(id);
+      } finally {
+        watch.mockRestore();
+        await db.query(
+          "DELETE FROM public.donations WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+          [TA, [...sorted, late]],
+        );
+      }
     });
   },
 );

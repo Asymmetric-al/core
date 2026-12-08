@@ -43,35 +43,38 @@ test("reserved addresses no donor route serves answer HTTP 404, uncached, before
   }
 });
 
-test("the routes under reserved segments still answer as before (guard)", async ({
+test("on an organization's name, a route under a reserved segment that serves the public still answers, and the sign-in callback and closed giving are refused with HTTP 404, uncached (guard)", async ({
   page,
 }) => {
   expect((await page.goto("/api/health"))?.status()).toBe(200);
-  const landed = await page.goto("/auth/callback");
-  const callback = await landed?.request().redirectedFrom()?.response();
-  expect(callback?.status()).toBe(307);
-  expect(new URL(page.url()).pathname).toBe("/login");
+  const callback = await page.goto("/auth/callback");
+  expect(callback?.request().redirectedFrom()).toBeNull();
+  expect(callback?.status()).toBe(404);
+  expect(callback?.headers()["cache-control"] ?? "").toContain("no-store");
+  expect(new URL(page.url()).pathname).toBe("/auth/callback");
   const config = await page.evaluate(async () => {
     const response = await fetch("/api/checkout/config", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
     });
-    return { status: response.status, body: await response.text() };
+    return {
+      status: response.status,
+      cacheControl: response.headers.get("cache-control") ?? "",
+      body: await response.text(),
+    };
   });
-  expect(config).toEqual({
-    status: 503,
-    body: '{"error":"giving_unavailable"}',
-  });
+  expect(config).toEqual({ status: 404, cacheControl: "no-store", body: "" });
 });
 
-test("a miss under a page prefix still reaches the public catch-all and shows the not-found page", async ({
+test("a miss under a code route, which only the public catch-all would answer, is HTTP 404, uncached", async ({
   page,
 }) => {
-  await page.goto("/privacy/x");
-  await expect(
-    page.getByRole("heading", {
-      name: /page (?:could )?not (?:be )?found/i,
-    }),
-  ).toBeVisible();
+  for (const path of ["/privacy/x", "/about-us"]) {
+    const response = await page.goto(path);
+    expect(response?.status(), path).toBe(404);
+    expect(response?.headers()["cache-control"] ?? "", path).toContain(
+      "no-store",
+    );
+  }
 });
