@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 import { buildCrmGiftHistoryRow } from "./gift-history";
 import { SETTLED_DONATION_STATUS_SET } from "../../../reads/settled-donation-statuses";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
@@ -606,7 +608,10 @@ export async function getAdminCrmDonorDetail(input: {
 
   return {
     donor: {
-      avatarUrl: donor.avatar_url,
+      avatarUrl:
+        donor.avatar_url && !custodyImagePath(donor.avatar_url)
+          ? donor.avatar_url
+          : null,
       createdAt: donor.created_at,
       email: donor.email,
       id: donor.id,

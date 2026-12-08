@@ -1,3 +1,5 @@
+import { custodyImagePath } from "@asym/database/media-address";
+
 import { isAnonymousToRecipient } from "../missionary-portal/redaction";
 
 export type FollowerRequestDonor = {
@@ -27,7 +29,10 @@ export function donorOfRequest(row: FollowerRequestRow): FollowerRequestDonor {
   return {
     id: row.donor_id,
     name: row.donor_name,
-    avatar_url: row.donor_avatar_url,
+    avatar_url:
+      row.donor_avatar_url && !custodyImagePath(row.donor_avatar_url)
+        ? row.donor_avatar_url
+        : null,
     total_given: row.donor_total_given,
     giving_preferences: row.donor_giving_preferences,
     donor_is_restricted_party: row.donor_is_restricted_party,

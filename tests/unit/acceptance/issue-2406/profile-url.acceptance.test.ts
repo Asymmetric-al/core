@@ -20,10 +20,14 @@ import type * as AuthContext from "@asym/auth/context";
 
 type Row = Record<string, unknown>;
 type Write = { table: string; op: string; values: unknown };
+const CUSTODY_ASSET_D = "88888888-8888-4888-8888-888888888888";
+const CUSTODY_URL_D = `/api/media/${CUSTODY_ASSET_D}`;
+
 const m = vi.hoisted(() => ({
   auth: {} as Row,
   tables: {} as Record<string, Row[]>,
   writes: [] as Write[],
+  sessionRpc: vi.fn(),
 }));
 
 /** Supabase-shaped query builder over m.tables; every write is recorded. */
@@ -131,6 +135,13 @@ function fakeAdmin() {
   };
 }
 
+vi.mock(
+  "../../../../packages/api/src/shared/request-session-client",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
+    createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
+  }),
+);
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fakeAdmin(), error: null }),
 }));
@@ -193,6 +204,26 @@ const STORED = {
 
 function seed() {
   m.writes = [];
+  m.sessionRpc
+    .mockReset()
+    .mockImplementation(async (name: string, args: Row) => {
+      if (name === "resolve_signed_in_media_access") {
+        return { data: true, error: null };
+      }
+      if (name !== "set_donor_avatar") return { data: null, error: null };
+      const assetId = args.p_asset_id as string | null;
+      const nextUrl = assetId ? `/api/media/${assetId}` : null;
+      const profileRow = m.tables.profiles!.find((r) => r.id === PROFILE.D);
+      const donorRow = m.tables.donors!.find((r) => r.profile_id === PROFILE.D);
+      if (profileRow) profileRow.avatar_url = nextUrl;
+      if (donorRow) donorRow.avatar_url = nextUrl;
+      m.writes.push({
+        table: "set_donor_avatar",
+        op: "rpc",
+        values: { avatar_url: nextUrl },
+      });
+      return { data: { avatar_url: nextUrl }, error: null };
+    });
   m.tables = {
     profiles: (Object.keys(A) as Actor[]).map((k) => ({
       id: PROFILE[k],
@@ -304,11 +335,11 @@ async function rejected(
 }
 
 describe("#2406 PATCH /api/profile", () => {
-  it("accepts a donor's own avatar and refuses public-bucket missionary photos and covers", async () => {
-    await accepted("profile", "D", { avatarUrl: own("avatars", "D") });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(
-      own("avatars", "D"),
-    );
+  it("accepts a donor's custody avatar and refuses public-bucket donor and missionary photos and covers", async () => {
+    await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
+    m.writes = [];
+    await rejected("profile", "D", { avatarUrl: own("avatars", "D") });
   });
   it.each(["avatars", "covers"])(
     "refuses a missionary's old %s bucket",
@@ -372,12 +403,9 @@ describe("#2406 PATCH /api/profile", () => {
       coverUrl: own("covers"),
     });
   });
-  it("#2406 criterion 11: the exact URL PR #2415's upload route returns is accepted", async (t) => {
+  it("#2406 criterion 11: donor profile PATCH refuses legacy public profiles URLs and accepts canonical custody paths", async () => {
     const route = "packages/api/src/upload/image.ts";
-    if (!existsSync(route))
-      t.skip(
-        "PR #2415 (#2308 POST /api/upload/image) is not on this base; runs once it is",
-      );
+    expect(existsSync(route)).toBe(true);
     const { buildProfileImageKey } = (await import(
       /* @vite-ignore */ `../../../../${route}`
     )) as { buildProfileImageKey: (i: Row) => string };
@@ -387,12 +415,12 @@ describe("#2406 PATCH /api/profile", () => {
       userId: UD,
       type: "image/webp",
     });
-    // The route returns storage.getPublicUrl(path).data.publicUrl.
     const url = createClient(ORIGIN, "anon-key")
       .storage.from("profiles")
       .getPublicUrl(key).data.publicUrl;
-    await accepted("profile", "D", { avatarUrl: url });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(url);
+    await rejected("profile", "D", { avatarUrl: url });
+    await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
   });
   it("clears a donor login avatar", async () => {
     await accepted("profile", "D", { avatarUrl: null });
@@ -597,12 +625,12 @@ describe("#2406 PATCH /api/profile", () => {
     rejected("profile", "D", { avatarUrl: value }),
   );
 
-  it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: a changed URL returns 503 { error } with no write (OQ9)", async () => {
+  it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: a changed non-donor URL returns 503 { error } with no write (OQ9)", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     await rejected(
       "profile",
-      "D",
-      { firstName: "Changed", avatarUrl: own("avatars", "D") },
+      "SA",
+      { firstName: "Changed", avatarUrl: own("avatars", "SA") },
       503,
     );
   });
@@ -612,8 +640,8 @@ describe("#2406 PATCH /api/profile", () => {
     expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
   });
 
-  it("#2406 criterion 17: a non-missionary with a valid own coverUrl still gets 403", async () => {
-    await rejected("profile", "D", { coverUrl: own("covers", "D") }, 403);
+  it("#2406 criterion 17: a donor with a coverUrl gets 400 before any write", async () => {
+    await rejected("profile", "D", { coverUrl: own("covers", "D") }, 400);
   });
   it("#2406 criterion 17: a non-missionary with an invalid coverUrl gets 400 (validated before the role check)", async () => {
     await rejected("profile", "D", {
@@ -623,13 +651,12 @@ describe("#2406 PATCH /api/profile", () => {
 });
 
 describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-2678 WP5 rest: the donor is found through the account link of the profile's login, whose id is not the profile's, and that link's Party; D-18, AL-2681 fix round F2: the fake answers the read of the login's gifts without a donor, none; issue 2857 item 8: and the settled lifetime read, zero; D-18, AL-2681 PR 2b, issue 2857 item 36: which is now read by the login, donor_portal_login_lifetime)", () => {
-  it("#2406 criterion 18 (c11): own avatars/T/U URL writes profiles.avatar_url and donors.avatar_url", async () => {
-    await accepted("donor", "D", { avatarUrl: own("avatars", "D") });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(
-      own("avatars", "D"),
-    );
+  it("#2406 criterion 18 (c11): canonical custody path writes profiles.avatar_url and donors.avatar_url through set_donor_avatar and refuses legacy public profiles URLs", async () => {
+    await rejected("donor", "D", { avatarUrl: own("avatars", "D") });
+    await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
+    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
     expect(row("donors", "profile_id", PROFILE.D).avatar_url).toBe(
-      own("avatars", "D"),
+      CUSTODY_URL_D,
     );
   });
   it("#2406 criterion 18 (c12): null clears both columns", async () => {
@@ -665,30 +692,9 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
     (_l, value) =>
       rejected("donor", "D", { firstName: "Changed", avatarUrl: value }),
   );
-  // Addendum 1 criterion 8: a value stored in only one of the two columns is
-  // backfilled into the other; stored in both, neither column is written.
-  const backfill = async (profiles: string | null, donors: string | null) => {
-    row("profiles", "id", PROFILE.D).avatar_url = profiles;
-    row("donors", "profile_id", PROFILE.D).avatar_url = donors;
-    await accepted("donor", "D", { avatarUrl: own("avatars", "D") });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(
-      own("avatars", "D"),
-    );
-    expect(row("donors", "profile_id", PROFILE.D).avatar_url).toBe(
-      own("avatars", "D"),
-    );
-  };
-  it("#2406 criterion 8 (addendum 1): donors X and profiles NULL, send X: both become X", () =>
-    backfill(null, own("avatars", "D")));
-  it("#2406 criterion 8 (addendum 1): profiles X and donors NULL, send X: both become X", () =>
-    backfill(own("avatars", "D"), null));
-  it("#2406 criterion 8 (addendum 1): both X, send X: avatar_url is in neither update payload", async () => {
-    await backfill(own("avatars", "D"), own("avatars", "D"));
-    expect(wrote("avatar_url")).toBe(false);
-  });
-  it("#2406 criterion 18 (c16): NEXT_PUBLIC_SUPABASE_URL unset: changed URL 503 with no write, null 200", async () => {
+  it("#2406 criterion 18 (c16): donor portal accepts custody attach and null clear without depending on public storage origin", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    await rejected("donor", "D", { avatarUrl: own("avatars", "D") }, 503);
+    await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
     await accepted("donor", "D", { avatarUrl: null });
   });
 });

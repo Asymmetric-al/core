@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
   ctx: {} as Row,
   rows: {} as Record<string, Row | null>,
   writes: [] as { table: string; values: Row }[],
+  sessionRpc: vi.fn(),
 }));
 
 /** Reads return m.rows[table]; updates are recorded in m.writes. */
@@ -60,6 +61,12 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireAuth: () => undefined,
 }));
 vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  () => ({
+    createRequestSessionClient: async () => ({ rpc: m.sessionRpc }),
+  }),
+);
+vi.mock(
   "../../../../../packages/api/src/profile/image-url",
   async (importOriginal) => {
     const actual = await importOriginal<typeof ImageUrl>();
@@ -78,6 +85,8 @@ import type * as ImageUrl from "../../../../../packages/api/src/profile/image-ur
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "cccccccc-0000-4000-8000-00000000000c";
+const ASSET = "11111111-1111-4111-8111-111111111111";
+const CUSTODY = `/api/media/${ASSET}`;
 const own = (purpose: string) =>
   `${ORIGIN}/storage/v1/object/public/profiles/${purpose}/${T}/${U}/x.webp`;
 const STORED_AVATAR = "https://images.unsplash.com/photo-1?w=400";
@@ -116,6 +125,11 @@ const written = (table: string) =>
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
   vi.mocked(checkProfileImageUrl).mockClear();
+  m.sessionRpc.mockReset();
+  m.sessionRpc.mockResolvedValue({
+    data: { avatar_url: CUSTODY },
+    error: null,
+  });
   m.writes = [];
   m.rows = {
     profiles: { id: "p-1", avatar_url: STORED_AVATAR },
@@ -124,9 +138,17 @@ beforeEach(() => {
 });
 
 describe("PATCH /api/profile image URLs (#2406)", () => {
-  it("passes ctx.tenantId, ctx.userId and the stored values to the validator", async () => {
-    const r = await patch({ avatarUrl: own("avatars") }, "donor");
-    expect(r.status).toBe(200);
+  it("attaches a donor's canonical custody avatar via set_donor_avatar and preserves non-donor URL validation", async () => {
+    const donorRes = await patch({ avatarUrl: CUSTODY }, "donor");
+    expect(donorRes.status).toBe(200);
+    expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+      p_tenant_id: T,
+      p_asset_id: ASSET,
+    });
+    expect(written("profiles")[0] ?? {}).not.toHaveProperty("avatar_url");
+
+    const staffRes = await patch({ avatarUrl: own("avatars") }, "staff");
+    expect(staffRes.status).toBe(200);
     expect(checkProfileImageUrl).toHaveBeenCalledWith(own("avatars"), {
       purpose: "avatars",
       tenantId: T,
@@ -149,7 +171,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
   });
 
   it("rejects an invalid avatarUrl with 400 before writing other fields", async () => {
-    const r = await patch(
+    const donorBad = await patch(
       {
         firstName: "Changed",
         bio: "New",
@@ -157,8 +179,21 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "donor",
     );
-    expect(r.status).toBe(400);
-    expect(typeof r.body.error).toBe("string");
+    expect(donorBad.status).toBe(400);
+    expect(typeof donorBad.body.error).toBe("string");
+    expect(m.sessionRpc).not.toHaveBeenCalled();
+    expect(m.writes).toEqual([]);
+
+    const staffBad = await patch(
+      {
+        firstName: "Changed",
+        bio: "New",
+        avatarUrl: "https://evil.example/x.webp",
+      },
+      "staff",
+    );
+    expect(staffBad.status).toBe(400);
+    expect(typeof staffBad.body.error).toBe("string");
     expect(checkProfileImageUrl).toHaveBeenCalledWith(
       "https://evil.example/x.webp",
       {
@@ -194,18 +229,41 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     expect(written("profiles")).toHaveLength(1);
     expect(written("profiles")[0]).not.toHaveProperty("avatar_url");
     expect(written("missionaries")).toEqual([]);
+    expect(m.sessionRpc).not.toHaveBeenCalled();
   });
 
-  it("returns 503 with no write for a new URL when NEXT_PUBLIC_SUPABASE_URL is unset; null still clears", async () => {
+  it("returns 503 with no write for a staff public URL when NEXT_PUBLIC_SUPABASE_URL is unset; donor rejects public URL and clears via set_donor_avatar", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    const r = await patch(
+    const staffRes = await patch(
+      { firstName: "Changed", avatarUrl: own("avatars") },
+      "staff",
+    );
+    expect(staffRes.status).toBe(503);
+    expect(m.writes).toEqual([]);
+
+    const donorLegacy = await patch(
       { firstName: "Changed", avatarUrl: own("avatars") },
       "donor",
     );
-    expect(r.status).toBe(503);
+    expect(donorLegacy.status).toBe(400);
     expect(m.writes).toEqual([]);
+    expect(m.sessionRpc).not.toHaveBeenCalled();
+
     const cleared = await patch({ avatarUrl: null }, "donor");
     expect(cleared.status).toBe(200);
-    expect(written("profiles")[0]).toMatchObject({ avatar_url: null });
+    expect(m.sessionRpc).toHaveBeenCalledWith("set_donor_avatar", {
+      p_tenant_id: T,
+      p_asset_id: null,
+    });
+  });
+
+  it("rejects unauthorized missionary fields on a donor payload before calling set_donor_avatar (T33)", async () => {
+    const res = await patch(
+      { avatarUrl: null, missionField: "Training" },
+      "donor",
+    );
+    expect(res.status).toBe(403);
+    expect(m.sessionRpc).not.toHaveBeenCalled();
+    expect(m.writes).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { MAX_FUNCTION_IMAGE_BYTES } from "@asym/lib/image-utils";
 import { NextResponse } from "next/server";
 
+import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,
   ApiResponseContractError,
@@ -18,6 +19,8 @@ import {
   requestCarriesSupabaseSession,
   type RequestSessionClient,
 } from "../shared/request-session-client";
+import { MEDIA_BUCKET } from "../storage/media-constants";
+import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 
 /** Cap on the cropped upload the control sends, not the source photo (#2308 OQ1). */
 export const MAX_PROFILE_IMAGE_BYTES = MAX_FUNCTION_IMAGE_BYTES;
@@ -225,30 +228,92 @@ export async function POST(request: Request) {
     assertUploadSession(request);
     const ctx = await getAuthContext(request);
     requireAuth(ctx);
-    const client = await createRequestSessionClient(
-      request,
-      requestScopeOf(ctx),
-    );
 
     const form = await readForm(request);
     const purpose = parseUploadPurpose(form.get("path"));
     assertProfilesBucket(form.get("bucket"));
-    if (purpose === "covers" && !hasContextRoleClass(ctx, "missionary")) {
-      throw new ApiHttpError(403, "Cover photos require missionary access.");
+    if (purpose === "covers") {
+      throw new ApiHttpError(
+        403,
+        "Cover photos are not supported on this upload endpoint.",
+      );
+    }
+    if (!hasContextRoleClass(ctx, "donor")) {
+      throw new ApiHttpError(
+        403,
+        "Donor access is required to upload an avatar.",
+      );
     }
     const file = await validateImageFile(form.get("file"));
+    if (file.type === "image/gif") {
+      throw new ApiHttpError(415, "Use a JPG, PNG, or WebP image.");
+    }
 
-    const path = buildProfileImageKey({
-      purpose,
-      tenantId: ctx.tenantId,
-      userId: ctx.userId,
-      type: file.type,
+    const client = await createRequestSessionClient(
+      request,
+      requestScopeOf(ctx),
+    );
+    const rpcClient = commandClient(client);
+    const { data: started, error: startError } = await rpcClient.rpc(
+      "start_donor_avatar_upload",
+      {
+        p_tenant_id: ctx.tenantId,
+        p_byte_size: file.size,
+        p_mime_type: file.type,
+      },
+    );
+    if (startError) {
+      if (startError.code === "22023") {
+        throw new ApiHttpError(400, startError.message ?? UPLOAD_FAILED);
+      }
+      if (startError.code === "42501") {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+      throw new ApiResponseContractError(502, UPLOAD_FAILED);
+    }
+    const assetId =
+      started && typeof started === "object" && "asset_id" in started
+        ? (started as { asset_id?: unknown }).asset_id
+        : null;
+    if (typeof assetId !== "string" || !assetId) {
+      throw new ApiResponseContractError(502, UPLOAD_FAILED);
+    }
+
+    const signed = await issueSignedUpload(ctx, { assetId });
+    const { error: stageError } = await client.storage
+      .from(MEDIA_BUCKET)
+      .uploadToSignedUrl(signed.stagingPath, signed.token, file, {
+        contentType: file.type,
+      });
+    if (stageError) {
+      throw new ApiResponseContractError(502, UPLOAD_FAILED);
+    }
+
+    const { error: admitError } = await rpcClient.rpc(
+      "admit_donor_avatar_finalize",
+      {
+        p_tenant_id: ctx.tenantId,
+        p_asset_id: assetId,
+      },
+    );
+    if (admitError) {
+      if (admitError.code === "42501") {
+        throw new ApiHttpError(403, "Forbidden");
+      }
+      throw new ApiResponseContractError(502, UPLOAD_FAILED);
+    }
+
+    const asset = await finalizeMediaUpload(ctx, {
+      assetId,
+      lane: "donor_avatar",
+      sessionClient: rpcClient,
+      signal: request.signal,
     });
-    const storage = client.storage.from(PROFILES_BUCKET);
-    await uploadOnce(storage, path, file);
-
-    const { data } = storage.getPublicUrl(path);
-    return NextResponse.json({ url: data.publicUrl, path }, { status: 201 });
+    const url = `/api/media/${asset.id}`;
+    return NextResponse.json(
+      { url, path: url, assetId: asset.id },
+      { status: 201 },
+    );
   } catch (error) {
     return toErrorResponse(error);
   }

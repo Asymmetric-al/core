@@ -4,6 +4,7 @@ import {
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import { visitorAddress } from "@asym/auth/visitor-address";
+import { custodyImagePath } from "@asym/database/media-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -69,7 +70,22 @@ export async function PATCH(
     if (error)
       return NextResponse.json({ error: error.message }, { status: 500 });
 
-    return NextResponse.json({ comment });
+    const author =
+      comment &&
+      typeof comment === "object" &&
+      "author" in comment &&
+      comment.author &&
+      typeof comment.author === "object"
+        ? (comment.author as { avatar_url?: string | null })
+        : null;
+    const sanitizedComment =
+      author &&
+      typeof author.avatar_url === "string" &&
+      custodyImagePath(author.avatar_url)
+        ? { ...comment, author: { ...author, avatar_url: null } }
+        : comment;
+
+    return NextResponse.json({ comment: sanitizedComment });
   } catch (e) {
     // The shared answer: the guard's refusal of a proposed scope keeps its
     // 401 and its mark, any other error its status (check of the fix lists,

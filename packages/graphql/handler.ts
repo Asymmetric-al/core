@@ -19,7 +19,9 @@ import {
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import { visitorAddress } from "@asym/auth/visitor-address";
+import { custodyImagePath } from "@asym/database/media-address";
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import {
   fetchUserPostInteractions,
   toUserPostInteractionSets,
@@ -265,16 +267,87 @@ const typeDefs = /* GraphQL */ `
   }
 `;
 
+async function resolveGraphQLDonorAvatarState(
+  supabaseAdmin: GraphQLContext["supabaseAdmin"],
+  auth: AuthenticatedContext,
+  profileAvatarUrl: unknown,
+): Promise<{ cleared: boolean; url: string | null }> {
+  const { data, error } = await supabaseAdmin
+    .from("donor_avatar_uploads")
+    .select("asset_id")
+    .eq("tenant_id", auth.tenantId)
+    .eq("user_id", auth.userId)
+    .eq("is_current", true)
+    .range(0, 0);
+  if (error) {
+    throw new Error(error.message);
+  }
+  const row = Array.isArray(data) ? (data[0] ?? null) : data;
+  const assetId =
+    row && typeof row === "object" && "asset_id" in row ? row.asset_id : null;
+  if (typeof assetId === "string") {
+    return { cleared: false, url: `/api/media/${assetId}` };
+  }
+  const { data: clearData, error: clearError } = await supabaseAdmin
+    .from("donor_avatar_clears")
+    .select("cleared_at")
+    .eq("tenant_id", auth.tenantId)
+    .eq("user_id", auth.userId)
+    .range(0, 0);
+  if (clearError) {
+    throw new Error(clearError.message);
+  }
+  const clearRow = Array.isArray(clearData)
+    ? (clearData[0] ?? null)
+    : clearData;
+  if (clearRow) {
+    return { cleared: true, url: null };
+  }
+  return {
+    cleared: false,
+    url:
+      typeof profileAvatarUrl === "string" &&
+      !custodyImagePath(profileAvatarUrl)
+        ? profileAvatarUrl
+        : null,
+  };
+}
+
+async function resolveGraphQLDonorAvatarUrl(
+  supabaseAdmin: GraphQLContext["supabaseAdmin"],
+  auth: AuthenticatedContext,
+  profileAvatarUrl: unknown,
+): Promise<string | null> {
+  const state = await resolveGraphQLDonorAvatarState(
+    supabaseAdmin,
+    auth,
+    profileAvatarUrl,
+  );
+  return state.url;
+}
+
 const resolvers = {
   Query: {
     me: async (_: unknown, __: unknown, ctx: GraphQLContext) => {
       if (!ctx.auth.isAuthenticated) return null;
+      const auth = ctx.auth as AuthenticatedContext;
       const { data } = await ctx.supabaseAdmin
         .from("profiles")
         .select("*")
-        .eq("id", ctx.auth.profileId)
+        .eq("id", auth.profileId)
         .single();
-      return mapProfile(data, ctx.auth);
+      if (!data) return null;
+      const resolved = hasContextRoleClass(auth, "donor")
+        ? {
+            ...data,
+            avatar_url: await resolveGraphQLDonorAvatarUrl(
+              ctx.supabaseAdmin,
+              auth,
+              data.avatar_url,
+            ),
+          }
+        : data;
+      return mapProfile(resolved, auth);
     },
 
     myProfile: async (_: unknown, __: unknown, ctx: GraphQLContext) => {
@@ -287,7 +360,18 @@ const resolvers = {
         .select("*")
         .eq("id", auth.profileId)
         .single();
-      return mapProfile(data, auth);
+      if (!data) return null;
+      const resolved = hasContextRoleClass(auth, "donor")
+        ? {
+            ...data,
+            avatar_url: await resolveGraphQLDonorAvatarUrl(
+              ctx.supabaseAdmin,
+              auth,
+              data.avatar_url,
+            ),
+          }
+        : data;
+      return mapProfile(resolved, auth);
     },
 
     missionaries: async (
@@ -540,8 +624,122 @@ const resolvers = {
       };
       if (args.input.firstName) updates.first_name = args.input.firstName;
       if (args.input.lastName) updates.last_name = args.input.lastName;
-      if (args.input.avatarUrl !== undefined)
-        updates.avatar_url = args.input.avatarUrl;
+
+      if (args.input.avatarUrl !== undefined) {
+        const isDonor = hasContextRoleClass(auth, "donor");
+        const storedRow =
+          typeof args.input.avatarUrl === "string"
+            ? await ctx.supabaseAdmin
+                .from("profiles")
+                .select("avatar_url")
+                .eq("id", auth.profileId)
+                .maybeSingle()
+            : null;
+        if (storedRow?.error) {
+          throw new Error(storedRow.error.message);
+        }
+        const storedAvatar =
+          (storedRow?.data as { avatar_url?: string | null } | null)
+            ?.avatar_url ?? null;
+
+        if (isDonor) {
+          const currentDonorAvatarState =
+            typeof args.input.avatarUrl === "string"
+              ? await resolveGraphQLDonorAvatarState(
+                  ctx.supabaseAdmin,
+                  auth,
+                  storedAvatar,
+                )
+              : null;
+          let assetIdToSet: string | null | undefined;
+          if (args.input.avatarUrl === null || args.input.avatarUrl === "") {
+            assetIdToSet = null;
+          } else {
+            const unchanged = currentDonorAvatarState?.cleared
+              ? false
+              : args.input.avatarUrl === storedAvatar ||
+                args.input.avatarUrl === currentDonorAvatarState?.url;
+            if (!unchanged) {
+              const canonical = custodyImagePath(args.input.avatarUrl);
+              if (!canonical || args.input.avatarUrl.includes("?")) {
+                throw createGraphQLError(
+                  "Choose a profile photo from your uploads.",
+                  { extensions: { code: "BAD_USER_INPUT" } },
+                );
+              }
+              assetIdToSet = canonical.slice("/api/media/".length);
+            }
+          }
+          if (assetIdToSet !== undefined) {
+            const sessionClient = await createRequestSessionClient(
+              ctx.request,
+              requestScopeOf(auth),
+            );
+            const { error: avatarError } = await sessionClient.rpc(
+              "set_donor_avatar",
+              {
+                p_tenant_id: auth.tenantId,
+                p_asset_id: assetIdToSet,
+              },
+            );
+            if (avatarError) {
+              throw createGraphQLError(
+                "Choose a profile photo from your uploads.",
+                { extensions: { code: "BAD_USER_INPUT" } },
+              );
+            }
+          }
+        } else {
+          const nextUrl = args.input.avatarUrl || null;
+          if (nextUrl === null) {
+            updates.avatar_url = null;
+          } else if (nextUrl !== storedAvatar) {
+            const configured = getSupabasePublicConfig().url;
+            let allowed = false;
+            if (configured && !/[?#\\]/.test(nextUrl)) {
+              try {
+                const origin = new URL(configured).origin;
+                const parsed = new URL(nextUrl);
+                const prefix = "/storage/v1/object/public/profiles/";
+                if (
+                  parsed.href === nextUrl &&
+                  parsed.origin === origin &&
+                  !parsed.username &&
+                  !parsed.password &&
+                  parsed.pathname.startsWith(prefix)
+                ) {
+                  const [purpose, tSeg, uSeg, ...rest] = parsed.pathname
+                    .slice(prefix.length)
+                    .split("/");
+                  allowed =
+                    purpose === "avatars" &&
+                    tSeg === auth.tenantId &&
+                    uSeg === auth.userId &&
+                    rest.length > 0 &&
+                    rest.every((seg) => {
+                      if (!seg || /%(2f|5c)/i.test(seg)) return false;
+                      try {
+                        const d = decodeURIComponent(seg);
+                        return d !== "." && d !== "..";
+                      } catch {
+                        return false;
+                      }
+                    });
+                }
+              } catch {
+                allowed = false;
+              }
+            }
+            if (!allowed) {
+              throw createGraphQLError(
+                "Choose a profile photo from your uploads.",
+                { extensions: { code: "BAD_USER_INPUT" } },
+              );
+            }
+            updates.avatar_url = nextUrl;
+          }
+        }
+      }
 
       const { error: rpcError } = await ctx.supabaseAdmin.rpc(
         "atomic_update_profile_with_audit",
@@ -568,7 +766,17 @@ const resolvers = {
       if (error || !data)
         throw new Error(error?.message ?? "Profile not found");
 
-      return mapProfile(data, auth);
+      const resolved = hasContextRoleClass(auth, "donor")
+        ? {
+            ...data,
+            avatar_url: await resolveGraphQLDonorAvatarUrl(
+              ctx.supabaseAdmin,
+              auth,
+              data.avatar_url,
+            ),
+          }
+        : data;
+      return mapProfile(resolved, auth);
     },
 
     deletePost: async (
