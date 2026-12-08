@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BUCKET, DEMO } from "./harness";
+import { DEMO } from "./harness";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import { requestScopeOf } from "@asym/auth/context";
@@ -30,11 +30,19 @@ import { requestScopeOf } from "@asym/auth/context";
 import type * as AuthModule from "@asym/auth/context";
 
 const h = vi.hoisted(() => ({
+  rpc: vi.fn(),
   auth: vi.fn(),
   client: vi.fn(),
   from: vi.fn(),
   upload: vi.fn(),
   publicUrl: vi.fn(),
+}));
+vi.mock("../../../../packages/api/src/storage/media-store", () => ({
+  issueSignedUpload: async () => ({
+    stagingPath: "server-staging",
+    token: "signed",
+  }),
+  finalizeMediaUpload: async () => ({ id: ASSET }),
 }));
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
@@ -56,8 +64,7 @@ const TOKEN = "acceptance-caller-token";
 const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
-const UUID = "[a-f\\d]{8}(?:-[a-f\\d]{4}){3}-[a-f\\d]{12}";
-const publicUrl = (key: string) => `https://storage.example/${BUCKET}/${key}`;
+const ASSET = "44444444-4444-4444-8444-444444444444";
 const signatures = {
   "image/jpeg": [0xff, 0xd8, 0xff, 0xe0],
   "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
@@ -110,7 +117,7 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
           {
             tenantId: TENANT,
             role: "staff",
-            staffRole: "finance",
+            staffRole: "member_care",
             isActive: true,
           },
         ]
@@ -164,46 +171,47 @@ async function rejected(mount: Mount, req: Request, status: number) {
   expect(await response.json()).toEqual({ error: expect.any(String) });
   expect(h.upload).not.toHaveBeenCalled();
 }
-/** Interim (a): every purpose lands at editor/{ctx.tenantId}/{ctx.userId}/{uuid}.{ext} with a public URL. */
-async function stored(
-  mount: Mount,
-  req: Request,
-  ext = "webp",
-  tenant = TENANT,
-) {
+async function stored(mount: Mount, req: Request, ext = "webp") {
   const response = await post(mount, req);
   expect(response.status).toBe(201);
-  const body = await response.json();
-  expect(body).toEqual({ path: expect.any(String), url: publicUrl(body.path) });
-  expect(body.path).toMatch(
-    new RegExp(`^editor/${tenant}/${USER}/${UUID}\\.${ext}$`),
-  );
+  const path = `/api/media/${ASSET}`;
+  expect(await response.json()).toEqual({ path, url: path });
   const ctx = (await h.auth.mock.results[0]!.value) as AuthModule.AuthContext;
   expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(ctx));
-  expect(h.from.mock.calls.map(([b]) => b)).toEqual([BUCKET]);
-  expect(h.upload).toHaveBeenCalledTimes(1);
-  expect(h.upload).toHaveBeenCalledWith(
-    body.path,
+  expect(h.rpc).toHaveBeenCalledWith(
+    "start_care_media_upload",
+    expect.objectContaining({ p_tenant_id: ctx.tenantId }),
+  );
+  expect(h.from.mock.calls).toEqual([["cms-media"]]);
+  expect(h.upload).toHaveBeenCalledExactlyOnceWith(
+    "server-staging",
+    "signed",
     expect.anything(),
-    expect.objectContaining({
+    {
       contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
       upsert: false,
-    }),
+    },
   );
-  expect(h.publicUrl).toHaveBeenCalledWith(body.path);
+  expect(h.publicUrl).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   h.auth.mockImplementation(async () => ctxFor("staff"));
-  h.client.mockResolvedValue({ storage: { from: h.from } });
-  h.from.mockReturnValue({ upload: h.upload, getPublicUrl: h.publicUrl });
+  h.rpc.mockImplementation(async () => {
+    const actor = await h.auth.mock.results[0]!.value;
+    return actor.role === "staff"
+      ? { data: ASSET, error: null }
+      : { data: null, error: { code: "42501" } };
+  });
+  h.client.mockResolvedValue({ rpc: h.rpc, storage: { from: h.from } });
+  h.from.mockReturnValue({
+    uploadToSignedUrl: h.upload,
+    getPublicUrl: h.publicUrl,
+  });
   h.upload.mockImplementation(async (path: string) => ({
     data: { path },
     error: null,
-  }));
-  h.publicUrl.mockImplementation((key: string) => ({
-    data: { publicUrl: publicUrl(key) },
   }));
   vi.spyOn(globalThis, "fetch").mockRejectedValue(
     new Error("No live services"),
@@ -310,33 +318,23 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
   it.each([
     ["image/jpeg", "jpg"],
     ["image/png", "png"],
-    ["image/gif", "gif"],
     ["image/webp", "webp"],
   ] as const)(
-    "#2407a criterion 12: care-thread %s stores editor/{tenant}/{user}/{uuid}.%s from the detected type, never the client name, path, bucket or ids (M13)",
+    "#2407a criterion 12: care-thread %s stages the verified %s bytes, never the client name, path, bucket or ids (M13)",
     async (type, ext) => {
       const file = image(type);
       const req = request({ file });
       await stored(mount, req, ext);
       expect(h.auth).toHaveBeenCalledWith(req);
-      const uploaded = h.upload.mock.calls[0]![1];
+      const uploaded = h.upload.mock.calls[0]![2];
       expect(await new Response(uploaded).arrayBuffer()).toEqual(
         await file.arrayBuffer(),
       );
     },
   );
-  it.each(STAFFISH)(
-    "#2407a criterion 12: care-thread from %s succeeds",
-    async (actor) => {
-      h.auth.mockImplementation(async () => ctxFor(actor));
-      await stored(
-        mount,
-        request(),
-        "webp",
-        actor === "super_admin (no tenant)" ? DEMO : TENANT,
-      );
-    },
-  );
+  it("refuses a GIF before staging bytes", async () => {
+    await rejected(mount, request({ file: image("image/gif") }), 415);
+  });
   it("#2407a criterion 12: storage failure returns a generic 502 that never echoes storage detail", async () => {
     h.upload.mockResolvedValue({
       data: null,
@@ -352,20 +350,17 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
 });
 
 describe("#2407a criterion 12 [A] admin mount, care purposes (interim r1.1)", () => {
-  it.each(
-    STAFFISH.flatMap((a) =>
-      ["care-thread", "care-note"].map((p) => [p, a] as const),
-    ),
-  )(
-    "#2407a criterion 12: %s from %s stores under editor/{ctx.tenantId}/{ctx.userId}/ in document-uploads with a public URL",
-    async (purpose, actor) => {
+  it.each(["care-thread", "care-note"])(
+    "stores %s for an admitted Member Care assignment",
+    async (purpose) => {
+      await stored("admin", request({ purpose }));
+    },
+  );
+  it.each(STAFFISH.filter((actor) => actor !== "staff"))(
+    "rejects %s when the database refuses the selected assignment",
+    async (actor) => {
       h.auth.mockImplementation(async () => ctxFor(actor));
-      await stored(
-        "admin",
-        request({ purpose }),
-        "webp",
-        actor === "super_admin (no tenant)" ? DEMO : TENANT,
-      );
+      await rejected("admin", request(), 403);
     },
   );
   it.each([

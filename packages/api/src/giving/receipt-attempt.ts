@@ -56,7 +56,7 @@ export async function readGiftReceiptAttempt(
     let query = client
       .from("email_send_logs")
       .select(
-        "id,status,purpose,recipient_id,idempotency_key,resend_of,source_id",
+        "id,status,purpose,recipient_id,idempotency_key,resend_of,source_id,error_code,metadata",
       )
       .eq("tenant_id", tenantId)
       .eq("staged_gift_id", stagedGiftId)
@@ -72,6 +72,17 @@ export async function readGiftReceiptAttempt(
     return data;
   };
   return id ? read() : latestInChain(read);
+}
+
+export function isLinkedReceiptReplay(
+  latest: Awaited<ReturnType<typeof readGiftReceiptAttempt>>,
+  parentId: string,
+  requestKey: string,
+) {
+  return (
+    latest?.resend_of === parentId &&
+    latest.metadata?.receipt_resend_request_key === requestKey
+  );
 }
 
 export async function readPostedCorrectionAttempt(

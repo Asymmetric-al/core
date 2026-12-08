@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
 import { POST as finalizeMediaPost } from "@asym/api/cms/media/finalize";
 import { POST as startMediaPost } from "@asym/api/cms/media/start";
+import { readCareOriginal } from "../../../../scripts/db/import-care-images.mjs";
+import { adminPOST as careUpload } from "../../../../packages/api/src/upload/editor-image";
 import { GET as mediaGet } from "@asym/api/media/route";
 import {
   buildMediaMasterKey,
@@ -489,6 +491,156 @@ describe.skipIf(!required && !configured)(
       } catch (error) {
         await db.query("rollback");
         throw error;
+      }
+    });
+
+    it("uploads both care purposes through private storage and checks access before conditional reads", async () => {
+      const assignment = randomUUID();
+      await db!.query(
+        "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values($1,$2,$3,'staff','member_care',true)",
+        [assignment, staffA.id, tenantA],
+      );
+      const before = await db!.query(
+        "select count(*) from storage.objects where bucket_id='document-uploads' and name like $1",
+        [`editor/${tenantA}/%`],
+      );
+      const careIds: string[] = [];
+      for (const purpose of ["care-thread", "care-note"]) {
+        const headers = staffRequest(
+          "/",
+          staffA,
+          tenantA,
+          assignment,
+          {},
+        ).headers;
+        headers.delete("content-type");
+        const form = new FormData();
+        form.set("purpose", purpose);
+        form.set(
+          "file",
+          new File(
+            [new Uint8Array(await createDirtyJpeg(96, 64))],
+            "fixture.jpg",
+            { type: "image/jpeg" },
+          ),
+        );
+        const req = new NextRequest(
+          "http://127.0.0.1:3001/api/upload/editor-image",
+          { method: "POST", headers, body: form },
+        );
+        const res = await requestScope.run(req, () => careUpload(req));
+        const body = await res.json();
+        expect(res.status, JSON.stringify(body)).toBe(201);
+        const assetId = body.url.split("/").at(-1);
+        careIds.push(assetId);
+        expect(body.url).toBe(`/api/media/${assetId}`);
+        const query = await db!.query(
+          "select master_key,variants from public.media_assets where id=$1",
+          [assetId],
+        );
+        await trackAssetKeys({
+          masterKey: query.rows[0].master_key,
+          variants: query.rows[0].variants,
+        });
+        async function read(requestHeaders: HeadersInit) {
+          const r = new NextRequest(`http://127.0.0.1:3001${body.url}`, {
+            headers: requestHeaders,
+          });
+          return requestScope.run(r, () =>
+            mediaGet(r, { params: Promise.resolve({ assetId }) }),
+          );
+        }
+        const allowed = await read(headers);
+        expect(allowed.status).toBe(200);
+        const bytes = Buffer.from(await allowed.arrayBuffer());
+        const metadata = await sharp(bytes).metadata();
+        expect(metadata.exif).toBeUndefined();
+        expect(metadata.xmp).toBeUndefined();
+        const other = staffRequest("/", staffB, tenantB, mStaffB, {}).headers;
+        other.set("if-none-match", allowed.headers.get("etag")!);
+        expect((await read(other)).status).toBe(404);
+        expect((await read({})).status).toBe(401);
+        const cms = staffRequest(
+          "/api/cms/media/finalize",
+          staffA,
+          tenantA,
+          mStaffA,
+          { assetId },
+        );
+        expect(
+          (await requestScope.run(cms, () => finalizeMediaPost(cms))).status,
+        ).toBe(404);
+      }
+      expect(
+        (
+          await db!.query(
+            "select count(*) from storage.objects where bucket_id='document-uploads' and name like $1",
+            [`editor/${tenantA}/%`],
+          )
+        ).rows,
+      ).toEqual(before.rows);
+      await db!.query(
+        "update public.media_assets set updated_at=clock_timestamp()-interval '2 days' where id=any($1::uuid[])",
+        [careIds],
+      );
+      await runDisposableMediaPurgeAndSweep({ tenantId: tenantA });
+      const orphans = await db!.query(
+        "select master_key from public.media_assets where id=any($1::uuid[]) and status='deleted' and purge_after>=deleted_at+interval '35 days'",
+        [careIds],
+      );
+      expect(orphans.rowCount).toBe(2);
+      await db!.query(
+        "update public.media_assets set deleted_at=now()-interval '36 days',purge_after=now()-interval '1 day' where id=any($1::uuid[])",
+        [careIds],
+      );
+      const swept = await runDisposableMediaPurgeAndSweep({
+        tenantId: tenantA,
+      });
+      expect(swept.purged).toBeGreaterThanOrEqual(1);
+      for (const orphan of orphans.rows)
+        expect(
+          (
+            await realAdminClient!.storage
+              .from(MEDIA_BUCKET)
+              .exists(orphan.master_key)
+          ).data,
+        ).toBe(false);
+      const legacyKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
+      const legacyBucket = realAdminClient!.storage.from("document-uploads");
+      const originalBytes = new Uint8Array(await createDirtyJpeg(32, 16));
+      try {
+        const uploader = createClient(url!, anonKey!, {
+          global: {
+            headers: {
+              Authorization: `Bearer ${staffA.accessToken}`,
+              "x-asym-tenant": tenantA,
+              "x-asym-assignment": assignment,
+            },
+          },
+        });
+        expect(
+          (
+            await uploader.storage
+              .from("document-uploads")
+              .upload(legacyKey, originalBytes, { contentType: "image/jpeg" })
+          ).error,
+        ).toBeNull();
+        const object = await db!.query(
+          "select metadata from storage.objects where bucket_id='document-uploads' and name=$1",
+          [legacyKey],
+        );
+        const file = await readCareOriginal({
+          storage: new URL(url!),
+          auth: { authorization: `Bearer ${staffA.accessToken}` },
+          anonKey: anonKey!,
+          key: legacyKey,
+          metadata: object.rows[0].metadata,
+        });
+        expect(Buffer.from(await file.arrayBuffer())).toEqual(
+          Buffer.from(originalBytes),
+        );
+      } finally {
+        await legacyBucket.remove([legacyKey]);
       }
     });
 

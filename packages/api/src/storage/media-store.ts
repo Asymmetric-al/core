@@ -851,10 +851,10 @@ function parseFinalizeRpcResult(data: unknown): FinalizeRpcResult {
   };
 }
 
-export type MediaFinalizeLane = "cms" | "ministry";
+export type MediaFinalizeLane = "cms" | "ministry" | "care";
 
 type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
-  { lane?: "cms" } | { lane: "ministry"; sessionClient: CommandClient }
+  { lane?: "cms" } | { lane: "ministry" | "care"; sessionClient: CommandClient }
 );
 
 async function requireFinalizeLane(
@@ -864,6 +864,18 @@ async function requireFinalizeLane(
   assetId: string,
   input: FinalizeInput,
 ): Promise<void> {
+  if (input.lane === "care") {
+    const { data, error } = await input.sessionClient.rpc(
+      "admit_care_media_finalize",
+      { p_asset_id: assetId },
+    );
+    if (error || data !== true)
+      throw new ApiHttpError(
+        error && error.code !== "42501" ? 500 : 404,
+        "Media asset not found",
+      );
+    return;
+  }
   const { data, error } = await admin
     .from("ministry_media_uploads")
     .select("created_by")
@@ -923,12 +935,17 @@ export async function finalizeMediaUpload(
     throw createCancelledTransformError();
   }
   const admin = requireMediaAdminClient();
-  await requireFinalizeLane(admin, auth, tenantId, assetId, input);
 
   const existing = await fetchMediaAssetRow(admin, tenantId, assetId);
   if (!existing) {
     throw new ApiHttpError(404, "Media asset not found");
   }
+  if (
+    ("care_purpose" in existing && existing.care_purpose != null) !==
+    (input.lane === "care")
+  )
+    throw new ApiHttpError(404, "Media asset not found");
+  await requireFinalizeLane(admin, auth, tenantId, assetId, input);
   if (existing.status === "ready") {
     return toMediaAssetRecord(existing);
   }

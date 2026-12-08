@@ -90,6 +90,118 @@ describe("receipt manager recovery", () => {
     expect(result.status).toBe("emailed");
     expect(state.emailSendLogs).toHaveLength(1);
   });
+  it("resumes one authorized unknown correction from the current stored snapshot, including a lost response before send", async () => {
+    const state = freshState(true);
+    const db = stub(state);
+    const common = {
+      supabaseAdmin: db,
+      tenantId: receiptTenant,
+      contributionId: receiptDonation,
+      actorCapabilities: ["contributions.manage_receipts"],
+    };
+    readTenantEmailSettingsMock.mockResolvedValue({
+      is_connected: true,
+      resend_api_key_encrypted: "fixture",
+      default_from_email: "receipts@example.test",
+      default_from_name: "Receipts",
+    });
+    decryptResendApiKeyMock.mockReturnValue("fixture");
+    sendEmailMock
+      .mockReset()
+      .mockResolvedValue({ success: true, messageId: "recorded", errors: [] });
+    await applyContributionCorrection({
+      ...common,
+      actionType: "amount_correction",
+      payload: { amount: 20000, receiptDelivery: { choice: "email" } },
+      reason: "correct amount",
+      actorProfileId: "profile-1",
+      sourceSurface: "contribution_hub",
+      idempotencyKey: "p6b-original",
+    });
+    expect(state.emailSendLogs).toHaveLength(1);
+    const parent = state.emailSendLogs[0]!;
+    expect(parent.purpose).toBe("updated_receipt");
+    parent.status = "unknown";
+    const saved = structuredClone(state.snapshots[0]!.content);
+    sendEmailMock.mockClear();
+    const original = db.rpc.bind(db);
+    let authorized = false;
+    const opens: Record<string, unknown>[] = [];
+    vi.spyOn(db, "rpc").mockImplementation((async (
+      name: string,
+      args: Record<string, unknown>,
+    ) => {
+      if (name === "receipt_resend_authorized") {
+        expect(args).toEqual({
+          p_tenant_id: receiptTenant,
+          p_delivery_id: parent.id,
+          p_gift_id: "staged-1",
+        });
+        return { data: authorized, error: null };
+      }
+      if (name === "mail_delivery_open_anchored")
+        opens.push(args.p_request as Record<string, unknown>);
+      return original(name, args);
+    }) as never);
+    const send = () =>
+      deliverCurrentLegacyReceipt({
+        ...common,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments[0]!.id),
+        choice: "email",
+        resendOf: String(parent.id),
+      });
+    await expect(send()).rejects.toMatchObject({ status: 409 });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    const requestKey = "ccbdaffd-7c18-4120-a324-ce9c300956f0";
+    const authorize = vi.fn(async () => {
+      authorized = true;
+    });
+    const onReplay = vi.fn();
+    const linked = () =>
+      deliverCurrentLegacyReceipt({
+        ...common,
+        stagedGiftId: "staged-1",
+        adjustmentId: String(state.adjustments[0]!.id),
+        choice: "email",
+        resendOf: String(parent.id),
+        authorization: { requestKey, authorize, onReplay },
+      });
+    state.snapshots[0]!.content = {};
+    await expect(linked()).rejects.toMatchObject({ status: 409 });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(opens).toHaveLength(0);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    state.snapshots[0]!.content = saved;
+    await authorize();
+    await expect(linked()).resolves.toMatchObject({
+      status: "emailed",
+      snapshotId: state.snapshots[0]!.id,
+    });
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(opens).toHaveLength(1);
+    expect(opens[0]).toMatchObject({
+      purpose: "updated_receipt",
+      resend_of: parent.id,
+      reconciled: true,
+      source_id: state.snapshots[0]!.id,
+    });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(state.snapshots[0]!.content).toEqual(saved);
+    const child = state.emailSendLogs[1]!;
+    expect(child.resend_of).toBe(parent.id);
+    sendEmailMock.mockClear();
+    await expect(linked()).resolves.toMatchObject({ status: "emailed" });
+    expect(onReplay).toHaveBeenCalledOnce();
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    child.status = "pending";
+    sendEmailMock.mockClear();
+    await expect(send()).resolves.toMatchObject({ status: "pending" });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    child.resend_of = null;
+    await expect(send()).rejects.toMatchObject({ status: 409 });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
 });
 
 const TENANT_ID = "tenant-1";
@@ -1376,6 +1488,56 @@ describe("applyContributionCorrection", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
 
+    it("answers 409 and leaves the approval unapplied when the original is accepted after preview", async () => {
+      connected();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: unsentGift("pending"),
+        donor,
+      };
+      const input = baseInput(state);
+      const previous = input.supabaseAdmin.rpc.bind(input.supabaseAdmin);
+      const rpc = vi
+        .spyOn(input.supabaseAdmin, "rpc")
+        .mockImplementation((async (
+          name: string,
+          args: Record<string, unknown>,
+        ) => {
+          if (name !== "apply_contribution_adjustment_locked")
+            return previous(name as never, args as never);
+          expect(args.p_expected_receipt_decision).toBe("replace_first");
+          expect(args.p_correction_request_id).toBe("approval-id");
+          state.stagedGift!.receipt_status = "sent";
+          return {
+            data: null,
+            error: { code: "40001", message: "receipt_decision_changed" },
+          };
+        }) as never);
+      await expect(
+        applyContributionCorrection({
+          ...input,
+          payload: {
+            amount: 20000,
+            receiptDelivery: {
+              choice: "email",
+            },
+          },
+          actorCapabilities: ["contributions.manage_receipts"],
+          correctionRequestApproval: {
+            requestId: "approval-id",
+            deciderProfileId: "profile-1",
+            decisionReason: null,
+          },
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(rpc).toHaveBeenCalledWith(
+        "apply_contribution_adjustment_locked",
+        expect.anything(),
+      );
+      expect(state.insertCount).toBe(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    });
     it("a refund that lands after the choice, while the first receipt has not gone: the corrected receipt is not mailed and the outcome says why", async () => {
       connected();
       const state: StubState = {

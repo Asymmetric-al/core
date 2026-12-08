@@ -319,6 +319,19 @@ async function call(
   return data;
 }
 
+async function openForDelivery(
+  client: MailRpcClient,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const open = () => call(client, "mail_delivery_open_anchored", args);
+  try {
+    return await open();
+  } catch (error) {
+    if (!isRecord(error) || error.code !== "40P01") throw error;
+    return open();
+  }
+}
+
 function outcomeOf(
   row: Record<string, unknown>,
   consent: EmailConsentRecord,
@@ -518,7 +531,7 @@ export async function deliverMail(
   };
   const first = contentAt(now, requestTime);
   const digest = requestDigest(submission, sender, first);
-  const opened = await call(client, "mail_delivery_open_anchored", {
+  const opened = await openForDelivery(client, {
     p_expected_tenant_id: submission.tenantId,
     p_source_id: submission.source.id,
     p_request: {
