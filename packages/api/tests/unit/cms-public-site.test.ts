@@ -2,6 +2,8 @@ import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const HOST = "site-a.localhost:3168";
+const SITE_ID = "00000000-0000-4000-8000-0000000000b1";
+const GEN = 3;
 
 const state = vi.hoisted(() => ({
   answer: { data: [] as unknown, error: null as unknown },
@@ -37,6 +39,7 @@ vi.mock("@supabase/supabase-js", () => ({
 
 vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
 
+const { NAME_MAX_CODE_POINTS } = await import("../../src/admin/sites/contract");
 const { readPublicSite } = await import("../../src/cms/public");
 
 const menu = (items: unknown[]) => ({ label: "Main", items });
@@ -50,6 +53,9 @@ beforeEach(() => {
           { label: "About us", href: "/about-us" },
           { label: "Our partners", href: "https://example.org/partners" },
         ]),
+        footer_credit: false,
+        site_id: SITE_ID,
+        generation: GEN,
       },
     ],
     error: null,
@@ -64,13 +70,16 @@ afterEach(() => {
 });
 
 describe("readPublicSite", () => {
-  it("reads the Site's name and menu through read_public_site with the host alone", async () => {
+  it("reads the Site's name, menu, footer credit, site ID and generation through read_public_site with the host alone", async () => {
     await expect(readPublicSite(HOST)).resolves.toEqual({
       name: "Harbor Light Mission",
       menu: [
         { label: "About us", href: "/about-us" },
         { label: "Our partners", href: "https://example.org/partners" },
       ],
+      footerCredit: false,
+      siteId: SITE_ID,
+      generation: GEN,
     });
     expect(state.calls).toEqual([
       { fn: "read_public_site", args: { p_host: HOST } },
@@ -82,6 +91,9 @@ describe("readPublicSite", () => {
       data: [
         {
           name: "Harbor Light Mission",
+          footer_credit: true,
+          site_id: SITE_ID,
+          generation: GEN,
           navigation: menu([
             { label: "Run this", href: "javascript:alert(1)" },
             { label: "", href: "/empty-label" },
@@ -106,6 +118,9 @@ describe("readPublicSite", () => {
         { label: "About us", href: "/about-us" },
         { label: "Give", href: "/give" },
       ],
+      footerCredit: true,
+      siteId: SITE_ID,
+      generation: GEN,
     });
   });
 
@@ -114,6 +129,9 @@ describe("readPublicSite", () => {
       data: [
         {
           name: "Harbor Light Mission",
+          footer_credit: false,
+          site_id: SITE_ID,
+          generation: GEN,
           navigation: menu(
             Array.from({ length: 15 }, (_, index) => ({
               label: `Page ${index + 1}`,
@@ -133,37 +151,111 @@ describe("readPublicSite", () => {
   it("keeps the name and shows no menu when the Site has no menu it may show, or one of another shape", async () => {
     for (const navigation of [null, "a menu", [], { items: "x" }, {}]) {
       state.answer = {
-        data: [{ name: "Harbor Light Mission", navigation }],
+        data: [
+          {
+            name: "Harbor Light Mission",
+            navigation,
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
         error: null,
       };
       await expect(readPublicSite(HOST)).resolves.toEqual({
         name: "Harbor Light Mission",
         menu: [],
+        footerCredit: false,
+        siteId: SITE_ID,
+        generation: GEN,
       });
     }
   });
 
   it("shows no name it cannot show, and keeps the menu", async () => {
-    for (const name of [null, "", "  ", "Line break", "x".repeat(161)]) {
+    for (const name of [
+      null,
+      "",
+      "  ",
+      "Line break",
+      "x".repeat(NAME_MAX_CODE_POINTS + 1),
+    ]) {
       state.answer = {
-        data: [{ name, navigation: menu([{ label: "About", href: "/a" }]) }],
+        data: [
+          {
+            name,
+            navigation: menu([{ label: "About", href: "/a" }]),
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
         error: null,
       };
       await expect(readPublicSite(HOST)).resolves.toEqual({
         name: null,
         menu: [{ label: "About", href: "/a" }],
+        footerCredit: false,
+        siteId: SITE_ID,
+        generation: GEN,
       });
     }
   });
 
-  it("shows a name of up to 160 characters, the limit the Site itself keeps (red: names over 120 were dropped)", async () => {
-    for (const name of [
+  it("shows a plain name up to the staff write limit (160 code points) and hides 161", async () => {
+    expect(NAME_MAX_CODE_POINTS).toBe(160);
+    const exactAscii = "a".repeat(NAME_MAX_CODE_POINTS);
+    const exactEmoji = "a".repeat(NAME_MAX_CODE_POINTS - 1) + "🌍";
+    const tooLong = "a".repeat(NAME_MAX_CODE_POINTS + 1);
+    const unshowableWithinLimit = "a".repeat(80) + "\u2028" + "a".repeat(79);
+
+    for (const shown of [
       "x".repeat(121),
       "é".repeat(160),
-      "a".repeat(159) + "🌍",
+      exactAscii,
+      exactEmoji,
     ]) {
-      state.answer = { data: [{ name, navigation: null }], error: null };
-      await expect(readPublicSite(HOST)).resolves.toEqual({ name, menu: [] });
+      state.answer = {
+        data: [
+          {
+            name: shown,
+            navigation: null,
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
+        error: null,
+      };
+      await expect(readPublicSite(HOST)).resolves.toEqual({
+        name: shown,
+        menu: [],
+        footerCredit: false,
+        siteId: SITE_ID,
+        generation: GEN,
+      });
+    }
+
+    for (const hidden of [tooLong, unshowableWithinLimit]) {
+      state.answer = {
+        data: [
+          {
+            name: hidden,
+            navigation: null,
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
+        error: null,
+      };
+      await expect(readPublicSite(HOST)).resolves.toEqual({
+        name: null,
+        menu: [],
+        footerCredit: false,
+        siteId: SITE_ID,
+        generation: GEN,
+      });
     }
   });
 
@@ -178,6 +270,41 @@ describe("readPublicSite", () => {
         error: null,
       },
       { data: [{ navigation: null }], error: null },
+      {
+        data: [
+          {
+            name: "A",
+            navigation: null,
+            site_id: SITE_ID,
+            generation: GEN,
+          },
+        ],
+        error: null,
+      },
+      {
+        data: [
+          {
+            name: "A",
+            navigation: null,
+            footer_credit: false,
+            site_id: "not-a-uuid",
+            generation: GEN,
+          },
+        ],
+        error: null,
+      },
+      {
+        data: [
+          {
+            name: "A",
+            navigation: null,
+            footer_credit: false,
+            site_id: SITE_ID,
+            generation: 0,
+          },
+        ],
+        error: null,
+      },
       { data: null, error: { message: "permission denied" } },
       { data: "not rows", error: null },
     ]) {

@@ -7,6 +7,7 @@ import {
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
+  MEMBER_INVITATION_EVENT,
   workflowEventEnvelopeSchema,
   type WorkflowEventEnvelope,
 } from "./events";
@@ -354,6 +355,7 @@ export function isInboundResumeKey(rowId: string, key: string): boolean {
 function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
   return (
     isInitialInbound(request) ||
+    request.workflowName === MEMBER_INVITATION_EVENT ||
     (isInboundRequest(request) &&
       isInboundResumeKey(request.subject.id, request.idempotencyKey))
   );
@@ -467,7 +469,10 @@ async function dispatchClaimedRequest(
     const resume = isInboundResume(current);
     if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
       return { outcome: "pending", request: current, error: null };
-    if (!(await ownsInboundHandoff(deps.client, current)))
+    if (
+      isInboundRequest(current) &&
+      !(await ownsInboundHandoff(deps.client, current))
+    )
       return retireSupersededInbound(deps.client, current);
     if (resume) {
       const started = await deps.client

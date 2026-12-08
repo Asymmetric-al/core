@@ -11,12 +11,13 @@ import {
   type ReactNode,
 } from "react";
 
-import { FooterBrand, siteInitials } from "./footer";
+import { FooterBrand, FooterCredit, siteInitials } from "./footer";
 import { NavbarClient, type NavLink } from "./navbar-client";
 
 export interface ServedSiteChrome {
   name: string | null;
   menu: readonly NavLink[];
+  footerCredit?: boolean;
 }
 
 const SiteChromeValueContext = createContext<
@@ -33,7 +34,11 @@ function sameSiteChrome(
 ): boolean {
   if (left === undefined) return false;
   if (left === null || right === null) return left === right;
-  if (left.name !== right.name || left.menu.length !== right.menu.length) {
+  if (
+    left.name !== right.name ||
+    Boolean(left.footerCredit) !== Boolean(right.footerCredit) ||
+    left.menu.length !== right.menu.length
+  ) {
     return false;
   }
   return left.menu.every(
@@ -75,6 +80,17 @@ export function SiteFooterBrandSlot({
   const override = useContext(SiteChromeValueContext);
   const name = override === undefined ? initialName : (override?.name ?? null);
   return name ? <FooterBrand name={name} /> : null;
+}
+
+export function SiteFooterCreditSlot({
+  initialCredit,
+}: {
+  initialCredit: boolean;
+}) {
+  const override = useContext(SiteChromeValueContext);
+  const show =
+    override === undefined ? initialCredit : Boolean(override?.footerCredit);
+  return show ? <FooterCredit /> : null;
 }
 
 export function Navbar() {

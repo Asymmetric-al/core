@@ -2,6 +2,14 @@ import { requireAnonymousVisitor } from "@asym/auth/auth-screen";
 import { serverEnv } from "@asym/env";
 import { RegisterScreen } from "@asym/ui/components/auth/RegisterScreen";
 
+import type { Metadata } from "next";
+
+import { hostDefaultMetadata } from "@/lib/core-metadata";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return hostDefaultMetadata();
+}
+
 export default async function RegisterPage() {
   await requireAnonymousVisitor({ appId: "donor" });
 

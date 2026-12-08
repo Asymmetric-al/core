@@ -159,6 +159,29 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       claim.attempt,
     ]);
   }
+  async function expectDisputeLines(
+    tenant: string,
+    donation: string,
+    amounts: number[],
+  ) {
+    const { rows } = await db.query(
+      `SELECT l.line_number,
+              e.entry_kind, e.amount_delta_cents::int AS cents
+         FROM public.posted_gift_entries e
+         JOIN public.posted_gift_lines l ON l.tenant_id = e.tenant_id AND l.id = e.posted_gift_line_id
+         JOIN public.posted_gifts g ON g.tenant_id = l.tenant_id AND g.id = l.posted_gift_id
+        WHERE e.tenant_id = $1 AND g.donation_id = $2
+          AND e.entry_kind IN ('dispute_reversal', 'dispute_reinstatement')
+        ORDER BY line_number, e.entry_kind`,
+      [tenant, donation],
+    );
+    expect(rows).toEqual(
+      amounts.flatMap((cents, i) => [
+        { line_number: i + 1, entry_kind: "dispute_reinstatement", cents },
+        { line_number: i + 1, entry_kind: "dispute_reversal", cents: -cents },
+      ]),
+    );
+  }
   const read =
     "select status,amount_cents::int, reserved_cents::int from public.gift_disputes where donation_id=$1";
   it("settles signed refunds and disputes after an ended account's comparison expires and refuses a new refund", () =>
@@ -337,6 +360,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         { entry_kind: "dispute_reinstatement", cents: 10000, n: 3 },
         { entry_kind: "dispute_reversal", cents: -10000, n: 3 },
       ]);
+      await expectDisputeLines(f.A.tenant, f.donation, [6000, 3900, 100]);
       expect(
         (
           await db.query(
@@ -924,9 +948,26 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       );
       expect(full.rowCount).toBe(2);
       expect(JSON.stringify(full.rows)).not.toContain(id);
-      expect(
-        Object.keys(full.rows[0]).some((key) => key.includes("dispute")),
-      ).toBe(false);
+      const donorColumns = [
+        "currency",
+        "donation_id",
+        "donor_id",
+        "effective_amount_cents",
+        "fee_cover_amount_cents",
+        "fund_id",
+        "gift_date",
+        "is_anonymous",
+        "legal_entity_id",
+        "missionary_id",
+        "posted_at",
+        "posted_gift_id",
+        "recorded_outside_asym",
+        "reversed_amount_cents",
+        "tenant_id",
+      ];
+      for (const row of full.rows) {
+        expect(Object.keys(row).sort()).toEqual(donorColumns);
+      }
     }));
   it("does not post on an inquiry close or release a chargeback on an older closure", () =>
     inTx(db, async () => {
@@ -994,21 +1035,44 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         e = await defer(f.A, f.pi, disputeId(), "needs_response", 3500);
       const claim = () =>
         command(db, "select public.claim_deferred_dispute($1) r", [e.id]);
-      const first = await claim();
-      expect(await claim()).toMatchObject({ claimed: false, terminal: false });
-      await db.query(
-        "update public.stripe_connect_events set next_attempt_at=now()-interval '1 second' where id=$1",
-        [e.id],
-      );
-      const second = await claim();
       const reduce = (attempt: unknown) =>
         command(db, "select public.reduce_deferred_dispute($1,$2) r", [
           e.id,
           attempt,
         ]);
-      await expect(reduce(first.attempt)).rejects.toThrow("55000");
+      const disputeState = async () =>
+        (
+          await db.query(
+            "select status, reserved_cents::int from public.gift_disputes where tenant_id=$1 and donation_id=$2",
+            [f.A.tenant, f.donation],
+          )
+        ).rows;
+      const first = await claim();
+      expect(first.claimed).toBe(true);
+      expect(await claim()).toMatchObject({ claimed: false, terminal: false });
+      const expired = await db.query(
+        `update public.stripe_connect_events set next_attempt_at=now()-interval '1 second'
+         where tenant_id=$1 and id=$2 returning process_attempts as attempt, next_attempt_at < clock_timestamp() as expired`,
+        [f.A.tenant, e.id],
+      );
+      expect(expired.rows).toEqual([{ attempt: first.attempt, expired: true }]);
+      const before = await disputeState();
+      await expect(reduce(first.attempt)).rejects.toThrow(
+        "55000 Dispute claim expired",
+      );
+      expect(await disputeState()).toEqual(before);
+      const second = await claim();
+      expect(second).toMatchObject({
+        claimed: true,
+        attempt: Number(first.attempt) + 1,
+      });
+      await expect(reduce(first.attempt)).rejects.toThrow(
+        "55000 Dispute attempt changed",
+      );
       await reduce(second.attempt);
-      await expect(reduce(first.attempt)).rejects.toThrow("55000");
+      await expect(reduce(first.attempt)).rejects.toThrow(
+        "55000 Dispute attempt changed",
+      );
       expect(await reduce(second.attempt)).toMatchObject({
         outcome: "applied",
       });
@@ -1184,6 +1248,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         [f.A.tenant],
       );
       expect(facts.rows.map((r) => r.cents)).toEqual([10000, 6500, 10000]);
+      await expectDisputeLines(f.A.tenant, f.donation, [2100, 1365, 35]);
     }));
   it.each(["refund", "dispute"] as const)(
     "reuses the finance task for the same gift when the %s arrives first",

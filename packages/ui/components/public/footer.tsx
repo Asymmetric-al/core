@@ -98,12 +98,29 @@ export function FooterBrand({
   );
 }
 
+export function FooterCredit() {
+  return (
+    <a
+      href="https://asymmetric.al/"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-invert-foreground/75 hover:text-invert-foreground transition-colors touch-target"
+    >
+      Made with{" "}
+      <HeartIcon className="size-3 text-invert-foreground fill-current" /> by
+      Asymmetric.al
+    </a>
+  );
+}
+
 export function Footer({
   brand,
   giving,
+  credit = <FooterCredit />,
 }: {
   brand?: ReactNode;
   giving?: ReactNode;
+  credit?: ReactNode;
 }) {
   return (
     <footer className="bg-invert text-invert-foreground py-12 sm:py-16 lg:py-24 border-t border-invert-foreground/5">
@@ -121,16 +138,7 @@ export function Footer({
         </div>
 
         <div className="pt-8 sm:pt-12 border-t border-invert-foreground/5 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6">
-          <a
-            href="https://asymmetric.al/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-invert-foreground/75 hover:text-invert-foreground transition-colors touch-target"
-          >
-            Made with{" "}
-            <HeartIcon className="size-3 text-invert-foreground fill-current" />{" "}
-            by Asymmetric.al
-          </a>
+          {credit}
           <div className="flex flex-wrap justify-center gap-4 sm:gap-8 text-xs font-semibold uppercase tracking-widest text-invert-foreground/75">
             {legalLinks.map((link) => (
               <Link

@@ -323,13 +323,20 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
       const tenant = "00000000-0000-4000-8000-0000000000a1";
+      const siteId = "00000000-0000-4000-8000-00000000c0c1";
       const release = "00000000-0000-4000-8000-00000000e1e1";
       state.resolveRows = [
         releases === "true"
-          ? { tenant_id: tenant, release_id: release, listed: true }
+          ? {
+              tenant_id: tenant,
+              release_id: release,
+              listed: true,
+              site_id: siteId,
+              generation: 42,
+            }
           : {
               tenant_id: tenant,
-              site_id: "00000000-0000-4000-8000-00000000c0c1",
+              site_id: siteId,
               generation: 42,
               surfaces: ["website"],
               state: "active",
@@ -371,9 +378,12 @@ describe("N5 PR 1 signed domain probe (R1)", () => {
       expect(page.headers.get("x-middleware-request-x-asym-release-id")).toBe(
         releases === "true" ? release : null,
       );
+      expect(page.headers.get("x-middleware-request-x-asym-site-id")).toBe(
+        releases === "true" ? siteId : null,
+      );
       expect(
         page.headers.get("x-middleware-request-x-asym-name-generation"),
-      ).toBeNull();
+      ).toBe(releases === "true" ? "42" : null);
     },
   );
 
