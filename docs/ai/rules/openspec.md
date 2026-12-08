@@ -112,10 +112,12 @@ capability, verify every applicable task and artifact, confirm the entire
 change is present on the accepted target branch, pass strict validation and
 obtain independent whole-change OpenSpec Verify evidence.
 
-The factory scopes issues and reads governing files at the recorded commit.
-Its independent reviewer verdicts, check receipts, publication state and
-confirmed merge determine each delivery milestone. Lifecycle actions provide
-agent instructions and grant no factory or deployment authority.
+A delivery milestone is decided by the evidence for it: the review verdicts,
+the check results on the exact head, publication and a confirmed merge.
+Lifecycle actions provide agent instructions and grant no review, merge,
+factory or deployment authority. When the factory delivers a change, it
+scopes issues, reads governing files at the recorded commit and records that
+evidence (`scripts/archon-factory/pack/README.md`).
 
 ---
 

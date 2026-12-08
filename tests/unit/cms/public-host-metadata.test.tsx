@@ -360,4 +360,49 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       }
     }
   });
+
+  it("keeps /no-access metadata neutral on an organization host and keeps Core defaults on Core's host", async () => {
+    const { siteConfig } = await import("@asym/config/site");
+    const noAccess =
+      (await import("../../../apps/donor/app/no-access/page")) as {
+        generateMetadata?: () => Promise<Record<string, unknown>>;
+        metadata?: Record<string, unknown>;
+      };
+    expect(typeof noAccess.generateMetadata).toBe("function");
+    expect(noAccess.metadata).toBeUndefined();
+
+    state.headers = new Headers({
+      host: HOST,
+      "x-asym-pathname": "/no-access",
+    });
+    const orgMeta = await noAccess.generateMetadata!();
+    expect(orgMeta).toEqual({
+      title: "No access",
+      description: "Your account does not have permission to view this page.",
+    });
+    for (const forbidden of [
+      "metadataBase",
+      "keywords",
+      "authors",
+      "creator",
+      "publisher",
+      "openGraph",
+      "twitter",
+      "verification",
+      "other",
+      "category",
+      "applicationName",
+    ]) {
+      expect(orgMeta).not.toHaveProperty(forbidden);
+    }
+
+    state.headers = new Headers({
+      host: "localhost:3168",
+      "x-asym-pathname": "/no-access",
+    });
+    const coreMeta = await noAccess.generateMetadata!();
+    expect(coreMeta.title).toBe(`No access | ${siteConfig.name}`);
+    expect(coreMeta.applicationName).toBe(siteConfig.name);
+    expect(coreMeta.openGraph).toMatchObject({ siteName: siteConfig.name });
+  });
 });

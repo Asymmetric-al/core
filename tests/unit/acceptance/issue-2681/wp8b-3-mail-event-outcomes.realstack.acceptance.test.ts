@@ -1063,12 +1063,12 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       await db.query(`CREATE OR REPLACE FUNCTION private.mail_reason_tokens(p_text text)
         RETURNS text LANGUAGE plpgsql IMMUTABLE SET search_path='' AS $$
         BEGIN
-          IF p_text = '551' THEN PERFORM pg_sleep(1.2); RETURN '551'; END IF;
+          IF p_text = '551' THEN PERFORM pg_sleep(5.5); RETURN '551'; END IF;
           RETURN substring(p_text from '^[245][0-9]{2}');
         END; $$`);
       await db.query("SET LOCAL enable_seqscan=off");
       const result = await db.query(
-        "SELECT private.mail_addresses_scrub(1,1) AS stats",
+        "SELECT private.mail_addresses_scrub(1,5) AS stats",
       );
       expect(result.rows[0].stats).toMatchObject({
         event_errors: 1,

@@ -24,6 +24,7 @@ export const MANIFEST_GUARDS = [
 
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const ORACLE_FILE = /^(.+)\/tests\/oracles\/(?:.+\/)?[^/]+\.oracle\.ts$/;
 const CODE_EXTENSION = /\.[cm]?[jt]sx?$/;
 const NAME = "A-Za-z0-9_\\-";
 const BEFORE = `(?<![${NAME}.])`;
@@ -65,6 +66,32 @@ export function vitestCommand(files, root) {
           "run",
           ...run,
         ],
+        shell: false,
+      }
+    : null;
+}
+
+export function isOracleFile(file) {
+  return ORACLE_FILE.test(file);
+}
+
+export function oracleWorkspaces(files) {
+  return [
+    ...new Set(
+      files.flatMap((file) => {
+        const workspace = ORACLE_FILE.exec(file)?.[1];
+        return workspace ? [workspace] : [];
+      }),
+    ),
+  ].sort();
+}
+
+export function oracleCommand(files, root) {
+  const workspaces = oracleWorkspaces(files);
+  return workspaces.length > 0
+    ? {
+        command: process.execPath,
+        args: [path.join(root, "scripts", "oracles", "run.mjs"), ...workspaces],
         shell: false,
       }
     : null;
@@ -502,7 +529,9 @@ function main(argv) {
     changed,
     tracked,
     testFiles: tracked.filter(
-      (file) => TEST_FILE.test(file) && existsSync(path.join(root, file)),
+      (file) =>
+        (TEST_FILE.test(file) || isOracleFile(file)) &&
+        existsSync(path.join(root, file)),
     ),
     read,
     changedScripts: changed.includes("package.json")
@@ -524,28 +553,42 @@ function main(argv) {
     process.stderr.write(`  ${String(count).padStart(4)}  ${file}\n`);
   }
   for (const note of found.notes) process.stderr.write(`note: ${note}\n`);
+  const oracles = oracleCommand(found.files, root);
+  if (oracles !== null) {
+    process.stderr.write(
+      `oracle files run with: bun run test:oracles ${oracleWorkspaces(found.files).join(" ")}\n`,
+    );
+  }
   if (!options.run) return 0;
 
-  const elsewhere = found.files.filter((file) => !inRootVitest(file));
+  const elsewhere = found.files.filter(
+    (file) => !inRootVitest(file) && !isOracleFile(file),
+  );
   if (elsewhere.length > 0) {
     process.stderr.write(
       `not run here, each has a runner of its own (a browser spec runs by the script its CI step runs):\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
     );
   }
-  const command = vitestCommand(found.files, root);
-  if (command === null) {
+  const commands = [vitestCommand(found.files, root), oracles].filter(
+    (command) => command !== null,
+  );
+  if (commands.length === 0) {
     process.stderr.write(
-      "nothing to run: no test file of the root Vitest configuration names a change\n",
+      "nothing to run: no test file of the root Vitest configuration and no oracle file names a change\n",
     );
     return 0;
   }
-  const result = spawnSync(command.command, command.args, {
-    cwd: root,
-    env: withLocalBin(process.env, root),
-    stdio: "inherit",
-    shell: command.shell,
-  });
-  return result.status ?? 1;
+  let status = 0;
+  for (const command of commands) {
+    const result = spawnSync(command.command, command.args, {
+      cwd: root,
+      env: withLocalBin(process.env, root),
+      stdio: "inherit",
+      shell: command.shell,
+    });
+    if (status === 0) status = result.status ?? 1;
+  }
+  return status;
 }
 
 if (
