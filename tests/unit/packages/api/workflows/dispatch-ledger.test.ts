@@ -1484,6 +1484,117 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(fake.queriedTables).toContain("email_inbound_messages");
     expect(dispatcher).not.toHaveBeenCalled();
   });
+
+  it("counts each failing inbound-resume send once and dead-letters after ten attempts with 60s * n backoff", async () => {
+    const { table, client } = ledgerTable();
+    table.autoOwnInbound = true;
+    const baseMs = Date.parse("2026-06-11T00:00:00.000Z");
+    table.now = new Date(baseMs).toISOString();
+    table.seedStored(
+      {
+        tenantId: TENANT_ID,
+        productArea: "email",
+        workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+        subject: { type: "email_inbound_message", id: INBOUND_ID },
+        idempotencyKey: `inbound-email-resume/${INBOUND_ID}/1`,
+        context: {},
+      },
+      table.now,
+    );
+    const dispatcher = vi.fn(async () => REFUSED);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let currentMs = baseMs;
+      for (let attempt = 1; attempt <= 10; attempt += 1) {
+        vi.setSystemTime(currentMs);
+        table.now = new Date(currentMs).toISOString();
+
+        const summary = await runDispatchRecoveryScan(
+          { client, dispatcher },
+          { now: new Date(currentMs) },
+        );
+
+        const expectedNextMs = currentMs + 60_000 * attempt;
+        expect(summary).toMatchObject({
+          dispatched: 0,
+          failed: 1,
+          deadLettered: 0,
+        });
+        expect(dispatcher).toHaveBeenCalledTimes(attempt);
+        expect(table.rows[0]).toMatchObject({
+          status: "failed",
+          dispatch_attempts: attempt,
+          next_attempt_at: new Date(expectedNextMs).toISOString(),
+        });
+        currentMs = expectedNextMs;
+      }
+
+      vi.setSystemTime(currentMs);
+      table.now = new Date(currentMs).toISOString();
+      const parked = await runDispatchRecoveryScan(
+        { client, dispatcher },
+        { now: new Date(currentMs) },
+      );
+
+      expect(parked).toMatchObject({
+        dispatched: 0,
+        failed: 0,
+        deadLettered: 1,
+      });
+      expect(dispatcher).toHaveBeenCalledTimes(10);
+      expect(table.rows[0]).toMatchObject({
+        status: "dead_letter",
+        dispatch_attempts: 10,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the inbound-resume start fence against concurrent dispatch and counts an accepted send once", async () => {
+    const { table, client } = ledgerTable();
+    table.autoOwnInbound = true;
+    const seeded = table.seedStored({
+      tenantId: TENANT_ID,
+      productArea: "email",
+      workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+      subject: { type: "email_inbound_message", id: INBOUND_ID },
+      idempotencyKey: `inbound-email-resume/${INBOUND_ID}/2`,
+      context: {},
+    });
+    const blockedDispatcher = vi.fn(async () => ACCEPTED);
+    table.underUpdate = () => {
+      table.underUpdate = null;
+      table.rows[0]!.dispatch_attempts = 1;
+    };
+
+    const fenced = await dispatchWithWorkClaim(
+      { client, dispatcher: blockedDispatcher },
+      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      "inbound-email-resume",
+    );
+
+    expect(fenced.outcome).toBe("pending");
+    expect(blockedDispatcher).not.toHaveBeenCalled();
+
+    table.rows[0]!.dispatch_attempts = 0;
+    const acceptedDispatcher = vi.fn(async () => ACCEPTED);
+    const delivered = await dispatchWithWorkClaim(
+      { client, dispatcher: acceptedDispatcher },
+      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      "inbound-email-resume",
+    );
+
+    expect(delivered.outcome).toBe("dispatched");
+    expect(delivered.request.dispatchAttempts).toBe(1);
+    expect(table.rows[0]).toMatchObject({
+      status: "dispatched",
+      dispatch_attempts: 1,
+      event_ids: ["evt-late"],
+    });
+    expect(acceptedDispatcher).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("workflow dispatch ledger migration", () => {
