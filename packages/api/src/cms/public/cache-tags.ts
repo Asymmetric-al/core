@@ -75,6 +75,13 @@ export function publicSiteCacheTag(
   return `${TAG_PREFIX}:site:${sanitizeCacheTagSegment(context.siteId)}`;
 }
 
+export function publicSiteGenerationTag(
+  siteId: string,
+  generation: number,
+): string {
+  return `${TAG_PREFIX}:site:${sanitizeCacheTagSegment(siteId)}:gen:${sanitizeCacheTagSegment(generation)}`;
+}
+
 /**
  * Reserved Phase 2 dimension: per-locale invalidation. Returns `null` until
  * locale values ship (#483).

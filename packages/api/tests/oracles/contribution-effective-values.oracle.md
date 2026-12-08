@@ -2,21 +2,25 @@
 
 ## What this oracle owns
 
-`deriveEffectiveContribution` in `src/admin/contribution-shared/effective-values.ts` derives a legacy gift's current scalars, designation lines and before/after summary from its original values and recorded adjustments. A read preserves the supplied records. Hub, CRM and receipt readers can supply the same records in different orders.
+`deriveEffectiveContribution` in `src/admin/contribution-shared/effective-values.ts` derives a gift's current scalars, designation lines and before/after summary from its original values, recorded adjustments, and (for posted line-based gifts) posted projection lines and original allocations. A read preserves the supplied records. Hub, CRM and receipt readers can supply the same records in different orders.
 
 ## The contract at a glance
 
-| Adjustments supplied to the fold                                                           | Observation                                                                |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| A CRM amount correction of 259 cents on an original gift of 101 cents                      | The effective amount is 259 cents. The original still says 101.            |
-| No correction supplies designation lines                                                   | The fold returns `null`, so the caller uses its staged split.              |
-| One correction supplies 40 cents for C and 61 for B, followed by a payment-only correction | Both corrected lines remain in effect.                                     |
-| A scalar changes and an allocation is supplied                                             | The summary includes the changed scalar and reports a material difference. |
-| Two amounts one microsecond apart, with the newer correction read first                    | The newer amount wins.                                                     |
-| Two different amounts at the same instant                                                  | Either amount is allowed. Both reads must return the same amount.          |
-| The same rows in reverse read order                                                        | The gift, allocations, change flag and changed-field membership agree.     |
-| Three different amounts at the same instant, read in all six orders                        | One amount, the same in every order.                                       |
-| The same three, with all three timestamps written alike                                    | One amount, the same in every order.                                       |
+| Adjustments supplied to the fold                                                                | Observation                                                                                             |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| A CRM amount correction of 259 cents on an original gift of 101 cents                           | The effective amount is 259 cents. The original still says 101.                                         |
+| No correction supplies designation lines                                                        | The fold returns `null`, so the caller uses its staged split.                                           |
+| One correction supplies 40 cents for C and 61 for B, followed by a payment-only correction      | Both corrected lines remain in effect.                                                                  |
+| A scalar changes and an allocation is supplied                                                  | The summary includes the changed scalar and reports a material difference.                              |
+| Two amounts one microsecond apart, with the newer correction read first                         | The newer amount wins.                                                                                  |
+| Two different amounts at the same instant                                                       | Either amount is allowed. Both reads must return the same amount.                                       |
+| The same rows in reverse read order                                                             | The gift, allocations, change flag and changed-field membership agree.                                  |
+| Three different amounts at the same instant, read in all six orders                             | One amount, the same in every order.                                                                    |
+| The same three, with all three timestamps written alike                                         | One amount, the same in every order.                                                                    |
+| Posted lines of 100 cents for a fund plus 7 cents of fee cover                                  | Effective amount is 107 cents; top-level fund comes only from the non-fee line; both lines are exposed. |
+| Two non-fee posted lines on a split gift                                                        | Top-level fund and missionary are `null` so no designation reads as primary.                            |
+| Empty `postedLines` array                                                                       | Throws `"The posted gift has no projection lines."`.                                                    |
+| Staged worker fund (`missionary_id: null`) posted with its resolved missionary on the same fund | No false `missionaryId` or `designationLines` change; transferring to another fund flags both.          |
 
 ## Where it is easy to get wrong
 
@@ -29,6 +33,7 @@ An amount recorded from CRM carries the same authority as an amount recorded fro
 - `contribution.effective.read-order-independent` compares effective scalars, designation lines, the difference flag and the multiset of field names across every order read. ADR-CD-004 requires CRM, Hub, detail and reporting to consume the same effective fold.
 - `contribution.effective.single-allocation` owes the staged fallback until an applied correction supplies a designation set. A sole supplied set survives scalar-only corrections. ADR-CD-008 treats the complete designation set as financial truth. The contribution corrections requirement extends corrected allocation truth to staff and donor read models.
 - `contribution.effective.changed-fields-match` owes exactly the changed scalar names, each once, and a true difference flag whenever any scalar changes. With no supplied lines, the flag is true exactly when a scalar changes. ADR-CD-004 and the contribution corrections requirement call for explainable original and effective values.
+- `contribution.effective.posted-projection-lines` owns the posted line-based projection branch: refusing an empty `postedLines` list, summing every posted line including fee cover into `effective.amountCents`, reporting top-level `fundId` and `missionaryId` only when exactly one non-fee-cover line exists, projecting every posted line with preserved staged `id` and `memo`, and computing `designationsChanged` and scalar diffs against `originalAllocations` without flagging a same-fund resolved worker as changed. ADR-CD-004, ADR-CD-008, `contribution-operations`, and `donation-lifecycle` establish one effective fold, equal first-class designations, exact gross conservation, and explainable before/after summaries.
 
 ## Model
 
@@ -39,6 +44,7 @@ An amount recorded from CRM carries the same authority as an amount recorded fro
 - `owedOneTruth` requires agreement between reads. It needs no preferred winner for competing allocation corrections.
 - `owedAllocations` finds the supplied sets in each read prefix. Zero suppliers owe `null`, one owes the full set. `allocationSet` sorts copies by all five line attributes for comparison, preserving duplicate lines. Exact predictions stop at the second supplier.
 - `owedSummary` compares each independently predicted scalar with its original value. At a tie, the summary must match the actual returned scalars as well as one of the allowed before/after outcomes. Line labels play no part in deciding which scalar names are owed.
+- `planPosted` normalizes distinct positive `line_number` values for generated `postedLines` and preserves optional explicit or omitted `line_number` values on `originalAllocations`. `owedPosted` independently refuses empty `postedLines`, sums all posted line amounts, derives top-level fund/missionary solely from a unique non-fee-cover line, resolves same-fund staged workers without calling the SUT, projects staged IDs and memos with `donation_id:line_number` / `null` fallbacks, and computes the sorted `changedFields` and `materiallyDiffers` outcome across all allowed `paymentStatus` values from applied adjustments.
 
 ## Histories
 
@@ -52,6 +58,7 @@ The writer supplies its action type and source surface independently to the adju
 - `readOrderStates` requires opposite delivery orders, a reversed adjustment, two corrections supplying lines and three distinct amounts at one instant. The two-supplier construction uses distinct sets. The three-way tie supplies 1, 2 and 3 cents. An order and its reverse keep the middle record in place, so the law reads every rotation of both, and each record is read first, in the middle and last. Its three timestamps are written three ways. A second three-way tie writes them alike, as rows from one database are, so a fold that tells ties apart by their text is read in every order too.
 - `allocationStates` and `summaryStates` both exercise `splitAndPayment`. An amount correction precedes a balanced two-line allocation with distinct destinations, then a payment-only correction follows it.
 - `summaryHistories` mixes the original `linelessHistories` with `appliedHistories` carrying optional allocations. The summary law has one fixed history: the 101-to-99-cent change followed by a 38/61-cent allocation. Its constructions retain `splitAndPayment`, an empty history and a field explicitly restored to its original value. The fixed 40/61-cent split followed by a payment correction belongs to the allocation law, and the read-order law has two: an amount-then-fund pair read in both orders, which the unrepaired fold also passes, and two amounts recorded a microsecond apart in one millisecond, which it fails.
+- `postedHistories` generates 0 to 4 posted projection lines with optional fee-cover flags and optional `originalAllocations` carrying explicit, null, or omitted `line_number` values alongside applied legacy adjustments. Fixed histories cover an empty `originalAllocations` array and a posted projection overriding a legacy amount adjustment while retaining a payment-status adjustment. `postedStates` requires empty projection lines, single designated line with fee cover, two-line splits, fee-cover-only projections, omitted original allocations, same-fund resolved worker matching, cross-fund transfers, null-fund worker mismatches, positional memo/ID preservation, zero-sum line amount shifts, line-count changes, line-number mismatches, and same-fund missionary changes.
 
 ## Driver and check
 
@@ -62,6 +69,7 @@ Every driver calls the real fold with fresh records and records exceptions so th
 - `readInEveryRotation` folds a generated order, its reverse and every rotation of both, sorting a copy of each returned changed-field list. For three corrections that is every order. `checkOneTruth` compares every successful result with the first, including duplicate field names. Its calibrations make the returned line set, the amount at a two-way tie, or the amount at a three-way tie, written three ways or alike, depend on delivery order. The last returns the middle correction read, which a sequence and its reverse share.
 - `readAllocations` folds each prefix, including the empty prefix. `checkAllocations` checks each predicted fallback or complete set. Its calibration restores staged allocations after the payment-only correction.
 - `readSummary` records sorted names and the difference flag. With supplied lines it projects the scalar names, retaining duplicates. `checkSummary` compares those observations with the before/after prediction. When only the allocation might differ, either boolean flag is allowed. Calibrations list a restated field, report a difference for an empty history, and hide a changed amount behind an allocation label.
+- `readPosted` calls `deriveEffectiveContribution` with cloned `postedLines` and optional `originalAllocations`, sorting `changedFields` and recording thrown refusals. `checkPosted` checks the observed outcome against `owedPosted`. Calibrations fail to refuse empty `postedLines`, exclude fee cover from `effective.amountCents`, promote the first split line as primary `fundId`, flag a same-fund resolved worker as changed, and drop staged IDs and memos.
 
 ## Limits
 
@@ -69,5 +77,5 @@ Every driver calls the real fold with fresh records and records exceptions so th
 - The laws call the fold. Keyed correction retries read the persisted `receipt_decision` directly on `develop`; rebuilt receipts filter corrections recorded by the requested instant using microsecond-precision `receiptTimestampKey` (rejecting unreadable timestamps) and select `id` for tie-breaking through the fold. Example tests in `tests/unit/packages/api/admin/contribution-adjustment-operations.test.ts` and `tests/unit/packages/api/giving-receipts-send.test.ts` hold those callers, not a law.
 - Exact value and allocation predictions use applied records. Reversed records are exercised for preservation and consistency between reads. Their financial effect is an open owner question.
 - ADR-CD-004 directs posted corrections through exact per-line/source postings and forbids replacing a whole line array. It leaves open how the legacy fold should reconcile two or more supplied sets, including whole-array selection versus per-line merging. The allocation law covers an absent set and a single nonempty set. An explicitly empty array has no decided legacy clearing semantics.
-- The fold receives no staged lines for comparing before and after. The accepted text leaves open how to label a line-only change and what material-difference flag to report for it. The gap ledger records the two mutations that omit the designation label. The presentation order of changed-field names is also unspecified.
+- The fold receives no staged lines for comparing before and after when `postedLines` is omitted. In that legacy path, the accepted text leaves open how to label a line-only change and what material-difference flag to report for it. With `postedLines` supplied, `contribution.effective.posted-projection-lines` checks `designationLines` and `materiallyDiffers` directly against `originalAllocations`, keeping summed posted amounts within `Number.MAX_SAFE_INTEGER`. The presentation order of changed-field names is also unspecified.
 - The boundary is the in-memory fold. Database row loading and ordering, `mapContributionAdjustmentRow`, the detail projection, posting SQL, refund admission and donor identity changes have their own seams.

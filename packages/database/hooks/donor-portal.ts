@@ -7,6 +7,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 
+import type { QueryClient } from "@tanstack/react-query";
+
 export type DonorPortalDonation = {
   id: string;
   date: string;
@@ -164,13 +166,113 @@ export type DonorPortalPatch = {
 
 const DONOR_PORTAL_QUERY_KEY = ["donor", "portal"] as const;
 
-export async function fetchDonorPortalSnapshot(): Promise<DonorPortalSnapshot> {
+const EMPTY_DONOR_PORTAL_ADDRESS: DonorPortalAddress = {
+  street: "",
+  street2: "",
+  city: "",
+  state: "",
+  zip: "",
+  country: "",
+};
+
+export function applyCommittedDonorPortalPatch(
+  snapshot: DonorPortalSnapshot,
+  patch: DonorPortalPatch,
+): DonorPortalSnapshot {
+  const nextProfile = snapshot.profile
+    ? {
+        ...snapshot.profile,
+        displayName:
+          patch.displayName !== undefined
+            ? patch.displayName
+            : patch.firstName !== undefined || patch.lastName !== undefined
+              ? [patch.firstName?.trim(), patch.lastName?.trim()]
+                  .filter(Boolean)
+                  .join(" ") || snapshot.profile.displayName
+              : snapshot.profile.displayName,
+        phone: patch.phone !== undefined ? patch.phone : snapshot.profile.phone,
+        avatarUrl:
+          patch.avatarUrl !== undefined
+            ? patch.avatarUrl
+            : snapshot.profile.avatarUrl,
+      }
+    : snapshot.profile;
+
+  const nextDonor = snapshot.donor
+    ? {
+        ...snapshot.donor,
+        preferredContact:
+          patch.preferredContact !== undefined
+            ? patch.preferredContact
+            : snapshot.donor.preferredContact,
+        receiptEmailFrequency:
+          patch.receiptEmailFrequency !== undefined
+            ? patch.receiptEmailFrequency
+            : snapshot.donor.receiptEmailFrequency,
+        defaultUpdateFrequency:
+          patch.defaultUpdateFrequency !== undefined
+            ? patch.defaultUpdateFrequency
+            : snapshot.donor.defaultUpdateFrequency,
+        preferredLanguage:
+          patch.preferredLanguage !== undefined
+            ? patch.preferredLanguage
+            : snapshot.donor.preferredLanguage,
+        doNotContact:
+          patch.doNotContact !== undefined
+            ? patch.doNotContact
+            : snapshot.donor.doNotContact,
+        doNotEmail:
+          patch.doNotEmail !== undefined
+            ? patch.doNotEmail
+            : snapshot.donor.doNotEmail,
+        givingPreferences:
+          patch.givingPreferences !== undefined
+            ? {
+                ...snapshot.donor.givingPreferences,
+                ...patch.givingPreferences,
+              }
+            : snapshot.donor.givingPreferences,
+        address:
+          patch.address === undefined
+            ? snapshot.donor.address
+            : patch.address === null
+              ? null
+              : {
+                  ...(snapshot.donor.address ?? EMPTY_DONOR_PORTAL_ADDRESS),
+                  ...patch.address,
+                },
+      }
+    : snapshot.donor;
+
+  return {
+    ...snapshot,
+    ...(nextProfile !== undefined ? { profile: nextProfile } : {}),
+    ...(nextDonor !== undefined ? { donor: nextDonor } : {}),
+  };
+}
+
+const donorPortalMutationGenerations = new WeakMap<QueryClient, number>();
+
+function getDonorPortalMutationGeneration(queryClient: QueryClient): number {
+  return donorPortalMutationGenerations.get(queryClient) ?? 0;
+}
+
+function bumpDonorPortalMutationGeneration(queryClient: QueryClient): number {
+  const next = getDonorPortalMutationGeneration(queryClient) + 1;
+  donorPortalMutationGenerations.set(queryClient, next);
+  return next;
+}
+
+export async function fetchDonorPortalSnapshot(
+  signal?: AbortSignal,
+): Promise<DonorPortalSnapshot> {
   const response = await ownApiFetch("/api/donor/portal", {
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
     },
     method: "GET",
+    ...(signal ? { signal } : {}),
   });
 
   const payload = await parseJsonResponse<{ portal: DonorPortalSnapshot }>(
@@ -201,9 +303,24 @@ export function knownDonorRecipient(missionaryId: string | null) {
 }
 
 export function useDonorPortalSnapshot() {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: DONOR_PORTAL_QUERY_KEY,
-    queryFn: fetchDonorPortalSnapshot,
+    queryFn: async ({ signal }) => {
+      const generationAtStart = getDonorPortalMutationGeneration(queryClient);
+      const snapshot = await fetchDonorPortalSnapshot(signal);
+      if (
+        signal.aborted ||
+        getDonorPortalMutationGeneration(queryClient) !== generationAtStart
+      ) {
+        const current = queryClient.getQueryData<DonorPortalSnapshot>(
+          DONOR_PORTAL_QUERY_KEY,
+        );
+        if (current) return current;
+      }
+      return snapshot;
+    },
   });
 }
 
@@ -211,6 +328,10 @@ export function useUpdateDonorPortal() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    onMutate: async () => {
+      bumpDonorPortalMutationGeneration(queryClient);
+      await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
+    },
     mutationFn: async (patch: DonorPortalPatch) => {
       const response = await ownApiFetch("/api/donor/portal", {
         body: JSON.stringify(patch),
@@ -222,10 +343,25 @@ export function useUpdateDonorPortal() {
         method: "PATCH",
       });
 
-      return parseJsonResponse<{ portal: DonorPortalSnapshot }>(response);
+      return parseJsonResponse<{
+        portal: DonorPortalSnapshot | null;
+        saved: true;
+        refreshError?: string;
+      }>(response);
     },
-    onSuccess: ({ portal }) => {
-      queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+    onSuccess: async ({ portal }, patch) => {
+      bumpDonorPortalMutationGeneration(queryClient);
+      await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
+      if (portal) {
+        queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+        return;
+      }
+      queryClient.setQueryData<DonorPortalSnapshot | undefined>(
+        DONOR_PORTAL_QUERY_KEY,
+        (current) =>
+          current ? applyCommittedDonorPortalPatch(current, patch) : current,
+      );
+      void queryClient.invalidateQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
     },
   });
 }

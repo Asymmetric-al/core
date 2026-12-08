@@ -344,11 +344,27 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         }
         const before = (await recordsOf(db, f.A.tenant))[0]!;
         expect(before.status).toBe(variant === "sent" ? "sent" : "submitting");
+        const correctionLinks = async () =>
+          (
+            await db.query(
+              `select g.donation_id, f.facts_version, f.total_amount_cents::int as cents
+             from private.refund_receipt_corrections c
+             join public.gift_receipt_facts f on f.tenant_id=c.tenant_id and f.id=c.facts_id
+             join public.posted_gifts g on g.tenant_id=f.tenant_id and g.id=f.posted_gift_id
+             where c.tenant_id=$1 and c.delivery_id=$2`,
+              [f.A.tenant, before.id],
+            )
+          ).rows;
+        const successor = [
+          { donation_id: f.donation, facts_version: 2, cents: 6000 },
+        ];
         const a = await commit(async () => {
           const e = await event(f.A, f.pi, 4000);
           await drain(e.event);
           return e;
         });
+        if (variant === "sent")
+          expect(await correctionLinks()).toEqual(successor);
         release.resolve();
         await sending.catch(() => undefined);
         await commit(async () => {
@@ -361,14 +377,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           consent: before.consent,
           status: variant === "lost response" ? "unknown" : "sent",
         });
-        expect(
-          (
-            await db.query(
-              "select f.total_amount_cents::int cents from private.refund_receipt_corrections c join public.gift_receipt_facts f on f.id=c.facts_id and f.tenant_id=c.tenant_id where c.tenant_id=$1 and c.delivery_id=$2",
-              [f.A.tenant, before.id],
-            )
-          ).rows,
-        ).toEqual([{ cents: 6000 }]);
+        expect(await correctionLinks()).toEqual(successor);
         expect(fake.calls).toHaveLength(1);
       } finally {
         release.resolve();

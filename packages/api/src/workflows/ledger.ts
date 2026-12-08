@@ -7,6 +7,7 @@ import {
 import { envelopeInvalidMessage } from "./envelope-guard";
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
+  MEMBER_INVITATION_EVENT,
   workflowEventEnvelopeSchema,
   type WorkflowEventEnvelope,
 } from "./events";
@@ -181,11 +182,17 @@ interface RecordOutcomeInput {
   request: WorkflowDispatchRequest;
   result: WorkflowDispatchResult;
   now?: Date;
+  attemptCounted?: boolean;
 }
 
 async function recordDispatchOutcome(
   client: WorkflowLedgerClient,
-  { request, result, now = new Date() }: RecordOutcomeInput,
+  {
+    request,
+    result,
+    now = new Date(),
+    attemptCounted = false,
+  }: RecordOutcomeInput,
 ): Promise<WorkflowDispatchRequest> {
   const recordable: WorkflowDispatchRequestStatus[] = result.dispatched
     ? ["pending", "failed", "dead_letter"]
@@ -197,7 +204,9 @@ async function recordDispatchOutcome(
 
   for (let attempt = 1; attempt <= lastWrite; attempt += 1) {
     const countGuarded = attempt <= OUTCOME_WRITE_ATTEMPTS;
-    const attempts = basis.dispatchAttempts + 1;
+    const attempts = attemptCounted
+      ? basis.dispatchAttempts
+      : basis.dispatchAttempts + 1;
 
     const patch = result.dispatched
       ? {
@@ -304,6 +313,7 @@ export interface DispatchLedgerRequestResult {
 export async function dispatchLedgerRequest(
   deps: RequestWorkflowDispatchDeps,
   request: WorkflowDispatchRequest,
+  options?: { attemptCounted?: boolean },
 ): Promise<DispatchLedgerRequestResult> {
   const dispatcher = deps.dispatcher ?? dispatchWorkflowEvent;
 
@@ -327,6 +337,7 @@ export async function dispatchLedgerRequest(
     const failed = await recordDispatchOutcome(deps.client, {
       request,
       result: { dispatched: false, eventIds: [], error },
+      attemptCounted: options?.attemptCounted,
     });
 
     return { outcome: "failed", request: failed, error };
@@ -341,6 +352,7 @@ export async function dispatchLedgerRequest(
   const updated = await recordDispatchOutcome(deps.client, {
     request,
     result,
+    attemptCounted: options?.attemptCounted,
   });
 
   const outcome: DispatchLedgerRequestResult["outcome"] =
@@ -381,6 +393,7 @@ export function isInboundResumeKey(rowId: string, key: string): boolean {
 function rereadsBeforeDispatch(request: CreateDispatchRequestInput): boolean {
   return (
     isInitialInbound(request) ||
+    request.workflowName === MEMBER_INVITATION_EVENT ||
     (isInboundRequest(request) &&
       isInboundResumeKey(request.subject.id, request.idempotencyKey))
   );
@@ -494,7 +507,10 @@ async function dispatchClaimedRequest(
     const resume = isInboundResume(current);
     if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
       return { outcome: "pending", request: current, error: null };
-    if (!(await ownsInboundHandoff(deps.client, current)))
+    if (
+      isInboundRequest(current) &&
+      !(await ownsInboundHandoff(deps.client, current))
+    )
       return retireSupersededInbound(deps.client, current);
     if (resume) {
       const started = await deps.client
@@ -512,6 +528,11 @@ async function dispatchClaimedRequest(
         );
       if (!started.data)
         return { outcome: "pending", request: current, error: null };
+      return await dispatchLedgerRequest(
+        deps,
+        { ...current, dispatchAttempts: current.dispatchAttempts + 1 },
+        { attemptCounted: true },
+      );
     }
     return await dispatchLedgerRequest(deps, current);
   }

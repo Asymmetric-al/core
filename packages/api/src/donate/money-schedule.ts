@@ -235,6 +235,15 @@ export function classifyProviderReadFailure(
     : "read_failed";
 }
 
+function isMissingResource(error: unknown): boolean {
+  if (!isRecord(error)) return false;
+  const raw = isRecord(error.raw) ? error.raw : {};
+  return (
+    (error.statusCode ?? raw.statusCode) === 404 &&
+    (error.code ?? raw.code) === "resource_missing"
+  );
+}
+
 const OPERATION_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -437,8 +446,14 @@ export async function runMoneySchedule(
         p_reply: reply,
       });
     const prepared = await command(null);
-    if (prepared.error) return false;
-    const plan = endedReadPlan.parse(prepared.data);
+    if (prepared.error)
+      throw new Error(
+        `comparison_refused ${prepared.error.code ?? "no_code"} ${prepared.error.message}`,
+      );
+    const parsedPlan = endedReadPlan.safeParse(prepared.data);
+    if (!parsedPlan.success)
+      throw new Error("comparison_refused unrecognized_answer");
+    const plan = parsedPlan.data;
     if (plan.outcome !== "read") return true;
     const expiresAt = Date.parse(plan.expires_at);
     if (Date.now() >= expiresAt) return "deferred";
@@ -479,12 +494,7 @@ export async function runMoneySchedule(
     } catch (error) {
       if (classifyProviderReadFailure(error) === "access_lost") {
         reply = { ...authorized, access_lost: true };
-      } else if (
-        plan.kind === "intent" &&
-        isRecord(error) &&
-        error.statusCode === 404 &&
-        error.code === "resource_missing"
-      ) {
+      } else if (plan.kind === "intent" && isMissingResource(error)) {
         reply = {
           ...authorized,
           missing: true,
@@ -498,13 +508,18 @@ export async function runMoneySchedule(
     }
     if (!withinBudget(databaseReserve)) return "deferred";
     const recorded = await command(reply);
-    return (
-      !recorded.error &&
-      isRecord(recorded.data) &&
-      ["recorded", "stale", "expired", "access_lost", "unavailable"].includes(
+    if (recorded.error)
+      throw new Error(
+        `comparison_unrecorded ${recorded.error.code ?? "no_code"} ${recorded.error.message}`,
+      );
+    if (
+      !isRecord(recorded.data) ||
+      !["recorded", "stale", "expired", "access_lost", "unavailable"].includes(
         String(recorded.data.outcome),
       )
-    );
+    )
+      throw new Error("comparison_refused unrecognized_answer");
+    return true;
   }
 
   async function part(
@@ -548,7 +563,7 @@ export async function runMoneySchedule(
       } catch (error) {
         if (error instanceof CallUnfinished) result.unfinished += 1;
         else result.failures += 1;
-        if (!result.error?.startsWith("comparison_refused"))
+        if (!/^comparison_(refused|unrecorded)/.test(result.error ?? ""))
           result.error = message(error);
       }
     }

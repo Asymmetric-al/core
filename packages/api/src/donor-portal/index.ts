@@ -18,6 +18,8 @@ import { withPlatformOperation } from "../shared/with-operation";
 import type { NextRequest } from "next/server";
 
 const DONOR_PORTAL_UPDATE_ERROR = "Unable to update donor profile.";
+const DONOR_PORTAL_REFRESH_ERROR =
+  "Your changes were saved. Reload to see your latest giving history.";
 
 function fullNameFromPatch(input: {
   firstName?: string;
@@ -182,18 +184,28 @@ export const PATCH = withPlatformOperation(
       }
     }
 
-    const [portal, organizationWebsiteHost] = await Promise.all([
-      getDonorPortalSnapshot({
-        supabaseAdmin,
-        profileId: ctx.profileId,
-        tenantId: ctx.tenantId,
-      }),
-      readOrganizationGivingHost(request, ctx),
-    ]);
+    try {
+      const [portal, organizationWebsiteHost] = await Promise.all([
+        getDonorPortalSnapshot({
+          supabaseAdmin,
+          profileId: ctx.profileId,
+          tenantId: ctx.tenantId,
+        }),
+        readOrganizationGivingHost(request, ctx),
+      ]);
 
-    return NextResponse.json({
-      portal: { ...portal, organizationWebsiteHost },
-    });
+      return NextResponse.json({
+        portal: { ...portal, organizationWebsiteHost },
+        saved: true,
+      });
+    } catch (error) {
+      console.error("[donor-portal] Refresh after save failed", error);
+      return NextResponse.json({
+        portal: null,
+        saved: true,
+        refreshError: DONOR_PORTAL_REFRESH_ERROR,
+      });
+    }
   },
   { roleClasses: ["donor"] },
 );

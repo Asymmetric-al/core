@@ -16,7 +16,7 @@ describe("strict table fake", () => {
     );
   });
 
-  it("refuses an embed, alias or cast in select, and select options other than an exact count", () => {
+  it("refuses an embed, alias or cast in select, and select options other than an exact count (with optional head)", () => {
     const from = () => strictTableClient({ gifts }).from("gifts");
     expect(() => from().select("id, fund:funds(id, name)")).toThrow(
       'select "fund:funds(id, name)" on "gifts" is not modelled',
@@ -24,11 +24,16 @@ describe("strict table fake", () => {
     expect(() => from().select("id, amount::text")).toThrow(
       'select "amount::text" on "gifts" is not modelled',
     );
-    expect(() => from().select("id", { count: "exact", head: true })).toThrow(
-      'select(…, {"count":"exact","head":true}) on "gifts" is not modelled',
+    expect(() => from().select("id", { head: true })).toThrow(
+      'select(…, {"head":true}) on "gifts" is not modelled',
     );
     expect(() => from().select("id", { count: "planned" })).toThrow(
       'select(…, {"count":"planned"}) on "gifts" is not modelled',
+    );
+    expect(() =>
+      from().select("id", { count: "exact", head: true, extra: true }),
+    ).toThrow(
+      'select(…, {"count":"exact","head":true,"extra":true}) on "gifts" is not modelled',
     );
   });
 
@@ -41,6 +46,24 @@ describe("strict table fake", () => {
         .order("amount", { ascending: false })
         .limit(1),
     ).toEqual({ data: [{ id: "g4" }], error: null, count: 3 });
+  });
+
+  it("answers a head-only exact count with null data after applying filters", async () => {
+    expect(
+      await strictTableClient({ gifts })
+        .from("gifts")
+        .select("id", { count: "exact", head: true })
+        .eq("tenant_id", "tenant-a")
+        .in("amount", [9, 10, 100])
+        .limit(1),
+    ).toEqual({ data: null, error: null, count: 3 });
+
+    expect(
+      await strictTableClient({ gifts })
+        .from("gifts")
+        .select("id", { head: true, count: "exact" })
+        .eq("tenant_id", "tenant-b"),
+    ).toEqual({ data: null, error: null, count: 1 });
   });
 
   it("refuses a dotted column, which reaches an embedded resource, or a JSON path in a filter or an order", () => {

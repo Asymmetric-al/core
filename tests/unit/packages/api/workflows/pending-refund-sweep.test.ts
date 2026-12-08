@@ -35,6 +35,7 @@ vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
   reconcileAgedClaimedContributionRefundAttempt: state.reconcileClaimed,
 }));
 
+import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 async function oneTick() {
@@ -67,12 +68,17 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       if (attempt.id !== unknown.id) throw new Error("row unavailable");
       return true;
     });
+    const start = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+    const uuid = vi
+      .spyOn(globalThis.crypto, "randomUUID")
+      .mockReturnValue(start);
     const { result } = await oneTick();
+    uuid.mockRestore();
     expect(state.scan).toHaveBeenCalledTimes(1);
     expect(state.page.mock.calls.map(([input]) => input.afterId)).toEqual([
-      null,
+      start,
       "24",
-      "25",
+      null,
     ]);
     expect(state.adopt).toHaveBeenCalledWith({
       supabaseAdmin: state.client,
@@ -112,5 +118,145 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       retried: 0,
       refunds: { scanned: 1, adopted: 0, failed: 0 },
     });
+  });
+});
+
+describe("a bounded legacy refund sweep per tick", () => {
+  const backlog = (count: number) => {
+    const open = new Set(
+      Array.from({ length: count }, (_, i) => String(i).padStart(4, "0")),
+    );
+    state.page.mockImplementation(async ({ afterId }) =>
+      [...open]
+        .sort()
+        .filter((id) => afterId === null || id > afterId)
+        .slice(0, 25)
+        .map((id) => ({ id })),
+    );
+    state.adopt.mockImplementation(async ({ attempt }) =>
+      open.delete(attempt.id),
+    );
+    return open;
+  };
+
+  it("stops after its page cap and adopts the rest on the next tick", async () => {
+    const open = backlog(60);
+    const first = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      maxPages: 1,
+      startAfter: null,
+    });
+    expect(first).toEqual({
+      scanned: 25,
+      adopted: 25,
+      failed: 0,
+      capped: true,
+    });
+    expect(open.size).toBe(35);
+    const second = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      maxPages: 1,
+      startAfter: null,
+    });
+    expect(second).toMatchObject({ adopted: 25, capped: true });
+    const third = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      maxPages: 1,
+      startAfter: null,
+    });
+    expect(third).toEqual({ scanned: 10, adopted: 10, failed: 0 });
+    expect(open.size).toBe(0);
+  });
+
+  it("caps a tick by default, so a large backlog never holds the step", async () => {
+    backlog(1000);
+    const result = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      startAfter: null,
+    });
+    expect(result).toMatchObject({ capped: true });
+    expect(state.page.mock.calls.length).toBeLessThan(40);
+  });
+
+  it("checks its time budget before each row", async () => {
+    backlog(200);
+    let clock = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    state.adopt.mockImplementation(async () => {
+      clock += 1_000;
+      return true;
+    });
+    const result = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      budgetMs: 40_000,
+      startAfter: null,
+    });
+    expect(result).toMatchObject({ scanned: 40, adopted: 40, capped: true });
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it("stops inside a page once slow rows spend the budget", async () => {
+    backlog(10);
+    let clock = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    state.adopt.mockImplementation(async () => {
+      clock += 15_000;
+      return true;
+    });
+    const result = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      budgetMs: 40_000,
+      startAfter: null,
+    });
+    vi.mocked(Date.now).mockRestore();
+    expect(result).toEqual({
+      scanned: 3,
+      adopted: 3,
+      failed: 0,
+      capped: true,
+    });
+  });
+
+  it("starts each tick at a fresh point, so failing rows cannot starve a later refund", async () => {
+    const ids = [
+      ...Array.from({ length: 30 }, (_, i) => String(i).padStart(4, "0")),
+      "0040",
+    ];
+    state.page.mockImplementation(async ({ afterId }) =>
+      ids
+        .filter((id) => afterId === null || id > afterId)
+        .slice(0, 25)
+        .map((id) => ({ id })),
+    );
+    state.adopt.mockImplementation(async ({ attempt }) => {
+      if (attempt.id !== "0040") throw new Error("row unavailable");
+      return true;
+    });
+    const uuid = vi
+      .spyOn(globalThis.crypto, "randomUUID")
+      .mockReturnValue("0035" as never);
+    const result = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      maxPages: 1,
+    });
+    uuid.mockRestore();
+    expect(state.page.mock.calls[0]![0].afterId).toBe("0035");
+    expect(result).toMatchObject({ adopted: 1, capped: true });
+  });
+
+  it("wraps from the lowest id back to its starting point", async () => {
+    const open = backlog(60);
+    const result = await sweepAgedPendingContributionRefunds({
+      supabaseAdmin: state.client as never,
+      startAfter: "0029",
+    });
+    expect(state.page.mock.calls.map(([input]) => input.afterId)).toEqual([
+      "0029",
+      "0054",
+      null,
+      "0024",
+    ]);
+    expect(result).toEqual({ scanned: 60, adopted: 60, failed: 0 });
+    expect(open.size).toBe(0);
   });
 });

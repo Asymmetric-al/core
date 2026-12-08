@@ -7,10 +7,12 @@ import {
   signSiteChromeProof,
 } from "@asym/auth/release-admission";
 import {
+  NAME_GENERATION_HEADER,
   PAGE_SCOPE_HEADERS,
   PATHNAME_HEADER,
   ROLE_CLASS_HEADER,
   SITE_CHROME_STAMP_HEADER,
+  SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
 import {
   lookUpVerifiedName,
@@ -68,6 +70,10 @@ async function siteNotFound(
   headers.delete(ROLE_CLASS_HEADER);
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
+  if (status.siteId) headers.set(SITE_ID_HEADER, status.siteId);
+  if (status.generation !== null) {
+    headers.set(NAME_GENERATION_HEADER, String(status.generation));
+  }
   const siteChromeStamp = await signSiteChromeProof(host, SITE_NOT_FOUND_ROUTE);
   if (siteChromeStamp) {
     headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
@@ -95,6 +101,10 @@ export async function admitOnOrganizationName(
   const response = await anonymousPassThrough(request, pathname, "donor", {
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
+    ...(admission.siteId ? { siteId: admission.siteId } : {}),
+    ...(admission.generation !== null
+      ? { nameGeneration: admission.generation }
+      : {}),
     ...(siteChromeStamp ? { siteChromeStamp } : {}),
   });
   if (admission.listed === false) {
