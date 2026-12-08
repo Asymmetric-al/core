@@ -990,6 +990,55 @@ already gone). For any such file:
      stay applied, and nothing after `20261129020100` runs; see "Requiring
      `public.donors.party_id` (WP5 r5b: `20261129020100`)" below for the
      pre-release checks, stopped stages, repair rule and fresh dispatch.
+   - `20270133010000_media_purge_2b_close_public_buckets.sql`: `55000`
+     (`media_purge_2b_legacy_public_urls_remain` or
+     `media_purge_2b_unsafe_storage_policy`) when any legacy public Storage URL
+     remains in the seven checked tables or any unsafe permissive `anon` /
+     `PUBLIC` `SELECT`/`ALL` policy exists on `storage.objects`. The file rolls
+     back whole inside its single transaction, leaving `profiles` and
+     `document-uploads` public and earlier expand-only migrations intact. Ship
+     `20270133010000` only after `20270128` (`scripts/db/import-care-images.mjs`)
+     and `20270129` (`scripts/db/import-donor-avatars.mjs`) imports read zero
+     and manual disposition is complete for `missionaries.cover_url`,
+     `posts.content`, `post_comments.content`, legacy GIFs, unowned keys, and
+     `render/image/public` addresses. Run this read-only 7-table preflight query
+     before dispatching a release carrying `20270133010000` (every count must be
+     `0`):
+
+     ```sql
+     SELECT target, legacy
+       FROM (
+         SELECT 'public.profiles.avatar_url' AS target,
+                count(*) FILTER (WHERE avatar_url ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/') AS legacy
+           FROM public.profiles
+         UNION ALL
+         SELECT 'public.donors.avatar_url',
+                count(*) FILTER (WHERE avatar_url ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/')
+           FROM public.donors
+         UNION ALL
+         SELECT 'public.missionaries.cover_url',
+                count(*) FILTER (WHERE cover_url ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/')
+           FROM public.missionaries
+         UNION ALL
+         SELECT 'public.member_care_activities.description',
+                count(*) FILTER (WHERE description ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/')
+           FROM public.member_care_activities
+         UNION ALL
+         SELECT 'public.member_care_private_notes.content',
+                count(*) FILTER (WHERE content ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/')
+           FROM public.member_care_private_notes
+         UNION ALL
+         SELECT 'public.posts.content',
+                count(*) FILTER (WHERE content ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/')
+           FROM public.posts
+         UNION ALL
+         SELECT 'public.post_comments.content',
+                count(*) FILTER (WHERE content ~* '/storage/v1/(object|render/image)/public/(profiles|document-uploads)/')
+           FROM public.post_comments
+       ) AS preflight
+      ORDER BY target;
+     ```
+
    - `20261125050200`, `20261125050400` and `20261125050500` have no
      preflight or post-assert of their own. Nor have `20261125010000`,
      `20261125010100`, `20261125040000`, `20261125070000`,
