@@ -1422,5 +1422,86 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`delete from public.tenants where id = $1`, [tId]);
       }
     });
+
+    it("scopes donor-avatar orphan retirement to p_disposable_tenant_id without retiring another tenant's stale donor avatar", () =>
+      tx(async (fx) => {
+        const partyB = randomUUID();
+        const donorB = randomUUID();
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Scoped Donor B')`,
+          [partyB, id.TB],
+        );
+        await db.query(
+          `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')`,
+          [id.TB, id.UDON, partyB],
+        );
+        await db.query(
+          `insert into public.donors (id, tenant_id, party_id, email) values ($1, $2, $3, 'scoped-b@example.test')`,
+          [donorB, id.TB, partyB],
+        );
+
+        await db.query("set local role service_role");
+        const startA = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [id.TA, fx.donorAId, id.UDON],
+        );
+        const startB = await db.query(
+          `select public.start_backfill_donor_avatar($1::uuid, $2::uuid, $3::uuid, 4096, 'image/webp') as r`,
+          [id.TB, donorB, id.UDON],
+        );
+        await db.query("reset role");
+
+        const assetA = (startA.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        const assetB = (startB.rows[0] as { r: { asset_id: string } }).r
+          .asset_id;
+        await markAssetReady(id.TA!, assetA, "e".repeat(64));
+        await markAssetReady(id.TB!, assetB, "f".repeat(64));
+        await db.query(
+          `update public.media_assets set updated_at = now() - interval '25 hours' where id = any($1::uuid[])`,
+          [[assetA, assetB]],
+        );
+
+        await db.query("set local role service_role");
+        const runRow = await db.query(
+          `select public.open_media_purge_run(60) as r`,
+        );
+        const fencingToken = (
+          runRow.rows[0] as { r: { fencing_token: string } }
+        ).r.fencing_token;
+        await db.query(
+          `select public.fail_abandoned_media_uploads($1::uuid, 100, $2::uuid)`,
+          [fencingToken, id.TA],
+        );
+        await db.query("reset role");
+
+        const assetStates = (
+          await db.query<{ id: string; status: string }>(
+            `select id, status from public.media_assets where id = any($1::uuid[])`,
+            [[assetA, assetB]],
+          )
+        ).rows;
+        expect(
+          Object.fromEntries(assetStates.map((r) => [r.id, r.status])),
+        ).toEqual({
+          [assetA]: "deleted",
+          [assetB]: "ready",
+        });
+
+        const detachedStates = (
+          await db.query<{ asset_id: string; detached: boolean }>(
+            `select asset_id, detached_at is not null as detached from public.donor_avatar_uploads where asset_id = any($1::uuid[])`,
+            [[assetA, assetB]],
+          )
+        ).rows;
+        expect(
+          Object.fromEntries(
+            detachedStates.map((r) => [r.asset_id, r.detached]),
+          ),
+        ).toEqual({
+          [assetA]: true,
+          [assetB]: false,
+        });
+      }));
   },
 );

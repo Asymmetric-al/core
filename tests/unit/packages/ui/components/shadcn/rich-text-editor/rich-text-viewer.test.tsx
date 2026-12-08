@@ -159,4 +159,50 @@ describe("rich-text-editor/rich-text-viewer", () => {
       unmount();
     }
   });
+
+  it("drops external <img> and <image> elements under care imagePolicy in both HTML and TipTap JSON", () => {
+    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+    try {
+      const id = "33333333-3333-4333-8333-333333333333";
+      const htmlValue = `<p>Care</p><img alt=">" src="/api/media/${id}"/><img alt="x>y" src="https://evil.example/pixel"><image src="https://evil.example/pixel2"/><IMAGE SRC="https://evil.example/pixel3">`;
+      const htmlRender = render(
+        <RichTextViewer value={htmlValue} imagePolicy="care" />,
+      );
+      const htmlImgs = [...htmlRender.container.querySelectorAll("img")];
+      expect(htmlImgs.map((img) => img.getAttribute("src"))).toEqual([
+        `/admin/api/media/${id}`,
+      ]);
+      expect(htmlRender.container.innerHTML).not.toContain("evil.example");
+      htmlRender.unmount();
+
+      const jsonValue = JSON.stringify({
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Care JSON" }],
+          },
+          {
+            type: "image",
+            attrs: { src: `/api/media/${id}`, alt: "allowed" },
+          },
+          {
+            type: "image",
+            attrs: { src: "https://evil.example/pixel", alt: "blocked" },
+          },
+        ],
+      });
+      const jsonRender = render(
+        <RichTextViewer value={jsonValue} imagePolicy="care" />,
+      );
+      const jsonImgs = [...jsonRender.container.querySelectorAll("img")];
+      expect(jsonImgs.map((img) => img.getAttribute("src"))).toEqual([
+        `/admin/api/media/${id}`,
+      ]);
+      expect(jsonRender.container.innerHTML).not.toContain("evil.example");
+      jsonRender.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

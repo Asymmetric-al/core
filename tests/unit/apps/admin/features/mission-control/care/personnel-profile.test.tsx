@@ -61,8 +61,20 @@ vi.mock("@asym/ui/components/shadcn/rich-text-editor", async (original) => ({
       onChange={(event) => onChange(event.target.value)}
     />
   ),
-  RichTextViewer: ({ value, size }: { value: string; size?: string }) => (
-    <div data-testid="rich-viewer" data-size={size ?? "responsive"}>
+  RichTextViewer: ({
+    value,
+    size,
+    imagePolicy,
+  }: {
+    value: string;
+    size?: string;
+    imagePolicy?: string;
+  }) => (
+    <div
+      data-testid="rich-viewer"
+      data-size={size ?? "responsive"}
+      data-image-policy={imagePolicy ?? "default"}
+    >
       {value}
     </div>
   ),
@@ -651,22 +663,26 @@ it("renders imported custody HTML images through RichTextViewer across care thre
   const overviewViewer = within(overviewPanel).getByTestId("rich-viewer");
   expect(overviewViewer.textContent).toBe(activityHtml);
   expect(overviewViewer.getAttribute("data-size")).toBe("sm");
+  expect(overviewViewer.getAttribute("data-image-policy")).toBe("care");
 
   fireEvent.click(screen.getByRole("tab", { name: "Care thread" }));
   const threadPanel = screen.getByRole("region", { name: "Care thread" });
   const threadViewer = within(threadPanel).getByTestId("rich-viewer");
   expect(threadViewer.textContent).toBe(threadHtml);
   expect(threadViewer.getAttribute("data-size")).toBe("sm");
+  expect(threadViewer.getAttribute("data-image-policy")).toBe("care");
 
   fireEvent.click(screen.getByRole("tab", { name: "Activity" }));
   const activityPanel = screen.getByRole("region", { name: "Activity" });
   const activityViewer = within(activityPanel).getByTestId("rich-viewer");
   expect(activityViewer.textContent).toBe(activityHtml);
   expect(activityViewer.getAttribute("data-size")).toBe("sm");
+  expect(activityViewer.getAttribute("data-image-policy")).toBe("care");
 
   fireEvent.click(screen.getByRole("tab", { name: "Private notes" }));
   const privatePanel = screen.getByRole("region", { name: "Private notes" });
   const privateViewer = within(privatePanel).getByTestId("rich-viewer");
   expect(privateViewer.textContent).toBe(privateHtml);
   expect(privateViewer.getAttribute("data-size")).toBe("sm");
+  expect(privateViewer.getAttribute("data-image-policy")).toBe("care");
 });

@@ -459,3 +459,74 @@ describe("import-care-images sanitized per-parent failure reporting (T13)", () =
     ]);
   });
 });
+
+describe("import-care-images case-insensitive legacy storage URL detection (N5)", () => {
+  it("matches mixed-case /public/document-uploads/ URLs in sourceKey, rewriteCareParent, and importCareParents", async () => {
+    const key = `editor/${TENANT}/${AUTHOR}/${FILE_ID}.png`;
+    const mixedCaseUrl = `${STORAGE.origin}/storage/v1/object/PUBLIC/Document-Uploads/${key}`;
+    expect(sourceKey(mixedCaseUrl, STORAGE, TENANT, AUTHOR)).toBe(key);
+
+    const parentId = "88888888-8888-4888-8888-888888888888";
+    const assetId = "99999999-9999-4999-8999-999999999999";
+    let body = `<p>Legacy</p><IMG SRC="${mixedCaseUrl}"/>`;
+    const queries: string[] = [];
+    const db = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        queries.push(sql);
+        if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") {
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("select id from public.member_care_activities")) {
+          expect(sql).toContain("lower(description)");
+          return { rows: [{ id: parentId }], rowCount: 1 };
+        }
+        if (sql.includes("select id from public.member_care_private_notes")) {
+          expect(sql).toContain("lower(content)");
+          return { rows: [], rowCount: 0 };
+        }
+        if (sql.includes("select description as body")) {
+          return { rows: [{ body }], rowCount: 1 };
+        }
+        if (sql.includes("from storage.objects") && params?.[0] === key) {
+          return {
+            rows: [{ id: "obj-mixed", metadata: {}, version: "v1" }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("from public.media_assets")) {
+          return { rows: [{ id: assetId }], rowCount: 1 };
+        }
+        if (sql.startsWith("update public.member_care_activities")) {
+          body = String(params?.[0] ?? "");
+          return { rows: [], rowCount: 1 };
+        }
+        if (sql.includes("from public.media_uses")) {
+          return { rows: [{ id: "use-1" }], rowCount: 1 };
+        }
+        if (sql.includes("select count(*)")) {
+          expect(sql).toMatch(/lower\((?:description|content)\)/);
+          return { rows: [{ count: "0" }], rowCount: 1 };
+        }
+        return { rows: [], rowCount: 0 };
+      }),
+    };
+    const store = vi.fn(async () => assetId);
+
+    const result = await importCareParents(db, {
+      tenant: TENANT,
+      author: AUTHOR,
+      storage: STORAGE,
+      store,
+    });
+
+    expect(result).toEqual({
+      changed: 1,
+      unresolved: 0,
+      remaining: { "care-thread": 0, "care-note": 0 },
+    });
+    expect(store).toHaveBeenCalledTimes(1);
+    expect(body).toContain(`/api/media/${assetId}`);
+    expect(body).not.toContain("Document-Uploads");
+    expect(queries.some((q) => q.includes("lower(description)"))).toBe(true);
+  });
+});

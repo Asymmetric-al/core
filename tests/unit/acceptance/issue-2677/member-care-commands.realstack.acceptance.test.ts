@@ -833,6 +833,14 @@ describe.skipIf(!ADMIN_URL)(
             `<p>Upper</p><IMG src="https://external.example/pixel"/>`,
             `<p>Mixed</p><ImG SRC="https://external.example/pixel"/>`,
             `<p>Dup</p><img src="/api/media/${asset}" SRC="https://external.example/pixel"/>`,
+            `<p>QuotedGt</p><img alt=">" src="https://evil.example/pixel">`,
+            `<p>QuotedGtPaired</p><img alt=">" src="/api/media/${asset}"/><img alt="x>y" src="https://evil.example/pixel"/>`,
+            `<p>ImageAlias</p><image src="https://evil.example/pixel">`,
+            `<p>ImageAliasXml</p><image src="https://evil.example/pixel"/>`,
+            `<p>ImageAliasUpper</p><IMAGE SRC="https://evil.example/pixel"/>`,
+            `<p>ImageAliasPaired</p><img src="/api/media/${asset}"/><image src="https://evil.example/pixel"/>`,
+            `<p>ImageAliasUpperPaired</p><img src="/api/media/${asset}"/><IMAGE SRC="https://evil.example/pixel"/>`,
+            `<p>SrcsetPiggyback</p><img src="/api/media/${asset}" srcset="https://evil.example/pixel 1x"/>`,
             JSON.stringify({
               type: "other",
               html: `<img src='https://external.example/pixel'/>`,
@@ -938,11 +946,34 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toMatchObject({ code: "22023" });
         await db.query("rollback to savepoint sp_promote_plain_to_thread");
 
+        const activityAssetStart = await asPersist(
+          "authenticated",
+          author,
+          `select public.start_care_media_upload('${id.TA}','care-thread',128,'image/png') as asset`,
+        );
+        expect(activityAssetStart.code, activityAssetStart.message).toBeNull();
+        const activityAsset = activityAssetStart.rows[0]!.asset as string;
+        await db.query(
+          `update public.media_assets set status='ready', content_hash=repeat('c',64), master_key='test-activity-bypass', mime_type='image/png', width=1, height=1, byte_size=128 where id=$1`,
+          [activityAsset],
+        );
+
         for (const badActivity of [
           `Pasted <IMG src="https://external.example/pixel"/>`,
           `Pasted <img src="https://external.example/pixel">`,
           `Pasted <img/src="https://external.example/pixel">`,
           `Pasted <img srcset="https://external.example/pixel 1x">`,
+          `<img alt=">" src="https://evil.example/pixel">`,
+          `<img alt=">"src="https://evil.example/pixel">`,
+          `<img alt="x>y" src="https://evil.example/pixel">`,
+          `<img alt=">" src="/api/media/${activityAsset}"><img alt="x>y" src="https://evil.example/pixel">`,
+          `<img alt=">" src="/api/media/${activityAsset}"/><img alt="x>y" src="https://evil.example/pixel"/>`,
+          `<image src="https://evil.example/pixel">`,
+          `<image src="https://evil.example/pixel"/>`,
+          `<IMAGE SRC="https://evil.example/pixel">`,
+          `<IMAGE SRC="https://evil.example/pixel"/>`,
+          `<img src="/api/media/${activityAsset}"/><image src="https://evil.example/pixel"/>`,
+          `<img src="/api/media/${activityAsset}"/><IMAGE SRC="https://evil.example/pixel"/>`,
         ]) {
           const escaped = badActivity.replaceAll("'", "''");
           const rejected = await as(
