@@ -56,30 +56,17 @@ BEGIN
   RETURN asset_id;
 END;
 $$;
-CREATE FUNCTION public.start_care_media_upload(p_purpose text,p_byte_size bigint,p_mime_type text)
-RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path='' AS $$
-DECLARE
-  v_tenant_id uuid;
-BEGIN
-  BEGIN
-    v_tenant_id := authz.current_tenant_id();
-  EXCEPTION WHEN invalid_text_representation THEN
-    v_tenant_id := NULL;
-  END;
-  IF v_tenant_id IS NULL THEN
-    RAISE EXCEPTION 'Member care uploads require an active tenant assignment.'
-      USING ERRCODE = '42501';
-  END IF;
-  RETURN tenant_guard.start_care_media_upload(v_tenant_id,p_purpose,p_byte_size,p_mime_type);
-END;
+CREATE FUNCTION public.start_care_media_upload(p_tenant_id uuid,p_purpose text,p_byte_size bigint,p_mime_type text)
+RETURNS uuid LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path='' AS $$
+  SELECT tenant_guard.start_care_media_upload(p_tenant_id,p_purpose,p_byte_size,p_mime_type);
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text),public.start_care_media_upload(text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text),public.start_care_media_upload(text,bigint,text) TO authenticated;
+REVOKE ALL ON FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text),public.start_care_media_upload(uuid,text,bigint,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text),public.start_care_media_upload(uuid,text,bigint,text) TO authenticated;
 ALTER FUNCTION tenant_guard.start_care_media_upload(uuid,text,bigint,text) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 -- NULL is a different lane. A care upload awaiting attachment can be previewed only by its author.
-CREATE FUNCTION authz.care_image_access(p_asset_id uuid,p_finalizing boolean)
+CREATE FUNCTION private.care_image_access(p_asset_id uuid,p_finalizing boolean)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  SELECT CASE WHEN a.care_purpose IS NULL THEN NULL ELSE
    a.tenant_id = (SELECT authz.current_tenant_id()) AND t.status='active'
@@ -94,11 +81,14 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
  FROM public.media_assets a JOIN public.tenants t ON t.id=a.tenant_id WHERE a.id=p_asset_id;
 $$;
 CREATE FUNCTION public.admit_care_media_finalize(p_asset_id uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
- SELECT COALESCE(authz.care_image_access(p_asset_id,true),false);
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+ SELECT COALESCE(private.care_image_access(p_asset_id,true),false);
 $$;
-REVOKE ALL ON FUNCTION authz.care_image_access(uuid,boolean),public.admit_care_media_finalize(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION authz.care_image_access(uuid,boolean),public.admit_care_media_finalize(uuid) TO authenticated;
+ALTER FUNCTION private.care_image_access(uuid,boolean) OWNER TO postgres;
+ALTER FUNCTION public.admit_care_media_finalize(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.care_image_access(uuid,boolean) FROM PUBLIC,anon,authenticated,service_role,tenant_guard;
+REVOKE ALL ON FUNCTION public.admit_care_media_finalize(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.admit_care_media_finalize(uuid) TO authenticated;
 
 -- Bind real image nodes, using the owner and tenant from the parent. The asset lock
 -- serializes this operation with the orphan sweeper. A failed attachment aborts the parent write.
@@ -234,43 +224,81 @@ AS $$
      );
 $$;
 
-CREATE OR REPLACE FUNCTION public.resolve_signed_in_media_access(p_asset_id UUID)
-RETURNS BOOLEAN
+CREATE OR REPLACE FUNCTION authz.media_asset_candidates(p_asset_id UUID)
+RETURNS TABLE (
+  tenant_id UUID,
+  post_id UUID,
+  content_version INTEGER,
+  ministry_assignment_id UUID,
+  own_pending BOOLEAN
+)
 LANGUAGE sql
 STABLE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT COALESCE(authz.care_image_access(p_asset_id,false), EXISTS (
-    SELECT 1 FROM authz.approved_profile_photo_uses(p_asset_id)
-  ) OR COALESCE(
-           pg_catalog.bool_or(
-             candidate.own_pending
-             OR (
-               candidate.post_id IS NOT NULL
-               AND authz.media_use_is_live(
-                 candidate.tenant_id,
-                 candidate.post_id,
-                 candidate.content_version
-               )
-             )
-             OR (
-               candidate.ministry_assignment_id IS NOT NULL
-               AND (SELECT authz.assignment_holds('updates.review'))
-               AND (authz.media_in_readable_update(
-                 candidate.tenant_id,
-                 candidate.ministry_assignment_id,
-                 p_asset_id
-               ) OR EXISTS (
-                 SELECT 1 FROM public.ministry_profile_revisions r
-                  WHERE r.tenant_id=candidate.tenant_id AND r.photo_asset_id=p_asset_id
-                    AND r.ministry_assignment_id=candidate.ministry_assignment_id))
-             )
-           ),
-           false
-         )
-    ) FROM authz.media_asset_candidates(p_asset_id) AS candidate
-   WHERE candidate.tenant_id = (SELECT authz.current_tenant_id());
+  SELECT media_use.tenant_id, media_use.post_id, media_use.content_version,
+         NULL::UUID, false
+    FROM public.media_uses AS media_use
+    JOIN public.media_assets AS asset
+      ON asset.tenant_id = media_use.tenant_id
+     AND asset.id = media_use.asset_id
+     AND asset.status = 'ready'
+     AND asset.care_purpose IS NULL
+    JOIN public.tenants AS tenant
+      ON tenant.id = asset.tenant_id
+     AND tenant.status = 'active'
+   WHERE p_asset_id IS NOT NULL
+     AND media_use.asset_id = p_asset_id
+     AND media_use.tenant_id = (SELECT authz.current_tenant_id())
+     AND EXISTS (
+       SELECT 1 FROM public.posts AS post
+        WHERE post.tenant_id = media_use.tenant_id AND post.id = media_use.post_id
+          AND post.content_version = media_use.content_version
+          AND private.approved_update_audience(post)
+     )
+  UNION ALL
+  SELECT upload.tenant_id, NULL::UUID, NULL::INTEGER, upload.ministry_assignment_id,
+         ownership.own_pending
+    FROM public.ministry_media_uploads AS upload
+    JOIN public.media_assets AS asset
+      ON asset.tenant_id = upload.tenant_id
+     AND asset.id = upload.asset_id
+     AND asset.status = 'ready'
+     AND asset.care_purpose IS NULL
+    JOIN public.tenants AS tenant
+      ON tenant.id = asset.tenant_id
+     AND tenant.status = 'active'
+    CROSS JOIN LATERAL (
+      SELECT upload.created_by = (SELECT auth.uid())
+         AND (SELECT authz.assignment_is('missionary'))
+         AND upload.ministry_assignment_id IN (SELECT authz.caller_missionary_ids())
+         AND (NOT EXISTS (SELECT 1 FROM public.ministry_profile_revisions r
+                            WHERE r.tenant_id=upload.tenant_id AND r.photo_asset_id=p_asset_id)
+              OR EXISTS (SELECT 1 FROM public.ministry_profile_revisions r
+                          WHERE r.tenant_id=upload.tenant_id AND r.photo_asset_id=p_asset_id AND NOT r.safety_withdrawn
+                            AND r.ministry_assignment_id=upload.ministry_assignment_id AND r.author_user_id=upload.created_by
+                            AND r.review_state IN ('submitted','approved','rejected'))
+              OR authz.media_in_readable_update(upload.tenant_id,upload.ministry_assignment_id,p_asset_id))
+         AS own_pending
+    ) AS ownership
+   WHERE p_asset_id IS NOT NULL
+     AND upload.asset_id = p_asset_id
+     AND upload.tenant_id = (SELECT authz.current_tenant_id())
+     AND (
+       ownership.own_pending
+       OR ((SELECT authz.assignment_holds('updates.review'))
+           AND (authz.media_in_readable_update(upload.tenant_id, upload.ministry_assignment_id, p_asset_id) OR EXISTS (
+             SELECT 1 FROM public.ministry_profile_revisions r
+             WHERE r.tenant_id=upload.tenant_id AND r.ministry_assignment_id=upload.ministry_assignment_id AND r.photo_asset_id=p_asset_id)))
+     )
+  UNION ALL
+  SELECT asset.tenant_id, NULL::UUID, NULL::INTEGER, NULL::UUID, true
+    FROM public.media_assets AS asset
+   WHERE p_asset_id IS NOT NULL
+     AND asset.id = p_asset_id
+     AND asset.care_purpose IS NOT NULL
+     AND private.care_image_access(p_asset_id, false) IS TRUE;
 $$;
 
 CREATE OR REPLACE FUNCTION private.media_asset_has_live_use(p_tenant_id UUID, p_asset_id UUID)

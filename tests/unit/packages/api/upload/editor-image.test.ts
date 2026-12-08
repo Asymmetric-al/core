@@ -160,6 +160,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
         requestScopeOf(ctx("staff")),
       );
       expect(rpc).toHaveBeenCalledWith("start_care_media_upload", {
+        p_tenant_id: TENANT,
         p_purpose: purpose,
         p_byte_size: PNG.length,
         p_mime_type: "image/png",

@@ -1474,7 +1474,6 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
         "authz.approved_profile_photo_uses",
-        "authz.care_image_access",
         "authz.media_asset_candidates",
         "public.admit_public_media",
         "public.resolve_signed_in_media_tenant",

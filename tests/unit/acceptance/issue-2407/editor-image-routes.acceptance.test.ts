@@ -178,6 +178,10 @@ async function stored(mount: Mount, req: Request, ext = "webp") {
   expect(await response.json()).toEqual({ path, url: path });
   const ctx = (await h.auth.mock.results[0]!.value) as AuthModule.AuthContext;
   expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(ctx));
+  expect(h.rpc).toHaveBeenCalledWith(
+    "start_care_media_upload",
+    expect.objectContaining({ p_tenant_id: ctx.tenantId }),
+  );
   expect(h.from.mock.calls).toEqual([["cms-media"]]);
   expect(h.upload).toHaveBeenCalledExactlyOnceWith(
     "server-staging",

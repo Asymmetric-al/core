@@ -322,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
           const started = await asPersist(
             "authenticated",
             author,
-            `select public.start_care_media_upload('${purpose}',128,'image/png') as asset`,
+            `select public.start_care_media_upload('${id.TA}','${purpose}',128,'image/png') as asset`,
           );
           expect(started.code, started.message).toBeNull();
           const asset = started.rows[0]!.asset;
@@ -509,7 +509,7 @@ describe.skipIf(!ADMIN_URL)(
             await as(
               "authenticated",
               author,
-              "select public.start_care_media_upload('care-thread',128,'image/png')",
+              `select public.start_care_media_upload('${id.TA}','care-thread',128,'image/png')`,
             )
           ).code,
         ).toBe("42501");
@@ -518,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
             await as(
               "authenticated",
               { sub: "UCARE2" },
-              "select public.start_care_media_upload('care-note',128,'image/png')",
+              `select public.start_care_media_upload('${id.TA}','care-note',128,'image/png')`,
             )
           ).code,
         ).toBe("42501");
@@ -533,7 +533,16 @@ describe.skipIf(!ADMIN_URL)(
                   "x-asym-assignment": extra.mCare2,
                 },
               },
-              "select public.start_care_media_upload('care-thread',128,'image/png')",
+              `select public.start_care_media_upload('${id.TA}','care-thread',128,'image/png')`,
+            )
+          ).code,
+        ).toBe("42501");
+        expect(
+          (
+            await as(
+              "authenticated",
+              { sub: "UCARE2", headers: scope("TA", extra.mCare2) },
+              `select public.start_care_media_upload('${id.TB}','care-thread',128,'image/png')`,
             )
           ).code,
         ).toBe("42501");

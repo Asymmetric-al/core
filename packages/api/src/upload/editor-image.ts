@@ -34,7 +34,7 @@ export async function adminPOST(request: Request) {
         "Image purpose must be care-thread or care-note.",
       );
     }
-    if (!hasContextRoleClass(ctx, "staff"))
+    if (!hasContextRoleClass(ctx, "staff") || !ctx.tenantId)
       throw new ApiHttpError(403, "Forbidden");
     const file = await validateImageFile(form.get("file"));
     if (!isAllowedMediaMimeType(file.type))
@@ -43,6 +43,7 @@ export async function adminPOST(request: Request) {
     const { data: assetId, error } = await sessionClient.rpc(
       "start_care_media_upload",
       {
+        p_tenant_id: ctx.tenantId,
         p_purpose: purpose,
         p_byte_size: file.size,
         p_mime_type: file.type,
