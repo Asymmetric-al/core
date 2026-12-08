@@ -1321,8 +1321,8 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       context: {},
     });
     const blockedDispatcher = vi.fn(async () => ACCEPTED);
-    table.underUpdate = () => {
-      table.underUpdate = null;
+    table.beforeWrite = () => {
+      table.beforeWrite = null;
       table.rows[0]!.dispatch_attempts = 1;
     };
 

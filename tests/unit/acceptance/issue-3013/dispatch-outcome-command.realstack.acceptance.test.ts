@@ -21,15 +21,16 @@ import {
 
 const COMMAND = "record_workflow_dispatch_outcome";
 const TABLE = "public.workflow_dispatch_requests";
-const WRAPPER = `public.${COMMAND}(uuid,boolean,text[],text,text,integer)`;
-const GUARDED = `tenant_guard.${COMMAND}(uuid,uuid,boolean,text[],text,text,integer)`;
+const WRAPPER = `public.${COMMAND}(uuid,boolean,text[],text,text,integer,boolean)`;
+const GUARDED = `tenant_guard.${COMMAND}(uuid,uuid,boolean,text[],text,text,integer,boolean)`;
 const CALL = `SELECT public.${COMMAND}(
   p_request_id => $1::uuid,
   p_dispatched => $2::boolean,
   p_event_ids => $3::text[],
   p_error_code => $4::text,
   p_error_message => $5::text,
-  p_retry_backoff_seconds => $6::integer
+  p_retry_backoff_seconds => $6::integer,
+  p_attempt_already_counted => $7::boolean
 ) AS answer`;
 const LEDGER_COLUMNS = [
   "dead_letter_at",
@@ -59,6 +60,7 @@ type Outcome = {
   code?: string | null;
   message?: string | null;
   backoff?: number | null;
+  attemptAlreadyCounted?: boolean | null;
 };
 type Stored = WorkflowDispatchRequestRow & {
   lease_expires_at: string | null;
@@ -93,6 +95,9 @@ const argsOf = (id: string | null, outcome: Outcome) => [
   outcome.code ?? null,
   outcome.message ?? null,
   outcome.backoff ?? null,
+  outcome.attemptAlreadyCounted === undefined
+    ? false
+    : outcome.attemptAlreadyCounted,
 ];
 const failureOf = (error: unknown): Failure => {
   const { code, message } = error as Failure;
@@ -291,7 +296,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(functions).toEqual([
           {
-            signature: `${COMMAND}(uuid,boolean,text[],text,text,integer)`,
+            signature: `${COMMAND}(uuid,boolean,text[],text,text,integer,boolean)`,
             owner: "postgres",
             definer: false,
             volatility: "v",
@@ -353,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
           const direct = await refusal(() =>
             asRole(db, name, () =>
               db.query(
-                `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, true, NULL, NULL, NULL, NULL)`,
+                `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, true, NULL, NULL, NULL, NULL, false)`,
                 [fx.A.tenant, id],
               ),
             ),
@@ -494,6 +499,10 @@ describe.skipIf(!ADMIN_URL)(
           p_error_code: outcome.code ?? null,
           p_error_message: outcome.message ?? null,
           p_retry_backoff_seconds: outcome.backoff ?? null,
+          p_attempt_already_counted:
+            outcome.attemptAlreadyCounted === undefined
+              ? false
+              : outcome.attemptAlreadyCounted,
         });
         return { answer, before, after: row, calledAt: Date.parse(table.now) };
       }
@@ -605,6 +614,10 @@ describe.skipIf(!ADMIN_URL)(
           "refused with a backoff over a day",
           refused("executor refused", 86_401),
         ],
+        [
+          "missing its attempt-counted flag",
+          { ...refused(), attemptAlreadyCounted: null },
+        ],
       ];
 
       it.each(refusedArguments)(
@@ -680,6 +693,94 @@ describe.skipIf(!ADMIN_URL)(
           expect(await stored(id)).toEqual(before);
         },
       );
+
+      it("refuses an already-counted outcome when the request has zero recorded attempts, as the table does", async () => {
+        const id = await seedRequest({ status: "pending", attempts: 0 });
+        const before = await stored(id);
+        const outcome: Outcome = {
+          ...refused(),
+          attemptAlreadyCounted: true,
+        };
+
+        const real = await refusal(() => record(id, outcome));
+        const model = modelled({ status: "pending", attempts: 0 }, outcome);
+
+        expect(real).toEqual({
+          code: "22023",
+          message: "An already-counted dispatch requires a recorded attempt",
+        });
+        expect(model.answer.error).toEqual(real);
+        expect(model.after).toEqual(model.before);
+        expect(await stored(id)).toEqual(before);
+      });
+
+      it("keeps dispatch_attempts exact across ten start-fenced inbound-resume refusals with 60s * n backoff and on acceptance", async () => {
+        const refusedId = await seedRequest({ status: "pending", attempts: 0 });
+        for (let attempt = 1; attempt <= 10; attempt += 1) {
+          await db.query(
+            `UPDATE ${TABLE}
+                SET dispatch_attempts = dispatch_attempts + 1
+              WHERE id = $1 AND dispatch_attempts = $2`,
+            [refusedId, attempt - 1],
+          );
+          const calledAt = await databaseClock();
+          const answer = await record(refusedId, {
+            ...refused(),
+            attemptAlreadyCounted: true,
+          });
+          const returnedAt = await databaseClock();
+          const row = await stored(refusedId);
+
+          expect(answer.outcome).toBe("recorded");
+          expect(row).toMatchObject({
+            status: "failed",
+            dispatch_attempts: attempt,
+            last_error_code: "workflow_dispatch_failed",
+            last_error_message: "executor refused",
+          });
+          const due = Date.parse(row.next_attempt_at);
+          expect(due).toBeGreaterThanOrEqual(calledAt + 60_000 * attempt);
+          expect(due).toBeLessThanOrEqual(returnedAt + 60_000 * attempt);
+        }
+
+        const acceptedId = await seedRequest({
+          status: "pending",
+          attempts: 0,
+        });
+        await db.query(
+          `UPDATE ${TABLE} SET dispatch_attempts = 1 WHERE id = $1`,
+          [acceptedId],
+        );
+        const acceptedAnswer = await record(acceptedId, {
+          ...accepted(["evt-resume-1"]),
+          attemptAlreadyCounted: true,
+        });
+        expect(acceptedAnswer.outcome).toBe("recorded");
+        expect(await stored(acceptedId)).toMatchObject({
+          status: "dispatched",
+          dispatch_attempts: 1,
+          event_ids: ["evt-resume-1"],
+        });
+
+        const defaultId = await seedRequest({ status: "pending", attempts: 0 });
+        const sixArgAnswer = await asRole(
+          db,
+          "service_role",
+          async () =>
+            (
+              await db.query(
+                `SELECT public.${COMMAND}($1::uuid, true, ARRAY['evt-six'], NULL, NULL, NULL) AS answer`,
+                [defaultId],
+              )
+            ).rows[0].answer as Answer,
+        );
+        expect(sixArgAnswer.outcome).toBe("recorded");
+        expect(await stored(defaultId)).toMatchObject({
+          status: "dispatched",
+          dispatch_attempts: 1,
+          event_ids: ["evt-six"],
+        });
+      });
     });
 
     describe("organization and transaction boundaries", () => {
@@ -689,7 +790,7 @@ describe.skipIf(!ADMIN_URL)(
         const crossed = await refusal(() =>
           asRole(db, "service_role", () =>
             db.query(
-              `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, true, ARRAY['evt-a'], NULL, NULL, NULL)`,
+              `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, true, ARRAY['evt-a'], NULL, NULL, NULL, false)`,
               [fx.B.tenant, id],
             ),
           ),
@@ -746,7 +847,7 @@ describe.skipIf(!ADMIN_URL)(
             "service_role",
             () =>
               db.query(
-                `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, NULL::boolean, NULL::text[], NULL::text, NULL::text, NULL::integer)`,
+                `SELECT tenant_guard.${COMMAND}($1::uuid, $2::uuid, NULL::boolean, NULL::text[], NULL::text, NULL::text, NULL::integer, false::boolean)`,
                 [fx.A.tenant, UNKNOWN_REQUEST],
               ),
             isolation,
