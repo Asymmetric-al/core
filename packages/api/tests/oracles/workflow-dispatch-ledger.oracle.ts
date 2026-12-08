@@ -75,7 +75,7 @@ type Request = {
   kind: "request";
   preexisting?: boolean;
   storedOnly?: "disabled" | "future";
-  fault?: "insert" | "read" | "update" | "reread";
+  fault?: "insert" | "read" | "update";
   area?: "donations";
   tenant: number;
   key: number;
@@ -114,7 +114,7 @@ type Step = {
   validationRejected: boolean;
   scanAnswer: unknown;
   movedElsewhere: boolean;
-  movedUnderWrites: number;
+  movedBeforeWrites: Under[];
   returnedContext: unknown;
   calls: Call[];
   writes: object[];
@@ -162,7 +162,6 @@ const faults = fc.constantFrom<NonNullable<Request["fault"]>>(
   "insert",
   "read",
   "update",
-  "reread",
 );
 const rivals = fc.record(
   {
@@ -217,12 +216,17 @@ const mainHistory = (base: History): History => {
     scan(1),
   ];
 };
+const EXECUTOR_REFUSAL = "executor refused";
 const MOVED_DURING_SEND = "row moved by another writer during a send";
 const SECOND_WRITER = "another writer moves the row during a send";
-const MOVED_UNDER_WRITES =
-  "row moved by another writer under five successive outcome writes";
-const SECOND_WRITER_UNDER_WRITES =
-  "another writer moves the row under every outcome write";
+const MOVED_BEFORE_RECORD =
+  "row moved by another writer between a send and the record of its outcome";
+const PARKED_BEFORE_REFUSAL =
+  "refused send finds its request parked by another writer";
+const PARKED_BEFORE_ACCEPTANCE =
+  "accepted send finds its request parked by another writer";
+const SECOND_WRITER_BEFORE_RECORD =
+  "another writer moves the row before every write that records an outcome";
 const refusedUnder = (writes: number, last?: Under): Under[] => [
   ...Array.from({ length: writes }, (): Under => "refuse"),
   ...(last ? [last] : []),
@@ -239,13 +243,14 @@ const dispatchHistories = {
   arbitrary: histories,
   runs: 20,
   fixedSeeds: [20261204],
-  measured: ["post-send read failure"],
   states: [
     ...declared,
     "prohibited duplicate after delivery",
     "storage failure",
     MOVED_DURING_SEND,
-    MOVED_UNDER_WRITES,
+    MOVED_BEFORE_RECORD,
+    PARKED_BEFORE_REFUSAL,
+    PARKED_BEFORE_ACCEPTANCE,
   ],
   fixed: [
     {
@@ -265,7 +270,7 @@ const dispatchHistories = {
       ],
     },
     {
-      name: "refused send whose row is refused again under each of its writes",
+      name: "refused send whose row is refused again before every write that records it",
       history: [
         {
           ...request(0, 0, "refuse"),
@@ -274,7 +279,7 @@ const dispatchHistories = {
       ],
     },
     {
-      name: "accepted send whose row is refused again under each of its writes",
+      name: "accepted send whose row is refused again before every write that records it",
       history: [
         {
           ...request(0, 0, "accept"),
@@ -315,8 +320,12 @@ const dispatchHistories = {
       ],
     },
     {
-      name: SECOND_WRITER_UNDER_WRITES,
-      enters: [MOVED_UNDER_WRITES],
+      name: SECOND_WRITER_BEFORE_RECORD,
+      enters: [
+        MOVED_BEFORE_RECORD,
+        PARKED_BEFORE_REFUSAL,
+        PARKED_BEFORE_ACCEPTANCE,
+      ],
       build: (base: History): History => [
         {
           ...request(0, 0, "accept"),
@@ -328,15 +337,19 @@ const dispatchHistories = {
         },
         {
           ...request(1, 0, "accept", "empty"),
-          rival: { refusals: 2, parks: false, under: refusedUnder(5, "park") },
+          rival: { refusals: 2, parks: false, under: ["park"] },
         },
         {
           ...request(1, 1, "refuse"),
-          rival: { refusals: 1, parks: false, under: refusedUnder(4, "park") },
+          rival: { refusals: 1, parks: false, under: ["park"] },
         },
         {
           ...request(1, 2, "accept"),
-          rival: { refusals: 1, parks: false, under: refusedUnder(1, "park") },
+          rival: { refusals: 1, parks: false, under: refusedUnder(5, "park") },
+        },
+        {
+          ...request(0, 2, "refuse"),
+          rival: { refusals: 1, parks: false, under: refusedUnder(4, "park") },
         },
         scan(),
         ...base.slice(0, 2),
@@ -350,14 +363,8 @@ const dispatchHistories = {
         request(0, 1, "refuse"),
         { ...request(0, 1), fault: "read" },
         { ...request(1, 0), fault: "update" },
+        { ...request(1, 1, "refuse"), fault: "update" },
         scan(1),
-        {
-          ...request(1, 2, "refuse"),
-          fault: "reread",
-          rival: { refusals: 1, parks: false },
-        },
-        { ...request(0, 1, "refuse"), fault: "reread" },
-        { ...request(0, 1), fault: "reread" },
         ...base.slice(0, 2),
       ],
     },
@@ -483,17 +490,16 @@ async function runDispatch(
         command.kind === "scan" && command.held >= 0
           ? tenants[command.held] + "/outbox/subject-0"
           : null;
-      table.fault = command.fault === "reread" ? undefined : command.fault;
+      table.fault = command.fault;
       table.failureOperation = null;
-      table.underUpdate = null;
+      table.beforeWrite = null;
       const calls: Call[] = [];
       let movedElsewhere = false;
-      let movedUnderWrites = 0;
+      const movedBeforeWrites: Under[] = [];
       const injected = new Error("scripted transport exception");
       const dispatcher = async (
         input: WorkflowDispatchInput,
       ): Promise<WorkflowDispatchResult> => {
-        if (command.fault === "reread") table.fault = "read";
         const row = table.rows.find(
           (item) => item.id === input.envelope.dispatchRequestId,
         );
@@ -520,7 +526,7 @@ async function runDispatch(
             command.rival.parks,
           );
           const under = [...(command.rival.under ?? [])];
-          table.underUpdate = () => {
+          table.beforeWrite = () => {
             const move = under.shift();
             if (
               move &&
@@ -530,14 +536,14 @@ async function runDispatch(
                 move === "park",
               )
             )
-              movedUnderWrites += 1;
+              movedBeforeWrites.push(move);
           };
         }
         if (command.send === "throw") throw injected;
         return {
           dispatched: command.send === "accept",
           eventIds: [...ids],
-          error: command.send === "refuse" ? "executor refused" : null,
+          error: command.send === "refuse" ? EXECUTOR_REFUSAL : null,
         };
       };
       let answer: Step["answer"] = null;
@@ -624,7 +630,7 @@ async function runDispatch(
         validationRejected,
         scanAnswer,
         movedElsewhere,
-        movedUnderWrites,
+        movedBeforeWrites,
         returnedContext,
         rows: structuredClone(table.rows),
         writes: table.writes.splice(0),
@@ -652,6 +658,17 @@ function completed(trace: Trace, plan: History, law: string) {
     ? violation("history", crash, law)
     : differs("history", law, steps.length, plan.length);
 }
+function rivalMoves(cmd: Command, step: Step) {
+  const during =
+    cmd.kind === "request" && step.movedElsewhere ? cmd.rival : undefined;
+  return {
+    refusals:
+      (during?.refusals ?? 0) +
+      step.movedBeforeWrites.filter((move) => move === "refuse").length,
+    parked: Boolean(during?.parks) || step.movedBeforeWrites.includes("park"),
+    moved: Boolean(during) || step.movedBeforeWrites.length > 0,
+  };
+}
 function dispatchStates(plan: History, trace: Trace) {
   const states = new Set<string>();
   const requested = new Set<string>();
@@ -660,15 +677,13 @@ function dispatchStates(plan: History, trace: Trace) {
     const cmd = plan[i]!;
     if (step.storageFailed) states.add("storage failure");
     if (step.movedElsewhere) states.add(MOVED_DURING_SEND);
-    if (step.movedUnderWrites >= 5) states.add(MOVED_UNDER_WRITES);
+    if (step.movedBeforeWrites.length) states.add(MOVED_BEFORE_RECORD);
+    if (rivalMoves(cmd, step).parked && step.calls[0]?.send === "refuse")
+      states.add(PARKED_BEFORE_REFUSAL);
+    if (rivalMoves(cmd, step).parked && step.calls[0]?.send === "accept")
+      states.add(PARKED_BEFORE_ACCEPTANCE);
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
-      if (
-        cmd.fault === "reread" &&
-        step.failureOperation === "read" &&
-        step.calls.some((call) => !call.afterFailedRead)
-      )
-        states.add("post-send read failure");
       if (
         forbidden(cmd.payload) &&
         !step.calls.length &&
@@ -731,7 +746,7 @@ function requestedKeys(plan: History) {
 function signaled(step: Step) {
   return Boolean(
     step.thrown ||
-    step.answer?.error ||
+    (step.answer?.error && step.answer.error !== EXECUTOR_REFUSAL) ||
     (step.scanAnswer &&
       typeof step.scanAnswer === "object" &&
       "error" in step.scanAnswer &&
@@ -1174,6 +1189,62 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
   return pass;
 }
 
+function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
+  const law = "attempt count";
+  const incomplete = completed(trace, plan, law);
+  if (incomplete) return incomplete;
+  const { steps } = readRun(trace);
+  for (const [i, step] of steps.entries()) {
+    const cmd = plan[i]!;
+    const before = new Map(
+      (steps[i - 1]?.rows ?? []).map((row) => [row.id, row]),
+    );
+    for (const row of step.rows) {
+      const call = step.calls.find((item) => item.row?.id === row.id);
+      const rival = call
+        ? rivalMoves(cmd, step)
+        : { refusals: 0, parked: false, moved: false };
+      const found = rival.parked
+        ? "dead_letter"
+        : rival.moved
+          ? "failed"
+          : call?.row?.status;
+      const rise =
+        row.dispatch_attempts -
+        (before.get(row.id)?.dispatch_attempts ?? 0) -
+        rival.refusals;
+      if (call) {
+        const counted =
+          outcomes[i] === "refuse" &&
+          step.failureOperation !== "update" &&
+          (found === "pending" || found === "failed");
+        if (counted ? rise !== 1 : rise !== 0 && rise !== 1)
+          return violation(
+            "history",
+            counted
+              ? "a refused send was not counted exactly once"
+              : "one send lowered the count or raised it by more than one",
+            law,
+          );
+        continue;
+      }
+      const rejected =
+        !call &&
+        cmd.kind === "request" &&
+        rowKey(row) === commandKey(cmd) &&
+        step.validationRejected &&
+        !step.storageFailed;
+      if (rise !== 0 && !(rejected && rise === 1))
+        return violation(
+          "history",
+          "the attempt count moved without a send",
+          law,
+        );
+    }
+  }
+  return pass;
+}
+
 function checkDuplicates(
   plan: History,
   trace: Trace,
@@ -1594,6 +1665,8 @@ const RESUME =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Runtime Stays Rollback-Safe :: "re-enabling dispatch resumes recovery from the ledger without data loss"';
 const BOUNDED =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "After a fixed number of attempts a row dead-letters and raises a Mission Control task."';
+const COUNTER =
+  'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "Claims carry an expiry and an attempt counter"';
 const EXHAUSTION =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
 oracleProperty({
@@ -1702,10 +1775,10 @@ oracleProperty({
   id: "workflow.ledger.records-acceptance",
   law: {
     statement:
-      "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight or under the writes that record its outcome. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
+      "For every accepted handoff, the row records delivery and the event IDs returned by the executor, including when another writer recorded refusals on the row or parked it while the send was in flight or just before its outcome was recorded. A refusal cannot record delivery. A failed receipt write surfaces an error. Any reported result must agree with its durable record.",
     authority: [OUTCOME, RECORD, DEDUPE].join("\n"),
     limits:
-      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. Malformed single-row responses are outside the driver. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again under each of the outcome writes that follow. A writer that delivers, claims or releases the row between those writes is outside and held by example tests. The attempt count stored with a delivery is unspecified." +
+      "Whether a dead-lettered key may be sent again is open (#2980); when it is sent and accepted, the row records it. A refused or thrown send on such a row has no prescribed record. Exact return fields and diagnostic wording are unspecified. An answer from the outcome command that is malformed, names another tenant or reports the request gone is outside the driver and held by example tests. Two interleavings are simulated: another writer records refusals on the row, and may park it, while a send is in flight, and again before each write that records the outcome. A writer that delivers the row, or holds a lease on it, before the outcome is recorded is outside and held by example tests. The attempt count is held by workflow.ledger.counts-attempts." +
       SIMULATION,
   },
   owns: [
@@ -1722,15 +1795,30 @@ oracleProperty({
   check: checkReceipt,
   calibrations: [
     {
-      name: "conceal a failed receipt read after sending",
+      name: "conceal a failed outcome record after sending",
       law: "recorded acceptance",
       history: { constructed: "unavailable storage" },
       corrupt: changeTrace((steps) => {
-        const step = steps[5]!;
-        step.storageFailed = true;
-        step.failureOperation = "read";
+        const step = steps[3]!;
+        if (step.failureOperation !== "update" || !step.calls.length)
+          throw new Error("the outcome record needs to fail after a send");
         step.thrown = null;
         step.answer = null;
+      }),
+    },
+    {
+      name: "answer a failed outcome record with the executor's refusal alone",
+      law: "recorded acceptance",
+      history: { constructed: "unavailable storage" },
+      corrupt: changeTrace((steps) => {
+        const step = steps[4]!;
+        if (
+          step.failureOperation !== "update" ||
+          step.calls[0]?.send !== "refuse"
+        )
+          throw new Error("the outcome record needs to fail after a refusal");
+        step.thrown = null;
+        step.answer = { outcome: "failed", error: EXECUTOR_REFUSAL };
       }),
     },
     {
@@ -1790,9 +1878,9 @@ oracleProperty({
       }),
     },
     {
-      name: "return a status the row does not hold after another writer moved it under every write",
+      name: "return a status the row does not hold after another writer moved it before the outcome was recorded",
       law: "recorded acceptance",
-      history: { constructed: SECOND_WRITER_UNDER_WRITES },
+      history: { constructed: SECOND_WRITER_BEFORE_RECORD },
       corrupt: changeTrace((steps) => {
         const step = steps[1]!;
         step.answer = {
@@ -1827,6 +1915,80 @@ oracleProperty({
         steps[1]!.rows.find((row) => row.status === "dispatched")!.event_ids =
           [];
         steps[1]!.answer!.ids = [];
+      }),
+    },
+  ],
+});
+
+function countedRow(steps: Step[], step: number, tenant: number, key: number) {
+  const row = steps[step]?.rows.find(
+    (item) => rowKey(item) === keyOf(tenants[tenant]!, "key-" + key),
+  );
+  if (!row) throw new Error("the calibration needs its request row");
+  return row;
+}
+oracleProperty({
+  id: "workflow.ledger.counts-attempts",
+  law: {
+    statement:
+      "For every refused send whose outcome is recorded on a request still awaiting delivery, pending or failed, the request's stored attempt count rises by exactly one beyond the refusals other writers recorded. No send lowers the count or raises it by more than one, and the count of a request that was not sent stays where other writers left it.",
+    authority: [BOUNDED, COUNTER, EXHAUSTION].join("\n"),
+    limits:
+      "The retry budget reads the count of a request still awaiting delivery, so only a refusal recorded there must be counted. Whether a delivery, a send that threw, a refusal that finds its request parked or delivered, or an outcome whose record failed is counted is not prescribed: each may leave the count or raise it by one. The lease design of ADR-0233 counts at the claim, before the send (#2776). A rejected envelope recorded without a send may be counted once or not at all (#2999). Stored requests carry valid context. Two interleavings are simulated: another writer records refusals on the request, and may park it, while a send is in flight, and again before each write that records the outcome. The table applies the outcome command as one step; that the SQL command is atomic under concurrent writers, what it writes for each outcome on each status, and that it answers as this table does, are held on a real database by tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts, and through the Data API by the postgrest suite beside it." +
+      SIMULATION,
+  },
+  owns: [
+    "src/workflows/ledger.ts#recordDispatchOutcome",
+    "src/workflows/ledger.ts#dispatchLedgerRequest",
+    "src/workflows/ledger.ts#requestWorkflowDispatch",
+    "src/workflows/recovery.ts#runDispatchRecoveryScan",
+  ],
+  histories: dispatchHistories,
+  resolve: resolveDispatch,
+  model: scriptedOutcomes,
+  reached: dispatchStates,
+  driver: runDispatch,
+  check: checkCounts,
+  calibrations: [
+    {
+      name: "leave a refused send uncounted after another writer's refusals",
+      law: "attempt count",
+      history: { constructed: SECOND_WRITER_BEFORE_RECORD },
+      corrupt: changeTrace((steps) => {
+        countedRow(steps, 1, 0, 1).dispatch_attempts -= 1;
+      }),
+    },
+    {
+      name: "count an accepted send twice",
+      law: "attempt count",
+      history: { constructed: SECOND_WRITER_BEFORE_RECORD },
+      corrupt: changeTrace((steps) => {
+        countedRow(steps, 0, 0, 0).dispatch_attempts += 1;
+      }),
+    },
+    {
+      name: "forget the refusals another writer recorded during the send",
+      law: "attempt count",
+      history: { constructed: SECOND_WRITER },
+      corrupt: changeTrace((steps) => {
+        countedRow(steps, 0, 0, 0).dispatch_attempts -= 2;
+      }),
+    },
+    {
+      name: "move the count of a request that was not sent",
+      law: "attempt count",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        countedRow(steps, 1, 0, 0).dispatch_attempts += 1;
+      }),
+    },
+    {
+      name: "count a rejected envelope twice",
+      law: "attempt count",
+      history: { constructed: "handoffs across two tenants" },
+      corrupt: changeTrace((steps) => {
+        const row = countedRow(steps, 5, 1, 1);
+        row.dispatch_attempts = Math.max(row.dispatch_attempts, 1) + 1;
       }),
     },
   ],

@@ -50,10 +50,29 @@ type LedgerAdapter = {
       }
     | AuxQuery;
   rpc(
-    name: "acquire_workflow_work_claim" | "release_workflow_work_claim",
+    name:
+      | "acquire_workflow_work_claim"
+      | "release_workflow_work_claim"
+      | "record_workflow_dispatch_outcome",
     args: Fields,
   ): Result;
 };
+const requiredOutcomeArguments = [
+  "p_request_id",
+  "p_dispatched",
+  "p_event_ids",
+  "p_error_code",
+  "p_error_message",
+  "p_retry_backoff_seconds",
+];
+const outcomeArguments = [
+  ...requiredOutcomeArguments,
+  "p_attempt_already_counted",
+];
+const refusedArgument = (message: string): Result => ({
+  data: null,
+  error: { code: "22023", message },
+});
 const lengths = {
   product_area: 64,
   workflow_name: 128,
@@ -272,7 +291,7 @@ export class WorkflowLedgerTable {
   now = "";
   fault?: Operation;
   failureOperation: Operation | null = null;
-  underUpdate: (() => void) | null = null;
+  beforeWrite: (() => void) | null = null;
   autoOwnInbound = false;
   private sequence = 0;
   private outstanding = 0;
@@ -290,7 +309,7 @@ export class WorkflowLedgerTable {
         this.failureOperation = op;
         return { data: null, error: { message: "scripted storage failure" } };
       }
-      if (op === "update") this.underUpdate?.();
+      if (op === "update") this.beforeWrite?.();
       const matched = this.rows.filter(matches);
       if (op === "read")
         this.readTenants.push(...matched.map((row) => row.tenant_id));
@@ -416,7 +435,133 @@ export class WorkflowLedgerTable {
     this.rows.push(row);
     return structuredClone(row);
   }
+  private recordOutcome(args: Fields): Result {
+    only(args, outcomeArguments);
+    const sent = outcomeArguments.filter((name) => args[name] !== undefined);
+    const sentRequired = requiredOutcomeArguments.filter(
+      (name) => args[name] !== undefined,
+    );
+    if (sentRequired.length < requiredOutcomeArguments.length)
+      return {
+        data: null,
+        error: {
+          code: "PGRST202",
+          message:
+            "Could not find the function public.record_workflow_dispatch_outcome(" +
+            [...sent].sort().join(", ") +
+            ") in the schema cache",
+        },
+      };
+    const id = args.p_request_id;
+    const dispatched = args.p_dispatched ?? null;
+    const eventIds = args.p_event_ids ?? null;
+    const code = args.p_error_code ?? null;
+    const message = args.p_error_message ?? null;
+    const backoff = args.p_retry_backoff_seconds ?? null;
+    const attemptAlreadyCounted =
+      args.p_attempt_already_counted === undefined
+        ? false
+        : args.p_attempt_already_counted;
+    if (
+      typeof id !== "string" ||
+      !uuid.test(id) ||
+      (dispatched !== null && typeof dispatched !== "boolean") ||
+      (attemptAlreadyCounted !== null &&
+        typeof attemptAlreadyCounted !== "boolean") ||
+      (eventIds !== null &&
+        !(
+          Array.isArray(eventIds) &&
+          eventIds.every(
+            (item) =>
+              item === null || typeof item === "string" || Array.isArray(item),
+          )
+        )) ||
+      (code !== null && typeof code !== "string") ||
+      (message !== null && typeof message !== "string") ||
+      (backoff !== null &&
+        !(typeof backoff === "number" && Number.isInteger(backoff)))
+    )
+      throw new Error("invalid outcome argument");
+    if (this.fault === "update") {
+      this.failureOperation = "update";
+      return { data: null, error: { message: "scripted storage failure" } };
+    }
+    this.beforeWrite?.();
+    const row = this.rows.find((item) => item.id === id);
+    if (!row)
+      return {
+        data: { outcome: "unknown_anchor", request_id: id },
+        error: null,
+      };
+    if (dispatched === null)
+      return refusedArgument("A dispatch outcome is accepted or refused");
+    if (attemptAlreadyCounted === null)
+      return refusedArgument("Attempt counted flag must be true or false");
+    if (dispatched && (code !== null || message !== null))
+      return refusedArgument("An accepted dispatch carries no error");
+    if (dispatched && backoff !== null)
+      return refusedArgument("An accepted dispatch carries no retry backoff");
+    if (
+      dispatched &&
+      eventIds !== null &&
+      !eventIds.every((item) => typeof item === "string")
+    )
+      return refusedArgument("Event ids are one flat list without a null");
+    if (!dispatched && eventIds !== null && eventIds.length > 0)
+      return refusedArgument("A refused dispatch carries no event ids");
+    if (!dispatched && (code === null || /^[ \t\n\r\f\v]*$/.test(code)))
+      return refusedArgument("A refused dispatch names its error code");
+    if (!dispatched && (backoff === null || backoff < 0 || backoff > 86_400))
+      return refusedArgument(
+        "Retry backoff seconds must be between 0 and 86400",
+      );
+    const answer = (outcome: "recorded" | "unchanged"): Result => ({
+      data: {
+        outcome,
+        request: structuredClone(row),
+        tenant_id: row.tenant_id,
+      },
+      error: null,
+    });
+    const takesOutcome =
+      row.status === "pending" ||
+      row.status === "failed" ||
+      (dispatched && row.status === "dead_letter");
+    if (!takesOutcome) return answer("unchanged");
+    if (attemptAlreadyCounted && row.dispatch_attempts < 1)
+      return refusedArgument(
+        "An already-counted dispatch requires a recorded attempt",
+      );
+    const attempts = attemptAlreadyCounted
+      ? row.dispatch_attempts
+      : row.dispatch_attempts + 1;
+    const patch = dispatched
+      ? {
+          status: "dispatched",
+          dispatch_attempts: attempts,
+          event_ids: [...(eventIds ?? [])],
+          dispatched_at: this.now,
+          last_error_code: null,
+          last_error_message: null,
+        }
+      : {
+          status: "failed",
+          dispatch_attempts: attempts,
+          last_error_code: code,
+          last_error_message: message,
+          next_attempt_at: new Date(
+            instant(this.now) + (backoff ?? 0) * 1000 * attempts,
+          ).toISOString(),
+        };
+    const recorded = { ...row, ...patch, updated_at: this.now };
+    validate(recorded);
+    Object.assign(row, recorded);
+    this.writes.push(structuredClone(patch));
+    return answer("recorded");
+  }
   private rpc(name: string, args: Fields) {
+    if (name === "record_workflow_dispatch_outcome")
+      return this.recordOutcome(args);
     const tenant = args.p_tenant_id;
     if (typeof tenant !== "string" || !uuid.test(tenant))
       throw new Error("invalid claim tenant");
