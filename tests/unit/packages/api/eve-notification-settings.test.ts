@@ -64,6 +64,7 @@ const USER = "44444444-4444-4444-8444-444444444444";
 const PROFILE = "55555555-5555-4555-8555-555555555555";
 const RECIPIENT = "66666666-6666-4666-8666-666666666666";
 const REQUEST_ID = "77777777-7777-4777-8777-777777777777";
+const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
 
 const scopedOperator = {
   isAuthenticated: true,
@@ -106,6 +107,31 @@ const storedEmail = {
   policy_version: 2,
 };
 
+const otherTenantEmail = {
+  ...storedEmail,
+  tenant_id: OTHER_TENANT,
+  enabled: false,
+  paused: true,
+  minimum_severity: "critical",
+  rich_detail_enabled: true,
+  destination_key: "other-organization-owners",
+  policy_version: 7,
+};
+
+const onlyOwnEmail = {
+  channel: "email",
+  enabled: true,
+  paused: false,
+  minimumSeverity: "low",
+  richDetailEnabled: false,
+  destinationKey: "platform-owners",
+  policyVersion: 2,
+};
+
+function emailRows(body: { channels: Array<Record<string, unknown>> }) {
+  return body.channels.filter((row) => row.channel === "email");
+}
+
 function serviceKey() {
   return fakeServiceClient({
     memberships: [
@@ -132,7 +158,7 @@ function serviceKey() {
           updated_at: "2026-12-01T00:00:00.000Z",
         },
       ],
-      eve_notification_channel_configs: [storedEmail],
+      eve_notification_channel_configs: [storedEmail, otherTenantEmail],
       eve_notification_recipient_configs: [],
       eve_notification_records: [],
       profiles: [
@@ -304,6 +330,8 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         policyVersion: 2,
       }),
     ]);
+    expect(emailRows(body)).toEqual([expect.objectContaining(onlyOwnEmail)]);
+    expect(JSON.stringify(body)).not.toContain("other-organization-owners");
     expect(commandCalls()).toEqual([]);
   });
 
@@ -312,7 +340,13 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       request("PATCH", { kind: "channel", channel: "email", enabled: false }),
     );
     expect(channel.status).toBe(200);
-    const { requestId } = (await channel.json()) as { requestId: string };
+    const saved = (await channel.json()) as {
+      requestId: string;
+      channels: Array<Record<string, unknown>>;
+    };
+    const { requestId } = saved;
+    expect(emailRows(saved)).toEqual([expect.objectContaining(onlyOwnEmail)]);
+    expect(JSON.stringify(saved)).not.toContain("other-organization-owners");
     expect(commandCalls()).toEqual([
       {
         name: "set_eve_notification_channel",

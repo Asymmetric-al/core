@@ -133,6 +133,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.post_comment_author_names(p_post_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
   "public.account_claim_status(p_tenant_id uuid)",
+  "public.caller_has_donor_history()",
   "public.caller_is_platform_operator()",
   "public.check_staff_session(p_tenant_id uuid, p_touch boolean)",
   "public.create_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_name text, p_is_default boolean, p_schema_version integer, p_pinned_action_id text, p_settings jsonb)",
@@ -140,7 +141,9 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.current_user_memberships(target_tenant uuid)",
   "public.current_user_organizations()",
   "public.delete_crm_table_named_view(p_tenant_id uuid, p_table_id text, p_view_id text, p_next_default_view_id text)",
+  "public.donor_annual_activity(p_year integer)",
   "public.member_care_directory_rows(p_tenant_id uuid, p_personnel_id uuid, p_limit integer)",
+  "public.organization_website_host()",
   "public.posted_gift_anonymity_for_staff(p_posted_gift_ids uuid[])",
   "public.posted_gift_effective_lines_for_staff(p_donor_id uuid, p_fund_id uuid, p_missionary_id uuid, p_date_from date, p_date_to date)",
   "public.resolve_signed_in_media_tenant(p_asset_id uuid)",
@@ -180,6 +183,7 @@ export const POSTED_IMMUTABLE_TABLES = Object.freeze([
   "posted_gift_lines",
   "posted_gift_entries",
   "gift_receipt_facts",
+  "posted_gift_successors",
 ]);
 export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
   Object.freeze({
@@ -506,6 +510,11 @@ posted_identities as (
                where con.conrelid = c.oid and con.conname = 'gift_receipt_facts_gift_version_key'
              )
              then 'gift_receipt_facts'
+           when (n.nspname = 'public' and c.relname = 'posted_gift_successors')
+             or exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='previous_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='posted_gift_id')
+                and exists (select 1 from pg_attribute a where a.attrelid=c.oid and not a.attisdropped and a.attname='command_digest')
+             then 'posted_gift_successors'
          end as canonical
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
@@ -521,6 +530,15 @@ select jsonb_build_object(
     ))) from pg_class r join pg_namespace n on n.oid=r.relnamespace join pg_attribute a on a.attrelid=r.oid and a.attname='tenant_id' and not a.attisdropped
     where r.relkind in ('r','p') and r.relpersistence <> 't'), '[]'::jsonb),
   'payload_installed', to_regclass('cms.payload_migrations') is not null,
+  'receipt_reissue_exposures', coalesce((
+    select jsonb_agg(jsonb_build_object('table','private.'||c.relname,'grantee',g.name))
+      from pg_class c cross join (values ('anon'),('authenticated'),('service_role'),('tenant_guard')) g(name)
+     where c.relnamespace='private'::regnamespace
+       and c.relname in ('receipt_reissues','receipt_reissue_rollout','receipt_resend_authorizations')
+       and (not c.relrowsecurity or not c.relforcerowsecurity
+         or has_any_column_privilege(g.name,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+         or has_table_privilege(g.name,c.oid,'DELETE,TRUNCATE,TRIGGER'))
+  ),'[]'::jsonb),
   'tenant_update_violations', coalesce((select jsonb_agg(jsonb_build_object('table',n.nspname||'.'||r.relname,'constraint',c.conname)) from pg_constraint c join pg_class r on r.oid=c.conrelid join pg_namespace n on n.oid=r.relnamespace where c.contype='f' and c.confrelid='public.tenants'::regclass and c.confupdtype not in ('a','r')),'[]'::jsonb),
   'tenant_delete_violations', coalesce((
     select jsonb_agg(jsonb_build_object('table', n.nspname || '.' || r.relname, 'constraint', c.conname) order by n.nspname,r.relname,c.conname)
@@ -777,7 +795,8 @@ select jsonb_build_object(
       (1, 'posted_gifts'),
       (2, 'posted_gift_lines'),
       (3, 'posted_gift_entries'),
-      (4, 'gift_receipt_facts')
+      (4, 'gift_receipt_facts'),
+      (5, 'posted_gift_successors')
     ) as t(ord, name)
     where (
       t.name in ('posted_gifts', 'posted_gift_lines', 'posted_gift_entries')
@@ -797,7 +816,8 @@ select jsonb_build_object(
         or to_regprocedure('public.approve_and_post_staged_gift(uuid,uuid,timestamptz,uuid,text)') is not null
         or exists (select 1 from posted_identities pi where pi.canonical = 'gift_receipt_facts')
       )
-    )), '[]'::jsonb),
+    ) or (t.name = 'posted_gift_successors' and (to_regprocedure('private.append_posted_gift_successor(uuid,integer,uuid,text,jsonb,text,boolean)') is not null
+      or exists (select 1 from posted_identities pi where pi.canonical='posted_gift_successors')))), '[]'::jsonb),
   'posted_triggers', coalesce((
     select jsonb_agg(jsonb_build_object(
       'table', pi.table_name,
@@ -1608,6 +1628,8 @@ export function evaluateTenantRlsCatalog(
           name,
           "remove the obsolete CMS tenant-key exception",
         );
+  for (const exposure of snapshot.receipt_reissue_exposures ?? [])
+    fail("RECEIPT_REISSUE_EXPOSED", exposure.table, exposure.grantee);
   for (const edge of snapshot.tenant_update_violations ?? [])
     fail(
       "TENANT_UPDATE_ACTION",
@@ -2527,6 +2549,7 @@ const isText = (value) => typeof value === "string";
 function assertSnapshotShape(snapshot) {
   const lists = [
     "tenant_keys",
+    "receipt_reissue_exposures",
     "tenant_update_violations",
     "tenant_delete_violations",
     "tables",
@@ -2970,6 +2993,7 @@ DECLARE
   v_line_id UUID;
   v_entry_id UUID;
   v_fact_id UUID;
+  v_successor_id UUID;
   v_mode TEXT;
   v_tbl TEXT;
   v_row_id UUID;
@@ -3040,6 +3064,16 @@ BEGIN
   )
   RETURNING id INTO v_fact_id;
 
+  IF to_regclass('public.posted_gift_successors') IS NOT NULL THEN
+    INSERT INTO public.posted_gift_successors (
+      tenant_id, posted_gift_id, revision, command_id, command_digest, action,
+      is_anonymous, reason, actor_user_id, actor_assignment_id
+    ) VALUES (
+      v_tenant_id, v_gift_id, 1, gen_random_uuid(), sha256('probe'::bytea), 'anonymity_correction',
+      true, 'Immutability probe', gen_random_uuid(), gen_random_uuid()
+    ) RETURNING id INTO STRICT v_successor_id;
+  END IF;
+
   SET CONSTRAINTS ALL IMMEDIATE;
 
   FOREACH v_mode IN ARRAY ARRAY['origin', 'replica'] LOOP
@@ -3051,8 +3085,10 @@ BEGIN
           ('posted_gifts', v_gift_id),
           ('posted_gift_lines', v_line_id),
           ('posted_gift_entries', v_entry_id),
-          ('gift_receipt_facts', v_fact_id)
+          ('gift_receipt_facts', v_fact_id),
+          ('posted_gift_successors', v_successor_id)
         ) AS t(tbl, row_id)
+       WHERE t.row_id IS NOT NULL
     LOOP
       v_col_count := 0;
       FOR v_col IN

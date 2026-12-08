@@ -153,6 +153,7 @@ function runVerifier(
     ],
     tenant_delete_violations: [],
     tenant_keys: [],
+    receipt_reissue_exposures: [],
     tenant_update_violations: [],
     definers: [
       {
@@ -260,6 +261,17 @@ function runVerifier(
       },
       {
         function: "public.read_public_site(p_host text)",
+        schema: "public",
+        owner: "postgres",
+        owner_bypass: true,
+        search_path: '""',
+        volatility: "s",
+        public_execute: false,
+        anon_execute: true,
+        authenticated_execute: true,
+      },
+      {
+        function: "public.admit_public_media(p_host text, p_asset_id uuid)",
         schema: "public",
         owner: "postgres",
         owner_bypass: true,

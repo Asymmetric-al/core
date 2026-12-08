@@ -138,6 +138,24 @@ function config(
 }
 
 describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designation", () => {
+  it("giving disabled answers before resolving the session actor", async () => {
+    const resolveActor = vi.fn(async () => ACTOR);
+    const handler = createGivingConfigHandler({
+      enabled: () => false,
+      publishableKey: () => "pk_test_abc123",
+      rpc: () => vi.fn(async () => ({ data: null, error: null })),
+      resolveActor,
+    });
+    const response = await handler(
+      post(CORE, "/api/checkout/config", {
+        surface: "donor_account",
+        targets: [{ fundId: FUND }],
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(resolveActor).not.toHaveBeenCalled();
+  });
+
   describe("intake", () => {
     it("on Core's name, nobody signed in answers 401 before any call, for a known or an absent designation", async () => {
       for (const fund of [FUND, "99999999-9999-4999-8999-999999999999"]) {
@@ -413,6 +431,114 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
         },
       });
+    });
+
+    it("on Core's name, a held payment's key in the config body goes into the config step's request; a key that is not 1 to 200 characters goes nowhere, and an organization's name never passes one", async () => {
+      const KEY = "4b1f3c1e-8a5e-4a5b-9d1e-0c1d2e3f4a5b";
+      for (const [key, sent] of [
+        [KEY, KEY],
+        ["", undefined],
+        ["x".repeat(201), undefined],
+        [42, undefined],
+      ] as const) {
+        const t = config(
+          {
+            config: ok({
+              connected_account_id: "acct_alpha1",
+              way_back_host: ORGANIZATION,
+              recipient_name: "Hope Missions",
+            }),
+          },
+          ACTOR,
+        );
+        const response = await t.handler(
+          post(CORE, "/api/donate/config", {
+            targets,
+            surface: "donor_account",
+            key,
+          }),
+        );
+        expect(response.status, String(key)).toBe(200);
+        const request = (t.calls[0]!.args as { p_request: object }).p_request;
+        if (sent === undefined)
+          expect(request, String(key)).not.toHaveProperty("key");
+        else expect(request).toMatchObject({ key: sent });
+      }
+
+      const guest = config(
+        {
+          checkout_giving_config: ok([
+            {
+              connected_account_id: "acct_alpha1",
+              way_back_host: null,
+              recipient_name: null,
+            },
+          ]),
+        },
+        ACTOR,
+      );
+      const asGuest = await guest.handler(
+        post(ORGANIZATION, "/api/donate/config", { targets, key: KEY }),
+      );
+      expect(asGuest.status).toBe(200);
+      expect(JSON.stringify(guest.calls)).not.toContain(KEY);
+    });
+
+    it("on Core's name, the host of the giver's public return goes into the config step's request; anything that is not a host name goes nowhere, and an organization's name never passes one", async () => {
+      const ALIAS = "events.example.test";
+      for (const [returnHost, sent] of [
+        [ALIAS, ALIAS],
+        ["Events.Example.Test", undefined],
+        [`${ALIAS}:8443`, undefined],
+        [`https://${ALIAS}`, undefined],
+        ["", undefined],
+        [`${"a".repeat(60)}.`.repeat(5) + "test", undefined],
+        [42, undefined],
+      ] as const) {
+        const t = config(
+          {
+            config: ok({
+              connected_account_id: "acct_alpha1",
+              way_back_host: ALIAS,
+              recipient_name: "Hope Missions",
+            }),
+          },
+          ACTOR,
+        );
+        const response = await t.handler(
+          post(CORE, "/api/donate/config", {
+            targets,
+            surface: "donor_account",
+            returnHost,
+          }),
+        );
+        expect(response.status, String(returnHost)).toBe(200);
+        const request = (t.calls[0]!.args as { p_request: object }).p_request;
+        if (sent === undefined)
+          expect(request, String(returnHost)).not.toHaveProperty("return_host");
+        else expect(request).toMatchObject({ return_host: sent });
+      }
+
+      const guest = config(
+        {
+          checkout_giving_config: ok([
+            {
+              connected_account_id: "acct_alpha1",
+              way_back_host: null,
+              recipient_name: null,
+            },
+          ]),
+        },
+        ACTOR,
+      );
+      const asGuest = await guest.handler(
+        post(ORGANIZATION, "/api/donate/config", {
+          targets,
+          returnHost: ALIAS,
+        }),
+      );
+      expect(asGuest.status).toBe(200);
+      expect(JSON.stringify(guest.calls)).not.toContain(ALIAS);
     });
 
     it("on Core's name, no donor account answers 403 no_donor_account with the organization's website", async () => {

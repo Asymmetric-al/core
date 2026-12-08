@@ -26,7 +26,10 @@ import {
 
 import type { CorrectionChangeLine } from "./correction-request-change";
 import type { ResolvedReceiptDeliverySelection } from "./receipt-delivery";
-import type { GiftHold } from "../../shared/line-based-gifts";
+import type {
+  GiftHold,
+  LineBasedGiftLine,
+} from "../../shared/line-based-gifts";
 import type { ContributionDesignationSet } from "@asym/database/types";
 
 export type ContributionDetailDonationInput = {
@@ -51,6 +54,7 @@ export type ContributionDetailDonationInput = {
    * column keep working; absent means "none observed".
    */
   stripeRefundIds?: string[];
+  providerAccountRef?: string | null;
   livemode?: boolean | null;
   giftDate: string;
   campaignId: string | null;
@@ -136,6 +140,7 @@ export interface ContributionDetailInput {
   adjustments?: ContributionAdjustmentRecord[];
   /** Allocation rows backing the designation set (staged_gift_allocations). */
   allocations?: DesignationAllocationInput[];
+  postedLines?: LineBasedGiftLine[];
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -220,6 +225,7 @@ export interface ContributionDetail {
       chargeId: string | null;
       refundIds: string[];
       replayContext: Record<string, unknown> | null;
+      providerAccountRef?: string | null;
       livemode?: boolean | null;
     };
   };
@@ -564,6 +570,8 @@ export function buildContributionDetail(
   const effectiveResult = deriveEffectiveContribution({
     original,
     adjustments,
+    postedLines: input.postedLines,
+    originalAllocations: input.allocations,
   });
   const effective = effectiveResult.effective;
 
@@ -599,6 +607,14 @@ export function buildContributionDetail(
     funds: designationFunds,
     missionaries: designationMissionaries,
   });
+
+  for (const [index, posted] of (input.postedLines ?? []).entries()) {
+    const line = designations.lines[index];
+    if (line) {
+      line.fundName = posted.fund_name ?? line.fundName;
+      line.missionaryName = posted.worker_public_name;
+    }
+  }
 
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
@@ -713,6 +729,7 @@ export function buildContributionDetail(
         chargeId: donation.stripeChargeId,
         refundIds: donation.stripeRefundIds ?? [],
         replayContext: null,
+        providerAccountRef: donation.providerAccountRef ?? null,
         livemode: donation.livemode ?? null,
       },
     },

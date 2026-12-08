@@ -1,142 +1,143 @@
-import { serverEnv } from "@asym/env";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  donor: { id: "donor-1", stripe_customer_id: null as string | null },
-  tenantRow: { id: "tenant-1" } as Record<string, unknown> | null,
-  tenantError: null as { message: string } | null,
-  listDonorWallet: vi.fn(),
+  getAuthContext: vi.fn(),
+  getAdminClient: vi.fn(),
+  session: vi.fn(),
+  provider: vi.fn(),
 }));
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
+vi.mock("../../../../../packages/api/src/stripe/client", () => ({
+  createStripeClient: state.provider,
 }));
 
-vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: async () => ({ donor: state.donor }),
+vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getAuthContext: state.getAuthContext,
 }));
 
-vi.mock("../../../../../packages/api/src/donor-portal/wallet", () => ({
-  listDonorWallet: state.listDonorWallet,
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: state.getAdminClient,
 }));
 
-const { GET, POST } =
-  await import("../../../../../packages/api/src/donor-portal/billing");
+vi.mock(
+  import("../../../../../packages/api/src/shared/request-session-client"),
+  async (original) => ({
+    ...(await original()),
+    createRequestSessionClient: state.session,
+  }),
+);
 
-const UNAVAILABLE = {
-  code: "billing_unavailable",
-  error:
-    "Saved payment methods and billing settings aren't available here yet.",
-};
+vi.mock("@asym/lib/monitoring/sentry", () => ({
+  captureError: vi.fn(),
+}));
 
-const supabaseAdmin = {
-  from: (table: string) => {
-    if (table !== "tenants") throw new Error(`unexpected table ${table}`);
-    return {
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () =>
-            state.tenantError
-              ? { data: null, error: state.tenantError }
-              : { data: state.tenantRow, error: null },
-        }),
-      }),
-    };
-  },
-};
+import {
+  GET as paymentMethodsGET,
+  POST as billingPortalPOST,
+} from "../../../../../packages/api/src/donor-portal/billing";
 
-type Handler = (context: unknown) => Promise<Response>;
+const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
+const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 
-function call(handler: unknown, method: "GET" | "POST") {
-  return (handler as Handler)({
-    supabaseAdmin,
-    auth: { profileId: "profile-1", tenantId: "tenant-1" },
-    request: new Request(
-      `https://donor.example.test/api/donor/${method === "GET" ? "payment-methods" : "billing-portal"}`,
-      { method },
-    ),
-  });
+function donorAuthContext() {
+  return {
+    isAuthenticated: true,
+    userId: "user-donor",
+    email: null,
+    tenantId: TENANT,
+    role: "donor" as const,
+    profileId: PROFILE,
+    memberships: [
+      {
+        tenantId: TENANT,
+        role: "donor" as const,
+        staffRole: null,
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
+    assignment: {
+      assignmentId: "00000000-0000-4000-8000-0000000000b1",
+      userId: "user-donor",
+      tenantId: TENANT,
+      revision: "r1",
+      membershipRole: "donor" as const,
+      staffRole: null,
+      isTenantAdmin: false,
+    },
+    assignmentDenial: null,
+  };
 }
 
-const envRecord = serverEnv as unknown as Record<string, unknown>;
-let previousKey: unknown;
+function seed(key: string | null, owner = "user-donor") {
+  const client = strictTableClient({
+    tenants: [{ id: TENANT, stripe_secret_key: key }],
+    account_links: [
+      { tenant_id: TENANT, user_id: owner, party_id: "party" },
+      { tenant_id: "other", user_id: "user-donor", party_id: "foreign" },
+    ],
+    donors: [
+      {
+        id: "donor",
+        tenant_id: TENANT,
+        party_id: "party",
+        stripe_customer_id: "cus_existing",
+      },
+      { id: "other", tenant_id: "other", party_id: "foreign" },
+    ],
+  });
+  state.session.mockResolvedValue(client);
+  return client;
+}
 
 beforeEach(() => {
-  previousKey = envRecord.STRIPE_SECRET_KEY;
-  envRecord.STRIPE_SECRET_KEY = "sk_test_platform";
-  state.donor = { id: "donor-1", stripe_customer_id: null };
-  state.tenantRow = { id: "tenant-1" };
-  state.tenantError = null;
-  state.listDonorWallet.mockReset();
-});
-
-afterEach(() => {
-  envRecord.STRIPE_SECRET_KEY = previousKey;
-});
-
-describe("AL-2681 part C-3, ruling 4: the donor's billing answers billing_unavailable when the organization stores no Stripe key", () => {
-  it.each(["GET", "POST"] as const)(
-    "%s: a donor with no Stripe customer gets 503 billing_unavailable, before the customer-link check, though the platform key is set",
-    async (method) => {
-      const response = await call(method === "GET" ? GET : POST, method);
-
-      expect(response.status).toBe(503);
-      expect(await response.json()).toEqual(UNAVAILABLE);
-    },
-  );
-
-  it.each(["GET", "POST"] as const)(
-    "%s: a donor with a Stripe customer gets the same answer, and the wallet is never read",
-    async (method) => {
-      state.donor = { id: "donor-1", stripe_customer_id: "cus_1" };
-
-      const response = await call(method === "GET" ? GET : POST, method);
-
-      expect(response.status).toBe(503);
-      expect(await response.json()).toEqual(UNAVAILABLE);
-      expect(state.listDonorWallet).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    ["GET", null],
-    ["POST", null],
-    ["GET", "cus_1"],
-    ["POST", "cus_1"],
-  ] as const)(
-    "AL-2681 part C-3 fix round B2 & #2857 item 77: %s with customer %s, when the organization's row cannot be read, throws a 500 ApiHttpError without carrying the lookup error message",
-    async (method, customer) => {
-      state.donor = { id: "donor-1", stripe_customer_id: customer };
-      state.tenantError = { message: "tenants unavailable" };
-
-      const caught = await call(method === "GET" ? GET : POST, method).catch(
-        (error: unknown) => error,
-      );
-      expect(caught).toMatchObject({
-        name: "ApiHttpError",
-        status: 500,
-      });
-      expect(caught instanceof Error ? caught.message : "").not.toContain(
-        "tenants unavailable",
-      );
-    },
-  );
-
-  it("an organization that does not exist is 404", async () => {
-    state.tenantRow = null;
-
-    const response = await call(GET, "GET");
-    expect(response.status).toBe(404);
+  vi.clearAllMocks();
+  state.getAuthContext.mockResolvedValue(donorAuthContext());
+  state.getAdminClient.mockReturnValue({
+    client: null,
+    error: "Unexpected privileged read",
   });
+});
 
-  it("an organization that stores its own key keeps today's answers: not_linked for the wallet, 409 for the portal", async () => {
-    state.tenantRow = { id: "tenant-1", stripe_secret_key: "sk_test_tenant" };
+describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
+  function call() {
+    const handler = method === "GET" ? paymentMethodsGET : billingPortalPOST;
+    return handler(
+      new NextRequest("https://donor.example.test/api/donor/billing", {
+        method,
+        headers: { authorization: "Bearer fixture" },
+      }),
+    );
+  }
 
-    const wallet = await call(GET, "GET");
-    expect(wallet.status).toBe(200);
-    expect(await wallet.json()).toEqual({ status: "not_linked", methods: [] });
-
-    const portal = await call(POST, "POST");
-    expect(portal.status).toBe(409);
+  it.each([null, "sk_test_fixture"])(
+    "serves the owning donor without using the configured key (%s)",
+    async (key) => {
+      const client = seed(key);
+      const response = await call();
+      expect(response.status).toBe(method === "GET" ? 200 : 503);
+      expect(await response.json()).toMatchObject(
+        method === "GET"
+          ? { status: "not_linked", methods: [] }
+          : { code: "billing_unavailable" },
+      );
+      expect(client.calls).toEqual(["from:account_links", "from:donors"]);
+      expect(state.getAdminClient).not.toHaveBeenCalled();
+      expect(state.provider).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses another login's donor and a link in another tenant", async () => {
+    seed(null, "someone-else");
+    expect((await call()).status).toBe(404);
+    expect(state.provider).not.toHaveBeenCalled();
+  });
+  it("refuses an unauthenticated caller before looking up a donor", async () => {
+    state.getAuthContext.mockResolvedValue({ isAuthenticated: false });
+    expect((await call()).status).toBe(401);
+    expect(state.session).not.toHaveBeenCalled();
+    expect(state.provider).not.toHaveBeenCalled();
   });
 });

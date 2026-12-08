@@ -11,6 +11,7 @@ import {
   workflowEventEnvelopeSchema,
   type WorkflowEventEnvelope,
 } from "./events";
+import { isInboundTenantActive } from "../email/inbound-tenant";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -334,11 +335,16 @@ function isInboundRequest(request: CreateDispatchRequestInput): boolean {
   );
 }
 
+export function isInitialInboundKey(rowId: string, key: string): boolean {
+  return (
+    key.startsWith("inbound-email/") || key === `inbound-email-row/${rowId}`
+  );
+}
+
 function isInitialInbound(request: CreateDispatchRequestInput): boolean {
   return (
     isInboundRequest(request) &&
-    (request.idempotencyKey.startsWith("inbound-email/") ||
-      request.idempotencyKey === `inbound-email-row/${request.subject.id}`)
+    isInitialInboundKey(request.subject.id, request.idempotencyKey)
   );
 }
 
@@ -362,20 +368,26 @@ function isInboundResume(request: WorkflowDispatchRequest): boolean {
   );
 }
 
-async function linkInboundResume(
+async function ownsInboundHandoff(
   client: WorkflowLedgerClient,
   request: WorkflowDispatchRequest,
 ): Promise<boolean> {
-  const claimed = await client
-    .from("email_inbound_messages")
-    .update({ initial_dispatch_request_id: request.id })
-    .eq("id", request.subject.id)
-    .eq("tenant_id", request.tenantId)
-    .is("initial_dispatch_request_id", null)
-    .select("id");
-  if (claimed.error)
-    throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
-  if ((claimed.data ?? []).length > 0) return true;
+  if (
+    isInboundResume(request) &&
+    request.status === "pending" &&
+    request.dispatchAttempts === 0
+  ) {
+    const claimed = await client
+      .from("email_inbound_messages")
+      .update({ initial_dispatch_request_id: request.id })
+      .eq("id", request.subject.id)
+      .eq("tenant_id", request.tenantId)
+      .is("initial_dispatch_request_id", null)
+      .select("id");
+    if (claimed.error)
+      throw new Error("inbound_dispatch_link_failed: " + claimed.error.message);
+    if ((claimed.data ?? []).length > 0) return true;
+  }
   const current = await client
     .from("email_inbound_messages")
     .select("initial_dispatch_request_id")
@@ -390,7 +402,7 @@ async function linkInboundResume(
   );
 }
 
-async function retireSupersededResume(
+async function retireSupersededInbound(
   client: WorkflowLedgerClient,
   request: WorkflowDispatchRequest,
 ): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
@@ -399,7 +411,9 @@ async function retireSupersededResume(
     .update({
       status: "dispatched",
       dispatched_at: new Date().toISOString(),
-      last_error_code: "inbound_resume_superseded",
+      last_error_code: isInboundResume(request)
+        ? "inbound_resume_superseded"
+        : "inbound_dispatch_superseded",
       last_error_message: null,
     })
     .eq("tenant_id", request.tenantId)
@@ -422,53 +436,88 @@ async function retireSupersededResume(
   };
 }
 
+async function dispatchClaimedRequest(
+  deps: RequestWorkflowDispatchDeps,
+  request: WorkflowDispatchRequest,
+): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
+  if (rereadsBeforeDispatch(request)) {
+    const { data, error } = await deps.client
+      .from(LEDGER_TABLE)
+      .select("*")
+      .eq("tenant_id", request.tenantId)
+      .eq("id", request.id)
+      .single();
+    if (error || !data)
+      throw new Error(
+        "workflow_dispatch_request_lookup_failed: " +
+          (error?.message ?? "missing row"),
+      );
+    const current = mapWorkflowDispatchRequestRow(
+      data as WorkflowDispatchRequestRow,
+    );
+    if (current.status === "dispatched")
+      return { outcome: "already_dispatched", request: current, error: null };
+    if (
+      (current.status !== "pending" && current.status !== "failed") ||
+      current.dispatchAttempts !== request.dispatchAttempts
+    )
+      return {
+        outcome: "failed",
+        request: current,
+        error: current.lastErrorMessage,
+      };
+    const resume = isInboundResume(current);
+    if (resume && !(await isInboundTenantActive(deps.client, current.tenantId)))
+      return { outcome: "pending", request: current, error: null };
+    if (!(await ownsInboundHandoff(deps.client, current)))
+      return retireSupersededInbound(deps.client, current);
+    if (resume) {
+      const started = await deps.client
+        .from(LEDGER_TABLE)
+        .update({ dispatch_attempts: current.dispatchAttempts + 1 })
+        .eq("id", current.id)
+        .eq("tenant_id", current.tenantId)
+        .eq("status", current.status)
+        .eq("dispatch_attempts", current.dispatchAttempts)
+        .select("id")
+        .maybeSingle();
+      if (started.error)
+        throw new Error(
+          "inbound_dispatch_attempt_failed: " + started.error.message,
+        );
+      if (!started.data)
+        return { outcome: "pending", request: current, error: null };
+    }
+    return await dispatchLedgerRequest(deps, current);
+  }
+  return await dispatchLedgerRequest(deps, request);
+}
+
 export async function dispatchWithWorkClaim(
   deps: RequestWorkflowDispatchDeps,
   request: WorkflowDispatchRequest,
   claimedBy: string,
-): Promise<Omit<RequestWorkflowDispatchResult, "reused">> {
+  nextResumeKey?: string,
+): Promise<RequestWorkflowDispatchResult> {
   const claim = await acquireWorkClaim(deps.client, {
     tenantId: request.tenantId,
     subject: request.subject,
     claimedBy,
   });
   if (!claim.acquired || !claim.claimId)
-    return { outcome: "pending", request, error: null };
+    return { outcome: "pending", request, reused: true, error: null };
   try {
-    if (rereadsBeforeDispatch(request)) {
-      const { data, error } = await deps.client
-        .from(LEDGER_TABLE)
-        .select("*")
-        .eq("tenant_id", request.tenantId)
-        .eq("id", request.id)
-        .single();
-      if (error || !data)
-        throw new Error(
-          "workflow_dispatch_request_lookup_failed: " +
-            (error?.message ?? "missing row"),
-        );
-      const current = mapWorkflowDispatchRequestRow(
-        data as WorkflowDispatchRequestRow,
-      );
-      if (current.status === "dispatched")
-        return { outcome: "already_dispatched", request: current, error: null };
-      if (
-        (current.status !== "pending" && current.status !== "failed") ||
-        current.dispatchAttempts !== request.dispatchAttempts
-      )
-        return {
-          outcome: "failed",
-          request: current,
-          error: current.lastErrorMessage,
-        };
-      if (
-        isInboundResume(current) &&
-        !(await linkInboundResume(deps.client, current))
-      )
-        return await retireSupersededResume(deps.client, current);
-      return await dispatchLedgerRequest(deps, current);
-    }
-    return await dispatchLedgerRequest(deps, request);
+    const prepared = nextResumeKey
+      ? await createOrReuseDispatchRequest(deps.client, {
+          tenantId: request.tenantId,
+          productArea: request.productArea,
+          workflowName: request.workflowName,
+          subject: request.subject,
+          idempotencyKey: nextResumeKey,
+        })
+      : { request, reused: true };
+    const result = await dispatchClaimedRequest(deps, prepared.request);
+    return { ...result, reused: prepared.reused };
   } finally {
     const released = await releaseWorkClaim(deps.client, {
       tenantId: request.tenantId,

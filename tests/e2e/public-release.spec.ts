@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import AxeBuilder from "@axe-core/playwright";
+import { instant } from "@next/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
+import sharp from "sharp";
 
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
@@ -13,6 +15,7 @@ import {
   type GivingWorld,
 } from "./helpers/guest-giving";
 import {
+  aboutBody,
   breakAdmission,
   databaseReads,
   EXTENSION_LIKE_PATHS,
@@ -26,7 +29,7 @@ import {
   restrictWorker,
   SEED_WORKER_PAGES,
   seedReleaseWorld,
-  wayBackHost,
+  accountWayBackHost,
   withdrawPath,
   withFailingReleaseRead,
   withNoReleaseRow,
@@ -119,6 +122,23 @@ test.afterAll(async () => {
   await db?.end();
 });
 
+test("the donor optimizer accepts a bundled PNG and rejects custody media before fetching it", async () => {
+  const optimize = (path: string) =>
+    rawGet(
+      world.host,
+      `/_next/image?url=${encodeURIComponent(path)}&w=640&q=75`,
+    );
+  const good = await optimize("/_next/static/media/optimizer-control.png");
+  expect(good.status).toBe(200);
+  expect(good.headers["content-type"]).toMatch(/^image\//);
+  const path = `/api/media/${randomUUID()}`;
+  for (const url of [path, path + "?variant=w960"]) {
+    const denied = await optimize(url);
+    expect(denied.status).toBe(400);
+    expect(denied.body).toContain('"url" parameter is not allowed');
+  }
+});
+
 test("the Site's home page is served at / from its live release, with its action written as the address the parse step judged", async ({
   page,
 }) => {
@@ -131,7 +151,7 @@ test("the Site's home page is served at / from its live release, with its action
   expect(response?.headers()["x-robots-tag"]).toBeUndefined();
 });
 
-test("a page renders its seven blocks through the registry: stored markup stays text, links come from the parse step, images are refused and an unknown block is dropped", async ({
+test("a page renders its seven blocks through the registry: stored markup stays text, links come from the parse step, published images use custody paths and an unknown block is dropped", async ({
   page,
 }) => {
   const response = await page.goto(at("/about-us"));
@@ -160,7 +180,13 @@ test("a page renders its seven blocks through the registry: stored markup stays 
       () => (window as { __releaseMarkup?: number }).__releaseMarkup,
     ),
   ).toBeUndefined();
-  await expect(main.locator("b, iframe, img")).toHaveCount(0);
+  await expect(main.locator("b, iframe")).toHaveCount(0);
+  await expect(
+    main.getByRole("img", { name: "A team at work" }),
+  ).toHaveAttribute("src", /^\/api\/media\/[0-9a-f-]{36}\?variant=w1600$/);
+  await expect(
+    main.getByRole("img", { name: "Workers in the field" }),
+  ).toHaveAttribute("src", /^\/api\/media\/[0-9a-f-]{36}\?variant=w960$/);
   const outside = main.getByRole("link", { name: WORDS.outsideLink });
   await expect(outside).toHaveAttribute("href", "https://example.org/partners");
   await expect(outside).toHaveAttribute("target", "_blank");
@@ -172,6 +198,128 @@ test("a page renders its seven blocks through the registry: stored markup stays 
   await expect(
     main.getByRole("link", { name: WORDS.ctaLabel }),
   ).toHaveAttribute("href", "/checkout?fund=general");
+});
+
+test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({
+  page,
+}) => {
+  const asset = randomUUID();
+  const objectKey = `${world.tenant}/${asset}/w960.png`;
+  const storage = new URL(
+    "/storage/v1/object/cms-media",
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  );
+  const credential = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (
+    !["127.0.0.1", "localhost", "[::1]"].includes(storage.hostname) ||
+    storage.protocol !== "http:" ||
+    !credential
+  )
+    throw new Error("The image fixture needs loopback Storage.");
+  const headers = { apikey: credential, Authorization: `Bearer ${credential}` };
+  const width = 960;
+  const height = 540;
+  const png = await sharp({
+    create: { width, height, channels: 3, background: "#275b7b" },
+  })
+    .png()
+    .toBuffer();
+  const uploaded = await fetch(`${storage.href}/${objectKey}`, {
+    method: "POST",
+    redirect: "error",
+    headers: { ...headers, "Content-Type": "image/png" },
+    body: png,
+  });
+  expect(uploaded.status).toBe(200);
+  try {
+    const variant = {
+      key: objectKey,
+      width,
+      height,
+      byte_size: png.length,
+      mime_type: "image/png",
+    };
+    await db.query(
+      `INSERT INTO public.media_assets
+      (id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,variants,created_by)
+      VALUES ($1,$2,'ready',$3,'image/png','image/png',$4,$5,$3,$8,$9,$6::jsonb,$7)`,
+      [
+        asset,
+        world.tenant,
+        png.length,
+        createHash("sha256").update(png).digest("hex"),
+        objectKey,
+        JSON.stringify({ w960: variant }),
+        world.user,
+        width,
+        height,
+      ],
+    );
+    async function publish(path: string) {
+      const body = {
+        ...aboutBody(asset),
+        path,
+        slug: path.slice(1),
+        blocks: [
+          {
+            blockType: "media-feature",
+            title: "Field report",
+            mediaId: asset,
+            mediaAlt: "A village well",
+          },
+        ],
+      };
+      const release = await insertRelease(db, world, {
+        tenant: world.tenant,
+        site: world.site,
+        path,
+        kind: "page",
+        body,
+      });
+      await db.query(
+        "INSERT INTO public.media_uses(tenant_id,asset_id,release_id,created_by) VALUES ($1,$2,$3,$4)",
+        [world.tenant, asset, release, world.user],
+      );
+    }
+    const path = "/field-report";
+    const src = `/api/media/${asset}?variant=w960`;
+    await publish(path);
+    await page.goto(at(path));
+    const image = page.getByRole("img", { name: "A village well" });
+    await expect(image).toHaveAttribute("src", src);
+    await image.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBe(width);
+    const live = await rawGet(world.host, src);
+    expect(live.status).toBe(200);
+    expect(live.headers["cache-control"]).toBe("private, no-cache");
+    expect(live.headers.etag).toBeTruthy();
+    const validator = { "If-None-Match": live.headers.etag! };
+    expect((await rawGet(world.host, src, validator)).status).toBe(304);
+    expect((await rawGet(giving.hosts.siteB, src, validator)).status).toBe(404);
+    await withdrawPath(db, world, path);
+    expect((await rawGet(world.host, src, validator)).status).toBe(404);
+    await publish("/field-report-again");
+    expect((await rawGet(world.host, src)).status).toBe(200);
+    expect(
+      (
+        await db.query(
+          "UPDATE public.media_assets SET status='contained' WHERE tenant_id=$1 AND id=$2",
+          [world.tenant, asset],
+        )
+      ).rowCount,
+    ).toBe(1);
+    expect((await rawGet(world.host, src, validator)).status).toBe(404);
+  } finally {
+    const removed = await fetch(storage, {
+      method: "DELETE",
+      redirect: "error",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ prefixes: [objectKey] }),
+    });
+    expect(removed.ok).toBe(true);
+  }
 });
 
 test("a link-only page is served with X-Robots-Tag noindex", async ({
@@ -834,10 +982,10 @@ test("a failed admission answers 503 with no-store, and the next request after i
   ).toBeVisible();
 });
 
-test("checkout's way back from the organization's home to the Site the gift came from lands on the Site's home page", async ({
+test("the account checkout's way back, from the signed-in config of a giver with a donor assignment, to the Site the gift came from lands on the Site's home page", async ({
   page,
 }) => {
-  const host = await wayBackHost(db, giving);
+  const host = await accountWayBackHost(db, giving);
   expect(host).toBe(world.host);
   const response = await page.goto(onLocalServer(`https://${host}`));
   expect(response?.status()).toBe(200);
@@ -994,4 +1142,43 @@ test(`one restriction re-screens the seed's ${SEED_WORKER_PAGES + 3} live heads 
   });
   expect(elapsed).toBeLessThanOrEqual(RESTRICTION_BOUND_MS);
   expect((await page.goto(at(world.restrictPath)))?.status()).toBe(404);
+});
+
+test("soft navigation from the Site home page through the Site menu commits the loading shell under instant() and then shows the destination page", async ({
+  page,
+}) => {
+  expect((await page.goto(at("/")))?.status()).toBe(200);
+  const aboutLink = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: MENU_LABEL });
+  await expect(aboutLink).toBeVisible();
+
+  const loadingShell = page.getByRole("status", { name: "Loading page" });
+  const destinationHeading = page.getByRole("heading", {
+    level: 1,
+    name: WORDS.aboutTitle,
+  });
+
+  const sentinel = `soft-nav-${Date.now()}`;
+  await page.evaluate((value) => {
+    (window as unknown as Record<string, unknown>).__publicSoftNavSentinel =
+      value;
+  }, sentinel);
+
+  await instant(
+    page,
+    async () => {
+      await aboutLink.click();
+      await expect(loadingShell).toBeVisible();
+      await expect(destinationHeading).toHaveCount(0);
+    },
+    { baseURL: releaseOrigin(world.host) },
+  );
+
+  await expect(destinationHeading).toBeVisible();
+  const survived = await page.evaluate(
+    () =>
+      (window as unknown as Record<string, unknown>).__publicSoftNavSentinel,
+  );
+  expect(survived).toBe(sentinel);
 });

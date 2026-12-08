@@ -99,6 +99,7 @@ function makeTableChain(result: { data: unknown; error: unknown }) {
     "neq",
     "is",
     "order",
+    "range",
     "limit",
     "insert",
     "update",
@@ -173,7 +174,28 @@ function makeAdminStub(options: {
     : null;
 
   const client = {
-    rpc: vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
+    rpc: vi.fn((name: string, args: Record<string, unknown> = {}) => {
+      if (name === "line_based_gift_lines") {
+        expect(args).toEqual({
+          p_tenant_id: TENANT_ID,
+          p_donation_ids: [DONATION_ID],
+        });
+        return makeTableChain({
+          data: [
+            {
+              donation_id: DONATION_ID,
+              line_number: 1,
+              amount: 10000,
+              fund_id: FUND_ID,
+              fund_name: "General",
+              missionary_id: null,
+              worker_public_name: null,
+              is_fee_cover: false,
+            },
+          ],
+          error: null,
+        });
+      }
       if (name === "apply_contribution_adjustment_locked") {
         if (options.intakeFormat === "line_based") {
           const posted =

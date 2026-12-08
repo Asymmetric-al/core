@@ -192,11 +192,13 @@ export function deliverAuthMail(
   request: AuthMailRequest,
   mail: AuthMail,
   anchor: AuthMailAnchor,
+  onProviderCall?: () => void,
 ): Promise<MailOutcome>;
 export async function deliverAuthMail(
   request: AuthMailRequest,
   mail: AuthMail,
   anchor?: AuthMailAnchor,
+  onProviderCall?: () => void,
 ): Promise<MailOutcome> {
   if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
   const client = adminClient();
@@ -211,7 +213,12 @@ export async function deliverAuthMail(
         text: mail.text,
       }),
     },
-    dependencies(client, request.purpose),
+    {
+      ...dependencies(client, request.purpose),
+      sendEmail: onProviderCall
+        ? (key, options) => sendEmail(key, options, onProviderCall)
+        : sendEmail,
+    },
   );
 }
 

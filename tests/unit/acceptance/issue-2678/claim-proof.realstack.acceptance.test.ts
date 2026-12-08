@@ -19,6 +19,7 @@ import {
   settledDonor,
   step,
   stepIn,
+  stepRequest,
   uniqueEmail,
   world,
   type Giver,
@@ -907,6 +908,94 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    it("checks the claim deadline after an address writer releases its lock", () =>
+      committedRace(ready, async (s, writer, caller) => {
+        const tenant = s.w.A.tenant;
+        const holder = await pidOf(writer);
+        const waiter = await pidOf(caller);
+        await writer.query("begin");
+        await writer.query(
+          "select pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext($1))",
+          [tenant + ":" + s.g.email],
+        );
+        await caller.query("begin");
+        const result = redemption(caller, { ...s, claimant: s.g.user });
+        try {
+          await waitsOn(db, waiter, holder);
+          expect(
+            (
+              await writer.query(
+                "update public.account_claim_requests set token_expires_at=clock_timestamp() where tenant_id=$1 and requested_by=$2 and status='pending'",
+                [tenant, s.claimant],
+              )
+            ).rowCount,
+          ).toBe(1);
+          await writer.query("commit");
+          expect(await result).toEqual({ status: "refused" });
+          await caller.query("commit");
+          expect((await outcome({ ...s, claimant: s.g.user })).refused).toEqual(
+            ["expired"],
+          );
+        } finally {
+          await writer.query("rollback");
+          await result.catch(() => undefined);
+        }
+      }));
+
+    it("checks the repeat decision deadline after an address writer releases its lock", () =>
+      committedRace(ready, async (s, writer, caller) => {
+        const tenant = s.w.A.tenant;
+        const anchor = { fund: s.w.A.fund };
+        const request = { giver: s.g, key: randomUUID(), lines: lines(s.w) };
+        const scopedKey =
+          "login:" + s.g.user + ":" + digest(request.key).toString("hex");
+        const holder = await pidOf(writer);
+        const waiter = await pidOf(caller);
+        await writer.query("begin");
+        expect(await redemption(writer, s)).toEqual({ status: "linked" });
+        const decision = await db.query(
+          `insert into public.signed_in_repeat_checks
+             (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
+           values ($1,$2,$3,encode(sha256(convert_to(jsonb_build_object('entry_surface','donor_account','lines',$4::jsonb,'fee_cover',0)::text,'UTF8')),'hex'),
+             'check_unavailable',clock_timestamp(),clock_timestamp()+interval '15 seconds')
+          `,
+          [
+            tenant,
+            digest(scopedKey).toString("hex"),
+            s.g.user,
+            JSON.stringify(stepRequest(request).lines),
+          ],
+        );
+        const result = stepIn(caller, anchor, "checked_begin", {
+          ...request,
+          repeatCheck: "confirmed_unchecked",
+        });
+        try {
+          await waitsOn(db, waiter, holder);
+          expect(decision.rowCount).toBe(1);
+          await writer.query(
+            "select pg_sleep(greatest(0,extract(epoch from (expires_at-clock_timestamp())))) from public.signed_in_repeat_checks where tenant_id=$1 and actor_user_id=$2",
+            [tenant, s.g.user],
+          );
+          await writer.query("commit");
+          expect(await result).toMatchObject({
+            ok: false,
+            message: "repeat_check_expired",
+          });
+          expect(
+            (
+              await db.query(
+                "select count(*)::int n from public.donation_intake_requests where tenant_id=$1",
+                [tenant],
+              )
+            ).rows,
+          ).toEqual([{ n: 0 }]);
+        } finally {
+          await writer.query("rollback");
+          await result.catch(() => undefined);
+        }
+      }));
+
     it("the claim first: it holds the address while it refuses, the gift's settlement waits for it, and the gift lands on the address's record, which no login holds", () =>
       committedRace(scene, async (s, s1, s2) => {
         await s2.query("begin");
@@ -981,11 +1070,24 @@ describe.skipIf(!ADMIN_URL)(
         const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
         await s2.query("begin");
         expect(await redemption(s2, s)).toEqual({ status: "linked" });
+        const key = randomUUID();
         const beginning = stepIn(s1, { fund: s.w.A.fund }, "begin", {
+          key,
           giver: s.g,
           lines: lines(s.w),
         });
         expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        const probe = await db.query(
+          "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
+          [
+            "begin_line_gift:" +
+              s.w.A.tenant +
+              ":" +
+              digest(
+                "login:" + s.g.user + ":" + digest(key).toString("hex"),
+              ).toString("hex"),
+          ],
+        );
         await s2.query("commit");
         expect(await beginning).toMatchObject({
           ok: false,
@@ -1001,6 +1103,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 0 }]);
         expect((await outcome(s)).links).toBe(1);
+        expect(probe.rows).toEqual([{ available: false }]);
       }));
 
     it("(B3) the claim first, a repeat-checked begin: the giver's check ran before the claim; the checked begin takes the address after its check's own locks, waits for the claim, then is refused (42501 donor_assignment_required) and opens no gift (at the base it was admitted at once)", () =>
@@ -1017,6 +1120,17 @@ describe.skipIf(!ADMIN_URL)(
           repeatCheck: "clear",
         });
         expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+        const probe = await db.query(
+          "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
+          [
+            "begin_line_gift:" +
+              s.w.A.tenant +
+              ":" +
+              digest(
+                "login:" + s.g.user + ":" + digest(request.key).toString("hex"),
+              ).toString("hex"),
+          ],
+        );
         await s2.query("commit");
         expect(await beginning).toMatchObject({
           ok: false,
@@ -1032,9 +1146,10 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ n: 0 }]);
         expect((await outcome(s)).links).toBe(1);
+        expect(probe.rows).toEqual([{ available: false }]);
       }));
 
-    it("(B3) settlement does not attach a signed-in gift to the address's record once another login holds it, by an account link, a worker row or the record's own login: it refuses (21000 giver_record_taken) and the gift keeps no donor (at the base it landed on that record)", () =>
+    it("(B3) stages a paid signed-in gift for staff review when another login holds the matched donor through an account link, a worker row or the donor profile", () =>
       inTx(db, async () => {
         const w = await world(db);
         const s = await ready(w);
@@ -1063,11 +1178,20 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           await db.query("savepoint held");
           try {
-            await db.query(sql, [...params]);
-            await expect(settledDonor(db, w.A, gift), how).rejects.toThrow(
-              /21000 giver_record_taken/,
-            );
+            expect((await db.query(sql, [...params])).rowCount, how).toBe(1);
+            expect(await settledDonor(db, w.A, gift), how).toMatchObject({
+              outcome: "applied",
+              donor: null,
+            });
             expect((await outcome(s, gift)).gift_donor, how).toBeNull();
+            const staged = await db.query(
+              `select donor_id, donor_match_status from public.staged_gifts
+                where tenant_id = $1 and donation_id = $2`,
+              [w.A.tenant, gift.donation_id],
+            );
+            expect(staged.rows, how).toEqual([
+              { donor_id: null, donor_match_status: "needs_review" },
+            ]);
           } finally {
             await db.query("rollback to savepoint held");
           }

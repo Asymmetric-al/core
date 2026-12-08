@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "D-18, AL-2681: refund processing reads the entered gift's ledger and applies its signed, account-bound refund to effective lines and receipt facts."
+  ],
+  "entries": [
+    "private.apply_signed_refund(uuid,uuid,jsonb,uuid,text) EXECUTE",
+    "private.book_gift_refund(uuid,uuid,private.gift_refunds,boolean) EXECUTE",
+    "private.refund_allocations(uuid,uuid,bigint,jsonb) EXECUTE",
+    "private.refundable_gift_lines(uuid) EXECUTE"
+  ]
+}

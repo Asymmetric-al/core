@@ -16,12 +16,25 @@ import type {
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 import type { NextRequest } from "next/server";
 
-const { confirmed, governance, loadManifest, rpc } = vi.hoisted(() => ({
-  confirmed: vi.fn(),
-  governance: vi.fn(),
-  loadManifest: vi.fn(),
-  rpc: vi.fn(),
-}));
+const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
+  () => ({
+    confirmed: vi.fn(),
+    governance: vi.fn(),
+    loadManifest: vi.fn(),
+    rpc: vi.fn(),
+    sessionRpc: vi.fn(),
+  }),
+);
+
+const NO_ORGANIZATION_OR_ACTOR = [
+  "p_tenant_id",
+  "p_actor_id",
+  "p_actor_profile_id",
+  "p_actor_role",
+  "p_initiator_id",
+  "p_initiator_type",
+  "p_audit_id",
+];
 
 const TARGET: EveLaunchTarget = {
   deploymentId: "dpl_verified",
@@ -51,6 +64,8 @@ vi.mock("../../../../packages/api/src/shared/with-operation", () => {
           userId: "login",
           profileId: "profile",
           tenantId: "tenant",
+          isAuthenticated: true,
+          assignment: { tenantId: "tenant", assignmentId: "row" },
         },
         request,
         requestId: "request",
@@ -59,6 +74,10 @@ vi.mock("../../../../packages/api/src/shared/with-operation", () => {
       });
   return { withOperation: wrap, withPlatformOperation: wrap };
 });
+vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
+  createRequestSessionClient: async () => ({ rpc: sessionRpc }),
+  requestCarriesSupabaseSession: () => true,
+}));
 vi.mock("../../../../packages/api/src/eve/governance", () => ({
   loadEveGovernanceSnapshot: governance,
 }));
@@ -93,6 +112,7 @@ const MANIFEST_ID = "43700000-0000-4000-8000-000000000006";
 const LAUNCH_ID = "43700000-0000-4000-8000-000000000007";
 const GRANTEE = "43700000-0000-4000-8000-000000000009";
 const NOT_AN_OPERATOR = "A confirmed platform operator is required.";
+const ATTESTATION = "43700000-0000-4000-8000-000000000011";
 
 function evidence(reference: string): EveLaunchEvidence {
   return {
@@ -145,12 +165,12 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
   switch (fn) {
     case "create_eve_launch_manifest":
       return {
-        audit_id: params.p_audit_id,
+        audit_id: "43700000-0000-4000-8000-000000000010",
         content_hash: params.p_content_hash,
         created_at: "2026-07-18T10:30:00.000Z",
         created_by_profile_id: "43700000-0000-4000-8000-000000000002",
         document: params.p_document,
-        evaluation: params.p_evaluation,
+        evaluation: READY,
         id: MANIFEST_ID,
         status: "evidence_passed",
         tenant_id: "43700000-0000-4000-8000-000000000001",
@@ -166,7 +186,8 @@ function rpcResult(fn: string, params: Record<string, unknown>) {
       };
     case "activate_eve_launch_manifest":
       return { launchId: LAUNCH_ID, stateVersion: 8 };
-    case "set_eve_release_safety_control":
+    case "engage_eve_emergency_off":
+    case "set_eve_release_control":
       return { stateVersion: 8 };
     default:
       return null;
@@ -188,11 +209,16 @@ function post(body: Record<string, unknown>) {
 beforeEach(() => {
   vi.clearAllMocks();
   governance.mockResolvedValue({ stateVersion: 7 });
-  rpc.mockImplementation(
+  sessionRpc.mockImplementation(
     async (fn: string, params: Record<string, unknown>) => ({
       data: rpcResult(fn, params),
       error: null,
     }),
+  );
+  rpc.mockImplementation(async (fn: string) =>
+    fn === "attest_eve_launch_runtime"
+      ? { data: ATTESTATION, error: null }
+      : { data: null, error: { message: `unexpected ${fn}` } },
   );
   const document = manifest();
   loadManifest.mockResolvedValue({
@@ -219,18 +245,27 @@ describe("launch safety control authority", () => {
       });
       const needsOperator = mode !== "emergency_off";
       expect(confirmed).toHaveBeenCalledTimes(needsOperator ? 1 : 0);
+      expect(rpc).not.toHaveBeenCalled();
       if (needsOperator && !passed) {
         expect(response.status).toBe(403);
-        expect(rpc).not.toHaveBeenCalled();
+        expect(sessionRpc).not.toHaveBeenCalled();
       } else {
         expect(response.status).toBe(200);
-        expect(rpc).toHaveBeenCalledWith(
-          "set_eve_release_safety_control",
-          expect.objectContaining({
-            p_mode: mode,
-            p_actor_role: needsOperator ? "super_admin" : "admin",
-            p_tenant_id: "tenant",
-          }),
+        expect(sessionRpc).toHaveBeenCalledTimes(1);
+        expect(sessionRpc).toHaveBeenCalledWith(
+          needsOperator
+            ? "set_eve_release_control"
+            : "engage_eve_emergency_off",
+          needsOperator
+            ? {
+                p_mode: mode,
+                p_expected_state_version: 1,
+                p_reason: "Release safety review",
+              }
+            : {
+                p_expected_state_version: 1,
+                p_reason: "Release safety review",
+              },
         );
       }
     }
@@ -301,7 +336,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         expectedStateVersion: 7,
         reason: "Release safety review",
       },
-      "set_eve_release_safety_control",
+      "set_eve_release_control",
     ],
     [
       "clearing emergency off",
@@ -311,7 +346,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         expectedStateVersion: 7,
         reason: "Release safety review",
       },
-      "set_eve_release_safety_control",
+      "set_eve_release_control",
     ],
   ];
 
@@ -327,36 +362,88 @@ describe("the launch steps of the platform need the shared operator check", () =
       });
       expect(confirmed).toHaveBeenCalledTimes(1);
       expect(rpc).not.toHaveBeenCalled();
+      expect(sessionRpc).not.toHaveBeenCalled();
       expect(governance).not.toHaveBeenCalled();
       expect(loadManifest).not.toHaveBeenCalled();
     },
   );
 
   it.each(steps)(
-    "lets a listed operator at aal2 reach %s's RPC as the platform actor",
+    "lets a listed operator at aal2 reach %s's platform command on the caller's own session, naming no organization or actor",
     async (_step, body, fn) => {
       confirmed.mockResolvedValue(true);
       const response = await post(body);
       expect(response.status).toBe(200);
       expect(confirmed).toHaveBeenCalledTimes(1);
-      expect(rpc).toHaveBeenCalledWith(
-        fn,
-        expect.objectContaining({
-          p_actor_role: "super_admin",
+      if (fn === "activate_eve_launch_manifest") {
+        expect(rpc).toHaveBeenCalledOnce();
+        expect(rpc).toHaveBeenCalledWith("attest_eve_launch_runtime", {
           p_tenant_id: "tenant",
-        }),
-      );
+          p_manifest_id: MANIFEST_ID,
+          p_operator_id: "login",
+          p_target: TARGET,
+        });
+        expect(sessionRpc.mock.calls[0]![1]).toMatchObject({
+          p_attestation_id: ATTESTATION,
+        });
+        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(
+          "p_deployment_id",
+        );
+      } else expect(rpc).not.toHaveBeenCalled();
+      expect(sessionRpc).toHaveBeenCalledTimes(1);
+      expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
+      for (const key of NO_ORGANIZATION_OR_ACTOR)
+        expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
     },
   );
+
+  it("does not activate when the server cannot attest its deployment", async () => {
+    confirmed.mockResolvedValue(true);
+    rpc.mockResolvedValue({ data: null, error: { message: "refused" } });
+    const response = await post(steps[2]![1]);
+    expect(response.status).toBe(500);
+    expect(rpc).toHaveBeenCalledOnce();
+    expect(sessionRpc).not.toHaveBeenCalled();
+  });
+
+  it("answers a launch record that already exists (23505) with 409", async () => {
+    confirmed.mockResolvedValue(false);
+    sessionRpc.mockResolvedValue({
+      data: null,
+      error: { code: "23505", message: "eve_launch_manifest_exists" },
+    });
+    const response = await post({ kind: "manifest", document: manifest() });
+    expect(response.status).toBe(409);
+  });
+
+  it("answers an operator whose staff session has ended with 401 SESSION_EXPIRED", async () => {
+    confirmed.mockResolvedValue(true);
+    sessionRpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: "42501",
+        hint: "SESSION_EXPIRED",
+        message: "Staff verification required.",
+      },
+    });
+    const response = await post(steps[0]![1]);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ code: "SESSION_EXPIRED" });
+  });
 
   it("lets a tenant administrator submit a manifest and engage emergency off, without the operator check", async () => {
     confirmed.mockResolvedValue(false);
     const submitted = await post({ kind: "manifest", document: manifest() });
     expect(submitted.status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith(
+    expect(sessionRpc).toHaveBeenCalledWith(
       "create_eve_launch_manifest",
-      expect.objectContaining({ p_actor_role: "admin", p_tenant_id: "tenant" }),
+      expect.objectContaining({
+        p_content_hash: hashEveLaunchManifest(manifest()),
+        p_manifest_id: expect.any(String),
+      }),
     );
+    for (const key of NO_ORGANIZATION_OR_ACTOR)
+      expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
     const engaged = await post({
       kind: "safety_control",
       mode: "emergency_off",
@@ -364,14 +451,11 @@ describe("the launch steps of the platform need the shared operator check", () =
       reason: "Release safety review",
     });
     expect(engaged.status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith(
-      "set_eve_release_safety_control",
-      expect.objectContaining({
-        p_mode: "emergency_off",
-        p_actor_role: "admin",
-        p_tenant_id: "tenant",
-      }),
-    );
+    expect(sessionRpc).toHaveBeenCalledWith("engage_eve_emergency_off", {
+      p_expected_state_version: 7,
+      p_reason: "Release safety review",
+    });
+    expect(rpc).not.toHaveBeenCalled();
     expect(confirmed).not.toHaveBeenCalled();
   });
 });

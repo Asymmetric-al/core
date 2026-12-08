@@ -23,7 +23,7 @@ import {
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 
 const requestSql =
-  "SELECT public.request_contribution_change($1,$2,$3,$4,$5,$6,$7) AS answer";
+  "SELECT public.request_contribution_change($1,$2,$3::jsonb || jsonb_build_object('reviewedRevision',0),$4,$5,$6,$7) AS answer";
 const decideSql =
   "SELECT public.decide_contribution_change_request($1,$2,$3,$4) AS answer";
 const policySql =
@@ -210,6 +210,35 @@ describe.skipIf(!ADMIN_URL)(
           ).status,
         ).toBe("execution_unavailable");
       }));
+    it("honors suppression under separation of duties unless the stronger list also names the action", () =>
+      inTx(db, async () => {
+        answer(
+          await policy(
+            admin,
+            "separation_of_duties",
+            ["amount_correction"],
+            ["refund", "amount_correction"],
+          ),
+        );
+        expect(
+          answer(
+            await request(admin, gift.id, "refund", "Check refund", true, true),
+          ).status,
+        ).toBe("execution_unavailable");
+        expect(
+          answer(
+            await request(
+              admin,
+              gift.id,
+              "amount_correction",
+              "Check amount",
+              true,
+              true,
+            ),
+          ).status,
+        ).toBe("approval_required");
+      }));
+
     it("never lets an asker decide their own request, even as administrator", () =>
       inTx(db, async () => {
         answer(await policy(admin, "one_approver"));
@@ -434,6 +463,47 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
       }));
+    it("binds the selected non-fee allocation before a reviewer sees the proposal", () =>
+      inTx(db, async () => {
+        const line = (
+          await db.query(
+            "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
+            [gift.id],
+          )
+        ).rows[0].id;
+        const key = randomUUID();
+        const submit = (lineId: string) =>
+          asCaller(db, asker, requestSql, [
+            gift.id,
+            "designation_correction",
+            { lineId, designation: "Community" },
+            "Check allocation",
+            true,
+            key,
+            false,
+          ]);
+        const saved = answer(await submit(line));
+        expect(
+          (
+            await db.query(
+              "select payload from public.contribution_correction_requests where id=$1",
+              [saved.id],
+            )
+          ).rows[0].payload,
+        ).toEqual({ lineId: line, designation: "Community" });
+        expect(answer(await submit(line))).toEqual(saved);
+        expect((await submit(randomUUID())).code).toBe("23505");
+        const wrong = await asCaller(db, asker, requestSql, [
+          gift.id,
+          "designation_correction",
+          { lineId: randomUUID(), designation: "Community" },
+          "Check allocation",
+          true,
+          randomUUID(),
+          false,
+        ]);
+        expect(wrong.code).toBe("22023");
+      }));
     it("validates and stores the Unicode-trimmed designation", () =>
       inTx(db, async () => {
         const proposed = (designation: string) =>
@@ -523,6 +593,40 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
+    it("replays the saved fund selection after closure but denies a new request", () =>
+      inTx(db, async () => {
+        const key = randomUUID();
+        const submit = (command: string, fund: string) =>
+          asCaller(db, asker, requestSql, [
+            gift.id,
+            "fund_correction",
+            { fundId: fund },
+            "Move to this fund",
+            true,
+            command,
+            false,
+          ]);
+        const saved = answer(await submit(key, fx.A.fund));
+        await db.query(
+          "update public.funds set is_active=false where tenant_id=$1 and id=$2",
+          [fx.A.tenant, fx.A.fund],
+        );
+        expect(answer(await submit(key, fx.A.fund))).toEqual(saved);
+        expect((await submit(key, fx.B.fund)).code).toBe("23505");
+        expect((await submit(randomUUID(), fx.A.fund)).code).toBe("22023");
+      }));
+    it("requires the selected assignment for a reconciliation", () =>
+      inTx(db, async () => {
+        const r = await asCaller(
+          db,
+          admin,
+          "select public.run_local_giving_reconciliation(null) as answer",
+          [],
+          { "x-asym-tenant": fx.A.tenant },
+        );
+        expect(r.code).toBe("42501");
+      }));
+
     it("keeps a donation-keyed request visible to the old caller without exposing a posted request to its pending sweep", () =>
       inTx(db, async () => {
         const legacy = await db.query(
@@ -530,14 +634,27 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, gift.intake],
         );
         const r = answer(await request(asker));
-        expect(
-          (
-            await db.query(
-              "SELECT id FROM public.contribution_correction_requests WHERE tenant_id=$1 AND status='pending'",
-              [fx.A.tenant],
-            )
-          ).rows,
-        ).toEqual(legacy.rows);
+        const adminVisible = await asCaller(
+          db,
+          admin,
+          "SELECT status FROM public.contribution_correction_requests WHERE tenant_id=$1",
+          [fx.A.tenant],
+        );
+        expect(adminVisible.ok, adminVisible.message).toBe(true);
+        expect(adminVisible.rows).toEqual([{ status: "pending" }]);
+        const askerVisible = await asCaller(
+          db,
+          asker,
+          "SELECT tenant_id, donation_id, status FROM public.contribution_correction_requests",
+        );
+        expect(askerVisible.ok, askerVisible.message).toBe(true);
+        expect(askerVisible.rows).toEqual([
+          {
+            tenant_id: fx.A.tenant,
+            donation_id: gift.intake,
+            status: "pending",
+          },
+        ]);
         expect((await decision(admin, legacy.rows[0]!.id)).code).toBe("P0002");
         await role(db, "service_role");
         const changed = await db.query(
@@ -546,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(changed.rowCount).toBe(0);
       }));
-    it("stores only the first concurrent decision and never applies a gift or receipt effect", async () => {
+    it("executes the first approval once and returns a conflict to the losing approver", async () => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();
       try {
@@ -576,10 +693,15 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(await blockedBy(db, rivalPid)).toBe(true);
         await db.query("COMMIT");
-        const returned = answer(await rival);
+        const returned = await rival;
         await right.query("COMMIT");
-        expect(returned).toEqual(first);
-        expect(await counts()).toEqual(before);
+        expect(returned.code).toBe("40001");
+        const after = await counts();
+        expect(Number(after.entries)).toBe(Number(before.entries) + 1);
+        expect(after.operations).toBe(before.operations);
+        await db.query("BEGIN");
+        expect(answer(await decision(admin, r.id)).status).toBe("approved");
+        expect(await counts()).toEqual(after);
         expect(
           (
             await db.query(

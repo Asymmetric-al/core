@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { QueryProvider } from "@asym/database/providers";
+import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -148,7 +149,7 @@ describe("CorrectionApprovalPanel", () => {
       .fn()
       .mockResolvedValueOnce(
         Response.json({
-          giftId: "gift",
+          giftId: "10000000-0000-4000-8000-000000000001",
           currency: "usd",
           imported: false,
           funds: [],
@@ -156,7 +157,7 @@ describe("CorrectionApprovalPanel", () => {
           canRefund: false,
           requests: [
             {
-              id: "posted",
+              id: "10000000-0000-4000-8000-000000000002",
               action: "amount_correction",
               proposal: { amountCents: 150 },
               reason: "Check donation",
@@ -177,7 +178,7 @@ describe("CorrectionApprovalPanel", () => {
     const view = render(
       <QueryProvider>
         <CorrectionApprovalPanel
-          postedChangeIntakeId="test-intake"
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000003"
           correctionRequests={[]}
           receiptDelivery={null}
         />
@@ -193,8 +194,365 @@ describe("CorrectionApprovalPanel", () => {
     expect((await view.findByRole("alert")).textContent).toContain(
       "Could not save the request.",
     );
+    expect(
+      within(view.getByRole("listitem")).getByText("Check donation"),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "PATCH"]);
   });
 
+  it("keeps the decidable donation request beside the posted request", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          giftId: "10000000-0000-4000-8000-000000000011",
+          currency: "usd",
+          imported: false,
+          funds: [],
+          canRequest: false,
+          canRefund: false,
+          requests: [
+            {
+              id: "10000000-0000-4000-8000-000000000012",
+              action: "amount_correction",
+              proposal: { amountCents: 150 },
+              reason: "Posted request",
+              status: "pending",
+              decisionReason: null,
+              canDecide: true,
+            },
+          ],
+        }),
+      ),
+    );
+    const view = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000013"
+          correctionRequests={[makeRequest()]}
+        />
+      </QueryProvider>,
+    );
+    expect(await view.findByText("Posted request")).toBeTruthy();
+    expect(view.getAllByText("Donor reported the wrong amount")).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the submitted draft and its error while the request is in flight", async () => {
+    const response = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "POST"
+          ? response.promise
+          : Response.json({
+              giftId: "10000000-0000-4000-8000-000000000021",
+              currency: "usd",
+              imported: false,
+              revision: 0,
+              funds: [],
+              canRequest: true,
+              canRefund: false,
+              requests: [],
+            }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId="10000000-0000-4000-8000-000000000022"
+          correctionRequests={[]}
+        />
+      </QueryProvider>,
+    );
+    const amount = await view.findByLabelText("Amount in cents");
+    fireEvent.change(amount, { target: { value: "150" } });
+    fireEvent.change(view.getByLabelText("Request reason"), {
+      target: { value: "Check amount" },
+    });
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "Confirm this request" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Submit for approval" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect.soft(amount.matches(":disabled")).toBe(true);
+    response.resolve(
+      Response.json({ error: "Please try again" }, { status: 503 }),
+    );
+    expect((await view.findByRole("alert")).textContent).toContain(
+      "Please try again",
+    );
+    expect((amount as HTMLInputElement).value).toBe("150");
+    expect(
+      fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET"),
+    ).toEqual(["GET", "POST", "GET"]);
+  });
+
+  it("retains the draft and key when a successful execution response is indeterminate", async () => {
+    const giftId = "10000000-0000-4000-8000-000000000001";
+    const postReplies = [
+      () => Response.json({ accepted: true }),
+      () => Response.json({ id: giftId, status: "applied" }),
+    ];
+    let postIndex = 0;
+    const fetchMock = vi.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) =>
+        init?.method === "POST"
+          ? postReplies[postIndex++]!()
+          : Response.json({
+              giftId,
+              currency: "usd",
+              imported: false,
+              funds: [],
+              lines: [],
+              revision: 0,
+              directActions: ["amount_correction"],
+              canRequest: true,
+              canRefund: false,
+              requests: [],
+            }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const v = render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId={giftId}
+          correctionRequests={[]}
+          receiptDelivery={null}
+        />
+      </QueryProvider>,
+    );
+    const input = await v.findByLabelText("Amount in cents");
+    fireEvent.change(input, { target: { value: "800" } });
+    fireEvent.change(v.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(v.getByRole("checkbox", { name: "Confirm this request" }));
+    fireEvent.click(v.getByRole("button", { name: "Apply correction" }));
+    expect((await v.findByRole("alert")).textContent).toMatch(
+      /could not confirm/i,
+    );
+    expect((input as HTMLInputElement).value).toBe("800");
+    fireEvent.click(v.getByRole("button", { name: "Apply correction" }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3),
+    );
+    const posted = fetchMock.mock.calls
+      .filter((c) => c[1]?.method === "POST")
+      .map((c) => JSON.parse(c[1].body));
+    expect(posted).toHaveLength(2);
+    expect(posted[1]).toEqual(posted[0]);
+    expect(posted[0]).toMatchObject({ execute: true, revision: 0 });
+  });
+  const postedGiftId = "10000000-0000-4000-8000-000000000021";
+  const postedView = {
+    giftId: postedGiftId,
+    currency: "usd",
+    imported: false,
+    funds: [],
+    lines: [],
+    revision: 1,
+    canRequest: false,
+    canRefund: true,
+    requests: [],
+  };
+  const renderPosted = (intakeId = postedGiftId) =>
+    render(
+      <QueryProvider>
+        <CorrectionApprovalPanel
+          postedChangeIntakeId={intakeId}
+          correctionRequests={[]}
+          receiptDelivery={null}
+        />
+      </QueryProvider>,
+    );
+  it.each([false, true])(
+    "binds a Named confirmation to the reviewed revision (retry=%s)",
+    async (retry) => {
+      const gift = { ...postedView, directActions: ["anonymity_correction"] };
+      const client = getQueryClient();
+      client.removeQueries({ queryKey: ["posted-gift-requests"] });
+      const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json({ accepted: true })
+          : Response.json(gift),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const view = render(
+        <QueryProvider>
+          <CorrectionApprovalPanel
+            postedChangeIntakeId={"visibility-review-" + String(retry)}
+            correctionRequests={[]}
+          />
+        </QueryProvider>,
+      );
+      fireEvent.mouseDown(await view.findByLabelText("Donor visibility"));
+      const named = await view.findByRole("option", { name: "Named" });
+      fireEvent.pointerDown(named, { pointerType: "mouse", buttons: 1 });
+      fireEvent.click(named);
+      fireEvent.change(view.getByLabelText("Request reason"), {
+        target: { value: "Reviewed donor visibility" },
+      });
+      const checkbox = view.getByRole("checkbox", {
+        name: "Confirm this request",
+      });
+      const submit = view.getByRole("button", { name: "Apply correction" });
+      fireEvent.click(checkbox);
+      expect(submit).toHaveProperty("disabled", false);
+      if (retry) {
+        fireEvent.click(submit);
+        expect((await view.findByRole("alert")).textContent).toMatch(
+          /could not confirm/i,
+        );
+      }
+      await act(async () => {
+        client.setQueriesData(
+          { queryKey: ["posted-gift-requests"] },
+          {
+            ...gift,
+            revision: 2,
+            requests: [
+              {
+                id: postedGiftId,
+                action: "anonymity_correction",
+                proposal: { anonymous: true },
+                reason: "Intervening anonymity decision",
+                status: "approved",
+                canDecide: false,
+              },
+            ],
+          },
+        );
+      });
+      await view.findByText("Intervening anonymity decision");
+      const submissions = () =>
+        fetchMock.mock.calls
+          .filter(([, init]) => init?.method === "POST")
+          .map(([, init]) => JSON.parse(String(init?.body)));
+      if (retry) {
+        fireEvent.click(submit);
+        await waitFor(() => expect(submissions()).toHaveLength(2));
+        expect(submissions()[1]).toEqual(submissions()[0]);
+        expect(submissions()[1]).toMatchObject({
+          revision: 1,
+          proposal: { anonymous: false },
+        });
+      } else {
+        expect(checkbox.getAttribute("aria-checked")).toBe("false");
+        expect(submit).toHaveProperty("disabled", true);
+        fireEvent.submit(submit.closest("form")!);
+        expect(submissions()).toEqual([]);
+      }
+    },
+  );
+  it("refreshes the CRM contribution list after applying a posted correction", async () => {
+    const client = getQueryClient();
+    const list = ["admin", "crm", "records", "donations"];
+    client.setQueryData(list, []);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) =>
+        init?.method === "POST"
+          ? Response.json({ id: postedGiftId, status: "applied" })
+          : Response.json({
+              ...postedView,
+              directActions: ["amount_correction"],
+            }),
+      ),
+    );
+    const view = renderPosted("shared-consumers");
+    fireEvent.change(await view.findByLabelText("Amount in cents"), {
+      target: { value: "1000" },
+    });
+    fireEvent.change(view.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    fireEvent.click(
+      view.getByRole("checkbox", { name: "Confirm this request" }),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Apply correction" }));
+    await view.findByText("Correction applied.");
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  });
+  it("starts on the permitted refund and switches away when the refreshed choices remove it", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ ...postedView, directActions: ["refund"] }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ id: postedGiftId, status: "queued" }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          ...postedView,
+          canRefund: false,
+          directActions: ["amount_correction"],
+          revision: 2,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const v = renderPosted();
+    fireEvent.change(await v.findByLabelText("Amount in cents"), {
+      target: { value: "250" },
+    });
+    fireEvent.change(v.getByLabelText("Request reason"), {
+      target: { value: "Reviewed refund" },
+    });
+    fireEvent.click(v.getByRole("checkbox", { name: "Confirm this request" }));
+    fireEvent.click(await v.findByRole("button", { name: "Queue refund" }));
+    expect(
+      await v.findByRole("button", { name: "Apply correction" }),
+    ).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
+      action: "refund",
+      execute: true,
+    });
+  });
+  it("keeps a posted conflict message, reloads the gift revision and requires a new confirmation", async () => {
+    const view = { ...postedView, directActions: ["amount_correction"] };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(view))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "The reviewed gift revision changed." },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ ...view, revision: 2 }))
+      .mockResolvedValueOnce(
+        Response.json({ id: postedGiftId, status: "applied" }),
+      )
+      .mockResolvedValueOnce(Response.json({ ...view, revision: 3 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const v = renderPosted("10000000-0000-4000-8000-000000000023");
+    fireEvent.change(await v.findByLabelText("Amount in cents"), {
+      target: { value: "1250" },
+    });
+    fireEvent.change(v.getByLabelText("Request reason"), {
+      target: { value: "Reviewed amount" },
+    });
+    const confirm = v.getByRole("checkbox", { name: "Confirm this request" });
+    fireEvent.click(confirm);
+    const submit = v.getByRole("button", { name: "Apply correction" });
+    fireEvent.click(submit);
+    expect((await v.findByRole("alert")).textContent).toContain(
+      "The reviewed gift revision changed.",
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(submit).toHaveProperty("disabled", true);
+    fireEvent.click(confirm);
+    fireEvent.click(submit);
+    await v.findByText("Correction applied.");
+    expect(
+      fetchMock.mock.calls
+        .filter((c) => c[1]?.method === "POST")
+        .map((c) => JSON.parse(c[1].body).revision),
+    ).toEqual([1, 2]);
+  });
   it("renders nothing when no pending request is decidable by the viewer", () => {
     const view = renderPanel({
       correctionRequests: [

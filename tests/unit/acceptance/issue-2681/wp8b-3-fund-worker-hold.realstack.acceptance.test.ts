@@ -196,6 +196,23 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("records the hold when a worker is restricted after their fund gift was staged", () =>
+      inTx(db, async () => {
+        const { fx, adminA, financeA } = await world();
+        const w = await worker(db, fx.A, "standard");
+        const fund = await workerFund(fx.A, w);
+        const { id } = await staged(
+          await giftIntake(db, fx.A, { lines: [{ fund, amount: 2700 }] }),
+        );
+        expect(reasons(await holdsOf(db, id))).toEqual([]);
+        await restrict(adminA, w);
+        expect(reasons(await holdsOf(db, id))).toEqual(["restricted_worker"]);
+        expect(await approve(financeA, id)).toMatchObject({
+          ok: false,
+          code: "23514",
+        });
+      }));
+
     it("controls: a standard worker's own fund and an organization fund get no hold at staging, and approval by hand posts each", () =>
       inTx(db, async () => {
         const { fx, adminA, financeA } = await world();

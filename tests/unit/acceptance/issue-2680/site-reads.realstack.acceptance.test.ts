@@ -126,7 +126,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const site = (host: string) =>
       asAnon<{ name: string; navigation: unknown }>(
-        "select * from public.read_public_site($1)",
+        "select name, navigation from public.read_public_site($1)",
         [host],
       );
     const pagePath = async (slug: string) =>
@@ -260,8 +260,15 @@ describe.skipIf(!ADMIN_URL)(
             volatility: "s",
             definer: true,
             config: ['search_path=""'],
-            names: ["p_host", "name", "navigation"],
-            modes: ["i", "t", "t"],
+            names: [
+              "p_host",
+              "name",
+              "navigation",
+              "footer_credit",
+              "site_id",
+              "generation",
+            ],
+            modes: ["i", "t", "t", "t", "t", "t"],
             arguments: "p_host text",
             anon: true,
             authenticated: true,
@@ -437,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the field policies", () => {
-      it("makes sites.name visible on the public surface, its five rows otherwise as they were, and keeps sites.primary_domain on Mission Control alone", async () => {
+      it("makes sites.name visible on the public surface, its five rows otherwise as they were, and keeps sites.primary_domain internal and on Mission Control alone", async () => {
         const { rows } = await db.query<{
           field_key: string;
           surface: string;
@@ -457,11 +464,11 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
         expect(flags).toEqual({
-          "name mission_control": "contact v--",
-          "name donor": "contact ---",
-          "name missionary": "contact ---",
-          "name public": "contact v--",
-          "name export": "contact ---",
+          "name mission_control": "public ve-",
+          "name donor": "public ---",
+          "name missionary": "public ---",
+          "name public": "public v--",
+          "name export": "public ---",
           "primary_domain mission_control": "internal v--",
           "primary_domain donor": "internal ---",
           "primary_domain missionary": "internal ---",
@@ -470,12 +477,12 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("shows nothing else of a Site off Mission Control, and no name of it: site_domains.host stays on Mission Control alone", async () => {
+      it("shows nothing else of a Site off Mission Control but its name on the public surface and, since WP7 4e-2 Cut 3, the derived website host on the donor surface: sites.primary_domain and site_domains.host stay on Mission Control alone", async () => {
         const { rows } = await db.query(
           `select record_type, field_key, surface
              from public.field_policies
             where tenant_id is null
-              and (record_type = 'sites' or (record_type = 'site_domains' and field_key = 'host'))
+              and (record_type in ('sites', 'organization_website_hosts') or (record_type = 'site_domains' and field_key = 'host'))
               and surface <> 'mission_control'
               and (visible or editable or exportable)`,
         );
@@ -483,7 +490,11 @@ describe.skipIf(!ADMIN_URL)(
           rows
             .map((r) => `${r.record_type}.${r.field_key} ${r.surface}`)
             .sort(),
-        ).toEqual(["sites.name public"]);
+        ).toEqual([
+          "organization_website_hosts.host donor",
+          "sites.footer_credit public",
+          "sites.name public",
+        ]);
       });
 
       it("anon holds no privilege on the tables the read reads", async () => {
@@ -611,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(["private.normalize_site_page_path"]);
       });
 
-      it("its way back undoes it, and applying it again raises nothing and counts the live pages it frees and those it still refuses", async () => {
+      it("its way back undoes it, leaving no field of a Site shown off Mission Control, and applying it again raises nothing and counts the live pages it frees and those it still refuses", async () => {
         await db.query("savepoint again");
         try {
           const drops = Array.from(
@@ -630,17 +641,41 @@ describe.skipIf(!ADMIN_URL)(
                 "utf8",
               ),
             )![0];
-          for (const statement of [...drops, restore!, before])
+          for (const statement of [
+            ...drops,
+            restore!,
+            "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
+            before,
+          ])
             await db.query(statement);
 
           expect(await shape(SITE_READ)).toEqual([]);
           expect(await pagePath("give")).toBeNull();
           expect(await pagePath("donate")).toBeNull();
-          const shown = await db.query(
-            `select count(*)::int as n from public.field_policies
-              where tenant_id is null and record_type = 'sites' and surface <> 'mission_control' and visible`,
+          const shown = await db.query<{
+            field_key: string;
+            surface: string;
+            visible: boolean;
+            editable: boolean;
+            exportable: boolean;
+          }>(
+            `select field_key, surface, visible, editable, exportable
+               from public.field_policies
+              where tenant_id is null
+                and record_type = 'sites'
+                and surface <> 'mission_control'
+                and (visible or editable or exportable)
+              order by field_key, surface`,
           );
-          expect(shown.rows[0]!.n).toBe(0);
+          expect(shown.rows).toEqual([
+            {
+              field_key: "footer_credit",
+              surface: "public",
+              visible: true,
+              editable: false,
+              exportable: false,
+            },
+          ]);
 
           const counted = (
             await db.query<{ freed: number; refused: number }>(
@@ -767,7 +802,12 @@ describe.skipIf(!ADMIN_URL)(
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
             readFileSync(migration("_wp7_restriction_rescreen_linear"), "utf8"),
           )![0];
-        for (const statement of [...drops, restore, before])
+        for (const statement of [
+          ...drops,
+          restore,
+          "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
+          before,
+        ])
           await db.query(statement);
         notices.length = 0;
         await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));

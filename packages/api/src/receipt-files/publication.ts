@@ -23,6 +23,7 @@ const references = z
       line_number: z.number().int().positive(),
       missionary_id: z.guid().nullish(),
       fund_id: z.guid().nullish(),
+      label: z.unknown().optional(),
     }),
   )
   .nonempty();
@@ -68,7 +69,9 @@ export async function receiptFilePublication(
   const workers = lines.flatMap((line) => {
     const id =
       line.missionary_id ?? (line.fund_id ? owners.get(line.fund_id) : null);
-    return id ? [{ line: line.line_number, id }] : [];
+    const frozenLabel =
+      line.missionary_id && typeof line.label === "string" ? line.label : null;
+    return id ? [{ line: line.line_number, id, frozenLabel }] : [];
   });
   const name = await loadWorkerReceiptNames(
     client,
@@ -78,7 +81,25 @@ export async function receiptFilePublication(
   const expected = receiptProjectionDigest(
     workers.map((worker) => [worker.line, name(worker.id)]),
   );
-  return printed === expected ? "permitted" : "withheld";
+  if (printed === expected) return "permitted";
+  if (
+    typeof printed !== "string" ||
+    !workers.some(
+      ({ id, frozenLabel }) => frozenLabel && frozenLabel !== name(id),
+    )
+  )
+    return "withheld";
+  const frozen = await client
+    .from("gift_receipt_files")
+    .select("receipt_file_frozen_projection")
+    .eq("tenant_id", tenantId)
+    .eq("storage_key", key)
+    .maybeSingle();
+  if (frozen.error)
+    throw new Error("Could not verify the frozen receipt projection.");
+  return frozen.data?.receipt_file_frozen_projection === printed
+    ? "permitted"
+    : "withheld";
 }
 
 export async function receiptFileMayBeReleased(

@@ -72,6 +72,7 @@ BEGIN
       ('id','tenant_id','label','net_amount_cents','gift_count','donor_count','last_gift_at','report_complete','report_gift_limit'))
       AND NOT (p.record_type='public_worker_frames' AND p.field_key IN ('name','updates'))
       AND NOT (p.record_type='public_project_frames' AND p.field_key='name')
+      AND NOT (p.record_type='organization_website_hosts' AND p.field_key='host')
       AND NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema='public'
       AND c.table_name=p.record_type AND c.column_name=p.field_key);
   IF bad IS NOT NULL THEN RAISE EXCEPTION 'C4: baseline rows name missing columns: %',bad; END IF;
@@ -96,7 +97,12 @@ BEGIN
   -- and fifth are site_releases.id and site_release_heads.release_id, public
   -- over the internal floors of id and release_id. AL-2680 (the WP7 4e go):
   -- the sixth and seventh are missionaries.id and funds.id, public over the
-  -- internal floor of id, for a public page's Give link. C6 is unchanged.
+  -- internal floor of id, for a public page's Give link. AL-2680 (the
+  -- coordinator's WP7 4e-2c ruling, 2026-12-07): the eighth is the derived
+  -- organization_website_hosts.host, public over site_domains.host's internal
+  -- floor; sites.primary_domain stays internal. AL-2671 (N2 part 3): the ninth
+  -- is sites.name, public over the contact floor of name, while every other
+  -- name keeps the contact floor. C6 is unchanged.
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='tenant_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_domains' THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='primary_domain'
@@ -107,7 +113,11 @@ BEGIN
     AND sensitivity_category::text <> CASE WHEN record_type IN ('site_releases','missionaries','funds') THEN 'public' ELSE 'internal' END)
     OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='release_id'
     AND sensitivity_category::text <> CASE WHEN record_type='site_release_heads' THEN 'public' ELSE 'internal' END)
-    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id')
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='host'
+    AND sensitivity_category::text <> CASE WHEN record_type='organization_website_hosts' THEN 'public' ELSE 'internal' END)
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key='name'
+    AND sensitivity_category::text <> CASE WHEN record_type='sites' THEN 'public' ELSE 'contact' END)
+    OR EXISTS (SELECT 1 FROM public.field_policies WHERE field_key NOT IN ('tenant_id','primary_domain','code','id','release_id','host','name')
     GROUP BY field_key HAVING count(DISTINCT sensitivity_category)>1) THEN
     RAISE EXCEPTION 'C4: identical column names disagree by highest applicable category'; END IF;
   IF EXISTS (SELECT 1 FROM public.field_policies WHERE field_key IN ('title','status','type','notes')

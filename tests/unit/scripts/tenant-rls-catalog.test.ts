@@ -159,9 +159,9 @@ describe("WP4 command boundaries", () => {
       "tenant_guard.accept_membership_invitation(p_selector text, p_verifier text)":
         "86136039e0f32c83e340f13d3da1a4aa88d1e93cd87d4c6c7f9ac16bcfd767ef",
       "tenant_guard.start_account_claim(p_tenant_id uuid)":
-        "64153e3b2070fe4f9a8aa037cd93bb14ebd146c1bb3b4e23e578cf6a9140b8d6",
+        "6da03a3a0a7f1eaccd6306818ddf35affdeed41e6ba77329ae584268bc156eb8",
       "tenant_guard.redeem_account_claim(p_tenant_id uuid, p_token text)":
-        "27cfb98e3e7aa8e4d720786b40bc36db3dd24cd9ee4a0c2b66f631316bba04c9",
+        "d7c43201e337e66e40735dffd19c08813bd9ead150ff6ac62d9b360ae722c826",
     });
     expect(
       reviewedPreMembership[
@@ -3414,12 +3414,37 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
       },
     ]);
 
+  it("refuses Data API access to private receipt-reissue work and staff evidence", () => {
+    const grant = {
+      table: "private.receipt_resend_authorizations",
+      grantee: "authenticated",
+    };
+    const result = evaluateTenantRlsCatalog(
+      {
+        tables: [],
+        definers: [],
+        commands: [],
+        wrappers: [],
+        grants: [],
+        receipt_reissue_exposures: [grant],
+      },
+      { entries: [] },
+    );
+    expect(result.failures).toContainEqual(
+      expect.objectContaining({
+        code: "RECEIPT_REISSUE_EXPOSED",
+        table: grant.table,
+      }),
+    );
+  });
+
   it("pins the four immutable posted and receipt-facts tables and passes when all have ENABLE ALWAYS triggers and zero mutation grants", () => {
     expect(POSTED_IMMUTABLE_TABLES).toEqual([
       "posted_gifts",
       "posted_gift_lines",
       "posted_gift_entries",
       "gift_receipt_facts",
+      "posted_gift_successors",
     ]);
     const res = evaluateTenantRlsCatalog(
       {

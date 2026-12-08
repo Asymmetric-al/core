@@ -25,6 +25,7 @@ import {
   type Side,
   type Staff,
 } from "./wp8a-rest2a-harness";
+import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   receiptFileInputSchema,
   receiptFileTemplate,
@@ -85,6 +86,19 @@ function headerDown() {
   return { text, body: body![1]! };
 }
 
+function reissueDown() {
+  const text = readFileSync(
+    join(
+      process.cwd(),
+      "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
+    ),
+    "utf8",
+  );
+  const body = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
+  if (!body) throw new Error("Missing receipt reissue Down");
+  return body[1]!.replace(/^-- /gm, "");
+}
+
 function operatorReset(fileId: string) {
   const text = readFileSync(MIGRATION, "utf8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
@@ -111,6 +125,38 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       await db.end();
+    });
+
+    it("lets the legacy and anchored mail roles resolve all three receipt checks while keeping the private schema closed", async () => {
+      const checks = [
+        "receipt_version_obsolete",
+        "reconciled_receipt_parent_accepted",
+        "reissued_receipt_still_due",
+      ];
+      const result = await db.query(
+        `SELECT p.proname,
+                has_schema_privilege('service_role', n.oid, 'USAGE') AND has_function_privilege('service_role', p.oid, 'EXECUTE') AS legacy,
+                has_schema_privilege('tenant_guard', n.oid, 'USAGE') AND has_function_privilege('tenant_guard', p.oid, 'EXECUTE') AS anchored,
+                has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE') AS client_execute
+           FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE p.proname = ANY($1::text[]) ORDER BY p.proname`,
+        [checks],
+      );
+      expect(result.rows).toEqual(
+        checks.map((proname) => ({
+          proname,
+          legacy: true,
+          anchored: true,
+          client_execute: false,
+        })),
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT has_schema_privilege('service_role','private','USAGE') AS allowed",
+          )
+        ).rows,
+      ).toEqual([{ allowed: false }]);
     });
 
     async function world() {
@@ -252,6 +298,21 @@ describe.skipIf(!ADMIN_URL)(
       return rows.filter((r) => r.tenant_id === tenant);
     }
 
+    async function nextTenantClaim(tenant: string): Promise<Claimed[]> {
+      const backlog = await db.query(
+        "SELECT count(*)::int AS n FROM public.gift_receipt_facts",
+      );
+      for (
+        let page = 0;
+        page <= Math.ceil(backlog.rows[0].n / 25) + 1;
+        page++
+      ) {
+        const rows = await claim(25, tenant);
+        if (rows.length) return rows;
+      }
+      throw new Error("The tenant's current receipt file was never claimed");
+    }
+
     async function finish(
       id: string,
       token: string,
@@ -271,9 +332,9 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function store(key: string, size: number) {
-      await role(db, null);
-      await db.query(
+    async function store(key: string, size: number, connection = db) {
+      await role(connection, null);
+      await connection.query(
         `INSERT INTO storage.objects (bucket_id, name, metadata)
          VALUES ('gift-files', $1, jsonb_build_object('size', $2::int, 'mimetype', 'application/pdf'))`,
         [key, size],
@@ -623,6 +684,18 @@ describe.skipIf(!ADMIN_URL)(
           expect(r(await fail(c!.id, c!.claim_token, "render_failed"))).toEqual(
             { outcome: "pending", reason: expected },
           );
+          if (expected === "awaiting_render") {
+            expect(await claim(25, fx.A.tenant)).toEqual([]);
+            await role(db, null);
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.gift_receipt_files SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE id=$1 AND next_attempt_at BETWEEN clock_timestamp() + interval '29 minutes' AND clock_timestamp() + interval '31 minutes' RETURNING id",
+                  [c!.id],
+                )
+              ).rows,
+            ).toEqual([{ id: c!.id }]);
+          }
         }
         expect(await claim(25, fx.A.tenant)).toEqual([]);
         const [file] = await filesOf(id);
@@ -773,11 +846,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await first(fx.A.tenant);
 
-        const claimed = await claim(25, fx.A.tenant);
-        expect(claimed.map((c) => c.id)).toEqual([files[1]!.id]);
+        const claimed = await nextTenantClaim(fx.A.tenant);
+        expect(claimed.map((c) => c.id)).toEqual([(await filesOf(id))[2]!.id]);
+        expect((await factsOf(id)).map((f) => f.facts_version)).toEqual([
+          1, 2, 3,
+        ]);
         expect(claimed[0]!.facts).toMatchObject({
-          facts_version: 2,
-          fact_reason: "correction",
+          facts_version: 3,
+          fact_reason: "worker_restricted",
         });
         expect(claimed[0]!.lines).toEqual([
           {
@@ -847,8 +923,11 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(await partyOf(w), ALIAS, true);
         await first(fx.A.tenant);
 
-        const [c] = await claim(25, fx.A.tenant);
-        expect(c!.facts).toMatchObject({ facts_version: 2 });
+        const [c] = await nextTenantClaim(fx.A.tenant);
+        expect(c!.facts).toMatchObject({
+          facts_version: 3,
+          fact_reason: "worker_restricted",
+        });
         expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
           ["worker", null],
           ["worker", null],
@@ -859,7 +938,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const withheld of [ALIAS, FREE_TEXT, "Rest1 worker"]) {
           expect(html).not.toContain(withheld);
         }
-        expect(await snapshotsOf(id)).toEqual(frozen);
+        const history = await snapshotsOf(id);
+        expect(history.slice(0, -1)).toEqual(frozen);
+        expect(
+          history.at(-1)?.lines_snapshot.map((line) => line.label),
+        ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
       }));
 
     it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before", () =>
@@ -888,7 +971,11 @@ describe.skipIf(!ADMIN_URL)(
         await withhold(hidden.party, "Hidden partner", true);
         await first(fx.A.tenant);
 
-        const [c] = await claim(25, fx.A.tenant);
+        const [c] = await nextTenantClaim(fx.A.tenant);
+        expect(c!.facts).toMatchObject({
+          facts_version: 2,
+          fact_reason: "worker_restricted",
+        });
         expect(c!.lines.map((l) => [l.kind, l.name])).toEqual([
           ["worker", "Quiet partner"],
           ["worker", null],
@@ -905,7 +992,11 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect(html).not.toContain(withheld);
         }
-        expect(await snapshotsOf(id)).toEqual(frozen);
+        const history = await snapshotsOf(id);
+        expect(history.slice(0, -1)).toEqual(frozen);
+        expect(
+          history.at(-1)?.lines_snapshot.map((line) => line.label),
+        ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
       }));
 
     it("(a)(note 1) when the file row cannot be written, because another session holds a lock on the file table, the posting still succeeds: the trigger's wait is bounded, no file row is written, and the next claim seeds it", async () => {
@@ -931,7 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await factsOf(id)).toHaveLength(1);
           expect(await filesOf(id)).toEqual([]);
 
-          expect(await claim(25, fx.A.tenant)).toHaveLength(1);
+          expect(await nextTenantClaim(fx.A.tenant)).toHaveLength(1);
           expect(await filesOf(id)).toEqual([
             expect.objectContaining({ status: "rendering", attempts: 1 }),
           ]);
@@ -965,6 +1056,57 @@ describe.skipIf(!ADMIN_URL)(
 
         await first(fx.A.tenant);
         expect(await claim(25, fx.A.tenant)).toHaveLength(1);
+      }));
+
+    it("hold excludes superseded and queued predecessor files while holding current successor files", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general, own, w } = await world();
+        const restrictedGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, restrictedGift);
+        await withhold(await partyOf(w), ALIAS, true);
+
+        const correctedGift = await paidGift(fx.A, {
+          lines: [{ fund: general, amount: 3000 }],
+        });
+        await approved(financeA, correctedGift);
+        await role(db, null);
+        const [corrV1] = await factsOf(correctedGift);
+        await db.query(
+          `INSERT INTO public.gift_receipt_facts
+           SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
+             to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','correction'))).*
+           FROM public.gift_receipt_facts f WHERE id=$1`,
+          [corrV1!.id],
+        );
+
+        const held = await asService(
+          "SELECT public.gift_receipt_file_hold() AS r",
+        );
+        expect(held.ok, held.message).toBe(true);
+
+        const restrictedFiles = await filesOf(restrictedGift);
+        expect(restrictedFiles).toHaveLength(2);
+        expect(restrictedFiles[0]).toMatchObject({
+          status: "pending",
+          pending_reason: "awaiting_render",
+        });
+        expect(restrictedFiles[1]).toMatchObject({
+          status: "pending",
+          pending_reason: "renderer_not_configured",
+        });
+
+        const correctedFiles = await filesOf(correctedGift);
+        expect(correctedFiles).toHaveLength(2);
+        expect(correctedFiles[0]).toMatchObject({
+          status: "pending",
+          pending_reason: "awaiting_render",
+        });
+        expect(correctedFiles[1]).toMatchObject({
+          status: "pending",
+          pending_reason: "renderer_not_configured",
+        });
       }));
 
     it("(c) no function takes a storage key or an organization: the four are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows", () =>
@@ -1102,6 +1244,536 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([{ rls: true, forced: true, policies: 0 }]);
       }));
 
+    it.each(["missing", "changed"])(
+      "stops the reissue migration atomically when the financial claim prerequisite is %s",
+      async (variant) => {
+        const file = "20270121010000_wp8b_3_p6_receipt_reissue.sql";
+        const replay = await openMailReplay(ADMIN_URL!, file);
+        const catalog = new pg.Client({ connectionString: replay.url });
+        try {
+          await catalog.connect();
+          const signature = "private.posted_receipt_claim_current(uuid,uuid)";
+          if (
+            (
+              await catalog.query("SELECT to_regprocedure($1) AS oid", [
+                signature,
+              ])
+            ).rows[0].oid
+          )
+            await catalog.query(
+              "ALTER FUNCTION " +
+                signature +
+                " RENAME TO test_previous_financial_claim",
+            );
+          if (variant === "changed")
+            await catalog.query(
+              "CREATE FUNCTION private.posted_receipt_claim_current(uuid,uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
+            );
+          expect(() => replay.apply(file)).toThrow(
+            /WP8c Piece 7a.*posted_receipt_claim_current/,
+          );
+          expect(
+            (
+              await catalog.query(
+                `SELECT to_regclass('private.receipt_reissues') AS queue,
+                        to_regprocedure('private.receipt_worker_label(uuid,uuid,text)') AS label_fn`,
+              )
+            ).rows,
+          ).toEqual([{ queue: null, label_fn: null }]);
+        } finally {
+          await catalog.end();
+          await replay.close();
+        }
+      },
+    );
+
+    it("unrelated Party edits never read receipt facts and restrictions find the affected snapshots through the designation index", () =>
+      inTx(db, async () => {
+        const { fx, financeA, w, own } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await role(db, null);
+        const party = await partyOf(w);
+        const donor = (
+          await db.query(
+            "INSERT INTO public.parties(tenant_id,display_name) VALUES ($1,'Donor contact') RETURNING id",
+            [fx.A.tenant],
+          )
+        ).rows[0].id;
+        expect(donor).toBeTruthy();
+        await db.query("SET LOCAL enable_seqscan=off");
+        const scans = async () =>
+          Number(
+            (
+              await db.query(
+                `SELECT pg_stat_get_xact_numscans('public.gift_receipt_facts'::regclass)
+            + COALESCE(sum(pg_stat_get_xact_numscans(indexrelid)),0) AS reads
+           FROM pg_index WHERE indrelid='public.gift_receipt_facts'::regclass`,
+              )
+            ).rows[0].reads,
+          );
+        const before = await scans();
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET do_not_publish=true WHERE id=$1 RETURNING id",
+              [donor],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await scans()).toBe(before);
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET public_alias='Another public name' WHERE id=$1 RETURNING id",
+              [party],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await scans()).toBe(before);
+        await withhold(party, "Restricted alias", true);
+        expect(
+          Number(
+            (
+              await db.query(
+                "SELECT pg_stat_get_xact_numscans('public.receipt_worker_designations'::regclass) AS scans",
+              )
+            ).rows[0].scans,
+          ),
+        ).toBeGreaterThan(0);
+        expect(
+          (
+            await db.query(
+              "SELECT previous_facts_id FROM private.receipt_reissues WHERE tenant_id=$1",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).toEqual([{ previous_facts_id: (await factsOf(id))[0]!.id }]);
+        const restrictedScans = await scans();
+        expect(
+          (
+            await db.query(
+              "UPDATE public.parties SET do_not_publish=false,public_alias='Project' WHERE id=$1 RETURNING id",
+              [party],
+            )
+          ).rowCount,
+        ).toBe(1);
+        expect(await scans()).toBe(restrictedScans);
+      }));
+
+    it("reissues a restricted worker-fund receipt once and refuses the previous renderer", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const id = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, id);
+        await first(fx.A.tenant);
+        const [old] = await claim(1, fx.A.tenant);
+        expect(old).toBeDefined();
+        await withhold(await partyOf(w), ALIAS, true);
+        await store(old!.storage_key, 120);
+        expect(
+          r(await finish(old!.id, old!.claim_token, "a".repeat(64), 120))
+            .outcome,
+        ).toBe("stale_claim");
+        await claim(25, fx.A.tenant);
+        await claim(25, fx.A.tenant);
+        const versions = await db.query(
+          `SELECT fact_reason,receipt_number::text,donor_id,total_amount_cents::int,lines_snapshot->0->>'label' AS label
+          FROM public.gift_receipt_facts WHERE posted_gift_id=(SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1)
+          ORDER BY facts_version`,
+          [id],
+        );
+        expect(versions.rows).toHaveLength(2);
+        expect(versions.rows[1]).toEqual({
+          ...versions.rows[0],
+          fact_reason: "worker_restricted",
+          label: "Project",
+        });
+        expect(await filesOf(id)).toHaveLength(2);
+      }));
+
+    it("the rollback drains file and facts writers before deciding whether retained work permits any DDL", async () => {
+      const writer = new pg.Client({ connectionString: ADMIN_URL });
+      await writer.connect();
+      try {
+        await inTx(db, async () => {
+          const guard = reissueDown().split("DO $guard$")[0]!;
+          await db.query(guard);
+          await writer.query("BEGIN");
+          for (const table of ["gift_receipt_files", "gift_receipt_facts"]) {
+            const write = await attempt(
+              writer,
+              "LOCK TABLE public." + table + " IN ROW EXCLUSIVE MODE NOWAIT",
+            );
+            expect(write).toMatchObject({ ok: false, code: "55P03" });
+          }
+        });
+      } finally {
+        await writer.query("ROLLBACK");
+        await writer.end();
+      }
+    });
+
+    it("the rollout cursor reaches a preexisting stale worker-fund receipt in one-row pages and retains its evidence on Down", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const gift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, gift);
+        const [fact] = await factsOf(gift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "DELETE FROM private.receipt_reissues WHERE previous_facts_id=$1 RETURNING previous_facts_id",
+              [fact!.id],
+            )
+          ).rows,
+        ).toEqual([{ previous_facts_id: fact!.id }]);
+        const before = (
+          await db.query(
+            "SELECT id FROM public.gift_receipt_facts WHERE id<$1 ORDER BY id DESC LIMIT 2",
+            [fact!.id],
+          )
+        ).rows;
+        await db.query(
+          "UPDATE private.receipt_reissue_rollout SET ceiling=$1,last_id=$2,finished=false WHERE singleton",
+          [fact!.id, before[1]?.id ?? null],
+        );
+        for (let page = 0; page < 3; page++)
+          await db.query("SELECT private.scan_receipt_reissue_rollout(1)");
+        expect(
+          (
+            await db.query(
+              "SELECT last_id,finished FROM private.receipt_reissue_rollout WHERE singleton",
+            )
+          ).rows,
+        ).toEqual([{ last_id: fact!.id, finished: true }]);
+        const due = (
+          await db.query(
+            "SELECT count(*)::int AS n FROM private.receipt_reissues WHERE completed_at IS NULL",
+          )
+        ).rows[0].n;
+        for (let page = 0; page <= Math.ceil(due / 25); page++)
+          await db.query("SELECT private.process_receipt_reissues(25)");
+        const facts = await factsOf(gift);
+        expect(facts.map((v) => v.facts_version)).toEqual([1, 2]);
+        const lookup =
+          "SELECT successor_facts_id FROM private.receipt_reissues WHERE tenant_id=$1 AND previous_facts_id=$2";
+        expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
+          { successor_facts_id: facts[1]!.id },
+        ]);
+        expect(await attempt(db, reissueDown())).toMatchObject({
+          ok: false,
+          code: "55000",
+        });
+        expect((await db.query(lookup, [fx.A.tenant, fact!.id])).rows).toEqual([
+          { successor_facts_id: facts[1]!.id },
+        ]);
+        expect(await factsOf(gift)).toEqual(facts);
+      }));
+
+    it("a ready restriction version overtaken by a financial successor leaves the mail sweep permanently", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const gift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, gift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+        const [base] = await factsOf(gift);
+        await db.query("SELECT private.process_receipt_reissues(25)");
+        const [, safe] = await factsOf(gift);
+        expect(safe).toBeDefined();
+        expect(
+          (
+            await db.query(
+              "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1 RETURNING facts_id",
+              [safe!.id, HASH_A],
+            )
+          ).rows,
+        ).toEqual([{ facts_id: safe!.id }]);
+        await db.query(
+          `INSERT INTO public.gift_receipt_facts
+          SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
+            to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','correction'))).*
+          FROM public.gift_receipt_facts f WHERE id=$1`,
+          [safe!.id],
+        );
+        expect(
+          (
+            await db.query(
+              "SELECT authz.receipt_version_obsolete($1,$2,$3) AS obsolete",
+              [fx.A.tenant, gift, safe!.id],
+            )
+          ).rows,
+        ).toEqual([{ obsolete: true }]);
+        for (let i = 0; i < 2; i++) {
+          const due = (
+            await db.query("SELECT private.due_receipt_reissues(200) AS rows")
+          ).rows[0].rows;
+          expect(
+            due.some((row: { facts_id: string }) => row.facts_id === safe!.id),
+          ).toBe(false);
+        }
+        expect(
+          (
+            await db.query(
+              "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
+              [base!.id],
+            )
+          ).rows,
+        ).toEqual([{ mail_disposition: "ineligible" }]);
+      }));
+
+    it("mail_delivery_sweep reserves bounded capacity for ready reissues even when ordinary due rows fill p_limit", () =>
+      inTx(db, async () => {
+        const { fx, financeA, general, own, w } = await world();
+        const dueGifts = [
+          await paidGift(fx.A, { lines: [{ fund: general, amount: 1500 }] }),
+          await paidGift(fx.A, { lines: [{ fund: general, amount: 1600 }] }),
+        ];
+        for (const giftId of dueGifts) {
+          await approved(financeA, giftId);
+          await role(db, null);
+          const donorId = (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
+              [giftId],
+            )
+          ).rows[0].donor_id as string;
+          await db.query(
+            `INSERT INTO public.email_send_logs
+               (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
+                staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, requested_at)
+             VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
+                     '{"allowed":true}'::jsonb, repeat('a', 64), clock_timestamp() - interval '5 minutes')`,
+            [fx.A.tenant, "ordinary-" + randomUUID(), giftId, donorId],
+          );
+        }
+        const reissueGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2500 }],
+        });
+        await approved(financeA, reissueGift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+        await db.query("SELECT private.process_receipt_reissues(25)");
+        const [, safe] = await factsOf(reissueGift);
+        expect(safe).toBeDefined();
+        await db.query(
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+          [safe!.id, HASH_A],
+        );
+
+        const zero = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(0, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(zero.reissues).toEqual([]);
+
+        const swept = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(2, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(swept.rows as unknown[]).toHaveLength(2);
+        expect(swept.reissues).toContainEqual({
+          tenant_id: fx.A.tenant,
+          staged_gift_id: reissueGift,
+          facts_id: safe!.id,
+        });
+      }));
+
+    it("mail_delivery_sweep retries uncertain reissues after earlier attempts settle and prioritizes fresh rows ahead of uncertain ones", () =>
+      inTx(db, async () => {
+        const { fx, financeA, own, w } = await world();
+        const failedGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2100 }],
+        });
+        const sentGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2200 }],
+        });
+        await approved(financeA, failedGift);
+        await approved(financeA, sentGift);
+        await withhold(await partyOf(w), ALIAS, true);
+        await role(db, null);
+
+        const [failedBase] = await factsOf(failedGift);
+        const [sentBase] = await factsOf(sentGift);
+        await db.query("SELECT private.process_receipt_reissues(25)");
+        const [, failedSafe] = await factsOf(failedGift);
+        const [, sentSafe] = await factsOf(sentGift);
+        expect(failedSafe).toBeDefined();
+        expect(sentSafe).toBeDefined();
+        for (const safe of [failedSafe!, sentSafe!]) {
+          await db.query(
+            "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+            [safe.id, HASH_A],
+          );
+        }
+
+        const insertSubmitting = async (giftId: string) => {
+          const donorId = (
+            await db.query(
+              "SELECT donor_id FROM public.staged_gifts WHERE id=$1",
+              [giftId],
+            )
+          ).rows[0].donor_id as string;
+          return (
+            await db.query(
+              `INSERT INTO public.email_send_logs
+                 (tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
+                  staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, claimed_at)
+               VALUES ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'submitting',
+                       '{"allowed":true}'::jsonb, repeat('b', 64), clock_timestamp())
+               RETURNING id`,
+              [fx.A.tenant, "in-flight-" + randomUUID(), giftId, donorId],
+            )
+          ).rows[0].id as string;
+        };
+        const failedLogId = await insertSubmitting(failedGift);
+        const sentLogId = await insertSubmitting(sentGift);
+
+        const firstSweep = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(25, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(
+          (firstSweep.reissues as Array<{ staged_gift_id: string }>).filter(
+            (row) =>
+              row.staged_gift_id === failedGift ||
+              row.staged_gift_id === sentGift,
+          ),
+        ).toEqual([]);
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT previous_facts_id, mail_disposition FROM private.receipt_reissues WHERE previous_facts_id = ANY($1::uuid[]) ORDER BY previous_facts_id",
+              [[failedBase!.id, sentBase!.id]],
+            )
+          ).rows,
+        ).toEqual(
+          [
+            {
+              previous_facts_id: failedBase!.id,
+              mail_disposition: "uncertain",
+            },
+            { previous_facts_id: sentBase!.id, mail_disposition: "uncertain" },
+          ].sort((a, b) =>
+            a.previous_facts_id.localeCompare(b.previous_facts_id),
+          ),
+        );
+
+        await db.query(
+          "UPDATE public.email_send_logs SET status='failed' WHERE id=$1",
+          [failedLogId],
+        );
+        await db.query(
+          "UPDATE public.email_send_logs SET status='sent', sent_at=clock_timestamp() WHERE id=$1",
+          [sentLogId],
+        );
+
+        const freshGift = await paidGift(fx.A, {
+          lines: [{ fund: own, amount: 2300 }],
+        });
+        await role(db, null);
+        const openHold = (
+          await db.query(
+            "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id=$1 AND resolved_at IS NULL",
+            [freshGift],
+          )
+        ).rows[0];
+        if (openHold) {
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, 'Reviewed worker') AS r",
+            [fx.A.tenant, openHold.id],
+          );
+        }
+        await approved(financeA, freshGift);
+        await role(db, null);
+        const [freshBase] = await factsOf(freshGift);
+        const freshPostedId = (
+          await db.query(
+            "SELECT id FROM public.posted_gifts WHERE staged_gift_id=$1",
+            [freshGift],
+          )
+        ).rows[0].id as string;
+        const freshSafeId = (
+          await db.query(
+            `INSERT INTO public.gift_receipt_facts
+             SELECT (jsonb_populate_record(NULL::public.gift_receipt_facts,
+               to_jsonb(f)||jsonb_build_object('id',gen_random_uuid(),'facts_version',f.facts_version+1,'fact_reason','worker_restricted'))).*
+             FROM public.gift_receipt_facts f WHERE id=$1 RETURNING id`,
+            [freshBase!.id],
+          )
+        ).rows[0].id as string;
+        await db.query(
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+          [freshSafeId, HASH_A],
+        );
+        await db.query(
+          `INSERT INTO private.receipt_reissues (tenant_id, posted_gift_id, previous_facts_id, successor_facts_id, requested_at, completed_at, mail_disposition)
+           VALUES ($1, $2, $3, $4, clock_timestamp() + interval '1 hour', clock_timestamp(), NULL)`,
+          [fx.A.tenant, freshPostedId, freshBase!.id, freshSafeId],
+        );
+
+        const prioritized = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(1, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(prioritized.reissues).toEqual([
+          {
+            tenant_id: fx.A.tenant,
+            staged_gift_id: freshGift,
+            facts_id: freshSafeId,
+          },
+        ]);
+
+        const recovered = r(
+          await asService(
+            "SELECT public.mail_delivery_sweep(25, 'receipt', 'staged_gift') AS r",
+          ),
+        );
+        expect(recovered.reissues).toContainEqual({
+          tenant_id: fx.A.tenant,
+          staged_gift_id: failedGift,
+          facts_id: failedSafe!.id,
+        });
+        expect(recovered.reissues).not.toContainEqual(
+          expect.objectContaining({ staged_gift_id: sentGift }),
+        );
+        await role(db, null);
+        expect(
+          (
+            await db.query(
+              "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
+              [failedBase!.id],
+            )
+          ).rows,
+        ).toEqual([{ mail_disposition: null }]);
+        expect(
+          (
+            await db.query(
+              "SELECT mail_disposition FROM private.receipt_reissues WHERE previous_facts_id=$1",
+              [sentBase!.id],
+            )
+          ).rows,
+        ).toEqual([{ mail_disposition: "staff" }]);
+      }));
+
     it("the store: gift-files is private, PDF only, at most 2 MB, and no storage.objects policy names it", () =>
       inTx(db, async () => {
         await role(db, null);
@@ -1124,6 +1796,25 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ n: 0 }]);
+        const key = "bucket-check/" + randomUUID() + ".pdf";
+        await store(key, 64);
+        await db.query(
+          "GRANT USAGE ON SCHEMA storage TO anon,authenticated,service_role",
+        );
+        await db.query(
+          "GRANT SELECT ON storage.objects TO anon,authenticated,service_role",
+        );
+        for (const reader of ["anon", "authenticated", "service_role"]) {
+          await role(db, reader);
+          const rows = await db.query(
+            "SELECT name,metadata->>'size' AS size FROM storage.objects WHERE bucket_id='gift-files' AND name=$1",
+            [key],
+          );
+          expect(rows.rows).toEqual(
+            reader === "service_role" ? [{ name: key, size: "64" }] : [],
+          );
+        }
+        await role(db, null);
       }));
 
     it("refuses bad input: a claim outside 1..25, a hash that is not 64 lower-case hex digits, a size below one byte and a reason it does not know", () =>
@@ -1155,47 +1846,63 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
-      inTx(db, async () => {
-        const { text, body } = headerDown();
-        await role(db, null);
-        await db.query(STORAGE_DELETE_GUARD);
-        expect(
-          await attempt(
-            db,
-            "DELETE FROM storage.buckets WHERE id = 'gift-files'",
-          ),
-        ).toMatchObject({ ok: false, code: "42501" });
+    describe("rollback on a disposable database at the receipt-file migration", () => {
+      let replay: Awaited<ReturnType<typeof openMailReplay>>;
+      let rollbackDb: pg.Client;
+      beforeAll(async () => {
+        replay = await openMailReplay(
+          ADMIN_URL,
+          "20261229010000_mail_gateway_anchors.sql",
+        );
+        rollbackDb = new pg.Client({ connectionString: replay.url });
+        await rollbackDb.connect();
+      }, 120000);
+      afterAll(async () => {
+        await rollbackDb?.end();
+        await replay?.close();
+      });
+      it("the Down in the header ends where it says under Storage's delete guard: its SQL refuses while a file is stored, otherwise removes the trigger, the functions and the table and leaves the empty bucket, which a step of its own deletes through the Storage API", () =>
+        inTx(rollbackDb, async () => {
+          const { text, body } = headerDown();
+          await role(rollbackDb, null);
+          await rollbackDb.query(STORAGE_DELETE_GUARD);
+          expect(
+            await attempt(
+              rollbackDb,
+              "DELETE FROM storage.buckets WHERE id = 'gift-files'",
+            ),
+          ).toMatchObject({ ok: false, code: "42501" });
 
-        await db.query("SAVEPOINT p4a_stored");
-        await store(`${randomUUID()}/${randomUUID()}.pdf`, 800);
-        await role(db, null);
-        expect(await attempt(db, body)).toMatchObject({
-          ok: false,
-          code: "55000",
-        });
-        await db.query("ROLLBACK TO SAVEPOINT p4a_stored");
+          await rollbackDb.query("SAVEPOINT p4a_stored");
+          await store(`${randomUUID()}/${randomUUID()}.pdf`, 800, rollbackDb);
+          await role(rollbackDb, null);
+          expect(await attempt(rollbackDb, body)).toMatchObject({
+            ok: false,
+            code: "55000",
+          });
+          await rollbackDb.query("ROLLBACK TO SAVEPOINT p4a_stored");
 
-        const down = await attempt(db, body);
-        expect(down.ok, down.message).toBe(true);
-        expect(
-          (
-            await db.query(
-              `SELECT to_regclass('public.gift_receipt_files')::text AS files,
+          const down = await attempt(rollbackDb, body);
+          expect(down.ok, down.message).toBe(true);
+          expect(
+            (
+              await rollbackDb.query(
+                `SELECT to_regclass('public.gift_receipt_files')::text AS files,
                       to_regprocedure('public.gift_receipt_file_claim(integer)')::text AS claim,
                       to_regprocedure('private.gift_receipt_files_seed()')::text AS seed,
                       (SELECT count(*)::int FROM pg_catalog.pg_trigger
                         WHERE tgname = 'gift_receipt_files_seed') AS triggers,
                       (SELECT count(*)::int FROM storage.buckets
                         WHERE id = 'gift-files') AS buckets`,
-            )
-          ).rows,
-        ).toEqual([
-          { files: null, claim: null, seed: null, triggers: 0, buckets: 1 },
-        ]);
-        expect(body).not.toMatch(/DELETE\s+FROM\s+storage\./i);
-        expect(text).toMatch(/-- Step 2[^\n]*Storage API/);
-        expect(text).toContain("DELETE /storage/v1/bucket/gift-files");
-      }));
+              )
+            ).rows,
+          ).toEqual([
+            { files: null, claim: null, seed: null, triggers: 0, buckets: 1 },
+          ]);
+          expect(body).not.toMatch(/DELETE\s+FROM\s+storage\./i);
+          expect(text).toMatch(/-- Step 2[^\n]*Storage API/);
+          expect(text).toContain("DELETE /storage/v1/bucket/gift-files");
+        }));
+    });
   },
 );

@@ -6,6 +6,14 @@ import {
   type AuthenticatedContext,
 } from "@asym/auth/context";
 import {
+  isOrganizationNameRequest,
+  requestHost,
+} from "@asym/auth/organization-name";
+import {
+  isPublicReleaseAdmissionOn,
+  withinPublicReadDeadline,
+} from "@asym/auth/release-admission";
+import {
   ASSIGNMENT_HEADER,
   ROLE_CLASS_HEADER,
 } from "@asym/auth/request-headers";
@@ -15,6 +23,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import { createAnonymousClient } from "@asym/database/supabase/server";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { unstable_rethrow } from "next/navigation";
@@ -26,7 +35,10 @@ import {
   type RequestSessionClient,
 } from "../shared/request-session-client";
 import { isMediaVariantName } from "../storage/media-constants";
-import { readMediaVariant } from "../storage/media-store";
+import {
+  readMediaVariant,
+  readPublicMediaVariant,
+} from "../storage/media-store";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +47,24 @@ const PRIVATE_NO_CACHE_HEADERS = {
   "Cache-Control": "private, no-cache",
   "X-Content-Type-Options": "nosniff",
 } as const;
+
+const PUBLIC_MEDIA_HEADERS = {
+  ...PRIVATE_NO_CACHE_HEADERS,
+  Vary: "Host",
+} as const;
+
+const PUBLIC_REFUSAL_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  Vary: "Host",
+} as const;
+
+function publicRefusal(status: 404 | 503): NextResponse {
+  return new NextResponse(null, {
+    status,
+    headers: PUBLIC_REFUSAL_HEADERS,
+  });
+}
 
 function emptyResponse(status: 401 | 404 | 503): NextResponse {
   return new NextResponse(null, {
@@ -218,6 +248,81 @@ async function serveSignedIn(
   );
 }
 
+async function admitPublicMedia(host: string, assetId: string) {
+  const client = createAnonymousClient();
+  if (!client) return null;
+  return withinPublicReadDeadline((signal) =>
+    client
+      .rpc("admit_public_media", { p_host: host, p_asset_id: assetId })
+      .abortSignal(signal),
+  );
+}
+
+async function servePublic(
+  request: NextRequest,
+  routeContext: MediaRouteContext,
+): Promise<NextResponse> {
+  if (!isPublicReleaseAdmissionOn()) {
+    return publicRefusal(404);
+  }
+  const { assetId: rawAssetId } = await routeContext.params;
+  if (!UUID_RE.test(rawAssetId)) {
+    return publicRefusal(404);
+  }
+  const assetId = rawAssetId.toLowerCase();
+  const variant = request.nextUrl.searchParams.get("variant");
+  if (variant !== null && variant !== "" && !isMediaVariantName(variant)) {
+    return publicRefusal(404);
+  }
+
+  let answer: Awaited<ReturnType<typeof admitPublicMedia>>;
+  try {
+    answer = await admitPublicMedia(requestHost(request), assetId);
+  } catch (error) {
+    unstable_rethrow(error);
+    reportMediaFailure(error, "public-admission");
+    return publicRefusal(503);
+  }
+  if (!answer || answer.error) {
+    reportMediaFailure(answer?.error ?? null, "public-admission");
+    return publicRefusal(503);
+  }
+  const tenantId = parseTenantRow(answer.data);
+  if (!tenantId) {
+    return publicRefusal(404);
+  }
+
+  try {
+    const result = await readPublicMediaVariant(tenantId, {
+      assetId,
+      variant,
+      ifNoneMatch: request.headers.get("if-none-match"),
+    });
+    if (result.notModified) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: { ...PUBLIC_MEDIA_HEADERS, ETag: result.etag },
+      });
+    }
+    return new NextResponse(result.stream, {
+      status: 200,
+      headers: {
+        ...PUBLIC_MEDIA_HEADERS,
+        "Content-Type": result.mimeType,
+        "Content-Length": String(result.byteSize),
+        ETag: result.etag,
+      },
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiHttpError && error.status === 404) {
+      return publicRefusal(404);
+    }
+    reportMediaFailure(error, "public-read");
+    return publicRefusal(503);
+  }
+}
+
 export interface MediaRouteContext {
   params: Promise<{ assetId: string }>;
 }
@@ -226,6 +331,10 @@ export async function GET(
   request: NextRequest,
   routeContext: MediaRouteContext,
 ): Promise<NextResponse> {
+  if (isOrganizationNameRequest(request)) {
+    return servePublic(request, routeContext);
+  }
+
   void request.headers.get("cookie");
 
   const bearerToken = getBearerToken(request);

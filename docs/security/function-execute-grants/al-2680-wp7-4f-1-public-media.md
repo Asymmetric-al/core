@@ -1,0 +1,8 @@
+## Functions added, replaced or dropped by AL-2680 WP7 4f part 1 (anonymous admission of a public image)
+
+| Function                                            | Security | EXECUTE grantees (exact)                                    |
+| --------------------------------------------------- | -------- | ----------------------------------------------------------- |
+| `public.admit_public_media(text, uuid)`             | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
+| `public.read_public_worker_frame(text, text, uuid)` | DEFINER  | `postgres` (owner), `anon`, `authenticated`, `service_role` |
+
+Migration `20270111010000_wp7_4f_public_media.sql` adds `public.admit_public_media`, a `postgres`-owned STABLE definer with an empty search path that returns `(tenant_id uuid)` for a ready image the Site of an admitted organization name shows in public (a live, servable release's media use, or a shown worker's approved public update or approved profile photo) and no row otherwise. It replaces `public.read_public_worker_frame` whole (DROP then CREATE, since its result gains a last column, `photo_asset_id uuid`), restating its owner, volatility, parallel marking, definer, empty search path and grants. Each revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name before granting. The media route reads `public.admit_public_media` with the anonymous key on an organization's name when `PUBLIC_RELEASES_ENABLED` is `true`, so it is the eleventh entry on `docs/security/anon-definer-allowlist.json` and adds no service-role client site. The migration also checks that `anon`, and every role `anon` is a member of, holds no privilege on the tables these reads use.
