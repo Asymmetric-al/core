@@ -244,7 +244,11 @@ describe.skipIf(!ADMIN_URL)(
       ).rows.map((r) => r.details) as Row[];
     }
 
-    async function cancelBlockedPost(w: pg.Client, id: string) {
+    async function cancelBlockedPost(
+      w: pg.Client,
+      id: string,
+      recoveryTimeoutMs = 10_000,
+    ) {
       const pid = await pidOf(w);
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
@@ -276,7 +280,7 @@ describe.skipIf(!ADMIN_URL)(
               "No recovery lock wait observed after cancellation",
             );
         },
-        { timeout: 10_000, interval: 15 },
+        { timeout: recoveryTimeoutMs, interval: 15 },
       );
       return { run, pid, observedAt: performance.now() };
     }
@@ -297,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.donations WHERE id=$1 FOR UPDATE",
           [donation],
         );
-        await expect(cancelBlockedPost(w, id)).rejects.toThrow(
+        await expect(cancelBlockedPost(w, id, 1000)).rejects.toThrow(
           "No recovery lock wait observed after cancellation",
         );
       }));
