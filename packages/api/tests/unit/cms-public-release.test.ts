@@ -12,9 +12,9 @@ const HOST = "site-a.localhost:3168";
 const state = vi.hoisted(() => ({
   admitAnswer: { data: [] as unknown, error: null as unknown },
   answer: { data: [] as unknown, error: null as unknown },
-  stalled: false,
+  stalledRpc: null as "admit_public_request" | "read_public_release" | null,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-  signals: [] as AbortSignal[],
+  signals: [] as Array<{ fn: string; signal: AbortSignal }>,
   lives: [] as unknown[],
   tags: [] as string[],
 }));
@@ -33,12 +33,13 @@ vi.mock("@supabase/supabase-js", () => ({
       state.calls.push({ fn, args });
       const resolved =
         fn === "admit_public_request" ? state.admitAnswer : state.answer;
-      const answer = state.stalled
-        ? new Promise<never>(() => undefined)
-        : Promise.resolve(resolved);
+      const answer =
+        state.stalledRpc === fn
+          ? new Promise<never>(() => undefined)
+          : Promise.resolve(resolved);
       return Object.assign(answer, {
         abortSignal: (signal: AbortSignal) => {
-          state.signals.push(signal);
+          state.signals.push({ fn, signal });
           return answer;
         },
       });
@@ -87,7 +88,7 @@ beforeEach(() => {
     error: null,
   };
   state.answer = { data: [{ body: BODY }], error: null };
-  state.stalled = false;
+  state.stalledRpc = null;
   state.calls = [];
   state.signals = [];
   state.lives = [];
@@ -211,15 +212,7 @@ describe("readPublicRelease", () => {
       error: null,
     };
     await expect(
-      (
-        readPublicRelease as (
-          host: string,
-          path: string,
-          releaseId: string,
-          siteId: string,
-          generation: number,
-        ) => Promise<unknown>
-      )(HOST, "/about-us", R1, S1, GEN),
+      readPublicRelease(HOST, "/about-us", R1, S1, GEN),
     ).resolves.toEqual(expect.objectContaining({ description: "Who we are." }));
   });
 
@@ -234,15 +227,7 @@ describe("readPublicRelease", () => {
     async (family, expected) => {
       state.answer = { data: [{ body: { ...BODY, family } }], error: null };
       await expect(
-        (
-          readPublicRelease as (
-            host: string,
-            path: string,
-            releaseId: string,
-            siteId: string,
-            generation: number,
-          ) => Promise<unknown>
-        )(HOST, "/about-us", R1, S1, GEN),
+        readPublicRelease(HOST, "/about-us", R1, S1, GEN),
       ).resolves.toEqual(expect.objectContaining({ family: expected }));
     },
   );
@@ -250,15 +235,7 @@ describe("readPublicRelease", () => {
   it("answers nothing, and keeps nothing, when admission does not answer that release", async () => {
     state.answer = { data: [], error: null };
     await expect(
-      (
-        readPublicRelease as (
-          host: string,
-          path: string,
-          releaseId: string,
-          siteId: string,
-          generation: number,
-        ) => Promise<unknown>
-      )(HOST, "/about-us", R1, S1, GEN),
+      readPublicRelease(HOST, "/about-us", R1, S1, GEN),
     ).resolves.toBeNull();
     expect(state.lives).toEqual([{ stale: 0, revalidate: 0, expire: 0 }]);
   });
@@ -279,31 +256,15 @@ describe("readPublicRelease", () => {
   ])("throws on %s, so nothing is kept", async (_label, answer) => {
     state.answer = answer;
     await expect(
-      (
-        readPublicRelease as (
-          host: string,
-          path: string,
-          releaseId: string,
-          siteId: string,
-          generation: number,
-        ) => Promise<unknown>
-      )(HOST, "/about-us", R1, S1, GEN),
+      readPublicRelease(HOST, "/about-us", R1, S1, GEN),
     ).rejects.toThrow("public_release_unavailable");
     expect(state.lives).toEqual([]);
   });
 
-  it("throws when the read does not answer within admission's bound, aborts the call, and keeps nothing: a read out of time is not a not-found", async () => {
+  it("throws when read_public_release does not answer within admission's bound, aborts read_public_release, and keeps nothing: a read out of time is not a not-found", async () => {
     vi.useFakeTimers();
-    state.stalled = true;
-    const outcome = (
-      readPublicRelease as (
-        host: string,
-        path: string,
-        releaseId: string,
-        siteId: string,
-        generation: number,
-      ) => Promise<unknown>
-    )(HOST, "/about-us", R1, S1, GEN).then(
+    state.stalledRpc = "read_public_release";
+    const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
       () => "answered",
       (error: Error) => error.message,
     );
@@ -315,8 +276,41 @@ describe("readPublicRelease", () => {
     expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
       "public_release_unavailable",
     );
-    expect(state.signals).toHaveLength(1);
-    expect(state.signals[0]!.aborted).toBe(true);
+    expect(state.calls.map((call) => call.fn)).toEqual([
+      "admit_public_request",
+      "read_public_release",
+    ]);
+    expect(state.signals).toHaveLength(2);
+    expect(state.signals[0]!.fn).toBe("admit_public_request");
+    expect(state.signals[0]!.signal.aborted).toBe(false);
+    expect(state.signals[1]!.fn).toBe("read_public_release");
+    expect(state.signals[1]!.signal.aborted).toBe(true);
     expect(state.lives).toEqual([]);
+    expect(state.tags).toEqual([]);
+  });
+
+  it("throws when admit_public_request does not answer within admission's bound, aborts admission before read_public_release runs, and keeps nothing", async () => {
+    vi.useFakeTimers();
+    state.stalledRpc = "admit_public_request";
+    const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
+      () => "answered",
+      (error: Error) => error.message,
+    );
+    await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
+    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
+      "waiting",
+    );
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
+      "public_release_unavailable",
+    );
+    expect(state.calls.map((call) => call.fn)).toEqual([
+      "admit_public_request",
+    ]);
+    expect(state.signals).toHaveLength(1);
+    expect(state.signals[0]!.fn).toBe("admit_public_request");
+    expect(state.signals[0]!.signal.aborted).toBe(true);
+    expect(state.lives).toEqual([]);
+    expect(state.tags).toEqual([]);
   });
 });
