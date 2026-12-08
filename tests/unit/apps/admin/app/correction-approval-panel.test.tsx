@@ -677,93 +677,32 @@ describe("CorrectionApprovalPanel", () => {
     ).toBe(false);
   });
 
-  it("labels and prefills the requester's proposed receipt delivery", () => {
+  it("shows affected receipt fields and the posted-correction boundary with no delivery choice radios", () => {
     const view = renderPanel();
 
     expect(view.getByText("Amount correction")).toBeTruthy();
     expect(view.getByText("Donor reported the wrong amount")).toBeTruthy();
     expect(view.getByText(/^requested /i)).toBeTruthy();
     expect(
-      view.getByText(/requester proposed: generate updated receipt pdf/i),
+      view.getByText(
+        /this correction changes amount\. the corrected receipt is issued with the posted correction\./i,
+      ),
     ).toBeTruthy();
-    expect(
-      view
-        .getByRole("radio", { name: /generate updated receipt pdf/i })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    expect(view.queryAllByRole("radio")).toHaveLength(0);
+    expect(view.queryByLabelText("Defer reason")).toBeNull();
   });
 
-  it("shows the donor's email on its own line under the email option", () => {
-    const view = renderPanel();
-    // The address is not run into the label, where it wrapped at a hyphen
-    // on phones; the radio keeps a short name.
-    const radio = view.getByRole("radio", {
-      name: "Send updated receipt by email",
-    });
-    expect(radio).toBeTruthy();
-    const address = view.getByText("donor@example.org");
-    expect(address.closest("label")).toBeNull();
-  });
-
-  it("posts the approver's changed delivery selection with the decision", async () => {
+  it("always posts null receiptDelivery on approval even when a legacy defer proposal had no defer reason", async () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
-        status: "emailed",
-        reason: null,
+        status: "not_required",
+        reason: "The corrected receipt is issued with the posted correction",
         snapshotId: null,
         affectedFields: ["amount"],
-        requested: { choice: "pdf", deferReason: null },
-        confirmed: { choice: "email", deferReason: null },
+        requested: null,
+        confirmed: null,
       },
     });
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const view = renderPanel();
-    fireEvent.click(
-      view.getByRole("radio", { name: /send updated receipt by email/i }),
-    );
-    fireEvent.click(view.getByRole("button", { name: "Approve" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toBe(DECISION_URL);
-    const body = JSON.parse((init as RequestInit).body as string);
-    expect(body).toEqual({
-      decision: "approve",
-      reason: null,
-      receiptDelivery: { choice: "email", deferReason: null },
-    });
-
-    expect(await view.findByText(/correction request approved/i)).toBeTruthy();
-    expect(view.getByText("Receipt: Emailed to the donor")).toBeTruthy();
-  });
-
-  it("posts a null receipt delivery when the approver keeps the proposal", async () => {
-    const fetchMock = decisionFetchMock(null);
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const view = renderPanel();
-    fireEvent.click(view.getByRole("button", { name: "Approve" }));
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0]![1] as RequestInit).body as string,
-    );
-    expect(body).toEqual({
-      decision: "approve",
-      reason: null,
-      receiptDelivery: null,
-    });
-  });
-
-  it("blocks approval and wires the defer error when a required defer reason is empty", async () => {
-    const fetchMock = decisionFetchMock(null);
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -778,34 +717,32 @@ describe("CorrectionApprovalPanel", () => {
     });
 
     const approve = view.getByRole("button", { name: "Approve" });
-    const deferReason = view.getByLabelText("Defer reason");
-
-    expect(approve).toHaveProperty("disabled", true);
-    expect(deferReason.getAttribute("aria-invalid")).toBe("true");
-    const describedBy = deferReason.getAttribute("aria-describedby");
-    expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)?.textContent).toMatch(
-      /a reason is required when deferring the updated receipt/i,
-    );
-
-    fireEvent.change(deferReason, {
-      target: { value: "Donor asked us to wait" },
-    });
     expect(approve).toHaveProperty("disabled", false);
     fireEvent.click(approve);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const body = JSON.parse(
-      (fetchMock.mock.calls[0]![1] as RequestInit).body as string,
-    );
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(DECISION_URL);
+    const body = JSON.parse((init as RequestInit).body as string);
     expect(body).toEqual({
       decision: "approve",
       reason: null,
-      receiptDelivery: {
-        choice: "defer",
-        deferReason: "Donor asked us to wait",
-      },
+      receiptDelivery: null,
     });
+
+    const result = await view.findByTestId("correction-decision-result");
+    expect(
+      within(result).getByText(/correction request approved/i),
+    ).toBeTruthy();
+    expect(
+      within(result).getByText(
+        "The corrected receipt is issued with the posted correction",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
+    expect(ownApiDownloadMock).not.toHaveBeenCalled();
   });
 
   it("requires a decision reason to reject and posts the rejection", async () => {
@@ -847,15 +784,15 @@ describe("CorrectionApprovalPanel", () => {
     });
   });
 
-  it("shows a PDF download link when approval generated an updated receipt", async () => {
+  it("does not render a legacy snapshot PDF download button after approval", async () => {
     const fetchMock = decisionFetchMock({
       receiptOutcome: {
-        status: "pdf_generated",
-        reason: null,
-        snapshotId: "snap-7",
+        status: "not_required",
+        reason: "The corrected receipt is issued with the posted correction",
+        snapshotId: null,
         affectedFields: ["amount"],
-        requested: { choice: "pdf", deferReason: null },
-        confirmed: { choice: "pdf", deferReason: null },
+        requested: null,
+        confirmed: null,
       },
     });
     Object.defineProperty(globalThis, "fetch", {
@@ -866,18 +803,15 @@ describe("CorrectionApprovalPanel", () => {
     const view = renderPanel();
     fireEvent.click(view.getByRole("button", { name: "Approve" }));
 
-    // WP2b, AL-2675: the PDF route is the app's own API, so the control
-    // downloads it through the own-API wrapper; a link that opened it in a
-    // new tab was a page load with no tenant header. Where this read the
-    // link's href, it now reads the address the click downloads.
-    const control = await view.findByRole("button", {
-      name: /download updated receipt pdf/i,
-    });
-    expect(view.getByText("Receipt: PDF generated")).toBeTruthy();
-    fireEvent.click(control);
-    expect(ownApiDownloadMock).toHaveBeenCalledWith(
-      "/api/admin/contribution-operations/receipt-snapshots/snap-7/pdf",
-      {},
-    );
+    const result = await view.findByTestId("correction-decision-result");
+    expect(
+      within(result).getByText(
+        "The corrected receipt is issued with the posted correction",
+      ),
+    ).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
+    expect(ownApiDownloadMock).not.toHaveBeenCalled();
   });
 });

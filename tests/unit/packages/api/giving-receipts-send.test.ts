@@ -30,10 +30,7 @@ vi.mock("../../../../packages/api/src/email/crypto", () => ({
 }));
 
 import { mailRpc } from "./email/mail-gateway-emulation";
-import {
-  sendStagedGiftReceipt,
-  sendUpdatedReceiptSnapshotEmail,
-} from "../../../../packages/api/src/giving/receipts";
+import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 
 const gift = {
   id: "staged-gift-1",
@@ -498,89 +495,6 @@ describe("sendStagedGiftReceipt consent gate", () => {
       }),
     ).rejects.toMatchObject({ code: "corrected_receipt_file_unavailable" });
     expect(sendEmailMock).not.toHaveBeenCalled();
-  });
-
-  it("sends updated receipt snapshots with corrected content and a snapshot idempotency key", async () => {
-    loadStagedGiftByIdMock.mockResolvedValue({
-      ...gift,
-      amount: 2500,
-    });
-    readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
-    sendEmailMock.mockResolvedValue({
-      success: true,
-      messageId: "msg-updated",
-      correlationId: "corr-updated",
-      recipientCount: 1,
-      retryCount: 0,
-    });
-    const admin = buildAdmin();
-
-    const result = await sendUpdatedReceiptSnapshotEmail({
-      supabaseAdmin: admin.client,
-      tenantId: "tenant-1",
-      stagedGiftId: "staged-gift-1",
-      snapshotId: "snapshot-1",
-      content: {
-        version: 1,
-        donationId: "donation-1",
-        donorName: "Ada Lovelace",
-        giftDate: "2026-05-12",
-        currencyCode: "USD",
-        effective: {
-          amountCents: 2000,
-          fundId: null,
-          missionaryId: null,
-          paymentStatus: "completed",
-        },
-        designationLines: [
-          {
-            id: "line-1",
-            amountCents: 2000,
-            fundId: null,
-            fundName: "General Fund",
-            missionaryId: null,
-            missionaryName: null,
-            memo: null,
-          },
-        ],
-        affectedFields: ["amount"],
-        adjustmentId: "adjustment-1",
-        generatedAt: "2026-05-13T00:00:00.000Z",
-      },
-    });
-
-    expect(sendEmailMock).toHaveBeenCalledWith(
-      "re_decrypted",
-      expect.objectContaining({
-        subject: "Updated donation receipt for $20.00",
-        html: expect.stringContaining("updated receipt amount"),
-        text: expect.stringContaining("updated receipt amount is $20.00"),
-        idempotencyKey:
-          "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
-        tags: [{ name: "asym_record", value: "1" }],
-      }),
-    );
-    expect(sendEmailMock.mock.calls[0]?.[1]).not.toHaveProperty("customArgs");
-    expect(sendEmailMock.mock.calls[0]?.[1].idempotencyKey).not.toBe(
-      "donation-receipt/tenant-1/donation-1/staged-gift-1",
-    );
-    expect(admin.logs).toEqual([
-      expect.objectContaining({
-        idempotency_key:
-          "contribution-receipt-snapshot/tenant-1/snapshot-1/email",
-        purpose: "updated_receipt",
-        source_kind: "receipt_snapshot",
-        source_id: "snapshot-1",
-        metadata: expect.objectContaining({
-          source: "updated_donation_receipt",
-          receiptSnapshotId: "snapshot-1",
-          adjustmentId: "adjustment-1",
-        }),
-        status: "sent",
-        tenant_id: "tenant-1",
-      }),
-    ]);
-    expect(result).toEqual({ sendLogId: "mail-1", status: "sent" });
   });
 });
 

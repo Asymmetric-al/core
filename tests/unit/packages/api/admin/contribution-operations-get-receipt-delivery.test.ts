@@ -6,7 +6,6 @@ import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
   GET,
-  GET_RECEIPT_SNAPSHOT_PDF,
   POST,
   actionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
@@ -85,42 +84,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
             ],
           }).from(table);
         if (table === "contribution_receipt_snapshots") {
-          const pdf = {
-            id: "a0000000-0000-4000-8000-000000000001",
-            tenant_id: "tenant-1",
-            donation_id: CONTRIBUTION_ID,
-            adjustment_id: CURRENT_ADJUSTMENT_ID,
-            kind: "pdf",
-            created_at: "2026-05-02",
-          };
-          return strictTableClient({
-            contribution_receipt_snapshots: [
-              pdf,
-              {
-                ...pdf,
-                id: "a0000000-0000-4000-8000-000000000003",
-                kind: "email",
-              },
-              {
-                ...pdf,
-                id: "foreign",
-                tenant_id: "tenant-2",
-                created_at: "2026-05-03",
-              },
-              {
-                ...pdf,
-                id: "other-gift",
-                donation_id: "other",
-                created_at: "2026-05-04",
-              },
-              {
-                ...pdf,
-                id: "previous",
-                adjustment_id: "old",
-                created_at: "2026-05-05",
-              },
-            ],
-          }).from(table);
+          throw new Error(
+            "GET must not query retired contribution_receipt_snapshots",
+          );
         }
         if (table === "contribution_operation_audit_events") {
           const query = {
@@ -362,29 +328,6 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     );
   });
 
-  it.each(["", "/admin"])(
-    "resolves a posted gift's staff PDF bookmark under %s through its current stored file",
-    async (prefix) => {
-      const address =
-        "http://localhost" +
-        prefix +
-        "/api/admin/contribution-operations/receipt-snapshots/a0000000-0000-4000-8000-000000000001/pdf";
-      const response = await GET_RECEIPT_SNAPSHOT_PDF(
-        new Request(address) as NextRequest,
-        {
-          params: Promise.resolve({
-            snapshotId: "a0000000-0000-4000-8000-000000000001",
-          }),
-        },
-      );
-      expect(response.status).toBe(307);
-      expect(new URL(response.headers.get("location")!, address).pathname).toBe(
-        `${prefix}/api/admin/contributions/${CONTRIBUTION_ID}/receipt-file/pdf`,
-      );
-      expect(await response.text()).toBe("");
-    },
-  );
-
   it("offers evidence on the server answer only for the receipt manager and current deliverable unknown receipt", async () => {
     Object.assign(recordedDelivery, { status: "unknown" });
     const answer = await contributionOf({ receiptStatus: "pending" });
@@ -425,7 +368,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(receiptAttempt?.reconciliation).toBeUndefined();
     },
   );
-  it("offers the current legacy email snapshot for reconciliation and holds an unlinked posted correction", async () => {
+  it("retires corrected snapshot reconciliation while preserving read-only attempt state and holding unlinked posted corrections", async () => {
     Object.assign(recordedDelivery, {
       status: "unknown",
       purpose: "updated_receipt",
@@ -446,12 +389,13 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       adjustments: [adjustment],
     } as Parameters<typeof detail>[0];
     const current = await contributionOf(input);
-    expect(
-      contributionDetailAnswerSchema.parse({
-        contribution: current,
-        requestId: "read",
-      }).contribution.receiptAttempt?.reconciliation,
-    ).toEqual({ kind: "corrected", adjustmentId: CURRENT_ADJUSTMENT_ID });
+    const parsedCurrent = contributionDetailAnswerSchema.parse({
+      contribution: current,
+      requestId: "read",
+    }).contribution;
+    expect(parsedCurrent.receiptAttempt?.status).toBe("unknown");
+    expect(parsedCurrent.receiptAttempt?.reconciliation).toBeUndefined();
+    expect("legacyReceipt" in current).toBe(false);
     const posted = await contributionOf({ ...input, posted: true });
     const held = contributionDetailAnswerSchema.parse({
       contribution: posted,
@@ -459,7 +403,6 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     }).contribution.receiptAttempt;
     expect(held?.postedFileUnlinked).toBe(true);
     expect(held?.reconciliation).toBeUndefined();
-    const previous = { ...recordedDelivery };
     Object.assign(recordedDelivery, {
       purpose: "receipt",
       source_id: "staged-1",
@@ -468,15 +411,6 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     expect(
       contributionDetailAnswerSchema.parse({
         contribution: superseded,
-        requestId: "read",
-      }).contribution.receiptAttempt?.reconciliation,
-    ).toBeUndefined();
-    Object.assign(recordedDelivery, previous);
-    recordedDelivery.source_id = "other-snapshot";
-    const moved = await contributionOf(input);
-    expect(
-      contributionDetailAnswerSchema.parse({
-        contribution: moved,
         requestId: "read",
       }).contribution.receiptAttempt?.reconciliation,
     ).toBeUndefined();
@@ -736,7 +670,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
   });
 
-  it("offers this gift's current corrected PDF without claiming that the earlier receipt delivered the correction", async () => {
+  it("omits legacyReceipt and never queries snapshots while keeping read-only receiptAttempt and receiptFileVisible", async () => {
     const contribution = await contributionOf({
       receiptStatus: "sent",
       adjustments: [
@@ -756,12 +690,12 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       requestId: "detail",
       contribution,
     });
-    expect(answer.contribution.legacyReceipt).toEqual({
-      adjustmentId: CURRENT_ADJUSTMENT_ID,
-      snapshotId: "a0000000-0000-4000-8000-000000000001",
-      hasCurrentDelivery: false,
-      emailAllowed: true,
-      canPreparePdf: true,
+    expect("legacyReceipt" in contribution).toBe(false);
+    expect(answer.contribution.receiptDelivery).toBeNull();
+    expect(answer.contribution.receiptFileVisible).toBe(true);
+    expect(answer.contribution.receiptAttempt).toMatchObject({
+      id: "80000000-0000-4000-8000-000000000001",
+      status: "complained",
     });
   });
 
@@ -778,119 +712,29 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         requestId: "req-contact",
         contribution: {
           ...contribution,
-          receiptDelivery: { ...contribution.receiptDelivery, donor },
+          receiptDelivery: {
+            options: [],
+            defaultChoice: null,
+            deferReasonRequired: true,
+            requireDeliveryAction: false,
+            donor,
+          },
         },
       });
       expect(body.contribution.receiptDelivery?.donor).toEqual(donor);
     },
   );
 
-  it.each(["pending", "failed"])(
-    "while the first receipt reads %s, GET answers a block that requires email or PDF and refuses deferring",
-    async (receiptStatus) => {
-      const receiptDelivery = await receiptDeliveryOf({ receiptStatus });
-
-      expect(receiptDelivery).toMatchObject({
-        requireDeliveryAction: true,
-        donor: { email: "donor@example.test", doNotEmail: false },
-      });
-      expect(
-        (
-          receiptDelivery!.options as Array<{
-            choice: string;
-            available: boolean;
-          }>
-        ).map(({ choice, available }) => [choice, available]),
-      ).toEqual([
-        ["email", true],
-        ["pdf", true],
-        ["defer", false],
-      ]);
-    },
-  );
-
-  it("for a staffer who may only request corrections and has no delivery option, GET lists the receipt corrections whose approver chooses, under the organization's approval policy (AL-2681)", async () => {
-    getAuthContextMock.mockResolvedValue({
-      userId: "user-2",
-      email: "care@example.test",
-      tenantId: "tenant-1",
-      role: "staff",
-      memberships: [
-        {
-          tenantId: "tenant-1",
-          role: "staff",
-          staffRole: "development",
-          isActive: true,
-        },
-      ],
-      profileId: "profile-2",
-      isAuthenticated: true,
-    });
-
-    const requester = await receiptDeliveryOf({ receiptStatus: "pending" });
-    expect(
-      (requester!.options as Array<{ available: boolean }>).some(
-        (option) => option.available,
-      ),
-    ).toBe(false);
-    expect(requester).toMatchObject({
-      requireDeliveryAction: true,
-      approverChoosesFor: ["amount_correction", "fund_correction"],
-    });
-
-    loadCorrectionApprovalPolicyMock.mockResolvedValue(
-      resolveCorrectionApprovalPolicy({
-        suppressed_gates: ["fund_correction"],
-      }),
-    );
-    expect(
-      (await receiptDeliveryOf({ receiptStatus: "pending" }))!
-        .approverChoosesFor,
-    ).toEqual(["amount_correction"]);
-
-    loadCorrectionApprovalPolicyMock.mockResolvedValue(
-      resolveCorrectionApprovalPolicy({
-        ownership_mode: "no_approval_required",
-      }),
-    );
-    expect(
-      (await receiptDeliveryOf({ receiptStatus: "pending" }))!
-        .approverChoosesFor,
-    ).toEqual([]);
-  });
-
-  it("for a staffer with a delivery option, GET lists no correction whose approver chooses (AL-2681)", async () => {
-    expect(
-      (await receiptDeliveryOf({ receiptStatus: "pending" }))!
-        .approverChoosesFor,
-    ).toEqual([]);
-  });
-
-  it("once the first receipt was sent, GET answers a block that leaves the choice open", async () => {
-    const receiptDelivery = await receiptDeliveryOf({ receiptStatus: "sent" });
-
-    expect(receiptDelivery).toMatchObject({ requireDeliveryAction: false });
-    expect(
-      (
-        receiptDelivery!.options as Array<{
-          choice: string;
-          available: boolean;
-        }>
-      ).map(({ choice, available }) => [choice, available]),
-    ).toEqual([
-      ["email", true],
-      ["pdf", true],
-      ["defer", true],
-    ]);
-  });
-
   it.each([
+    { receiptStatus: "pending" },
+    { receiptStatus: "failed" },
+    { receiptStatus: "sent" },
     { receiptStatus: "not_required" },
     { receiptStatus: "suppressed" },
     { receiptStatus: "pending", paymentStatus: "processing" },
     { receiptStatus: "failed", paymentStatus: "processing" },
   ])(
-    "GET answers no block where a correction makes no corrected receipt: %o",
+    "GET returns null receiptDelivery for every receipt status after snapshot retirement: %o",
     async (input) => {
       expect(await receiptDeliveryOf(input)).toBeNull();
     },

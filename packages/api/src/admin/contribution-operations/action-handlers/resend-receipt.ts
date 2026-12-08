@@ -8,7 +8,10 @@ import {
   requireDependency,
   requireNonEmptyString,
 } from "../action-runtime";
-import { UNPOSTED_LINE_BASED_RECEIPT_REASON } from "../catalog";
+import {
+  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+  UNPOSTED_LINE_BASED_RECEIPT_REASON,
+} from "../catalog";
 
 import type {
   ContributionActionResult,
@@ -55,34 +58,7 @@ export async function executeResendReceipt<TContribution>(
     }
   }
   if (input.command.currentReceipt) {
-    const receiptOutcome = await requireDependency(
-      input.dependencies,
-      "deliverCurrentReceipt",
-    )({
-      ...input.command.currentReceipt,
-      tenantId: input.tenantId,
-      contributionId: input.contributionId,
-      stagedGiftId,
-      resendOf: input.command.resendOf,
-      actorCapabilities: input.actorCapabilities ?? [],
-    });
-    const auditEventId = await appendAuditEvent(
-      input,
-      auditInput(input, {
-        stagedGiftId,
-        downstreamEffects: {
-          receiptStatus: receiptOutcome.status,
-          snapshotId: receiptOutcome.snapshotId,
-          reviewedDeliveryId: input.command.resendOf ?? null,
-        },
-      }),
-    );
-    return {
-      canonicalContribution: await loadCanonicalContribution(input),
-      auditEventId,
-      taskIds: [],
-      receiptOutcome,
-    };
+    throw new ApiHttpError(409, CORRECTED_RECEIPT_BOUNDARY_MESSAGE);
   }
   const sendReceipt = requireDependency(input.dependencies, "sendReceipt");
   const receipt = await sendReceipt({

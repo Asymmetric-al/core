@@ -7,11 +7,11 @@ import {
   receiptFileLineName,
   receiptFileTemplate,
 } from "./template";
-import { assertProductionReceiptRenderMode } from "../admin/contribution-operations/receipt-pdf";
 import {
   getPdfStudioDocRaptorClient,
   resolvePdfStudioDocRaptorRuntime,
 } from "../pdf-templates/docraptor";
+import { ApiHttpError } from "../shared/http-errors";
 import { isRecord } from "../shared/json-coerce";
 import {
   RECEIPT_FILE_MAX_BYTES,
@@ -29,6 +29,17 @@ export const RECEIPT_FILE_JOB_BUDGET_MS = 180_000;
 
 type RenderingEnv = Record<string, string | undefined>;
 type PdfRuntime = { configured: boolean; mode?: string | null };
+
+export function assertProductionReceiptRenderMode(
+  mode: string | null | undefined,
+): void {
+  if (mode !== "production") {
+    throw new ApiHttpError(
+      503,
+      "Updated receipt PDF rendering requires DocRaptor production mode (set PDF_STUDIO_DOCRAPTOR_MODE=production).",
+    );
+  }
+}
 
 export function receiptFileRenderingOn(
   options: { env?: RenderingEnv; runtime?: PdfRuntime } = {},

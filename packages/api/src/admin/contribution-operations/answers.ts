@@ -330,25 +330,11 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
     receiptDelivery: receiptDeliveryViewSchema.nullish(),
     receiptFileVisible: z.boolean().optional(),
     correctedReceiptPending: z.boolean().optional(),
-    legacyReceipt: z
-      .object({
-        adjustmentId: z.guid(),
-        snapshotId: z.guid().nullable(),
-        emailAllowed: z.boolean(),
-        hasCurrentDelivery: z.boolean().optional(),
-        canPreparePdf: z.boolean(),
-      })
-      .nullish(),
     receiptAttempt: z
       .object({
         id: z.guid(),
         status: z.string(),
-        reconciliation: z
-          .discriminatedUnion("kind", [
-            z.object({ kind: z.literal("ordinary") }),
-            z.object({ kind: z.literal("corrected"), adjustmentId: z.guid() }),
-          ])
-          .optional(),
+        reconciliation: z.object({ kind: z.literal("ordinary") }).optional(),
         postedFileUnlinked: z.boolean().optional(),
         refusal: z
           .enum([

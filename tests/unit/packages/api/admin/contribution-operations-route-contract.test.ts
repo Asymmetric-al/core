@@ -10,7 +10,6 @@ import {
   actionRequestSchema,
   assertContributionRouteActionSupported,
   decisionRequestSchema,
-  GET_RECEIPT_SNAPSHOT_PDF,
   isContributionRouteActionSupported,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import {
@@ -162,28 +161,11 @@ describe("admin/contribution-operations route contract", () => {
     });
   });
 
-  it("gates the receipt snapshot PDF route on the tenant pdf capability and streams binary", () => {
-    const pdfSection = routeSource.slice(
-      routeSource.indexOf("export const GET_RECEIPT_SNAPSHOT_PDF ="),
-    );
-
-    expect(pdfSection).toContain("assertReceiptSnapshotPdfCapability({");
-    expect(pdfSection).toContain(
-      "viewerCapabilities: resolveContributionCapabilities(auth),",
-    );
-    expect(pdfSection).toContain("renderContributionReceiptSnapshotPdf({");
-    expect(pdfSection).toContain('"cache-control": "private, no-store"');
-    expect(pdfSection).toContain('"x-content-type-options": "nosniff"');
-    // The filename is sanitized to safe token characters before it reaches
-    // the Content-Disposition header.
-    expect(pdfSection).toContain('rendered.filename.replace(/[^\\w.-]/g, "_")');
-    expect(pdfSection).toContain(
-      '"content-disposition": `attachment; filename="${safeFilename}"`',
-    );
-    expect(pdfSection).toContain('"content-type": rendered.contentType');
-    // AL-2675: the outer gate is the registry's gifts capability; the
-    // receipt capability is checked inside.
-    expect(pdfSection).toContain('capability: "admin.gifts.manage"');
+  it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability", () => {
+    expect(routeSource).not.toContain("export const GET_RECEIPT_SNAPSHOT_PDF");
+    expect(routeSource).not.toContain("contribution_receipt_snapshots");
+    expect(routeSource).toContain("holdsReceiptSnapshotPdfCapability({");
+    expect(routeSource).toContain("receiptFileVisible: pdfVisible");
   });
 });
 
@@ -392,7 +374,6 @@ describe("admin/contribution-operations GET payload projections", () => {
 
 const mocks = vi.hoisted(() => ({
   loadReceiptDeliveryContext: vi.fn(),
-  renderContributionReceiptSnapshotPdf: vi.fn(),
   loadFieldPolicies: vi.fn(),
   buildAdminCrmExportGroups: vi.fn(),
   resolveDonorPortalContext: vi.fn(),
@@ -427,18 +408,6 @@ vi.mock(
     return {
       ...actual,
       loadReceiptDeliveryContext: mocks.loadReceiptDeliveryContext,
-    };
-  },
-);
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/receipt-pdf",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-    return {
-      ...actual,
-      assertReceiptSnapshotPdfCapability: () => undefined,
-      renderContributionReceiptSnapshotPdf:
-        mocks.renderContributionReceiptSnapshotPdf,
     };
   },
 );
@@ -481,11 +450,6 @@ beforeEach(() => {
   mocks.loadReceiptDeliveryContext.mockResolvedValue({
     policy: { requireManageCapabilityForPdf: false },
   });
-  mocks.renderContributionReceiptSnapshotPdf.mockResolvedValue({
-    pdf: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
-    filename: "receipt-snap-1.pdf",
-    contentType: "application/pdf",
-  });
   mocks.loadFieldPolicies.mockResolvedValue(
     policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
   );
@@ -520,29 +484,6 @@ beforeEach(() => {
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
-  it("sets nosniff, private no-store, and attachment on receipt PDF download", async () => {
-    const response = await (
-      GET_RECEIPT_SNAPSHOT_PDF as unknown as (
-        ctx: Record<string, unknown>,
-      ) => Promise<Response>
-    )({
-      supabaseAdmin: strictTableClient({
-        contribution_receipt_snapshots: [
-          { id: "snap-1", tenant_id: "tenant-1", donation_id: "don-1" },
-        ],
-        posted_gifts: [],
-      }),
-      auth: {
-        tenantId: "tenant-1",
-        role: "admin",
-        capabilities: ["admin.gifts.manage"],
-      },
-      requestId: "req-1",
-      routeContext: { params: Promise.resolve({ snapshotId: "snap-1" }) },
-    });
-    expectInertDownloadHeaders(response);
-  });
-
   it("sets nosniff, private no-store, and attachment on CRM report export", async () => {
     const auth = {
       isAuthenticated: true,

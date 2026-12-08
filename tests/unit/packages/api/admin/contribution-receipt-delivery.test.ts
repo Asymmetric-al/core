@@ -6,15 +6,13 @@ import {
   resolveCorrectionApprovalPolicy,
 } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import {
-  buildReceiptSnapshotContent,
+  assertReceiptSnapshotPdfCapability,
   computeReceiptAffectedFields,
   evaluateReceiptDeliveryOptions,
-  parseReceiptSnapshotContent,
+  holdsReceiptSnapshotPdfCapability,
   resolveConfirmedReceiptDelivery,
   resolveTenantReceiptDeliveryPolicy,
   validateReceiptDeliverySelection,
-  type ReceiptSnapshotContentV1,
-  type ReceiptSnapshotSourceDetail,
 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 
 const MANAGE_RECEIPTS = "contributions.manage_receipts";
@@ -259,221 +257,28 @@ describe("admin/contribution-operations/receipt-delivery", () => {
     expect(changed.confirmed.choice).toBe("pdf");
     expect(changed.changedByApprover).toBe(true);
   });
-});
 
-const PUBLIC_NAMES = {
-  workers: new Map([["missionary-1", "Riley Worker"]]),
-  funds: new Map([["fund-1", "Clean Water Initiative"]]),
-};
-
-function snapshotSourceDetail(): ReceiptSnapshotSourceDetail {
-  return {
-    shared: {
-      donationId: "donation-1",
-      donorName: "Jordan Donor",
-      giftDate: "2026-05-01",
-      currencyCode: "USD",
-    },
-    effective: {
-      amountCents: 20_000,
-      fundId: "fund-1",
-      missionaryId: "missionary-1",
-      paymentStatus: "completed",
-    },
-    designations: {
-      lines: [
-        {
-          id: "line-1",
-          amountCents: 12_000,
-          fundId: "fund-1",
-          fundName: "Clean Water Initiative",
-          missionaryId: "missionary-1",
-          missionaryName: "Riley Worker",
-          memo: "Well repair",
-        },
-        {
-          id: "line-2",
-          amountCents: 8_000,
-          fundId: null,
-          fundName: "General Fund",
-          missionaryId: null,
-          missionaryName: null,
-          memo: null,
-        },
-      ],
-    },
-  };
-}
-
-describe("receipt snapshot content (V1)", () => {
-  it("captures versioned, self-contained render input with every designation line", () => {
-    const content = buildReceiptSnapshotContent({
-      detail: snapshotSourceDetail(),
-      publicNames: PUBLIC_NAMES,
-      affectedFields: ["amount", "designation"],
-      adjustmentId: "adj-1",
-      now: new Date("2026-06-01T12:00:00.000Z"),
-    });
-
-    expect(content).toEqual({
-      version: 1,
-      donationId: "donation-1",
-      donorName: "Jordan Donor",
-      giftDate: "2026-05-01",
-      currencyCode: "USD",
-      effective: {
-        amountCents: 20_000,
-        fundId: "fund-1",
-        missionaryId: "missionary-1",
-        paymentStatus: "completed",
-      },
-      designationLines: [
-        {
-          id: "line-1",
-          amountCents: 12_000,
-          fundId: "fund-1",
-          fundName: "Clean Water Initiative",
-          missionaryId: "missionary-1",
-          missionaryName: "Riley Worker",
-          memo: "Well repair",
-        },
-        {
-          id: "line-2",
-          amountCents: 8_000,
-          fundId: null,
-          fundName: "General Fund",
-          missionaryId: null,
-          missionaryName: null,
-          memo: null,
-        },
-      ],
-      affectedFields: ["amount", "designation"],
-      adjustmentId: "adj-1",
-      generatedAt: "2026-06-01T12:00:00.000Z",
-    });
-  });
-
-  it("round-trips built content through JSON storage and the parser", () => {
-    const content = buildReceiptSnapshotContent({
-      detail: snapshotSourceDetail(),
-      publicNames: PUBLIC_NAMES,
-      affectedFields: ["amount"],
-      adjustmentId: "adj-1",
-      now: new Date("2026-06-01T12:00:00.000Z"),
-    });
-
-    const parsed = parseReceiptSnapshotContent(
-      JSON.parse(JSON.stringify(content)),
-    );
-
-    expect(parsed).toEqual(content);
-  });
-
-  it("returns null for legacy bare snapshots that predate versioning", () => {
-    const legacy = {
-      effective: {
-        amountCents: 20_000,
-        fundId: null,
-        missionaryId: null,
-        paymentStatus: "completed",
-      },
-      designationLines: [],
-    };
-
-    expect(parseReceiptSnapshotContent(legacy)).toBeNull();
-    expect(parseReceiptSnapshotContent(null)).toBeNull();
-    expect(parseReceiptSnapshotContent("v1")).toBeNull();
-    expect(parseReceiptSnapshotContent({ version: 2 })).toBeNull();
-  });
-
-  it("rejects snapshots missing financial truth but tolerates cosmetic gaps", () => {
-    const valid = JSON.parse(
-      JSON.stringify(
-        buildReceiptSnapshotContent({
-          detail: snapshotSourceDetail(),
-          publicNames: PUBLIC_NAMES,
-          affectedFields: ["amount"],
-          adjustmentId: null,
-          now: new Date("2026-06-01T12:00:00.000Z"),
-        }),
-      ),
-    ) as Record<string, unknown>;
+  it("gates receipt PDF visibility by the tenant-configured capability", () => {
+    const policy = resolveTenantReceiptDeliveryPolicy(null);
 
     expect(
-      parseReceiptSnapshotContent({ ...valid, donationId: "" }),
-    ).toBeNull();
-    expect(
-      parseReceiptSnapshotContent({ ...valid, effective: { fundId: "f" } }),
-    ).toBeNull();
-    expect(
-      parseReceiptSnapshotContent({
-        ...valid,
-        designationLines: [{ fundName: "No amount" }],
+      holdsReceiptSnapshotPdfCapability({
+        policy,
+        viewerCapabilities: [MANAGE_RECEIPTS],
       }),
-    ).toBeNull();
-
-    const tolerant = parseReceiptSnapshotContent({
-      ...valid,
-      donorName: undefined,
-      currencyCode: undefined,
-      affectedFields: "amount",
-      designationLines: [{ amountCents: 20_000 }],
-    });
-    expect(tolerant).toMatchObject({
-      donorName: "Unknown donor",
-      currencyCode: "USD",
-      affectedFields: [],
-      designationLines: [
-        {
-          id: "line-1",
-          amountCents: 20_000,
-          fundName: "General Fund",
-          missionaryName: null,
-          memo: null,
-        },
-      ],
-    });
-  });
-
-  it("rejects negative or fractional cents in stored receipt snapshots", () => {
-    const valid = JSON.parse(
-      JSON.stringify(
-        buildReceiptSnapshotContent({
-          detail: snapshotSourceDetail(),
-          publicNames: PUBLIC_NAMES,
-          affectedFields: ["amount"],
-          adjustmentId: null,
-          now: new Date("2026-06-01T12:00:00.000Z"),
-        }),
-      ),
-    ) as ReceiptSnapshotContentV1;
-
+    ).toBe(true);
     expect(
-      parseReceiptSnapshotContent({
-        ...valid,
-        effective: { ...valid.effective, amountCents: -1 },
+      holdsReceiptSnapshotPdfCapability({
+        policy,
+        viewerCapabilities: ["contributions.view_detail"],
       }),
-    ).toBeNull();
-    expect(
-      parseReceiptSnapshotContent({
-        ...valid,
-        effective: { ...valid.effective, amountCents: 99.9 },
+    ).toBe(false);
+    expect(() =>
+      assertReceiptSnapshotPdfCapability({
+        policy,
+        viewerCapabilities: ["contributions.view_detail"],
       }),
-    ).toBeNull();
-    expect(
-      parseReceiptSnapshotContent({
-        ...valid,
-        designationLines: [{ ...valid.designationLines[0], amountCents: -500 }],
-      }),
-    ).toBeNull();
-    expect(
-      parseReceiptSnapshotContent({
-        ...valid,
-        designationLines: [
-          { ...valid.designationLines[0], amountCents: 12_000.5 },
-        ],
-      }),
-    ).toBeNull();
+    ).toThrowError(/manage_receipts/);
   });
 });
 

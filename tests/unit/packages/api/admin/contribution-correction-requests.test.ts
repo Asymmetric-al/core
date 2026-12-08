@@ -2,6 +2,7 @@ import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors
 import { describe, expect, it, vi } from "vitest";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 import {
   createContributionCorrectionRequestInSupabase,
@@ -444,7 +445,7 @@ describe("decideContributionCorrectionRequest", () => {
     expect(outcome.result?.providerOutcome?.status).toBe("succeeded");
   });
 
-  it("passes requester and approver receipt delivery choices into the approved correction payload", async () => {
+  it("ignores legacy requester and approver receipt delivery choices on approval", async () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
     state.request.receipt_delivery_proposal = {
       choice: "defer",
@@ -472,11 +473,6 @@ describe("decideContributionCorrectionRequest", () => {
         expectedRevision: null,
         payload: {
           amount: 20_000,
-          receiptDelivery: { choice: "pdf" },
-          requestedReceiptDelivery: {
-            choice: "defer",
-            deferReason: "Requester asked finance to wait",
-          },
         },
       }),
     );
@@ -486,10 +482,10 @@ describe("decideContributionCorrectionRequest", () => {
           (event.downstreamEffects as Record<string, unknown> | undefined)
             ?.receiptDeliveryChangedByApprover === true,
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
-  it("approves requests when the applied correction reports failed receipt delivery", async () => {
+  it("approves requests when the applied correction reports the retired corrected-receipt boundary", async () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
     state.request.receipt_delivery_proposal = { choice: "email" };
     const dependencies = approverDependencies(state);
@@ -500,13 +496,12 @@ describe("decideContributionCorrectionRequest", () => {
       adjustmentId: "adj-1",
       idempotentReplay: false,
       receiptOutcome: {
-        status: "failed" as const,
-        reason:
-          "The updated receipt email could not be sent. Check email send logs for provider details.",
-        snapshotId: "snap-1",
+        status: "not_required" as const,
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+        snapshotId: null,
         affectedFields: ["amount"],
-        requested: { choice: "email" as const },
-        confirmed: { choice: "email" as const },
+        requested: null,
+        confirmed: null,
       },
     });
 
@@ -526,22 +521,17 @@ describe("decideContributionCorrectionRequest", () => {
     expect(state.request.status).toBe("approved");
     expect(state.request.applied_adjustment_id).toBe("adj-1");
     expect(outcome.result?.receiptOutcome).toMatchObject({
-      status: "failed",
-      snapshotId: "snap-1",
+      status: "not_required",
+      reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+      snapshotId: null,
     });
     expect(state.auditInserts).toContainEqual(
       expect.objectContaining({
         downstreamEffects: expect.objectContaining({
           decision: "approved",
-          receiptSnapshotId: "snap-1",
-          receiptDeliveryRequested: {
-            choice: "email",
-            deferReason: null,
-          },
-          receiptDeliveryConfirmed: {
-            choice: "email",
-            deferReason: null,
-          },
+          receiptSnapshotId: null,
+          receiptDeliveryRequested: null,
+          receiptDeliveryConfirmed: null,
         }),
       }),
     );
@@ -909,131 +899,47 @@ describe("decideContributionCorrectionRequest", () => {
     expect(rejected.request.status).toBe("rejected");
   });
 
-  it.each(["missing", "failed"] as const)(
-    "K7: replaying approval with a %s receipt completes delivery exactly once",
-    async (initial) => {
-      const state: StubState = { request: pendingRequest(), auditInserts: [] };
-      state.request.status = "approved";
-      state.request.applied_adjustment_id = "adj-k7";
-      state.request.payload.confirmedReceiptDelivery = { choice: "email" };
-      state.request.decided_by_profile_id = "approver-1";
-      state.request.receipt_delivery_proposal = { choice: "defer" };
-      let receiptSent = false;
+  it("K7: replaying an approved correction returns idempotentReplay without querying legacy receipt snapshots", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.status = "approved";
+    state.request.applied_adjustment_id = "adj-k7";
+    state.request.payload.confirmedReceiptDelivery = { choice: "email" };
+    state.request.decided_by_profile_id = "approver-1";
+    state.request.receipt_delivery_proposal = { choice: "defer" };
 
-      const base = createStub(state);
-      const attempts = [
-        {
-          id: "parent",
-          resend_of: null,
-          status: "failed",
-          requested_at: "2026-01-01",
-        },
-        {
-          id: "retry",
-          resend_of: "parent",
-          status: "sent",
-          requested_at: "2026-01-01",
-        },
-      ];
-      const clientWithReceipts = {
-        rpc: async (name: string, args: Record<string, unknown>) => {
-          expect(name).toBe("correction_receipt_latest_attempt");
-          expect(args).toEqual({
-            p_tenant_id: TENANT_ID,
-            p_snapshot_id: "snap-k7",
-          });
-          const visible = receiptSent ? attempts : attempts.slice(0, 1);
-          return {
-            data: visible.filter(
-              (attempt) => !visible.some((row) => row.resend_of === attempt.id),
-            ),
-            error: null,
-          };
-        },
-        from(table: string) {
-          if (table === "contribution_receipt_snapshots") {
-            return {
-              select() {
-                return this;
-              },
-              eq() {
-                return this;
-              },
-              order() {
-                return this;
-              },
-              limit() {
-                return this;
-              },
-              maybeSingle: async () => ({
-                data:
-                  receiptSent || initial === "failed"
-                    ? { id: "snap-k7", kind: "email" }
-                    : null,
-                error: null,
-              }),
-            };
-          }
-          return base.from(table);
-        },
-      } as unknown as AdminSupabaseClient;
+    const base = createStub(state);
+    const rpcSpy = vi.fn();
+    const snapshotQuerySpy = vi.fn();
+    const clientWithGuards = {
+      rpc: rpcSpy,
+      from(table: string) {
+        if (table === "contribution_receipt_snapshots") {
+          snapshotQuerySpy();
+        }
+        return base.from(table);
+      },
+    } as unknown as AdminSupabaseClient;
 
-      const dependencies = approverDependencies(state);
-      dependencies.applyCorrection.mockImplementation(async () => {
-        receiptSent = true;
-        return {
-          before: { amount: 25_000 },
-          after: { amount: 20_000 },
-          status: "applied" as const,
-          adjustmentId: "adj-k7",
-          idempotentReplay: true,
-          receiptOutcome: {
-            status: "emailed" as const,
-            reason: null,
-            snapshotId: "snap-k7",
-            affectedFields: ["amount"],
-            requested: { choice: "email" as const },
-            confirmed: { choice: "email" as const },
-          },
-        };
-      });
+    const dependencies = approverDependencies(state);
 
-      const firstReplay = await decideContributionCorrectionRequest({
-        supabaseAdmin: clientWithReceipts,
-        tenantId: TENANT_ID,
-        requestId: REQUEST_ID,
-        decision: "approve",
-        deciderProfileId: "approver-1",
-        deciderCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        dependencies,
-      });
+    const replay = await decideContributionCorrectionRequest({
+      supabaseAdmin: clientWithGuards,
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "approve",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: [
+        "contributions.approve_corrections",
+        "contributions.apply_corrections",
+      ],
+      dependencies,
+    });
 
-      expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
-      expect(firstReplay.result?.receiptOutcome).toMatchObject({
-        status: "emailed",
-        snapshotId: "snap-k7",
-      });
-
-      const secondReplay = await decideContributionCorrectionRequest({
-        supabaseAdmin: clientWithReceipts,
-        tenantId: TENANT_ID,
-        requestId: REQUEST_ID,
-        decision: "approve",
-        deciderProfileId: "approver-1",
-        deciderCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        dependencies,
-      });
-
-      expect(dependencies.applyCorrection).toHaveBeenCalledTimes(1);
-      expect(secondReplay.idempotentReplay).toBe(true);
-    },
-  );
+    expect(replay.idempotentReplay).toBe(true);
+    expect(dependencies.applyCorrection).not.toHaveBeenCalled();
+    expect(snapshotQuerySpy).not.toHaveBeenCalled();
+    expect(rpcSpy).not.toHaveBeenCalled();
+  });
 });
 
 it("does not resume an approved correction whose stored decision is not_due when the snapshot is absent", async () => {

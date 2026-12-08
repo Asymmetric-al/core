@@ -1,7 +1,6 @@
 import {
   isLinkedReceiptReplay,
   readGiftReceiptAttempt,
-  readPostedCorrectionAttempt,
 } from "./receipt-attempt";
 import { loadStagedGiftById } from "./staged-gifts";
 import {
@@ -21,7 +20,6 @@ import {
   type MailOutcome,
   type MailSubmission,
 } from "../email/gateway";
-import { projectLegacyReceiptMail } from "../receipt-files/legacy-mail";
 import {
   correctedReceiptFileUnavailable,
   needsCorrectedReceiptFile,
@@ -30,7 +28,6 @@ import {
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
-import type { ReceiptSnapshotContentV1 } from "../admin/contribution-operations/receipt-delivery";
 import type { EmailConsentBlockReason } from "../email/consent";
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
@@ -65,18 +62,6 @@ function formatReceiptDate(value: Date) {
     month: "long",
     year: "numeric",
   });
-}
-
-function formatSnapshotGiftDate(giftDate: string): string {
-  const parsed = new Date(giftDate);
-  if (Number.isNaN(parsed.getTime())) {
-    return giftDate;
-  }
-
-  return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "long",
-    timeZone: "UTC",
-  }).format(parsed);
 }
 
 function escapeHtml(value: string) {
@@ -181,78 +166,6 @@ export function buildDonationReceiptEmail(input: {
       `Thank you for your gift of ${formattedAmount} on ${receiptDate}.`,
       `Donation ID: ${input.donationId}`,
     ].join("\n\n"),
-  };
-}
-
-export function buildUpdatedDonationReceiptEmail(input: {
-  tenantId: string;
-  snapshotId: string;
-  content: ReceiptSnapshotContentV1;
-}): DonationReceiptEmail {
-  const formattedAmount = formatMoney(
-    input.content.effective.amountCents,
-    input.content.currencyCode,
-  );
-  const giftDate = formatSnapshotGiftDate(input.content.giftDate);
-  const safeName = escapeHtml(input.content.donorName);
-  const affectedFields =
-    input.content.affectedFields.length > 0
-      ? input.content.affectedFields.join(", ")
-      : "gift details";
-  const designationItems = input.content.designationLines
-    .map((line) => {
-      const lineAmount = formatMoney(
-        line.amountCents,
-        input.content.currencyCode,
-      );
-      const parts = [
-        line.fundName,
-        line.missionaryName ? `Missionary: ${line.missionaryName}` : null,
-        line.memo ? `Memo: ${line.memo}` : null,
-      ].filter((part): part is string => Boolean(part));
-      return `<li>${escapeHtml(parts.join(" | "))}: <strong>${escapeHtml(
-        lineAmount,
-      )}</strong></li>`;
-    })
-    .join("\n");
-  const textDesignationLines = input.content.designationLines
-    .map((line) => {
-      const lineAmount = formatMoney(
-        line.amountCents,
-        input.content.currencyCode,
-      );
-      const parts = [
-        line.fundName,
-        line.missionaryName ? `Missionary: ${line.missionaryName}` : null,
-        line.memo ? `Memo: ${line.memo}` : null,
-      ].filter((part): part is string => Boolean(part));
-      return `- ${parts.join(" | ")}: ${lineAmount}`;
-    })
-    .join("\n");
-
-  return {
-    html: [
-      `<p>Hello ${safeName},</p>`,
-      `<p>We corrected ${escapeHtml(affectedFields)} for your gift. Your updated receipt amount is <strong>${formattedAmount}</strong>.</p>`,
-      `<p>Gift date: ${escapeHtml(giftDate)}</p>`,
-      designationItems ? `<ul>${designationItems}</ul>` : "",
-      `<p>Donation ID: <code>${escapeHtml(input.content.donationId)}</code></p>`,
-      `<p>This updated receipt replaces any earlier receipt for this gift.</p>`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-    idempotencyKey: `contribution-receipt-snapshot/${input.tenantId}/${input.snapshotId}/email`,
-    subject: `Updated donation receipt for ${formattedAmount}`,
-    text: [
-      `Hello ${input.content.donorName},`,
-      `We corrected ${affectedFields} for your gift. Your updated receipt amount is ${formattedAmount}.`,
-      `Gift date: ${giftDate}`,
-      textDesignationLines,
-      `Donation ID: ${input.content.donationId}`,
-      "This updated receipt replaces any earlier receipt for this gift.",
-    ]
-      .filter(Boolean)
-      .join("\n\n"),
   };
 }
 
@@ -725,142 +638,4 @@ export async function rebuildStagedGiftReceipt(input: {
         receiptMailPayload(input.supabaseAdmin, gift, request),
     },
   };
-}
-
-export async function sendUpdatedReceiptSnapshotEmail(input: {
-  supabaseAdmin: SupabaseAdminClient;
-  tenantId: string;
-  stagedGiftId: string;
-  snapshotId: string;
-  content: ReceiptSnapshotContentV1;
-  resendOf?: string;
-  existingSubmissionKey?: string;
-  reconciled?: boolean;
-  requestKey?: string;
-  resumeReservation?: boolean;
-  beforeSend?: () => Promise<boolean>;
-  mail?: MailDependencies;
-}): Promise<ReceiptSendResult> {
-  const gift = await loadReceiptGift(input);
-  if (gift.receiptStatus !== "sent" && receiptWithheld(gift) !== null) {
-    const client = mailClient(input.supabaseAdmin);
-    const prior = await client.rpc("correction_receipt_latest_attempt", {
-      p_tenant_id: gift.tenantId,
-      p_snapshot_id: input.snapshotId,
-    });
-    if (prior.error)
-      throw new Error(
-        "Could not establish the outcome of the earlier receipt.",
-      );
-    const attempt = Array.isArray(prior.data) ? prior.data[0] : null;
-    if (attempt?.status === "submitting" || attempt?.status === "unknown")
-      return { sendLogId: attempt.id ?? null, status: "unknown" };
-    const accepted = await client.rpc("receipt_donor_has_accepted", {
-      p_tenant_id: gift.tenantId,
-      p_gift_id: gift.id,
-      p_donor_id: gift.donorId,
-    });
-    if (accepted.error)
-      throw new Error("Could not verify the original donor's receipt history.");
-    if (accepted.data !== true || receiptWithheld(gift) !== "gift_refunded")
-      return { sendLogId: null, status: "withheld" };
-  }
-  const { recipient } = await receiptRecipient(input.supabaseAdmin, gift);
-  const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
-  if ((await deps.readSender(gift.tenantId)) === null) {
-    throw new ApiHttpError(
-      409,
-      SENDER_MISSING_REASON,
-      undefined,
-      "receipt_sender_missing",
-    );
-  }
-  let historicalKey: string | undefined;
-  const posted = gift.intakeFormat === "line_based";
-  if (posted) {
-    const prior = await readPostedCorrectionAttempt(
-      input.supabaseAdmin,
-      gift.tenantId,
-      gift.id,
-      input.snapshotId,
-    );
-    if (
-      !prior ||
-      input.resendOf ||
-      ["not_sent", "suppressed", "failed"].includes(prior.status) ||
-      (isRecord(prior.metadata) &&
-        "receipt_attachment_version" in prior.metadata)
-    )
-      throw correctedReceiptFileUnavailable();
-    historicalKey = prior.idempotency_key;
-  }
-  const safeContent = await projectLegacyReceiptMail(
-    input.supabaseAdmin,
-    gift.tenantId,
-    input.content,
-  );
-  if (historicalKey && safeContent !== input.content)
-    throw new ApiHttpError(
-      409,
-      "The correction was applied. Its earlier receipt may contain a withdrawn name. Review the delivery before reissuing it.",
-      undefined,
-      "receipt_awaiting_safe_reissue",
-    );
-  const receipt = buildUpdatedDonationReceiptEmail({
-    tenantId: gift.tenantId,
-    snapshotId: input.snapshotId,
-    content: safeContent,
-  });
-  const outcome = await deliverMail(
-    mailClient(input.supabaseAdmin),
-    {
-      tenantId: gift.tenantId,
-      purpose: "updated_receipt",
-      requestedAt: await receiptClock(input.supabaseAdmin),
-      source: { kind: "receipt_snapshot", id: input.snapshotId },
-      stagedGiftId: gift.id,
-      recipient,
-      submissionKey:
-        historicalKey ?? input.existingSubmissionKey ?? receipt.idempotencyKey,
-      receiptPayload: historicalKey
-        ? () => Promise.resolve({ existingKey: historicalKey as string })
-        : undefined,
-      followUp:
-        !input.resendOf &&
-        !input.existingSubmissionKey &&
-        !input.resumeReservation,
-      resendOf: input.existingSubmissionKey ? undefined : input.resendOf,
-      reconciled: !input.existingSubmissionKey && input.reconciled,
-      metadata: {
-        donationId: gift.donationId,
-        source: "updated_donation_receipt",
-        ...(input.requestKey
-          ? { receipt_resend_request_key: input.requestKey }
-          : {}),
-        stagedGiftId: gift.id,
-        receiptSnapshotId: input.snapshotId,
-        adjustmentId: input.content.adjustmentId ?? null,
-      },
-      refusalMessage: (consent) => consentSkipMessage(consent.reason),
-      beforeOpen: input.beforeSend,
-      content: () => contentOf(receipt),
-    },
-    deps,
-  );
-  if (
-    outcome.withdrawn ||
-    (outcome.status === "not_sent" &&
-      !outcome.called &&
-      outcome.errorCode === "receipt_superseded")
-  ) {
-    return { sendLogId: outcome.recordId || null, status: "superseded" };
-  }
-  if (
-    !outcome.called &&
-    outcome.errorCode === "gift_refunded" &&
-    outcome.status !== "unknown"
-  ) {
-    return { sendLogId: outcome.recordId || null, status: "withheld" };
-  }
-  return receiptAnswer(outcome, "row");
 }

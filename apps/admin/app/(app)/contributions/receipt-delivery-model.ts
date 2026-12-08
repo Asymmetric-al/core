@@ -79,13 +79,6 @@ export function formatReceiptFieldList(fields: readonly string[]): string {
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1) ?? ""}`;
 }
 
-/** Download URL for a generated updated-receipt PDF snapshot. */
-export function receiptSnapshotPdfUrl(snapshotId: string): string {
-  return `/api/admin/contribution-operations/receipt-snapshots/${encodeURIComponent(
-    snapshotId,
-  )}/pdf`;
-}
-
 /**
  * Initial form value: the requester's proposal when it is still available,
  * otherwise NO selection. The server default is shown as guidance, never

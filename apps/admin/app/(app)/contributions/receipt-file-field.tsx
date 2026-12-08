@@ -169,14 +169,12 @@ export function LinkedReceiptResendForm({
   contributionId,
   stagedGiftId,
   parentId,
-  adjustmentId,
   revision,
   disabled,
 }: {
   contributionId: string;
   stagedGiftId: string;
   parentId: string;
-  adjustmentId?: string;
   revision?: string | null;
   disabled: boolean;
 }) {
@@ -206,9 +204,6 @@ export function LinkedReceiptResendForm({
               idempotencyKey: key,
               payload: {
                 resendOf: parentId,
-                ...(adjustmentId
-                  ? { currentReceipt: { adjustmentId, choice: "email" } }
-                  : {}),
               },
               receiptEvidence: {
                 kind,

@@ -18,191 +18,11 @@ vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
-import {
-  freshState,
-  stub,
-  TENANT_ID as receiptTenant,
-  DONATION_ID as receiptDonation,
-} from "./contribution-receipt-stub";
-import {
-  applyContributionCorrection,
-  deliverCurrentLegacyReceipt,
-  currentLegacyReceiptAdjustment,
-} from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
-describe("receipt manager recovery", () => {
-  it("orders whole and fractional PostgreSQL timestamps by instant", () => {
-    const row = { status: "applied", effectiveValues: { amountCents: 750 } };
-    const detail = {
-      stagedGift: { id: "gift" },
-      adjustments: [
-        { ...row, id: "z", createdAt: "2027-01-01T00:00:00+00:00" },
-        { ...row, id: "a", createdAt: "2027-01-01T00:00:00.000001+00:00" },
-      ],
-    };
-    expect(
-      currentLegacyReceiptAdjustment(
-        detail as Parameters<typeof currentLegacyReceiptAdjustment>[0],
-      )?.id,
-    ).toBe("a");
-  });
-  it("can send immediately after a manager connects the missing sender", async () => {
-    const state = freshState(true);
-    const supabaseAdmin = stub(state);
-    const common = {
-      supabaseAdmin,
-      tenantId: receiptTenant,
-      contributionId: receiptDonation,
-      actorCapabilities: ["contributions.manage_receipts"],
-    };
-    readTenantEmailSettingsMock.mockResolvedValue(null);
-    const applied = await applyContributionCorrection({
-      ...common,
-      actionType: "amount_correction",
-      payload: { amount: 20000, receiptDelivery: { choice: "email" } },
-      reason: "correct amount",
-      actorProfileId: "profile-1",
-      sourceSurface: "contribution_hub",
-      idempotencyKey: "p6a-sender",
-    });
-    expect(applied.receiptOutcome?.status).toBe("blocked");
-    readTenantEmailSettingsMock.mockResolvedValue({
-      is_connected: true,
-      resend_api_key_encrypted: "fixture",
-      default_from_email: "receipts@example.test",
-      default_from_name: "Receipts",
-    });
-    decryptResendApiKeyMock.mockReturnValue("fixture");
-    sendEmailMock.mockResolvedValue({
-      success: true,
-      messageId: "recorded",
-      errors: [],
-    });
-    const result = await deliverCurrentLegacyReceipt({
-      ...common,
-      stagedGiftId: "staged-1",
-      adjustmentId: String(state.adjustments[0]!.id),
-      choice: "email",
-    });
-    expect(result.status).toBe("emailed");
-    expect(state.emailSendLogs).toHaveLength(1);
-  });
-  it("resumes one authorized unknown correction from the current stored snapshot, including a lost response before send", async () => {
-    const state = freshState(true);
-    const db = stub(state);
-    const common = {
-      supabaseAdmin: db,
-      tenantId: receiptTenant,
-      contributionId: receiptDonation,
-      actorCapabilities: ["contributions.manage_receipts"],
-    };
-    readTenantEmailSettingsMock.mockResolvedValue({
-      is_connected: true,
-      resend_api_key_encrypted: "fixture",
-      default_from_email: "receipts@example.test",
-      default_from_name: "Receipts",
-    });
-    decryptResendApiKeyMock.mockReturnValue("fixture");
-    sendEmailMock
-      .mockReset()
-      .mockResolvedValue({ success: true, messageId: "recorded", errors: [] });
-    await applyContributionCorrection({
-      ...common,
-      actionType: "amount_correction",
-      payload: { amount: 20000, receiptDelivery: { choice: "email" } },
-      reason: "correct amount",
-      actorProfileId: "profile-1",
-      sourceSurface: "contribution_hub",
-      idempotencyKey: "p6b-original",
-    });
-    expect(state.emailSendLogs).toHaveLength(1);
-    const parent = state.emailSendLogs[0]!;
-    expect(parent.purpose).toBe("updated_receipt");
-    parent.status = "unknown";
-    const saved = structuredClone(state.snapshots[0]!.content);
-    sendEmailMock.mockClear();
-    const original = db.rpc.bind(db);
-    let authorized = false;
-    const opens: Record<string, unknown>[] = [];
-    vi.spyOn(db, "rpc").mockImplementation((async (
-      name: string,
-      args: Record<string, unknown>,
-    ) => {
-      if (name === "receipt_resend_authorized") {
-        expect(args).toEqual({
-          p_tenant_id: receiptTenant,
-          p_delivery_id: parent.id,
-          p_gift_id: "staged-1",
-        });
-        return { data: authorized, error: null };
-      }
-      if (name === "mail_delivery_open_anchored")
-        opens.push(args.p_request as Record<string, unknown>);
-      return original(name, args);
-    }) as never);
-    const send = () =>
-      deliverCurrentLegacyReceipt({
-        ...common,
-        stagedGiftId: "staged-1",
-        adjustmentId: String(state.adjustments[0]!.id),
-        choice: "email",
-        resendOf: String(parent.id),
-      });
-    await expect(send()).rejects.toMatchObject({ status: 409 });
-    expect(sendEmailMock).not.toHaveBeenCalled();
-    const requestKey = "ccbdaffd-7c18-4120-a324-ce9c300956f0";
-    const authorize = vi.fn(async () => {
-      authorized = true;
-    });
-    const onReplay = vi.fn();
-    const linked = () =>
-      deliverCurrentLegacyReceipt({
-        ...common,
-        stagedGiftId: "staged-1",
-        adjustmentId: String(state.adjustments[0]!.id),
-        choice: "email",
-        resendOf: String(parent.id),
-        authorization: { requestKey, authorize, onReplay },
-      });
-    state.snapshots[0]!.content = {};
-    await expect(linked()).rejects.toMatchObject({ status: 409 });
-    expect(authorize).not.toHaveBeenCalled();
-    expect(opens).toHaveLength(0);
-    expect(sendEmailMock).not.toHaveBeenCalled();
-    state.snapshots[0]!.content = saved;
-    await authorize();
-    await expect(linked()).resolves.toMatchObject({
-      status: "emailed",
-      snapshotId: state.snapshots[0]!.id,
-    });
-    expect(authorize).toHaveBeenCalledTimes(2);
-    expect(opens).toHaveLength(1);
-    expect(opens[0]).toMatchObject({
-      purpose: "updated_receipt",
-      resend_of: parent.id,
-      reconciled: true,
-      source_id: state.snapshots[0]!.id,
-    });
-    expect(sendEmailMock).toHaveBeenCalledTimes(1);
-    expect(state.snapshots[0]!.content).toEqual(saved);
-    const child = state.emailSendLogs[1]!;
-    expect(child.resend_of).toBe(parent.id);
-    sendEmailMock.mockClear();
-    await expect(linked()).resolves.toMatchObject({ status: "emailed" });
-    expect(onReplay).toHaveBeenCalledOnce();
-    expect(sendEmailMock).not.toHaveBeenCalled();
-    child.status = "pending";
-    sendEmailMock.mockClear();
-    await expect(send()).resolves.toMatchObject({ status: "pending" });
-    expect(sendEmailMock).not.toHaveBeenCalled();
-    child.resend_of = null;
-    await expect(send()).rejects.toMatchObject({ status: 409 });
-    expect(sendEmailMock).not.toHaveBeenCalled();
-  });
-});
 
 const TENANT_ID = "tenant-1";
 const DONATION_ID = "donation-1";
@@ -746,400 +566,73 @@ describe("applyContributionCorrection", () => {
     ]);
   });
 
-  it("records a deferred receipt outcome for receipt-affecting corrections", async () => {
-    const state: StubState = {
-      adjustments: [],
-      insertCount: 0,
-      stagedGift: {
-        id: "staged-1",
-        donor_id: "donor-1",
-        status: "posted",
-        review_reason: null,
-        receipt_status: "sent",
-        crm_post_status: "posted",
-        twenty_record_id: null,
+  it.each([
+    { label: "email", receiptDelivery: { choice: "email" } },
+    { label: "pdf", receiptDelivery: { choice: "pdf" } },
+    {
+      label: "defer",
+      receiptDelivery: {
+        choice: "defer",
+        deferReason: "Donor asked us to wait",
       },
-      donor: { id: "donor-1", email: "donor@example.com", do_not_email: false },
-    };
-
-    const result = await applyContributionCorrection({
-      ...baseInput(state),
-      payload: {
-        amount: 20_000,
-        receiptDelivery: {
-          choice: "defer",
-          deferReason: "Donor asked us to wait",
+    },
+    { label: "omitted", receiptDelivery: undefined },
+  ])(
+    "returns the WP8c boundary message with zero snapshots and zero mail for receipt-affecting corrections when receiptDelivery is $label",
+    async ({ receiptDelivery }) => {
+      sendEmailMock.mockReset();
+      const state: StubState = {
+        adjustments: [],
+        insertCount: 0,
+        stagedGift: {
+          id: "staged-1",
+          donor_id: "donor-1",
+          status: "posted",
+          review_reason: null,
+          receipt_status: "sent",
+          crm_post_status: "posted",
+          twenty_record_id: null,
         },
-      },
-      actorCapabilities: ["contributions.manage_receipts"],
-    });
+        donor: {
+          id: "donor-1",
+          email: "donor@example.com",
+          do_not_contact: true,
+          do_not_email: false,
+        },
+        policy: {
+          default_choice: "email",
+          allow_defer: false,
+          defer_reason_required: true,
+          require_delivery_action: true,
+          email_capability: "contributions.manage_receipts",
+          pdf_capability: "contributions.manage_receipts",
+        },
+      };
 
-    expect(result.receiptOutcome).toMatchObject({
-      status: "deferred",
-      affectedFields: ["amount"],
-      confirmed: { choice: "defer" },
-    });
-  });
-
-  it("blocks updated receipt emails when the donor asked for no contact", async () => {
-    const state: StubState = {
-      adjustments: [],
-      insertCount: 0,
-      stagedGift: {
-        id: "staged-1",
-        donor_id: "donor-1",
-        status: "posted",
-        review_reason: null,
-        receipt_status: "sent",
-        crm_post_status: "posted",
-        twenty_record_id: null,
-      },
-      donor: {
-        id: "donor-1",
-        email: "donor@example.com",
-        do_not_contact: true,
-        do_not_email: false,
-      },
-    };
-
-    await expect(
-      applyContributionCorrection({
+      const result = await applyContributionCorrection({
         ...baseInput(state),
         payload: {
           amount: 20_000,
-          receiptDelivery: { choice: "email" },
+          ...(receiptDelivery ? { receiptDelivery } : {}),
         },
-        actorCapabilities: ["contributions.manage_receipts"],
-      }),
-    ).rejects.toMatchObject({
-      message: expect.stringMatching(/contact/i),
-    });
+        actorCapabilities: [],
+      });
 
-    expect(state.adjustments).toHaveLength(0);
-  });
-
-  it("requires a receipt delivery choice when tenant policy demands it", async () => {
-    const state: StubState = {
-      adjustments: [],
-      insertCount: 0,
-      stagedGift: {
-        id: "staged-1",
-        donor_id: "donor-1",
-        status: "posted",
-        review_reason: null,
-        receipt_status: "sent",
-        crm_post_status: "posted",
-        twenty_record_id: null,
-      },
-      donor: { id: "donor-1", email: "donor@example.com", do_not_email: false },
-      policy: {
-        default_choice: "email",
-        allow_defer: true,
-        defer_reason_required: true,
-        require_delivery_action: true,
-        email_capability: "contributions.manage_receipts",
-        pdf_capability: "contributions.manage_receipts",
-      },
-    };
-
-    await expect(
-      applyContributionCorrection({
-        ...baseInput(state),
-        payload: { amount: 20_000 },
-      }),
-    ).rejects.toMatchObject({
-      status: 400,
-      message: expect.stringMatching(/requires choosing an updated receipt/i),
-    });
-
-    expect(state.adjustments).toHaveLength(0);
-  });
-
-  it("generates a durable PDF snapshot when staff choose PDF delivery", async () => {
-    const state: StubState = {
-      adjustments: [],
-      insertCount: 0,
-      stagedGift: {
-        id: "staged-1",
-        donor_id: "donor-1",
-        status: "posted",
-        review_reason: null,
-        receipt_status: "sent",
-        crm_post_status: "posted",
-        twenty_record_id: null,
-      },
-      donor: { id: "donor-1", email: null, do_not_email: false },
-    };
-
-    const result = await applyContributionCorrection({
-      ...baseInput(state),
-      payload: {
-        amount: 20_000,
-        receiptDelivery: { choice: "pdf" },
-      },
-      actorCapabilities: ["contributions.manage_receipts"],
-    });
-
-    expect(result.receiptOutcome).toMatchObject({
-      status: "pdf_generated",
-      snapshotId: "snap-1",
-    });
-    expect(state.snapshots).toHaveLength(1);
-    expect(state.snapshots![0]).toMatchObject({ kind: "pdf" });
-    // Versioned, self-contained render input (#263): the PDF renders from the
-    // snapshot alone, so donor/gift identity is captured at correction time.
-    expect(state.snapshots![0].content).toMatchObject({
-      version: 1,
-      donationId: DONATION_ID,
-      donorName: "Anonymous",
-      giftDate: "2026-05-01",
-      currencyCode: "USD",
-      effective: {
-        amountCents: 20_000,
-        fundId: null,
-        missionaryId: null,
-        paymentStatus: "completed",
-      },
-      designationLines: [
-        expect.objectContaining({
-          amountCents: 20_000,
-          fundName: "General Fund",
-        }),
-      ],
-      affectedFields: ["amount"],
-      adjustmentId: "adj-1",
-      generatedAt: expect.any(String),
-    });
-  });
-
-  it("emails updated receipt snapshots without colliding with the original receipt send log", async () => {
-    sendEmailMock.mockReset();
-    sendEmailMock.mockResolvedValue({
-      success: true,
-      messageId: "msg-updated",
-      correlationId: "corr-updated",
-      recipientCount: 1,
-      retryCount: 0,
-    });
-    readTenantEmailSettingsMock.mockReset();
-    readTenantEmailSettingsMock.mockResolvedValue({
-      is_connected: true,
-      resend_api_key_encrypted: "enc",
-      default_from_email: "receipts@org.example",
-      default_from_name: "Org",
-      reply_to_email: null,
-    });
-    decryptResendApiKeyMock.mockReset();
-    decryptResendApiKeyMock.mockReturnValue("re_decrypted");
-
-    const originalReceiptKey = "donation-receipt/tenant-1/donation-1/staged-1";
-    const state: StubState = {
-      adjustments: [],
-      insertCount: 0,
-      stagedGift: {
-        id: "staged-1",
-        tenant_id: TENANT_ID,
-        donation_id: DONATION_ID,
-        donor_id: "donor-1",
-        missionary_id: null,
-        fund_id: null,
-        stripe_raw_event_id: null,
-        stripe_event_id: null,
-        stripe_payment_intent_id: null,
-        stripe_charge_id: null,
-        amount: 25_000,
-        currency: "usd",
-        status: "posted",
-        donor_match_status: "matched",
-        allocation_status: "allocated",
-        review_reason: null,
-        receipt_status: "sent",
-        crm_post_status: "posted",
-        crm_outbound_job_id: null,
-        twenty_record_id: null,
-        metadata: {},
-      },
-      donor: {
-        id: "donor-1",
-        profile_id: null,
-        name: "Ada Lovelace",
-        email: "donor@example.com",
-        do_not_email: false,
-        do_not_contact: false,
-      },
-      emailSendLogs: [
-        {
-          id: "send-log-original",
-          tenant_id: TENANT_ID,
-          idempotency_key: originalReceiptKey,
-        },
-      ],
-    };
-
-    const result = await applyContributionCorrection({
-      ...baseInput(state),
-      payload: {
-        amount: 20_000,
-        receiptDelivery: { choice: "email" },
-      },
-      actorCapabilities: ["contributions.manage_receipts"],
-    });
-
-    const updatedReceiptKey =
-      "contribution-receipt-snapshot/tenant-1/snap-1/email";
-    expect(result.receiptOutcome).toMatchObject({
-      status: "emailed",
-      snapshotId: "snap-1",
-      affectedFields: ["amount"],
-    });
-    expect(state.snapshots).toHaveLength(1);
-    expect(state.snapshots![0]).toMatchObject({
-      kind: "email",
-      content: expect.objectContaining({
-        effective: expect.objectContaining({ amountCents: 20_000 }),
-        adjustmentId: "adj-1",
-      }),
-    });
-    expect(sendEmailMock).toHaveBeenCalledWith(
-      "re_decrypted",
-      expect.objectContaining({
-        subject: "Updated donation receipt for $200.00",
-        html: expect.stringContaining("updated receipt amount"),
-        text: expect.stringContaining("updated receipt amount is $200.00"),
-        idempotencyKey: updatedReceiptKey,
-      }),
-    );
-    expect(sendEmailMock.mock.calls[0]?.[1].idempotencyKey).not.toBe(
-      originalReceiptKey,
-    );
-    expect(state.emailSendLogs).toHaveLength(2);
-    expect(state.emailSendLogs!.map((row) => row.idempotency_key)).toEqual([
-      originalReceiptKey,
-      updatedReceiptKey,
-    ]);
-    expect(state.emailSendLogs![1]).toMatchObject({
-      id: "mail-2",
-      status: "sent",
-      purpose: "updated_receipt",
-      source_kind: "receipt_snapshot",
-      source_id: "snap-1",
-      resend_message_id: "msg-updated",
-    });
-    expect(state.stagedGiftUpdates).toEqual([
-      expect.objectContaining({
-        receipt_status: "sent",
-        receipt_send_log_id: "mail-2",
-      }),
-    ]);
-  });
-
-  it("keeps the applied adjustment when updated receipt email delivery fails", async () => {
-    sendEmailMock.mockReset();
-    sendEmailMock.mockResolvedValue({
-      success: false,
-      providerStatus: 422,
-      messageId: null,
-      correlationId: "corr-failed",
-      recipientCount: 0,
-      retryCount: 0,
-      errors: [
-        {
-          code: "provider_rejected",
-          message: "Provider rejected the updated receipt",
-        },
-      ],
-    });
-    readTenantEmailSettingsMock.mockReset();
-    readTenantEmailSettingsMock.mockResolvedValue({
-      is_connected: true,
-      resend_api_key_encrypted: "enc",
-      default_from_email: "receipts@org.example",
-      default_from_name: "Org",
-      reply_to_email: null,
-    });
-    decryptResendApiKeyMock.mockReset();
-    decryptResendApiKeyMock.mockReturnValue("re_decrypted");
-
-    const state: StubState = {
-      adjustments: [],
-      insertCount: 0,
-      stagedGift: {
-        id: "staged-1",
-        tenant_id: TENANT_ID,
-        donation_id: DONATION_ID,
-        donor_id: "donor-1",
-        missionary_id: null,
-        fund_id: null,
-        stripe_raw_event_id: null,
-        stripe_event_id: null,
-        stripe_payment_intent_id: null,
-        stripe_charge_id: null,
-        amount: 25_000,
-        currency: "usd",
-        status: "posted",
-        donor_match_status: "matched",
-        allocation_status: "allocated",
-        review_reason: null,
-        receipt_status: "sent",
-        crm_post_status: "posted",
-        crm_outbound_job_id: null,
-        twenty_record_id: null,
-        metadata: {},
-      },
-      donor: {
-        id: "donor-1",
-        profile_id: null,
-        name: "Ada Lovelace",
-        email: "donor@example.com",
-        do_not_email: false,
-        do_not_contact: false,
-      },
-    };
-
-    const result = await applyContributionCorrection({
-      ...baseInput(state),
-      payload: {
-        amount: 20_000,
-        receiptDelivery: { choice: "email" },
-      },
-      actorCapabilities: ["contributions.manage_receipts"],
-    });
-
-    expect(result.status).toBe("applied");
-    expect(state.adjustments).toHaveLength(1);
-    expect(state.adjustments[0]).toMatchObject({
-      id: "adj-1",
-      status: "applied",
-      effective_values: { amountCents: 20_000 },
-    });
-    expect(state.snapshots).toHaveLength(1);
-    expect(state.snapshots![0]).toMatchObject({
-      id: "snap-1",
-      kind: "email",
-      content: expect.objectContaining({
-        adjustmentId: "adj-1",
-      }),
-    });
-    expect(state.emailSendLogs).toEqual([
-      expect.objectContaining({
-        id: "mail-1",
-        idempotency_key: "contribution-receipt-snapshot/tenant-1/snap-1/email",
-        status: "failed",
-        error_code: "provider_rejected",
-        error_message: "Provider rejected the updated receipt",
-      }),
-    ]);
-    expect(state.stagedGiftUpdates).toBeUndefined();
-    expect(state.stagedGift).toMatchObject({ receipt_status: "sent" });
-    expect(result.receiptOutcome).toMatchObject({
-      status: "failed",
-      snapshotId: "snap-1",
-      affectedFields: ["amount"],
-      requested: { choice: "email" },
-      confirmed: { choice: "email" },
-      reason: expect.stringMatching(/could not be sent/i),
-    });
-  });
+      expect(result.status).toBe("applied");
+      expect(result.receiptOutcome).toEqual({
+        status: "not_required",
+        reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+        snapshotId: null,
+        affectedFields: ["amount"],
+        requested: null,
+        confirmed: null,
+      });
+      expect(state.adjustments).toHaveLength(1);
+      expect(state.snapshots ?? []).toHaveLength(0);
+      expect(state.emailSendLogs ?? []).toHaveLength(0);
+      expect(sendEmailMock).not.toHaveBeenCalled();
+    },
+  );
 
   describe("a correction made before the first receipt went", () => {
     const unsentGift = (receiptStatus: string) => ({
@@ -1194,108 +687,48 @@ describe("applyContributionCorrection", () => {
       decryptResendApiKeyMock.mockReturnValue("re_decrypted");
     };
 
-    it("while the first receipt reads pending, the correction emails the corrected receipt, which says it replaces any earlier receipt", async () => {
-      connected();
-      const state: StubState = {
-        adjustments: [],
-        insertCount: 0,
-        stagedGift: unsentGift("pending"),
-        donor,
-      };
+    it.each([
+      { receiptStatus: "pending", receiptDelivery: { choice: "email" } },
+      { receiptStatus: "failed", receiptDelivery: { choice: "pdf" } },
+      {
+        receiptStatus: "pending",
+        receiptDelivery: { choice: "defer", deferReason: "Later" },
+      },
+      { receiptStatus: "failed", receiptDelivery: undefined },
+    ])(
+      "while the first receipt reads $receiptStatus, a correction returns the WP8c boundary message with zero snapshots and zero mail",
+      async ({ receiptStatus, receiptDelivery }) => {
+        connected();
+        const state: StubState = {
+          adjustments: [],
+          insertCount: 0,
+          stagedGift: unsentGift(receiptStatus),
+          donor,
+        };
 
-      const result = await applyContributionCorrection({
-        ...baseInput(state),
-        payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
-        actorCapabilities: ["contributions.manage_receipts"],
-      });
-
-      expect(result.receiptOutcome).toMatchObject({
-        status: "emailed",
-        snapshotId: "snap-1",
-        affectedFields: ["amount"],
-      });
-      expect(sendEmailMock).toHaveBeenCalledTimes(1);
-      expect(sendEmailMock.mock.calls[0]?.[1]).toMatchObject({
-        text: expect.stringContaining(
-          "This updated receipt replaces any earlier receipt for this gift.",
-        ),
-        html: expect.stringContaining(
-          "This updated receipt replaces any earlier receipt for this gift.",
-        ),
-        subject: "Updated donation receipt for $200.00",
-      });
-      expect(state.stagedGiftUpdates).toEqual([
-        expect.objectContaining({ receipt_status: "sent" }),
-      ]);
-    });
-
-    it("while the first receipt reads failed, a PDF choice creates the corrected receipt", async () => {
-      const state: StubState = {
-        adjustments: [],
-        insertCount: 0,
-        stagedGift: unsentGift("failed"),
-        donor,
-      };
-
-      const result = await applyContributionCorrection({
-        ...baseInput(state),
-        payload: { amount: 20_000, receiptDelivery: { choice: "pdf" } },
-        actorCapabilities: ["contributions.manage_receipts"],
-      });
-
-      expect(result.receiptOutcome).toMatchObject({
-        status: "pdf_generated",
-        snapshotId: "snap-1",
-      });
-      expect(state.snapshots).toEqual([
-        expect.objectContaining({ kind: "pdf" }),
-      ]);
-    });
-
-    it("while the first receipt has not gone, deferring the corrected receipt is refused and nothing is written", async () => {
-      const state: StubState = {
-        adjustments: [],
-        insertCount: 0,
-        stagedGift: unsentGift("pending"),
-        donor,
-      };
-
-      await expect(
-        applyContributionCorrection({
+        const result = await applyContributionCorrection({
           ...baseInput(state),
           payload: {
             amount: 20_000,
-            receiptDelivery: { choice: "defer", deferReason: "Later" },
+            ...(receiptDelivery ? { receiptDelivery } : {}),
           },
           actorCapabilities: ["contributions.manage_receipts"],
-        }),
-      ).rejects.toMatchObject({
-        status: 400,
-        message: expect.stringMatching(/no receipt has gone to the donor/i),
-      });
-      expect(state.adjustments).toHaveLength(0);
-    });
+        });
 
-    it("while the first receipt has not gone, a correction with no receipt choice is refused and nothing is written", async () => {
-      const state: StubState = {
-        adjustments: [],
-        insertCount: 0,
-        stagedGift: unsentGift("failed"),
-        donor,
-      };
-
-      await expect(
-        applyContributionCorrection({
-          ...baseInput(state),
-          payload: { amount: 20_000 },
-          actorCapabilities: ["contributions.manage_receipts"],
-        }),
-      ).rejects.toMatchObject({
-        status: 400,
-        message: expect.stringMatching(/choose email or PDF/i),
-      });
-      expect(state.adjustments).toHaveLength(0);
-    });
+        expect(result.status).toBe("applied");
+        expect(result.receiptOutcome).toEqual({
+          status: "not_required",
+          reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+          snapshotId: null,
+          affectedFields: ["amount"],
+          requested: null,
+          confirmed: null,
+        });
+        expect(state.adjustments).toHaveLength(1);
+        expect(state.snapshots ?? []).toHaveLength(0);
+        expect(sendEmailMock).not.toHaveBeenCalled();
+      },
+    );
 
     it("while the payment is processing, a correction forces no receipt choice, makes no corrected receipt and mails nothing", async () => {
       connected();
@@ -1538,191 +971,95 @@ describe("applyContributionCorrection", () => {
       expect(state.insertCount).toBe(0);
       expect(sendEmailMock).not.toHaveBeenCalled();
     });
-    it("a refund that lands after the choice, while the first receipt has not gone: the corrected receipt is not mailed and the outcome says why", async () => {
-      connected();
-      const state: StubState = {
-        adjustments: [],
-        insertCount: 0,
-        stagedGift: unsentGift("pending"),
-        donor,
-        afterApply: (current) => {
-          current.stagedGift = { ...current.stagedGift, status: "refunded" };
-        },
-      };
-
-      const result = await applyContributionCorrection({
-        ...baseInput(state),
-        payload: { amount: 20_000, receiptDelivery: { choice: "email" } },
-        actorCapabilities: ["contributions.manage_receipts"],
-      });
-
-      expect(result.status).toBe("applied");
-      expect(result.receiptOutcome).toMatchObject({
-        status: "not_required",
-        reason: expect.stringMatching(/refunded/i),
-      });
-      expect(sendEmailMock).not.toHaveBeenCalled();
-    });
-
-    it("a keyed retry with no receipt choice, of a correction whose corrected receipt was never made, is refused while the first receipt has not gone", async () => {
-      connected();
-      const state: StubState = {
-        adjustments: [
-          {
-            id: "adj-1",
-            tenant_id: TENANT_ID,
-            donation_id: DONATION_ID,
-            adjustment_type: "amount_correction",
-            status: "applied",
-            effective_values: { amountCents: 20_000 },
-            reason: "data entry error",
-            actor_profile_id: "profile-1",
-            source_surface: "contribution_hub",
-            receipt_decision: "replace_first",
-            idempotency_key: "key-unmade",
-            created_at: "2026-06-01T00:00:00.000Z",
+    it.each([
+      {
+        label: "replace_first without choice",
+        decision: "replace_first",
+        receiptDelivery: undefined,
+      },
+      {
+        label: "follow_up without choice",
+        decision: "follow_up",
+        receiptDelivery: undefined,
+      },
+      {
+        label: "replace_first with defer",
+        decision: "replace_first",
+        receiptDelivery: { choice: "defer", deferReason: "Later" },
+      },
+      {
+        label: "follow_up with email",
+        decision: "follow_up",
+        receiptDelivery: { choice: "email" },
+      },
+      {
+        label: "follow_up with pdf",
+        decision: "follow_up",
+        receiptDelivery: { choice: "pdf" },
+      },
+    ])(
+      "keyed retry ($label) returns the WP8c boundary outcome with zero snapshots and zero mail",
+      async ({ decision, receiptDelivery }) => {
+        connected();
+        const state: StubState = {
+          adjustments: [
+            {
+              id: "adj-1",
+              tenant_id: TENANT_ID,
+              donation_id: DONATION_ID,
+              adjustment_type: "amount_correction",
+              status: "applied",
+              effective_values: { amountCents: 20_000 },
+              reason: "data entry error",
+              actor_profile_id: "profile-1",
+              source_surface: "contribution_hub",
+              receipt_decision: decision,
+              idempotency_key: `key-${decision}`,
+              created_at: "2026-06-01T00:00:00.000Z",
+            },
+          ],
+          insertCount: 1,
+          stagedGift: unsentGift(
+            decision === "replace_first" ? "pending" : "sent",
+          ),
+          donor,
+          policy: {
+            default_choice: "email",
+            allow_defer: false,
+            defer_reason_required: true,
+            require_delivery_action: true,
+            email_capability: "contributions.manage_receipts",
+            pdf_capability: "contributions.manage_receipts",
           },
-        ],
-        insertCount: 1,
-        stagedGift: unsentGift("pending"),
-        donor,
-      };
+        };
 
-      await expect(
-        applyContributionCorrection({
-          ...baseInput(state),
-          payload: { amount: 20_000 },
-          idempotencyKey: "key-unmade",
-          actorCapabilities: ["contributions.manage_receipts"],
-        }),
-      ).rejects.toMatchObject({
-        status: 400,
-        message: expect.stringMatching(/choose email or PDF/i),
-      });
-      expect(state.adjustments).toHaveLength(1);
-      expect(state.snapshots ?? []).toHaveLength(0);
-      expect(sendEmailMock).not.toHaveBeenCalled();
-    });
-
-    it("a keyed retry with no receipt choice is refused where the organization requires one and no corrected receipt was made", async () => {
-      const state: StubState = {
-        adjustments: [
-          {
-            id: "adj-1",
-            tenant_id: TENANT_ID,
-            donation_id: DONATION_ID,
-            adjustment_type: "amount_correction",
-            status: "applied",
-            effective_values: { amountCents: 20_000 },
-            reason: "data entry error",
-            actor_profile_id: "profile-1",
-            source_surface: "contribution_hub",
-            receipt_decision: "follow_up",
-            idempotency_key: "key-policy",
-            created_at: "2026-06-01T00:00:00.000Z",
-          },
-        ],
-        insertCount: 1,
-        stagedGift: unsentGift("sent"),
-        donor,
-        policy: {
-          default_choice: "email",
-          allow_defer: true,
-          defer_reason_required: true,
-          require_delivery_action: true,
-          email_capability: "contributions.manage_receipts",
-          pdf_capability: "contributions.manage_receipts",
-        },
-      };
-
-      await expect(
-        applyContributionCorrection({
-          ...baseInput(state),
-          payload: { amount: 20_000 },
-          idempotencyKey: "key-policy",
-        }),
-      ).rejects.toMatchObject({
-        status: 400,
-        message: expect.stringMatching(/requires choosing an updated receipt/i),
-      });
-      expect(state.snapshots ?? []).toHaveLength(0);
-    });
-
-    it("a keyed retry that defers, of a correction whose corrected receipt was never made, is refused while the first receipt has not gone, as the first attempt is", async () => {
-      connected();
-      const state: StubState = {
-        adjustments: [
-          {
-            id: "adj-1",
-            tenant_id: TENANT_ID,
-            donation_id: DONATION_ID,
-            adjustment_type: "amount_correction",
-            status: "applied",
-            effective_values: { amountCents: 20_000 },
-            reason: "data entry error",
-            actor_profile_id: "profile-1",
-            source_surface: "contribution_hub",
-            receipt_decision: "replace_first",
-            idempotency_key: "key-defer",
-            created_at: "2026-06-01T00:00:00.000Z",
-          },
-        ],
-        insertCount: 1,
-        stagedGift: unsentGift("pending"),
-        donor,
-      };
-
-      await expect(
-        applyContributionCorrection({
+        const replay = await applyContributionCorrection({
           ...baseInput(state),
           payload: {
             amount: 20_000,
-            receiptDelivery: { choice: "defer", deferReason: "Later" },
+            ...(receiptDelivery ? { receiptDelivery } : {}),
           },
-          idempotencyKey: "key-defer",
-          actorCapabilities: ["contributions.manage_receipts"],
-        }),
-      ).rejects.toMatchObject({
-        status: 400,
-        message: expect.stringMatching(/no receipt has gone to the donor/i),
-      });
-      expect(state.adjustments).toHaveLength(1);
-      expect(state.snapshots ?? []).toHaveLength(0);
-      expect(sendEmailMock).not.toHaveBeenCalled();
-    });
+          idempotencyKey: `key-${decision}`,
+          actorCapabilities: [],
+        });
 
-    it("a keyed retry of a correction truly deferred on its first call, where the first receipt was sent and the organization allows deferring, still answers deferred", async () => {
-      connected();
-      const state: StubState = {
-        adjustments: [],
-        insertCount: 0,
-        stagedGift: unsentGift("sent"),
-        donor,
-      };
-      const correction = {
-        ...baseInput(state),
-        payload: {
-          amount: 20_000,
-          receiptDelivery: {
-            choice: "defer" as const,
-            deferReason: "The donor asked for one receipt at year end",
+        expect(replay).toMatchObject({
+          idempotentReplay: true,
+          adjustmentId: "adj-1",
+          receiptOutcome: {
+            status: "not_required",
+            reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
+            snapshotId: null,
+            affectedFields: ["amount"],
+            requested: null,
+            confirmed: null,
           },
-        },
-        idempotencyKey: "key-truly-deferred",
-        actorCapabilities: ["contributions.manage_receipts"],
-      };
-
-      const result = await applyContributionCorrection(correction);
-      const retry = await applyContributionCorrection(correction);
-
-      expect(result.receiptOutcome).toMatchObject({ status: "deferred" });
-      expect(retry).toMatchObject({
-        idempotentReplay: true,
-        receiptOutcome: { status: "deferred" },
-      });
-      expect(state.adjustments).toHaveLength(1);
-      expect(sendEmailMock).not.toHaveBeenCalled();
-    });
+        });
+        expect(state.adjustments).toHaveLength(1);
+        expect(state.snapshots ?? []).toHaveLength(0);
+        expect(sendEmailMock).not.toHaveBeenCalled();
+      },
+    );
 
     it.each(["suppressed", "not_required"])(
       "a gift whose receipt reads %s gets no corrected receipt from a correction",

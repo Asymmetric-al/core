@@ -9,10 +9,6 @@ import {
   type CorrectionDecisionAnswer,
 } from "./answers";
 import { recordCorrectionApprovalOutcome } from "./approval-notifications";
-import {
-  correctionReplacesReceipt,
-  giftTakesCorrectedReceipt,
-} from "./catalog";
 import { parseContributionCommand } from "./command";
 import {
   DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
@@ -22,8 +18,6 @@ import {
 } from "./correction-requests";
 import { createContributionActionDependencies } from "./dependencies";
 import {
-  deliverCurrentLegacyReceipt,
-  currentLegacyReceiptAdjustment,
   currentLegacyReceiptEligible,
   loadReceiptDeliveryContext,
 } from "./operations";
@@ -31,11 +25,7 @@ import {
   hasContributionPermission,
   resolveContributionCapabilities,
 } from "./permissions";
-import {
-  assertReceiptSnapshotPdfCapability,
-  holdsReceiptSnapshotPdfCapability,
-  renderContributionReceiptSnapshotPdf,
-} from "./receipt-pdf";
+import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { requireRefundProof } from "./refund-proof";
 import {
   assertContributionRouteActionSupported,
@@ -49,7 +39,6 @@ import {
   type ContributionPermission,
 } from "./types";
 import {
-  buildContributionReceiptDeliveryView,
   projectContributionActionResultForViewer,
   projectContributionDetailForViewer,
   projectCorrectionRequestsForViewer,
@@ -82,8 +71,6 @@ import {
   withPlatformOperation,
   type OperationRouteContext,
 } from "../../shared/with-operation";
-
-import type { ContributionReceiptDeliveryView } from "./viewer-projection";
 
 export { projectContributionActionResultForViewer };
 export {
@@ -141,9 +128,7 @@ export const actionRequestSchema = z
         !body.stagedGiftId ||
         !z.guid().safeParse(body.idempotencyKey).success ||
         !z.guid().safeParse(body.payload.resendOf).success ||
-        (body.payload.currentReceipt !== undefined &&
-          (!isRecord(body.payload.currentReceipt) ||
-            body.payload.currentReceipt.choice !== "email")))
+        body.payload.currentReceipt !== undefined)
     )
       ctx.addIssue({
         code: "custom",
@@ -212,26 +197,11 @@ export const GET = withPlatformOperation(
             })
           : [];
 
-      // Delivery context matters once a receipt was sent or is still due: a
-      // correction replaces it, and no receipt due means none to replace.
-      const takesReceiptDelivery =
-        correctionReplacesReceipt(detail.shared.receiptStatus) &&
-        giftTakesCorrectedReceipt(detail);
       const receiptContext = await loadReceiptDeliveryContext({
         supabaseAdmin,
         tenantId: auth.tenantId,
-        donorId: takesReceiptDelivery ? (detail.donor?.id ?? null) : null,
+        donorId: null,
       });
-      const receiptDelivery: ContributionReceiptDeliveryView | null =
-        takesReceiptDelivery
-          ? buildContributionReceiptDeliveryView({
-              policy: receiptContext.policy,
-              donor: receiptContext.donor,
-              viewerCapabilities,
-              receiptStatus: detail.shared.receiptStatus,
-              approvalPolicy,
-            })
-          : null;
 
       const attempt =
         detail.stagedGift &&
@@ -249,7 +219,6 @@ export const GET = withPlatformOperation(
           attempt.error_code === "receipt_delivery_requires_review")
           ? attempt.error_code
           : undefined;
-      const legacy = currentLegacyReceiptAdjustment(detail);
       const pdfVisible = holdsReceiptSnapshotPdfCapability({
         policy: receiptContext.policy,
         viewerCapabilities,
@@ -257,26 +226,6 @@ export const GET = withPlatformOperation(
       const manages = viewerCapabilities.includes(
         "contributions.manage_receipts",
       );
-      const canEmail =
-        manages &&
-        viewerCapabilities.some(
-          (cap) => cap === receiptContext.policy.emailCapability,
-        );
-      const snapshots =
-        legacy && (pdfVisible || manages)
-          ? await supabaseAdmin
-              .from("contribution_receipt_snapshots")
-              .select("id,kind")
-              .eq("tenant_id", auth.tenantId)
-              .eq("donation_id", contributionId)
-              .eq("adjustment_id", legacy.id)
-              .in("kind", ["email", "pdf"])
-              .order("created_at", { ascending: false })
-              .limit(2)
-          : null;
-      if (snapshots?.error)
-        throw new Error("Could not read the current receipt snapshots.");
-      const currentSnapshots = snapshots?.data ?? [];
       const eligible = currentLegacyReceiptEligible(detail);
       const mayReview =
         attempt?.status === "unknown" &&
@@ -292,24 +241,16 @@ export const GET = withPlatformOperation(
       const reconciliation =
         !mayReview || postedFileUnlinked
           ? undefined
-          : attempt.purpose === "updated_receipt"
-            ? canEmail &&
-              legacy &&
-              currentSnapshots.some(
-                (s) => s.kind === "email" && s.id === attempt.source_id,
-              )
-              ? { kind: "corrected" as const, adjustmentId: legacy.id }
-              : undefined
-            : attempt.purpose === "receipt" &&
-                !needsCorrectedFile &&
-                detail.stagedGift &&
-                receiptWithheld({
-                  intakeFormat: detail.isLineBasedGift ? "line_based" : null,
-                  status: detail.stagedGift.status ?? "received",
-                  correctedPaymentStatus: detail.effective.paymentStatus,
-                }) === null
-              ? { kind: "ordinary" as const }
-              : undefined;
+          : attempt.purpose === "receipt" &&
+              !needsCorrectedFile &&
+              detail.stagedGift &&
+              receiptWithheld({
+                intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+                status: detail.stagedGift.status ?? "received",
+                correctedPaymentStatus: detail.effective.paymentStatus,
+              }) === null
+            ? { kind: "ordinary" as const }
+            : undefined;
       const contribution = {
         ...projected,
         canReviewPostedChanges:
@@ -320,28 +261,8 @@ export const GET = withPlatformOperation(
               cap === "contributions.approve_corrections",
           ),
         correctionRequests,
-        receiptDelivery,
+        receiptDelivery: null,
         correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,
-        legacyReceipt:
-          legacy && (pdfVisible || canEmail)
-            ? {
-                adjustmentId: legacy.id,
-                snapshotId: pdfVisible
-                  ? ((
-                      currentSnapshots.find((s) => s.kind === "pdf") ??
-                      currentSnapshots[0]
-                    )?.id ?? null)
-                  : null,
-                hasCurrentDelivery: manages
-                  ? Boolean(
-                      attempt?.purpose === "updated_receipt" &&
-                      currentSnapshots.some((s) => s.id === attempt.source_id),
-                    )
-                  : undefined,
-                emailAllowed: eligible && canEmail,
-                canPreparePdf: eligible && manages && pdfVisible,
-              }
-            : null,
         receiptAttempt: attempt
           ? {
               id: attempt.id,
@@ -553,12 +474,6 @@ export const POST = withPlatformOperation(
         };
         dependencies.sendReceipt = (args) =>
           sendStagedGiftReceipt({ ...args, supabaseAdmin, authorization });
-        dependencies.deliverCurrentReceipt = (args) =>
-          deliverCurrentLegacyReceipt({
-            ...args,
-            supabaseAdmin,
-            authorization,
-          });
       }
       const result = await executeContributionAction({
         tenantId: auth.tenantId,
@@ -723,98 +638,6 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
       return toErrorResponse(
         error,
         "Failed to decide correction request.",
-        requestId,
-      );
-    }
-  },
-  { capability: "admin.gifts.manage" },
-);
-
-/**
- * Streams the durable updated-receipt PDF for a stored snapshot (#263).
- * Binary responses pass through `withPlatformOperation` untouched — its error
- * normalization only rewrites non-OK `application/json` bodies.
- */
-export const GET_RECEIPT_SNAPSHOT_PDF = withPlatformOperation(
-  async ({ supabaseAdmin, auth, requestId, routeContext }) => {
-    try {
-      const snapshotId = await getRouteParam(
-        routeContext,
-        "snapshotId",
-        "Missing receipt snapshot id.",
-      );
-
-      // Tenant policy names the capability required to generate updated
-      // receipt PDFs; enforce it before touching the snapshot (ADR-CD-024).
-      const receiptContext = await loadReceiptDeliveryContext({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        donorId: null,
-      });
-      assertReceiptSnapshotPdfCapability({
-        policy: receiptContext.policy,
-        viewerCapabilities: resolveContributionCapabilities(auth),
-      });
-
-      const snapshot = await supabaseAdmin
-        .from("contribution_receipt_snapshots")
-        .select("donation_id")
-        .eq("tenant_id", auth.tenantId)
-        .eq("id", snapshotId)
-        .maybeSingle();
-      if (snapshot.error)
-        throw new Error("Could not check the receipt snapshot.");
-      if (!snapshot.data?.donation_id)
-        throw new ApiHttpError(404, "Receipt snapshot not found.");
-      const posted = await supabaseAdmin
-        .from("posted_gifts")
-        .select("id")
-        .eq("tenant_id", auth.tenantId)
-        .eq("donation_id", snapshot.data.donation_id)
-        .maybeSingle();
-      if (posted.error) throw new Error("Could not check the posted gift.");
-      if (posted.data) {
-        const facts = await supabaseAdmin
-          .from("gift_receipt_facts")
-          .select("id")
-          .eq("tenant_id", auth.tenantId)
-          .eq("posted_gift_id", posted.data.id)
-          .limit(1)
-          .maybeSingle();
-        if (facts.error) throw new Error("Could not check the posted receipt.");
-        if (facts.data)
-          return new NextResponse(null, {
-            status: 307,
-            headers: {
-              location: `../../../contributions/${encodeURIComponent(snapshot.data.donation_id)}/receipt-file/pdf`,
-              "cache-control": "private, no-store",
-            },
-          });
-      }
-
-      const rendered = await renderContributionReceiptSnapshotPdf({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        snapshotId,
-      });
-
-      // Sanitize the filename to safe token characters. Snapshot ids are
-      // DB-generated UUIDs today, but a stray quote or control character would
-      // otherwise produce a malformed Content-Disposition header value.
-      const safeFilename = rendered.filename.replace(/[^\w.-]/g, "_");
-
-      return new NextResponse(Buffer.from(rendered.pdf), {
-        headers: {
-          "cache-control": "private, no-store",
-          "content-disposition": `attachment; filename="${safeFilename}"`,
-          "content-type": rendered.contentType,
-          "x-content-type-options": "nosniff",
-        },
-      });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to render the updated receipt PDF.",
         requestId,
       );
     }

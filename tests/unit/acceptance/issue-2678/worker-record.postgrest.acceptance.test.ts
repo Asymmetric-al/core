@@ -37,7 +37,6 @@ import {
   url,
   user,
 } from "./worker-record.postgrest-fixture";
-import { renderContributionReceiptSnapshotPdf } from "../../../../packages/api/src/admin/contribution-operations/receipt-pdf";
 import {
   readWorkerRows,
   rpcClient,
@@ -54,7 +53,6 @@ import type { Person } from "./worker-record.postgrest-fixture";
 import type * as InvitationLinkModule from "../../../../packages/api/src/auth/invitation-link";
 import type * as AuthModule from "../../../../packages/auth/context";
 import type * as EnvModule from "../../../../packages/env";
-import type { DocRaptorClient } from "@asym/docraptor-client";
 import type pg from "pg";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
@@ -602,29 +600,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           .publicName,
       ).toBe("Wren");
       absent(graph, forbidden);
-
-      const html: string[] = [];
-      await renderContributionReceiptSnapshotPdf({
-        supabaseAdmin: createClient(url!, service!, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        }) as never,
-        tenantId: TA,
-        snapshotId: id.snap!,
-        docraptorClient: {
-          async renderSync(input: { html: string }) {
-            html.push(input.html);
-            return {
-              kind: "sync",
-              pdf: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
-              contentType: "application/pdf",
-              request: {},
-            };
-          },
-        } as unknown as DocRaptorClient,
-      });
-      expect(html).toHaveLength(1);
-      expect(html[0]).toContain("Wren");
-      absent(html, forbidden);
 
       as("C");
       const partnersBody = (await (

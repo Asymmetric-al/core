@@ -84,30 +84,3 @@ export function isLinkedReceiptReplay(
     latest.metadata?.receipt_resend_request_key === requestKey
   );
 }
-
-export async function readPostedCorrectionAttempt(
-  client: AdminSupabaseClient,
-  tenantId: string,
-  stagedGiftId: string,
-  snapshotId: string,
-) {
-  return latestInChain(async (parent) => {
-    let query = client
-      .from("email_send_logs")
-      .select("id,status,idempotency_key,metadata")
-      .eq("tenant_id", tenantId)
-      .eq("staged_gift_id", stagedGiftId)
-      .eq("purpose", "updated_receipt")
-      .eq("source_kind", "receipt_snapshot")
-      .eq("source_id", snapshotId);
-    if (parent) query = query.eq("resend_of", parent);
-    const { data, error } = await query
-      .order("requested_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (error)
-      throw new Error("Could not verify the historical correction delivery.");
-    return data;
-  });
-}

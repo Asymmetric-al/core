@@ -859,9 +859,8 @@ describe("ContributionDetailSheet pending action focus", () => {
     },
   );
 
-  it("keeps current corrected email and PDF available on a re-completed legacy gift", async () => {
-    const send = vi.fn(),
-      pdf = vi.fn();
+  it("shows the retired corrected-receipt boundary and read-only delivery on a legacy corrected gift without snapshot PDF download", async () => {
+    const send = vi.fn();
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged",
@@ -873,39 +872,29 @@ describe("ContributionDetailSheet pending action focus", () => {
         onClose={vi.fn()}
         actionAvailability={[receiptEntry]}
         onSendReceipt={send}
-        onPrepareLegacyPdf={pdf}
         receiptFileVisible
-        legacyReceipt={{
-          adjustmentId: "current",
-          snapshotId: null,
-          emailAllowed: true,
-          hasCurrentDelivery: false,
-          canPreparePdf: true,
-        }}
+        hasLegacyCorrectionReceipt
         receiptAttempt={{ id: "earlier", status: "failed" }}
       />,
     );
     expect(
       view.getByText(
-        "No email delivery is recorded for the current correction.",
+        "The corrected receipt is issued with the posted correction",
       ),
     ).toBeTruthy();
-    fireEvent.click(
-      view.getByRole("button", { name: "Download current receipt PDF" }),
-    );
-    expect(pdf).toHaveBeenCalledWith("staged", contribution.id, "current");
+    expect(
+      view.queryByRole("button", { name: /download current receipt pdf/i }),
+    ).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /download updated receipt pdf/i }),
+    ).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Resend receipt" }));
     fireEvent.click(
       within(await view.findByRole("alertdialog")).getByRole("button", {
         name: "Resend receipt",
       }),
     );
-    expect(send).toHaveBeenCalledWith(
-      "staged",
-      contribution.id,
-      "earlier",
-      "current",
-    );
+    expect(send).toHaveBeenCalledWith("staged", contribution.id, "earlier");
   });
   it("shows why a re-completed gift with an outstanding corrected receipt is waiting for its current file", () => {
     const contribution = {
@@ -997,7 +986,6 @@ describe("ContributionDetailSheet pending action focus", () => {
       stagedGiftId: "80000000-0000-4000-8000-000000000003",
     };
     const parent = "80000000-0000-4000-8000-000000000001";
-    const adjustment = "80000000-0000-4000-8000-000000000002";
     const calls: Record<string, unknown>[] = [];
     const prior = globalThis.fetch;
     const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -1021,7 +1009,7 @@ describe("ContributionDetailSheet pending action focus", () => {
           receiptAttempt={{
             id: parent,
             status: "unknown",
-            reconciliation: { kind: "corrected", adjustmentId: adjustment },
+            reconciliation: { kind: "ordinary" },
           }}
         />,
       );
@@ -1056,7 +1044,6 @@ describe("ContributionDetailSheet pending action focus", () => {
         stagedGiftId: contribution.stagedGiftId,
         payload: {
           resendOf: parent,
-          currentReceipt: { adjustmentId: adjustment, choice: "email" },
         },
         receiptEvidence: {
           kind: "provider_case",
@@ -1064,6 +1051,10 @@ describe("ContributionDetailSheet pending action focus", () => {
           reference: "case-327",
         },
       });
+      expect(
+        (calls[0]?.payload as Record<string, unknown> | undefined)
+          ?.currentReceipt,
+      ).toBeUndefined();
       expect(calls[1]?.idempotencyKey).toBe(calls[0]?.idempotencyKey);
     } finally {
       globalThis.fetch = prior;
