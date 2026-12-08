@@ -164,6 +164,91 @@ export type DonorPortalPatch = {
 
 const DONOR_PORTAL_QUERY_KEY = ["donor", "portal"] as const;
 
+const EMPTY_DONOR_PORTAL_ADDRESS: DonorPortalAddress = {
+  street: "",
+  street2: "",
+  city: "",
+  state: "",
+  zip: "",
+  country: "",
+};
+
+export function applyCommittedDonorPortalPatch(
+  snapshot: DonorPortalSnapshot,
+  patch: DonorPortalPatch,
+): DonorPortalSnapshot {
+  const nextProfile = snapshot.profile
+    ? {
+        ...snapshot.profile,
+        displayName:
+          patch.displayName !== undefined
+            ? patch.displayName
+            : patch.firstName !== undefined || patch.lastName !== undefined
+              ? [patch.firstName?.trim(), patch.lastName?.trim()]
+                  .filter(Boolean)
+                  .join(" ") || snapshot.profile.displayName
+              : snapshot.profile.displayName,
+        phone: patch.phone !== undefined ? patch.phone : snapshot.profile.phone,
+        avatarUrl:
+          patch.avatarUrl !== undefined
+            ? patch.avatarUrl
+            : snapshot.profile.avatarUrl,
+      }
+    : snapshot.profile;
+
+  const nextDonor = snapshot.donor
+    ? {
+        ...snapshot.donor,
+        preferredContact:
+          patch.preferredContact !== undefined
+            ? patch.preferredContact
+            : snapshot.donor.preferredContact,
+        receiptEmailFrequency:
+          patch.receiptEmailFrequency !== undefined
+            ? patch.receiptEmailFrequency
+            : snapshot.donor.receiptEmailFrequency,
+        defaultUpdateFrequency:
+          patch.defaultUpdateFrequency !== undefined
+            ? patch.defaultUpdateFrequency
+            : snapshot.donor.defaultUpdateFrequency,
+        preferredLanguage:
+          patch.preferredLanguage !== undefined
+            ? patch.preferredLanguage
+            : snapshot.donor.preferredLanguage,
+        doNotContact:
+          patch.doNotContact !== undefined
+            ? patch.doNotContact
+            : snapshot.donor.doNotContact,
+        doNotEmail:
+          patch.doNotEmail !== undefined
+            ? patch.doNotEmail
+            : snapshot.donor.doNotEmail,
+        givingPreferences:
+          patch.givingPreferences !== undefined
+            ? {
+                ...snapshot.donor.givingPreferences,
+                ...patch.givingPreferences,
+              }
+            : snapshot.donor.givingPreferences,
+        address:
+          patch.address === undefined
+            ? snapshot.donor.address
+            : patch.address === null
+              ? null
+              : {
+                  ...(snapshot.donor.address ?? EMPTY_DONOR_PORTAL_ADDRESS),
+                  ...patch.address,
+                },
+      }
+    : snapshot.donor;
+
+  return {
+    ...snapshot,
+    ...(nextProfile !== undefined ? { profile: nextProfile } : {}),
+    ...(nextDonor !== undefined ? { donor: nextDonor } : {}),
+  };
+}
+
 export async function fetchDonorPortalSnapshot(): Promise<DonorPortalSnapshot> {
   const response = await ownApiFetch("/api/donor/portal", {
     credentials: "same-origin",
@@ -228,11 +313,16 @@ export function useUpdateDonorPortal() {
         refreshError?: string;
       }>(response);
     },
-    onSuccess: ({ portal }) => {
+    onSuccess: ({ portal }, patch) => {
       if (portal) {
         queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
         return;
       }
+      queryClient.setQueryData<DonorPortalSnapshot | undefined>(
+        DONOR_PORTAL_QUERY_KEY,
+        (current) =>
+          current ? applyCommittedDonorPortalPatch(current, patch) : current,
+      );
       void queryClient.invalidateQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
     },
   });
